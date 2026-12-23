@@ -6,7 +6,7 @@ out, and `.github/workflows/ts-sdk-referee.yml` runs it under the `ts-referee` p
 setup script builds the examples once. ts-sdk.yml calls that workflow nightly, and the
 release gate calls it for every release candidate and release. The release gate also runs
 the generators, one of which is the TypeScript SDK's pinned json-schema-to-typescript, so it
-installs that with the same locked step as test.yml's `generated` job.
+installs that with the same locked step as the generated part of test.yml's `fast-checks` job.
 """
 
 from __future__ import annotations
@@ -95,7 +95,7 @@ def test_the_release_gate_calls_the_referee():
 
 
 def test_the_release_gate_installs_the_ts_generator_as_test_yml_does_before_generating():
-    generated = load("test.yml")["jobs"]["generated"]["steps"]
+    generated = load("test.yml")["jobs"]["fast-checks"]["steps"]
     install = next(s for s in generated if "packages/slopvac-plugin-ts" in s.get("run", ""))
     steps = load("release-gate.yml")["jobs"]["release-gate"]["steps"]
     runs = [s.get("run", "") for s in steps]

@@ -2,8 +2,8 @@
 
 On #838 a pull request passed every PR-time gate, then failed the merge queue's macos
 leg: rustix's RawMode is u16 on macOS and u32 on Linux. Pull requests test linux-x64 only,
-so this job runs `cargo check` for the darwin targets from a Linux runner, with zig as the
-C compiler for the build scripts.
+so the macOS part of the `rust-build-checks` job runs `cargo check` for the darwin targets
+from a Linux runner, with zig as the C compiler for the build scripts.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ from tests.test_ci_routing import (
     selected,
 )
 
-JOB = "rust-macos-check"
+JOB = "rust-build-checks"
 TARGETS = {"aarch64-apple-darwin"}
 INSTALLER = ROOT / "scripts" / "install_zig.sh"
 ZIG_PUBKEY = "RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U"
@@ -40,7 +40,7 @@ def step(name: str) -> dict:
 
 
 def check_command() -> list[str]:
-    return shlex.split(step("Check")["run"].replace("\\\n", " "), comments=True)
+    return shlex.split(step("macOS: check")["run"].replace("\\\n", " "), comments=True)
 
 
 @pytest.mark.parametrize(
@@ -67,15 +67,15 @@ def test_the_check_covers_both_macos_targets_and_every_target_kind():
     targets = {command[i + 1] for i, arg in enumerate(command) if arg == "--target"}
     assert targets == TARGETS
     assert {"--all-targets", "--locked", "$RUST_AFFECTED"} <= set(command)
-    assert step("Check")["env"]["RUST_AFFECTED"] == (
+    assert JOBS[JOB]["env"]["RUST_AFFECTED"] == (
         "${{ needs.changes.outputs.rust_affected }}"
     )
 
 
 def test_the_job_adds_the_targets_and_installs_zig():
-    added = set(shlex.split(step("Add the macOS targets")["run"])[3:])
+    added = set(shlex.split(step("macOS: add the macOS targets")["run"])[3:])
     assert added == TARGETS
-    assert step("Install zig as the macOS C compiler")["run"] == (
+    assert step("macOS: install zig as the macOS C compiler")["run"] == (
         "bash scripts/install_zig.sh"
     )
 
@@ -89,7 +89,7 @@ def test_the_job_has_its_own_cache_key():
         if s.get("uses", "").startswith("Swatinem/rust-cache@")
     }
     key = step("Cache cargo artifacts")["with"]["key"]
-    assert key == "macos-cross"
+    assert key == "build-checks"
     assert key not in keys
 
 
@@ -205,9 +205,9 @@ def test_the_installer_commits_the_zig_release_key():
 
 def test_the_job_installs_the_pinned_minisign_before_zig():
     names = [s.get("name") for s in JOBS[JOB]["steps"]]
-    assert step("Install minisign")["run"] == "bash scripts/install_minisign.sh"
-    assert names.index("Install minisign") < names.index(
-        "Install zig as the macOS C compiler"
+    assert step("macOS: install minisign")["run"] == "bash scripts/install_minisign.sh"
+    assert names.index("macOS: install minisign") < names.index(
+        "macOS: install zig as the macOS C compiler"
     )
 
 

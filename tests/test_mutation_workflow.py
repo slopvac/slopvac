@@ -32,7 +32,7 @@ def _shared_pin(job: dict, workflow: str) -> str:
 
 
 def test_both_jobs_call_the_shared_workflow_at_the_pin_that_test_yml_uses() -> None:
-    test_pin = _shared_pin(_load("test.yml")["jobs"]["hooks"], "lint.yml")
+    test_pin = _shared_pin(_load("test.yml")["jobs"]["static-checks"], "static-checks.yml")
     assert len(test_pin) == 40
     for job in JOBS.values():
         assert _shared_pin(job, "mutation.yml") == test_pin

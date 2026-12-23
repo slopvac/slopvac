@@ -213,7 +213,7 @@ jobs:
       - name: Add the custom domain and the old-base redirects
         run: uv run python scripts/docs/pages_artifact.py site/dist
       # Lychee checks the built site offline, so only internal links count; external links
-      # are not fetched here (lint.yml checks the README against the network). The site is
+      # are not fetched here (test.yml's fast-checks job checks the README against the network). The site is
       # checked at both bases: the root base that slopvac.dev serves, and the old Pages
       # subpath, which a fork or a preview without a custom domain still uses. `DOCS_BASE`
       # sets the base for the generator and for Astro. A symlink named after the subpath

@@ -1,4 +1,4 @@
-# The prose gate for this repository, applied by the `prose` job in .github/workflows/lint.yml.
+# The prose gate for this repository, applied by the prose gate of the `fast-checks` job in .github/workflows/test.yml.
 #
 # Eight Simplified Technical English categories are set to suggestion severity
 # below. `ste-safety` keeps its normal error severity. At the `normal` profile,

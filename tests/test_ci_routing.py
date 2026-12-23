@@ -140,16 +140,68 @@ def test_glob_translation_matches_picomatch_semantics(pattern, path, matches):
 
 @pytest.mark.parametrize("event", ["pull_request", "merge_group"])
 def test_the_hooks_run_on_every_pull_request_and_merge_group(event):
-    # The shared lint block runs prek on a pull request's changed files, so no path class
-    # selects the hooks: a change to any hook input (ruff's trees, the actionlint and zizmor
-    # pins, the yamllint config) reaches its hook.
+    # The hooks part of fast-checks runs prek on a pull request's changed files, so no path
+    # class selects the hooks: a change to any hook input (ruff's trees, the actionlint and
+    # zizmor pins, the yamllint config) reaches its hook.
     plan, printed = run_plan({"EVENT_NAME": event})
     assert plan is not None, printed
-    assert plan["hooks"] is True
-    hooks = JOBS["hooks"]
-    assert hooks["uses"].startswith(SHARED + "lint.yml@")
-    assert hooks["with"]["parts"] == '["prek"]'
-    assert evaluate_expr(hooks["if"], {"github.event_name": event})
+    assert plan["fast-checks"] is True
+    job = JOBS["fast-checks"]
+    assert evaluate_expr(job["if"], {"github.event_name": event})
+    (prek,) = [s for s in job["steps"] if "prek run" in s.get("run", "")]
+    setup = {f"steps.{name}.outcome": "success" for name in ("hooks-tree", "mise", "prek")}
+    # No class reads it, and a failed earlier part does not stop it.
+    assert "needs.changes" not in prek["if"]
+    for status in ("success", "failure"):
+        assert evaluate_expr(prek["if"], {"github.event_name": event, **setup}, status=status)
+    assert not evaluate_expr(prek["if"], {**setup, "steps.mise.outcome": "failure"})
+    assert not evaluate_expr(prek["if"], setup, status="cancelled")
+
+
+def _hooks_mise_step() -> dict:
+    return job_step("fast-checks", "hooks: install the hook tools")
+
+
+def test_the_hook_tools_install_from_the_hook_worktree_and_its_setup_must_succeed():
+    step = _hooks_mise_step()
+    tree = "steps.hooks-tree.outputs.dir"
+    # The install reads the pins of the worktree prek runs in, and trusts that worktree.
+    assert step["with"]["working_directory"] == "${{ " + tree + " }}"
+    assert tree in step["env"]["MISE_TRUSTED_CONFIG_PATHS"]
+    context = {"steps.rust.outcome": "success", "steps.hooks-tree.outcome": "success"}
+    assert evaluate_expr(step["if"], context)
+    # Without the worktree the install skips, and the prek step skips with it.
+    context["steps.hooks-tree.outcome"] = "failure"
+    assert not evaluate_expr(step["if"], context)
+    (prek,) = [s for s in JOBS["fast-checks"]["steps"] if "prek run" in s.get("run", "")]
+    assert "steps.hooks-tree.outcome == 'success'" in prek["if"]
+    assert "steps.mise.outcome == 'success'" in prek["if"]
+
+
+@pytest.mark.skipif(shutil.which("mise") is None, reason="mise is not installed")
+def test_mise_resolves_the_pins_of_the_directory_the_install_runs_in(tmp_path):
+    # The merge checkout and the release head pin different versions: an install that runs
+    # in the working directory the step names reads the head's pin, not the checkout's.
+    merge, head = tmp_path / "merge", tmp_path / "hooks-tree"
+    for tree, version in ((merge, "0.10.0"), (head, "0.11.0")):
+        tree.mkdir()
+        (tree / "mise.toml").write_text(f'[tools]\nshellcheck = "{version}"\n')
+    (tmp_path / "global.toml").write_text("")
+    env = {
+        **os.environ,
+        "MISE_GLOBAL_CONFIG_FILE": str(tmp_path / "global.toml"),
+        "MISE_TRUSTED_CONFIG_PATHS": str(tmp_path),
+    }
+
+    def requested(directory: Path) -> str:
+        done = subprocess.run(
+            ["mise", "tool", "shellcheck", "--requested"],
+            cwd=directory, env=env, capture_output=True, text=True, check=True,
+        )  # fmt: skip
+        return done.stdout.strip()
+
+    assert requested(merge) == "0.10.0"
+    assert requested(head) == "0.11.0"
 
 
 @pytest.mark.parametrize("path", ["CLA.md", "tests/test_cla_text.py"])
@@ -346,13 +398,16 @@ def evaluate(
     leg: str | None = None,
     row: dict | None = None,
     mode: str | None = None,
+    extra: dict | None = None,
+    status: str = "success",
 ) -> bool:
     """Evaluate a test.yml job or step `if` with the shared Actions evaluator.
 
     `needs.changes.outputs.X == 'true'` terms become literal comparisons from
     `true_outputs`; `github.event_name` and `matrix.name` read `event` and `leg`.
     A matrix `row` also supplies `matrix.part` and `matrix.parts` when it has them.
-    `mode` is the Rust test selection, by default the one no path narrows.
+    `mode` is the Rust test selection, by default the one no path narrows. `extra` adds
+    context keys, such as the step outcomes a step condition reads.
     """
     expr = TERM.sub(
         lambda m: (
@@ -379,7 +434,44 @@ def evaluate(
     for key in ("part", "parts"):
         if row is not None and key in row:
             context[f"matrix.{key}"] = row[key]
-    return evaluate_expr(expr, context)
+    context.update(extra or {})
+    return evaluate_expr(expr, context, status=status)
+
+
+def steps_passed(job: str) -> dict:
+    """Every step of `job` with an id passed: the outcomes its later steps may read."""
+    return {f"steps.{s['id']}.outcome": "success" for s in JOBS[job]["steps"] if "id" in s}
+
+
+def job_step(job: str, name: str) -> dict:
+    (found,) = [s for s in JOBS[job]["steps"] if s.get("name") == name]
+    return found
+
+
+def part_runs(job: str, name: str, true_outputs: set[str], event: str = "pull_request") -> bool:
+    """Whether the step `name` of a job that holds parts runs, its setup having passed."""
+    step = job_step(job, name)
+    return evaluate(JOBS[job]["if"], true_outputs, event) and evaluate(
+        step.get("if", "true"), true_outputs, event, extra=steps_passed(job)
+    )
+
+
+# The jobs that hold parts, with a check step of each part and the `changes` outputs that
+# must all be true to select it (none: the part runs whenever its job does). The SDK and
+# contracts parts read the plan's lane outputs.
+PARTS = {
+    ("fast-checks", "Ruff"): (),
+    ("fast-checks", "hooks: prek"): (),
+    ("fast-checks", "markdownlint"): ("lint", "docs"),
+    ("fast-checks", "markdown audit: audit tracked Markdown"): ("docs",),
+    ("fast-checks", "generated: regenerate and compare"): ("generated",),
+    ("rust-build-checks", "MSRV: check"): ("rust",),
+    ("rust-build-checks", "musl: build"): ("rust",),
+    ("rust-build-checks", "macOS: check"): ("rust",),
+    ("pytest", "Run the sdk pytest lane"): ("test-sdk",),
+    ("pytest", "Run the contracts pytest lane"): ("test-contracts",),
+    ("pytest", "Run the live diagram adapter test"): ("diagram-adapter",),
+}
 
 
 @pytest.mark.parametrize(
@@ -387,9 +479,7 @@ def evaluate(
     [
         ("docs-site", "docs-site"),
         ("action-contract", "action"),
-        ("diagram-adapter", "diagram-adapter"),
         ("a11y", "a11y"),
-        ("generated", "generated"),
     ],
 )
 @pytest.mark.parametrize(
@@ -406,6 +496,90 @@ def test_folded_job_runs_exactly_when_routed(job, klass, true_outputs, runs):
     assert evaluate(JOBS[job]["if"], outputs) is runs
 
 
+@pytest.mark.parametrize(("job", "name"), sorted(PARTS), ids=lambda v: v)
+def test_each_part_runs_exactly_when_its_classes_are_routed(job, name):
+    needed = set(PARTS[(job, name)])
+    assert part_runs(job, name, {"force_all"}) is True
+    assert part_runs(job, name, needed) is True
+    # Without one of its classes the part skips, and the others leave it alone.
+    for missing in needed:
+        assert part_runs(job, name, needed - {missing}) is False
+    others = {"code", "rust", "docs", "lint", "generated", "diagram-adapter", "test-sdk", "test-contracts"}
+    assert part_runs(job, name, others - needed) is not needed
+
+
+@pytest.mark.parametrize(("job", "name"), sorted(PARTS), ids=lambda v: v)
+def test_a_part_runs_after_another_part_failed_and_not_after_a_cancel(job, name):
+    outputs = {"force_all"}
+    step = job_step(job, name)
+    context = steps_passed(job)
+    assert evaluate_expr(_routed(step["if"], outputs), context, status="failure")
+    assert not evaluate_expr(_routed(step["if"], outputs), context, status="cancelled")
+
+
+def _routed(condition: str, true_outputs: set[str]) -> str:
+    """The condition with its `changes` terms decided from `true_outputs`."""
+    return TERM.sub(
+        lambda m: "true" if (m.group(1) or m.group(2)) in true_outputs else "false",
+        " ".join(condition.split()),
+    )
+
+
+def steps_that_run(job: str, failing: str | None = None) -> set[str]:
+    """The named steps of `job` that run on a pull request that routes every class.
+
+    The steps are walked in order, as the runner does: a step runs when its `if` holds
+    for the job status so far (a bare step reads `success()`), and it leaves the outcome
+    `success`, `failure` (the step named `failing`) or `skipped` for the steps after it.
+    """
+    ran: set[str] = set()
+    outcomes: dict = {}
+    status = "success"
+    for step in JOBS[job]["steps"]:
+        name = step.get("name", step.get("uses", ""))
+        runs = evaluate(step.get("if", "success()"), {"force_all"}, extra=outcomes, status=status)
+        outcome = "skipped"
+        if runs:
+            ran.add(name)
+            outcome = "failure" if name == failing else "success"
+            if outcome == "failure":
+                status = "failure"
+        if "id" in step:
+            outcomes[f"steps.{step['id']}.outcome"] = outcome
+    return ran
+
+
+@pytest.mark.parametrize(("job", "failing"), sorted(PARTS), ids=lambda v: v)
+def test_a_failed_part_leaves_every_later_step_of_its_job_to_run(job, failing):
+    # A merged job reports every failure: the setup chain reaches each later part after
+    # an earlier part failed, so the job lists all the broken parts at once. The steps
+    # that depend on the failed step's own outcome are the only ones that may skip.
+    baseline = steps_that_run(job)
+    assert failing in baseline
+    after = steps_that_run(job, failing)
+    names = [s.get("name", s.get("uses", "")) for s in JOBS[job]["steps"]]
+    later = set(names[names.index(failing) + 1 :])
+    own_id = job_step(job, failing).get("id")
+    dependents = {
+        s.get("name", s.get("uses", ""))
+        for s in JOBS[job]["steps"]
+        if own_id and f"steps.{own_id}." in s.get("if", "")
+    }
+    assert (baseline & later) - after <= dependents
+
+
+def test_the_contracts_setup_chain_runs_after_the_sdk_lane_failed():
+    after = steps_that_run("pytest", "Run the sdk pytest lane")
+    for name in (
+        "Install cargo-nextest",
+        "Build the slopvac binary",
+        "Install Vale",
+        "Run the contracts pytest lane",
+        "Run the live diagram adapter test",
+    ):
+        assert name in after, name
+
+
 @pytest.mark.parametrize(
     ("true_outputs", "runs"),
     [
@@ -416,16 +590,12 @@ def test_folded_job_runs_exactly_when_routed(job, klass, true_outputs, runs):
     ],
 )
 def test_the_fuzz_lock_step_runs_exactly_when_routed(true_outputs, runs):
-    # The check is a step of quick-lint, which runs on every pull request and queue entry.
-    (step,) = [
-        s for s in JOBS["quick-lint"]["steps"]
-        if s.get("name") == "Fuzz locks match the workspace lock"
-    ]
-    assert evaluate(JOBS["quick-lint"]["if"], true_outputs) is True
-    assert evaluate(step["if"], true_outputs) is runs
+    # The check is a step of fast-checks, which runs on every pull request and queue entry.
+    assert evaluate(JOBS["fast-checks"]["if"], true_outputs) is True
+    assert part_runs("fast-checks", "Fuzz locks match the workspace lock", true_outputs) is runs
 
 
-PLUGIN_ROUTED = ("Plugins: Fetch the history the plugin diff reads", "Plugins: Refuse a releasing title on a plugin directory change", "Plugins: Select the changed plugins")
+PLUGIN_ROUTED = ("Plugins: Refuse a releasing title on a plugin directory change", "Plugins: Select the changed plugins")
 
 
 @pytest.mark.parametrize(
@@ -438,20 +608,23 @@ PLUGIN_ROUTED = ("Plugins: Fetch the history the plugin diff reads", "Plugins: R
     ],
 )
 def test_the_plugin_steps_run_exactly_when_routed(true_outputs, runs):
-    # The plugin checks are steps of quick-lint. The first three read the routing; every
+    # The plugin checks are steps of fast-checks. The first two read the routing; every
     # later one reads what the selection step found, so it skips when that step skipped.
-    steps = JOBS["quick-lint"]["steps"]
+    steps = JOBS["fast-checks"]["steps"]
     plugin = [s for s in steps if s["name"].startswith("Plugins: ")]
     routed = [s for s in plugin if s["name"] in PLUGIN_ROUTED]
     assert [s["name"] for s in routed] == list(PLUGIN_ROUTED)
     for step in routed:
-        assert evaluate(step["if"], true_outputs) is runs, step["name"]
+        assert part_runs("fast-checks", step["name"], true_outputs) is runs, step["name"]
     for step in plugin:
         if step not in routed:
-            assert step["if"].startswith(("steps.select.outputs.", "steps.release.outputs.")), step["name"]
+            assert re.search(r"steps\.(select|release)\.outputs\.", step["if"]), step["name"]
     # Nothing but plugin steps follow the first one, so no other check reads their state.
     first = steps.index(plugin[0])
     assert steps[first:] == plugin
+
+
+ADAPTER = ("pytest", "Run the live diagram adapter test")
 
 
 @pytest.mark.parametrize(
@@ -468,31 +641,31 @@ def test_live_adapter_path_also_runs_the_python_suite(path):
     # Main classifies these paths as `code`, so a pytest lane runs with the adapter.
     outputs = classes_of([path])
     assert {"diagram-adapter", "code"} <= outputs
-    assert evaluate(JOBS["diagram-adapter"]["if"], outputs) is True
+    assert part_runs(*ADAPTER, outputs) is True
     assert lanes_for([path])
 
 
 def test_adapter_class_alone_runs_the_adapter_and_not_the_python_suite():
-    # The gates are isolated: the adapter job fires on its own class, and the
+    # The gates are isolated: the adapter part fires on its own class, and the
     # Python suite does not fire on it.
     outputs = {"diagram-adapter"}
-    assert evaluate(JOBS["diagram-adapter"]["if"], outputs) is True
-    assert selected(outputs) & LANES == set()
+    assert part_runs(*ADAPTER, outputs) is True
+    assert not part_runs("pytest", "Run the sdk pytest lane", outputs)
+    assert not part_runs("pytest", "Run the contracts pytest lane", outputs)
+    assert selected_lanes(outputs) == set()
+    assert "pytest" in selected(outputs)
 
 
 @pytest.mark.parametrize("path", ["README.md", "docs/design/slopvac-3.md"])
 def test_prose_change_runs_neither_the_adapter_nor_the_python_suite(path):
     outputs = classes_of([path])
-    assert evaluate(JOBS["diagram-adapter"]["if"], outputs) is False
+    assert evaluate(JOBS["pytest"]["if"], outputs) is False
     assert lanes_for([path]) == set()
 
 
 def test_live_diagram_adapter_pytest_step_requires_the_real_engine():
-    step = next(
-        step
-        for step in JOBS["diagram-adapter"]["steps"]
-        if "pytest" in step.get("run", "")
-    )
+    step = job_step(*ADAPTER)
+    assert "pytest" in step["run"]
     assert step.get("env", {}).get("SLOPVAC_EVALS_LIVE_ENGINE") == "1"
 
 
@@ -542,7 +715,7 @@ def classes_of(paths: list[str]) -> set[str]:
 
 def lanes_for(paths: list[str], event: str = "pull_request") -> set[str]:
     """The pytest lanes the plan selects for a change to `paths`."""
-    return selected(classes_of(paths), event) & LANES
+    return selected_lanes(classes_of(paths), event)
 
 
 DOCS_ONLY = ["README.md", "docs/design/slopvac-3.md", "packages/slopvac-lint/README.md"]
@@ -554,8 +727,7 @@ PYTHON_ONLY = [
 HEAVY = [
     "rust-static",
     "rust",
-    "rust-msrv",
-    "rust-macos-check",
+    "rust-build-checks",
 ]
 
 
@@ -573,24 +745,22 @@ def test_docs_and_python_changes_skip_the_rust_legs(paths, expected):
 
 
 def test_a_starter_config_only_change_reaches_the_prose_gate():
-    # test.yml runs the reusable lint workflow, passes it `docs`, and lint.yml's prose
-    # gate step runs only when `docs` is set.
+    # The prose gate of fast-checks scopes itself on the `lint` and `docs` classes, and its
+    # gate step runs once the scope and the binary are ready.
     outputs = classes_of(["crates/slopvac/templates/slopvac.toml"])
-    lint = JOBS["lint"]
-    assert evaluate(lint["if"], outputs) is True
-    docs = evaluate(lint["with"]["docs"], outputs)
+    assert {"lint", "docs"} <= outputs
+    assert part_runs("fast-checks", "prose: scope the prose gate", outputs) is True
+    assert part_runs("fast-checks", "prose: scope the prose gate", outputs - {"docs"}) is False
     (prose,) = [
-        s
-        for s in load("lint.yml")["jobs"]["lint-suites"]["steps"]
-        if "target/debug/slopvac lint" in s.get("run", "")
+        s for s in JOBS["fast-checks"]["steps"] if "target/debug/slopvac lint" in s.get("run", "")
     ]
     ready = {
         "steps.scope.outcome": "success",
         "steps.binary.outcome": "success",
         "steps.binary.outputs.cache-hit": "true",
     }
-    assert evaluate_expr(prose["if"], {"inputs.docs": docs, **ready}) is True
-    assert evaluate_expr(prose["if"], {"inputs.docs": False, **ready}) is False
+    assert evaluate_expr(prose["if"], ready) is True
+    assert evaluate_expr(prose["if"], {**ready, "steps.scope.outcome": "skipped"}) is False
 
 
 @pytest.mark.parametrize("path", ["docs/new-guide.md", "docs/design/x.md", "README.md"])
@@ -732,23 +902,29 @@ def test_prose_only_changes_skip_the_action_contract_job(path):
 
 
 def test_the_contracts_job_builds_the_binary_before_it_runs_the_suites():
-    steps = JOBS["test-contracts"]["steps"]
-    build = next(s for s in steps if s["name"] == "Build the slopvac binary")
+    steps = JOBS["pytest"]["steps"]
+    build = job_step("pytest", "Build the slopvac binary")
+    lane = job_step("pytest", "Run the contracts pytest lane")
     assert build["run"] == "cargo build --locked -p slopvac"
-    assert JOBS["test-contracts"]["env"]["SLOPVAC_BIN"].endswith("/target/debug/slopvac")
-    names = [s["name"] for s in steps]
-    assert names.index("Build the slopvac binary") < names.index(
-        "Run the contracts pytest lane"
-    )
+    assert lane["env"]["SLOPVAC_BIN"].endswith("/target/debug/slopvac")
+    assert "SLOPVAC_BIN" not in JOBS["pytest"]["env"]
+    assert steps.index(build) < steps.index(lane)
+    # The lane waits for the build.
+    failed = {**steps_passed("pytest"), f"steps.{build['id']}.outcome": "failure"}
+    assert not evaluate(lane["if"], {"force_all"}, extra=failed)
 
 
-@pytest.mark.parametrize("job", ["test-sdk", "test-tools"])
-def test_the_lanes_without_a_binary_fail_a_test_that_needs_one(job):
-    # With no binary built, SLOPVAC_REQUIRE_BIN turns a skip into a failure.
-    env = JOBS[job]["env"]
+@pytest.mark.parametrize(("job", "name"), [("pytest", "Run the sdk pytest lane"), ("test-tools", "Run the tools pytest lane")])
+def test_the_lanes_without_a_binary_fail_a_test_that_needs_one(job, name):
+    # With no binary built, SLOPVAC_REQUIRE_BIN turns a skip into a failure. The SDK lane
+    # shares its job with the contracts build, so it runs before that build.
+    steps = JOBS[job]["steps"]
+    lane = job_step(job, name)
+    env = {**JOBS[job].get("env", {}), **lane.get("env", {})}
     assert env["SLOPVAC_REQUIRE_BIN"] == "1"
     assert "SLOPVAC_BIN" not in env
-    assert not any(s.get("name") == "Build the slopvac binary" for s in JOBS[job]["steps"])
+    builds = [i for i, s in enumerate(steps) if "cargo build" in s.get("run", "")]
+    assert all(i > steps.index(lane) for i in builds)
 
 
 @pytest.mark.parametrize(
@@ -820,8 +996,7 @@ FLAG_ENV = {
 }
 # The gated jobs that run on every pull request, merge group and dispatch, whatever the diff.
 ALWAYS = {
-    "quick-lint",
-    "hooks",
+    "fast-checks",
     "static-checks",
 }
 SCANS = {"static-checks"}
@@ -865,6 +1040,13 @@ def selected(flags: set[str], event: str = "pull_request") -> set[str]:
     plan, printed = plan_for(flags, event)
     assert plan is not None, printed
     return {job for job, runs in plan.items() if runs}
+
+
+def selected_lanes(flags: set[str], event: str = "pull_request") -> set[str]:
+    """The pytest lanes whose `changes` output the plan writes as true."""
+    written, printed = run_plan_outputs(plan_env(flags, event, ("all", "--workspace", "--workspace")))
+    assert written is not None, printed
+    return {lane for lane in LANES if written[lane] == "true"}
 
 
 def test_the_plan_step_passes_every_flag_and_the_scope():
@@ -916,15 +1098,15 @@ def test_the_plan_names_every_gated_job():
 
 
 LANES = {"test-sdk", "test-tools", "test-contracts"}
-# Plan entries that a job condition reads as its own `changes` output.
+# Plan outputs that a job or step condition reads as its own `changes` output: the heavy
+# tier and the pytest lanes (`test-tools` is also a plan key; the other two are parts of
+# the `pytest` job).
 PLAN_OUTPUTS = {"heavy", *LANES}
 RUST_JOBS = {
     "rust-static",
     "rust",
     "rust-doctests",
-    "rust-musl-build",
-    "rust-msrv",
-    "rust-macos-check",
+    "rust-build-checks",
 }
 
 
@@ -934,21 +1116,22 @@ RUST_JOBS = {
         (set(), set()),
         ({"docs-site"}, {"docs-site"}),
         ({"action"}, {"action-contract"}),
-        ({"diagram-adapter"}, {"diagram-adapter"}),
-        # The plugin checks are steps of quick-lint, which always runs.
+        ({"diagram-adapter"}, {"pytest"}),
+        # The plugin checks are steps of fast-checks, which always runs.
         ({"plugins"}, set()),
         ({"a11y"}, {"a11y"}),
-        # The fuzz-lock check is a step of quick-lint, which always runs.
+        # The fuzz-lock check, the generated files, the lint suites and the Markdown audit
+        # are parts of fast-checks, which always runs.
         ({"fuzz-locks"}, set()),
-        ({"generated"}, {"generated"}),
+        ({"generated"}, set()),
+        ({"docs"}, set()),
+        ({"lint"}, set()),
         ({"rust"}, RUST_JOBS),
-        ({"code"}, LANES),
-        ({"py-sdk"}, {"test-sdk"}),
+        ({"code"}, {"pytest", "test-tools"}),
+        ({"py-sdk"}, {"pytest"}),
         ({"py-tools"}, {"test-tools"}),
-        ({"py-contracts"}, {"test-contracts"}),
+        ({"py-contracts"}, {"pytest"}),
         ({"code", "py-tools"}, {"test-tools"}),
-        ({"docs"}, {"markdown-audit"}),
-        ({"lint"}, {"lint"}),
     ],
 )
 def test_the_plan_selects_the_jobs_of_each_matched_class(flags, jobs):
@@ -971,10 +1154,11 @@ FLAG_SETS = [set(), {"force_all"}, *({flag} for flag in FLAG_ENV.values() if fla
 @pytest.mark.parametrize("event", ["pull_request", "merge_group", "workflow_dispatch"])
 @pytest.mark.parametrize("flags", FLAG_SETS, ids=lambda f: ",".join(sorted(f)) or "none")
 def test_the_plan_agrees_with_every_gated_job_condition(flags, event):
-    plan, printed = plan_for(flags, event)
-    assert plan is not None, printed
+    written, printed = run_plan_outputs(plan_env(flags, event))
+    assert written is not None, printed
+    plan = json.loads(written["plan"])
     # The `heavy` job and the pytest lanes read the plan's own outputs.
-    outputs = flags | {key for key in PLAN_OUTPUTS if plan[key]}
+    outputs = flags | {key for key in PLAN_OUTPUTS if written[key] == "true"}
     for job, runs in plan.items():
         assert evaluate(JOBS[job]["if"], outputs, event) is runs, job
 
@@ -1101,7 +1285,9 @@ def eligible(job: str, event: str, status: str) -> bool:
 
 
 def test_the_cancel_guard_covers_the_slow_jobs():
-    assert {"rust-static", "rust", *LANES, "docs-site"} <= set(CANCEL_GUARDED)
+    assert {"rust-static", "rust", "pytest", "test-tools", "rust-build-checks", "docs-site"} <= set(
+        CANCEL_GUARDED
+    )
 
 
 @pytest.mark.parametrize("job", CANCEL_GUARDED)
@@ -1112,16 +1298,27 @@ def test_a_job_that_guards_on_cancelled_runs_until_the_run_is_cancelled(job):
         assert not eligible(job, event, "cancelled")
 
 
-@pytest.mark.parametrize("job", sorted(LANES))
-def test_every_pytest_lane_fails_when_it_runs_as_root(job):
+@pytest.mark.parametrize("lane", sorted(LANES))
+def test_every_pytest_lane_fails_when_it_runs_as_root(lane):
     # The permission-refusal tests skip under root, and a skip passes. The guard must come
-    # before pytest, run on the same events, and reject uid 0.
+    # before pytest, run whenever the lane does, and reject uid 0.
+    job = "test-tools" if lane == "test-tools" else "pytest"
     steps = JOBS[job]["steps"]
     names = [step.get("name") for step in steps]
     guard = steps[names.index("Check that the job does not run as root")]
-    pytest_step = steps[names.index(f"Run the {job.removeprefix('test-')} pytest lane")]
+    pytest_step = steps[names.index(f"Run the {lane.removeprefix('test-')} pytest lane")]
     assert names.index(guard["name"]) < names.index(pytest_step["name"])
-    assert guard["if"] == pytest_step["if"]
+    if job == "test-tools":
+        assert guard["if"] == pytest_step["if"]
+    else:
+        # In the job with parts the lane runs only after the guard passed.
+        passed = steps_passed(job)
+        for event in ("pull_request", "merge_group", "schedule"):
+            outputs = {"force_all"}
+            assert evaluate(pytest_step["if"], outputs, event, extra=passed)
+            assert evaluate(guard["if"], outputs, event, extra=passed)
+            failed = {**passed, f"steps.{guard['id']}.outcome": "failure"}
+            assert not evaluate(pytest_step["if"], outputs, event, extra=failed)
     assert 'test "$(id -u)" -ne 0' in guard["run"]
 
 
@@ -1220,18 +1417,17 @@ def test_every_routed_job_runs_on_the_queue_with_no_class_matched(job, tmp_path)
 # These jobs warm a cache that only main saves; the merge-group run already tested the
 # same tree, and the nightly run scans main, so every other routed job skips on push.
 PUSH_JOBS = {
-    "test-contracts",
+    "pytest",
     "rust-static",
     "rust-cache-warm",
-    "rust-musl-build",
-    "rust-msrv",
-    "rust-macos-check",
+    "rust-build-checks",
     "action-contract",
     "docs-site",
 }
-# The jobs whose steps hold a suite: the push jobs, the pytest lanes, the archive shards and
-# the doctests job. The last two skip a push; rust-cache-warm only compiles there.
-SUITE_JOBS = PUSH_JOBS | {"test-sdk", "test-tools", "rust", "rust-doctests"}
+# The jobs whose steps hold a suite: the push jobs, the tooling lane, the archive shards and
+# the doctests job. The last two skip a push; rust-cache-warm only compiles there, and the
+# `pytest` job only builds the binary and downloads Vale.
+SUITE_JOBS = PUSH_JOBS | {"test-tools", "rust", "rust-doctests"}
 
 
 @pytest.mark.parametrize("job", ROUTED_JOBS)
@@ -1261,9 +1457,13 @@ def steps_of(job: str) -> list[tuple[str, str, dict]]:
 
 
 def step_runs_on(
-    step: dict, event: str, leg: str | None = None, row: dict | None = None
+    step: dict, event: str, leg: str | None = None, row: dict | None = None, job: str | None = None
 ) -> bool:
-    return evaluate(step["if"], set(), event, leg, row) if "if" in step else True
+    """Whether the step runs in a forced run whose earlier steps passed."""
+    if "if" not in step:
+        return True
+    passed = steps_passed(job) if job is not None and "steps" in JOBS.get(job, {}) else {}
+    return evaluate(step["if"], {"force_all"}, event, leg, row, extra=passed)
 
 
 def discovered_suites(jobs: set[str] = PUSH_JOBS) -> list[tuple[str, str, dict]]:
@@ -1319,16 +1519,19 @@ def running_suites(event: str) -> list[tuple[str, str, str, str | None, str | No
         if workflow != "test.yml" or "if" not in JOBS[job_id]
         or evaluate(JOBS[job_id]["if"], {"force_all"}, event)
         for row in rust_rows(event, job_id)
-        if step_runs_on(step, event, row.get("name") if row else None, row)
+        if step_runs_on(
+            step, event, row.get("name") if row else None, row, job_id if workflow == "test.yml" else None
+        )
     ]
 
 
 # Every suite a pull request and the queue must run, listed by hand. Deleting a suite
 # step, or adding one that is not listed here, fails the inventory test.
 REQUIRED_SUITES = {
-    ("test.yml", "test-sdk", "Run the sdk pytest lane"),
+    ("test.yml", "pytest", "Run the sdk pytest lane"),
     ("test.yml", "test-tools", "Run the tools pytest lane"),
-    ("test.yml", "test-contracts", "Run the contracts pytest lane"),
+    ("test.yml", "pytest", "Run the contracts pytest lane"),
+    ("test.yml", "pytest", "Run the live diagram adapter test"),
     ("test.yml", "rust", "Test"),
     ("test.yml", "rust-doctests", "Doctests"),
     ("test.yml", "rust-doctests", "Test the binaries that need the build tree"),
@@ -1341,12 +1544,10 @@ REQUIRED_SUITES = {
 
 
 def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
-    # Only the contracts lane runs on a push, to warm the cache; the other two lanes, the
-    # Rust shards and the doctests job skip it.
+    # Only the `pytest` job's contracts build and Vale download run on a push, to warm the
+    # caches; its suite steps, the tooling lane, the Rust shards and the doctests job skip it.
     on_push = {
-        suite
-        for suite in REQUIRED_SUITES
-        if suite[1] not in {"test-sdk", "test-tools", "rust", "rust-doctests"}
+        suite for suite in REQUIRED_SUITES if suite[0] != "test.yml" or suite[1] in PUSH_JOBS
     }
     found = [(w, j, step["name"]) for w, j, step in discovered_suites()]
     assert len(found) == len(on_push)
@@ -1412,10 +1613,10 @@ def test_a_push_to_main_compiles_the_rust_tests_it_does_not_run():
 
 @pytest.mark.parametrize(
     ("job", "step_name"),
-    [("test-contracts", "Build the slopvac binary"), ("docs-site", "Build the site")],
+    [("pytest", "Build the slopvac binary"), ("pytest", "Install Vale"), ("docs-site", "Build the site")],
 )
 def test_a_push_to_main_keeps_the_other_cache_warming_builds(job, step_name):
-    assert step_runs_on(warm_up_step(job, step_name), "push") is True
+    assert step_runs_on(warm_up_step(job, step_name), "push", job=job) is True
 
 
 @pytest.mark.parametrize("event", ["merge_group", "push", "workflow_dispatch"])
@@ -2717,19 +2918,21 @@ def test_a_seed_only_change_runs_the_lock_check_but_no_rust_job():
 
 
 def test_the_fuzz_lock_step_needs_no_rust_cache_or_workspace_build():
-    # Only the plugin steps build, and only when a plugin changed: every other change runs
-    # the job without a cache restore or a workspace build.
-    steps = JOBS["quick-lint"]["steps"]
+    # A fuzz-lock change alone runs fast-checks without a cache restore or a workspace build:
+    # only the generated part, the debug binary on a miss and a changed plugin build.
+    steps = JOBS["fast-checks"]["steps"]
     builds = [
         s
         for s in steps
         if "rust-cache" in s.get("uses", "")
-        or re.search(r"\bcargo (build|test|nextest)\b", s.get("run", ""))
+        or re.search(r"\bcargo (build|run|test|nextest)\b", s.get("run", ""))
     ]
     assert builds
+    # The binary restore skips without the `docs` class, and no plugin changed.
+    context = {**steps_passed("fast-checks"), "steps.binary.outcome": "skipped"}
     for step in builds:
-        assert step["name"].startswith("Plugins: ")
-        assert step["if"] == "steps.select.outputs.changed == 'true'"
+        assert not evaluate(step["if"], {"fuzz-locks"}, extra=context), step["name"]
+    assert part_runs("fast-checks", "Fuzz locks match the workspace lock", {"fuzz-locks"})
 
 
 @pytest.mark.parametrize(
@@ -2763,11 +2966,8 @@ PUSH_ONLY = {"rust-cache-warm"}
 
 FAST_KEYS = frozenset(
     {
-        "quick-lint",
-        "hooks",
-        "lint",
+        "fast-checks",
         "rust-static",
-        "generated",
         "static-checks",
     }
 )
@@ -2776,16 +2976,13 @@ SLOW_KEYS = frozenset(
         "rust-cache-warm",
         "rust",
         "rust-doctests",
-        *LANES,
-        "rust-msrv",
-        "rust-macos-check",
-        "markdown-audit",
+        "pytest",
+        "test-tools",
+        "rust-build-checks",
         "docs-site",
         "a11y",
         "action-contract",
-        "diagram-adapter",
         "codeql",
-        "rust-musl-build",
         "heavy",
     }
 )
@@ -2821,8 +3018,8 @@ def test_ci_plan_marks_exactly_the_listed_keys_fast():
 
 def test_ci_plan_stages_names_each_key_by_its_stage():
     stages = load_ci_plan().stages
-    assert stages({"lint": False, "rust": True, "heavy": False}) == {
-        "lint": "fast",
+    assert stages({"fast-checks": False, "rust": True, "heavy": False}) == {
+        "fast-checks": "fast",
         "rust": "slow",
         "heavy": "slow",
     }

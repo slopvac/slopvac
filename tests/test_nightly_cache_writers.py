@@ -33,13 +33,17 @@ MAIN = "${{ github.ref == 'refs/heads/main' }}"
 
 # (test.yml job, nightly.yml job, the cache key that both must save)
 WRITERS = [
-    ("quick-lint", "plugins-check", "plugins"),
-    ("generated", "cache-generated", "generated"),
+    ("fast-checks", "plugins-check", "plugins"),
+    ("fast-checks", "cache-generated", "generated"),
 ]
 
 
-def cache_step(job: dict) -> dict:
-    steps = [s for s in job["steps"] if s.get("uses", "").startswith(RUST_CACHE)]
+def cache_step(job: dict, key: str) -> dict:
+    steps = [
+        s
+        for s in job["steps"]
+        if s.get("uses", "").startswith(RUST_CACHE) and s["with"].get("key") == key
+    ]
     assert len(steps) == 1
     return steps[0]
 
@@ -64,7 +68,7 @@ def test_the_nightly_plugin_job_exists_and_checks_every_plugin():
 
 def test_the_nightly_plugin_steps_are_the_pr_steps():
     # Same script, same inputs: the run and release steps may not fork from test.yml's.
-    tested = TEST["quick-lint"]
+    tested = TEST["fast-checks"]
     nightly = NIGHTLY["plugins-check"]
     for name in (
         "Plugins: Build the slopvac binary",
@@ -73,7 +77,11 @@ def test_the_nightly_plugin_steps_are_the_pr_steps():
         "Plugins: Download and verify the latest v3 release",
         "Plugins: Validate, test and double-build with the release binary",
     ):
-        assert named(nightly, name) == named(tested, name), name
+        # The merged job gates each step on its own setup (`if`) and names some (`id`).
+        def body(step: dict) -> dict:
+            return {k: v for k, v in step.items() if k not in ("if", "id")}
+
+        assert body(named(nightly, name)) == body(named(tested, name)), name
 
 
 def test_the_nightly_plugin_job_checks_head_and_the_latest_release():
@@ -86,8 +94,8 @@ def test_the_nightly_plugin_job_checks_head_and_the_latest_release():
 
 @pytest.mark.parametrize(("tested", "nightly", "key"), WRITERS)
 def test_the_nightly_job_saves_the_cache_key_that_test_yml_restores(tested, nightly, key):
-    a = cache_step(TEST[tested])["with"]
-    b = cache_step(NIGHTLY[nightly])["with"]
+    a = cache_step(TEST[tested], key)["with"]
+    b = cache_step(NIGHTLY[nightly], key)["with"]
     assert a == b
     assert a["key"] == key
     # Without the job id the key no longer depends on which job writes it.
@@ -100,9 +108,9 @@ def test_the_nightly_job_saves_the_cache_key_that_test_yml_restores(tested, nigh
 
 
 def test_the_plugin_and_generated_keys_differ():
-    assert (
-        cache_step(TEST["quick-lint"])["with"]["key"]
-        != cache_step(TEST["generated"])["with"]["key"]
+    # One job holds both caches, so each step is found by its own key.
+    assert cache_step(TEST["fast-checks"], "plugins") is not cache_step(
+        TEST["fast-checks"], "generated"
     )
 
 

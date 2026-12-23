@@ -320,7 +320,9 @@ def rust_cache_steps() -> dict[tuple[str, str], dict]:
         for name, job in load(workflow)["jobs"].items():
             for step in job.get("steps", []):
                 if step.get("uses", "").startswith("Swatinem/rust-cache@"):
-                    found[(workflow, name)] = step
+                    # fast-checks holds two caches: the generated part's and the plugin checks'.
+                    part = ":plugins" if step.get("name", "").startswith("Plugins:") else ""
+                    found[(workflow, name + part)] = step
     return found
 
 
@@ -331,31 +333,39 @@ RUST_CACHE_STEPS = rust_cache_steps()
 def test_every_rust_cache_step_is_checked():
     assert set(RUST_CACHE_STEPS) == {
         ("test.yml", "rust-static"),
-        ("test.yml", "generated"),
         ("test.yml", "rust-cache-warm"),
         ("test.yml", "rust"),
         ("test.yml", "rust-doctests"),
-        ("test.yml", "rust-musl-build"),
+        ("test.yml", "rust-build-checks"),
         ("heavy.yml", "rust"),
-        ("test.yml", "rust-msrv"),
-        ("test.yml", "rust-macos-check"),
-        ("test.yml", "test-contracts"),
-        ("test.yml", "quick-lint"),
+        ("test.yml", "pytest"),
+        ("test.yml", "fast-checks"),
+        ("test.yml", "fast-checks:plugins"),
         ("docs-site.yml", "build"),
         ("action-test.yml", "action"),
     }
+
+
+# The shards and the doctests restore rust-cache-warm's entry and never save. The two caches of
+# fast-checks save only on main, where nightly.yml writes the same keys (the job skips pushes).
+RESTORE_ONLY = {("test.yml", "rust-doctests"), ("test.yml", "rust")}
 
 
 @pytest.mark.parametrize(
     ("context", "saves"),
     [(PUSH_MAIN, "true"), (NIGHTLY, "true"), (PULL_REQUEST, "false"), (MERGE_GROUP, "false")],
 )
-@pytest.mark.parametrize(
-    "where", sorted(set(RUST_CACHE_STEPS) - {("test.yml", "rust-doctests"), ("test.yml", "rust")})
-)
+@pytest.mark.parametrize("where", sorted(set(RUST_CACHE_STEPS) - RESTORE_ONLY))
 def test_rust_cache_is_saved_only_from_main(where, context, saves):
     step = RUST_CACHE_STEPS[where]
     assert evaluate(step["with"]["save-if"], ctx(context)) == saves
+
+
+def test_the_fast_checks_caches_use_the_keys_that_nightly_writes():
+    generated = RUST_CACHE_STEPS[("test.yml", "fast-checks")]["with"]
+    plugins = RUST_CACHE_STEPS[("test.yml", "fast-checks:plugins")]["with"]
+    assert (generated["key"], plugins["key"]) == ("generated", "plugins")
+    assert generated["add-job-id-key"] == plugins["add-job-id-key"] == "false"
 
 
 def test_the_shards_and_doctests_restore_the_cache_the_warm_up_job_saves():
@@ -468,7 +478,7 @@ def test_the_rust_shards_take_their_count_and_profile_from_the_plan():
         ("pull_request", "-p a", ("filtered", "-p a -p b -p c -p d"), 6, "ci-pr"),
         # A selection of every test runs every leg, however few crates cargo-delta named.
         ("pull_request", "-p a", "all", 6, "ci-pr"),
-        ("merge_group", "--workspace", "all", 8, "ci"),
+        ("merge_group", "--workspace", "all", 6, "ci"),
         ("workflow_dispatch", "--workspace", "all", 6, "ci-pr"),
         ("schedule", "--workspace", "all", 6, "ci-pr"),
     ],
@@ -494,7 +504,7 @@ def test_every_event_tests_rust_on_linux_x64_in_the_planned_shards():
     assert strategy["fail-fast"] == "false"
     for context in (PULL_REQUEST, NIGHTLY, MANUAL):
         assert matrix_axis("rust", "part", context) == [1, 2, 3, 4, 5, 6]
-    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6, 7, 8]
+    assert matrix_axis("rust", "part", MERGE_GROUP) == [1, 2, 3, 4, 5, 6]
 
 
 def rust_row(name, part=None):
@@ -559,7 +569,7 @@ def test_heavy_rust_cache_is_never_saved_off_main(context):
         assert got == "false"
 
 
-@pytest.mark.parametrize("workflow", ["test.yml", "lint.yml", "nightly.yml"])
+@pytest.mark.parametrize("workflow", ["test.yml", "nightly.yml"])
 def test_no_job_condition_excludes_merge_group_by_ref_or_pull_request_only(workflow):
     for name, job in load(workflow)["jobs"].items():
         condition = str(job.get("if", ""))
@@ -569,7 +579,7 @@ def test_no_job_condition_excludes_merge_group_by_ref_or_pull_request_only(workf
 
 
 def test_agnix_diff_base_uses_the_merge_group_base():
-    lint = load("lint.yml")["jobs"]["lint-suites"]
+    lint = load("test.yml")["jobs"]["fast-checks"]
     env = next(
         s for s in lint["steps"] if s.get("name") == "workflow-lint: check the PR agnix inputs"
     )["env"]
@@ -1000,9 +1010,9 @@ def test_the_changes_job_fetches_history_for_the_diff_base():
     assert SCOPE_STEP["env"]["BASE_REF"] == "${{ github.base_ref }}"
 
 
-# --- the security checks of Quick checks -----------------------------------------
+# --- the security checks of Fast checks ------------------------------------------
 
-QUICK_STEPS = TEST_JOBS["quick-lint"]["steps"]
+QUICK_STEPS = TEST_JOBS["fast-checks"]["steps"]
 TREE_SCAN = [
     "gitleaks", "dir", ".", "--redact", "--no-banner", "--exit-code", "1",
     "--config", ".gitleaks.toml",
@@ -1059,15 +1069,15 @@ def test_the_security_checks_run_before_any_code_from_the_checkout():
     ids=["merge_group", "pull_request", "dispatch"],
 )
 def test_the_dependency_review_runs_in_the_queue_and_fails_closed(context, reviews):
-    # The review is a step of quick-lint, which every queue entry runs (the plan keeps it on),
+    # The review is a step of fast-checks, which every queue entry runs (the plan keeps it on),
     # so a failed review fails the job and the gate. Nothing lets it fail softly.
     review = QUICK_STEPS[_checkout_index(QUICK_STEPS) + 2]
-    assert condition(review["if"], ctx(context)) is reviews
+    assert evaluate_expr(review["if"], flat(context)) is reviews
     for step in QUICK_STEPS[: _checkout_index(QUICK_STEPS) + 3]:
         assert "continue-on-error" not in step
-    assert "continue-on-error" not in TEST_JOBS["quick-lint"]
-    assert not condition(TEST_JOBS["quick-lint"]["if"], ctx(PUSH_MAIN))
-    assert condition(TEST_JOBS["quick-lint"]["if"], ctx(MERGE_GROUP))
+    assert "continue-on-error" not in TEST_JOBS["fast-checks"]
+    assert not condition(TEST_JOBS["fast-checks"]["if"], ctx(PUSH_MAIN))
+    assert condition(TEST_JOBS["fast-checks"]["if"], ctx(MERGE_GROUP))
 
 
 @pytest.mark.parametrize(("workflow", "job"), [("test.yml", "static-checks"), ("nightly.yml", "supply-chain")])
@@ -1095,7 +1105,7 @@ def test_codeql_and_the_full_security_scans_run_nightly_and_on_manual_dispatch_o
     # CI runs CodeQL on a manual dispatch only, never on a pull request or the queue.
     # It is a slow job: it needs the fast jobs, and a failed fast job skips it.
     codeql = TEST_JOBS["codeql"]
-    assert "quick-lint" in codeql["needs"]
+    assert "fast-checks" in codeql["needs"]
     for context in (PULL_REQUEST, MERGE_GROUP, PUSH_MAIN, NIGHTLY):
         assert not evaluate_expr(codeql["if"], flat(context))
     assert evaluate_expr(codeql["if"], flat(MANUAL))

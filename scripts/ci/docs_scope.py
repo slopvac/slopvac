@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Decide how much of the documentation a docs gate lints on this event.
 
-The prose gate (`lint.yml`, job `prose`) and the Markdown audit (`markdown-audit.yml`) lint
+The prose gate and the Markdown audit (both parts of test.yml's `fast-checks` job) lint
 the whole tree. On a pull request that costs minutes for a diff of a few files, so they
 lint the changed documents there. Anything else keeps the whole tree: the merge queue, a
 push, a schedule and a manual run are the checks that cover what a pull request leaves out.
@@ -45,7 +45,8 @@ WHOLE_TREE_PREFIXES = (
     ".slopvac",
     "crates/slopvac-plugin-loader/core/",
     ".github/workflows/markdown-audit.yml",
-    ".github/workflows/lint.yml",
+    ".github/actions/markdown-audit/",
+    ".github/workflows/test.yml",
     "scripts/ci/markdown_audit_reports.py",
     "scripts/ci/docs_scope.py",
     TEMPLATE,

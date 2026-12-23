@@ -1,6 +1,6 @@
 """Run the audit step's real `run:` script against a stub linter in a temporary repository.
 
-The script is read from `.github/workflows/markdown-audit.yml` when the test runs, so a
+The script is read from `.github/actions/markdown-audit/action.yml` when the test runs, so a
 later edit to the step is the code under test. `uv` and `slopvac` are stubs on `PATH`: the
 `uv` stub runs the embedded Python with this interpreter, and the `slopvac` stub writes the
 report that a case asks for to the `--out` path of each scan.
@@ -18,7 +18,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-WORKFLOW = ROOT / ".github" / "workflows" / "markdown-audit.yml"
+ACTION = ROOT / ".github" / "actions" / "markdown-audit" / "action.yml"
 HOSTILE_NAME = "::error::pwned::add-mask::x"
 
 _STUB_SLOPVAC = f"""#!{sys.executable}
@@ -128,8 +128,8 @@ _STUB_UV = (
 
 
 def audit_script() -> str:
-    doc = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
-    steps = doc["jobs"]["inventory-and-audit"]["steps"]
+    doc = yaml.safe_load(ACTION.read_text(encoding="utf-8"))
+    steps = doc["runs"]["steps"]
     (step,) = [s for s in steps if s.get("name") == "Audit tracked Markdown"]
     return step["run"]
 
