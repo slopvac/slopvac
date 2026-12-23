@@ -165,7 +165,7 @@ From lowest priority to highest: core defaults, styles, the genre chain, `extend
 - Lints: clippy with workspace lints, and rustfmt.
 - Hygiene: cargo-deny, cargo-shear, typos, cargo-sort, Swatinem/rust-cache, and Renovate for cargo.
 - Hooks: prek.
-- Added later: cargo-llvm-cov, cargo-mutants on the diff, fuzzing of parsers, CodeQL, gungraun benchmarks, and an MSRV check.
+- Added later: cargo-llvm-cov, cargo-mutants on the diff, fuzzing of parsers, CodeQL and gungraun benchmarks.
 
 ### Generated documentation
 

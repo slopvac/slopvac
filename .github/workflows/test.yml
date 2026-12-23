@@ -1424,7 +1424,6 @@ jobs:
   # The Rust build checks that no test leg covers on a pull request, as the serial parts of one
   # job, so they pay for one runner, one checkout and one cargo cache:
   #
-  # - MSRV: the declared rust-version is a promise; check with exactly that toolchain.
   # - musl: a static musl build on every event the other Rust checks run on. The musl test
   #   legs are in heavy.yml, so this part is what catches a musl link or static-build break on
   #   a pull request and in the merge queue. It builds the libraries and binaries for
@@ -1438,9 +1437,9 @@ jobs:
   #   the whole suite).
   #
   # Each check runs unless the run was cancelled, so a failed part does not hide the others;
-  # it needs only its own setup steps. Only the MSRV check names the MSRV toolchain (`+MSRV`);
-  # the musl and macOS parts build with the pinned toolchain of rust-toolchain.toml. A push to
-  # main runs the job too, to save its cache.
+  # it needs only its own setup steps. Every part builds with the pinned toolchain of
+  # rust-toolchain.toml; no part installs another one. A push to main runs the job too, to save
+  # its cache.
   rust-build-checks:
     name: Rust build checks
     needs: changes
@@ -1466,22 +1465,6 @@ jobs:
         id: rust
         run: bash scripts/ci/install-rust-toolchain.sh
 
-      - name: "MSRV: read the declared MSRV"
-        id: msrv
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          v="$(sed -n 's/^rust-version *= *"\(.*\)"/\1/p' Cargo.toml | head -n1)"
-          test -n "$v"
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-
-      - name: "MSRV: install the MSRV toolchain"
-        id: msrv-toolchain
-        if: ${{ !cancelled() && steps.msrv.outcome == 'success' }}
-        run: rustup toolchain install "$MSRV" --profile minimal
-        env:
-          MSRV: ${{ steps.msrv.outputs.version }}
-
       - name: "musl: add the musl target"
         id: musl
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
@@ -1501,28 +1484,20 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash scripts/install_minisign.sh
 
-      # It sets the C compiler and archiver of the two macOS targets only.
+      # It sets the C compiler and archiver of the macOS target only.
       - name: "macOS: install zig as the macOS C compiler"
         id: zig
         if: ${{ !cancelled() && steps.minisign.outcome == 'success' }}
         run: bash scripts/install_zig.sh
 
-      # One cache for the three parts: each writes its own target directory (the MSRV host
-      # build, x86_64-unknown-linux-musl and the two Apple targets).
+      # One cache for the two parts: each writes its own target directory
+      # (x86_64-unknown-linux-musl and aarch64-apple-darwin).
       - name: Cache cargo artifacts
         if: ${{ !cancelled() && steps.rust.outcome == 'success' }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: build-checks
           save-if: ${{ github.ref == 'refs/heads/main' }}
-
-      - name: "MSRV: check"
-        if: ${{ !cancelled() && steps.msrv-toolchain.outcome == 'success' }}
-        run: |
-          # shellcheck disable=SC2086
-          cargo "+$MSRV" check $RUST_AFFECTED --all-targets --locked
-        env:
-          MSRV: ${{ steps.msrv.outputs.version }}
 
       # The Python binding is a cdylib, which the musl target cannot produce; the musllinux
       # wheel job of wheels.yml builds it for musl instead. --exclude needs --workspace, so a

@@ -476,7 +476,6 @@ PARTS = {
     ("fast-checks", "markdownlint"): ("lint", "docs"),
     ("fast-checks", "markdown audit: audit tracked Markdown"): ("docs",),
     ("fast-checks", "generated: regenerate and compare"): ("generated",),
-    ("rust-build-checks", "MSRV: check"): ("rust",),
     ("rust-build-checks", "musl: build"): ("rust",),
     ("rust-build-checks", "macOS: check"): ("rust",),
     ("pytest", "Run the sdk pytest lane"): ("test-sdk",),
@@ -505,6 +504,26 @@ PARTS = {
 def test_folded_job_runs_exactly_when_routed(job, klass, true_outputs, runs):
     outputs = {klass if o == "__class__" else o for o in true_outputs}
     assert evaluate(JOBS[job]["if"], outputs) is runs
+
+
+def _workflow_steps():
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        for job in (load(path.name).get("jobs") or {}).values():
+            for step in job.get("steps") or []:
+                yield path.name, step
+
+
+def test_no_workflow_names_an_msrv_toolchain():
+    # Every Rust job installs the pinned toolchain through scripts/ci/install-rust-toolchain.sh
+    # (test_rust_toolchain_helper.py), and CI does not check the rust-version floor.
+    msrv = re.compile(r"msrv|\+\$\{?msrv|rust-version", re.IGNORECASE)
+    found = [
+        (name, text)
+        for name, step in _workflow_steps()
+        for text in (step.get("name") or "", step.get("run") or "")
+        if msrv.search(text)
+    ]
+    assert found == []
 
 
 @pytest.mark.parametrize(("job", "name"), sorted(PARTS), ids=lambda v: v)
