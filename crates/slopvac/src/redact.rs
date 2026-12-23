@@ -107,7 +107,8 @@ fn authority_host(after: &str) -> (&str, usize) {
 }
 
 /// The length of the RFC 3986 scheme that starts `text` (`ALPHA *( ALPHA / DIGIT / "+" / "-" /
-/// "." ) ":"`), without its `:`, or `None` when `text` does not start with one.
+/// "." ) ":"`), without its `:`, or `None` when `text` does not start with one. A Windows drive
+/// prefix, one letter and `:` followed by `/` or `\`, is no scheme on any OS.
 #[must_use]
 pub fn leading_scheme_len(text: &str) -> Option<usize> {
     let (end, delimiter) = text.char_indices().find(|&(i, c)| {
@@ -118,7 +119,8 @@ pub fn leading_scheme_len(text: &str) -> Option<usize> {
         };
         !allowed
     })?;
-    (end > 0 && delimiter == ':').then_some(end)
+    let drive = end == 1 && text[2..].starts_with(['/', '\\']);
+    (end > 0 && delimiter == ':' && !drive).then_some(end)
 }
 
 /// A config value that is a URL, as the explain output shows it: no user-info, query or fragment.
@@ -171,9 +173,9 @@ pub fn redact_url_value(text: &str) -> String {
 ///
 /// `url` says whether a URL was recognized in `original`. The entry is placed from `original`,
 /// relative to `base`, so the label says external exactly when the physical file is outside
-/// `root`. An external label names the physical file, without the query and fragment of a URL
-/// when one was recognized. When that name is the authority after `//`, it comes from
-/// `redacted` instead, so it holds no user-info.
+/// `root`; the physical path decides nothing else. With a URL, the whole label is spelled from
+/// `redacted`: an external one is `<external>/` and the last path segment of `redacted`, never a
+/// name taken from the physical path, which may sit inside the query or fragment.
 /// An in-project label with no URL is the physical path; with
 /// a URL it is spelled from `redacted`, never from the physical path, whose `://` resolves to
 /// `:/` and so no longer reads as a URL that a later cut would recognize.
@@ -186,20 +188,14 @@ pub fn path_setting_label(
     root: &Path,
 ) -> String {
     let physical = shown_path(&base.join(original), root);
-    if let Some(name) = physical.strip_prefix("<external>/") {
+    if physical.starts_with("<external>/") {
         if !url {
             return physical;
         }
-        // A name that is the authority after a `//` can hold user-info, so it is spelled from
-        // the redacted text, whose last component is what is left of that authority.
-        if original.contains(&format!("//{name}")) {
-            let left = Path::new(redacted)
-                .file_name()
-                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            return format!("<external>/{left}");
-        }
-        let name = name.split(['?', '#']).next().unwrap_or_default();
-        return format!("<external>/{name}");
+        let left = Path::new(redacted)
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        return format!("<external>/{left}");
     }
     if !url {
         return physical;
@@ -602,12 +598,28 @@ mod tests {
         assert_eq!(redact_authorityless_urls(given), want);
     }
 
+    #[rstest]
+    #[case::drive_backslash("C:\\drafts\\notes#draft.toml", None)]
+    #[case::drive_slash("c:/drafts/notes?draft.toml", None)]
+    #[case::drive_double_slash("C://host/x", None)]
+    #[case::one_letter_opaque("x:y", Some(1))]
+    #[case::two_letters("ab://host", Some(2))]
+    fn leading_scheme_len_never_reads_a_windows_drive_as_a_scheme(
+        #[case] given: &str,
+        #[case] want: Option<usize>,
+    ) {
+        assert_eq!(leading_scheme_len(given), want);
+        if want.is_none() {
+            assert_eq!(redact_url_value(given), given);
+        }
+    }
+
     proptest::proptest! {
         /// With a path and user-info free of `?` and `#`, the result equals the URL without
         /// user-info, query and fragment. Each carries a unique marker no other part can hold.
         #[test]
         fn redact_url_value_drops_user_info_query_and_fragment_and_keeps_the_rest(
-            scheme in "[a-z][a-z0-9+.-]{0,6}",
+            scheme in "[a-z][a-z0-9+.-]{1,6}",
             user in "UIN[a-z0-9:'_~!$&()*+,;=%.-]{0,8}",
             host in "[a-z]{1,8}\\.example",
             path in "(/[a-z0-9'@:_~!$&()*+,;=%.-]{0,6}){1,3}",
@@ -629,7 +641,7 @@ mod tests {
         /// may be empty. No marker may survive, and the bare scheme is an allowed result.
         #[test]
         fn redact_url_value_never_leaks_a_marker_placed_after_an_at_sign(
-            scheme in "[a-z][a-z0-9+.-]{0,6}",
+            scheme in "[a-z][a-z0-9+.-]{1,6}",
             user in proptest::option::of("UIN[a-z0-9:'_~!$&()*+,;=%.#?-]{0,8}"),
             host in "[a-z]{1,8}\\.example",
             path in "(/[a-z0-9'@:_~!$&()*+,;=%.-]{0,6}){0,3}",

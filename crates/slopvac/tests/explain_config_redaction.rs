@@ -306,6 +306,7 @@ fn a_path_setting_through_a_link_to_an_outside_directory_shows_as_external() -> 
 
 /// A link whose own name holds `:?` and points outside the project shows as external: the value
 /// is resolved as a path before any URL cut, so the cut at `?` cannot make it look in-project.
+/// The label is spelled from the redacted URL `lists:`, not from the file the link names.
 #[cfg(unix)]
 #[test]
 fn a_path_setting_naming_a_link_with_a_colon_query_in_its_name_shows_as_external() -> TestResult {
@@ -319,7 +320,7 @@ fn a_path_setting_naming_a_link_with_a_colon_query_in_its_name_shows_as_external
     let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
     assert_eq!(
         setting(&doc, "terms.files")?["value"],
-        json!(["<external>/list.toml"]),
+        json!(["<external>/lists:"]),
         "{doc}"
     );
     Ok(())
@@ -460,24 +461,104 @@ fn an_external_url_path_setting_with_user_info_shows_only_the_host(
 }
 
 /// An unresolved child under a URL-shaped link to an outside directory shows as external: it is
-/// classified from the original text, before the cut at `?` can make it look in-project.
+/// classified from the original text, and its label comes from the text before the query, never
+/// from a name inside the query.
 #[cfg(unix)]
 #[test]
 fn an_unresolved_child_under_a_url_shaped_link_to_an_outside_directory_shows_as_external()
 -> TestResult {
     let outside = tempfile::tempdir()?;
-    let dir = project_with(
-        "schema_version = 3\n[terms]\nfiles = [\"link:?token=REDACT_ME/child.toml\"]\n",
-    )?;
-    std::os::unix::fs::symlink(outside.path(), dir.path().join("link:?token=REDACT_ME"))?;
+    let dir =
+        project_with("schema_version = 3\n[terms]\nfiles = [\"link:?token=prefix/REDACT_ME\"]\n")?;
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("link:?token=prefix"))?;
     let json_out = explain(dir.path(), &["--format", "json", "a.md"]);
     let doc: Value = serde_json::from_str(&json_out)?;
     assert_eq!(
         setting(&doc, "terms.files")?["value"],
-        json!(["<external>/child.toml"]),
+        json!(["<external>/link:"]),
         "{doc}"
     );
     assert!(!json_out.contains("REDACT_ME"), "{json_out}");
+    Ok(())
+}
+
+/// A URL entry whose scheme directory links outside the project, with a token after a `/` in its
+/// query, shows as `<external>/` and the last path segment of the redacted URL, in both forms,
+/// for each path setting, as the value and as the value it replaces (config.md, section 1.4.1).
+#[cfg(unix)]
+#[rstest]
+fn an_external_url_path_setting_labels_from_the_redacted_url(
+    #[values("files", "blocklists")] key: &str,
+    #[values(false, true)] overridden: bool,
+) -> TestResult {
+    let url = "https://example.test/list.toml?token=prefix/REDACT_ME";
+    let outside = tempfile::tempdir()?;
+    let extends = if overridden {
+        "extends = [\"base/base.toml\"]\n"
+    } else {
+        ""
+    };
+    let dir = project_with(&format!(
+        "schema_version = 3\n{extends}[terms]\n{key} = [\"{url}\"]\n"
+    ))?;
+    std::os::unix::fs::symlink(outside.path(), dir.path().join("https:"))?;
+    if overridden {
+        fs::create_dir(dir.path().join("base"))?;
+        fs::write(
+            dir.path().join("base/base.toml"),
+            format!("schema_version = 3\n[terms]\n{key} = [\"{url}\"]\n"),
+        )?;
+        std::os::unix::fs::symlink(outside.path(), dir.path().join("base/https:"))?;
+    }
+    let json_out = explain(dir.path(), &["--format", "json", "a.md"]);
+    let doc: Value = serde_json::from_str(&json_out)?;
+    let entry = setting(&doc, &format!("terms.{key}"))?;
+    assert_eq!(entry["value"], json!(["<external>/list.toml"]), "{doc}");
+    let text = explain(dir.path(), &["a.md"]);
+    assert!(
+        text.contains(&format!("terms.{key} = [\"<external>/list.toml\"]")),
+        "{text}"
+    );
+    if overridden {
+        assert_eq!(
+            entry["replaced"][0]["value"],
+            json!(["<external>/list.toml"]),
+            "{doc}"
+        );
+        assert!(
+            text.contains("replaced [\"<external>/list.toml\"]"),
+            "{text}"
+        );
+    }
+    assert!(!json_out.contains("REDACT_ME"), "{json_out}");
+    assert!(!text.contains("REDACT_ME"), "{text}");
+    Ok(())
+}
+
+/// A Windows drive prefix is no URL scheme on any OS, so a name after it keeps its `#` and `?`.
+#[cfg(unix)]
+#[rstest]
+#[case::backslash("C:\\drafts\\notes#draft.toml")]
+#[case::slash("C:/drafts/notes?draft.toml")]
+fn a_windows_drive_path_setting_shows_whole(#[case] name: &str) -> TestResult {
+    let dir = project_with(&format!(
+        "schema_version = 3\n[terms]\nfiles = [{name:?}]\n"
+    ))?;
+    let file = dir.path().join(name);
+    if let Some(parent) = file.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&file, "")?;
+    let doc: Value = serde_json::from_str(&explain(dir.path(), &["--format", "json", "a.md"]))?;
+    assert_eq!(
+        setting(&doc, "terms.files")?["value"],
+        json!([name]),
+        "{doc}"
+    );
+    let text = explain(dir.path(), &["a.md"]);
+    // The text form escapes each `\` of the JSON spelling once more for the terminal.
+    let shown = json!(name).to_string().replace('\\', "\\\\");
+    assert!(text.contains(&format!("terms.files = [{shown}]")), "{text}");
     Ok(())
 }
 
