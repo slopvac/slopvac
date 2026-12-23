@@ -114,8 +114,10 @@ jobs:
           install -m 0755 "$(command -v uv)" "$HOME/.local/bin/uv"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
+      # Offline, `uv python find` matches the request each pack's slopvac-plugin.toml makes
+      # (`python = "3.12"`): a managed 3.14 does not satisfy it.
       - name: Install a uv-managed Python for the managed packs
-        run: uv python install 3.14
+        run: uv python install 3.12
 
       - name: Type-check the TypeScript validation plugins
         working-directory: packages/slopvac-plugin-ts

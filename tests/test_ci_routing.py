@@ -3319,3 +3319,18 @@ def test_the_validation_plugins_job_puts_uv_in_a_trusted_directory_before_the_ma
         'install -m 0755 "$(command -v uv)" "$HOME/.local/bin/uv"',
         'echo "$HOME/.local/bin" >> "$GITHUB_PATH"',
     ]
+
+
+def test_the_managed_python_is_the_one_every_python_pack_requests():
+    # Offline, `uv python find` accepts only a managed interpreter that matches the pack's own
+    # request, so installing another version leaves managed::<pack> with sync-failed.
+    packs = (ROOT / "examples/validation-plugins/python").glob("*/slopvac-plugin.toml")
+    wanted = {tomllib.loads(p.read_text())["plugin"]["python"] for p in packs}
+    steps = load("validation-plugins.yml")["jobs"]["validation-plugins"]["steps"]
+    installed = [
+        shlex.split(str(s["run"]))[3:]
+        for s in steps
+        if str(s.get("run", "")).startswith("uv python install ")
+    ]
+    assert len(wanted) == 1
+    assert installed == [sorted(wanted)]
