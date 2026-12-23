@@ -16,6 +16,21 @@ The site generator is Starlight (Astro), in `site/`. The build first writes plai
 
 The base path comes from `site_url`. `DOCS_BASE` overrides it for a preview build or for the subpath link check.
 
+## Landing page
+
+The site root, `/`, is a standalone Astro page outside Starlight's layout. `scripts/docs/landing.py` assembles it during `--starlight site`, and `scripts/docs/starlight.py` writes it to `site/src/pages/index.astro`, which git ignores. `site/src/styles/landing.css` and `fonts.css` style it, `site/src/scripts/landing.js` runs the copy buttons and the before-and-after switch, and `site/src/csp.mjs` holds the Content-Security-Policy that it shares with the Starlight pages. The fonts in `site/src/fonts/` are Fraunces, Source Serif 4 and Courier Prime, bundled under the SIL Open Font License 1.1 (`site/src/fonts/OFL.txt`).
+
+The hand-written copy is `docs/landing.md`. Its top-level heading is the headline, the only place that string is written. Under it come the lede, the two hero links, the agent's prompt as a block quote and the caption of the rewrite. Each `##` heading after that opens a section, and its first line names the section's layout, `<!-- landing: inputs -->`, `agents`, `runs`, `tune`, `plugins` or `next`, in that order. A `<!-- landing: footer -->` line opens the footer. Each layout reads a fixed set of blocks: paragraphs, one-line list items, `###` headings, block quotes and fences. The build stops when a block is missing or left over.
+
+No number or format list on the page is typed by hand:
+
+- A `{{name}}` placeholder in the copy expands to a count or a list from the code. `landing.build` names each one; among them are the rules and categories of the `core` data plugin, the harnesses and the agent-setup URL from `docs/site.toml`. An unknown or unused placeholder stops the build.
+- The sentence with its findings, score and exit codes, the house-style files with their findings and the plugin transcript come from `tests/docs/scenarios/landing.toml`, run against the checkout's binary. The build stops when the run differs from the fixture.
+- The format columns, the harness names and the hook kinds come from `scripts/docs/landing-facts.json`. `scripts/generated.py` writes it from the Rust registries (`cargo run -p slopvac --example landing-facts`), and its drift check fails when the file is stale. `landing.py` gives each registry id its words on the page. An id without words, or words for an id the registry lacks, stops the build.
+- The install command is the fixed line `uv tool install slopvac`. It names no version, and the build makes no lookup and takes no switch for it.
+
+A link in `docs/landing.md` names a page of the neutral tree, such as `guides/ci.md`, an API reference that the site build adds or one of the addresses that `landing.py` lists. The build rewrites a page link to its route, and stops on any other link, an image or raw HTML. After `astro build`, the docs-site job runs `scripts/docs/landing.py` on `site/dist`, which stops unless the built page holds one `h1` and its `h2` headings are the sections of `docs/landing.md` in order. The lychee check reads the built `index.html` with `--include-fragments=anchor-only`. `scripts/docs/lint_guides.py` lints the assembled page as plain Markdown with the repository's `slopvac.toml`, together with the guides.
+
 ## URL layout
 
 Everything below the API major lives under `/v3/`, so a future major version gets its own tree.

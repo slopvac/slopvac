@@ -137,3 +137,21 @@ run = [
   "scripts/perf/binary-budgets.toml",
   "--enforce",
 ]
+
+# The landing page's real-binary tests: the page built from the core plugin, the generated
+# facts and a real run of the landing scenario. A plain pytest run leaves them out
+# (pyproject.toml addopts). The release-gate workflow runs them on a release call and on a
+# pull request that changes the workflow's own paths. The site build on any pull request
+# also generates the page and stops when the run and fixture differ.
+[[command]]
+id = "landing-real"
+title = "Landing page from the core plugin and a real landing-scenario run"
+run = [
+  "python3",
+  "-m",
+  "pytest",
+  "-q",
+  "-m",
+  "landing_real",
+  "tests/docs/test_landing.py",
+]

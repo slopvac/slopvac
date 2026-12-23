@@ -1041,7 +1041,7 @@ def test_hostile_values_stay_inside_their_code_spans_in_the_site_pages(
     _write_styles(folder, body)
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(pack_inventory, "collect", _hostile_inventory(pack_inventory.collect))
-        assert _run(sources, "--starlight", str(_site(sources))) == 0
+        assert _run(sources, "--starlight", str(_site(sources)), "--no-landing") == 0
     page = _starlight_page(sources, "plugins/bundled/hostile/index.md")
     assert "| License | `](../` |\n| Homepage | `https://example.test/docs` |" in page
     parser = MarkdownIt("commonmark", {"html": True}).enable("table")
@@ -1058,7 +1058,7 @@ def test_link_like_text_in_a_code_span_is_not_checked_or_rewritten(
     pack = sources["packs"] / "style-pack"
     (pack / "slopvac-plugin.toml").write_text(body)
     (pack / "a](nothing.md)").write_text('schema_version = 3\ndescription = "x"\n')
-    assert _run(sources, "--starlight", str(_site(sources))) == 0
+    assert _run(sources, "--starlight", str(_site(sources)), "--no-landing") == 0
     page = _starlight_page(sources, "plugins/bundled/style-pack/index.md")
     assert "- styles: `a](nothing.md)`" in page
 
@@ -1077,7 +1077,7 @@ def test_link_like_text_in_a_rule_example_survives_the_site_rewrite(
         ],
     )
     monkeypatch.setattr(build_site, "rules_listing", lambda: linked)
-    assert _run(sources, "--starlight", str(_site(sources))) == 0
+    assert _run(sources, "--starlight", str(_site(sources)), "--no-landing") == 0
     page = _starlight_page(sources, "rules/more/no-link.md")
     assert "```text\nSee [the page](protocol.md) here.\n```" in page
 

@@ -1,4 +1,4 @@
-"""The docs-site link gate must fail on a broken link in a nested page, at both bases."""
+"""The docs-site link gate must fail on a broken link or anchor, at both bases."""
 
 from __future__ import annotations
 
@@ -28,14 +28,19 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def _site(tmp_path: Path, prefix: str, target: str) -> tuple[Path, Path]:
-    """A site whose nested page links to `target`; returns (link root, site dir)."""
+def _site(
+    tmp_path: Path, prefix: str, target: str, home: str = "/v3/index.html"
+) -> tuple[Path, Path]:
+    """A site whose nested page links to `target` and whose landing page links to
+    `home`; returns (link root, site dir)."""
     root = tmp_path / "root"
     dist = tmp_path / "dist"
     nested = dist / "v3" / "rules" / "deep"
     nested.mkdir(parents=True)
-    (dist / "index.html").write_text(f'<a href="{prefix}/v3/index.html">v3</a>')
+    (dist / "index.html").write_text(f'<a href="{prefix}{home}">v3</a>')
     (dist / "v3" / "index.html").write_text("<p>section index</p>")
+    (dist / "v3" / "guide").mkdir()
+    (dist / "v3" / "guide" / "index.html").write_text('<h2 id="present">Present</h2>')
     (nested / "page.html").write_text(f'<a href="{prefix}{target}">link</a>')
     root.mkdir()
     if prefix:
@@ -44,8 +49,10 @@ def _site(tmp_path: Path, prefix: str, target: str) -> tuple[Path, Path]:
     return dist, dist
 
 
-def _check(tmp_path: Path, prefix: str, target: str) -> subprocess.CompletedProcess[str]:
-    link_root, site = _site(tmp_path, prefix, target)
+def _check(
+    tmp_path: Path, prefix: str, target: str, home: str = "/v3/index.html"
+) -> subprocess.CompletedProcess[str]:
+    link_root, site = _site(tmp_path, prefix, target, home)
     env = {
         **os.environ,
         "LINK_ROOT": str(link_root),
@@ -68,6 +75,27 @@ def test_a_broken_link_on_a_nested_page_fails_the_check(tmp_path, prefix):
     assert result.returncode != 0, result.stdout + result.stderr
     # The maintainer sees which link broke without opening an artifact.
     assert "missing.html" in result.stderr
+
+
+@pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
+def test_a_broken_link_on_the_landing_page_fails_the_check(tmp_path, prefix):
+    result = _check(tmp_path, prefix, "/v3/index.html", home="/v3/gone/")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "gone" in result.stderr
+
+
+@pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
+def test_a_landing_link_to_a_missing_anchor_of_a_built_page_fails_the_check(tmp_path, prefix):
+    # The anchor is an id Astro would have to generate; the page is there, the id is not.
+    result = _check(tmp_path, prefix, "/v3/index.html", home="/v3/guide/index.html#absent")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "absent" in result.stderr
+
+
+@pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
+def test_a_landing_link_to_an_anchor_of_a_built_page_passes_the_check(tmp_path, prefix):
+    result = _check(tmp_path, prefix, "/v3/index.html", home="/v3/guide/index.html#present")
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])

@@ -64,6 +64,7 @@ def _build_site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
             "--schemas-dir", str(schemas),
             "--plugins-dir", str(tmp_path / "packs"),
             "--starlight", str(site),
+            "--no-landing",
         ]
     )  # fmt: skip
     assert code == 0
@@ -122,6 +123,7 @@ def test_stale_generated_pages_are_removed_on_rebuild(site_dir: Path) -> None:
             "--config", str(site_dir.parent / "site.toml"),
             "--schemas-dir", str(site_dir.parent / "schemas"),
             "--starlight", str(site_dir),
+            "--no-landing",
         ]
     )  # fmt: skip
     assert not stale.exists()

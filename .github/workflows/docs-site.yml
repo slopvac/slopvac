@@ -195,6 +195,11 @@ jobs:
         run: |
           npm ci
           npm run build
+      # Starlight renders a card title as a paragraph, so the page builds its own headings;
+      # the check reads the built page, and that OFL.txt sits beside the fonts. Lychee checks
+      # the link fragments below.
+      - name: Check the landing page headings
+        run: uv run python scripts/docs/landing.py site/dist
       - name: Build rustdoc
         env:
           RUSTDOCFLAGS: -D warnings

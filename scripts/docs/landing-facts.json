@@ -1,0 +1,132 @@
+{
+  "binary_formats": [
+    "docx",
+    "docm",
+    "dotx",
+    "dotm",
+    "pptx",
+    "pptm",
+    "ppsx",
+    "ppsm",
+    "potx",
+    "potm",
+    "xlsx",
+    "xlsm",
+    "xltx",
+    "xltm",
+    "odt",
+    "odp",
+    "ods",
+    "drawio-png",
+    "excalidraw-png",
+    "plantuml-png"
+  ],
+  "comment_languages": [
+    "c",
+    "clojure",
+    "cpp",
+    "csharp",
+    "css",
+    "dart",
+    "elixir",
+    "fsharp",
+    "go",
+    "haskell",
+    "java",
+    "javascript",
+    "julia",
+    "kotlin",
+    "less",
+    "lua",
+    "perl",
+    "php",
+    "powershell",
+    "proto",
+    "python",
+    "r",
+    "ruby",
+    "rust",
+    "scala",
+    "scss",
+    "shell",
+    "swift",
+    "toml",
+    "typescript"
+  ],
+  "harnesses": [
+    {
+      "agents": false,
+      "name": "agents",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": false,
+      "name": "codex",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": false,
+      "name": "omp",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": false,
+      "name": "kiro",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": true,
+      "name": "claude",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": true,
+      "name": "opencode",
+      "skills": true,
+      "steering": true
+    }
+  ],
+  "hook_kinds": [
+    "tagger",
+    "extractor",
+    "reporter",
+    "fixer",
+    "scorer",
+    "provider",
+    "recipe",
+    "binary-extractor"
+  ],
+  "prose_suffixes": [
+    ".md",
+    ".markdown",
+    ".mdx",
+    ".txt",
+    ".rst",
+    ".html"
+  ],
+  "report_formats": [
+    "text",
+    "pretty",
+    "full",
+    "json",
+    "github",
+    "sarif",
+    "rdjsonl",
+    "codeclimate",
+    "junit",
+    "checkstyle",
+    "markdown",
+    "html"
+  ],
+  "source_file_names": [
+    "brewfile",
+    "gemfile",
+    "rakefile",
+    "sconstruct"
+  ]
+}

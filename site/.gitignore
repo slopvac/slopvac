@@ -6,3 +6,6 @@ public/schemas/
 src/content/docs/v3/
 public/llms.txt
 public/llms-full.txt
+
+# Generated from docs/landing.md by scripts/docs/landing.py.
+src/pages/index.astro

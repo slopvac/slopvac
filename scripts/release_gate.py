@@ -94,6 +94,7 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
         "scripts/perf/binary-budgets.toml",
         "--enforce",
     ),
+    "landing-real": (*_PYTEST, "-m", "landing_real", "tests/docs/test_landing.py"),
 }
 MANDATORY_SUITES = tuple(TRUSTED_COMMANDS)
 

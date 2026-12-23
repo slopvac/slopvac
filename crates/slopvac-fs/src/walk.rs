@@ -79,6 +79,11 @@ impl ProseKind {
             .find(|(suffix, _)| lower.ends_with(suffix))
             .map(|&(_, kind)| kind)
     }
+
+    /// Every prose suffix, lower-cased and with its dot, such as `.md`, and its kind.
+    pub fn suffixes() -> impl Iterator<Item = (&'static str, Self)> {
+        PROSE.iter().copied()
+    }
 }
 
 #[cfg(test)]
