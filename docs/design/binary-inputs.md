@@ -43,7 +43,7 @@ Detection reads the signature first: the PNG magic, or `PK\x03\x04` for a ZIP. A
 
 One extraction contract serves two adapters. A native adapter calls first-party extractors in process. A wire adapter calls third-party extractors through the plugin host. Both adapters use one transport-independent validator.
 
-A new plugin hook kind, `binary-extractor/extract`, carries the request. Section 9 of the plugin protocol allows additive hook kinds. The bytes travel inline as base64 instead of as a path. Inline bytes need no shared filesystem, leave no time-of-check gap, and let the host cache by content hash.
+A new plugin hook kind, `binary-extractor/extract`, carries the request. Section 9 of the plugin protocol allows additive hook kinds. The bytes travel inline as Base64 instead of as a path. Inline bytes need no shared filesystem, leave no time-of-check gap, and let the host cache by content hash.
 
 Each extractor returns a list of segments:
 
@@ -71,7 +71,7 @@ The common `Span` in the plugin protocol schema is closed. The hook defines its 
 
 ### Transport limits
 
-The inline base64 encoding sets a hard ceiling. A 12 MiB file encodes to exactly 16 MiB, which equals the default `maxMessageBytes` before any JSON. So admissibility is computed on the full serialized request against the negotiated limit, not on the file size. Replies are bounded the same way, because extracted text plus JSON escaping can exceed a frame. 3.0 has no chunking. A file that does not fit in one message is incomplete for plugin extractors. The 30 second hook timeout applies, and the reply counts against the run budget.
+The inline Base64 encoding sets a hard ceiling. A 12 MiB file encodes to exactly 16 MiB, which equals the default `maxMessageBytes` before any JSON. So admissibility is computed on the full serialized request against the negotiated limit, not on the file size. Replies are bounded the same way, because extracted text plus JSON escaping can exceed a frame. 3.0 has no chunking. A file that does not fit in one message is incomplete for plugin extractors. The 30 second hook timeout applies, and the reply counts against the run budget.
 
 ## Segment-local positions
 
@@ -164,11 +164,11 @@ The design fixes these cases for ods:
 
 PNG extraction reads the chunks that known tools write:
 
-- draw.io: a `tEXt` chunk with keyword `mxfile`, whose value is URL-encoded XML. Inner pages are plain `mxGraphModel` or base64 of raw-deflated, URL-encoded XML.
+- draw.io: a `tEXt` chunk with keyword `mxfile`, whose value is URL-encoded XML. Inner pages are plain `mxGraphModel` or Base64 of raw-deflated, URL-encoded XML.
 - Excalidraw: a `tEXt` chunk with keyword `application/vnd.excalidraw+json`. The value is JSON with an `encoded` Latin-1 string, zlib-deflated when `compressed` is true.
 - PlantUML: an `iTXt` chunk with keyword `plantuml`. Before about October 2018 PlantUML used `zTXt`, so both are read. Samples from PlantUML 1.2026.10 (`iTXt`) and 1.2018.8 (`zTXt`) show raw source, not PlantUML-encoded text. A trailer that names the version follows the source.
 
-The walker checks CRCs and returns a fallible result with the five outcomes of the validator. The current draw.io code enables the DTD and swallows decode errors. Both change: the DTD is off and a malformed payload is incomplete.
+The walker checks CRCs and returns a fallible result with the five outcomes of the validator. The draw.io reader (`crates/slopvac-diagrams/src/drawio.rs`) refuses a DTD and reports a payload that does not decode as malformed, so the run is incomplete.
 
 ## Routing
 
@@ -236,7 +236,7 @@ Each row needs a proving fixture. The threat model owner adds them to `docs/cont
 
 The user approved all five recommendations on 2026-11-16:
 
-1. First-party extractors run in process through the native adapter, with conformance tests through the wire adapter. The alternative was bundled subprocess plugins, which cost a spawn and base64 encoding per file. In process, an extractor gives up crash and memory isolation: an abort or panic in it affects the host process. Its deadline is cooperative and checked between parts, while the host cancels and kills a subprocess plugin.
+1. First-party extractors run in process through the native adapter, with conformance tests through the wire adapter. The alternative was bundled subprocess plugins, which cost a spawn and Base64 encoding per file. In process, an extractor gives up crash and memory isolation: an abort or panic in it affects the host process. Its deadline is cooperative and checked between parts, while the host cancels and kills a subprocess plugin.
 2. PNG discovery uses `.drawio.png`, `.excalidraw.png` and explicit includes. The alternative was to sniff every PNG.
 3. Binary input on stdin is rejected in 3.0.
 4. Macro and template variants are included and read-only.
@@ -244,7 +244,7 @@ The user approved all five recommendations on 2026-11-16:
 
 ## Order of work
 
-Hard edges, in order:
+Each step needs the steps before it:
 
 1. Contract semantics, positions, `Finding.origin` and threat sign-off.
 2. Shared types and the validator.

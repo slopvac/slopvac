@@ -51,12 +51,12 @@ Use rayon for CPU work. Use dedicated threads for waiting work, joined by crossb
 | Option | Code | Dependencies | Size added |
 |---|---|---|---|
 | Hand-rolled OCI client on ureq | about 250 lines | 42 | 1.67 MB stripped |
-| `oci-client` on tokio | 71 lines | 180 | 5.4 MB |
+| `oci-client` on Tokio | 71 lines | 180 | 5.4 MB |
 | Plugin host on threads and crossbeam | 49 lines | 7 | not measured |
 | Plugin host on smol | 26 lines | 47 | not measured |
 
 - The ureq client did the anonymous token flow and pulled manifests and blobs with sha256 checks from `ghcr.io`. Push was tested on a local registry only, because GHCR push needs `write:packages`.
-- Rejected: tokio with `oci-client` (three times the size, 180 dependencies).
+- Rejected: Tokio with `oci-client` (three times the size, 180 dependencies).
 - Rejected: smol, which saved 23 lines but added 40 dependencies, and HTTP stayed blocking.
 
 ### 4. PCRE2 for regex
@@ -111,7 +111,7 @@ Distribute data and code plugins as OCI artifacts on GHCR or any registry. Ship 
 
 ### 10. Error and diagnostic rendering: thiserror, anyhow, annotate-snippets
 
-`thiserror` in libraries, `anyhow` in the binary, and `annotate-snippets` to render source diagnostics. This is the standard Rust split.
+`thiserror` in libraries, `anyhow` in the binary, and `annotate-snippets` to render source diagnostics. Library errors stay typed, and the binary adds context and renders them.
 
 ### 11. CLI and editor: clap and lsp-server
 
@@ -186,7 +186,7 @@ Rust types generate versioned JSON Schemas, published per API major version.
   - per document, `genre` and config sources;
   - per finding, `pack`, `contexts`, and `end_line`.
 
-Evidence: none from a spike. This follows the 2.x pydantic schema and the trial feedback. Detail: plan section "Data and API schema".
+Evidence: none from a spike. This follows the 2.x Pydantic schema and the trial feedback. Detail: plan section "Data and API schema".
 
 ### 20. Config precedence, nearest config, and front matter
 
@@ -225,7 +225,7 @@ Markdown uses `pulldown-cmark` and MDX uses `markdown-rs`. HTML uses `html5ever`
 - Reason: a scanner is hand-written C that keeps its own state in raw memory. Review found hangs and memory corruption in the F#, Kotlin and Swift scanners on hostile input. The Dart scanner also crashed on a multi-byte character at a read edge. Rust safety rules and parse budgets cannot contain C code.
 - Checks: the lexer is linear. The crate has a fuzz target, and a test fails if a linked grammar gains a scanner.
 - Rejected: tree-sitter with every grammar. It added 60 MiB to a release binary and put unaudited C scanners on the path of every source file.
-- Cost: the lexer reads docstrings lexically, without a parser. It extracts the Python string that opens a module, class or function body, the Elixir `@moduledoc`, `@doc` and `@typedoc` string values, and a Julia string on the line right before a top-level or module-level definition. A docstring form outside these rules stays a string, for example Elixir `@doc("...")` or a Julia docstring separated from its definition by a blank line.
+- Cost: the lexer reads docstrings lexically, without a parser. It extracts three forms. In Python, it takes the string that opens a module, class or function body. In Elixir, it takes the `@moduledoc`, `@doc` and `@typedoc` string values. In Julia, it takes a string on the line right before a top-level or module-level definition. A docstring form outside these rules stays a string, for example Elixir `@doc("...")` or a Julia docstring separated from its definition by a blank line.
 
 ### 23. Agent review
 
@@ -298,13 +298,13 @@ Native Windows is a 3.x feature (epic `slopvac-8l4.18.8`, label `release:3.x`).
 Decided 2026-11-16. 3.0 lints text inside Office and OpenDocument containers and inside PNG images that embed a diagram source. Formats: `docx`, `pptx`, `xlsx` and their macro and template variants (read-only), `odt`, `odp`, `ods`, and draw.io, Excalidraw and PlantUML PNG. EPUB and PDF are out of scope, as are Mermaid, tldraw and Inkscape images and encrypted files.
 
 - Engine: `Engine::lint_binary` takes `BinaryInput { path, bytes, format }`. Text input stays `&str`.
-- Extraction contract: a new plugin hook kind, `binary-extractor/extract`, sends bytes inline as base64. First-party extractors use the same contract in process, and wire conformance tests run them too. One validator separates valid-empty, no-source, unsupported, malformed and over-budget. Unsupported content inside a supported input is an `info` notice with exit 0, and the run stays complete. A malformed payload exits 2.
+- Extraction contract: a new plugin hook kind, `binary-extractor/extract`, sends bytes inline as Base64. First-party extractors use the same contract in process, and wire conformance tests run them too. One validator separates valid-empty, no-source, unsupported, malformed and over-budget. Unsupported content inside a supported input is an `info` notice with exit 0, and the run stays complete. A malformed payload exits 2.
 - Positions: segment-local coordinates drive matching, contexts, exclusions and fingerprints. The container byte range is provenance only. `Finding.origin` is an optional structure that carries the locator, label, segment id and local range.
 - Fix: `--fix` skips binary hosts with `SkipReason::BinaryHost`.
 - Limits: 256 MiB input, ZIP entry-count, size and ratio caps checked before expensive work, DTD off, and bounded PNG chunks. A breach exits 2.
 - Approved tradeoffs: in-process first-party extractors, PNG discovery only for `.drawio.png`, `.excalidraw.png` and explicit includes, no binary stdin, macro and template variants included, and xlsx and ods kept with a cell-occurrence model.
 - Evidence: a crate survey (`zip` has no read-side bomb guards; `roxmltree` can disable the DTD) and an adversarial review whose revisions are all adopted. No spike measured extraction speed. Samples of PNG files from PlantUML show that the chunk value is raw source, not PlantUML-encoded text.
-- Rejected: bundled subprocess plugins for first-party formats (a spawn plus base64 per file, in return for crash and memory isolation and host-enforced deadlines that the in-process extractors give up), sniffing every PNG, and a container byte offset as the finding position.
+- Rejected: bundled subprocess plugins for first-party formats (a spawn plus Base64 per file, in return for crash and memory isolation and host-enforced deadlines that the in-process extractors give up), sniffing every PNG, and a container byte offset as the finding position.
 - Tracking: epic `slopvac-8l4.20`, bead `slopvac-8l4.2.31`. Detail: [Binary container inputs](binary-inputs.md).
 
 ### 28. Renovate for dependency updates
@@ -315,7 +315,6 @@ Decided 2026-11-18. Supersedes decision 13. Renovate opens the version-update an
 - Removed: `.github/dependabot.yml` and the `dependabot/fetch-metadata` auto-merge workflow.
 - Config: `.github/renovate.json5`.
 - Amended 2026-12-11: auto-merge now goes through the merge queue (`platformAutomerge`). Only patch updates (not 0.x or v0.x) and `vulnerabilityAlerts` updates auto-merge. Minor, digest, pin, pinDigest, lock file maintenance and major updates stay manual.
-
 - Rejected: keeping decision 13. One tool owns both the version and the security update PRs, and Renovate groups and schedules them in one config.
 
 ## Consequences

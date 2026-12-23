@@ -1,6 +1,6 @@
 # Set up reviewdog review comments
 
-The slopvac Action can post findings as pull request review comments. A same-repository pull request needs one workflow. A fork pull request has a read-only token, so it needs two: one lints without write access, and one posts. This guide gives both. The input and report reference is [github-action.md](../ci/github-action.md).
+The slopvac action can post findings as pull request review comments. A same-repository pull request needs one workflow. A fork pull request has a read-only token, so it needs two: one lints without write access, and one posts. This guide gives both. The input and report reference is [github-action.md](../ci/github-action.md).
 
 ## Choose a setup
 
@@ -16,11 +16,17 @@ The exit code of `slopvac lint` is the gate in every setup. A reporter failure o
 
 <!-- embed: file/workflow-reviewdog -->
 
-These examples need the stable 3.0 release: an empty `version` installs a 2.x package, so set the `version:` input to the CLI version to use, as both snippets do. The gate lints the files that the pull request changed, because `changed-files-only: true` overrides `paths`. The token step runs only for pull requests from the same repository that Dependabot did not open. Any other pull request falls back to the read-only `github.token` and gets annotations. The Action's `github-token` defaults to `github.token`, so pass the App token when it exists; a workflow token with `pull-requests: write` would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks". Pin the action to a full commit SHA. With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request gets annotations. If posting the review fails, the action warns and falls back to annotations.
+These examples need the stable 3.0 release. An empty `version` installs a 2.x package, so set the `version:` input to the CLI version to use, as both snippets do.
+
+The gate lints the files that the pull request changed, because `changed-files-only: true` overrides `paths`. Pin the action to a full commit SHA.
+
+The token step runs only for pull requests from the same repository that Dependabot did not open. The action's `github-token` defaults to `github.token`, so pass the App token when it exists. A workflow token with `pull-requests: write` would break the [engineering.md](../engineering.md) rule that `GITHUB_TOKEN` only reads. Create the App as described under "Two workflows for forks".
+
+With `reporter: auto`, a pull request from the same repository that Dependabot or Renovate did not open gets a review with suggestions. Any other pull request falls back to the read-only `github.token` and gets annotations. If posting the review fails, the action warns and falls back to annotations.
 
 ## Two workflows for forks
 
-The first workflow runs on `pull_request` with read-only permissions. It lints, turns the Action's own reporting off, and uploads the findings as an artifact. It checks out and runs the pull request, so it must hold no secret.
+The first workflow runs on `pull_request` with read-only permissions. It lints, turns the action's own reporting off, and uploads the findings as an artifact. It checks out and runs the pull request, so it must hold no secret.
 
 ```yaml
 # .github/workflows/slopvac.yml
@@ -176,7 +182,7 @@ This second workflow is an adaptation of the `comment-v3` job of the `reviewdog.
 
 The write token is a GitHub App installation token with only `pull-requests: write`, minted in its own step after the artifact is handled (see [engineering.md](../engineering.md)). Create an App with that permission, install it on the repository, and store its client id as the variable `REVIEW_APP_CLIENT_ID` and its private key as the secret `REVIEW_APP_PRIVATE_KEY`. Do not use `github.token` for the comments. Without the App the comment job does not post, and the lint job still gates.
 
-Three details matter:
+In the second workflow:
 
 - The default-branch workflow runs the copy of `fork_review.py` on your default branch. A pull request cannot change it.
 - Comments land only on lines that the pull request adds (`-filter-mode=added`).

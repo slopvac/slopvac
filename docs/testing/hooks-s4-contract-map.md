@@ -1,12 +1,12 @@
 # Hook wiring S4 contract map
 
-Tests for the fixer (design r3 section 4 and the proposed contract text), written from the contract text alone. Run: `cargo nextest run -p slopvac --test 'hooks_s4_*'`. They fail on `origin/main` by design, because `[hooks]` is not built yet. `a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing` is an absence case and passes on main.
+Tests for the fixer (design r3 section 4 and its contract text), written from the contract text alone. Run them with `cargo nextest run -p slopvac --test 'hooks_s4_*'`. `a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing` is an absence case.
 
 Assumptions: a fix is the set of edits that name one finding index; `rules` take report-form ids (`core:<category>.<rule>`); a skipped fix is observed through the bytes on disk, because the contract names no report field for it.
 
 ## Not black-box testable
 
-- `Step` keeps its signature and gains no variant; the steps keep their order and error mapping; a change at the `Verify` step through the step hook. These are Rust API facts with no CLI surface, and the callback's signature is unspecified. The existing step-hook tests must run unchanged.
+- `Step` keeps its signature and gains no variant; the steps keep their order and error mapping; a change at the `Verify` step through the step hook. The step facts are Rust API facts with no CLI surface, and the callback's signature is unspecified. The existing step-hook tests must run unchanged.
 - A `Protected` skip of a plugin edit: no built-in rule reports a span across front matter, inline code or a code block, so a plugin edit cannot reach one.
 - `Refusal::TooLarge` at `MAX_FILE_BYTES` after a plugin fix: needs a file near 64 MiB.
 - "The hook does not run" for dry runs, unchanged text and HTML: the step hook is not observable. The tests assert no write (bytes, mtime).

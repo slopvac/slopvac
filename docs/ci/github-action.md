@@ -2,7 +2,7 @@
 
 The action installs slopvac, lints the files you choose, and reports the findings. The exit code of `slopvac lint` is the gate: the job passes or fails on it, whatever the reporters do. The action lives at the repository root, so the examples below apply as written.
 
-Pin the action to a full commit SHA, with the version as a trailing comment. The repository publishes no moving major tag such as `v3`, and its `v*` tags are immutable. Replace the placeholder with a SHA from `git ls-remote https://github.com/slopvac/slopvac 'refs/tags/v3.0.0' 'refs/tags/v3.0.0^{}'`. Copy it from the `^{}` row when that row is present (an annotated tag), otherwise from the plain row. Dependabot and Renovate update a SHA pin and its version comment together.
+Pin the action to a full commit SHA, with the version as a trailing comment. The repository publishes only immutable full-version tags such as `v3.0.0`, without a moving major tag such as `v3`. Replace the placeholder with a SHA from `git ls-remote https://github.com/slopvac/slopvac 'refs/tags/v3.0.0' 'refs/tags/v3.0.0^{}'`. Copy it from the `^{}` row when that row is present (an annotated tag), otherwise from the plain row. Dependabot and Renovate update a SHA pin and its version comment together.
 
 ```yaml
 permissions:
@@ -34,13 +34,15 @@ With `pull_request_target`, the default checkout holds only the base branch, so
 `changed-files-only: true` stops with an error. For a same-repository pull
 request, checking out `github.event.pull_request.head.sha` with
 `fetch-depth: 0` fixes that. `actions/checkout` refuses a fork head under this
-event by default. The Action then reads the pull request's own config and
-plugin lockfile while the job holds its secrets and token, so do that only for
-trusted contributors, with read-only `permissions` and no secrets in the job.
-Setting `changed-files-only: false` on a base-only checkout lints the base, not
-the pull request. The Action never fetches the pull request head itself. On a
-partial clone (`filter` set on `actions/checkout`), `changed-files-only` needs
-Git 2.45 or later; otherwise use a full clone. On Git older than 2.45, any
+event by default. With the head checked out, the action reads the pull request's
+own config and plugin lockfile while the job holds its secrets and token. Do
+that only for trusted contributors, with read-only `permissions` and no secrets
+in the job. Setting `changed-files-only: false` on a base-only checkout lints
+the base, not the pull request. The action lints only what the checkout step
+fetched.
+
+On a partial clone (`filter` set on `actions/checkout`), `changed-files-only`
+needs Git 2.45 or later; otherwise use a full clone. On Git older than 2.45, any
 partial-clone or promisor setting refuses it, including a promisor set to
 `false`.
 
@@ -52,7 +54,7 @@ partial-clone or promisor setting refuses it, including a promisor set to
 | SARIF | Code scanning, with the category set by `sarif-category` (default `slopvac`). Set `sarif: false` to skip it. |
 | Code Climate | The `slopvac-codeclimate` workflow artifact. Set `codeclimate: false` to skip it. |
 
-The `reporter` input takes `auto`, `review`, `annotations` or `none`. With `auto`, the action tries a review with suggestions on a pull request from the same repository that Dependabot or Renovate did not open. The action cannot see the token's permissions, so if reviewdog fails to post the review, for example on a read-only token, it logs a warning and posts annotations instead. In every other pull request it uses annotations, which need no write permission. On pushes it uses a check run. A reviewdog install or post failure only warns; the slopvac exit code stays the gate.
+The `reporter` input takes `auto`, `review`, `annotations` or `none`. With `auto`, the action tries a review with suggestions on a pull request from the same repository that Dependabot or Renovate did not open. The action cannot see the token's permissions. If reviewdog fails to post the review, for example on a read-only token, the action logs a warning and posts annotations instead. In every other pull request it uses annotations, which need no write permission. On pushes it uses a check run. A reviewdog install or post failure only warns; the slopvac exit code stays the gate.
 
 A separate `Sync plugins` step runs before the lint. When the working directory has a `.slopvac/plugins.lock` lockfile, the step runs `slopvac plugins sync`, which installs what the lockfile pins and checks each digest. Without a lockfile, the step prints a notice and passes. The notice does not show that the project needs no plugins. A project that depends on plugins must commit `.slopvac/plugins.lock`, so the step syncs them before the lint, which runs with `--offline`.
 
@@ -67,11 +69,11 @@ To fix a `lock-mismatch`, run `slopvac plugins sync` outside CI. It updates `.sl
 
 The step prints the binary's error line, then `plugins sync failed (status <n>)`. The lint step does not run after a failed sync, and `fail-on-findings: false` does not soften it.
 
-The lint steps always run with `--offline`. That is a launch policy: slopvac itself makes no network request, and the commands that need one refuse with `offline-network-needed`. It is not a sandbox. A trusted plugin has the user's rights and can still open a connection, and the host cannot detect that in 3.0 (see the [plugin protocol](../contract/plugin-protocol.md) and the assumptions of the [threat model](../../THREAT_MODEL.md)). Installing slopvac and syncing plugins use the network too.
+The lint steps always run with `--offline`. The flag is a launch policy: slopvac itself makes no network request, and the commands that need one refuse with `offline-network-needed`. It is not a sandbox. A trusted plugin has the user's rights and can still open a connection, and the host cannot detect that in 3.0 (see the [plugin protocol](../contract/plugin-protocol.md) and the assumptions of the [threat model](../../THREAT_MODEL.md)). Installing slopvac and syncing plugins use the network too.
 
 Set `fail-on-findings: false` to report without failing the job. That softens only exit 1. An incomplete check (exit 2), any other exit status and a crash from a signal always fail the job.
 
-## Pull requests from forks
+## Review comments on fork pull requests
 
 On a fork pull request the token is read-only, so the action falls back to annotations. To get review comments on forks, split the job in two. The first workflow lints with no write access and uploads the findings. The second runs from the default branch with write access, and never checks out the pull request.
 
@@ -111,7 +113,7 @@ The second workflow runs on `workflow_run` of the first. Treat the artifact as u
 
 - Find the pull request from the `workflow_run` event and the API, never from the artifact. Require one open pull request whose head repository and commit are the ones the event names.
 - Require the artifact's `pr-number` and `head-sha` to equal those values. A mismatch rejects the artifact.
-- Accept exactly three files: `findings.rdjsonl`, `pr-number` and `head-sha`. Reject any other name, a path with `..` or a separator, a symlink, a duplicate, and a size over the caps: 1 MB for the archive, 2 MB for the report and 64 bytes for each other file. Allow only stored and deflate compression, and read each file in chunks under its own byte cap instead of trusting header sizes.
+- Accept exactly three files: `findings.rdjsonl`, `pr-number` and `head-sha`. Reject any other name, a path with `..` or a separator, a symlink and a duplicate. Reject a size over the caps: 1 MB for the archive, 2 MB for the report and 64 bytes for each other file. Allow only stored and deflate compression, and read each file in chunks under its own byte cap instead of trusting header sizes.
 - Parse every line of the report as a reviewdog Diagnostic. Reject unknown fields, an absolute or `..` file path, and more than 2,000 diagnostics.
 - Check out nothing from the pull request, and run nothing from the artifact. Pipe the validated report to `reviewdog -f=rdjsonl -reporter=github-pr-review`.
 
@@ -119,6 +121,12 @@ The action itself refuses `rdjsonl-file`, `sarif-file` and the Code Climate path
 
 ## Inputs and outputs
 
-See `action.yml` at the repository root for every input and output. The action has no 2.x compatibility mode. The binary version comes from `version`. Until 3.0.0 is released, set `version: 3.0.0rc1` or later. An empty value resolves the latest stable release on PyPI when the step runs, pins that exact version and verifies the sha256 of its wheel before it installs. The address is `https://pypi.org/pypi/slopvac/json` and no environment variable changes it, and only wheels are installed, so uv never builds a source distribution. If the lookup fails, the step fails and installs nothing. The latest stable release is still a 2.x package, so the Action stops with an error that says so before it installs anything. Once 3.0.0 is released, an empty value installs it. The hashes come from PyPI's metadata: they tie the installed bytes to what PyPI published, not to a signed release. An explicit `version` is one exact pin without a hash. Pin the version for reproducible runs.
+See `action.yml` at the repository root for every input and output. The action has no 2.x compatibility mode. The binary version comes from the `version` input:
 
-The messages of `scripts/action_v3.py` are literals in that script. The Rust message registry covers the binary, and this script is a separate Python file, so the Action's messages stay outside the registry rule.
+- An explicit `version` is one exact pin without a hash. Until 3.0.0 is released, set `version: 3.0.0rc1` or later. Pin the version for reproducible runs.
+- An empty value resolves the latest stable release on PyPI when the step runs, pins that exact version and verifies the sha256 of its wheel before it installs. Once 3.0.0 is released, an empty value installs it.
+- The lookup address is `https://pypi.org/pypi/slopvac/json`, and no environment variable changes it. The step installs only wheels, so uv never builds a source distribution.
+- If the lookup fails, the step fails and installs nothing. While the latest stable release is a 2.x package, the action stops with an error that says so before it installs anything.
+- The hashes come from PyPI's metadata. They tie the installed bytes to what PyPI published, not to a signed release.
+
+`scripts/action_v3.py` holds the action's messages as literals in the script, outside the Rust message registry that covers the binary.
