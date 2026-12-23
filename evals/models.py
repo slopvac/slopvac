@@ -1688,6 +1688,30 @@ def ledger_reservations(path: Path) -> Counter[str | None]:
     return reserved
 
 
+def _reserve_attempt(
+    budget: Budget | None,
+    model: str | None,
+    used: int,
+    reports: Sequence[dict[str, int] | None],
+) -> int:
+    """Reserve one call, or 0 without a budget; a refusal carries the spend so far."""
+    if not budget:
+        return 0
+    try:
+        return budget.reserve(model)
+    except BudgetExceeded as exc:
+        # Earlier attempts of this call already spent tokens: hand them on.
+        exc.attempts, exc.usage = used, procs.sum_usage(reports)
+        raise
+
+
+def _finish_attempt(
+    budget: Budget | None, number: int, status: str, model: str | None
+) -> None:
+    if budget:
+        budget.finish(number, status, model)
+
+
 def command_ask(
     command: str,
     attempts: int = 3,
@@ -1715,12 +1739,7 @@ def command_ask(
         for _ in range(attempts):
             if live and live.cancelled.is_set():
                 raise Cancelled
-            try:
-                number = budget.reserve(model) if budget else 0
-            except BudgetExceeded as exc:
-                # Earlier attempts of this call already spent tokens: hand them on.
-                exc.attempts, exc.usage = used, procs.sum_usage(reports)
-                raise
+            number = _reserve_attempt(budget, model, used, reports)
             used += 1
             try:
                 proc = procs.run_group(
@@ -1731,28 +1750,23 @@ def command_ask(
                     original_channel=True,
                 )
             except subprocess.TimeoutExpired:
-                if budget:
-                    budget.finish(number, "timeout", model)
+                _finish_attempt(budget, number, "timeout", model)
                 reports.append(None)
                 last = f"model command timed out after {timeout}s"
                 continue
             except UnicodeDecodeError:
-                if budget:
-                    budget.finish(number, "fail", model)
+                _finish_attempt(budget, number, "fail", model)
                 reports.append(None)
                 last = "model command output was not valid UTF-8"
                 continue
             except BaseException:
-                if budget:
-                    budget.finish(number, "interrupted", model)
+                _finish_attempt(budget, number, "interrupted", model)
                 raise
             if live and live.cancelled.is_set():
-                if budget:
-                    budget.finish(number, "interrupted", model)
+                _finish_attempt(budget, number, "interrupted", model)
                 raise Cancelled
             ok = proc.returncode == 0 and bool(proc.stdout.strip())
-            if budget:
-                budget.finish(number, "ok" if ok else "fail", model)
+            _finish_attempt(budget, number, "ok" if ok else "fail", model)
             reports.append(procs.parse_usage_line(proc.stderr))
             if ok:
                 # A command that redacts its stdout (the OpenCode adapter) sends the

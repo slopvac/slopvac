@@ -178,6 +178,58 @@ def _canonical_card(card: Mapping[str, Any]) -> dict[str, Any]:
     return {**card, "rules": rules}
 
 
+def _note_inadequate(
+    inadequate: dict[str, dict[str, Any]], card: Mapping[str, Any], have: Mapping[str, int]
+) -> None:
+    """Record each rule with LLM findings but too few adjudicated true positives."""
+    for rule, entry in card["rules"].items():
+        llm = entry.get("llm_findings", 0)
+        if llm and have[rule] < labelling.MIN_POSITIVES:
+            seen = inadequate.get(rule, {}).get("llm_findings", 0)
+            inadequate[rule] = {
+                "rule": rule,
+                "positives": have[rule],
+                "llm_findings": max(llm, seen),
+            }
+
+
+def _compare_rule(
+    split: str,
+    rule: str,
+    base: Mapping[str, Any],
+    card: Mapping[str, Any],
+    min_n: int,
+    positives: int | None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], bool]:
+    """Compare one rule of one split: (regressions, uncertain, whether precision was gated)."""
+    regressions: list[dict[str, Any]] = []
+    uncertain: list[dict[str, Any]] = []
+    gated = False
+    now_entry = card["rules"].get(rule)
+    # A rule the baseline never saw has a baseline of zero: no findings on
+    # human text and no false positives on controls.
+    was = dict(base["rules"].get(rule, {}))
+    was.setdefault("human_findings", 0)
+    if "control_fpr" not in was and now_entry and "control_fpr" in now_entry:
+        was["control_fpr"] = {"hits": 0, "n": now_entry["control_fpr"]["n"]}
+    for name in COUNT_METRICS:
+        if name not in was or not was[name]["n"]:
+            continue
+        where = {"split": split, "rule": rule, "metric": name}
+        gated |= name == "precision"
+        reg, unc = _compare_counts(
+            where, name, was[name], now_entry, min_n, positives
+        )
+        if reg:
+            regressions.append(reg)
+        if unc:
+            uncertain.append(unc)
+    reg = _human_regression({"split": split, "rule": rule}, base, was, card)
+    if reg:
+        regressions.append(reg)
+    return regressions, uncertain, gated
+
+
 def compare(
     baseline: Mapping[str, Any],
     cards: Mapping[str, Mapping[str, Any]],
@@ -204,43 +256,14 @@ def compare(
         base = baseline["splits"].get(split)
         if base is None:
             continue
-        # A rule the baseline never saw has a baseline of zero: no findings on
-        # human text and no false positives on controls.
-        for rule, entry in card["rules"].items():
-            llm = entry.get("llm_findings", 0)
-            if llm and have[rule] < labelling.MIN_POSITIVES:
-                seen = inadequate.get(rule, {}).get("llm_findings", 0)
-                inadequate[rule] = {
-                    "rule": rule,
-                    "positives": have[rule],
-                    "llm_findings": max(llm, seen),
-                }
+        _note_inadequate(inadequate, card, have)
         for rule in sorted(set(base["rules"]) | set(card["rules"])):
-            now_entry = card["rules"].get(rule)
-            was = dict(base["rules"].get(rule, {}))
-            was.setdefault("human_findings", 0)
-            if "control_fpr" not in was and now_entry and "control_fpr" in now_entry:
-                was["control_fpr"] = {"hits": 0, "n": now_entry["control_fpr"]["n"]}
-            for name in COUNT_METRICS:
-                if name not in was or not was[name]["n"]:
-                    continue
-                where = {"split": split, "rule": rule, "metric": name}
-                gates_precision |= name == "precision"
-                reg, unc = _compare_counts(
-                    where,
-                    name,
-                    was[name],
-                    now_entry,
-                    min_n,
-                    have[rule] if labels else None,
-                )
-                if reg:
-                    regressions.append(reg)
-                if unc:
-                    uncertain.append(unc)
-            reg = _human_regression({"split": split, "rule": rule}, base, was, card)
-            if reg:
-                regressions.append(reg)
+            regs, uncs, gated = _compare_rule(
+                split, rule, base, card, min_n, have[rule] if labels else None
+            )
+            regressions += regs
+            uncertain += uncs
+            gates_precision |= gated
     measured = bool(labels)
     return {
         "regressions": regressions,

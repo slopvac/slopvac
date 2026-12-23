@@ -177,6 +177,44 @@ def write_committed(doc: dict[str, Any], text: str) -> None:
 Curated = list[tuple[dict[str, Any], str]]
 
 
+def _candidate_entries(spec: dict[str, Any], tree: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The blobs of `tree` that the spec names or its filters keep."""
+    suffixes = tuple(spec.get("suffix", [".md"]))
+    must = re.compile(spec["must"]) if "must" in spec else None
+    skip = re.compile(spec["skip"]) if "skip" in spec else None
+    if "paths" in spec:
+        return [t for t in tree if t["path"] in spec["paths"] and t["type"] == "blob"]
+    return [
+        t
+        for t in tree
+        if t["type"] == "blob"
+        and t["path"].startswith(spec.get("prefix", ""))
+        and t["path"].endswith(suffixes)
+        and spec.get("min_bytes", 2500) <= t.get("size", 0) <= spec.get("max_bytes", 400_000)
+        and (not must or must.search(t["path"]))
+        and not (skip and skip.search(t["path"]))
+    ]
+
+
+def _line_range(spec: dict[str, Any], text: str, rng: random.Random) -> list[int] | None:
+    """The 1-based line window to keep when the spec caps lines or bytes, else None."""
+    max_lines = spec.get("max_lines")
+    trunc = spec.get("trunc_bytes")
+    all_lines = text.split("\n")
+    if max_lines and len(all_lines) > max_lines:
+        start = rng.randint(1, len(all_lines) - max_lines + 1)
+        return [start, start + max_lines - 1]
+    if trunc and len(text.encode()) > trunc:
+        used = n = 0
+        for n, line in enumerate(all_lines, 1):
+            used += len(line.encode()) + 1
+            if used > trunc:
+                n -= 1
+                break
+        return [1, max(n, 1)]
+    return None
+
+
 def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
     repo = spec["repo"]
     info = pin_repo(repo, repos)
@@ -185,26 +223,7 @@ def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
         # holder but not the one the code licence names; NOTICE prints this.
         info["copyright"] = spec["copyright"]
     tree = api(f"repos/{repo}/git/trees/{info['commit']}", recursive=1)["tree"]
-    suffixes = tuple(spec.get("suffix", [".md"]))
-    must = re.compile(spec["must"]) if "must" in spec else None
-    skip = re.compile(spec["skip"]) if "skip" in spec else None
-    if "paths" in spec:
-        entries = [
-            t for t in tree if t["path"] in spec["paths"] and t["type"] == "blob"
-        ]
-    else:
-        entries = [
-            t
-            for t in tree
-            if t["type"] == "blob"
-            and t["path"].startswith(spec.get("prefix", ""))
-            and t["path"].endswith(suffixes)
-            and spec.get("min_bytes", 2500)
-            <= t.get("size", 0)
-            <= spec.get("max_bytes", 400_000)
-            and (not must or must.search(t["path"]))
-            and not (skip and skip.search(t["path"]))
-        ]
+    entries = _candidate_entries(spec, tree)
     entries.sort(key=lambda t: t["path"])
     # `contains` keeps only files whose text matches it. It joins the seed, so a
     # filtered source draws apart from an unfiltered one over the same tree.
@@ -225,21 +244,7 @@ def curate_files(spec: dict[str, Any], repos: dict[str, Any]) -> Curated:
             text = lib.normalise(lib.http_get(url).decode("utf-8"))
         except (lib.FetchError, UnicodeDecodeError):
             continue
-        lines_range = None
-        max_lines = spec.get("max_lines")
-        trunc = spec.get("trunc_bytes")
-        all_lines = text.split("\n")
-        if max_lines and len(all_lines) > max_lines:
-            start = rng.randint(1, len(all_lines) - max_lines + 1)
-            lines_range = [start, start + max_lines - 1]
-        elif trunc and len(text.encode()) > trunc:
-            used = n = 0
-            for n, line in enumerate(all_lines, 1):
-                used += len(line.encode()) + 1
-                if used > trunc:
-                    n -= 1
-                    break
-            lines_range = [1, max(n, 1)]
+        lines_range = _line_range(spec, text, rng)
         cut: dict[str, Any] = {"lines": lines_range}
         if lines_range and spec.get("close_json"):
             cut["close_json"] = True

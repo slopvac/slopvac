@@ -194,6 +194,21 @@ tasks:
           PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile python
           scripts/perf/perf.py check --idle-checked
 
+  complexity:
+    desc: Cognitive-complexity ratchet; fails for a new function above 15 or a higher score.
+    summary: |
+      Python uses the complexipy snapshot (`complexipy-snapshot.json`, config in
+      pyproject.toml). Rust, TypeScript, JavaScript and Go use lizard with `whitelizard.txt`.
+      A whitelist entry hides a function's score, so a rise in a listed function is not caught.
+      Shrink either file when you simplify a listed function; never add to it.
+    cmds:
+      - uvx complexipy==9.0.0
+      - >-
+        uvx lizard==1.26.2 -l rust -l typescript -l javascript -l go -Ecognitive -C 1000
+        -L 100000 -T cognitive_complexity=15 -w -x '*/fixtures/*' -x '*/target/*'
+        -x '*/node_modules/*' -x '*/.build/*'
+        crates packages/slopvac-plugin-ts examples tests/golden
+
   contract:
     desc: Validate the v3 contract schemas and conformance corpus offline.
     cmds:
