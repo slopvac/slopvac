@@ -69,8 +69,7 @@ fn validator(file: &str) -> Result<jsonschema::Validator, Box<dyn std::error::Er
         if path.extension().is_some_and(|e| e == "json") {
             let name = path
                 .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
+                .map_or_default(|n| n.to_string_lossy().into_owned());
             let schema: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
             registry = registry.add(format!("{BASE}/{name}"), schema)?;
         }

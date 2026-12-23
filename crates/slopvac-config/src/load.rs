@@ -1007,7 +1007,7 @@ impl Loader<'_, '_> {
                 (Key::Pack(name.to_owned()), file.display, Some(file.text))
             } else {
                 let base = match key {
-                    Key::Path(p) => p.parent().map(Path::to_path_buf).unwrap_or_default(),
+                    Key::Path(p) => p.parent().map_or_default(Path::to_path_buf),
                     Key::Pack(_) => self.root.to_path_buf(),
                 };
                 let joined = normalise(&base.join(name));

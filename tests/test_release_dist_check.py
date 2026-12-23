@@ -177,7 +177,6 @@ def test_the_command_line_exits_zero_for_the_exact_set_and_one_for_a_stray(dist)
 
 MATRIX = [
     "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",
@@ -185,7 +184,6 @@ MATRIX = [
 # Platform tags worked out from the PEP 600, 656 and macOS naming rules.
 MATRIX_TAGS = [
     "macosx_11_0_arm64",
-    "macosx_10_12_x86_64",
     "manylinux_2_17_x86_64.manylinux2014_x86_64",
     "manylinux_2_17_aarch64.manylinux2014_aarch64",
     "musllinux_1_2_x86_64",

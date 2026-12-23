@@ -144,8 +144,7 @@ impl Run {
     pub(crate) fn notices(&self, code: &str) -> Vec<Value> {
         self.report()["notices"]
             .as_array()
-            .map(|all| all.iter().filter(|n| n["code"] == code).cloned().collect())
-            .unwrap_or_default()
+            .map_or_default(|all| all.iter().filter(|n| n["code"] == code).cloned().collect())
     }
 
     /// The report carries exactly one notice with `code`, at `path` (`None`: a notice about no

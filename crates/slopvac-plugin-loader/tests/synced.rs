@@ -3493,8 +3493,7 @@ fn a_signed_data_plugin_with_no_cached_signature_is_refused_while_its_key_is_pin
 
     let loaded: Vec<String> = result
         .as_ref()
-        .map(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect())
-        .unwrap_or_default();
+        .map_or_default(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect());
     assert_eq!(loaded, Vec::<String>::new(), "nothing from the entry loads");
     let err = result.unwrap_err();
     assert_eq!(err.code(), Some("signature-invalid"));
@@ -3578,8 +3577,7 @@ fn a_signed_data_plugin_whose_key_is_not_pinned_is_refused_and_loads_nothing(
 
     let loaded: Vec<String> = result
         .as_ref()
-        .map(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect())
-        .unwrap_or_default();
+        .map_or_default(|packs| packs.iter().map(|p| p.manifest().id.to_string()).collect());
     assert_eq!(loaded, Vec::<String>::new(), "nothing from the entry loads");
     let err = result.unwrap_err();
     assert_eq!(err.code(), Some("signature-invalid"));

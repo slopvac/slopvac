@@ -508,33 +508,28 @@ pub fn replay_spec(init: Option<&[u8]>) -> (tempfile::TempDir, PluginSpec) {
 /// the all-hooks manifest.
 pub fn manifest_matching(bytes: &[u8]) -> PluginDeclaration {
     let strings = |v: &Value| -> Vec<String> {
-        v.as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default()
+        v.as_array().map_or_default(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect()
+        })
     };
     let Ok(reply) = serde_json::from_slice::<Value>(bytes) else {
         return common::decl_all();
     };
     let caps = &reply["capabilities"];
-    let hooks = caps["hooks"]
-        .as_array()
-        .map(|hooks| {
-            hooks
-                .iter()
-                .map(|h| HookDecl {
-                    formats: strings(&h["formats"]),
-                    ..HookDecl::new(
-                        h["kind"].as_str().unwrap_or_default(),
-                        h["id"].as_str().unwrap_or_default(),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let hooks = caps["hooks"].as_array().map_or_default(|hooks| {
+        hooks
+            .iter()
+            .map(|h| HookDecl {
+                formats: strings(&h["formats"]),
+                ..HookDecl::new(
+                    h["kind"].as_str().unwrap_or_default(),
+                    h["id"].as_str().unwrap_or_default(),
+                )
+            })
+            .collect()
+    });
     PluginDeclaration {
         network: caps["requiresNetwork"].as_bool().unwrap_or(false),
         hooks,

@@ -4,8 +4,8 @@ The `slopvac` binary ships through cargo-dist (`dist`). The configuration lives 
 
 ## What a release contains
 
-- Archives for five targets:
-  - macOS arm64 and x86_64.
+- Archives for four targets:
+  - macOS arm64.
   - Linux arm64 and x86_64 (glibc).
   - Linux x86_64 (musl).
 - A shell installer and a Homebrew formula pushed to `slopvac/homebrew-tap`.
@@ -238,7 +238,7 @@ Each release of major 3 and later publishes in this order: build, upload to the 
 
 `.github/workflows/release-smoke.yml` installs a published release and runs `slopvac --version` for each route, then compares the output with the tag:
 
-- the archive for each of the four tested targets (Linux x86_64 glibc and musl, Linux arm64, macOS arm64), after checking the published `.sha256` file. The macOS x86_64 archive is built, checksummed and published, but no job runs it; a green run is not Intel validation. The wheel smoke test skips the Intel wheel the same way.
+- the archive for each of the four tested targets (Linux x86_64 glibc and musl, Linux arm64, macOS arm64), after checking the published `.sha256` file.
 - the shell installer on Linux and macOS.
 - `brew install slopvac/tap/slopvac` on Linux and macOS. It runs only when the tag is the repository's latest stable release, because the tap serves only that one; for an older tag the workflow logs why it skipped. It retries for about ten minutes, because the tap updates after the release.
 

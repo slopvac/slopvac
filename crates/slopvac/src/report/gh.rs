@@ -734,9 +734,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         let dir = tempfile::tempdir().unwrap();
         let gh = SystemGh::at(script(dir.path(), r#"echo '["SECRETVALUE"]'"#), GH_TIMEOUT);
         let err = gh.search("x").unwrap_err();
-        let cause = std::error::Error::source(&err)
-            .map(ToString::to_string)
-            .unwrap_or_default();
+        let cause = std::error::Error::source(&err).map_or_default(ToString::to_string);
         assert!(cause.contains("data"), "{cause:?}");
         assert!(cause.contains("line 1"), "{cause:?}");
         assert!(!cause.contains("SECRETVALUE"), "{cause:?}");

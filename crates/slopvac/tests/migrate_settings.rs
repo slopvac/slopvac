@@ -319,7 +319,7 @@ fn an_unknown_front_matter_category_stops_the_comparison_as_it_stops_a_lint()
         ),
     )?;
     let result = sides(dir.path(), false, HYPHENS);
-    let text = result.err().map(|e| e.to_string()).unwrap_or_default();
+    let text = result.err().map_or_default(|e| e.to_string());
     assert!(text.contains("config-unknown-category"), "{text}");
     Ok(())
 }
@@ -335,7 +335,7 @@ fn a_bad_directive_stops_the_comparison_as_it_stops_a_lint() -> Result<(), Box<d
     )?;
     let result = sides(dir.path(), false, HYPHENS);
     assert!(result.is_err(), "the comparison went on: {result:?}");
-    let text = result.err().map(|e| e.to_string()).unwrap_or_default();
+    let text = result.err().map_or_default(|e| e.to_string());
     assert!(text.contains("config-unknown-key"), "{text}");
     assert!(text.contains("doc.md:1:15:"), "{text}");
     Ok(())

@@ -158,11 +158,7 @@ fn publish(signer: &Key, spec: &Spec<'_>) -> Signed {
     manifest
         .layers
         .push(Descriptor::for_bytes(MEDIA_MINISIG, minisig.as_bytes()));
-    let document = spec
-        .layers
-        .first()
-        .map(|(_, b)| b.clone())
-        .unwrap_or_default();
+    let document = spec.layers.first().map_or_default(|(_, b)| b.clone());
     Signed {
         manifest,
         statement,

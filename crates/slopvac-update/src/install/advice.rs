@@ -172,8 +172,7 @@ fn is_python(python: &Path, prefix: &Path, name: &str) -> bool {
     };
     let real = target
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     if real != name && real.strip_prefix("python").is_some_and(is_major_minor) {
         return false;
     }

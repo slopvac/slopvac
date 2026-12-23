@@ -1146,7 +1146,7 @@ jobs:
         run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Add the macOS targets
-        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+        run: rustup target add aarch64-apple-darwin
 
       # install_zig.sh verifies the zig tarball's signature with this pinned minisign.
       - name: Install minisign
@@ -1166,7 +1166,7 @@ jobs:
         run: |
           # shellcheck disable=SC2086
           cargo check $RUST_AFFECTED --all-targets --locked \
-            --target x86_64-apple-darwin --target aarch64-apple-darwin
+            --target aarch64-apple-darwin
         env:
           RUST_AFFECTED: ${{ needs.changes.outputs.rust_affected }}
 

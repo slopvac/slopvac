@@ -105,7 +105,6 @@ _BENCH_TOOLING_EXIT = 3
 # Installed artifacts must be signed and verified on each of these targets.
 TARGET_TRIPLES = (
     "aarch64-apple-darwin",
-    "x86_64-apple-darwin",
     "aarch64-unknown-linux-gnu",
     "x86_64-unknown-linux-gnu",
     "x86_64-unknown-linux-musl",

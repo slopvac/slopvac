@@ -65,8 +65,7 @@ fn members<T: JsonSchema>() -> Vec<String> {
     schema
         .get("properties")
         .and_then(serde_json::Value::as_object)
-        .map(|p| p.keys().cloned().collect())
-        .unwrap_or_default()
+        .map_or_default(|p| p.keys().cloned().collect())
 }
 
 /// The member names of each object schema in `T`'s schema, or in a schema it refers to, that

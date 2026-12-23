@@ -1567,8 +1567,7 @@ fn seal(base: &Path, dir: &Path, exec: &HashSet<&str>) -> Result<(), ExtractErro
                 .strip_prefix(base)
                 .ok()
                 .and_then(Path::to_str)
-                .map(|r| r.replace('\\', "/"))
-                .unwrap_or_default();
+                .map_or_default(|r| r.replace('\\', "/"));
             let mode = if exec.contains(rel.as_str()) {
                 0o555
             } else {

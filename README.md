@@ -39,7 +39,7 @@ Until 3.0.0 ships, the stable release on PyPI is 2.x, so a plain `uv tool instal
 `3.0.0rc9`. The pin moves with each candidate. From 3.0.0, drop the pin. Release archives carry
 minisign signatures and GitHub attestations.
 
-Release builds cover macOS (arm64, x86_64) and Linux (arm64, x86_64). Windows is supported through
+Release builds cover macOS (arm64) and Linux (arm64, x86_64). Windows is supported through
 WSL. Inside a WSL distribution, use the Linux build:
 
 - the shell installer, available from 3.0.0. Until then, use the pinned wheel.

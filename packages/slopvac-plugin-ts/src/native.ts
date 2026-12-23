@@ -53,8 +53,6 @@ export function platformAddon(): Addon {
     switch (target) {
       case "darwin-arm64":
         return require("@slopvac/plugin-darwin-arm64") as Addon;
-      case "darwin-x64":
-        return require("@slopvac/plugin-darwin-x64") as Addon;
       case "linux-arm64":
         return require("@slopvac/plugin-linux-arm64-gnu") as Addon;
       case "linux-x64":

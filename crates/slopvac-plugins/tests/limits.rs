@@ -446,8 +446,7 @@ fn stderr_lines(events: &Mutex<Vec<Logged>>) -> Vec<(tracing::Level, String)> {
                 fields
                     .iter()
                     .find(|(k, _)| k == n)
-                    .map(|(_, v)| v.clone())
-                    .unwrap_or_default()
+                    .map_or_default(|(_, v)| v.clone())
             };
             assert_eq!(field("plugin"), "fake");
             (*level, field("message"))

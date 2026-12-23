@@ -145,7 +145,6 @@ jobs:
           ALL: >-
             [
               {"os": "macos-15", "target": "aarch64-apple-darwin", "linux": false},
-              {"os": "macos-15-intel", "target": "x86_64-apple-darwin", "linux": false},
               {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-gnu", "linux": true},
               {"os": "ubuntu-24.04-arm", "target": "aarch64-unknown-linux-gnu", "linux": true},
               {"os": "ubuntu-24.04", "target": "x86_64-unknown-linux-musl", "linux": true}
@@ -195,7 +194,7 @@ jobs:
       - name: Build the release addon on Alpine
         if: matrix.target == 'x86_64-unknown-linux-musl'
         env:
-          IMAGE: rust:1.99.1-alpine3.22@sha256:9a744dc47d1ac2a7d17fc3cedfc8b4928b1696dfcba3274ab25bfb40988a9ff0
+          IMAGE: rust:1.100.1-alpine3.22@sha256:f7a4adc938a20534620b9dc4f109444e28f0f2e23e2ceb913411eeeb94f3e732
         run: |
           set -euo pipefail
           docker run --rm -v "$PWD:/w" -w /w -e CARGO_TARGET_DIR=/w/target/alpine "$IMAGE" sh -euc '

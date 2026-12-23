@@ -602,7 +602,7 @@ def test_the_task_pin_has_a_checksum_for_every_ci_platform_in_the_lock_file():
     entries = tomllib.loads((ROOT / "mise.lock").read_text("utf-8"))["tools"]["task"]
     entry = next(e for e in entries if e["version"] == pin)
     platforms = {k.removeprefix("platforms."): v for k, v in entry.items() if k.startswith("platforms.")}
-    assert set(platforms) == {"linux-x64", "linux-arm64", "macos-arm64", "macos-x64"}
+    assert set(platforms) == {"linux-x64", "linux-arm64", "macos-arm64"}
     assert all(v["checksum"].startswith("sha256:") for v in platforms.values())
 
 

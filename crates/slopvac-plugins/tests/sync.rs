@@ -177,17 +177,15 @@ impl Env {
     }
     fn trees(&self) -> Vec<PathBuf> {
         let dir = self.data.path().join("slopvac/trees");
-        fs::read_dir(dir)
-            .map(|rd| {
-                rd.flatten()
-                    .map(|e| e.path())
-                    .filter(|p| {
-                        p.file_name()
-                            .is_some_and(|n| n.to_string_lossy().starts_with("tree-"))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        fs::read_dir(dir).map_or_default(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("tree-"))
+                })
+                .collect()
+        })
     }
 }
 
@@ -4142,19 +4140,17 @@ mod cache_reads {
 
     /// The staged copies in `staging`.
     fn copies_in(staging: &Path) -> Vec<PathBuf> {
-        fs::read_dir(staging)
-            .map(|entries| {
-                entries
-                    .map(|e| e.unwrap().path())
-                    .filter(|p| {
-                        p.file_name()
-                            .unwrap()
-                            .to_string_lossy()
-                            .starts_with(".copy-")
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        fs::read_dir(staging).map_or_default(|entries| {
+            entries
+                .map(|e| e.unwrap().path())
+                .filter(|p| {
+                    p.file_name()
+                        .unwrap()
+                        .to_string_lossy()
+                        .starts_with(".copy-")
+                })
+                .collect()
+        })
     }
 
     /// A staged copy is replaced by a FIFO after it was made. The install reopens it without

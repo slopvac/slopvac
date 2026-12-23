@@ -1,6 +1,6 @@
-"""The Rust macOS cross-check: a pull request type-checks both macOS targets on Linux.
+"""The Rust macOS cross-check: a pull request type-checks the macOS target on Linux.
 
-On #838 a pull request passed every PR-time gate, then failed the merge queue's macos-x64
+On #838 a pull request passed every PR-time gate, then failed the merge queue's macos
 leg: rustix's RawMode is u16 on macOS and u32 on Linux. Pull requests test linux-x64 only,
 so this job runs `cargo check` for the darwin targets from a Linux runner, with zig as the
 C compiler for the build scripts.
@@ -29,7 +29,7 @@ from tests.test_ci_routing import (
 )
 
 JOB = "rust-macos-check"
-TARGETS = {"x86_64-apple-darwin", "aarch64-apple-darwin"}
+TARGETS = {"aarch64-apple-darwin"}
 INSTALLER = ROOT / "scripts" / "install_zig.sh"
 ZIG_PUBKEY = "RWSGOq2NVecA2UPNdBUZykf1CCb147pkmdtYxgb3Ti+JO/wCYvhbAb/U"
 
@@ -217,7 +217,8 @@ def test_the_installer_extracts_an_archive_that_passes_both_checks(tmp_path):
     proc, dest, github_env = run_installer(tmp_path, sha256_ok=True, signature_ok=True)
     assert proc.returncode == 0, proc.stderr
     assert (dest / ARCHIVE_ROOT / "zig").is_file()
-    assert "CC_x86_64_apple_darwin=" in github_env
+    assert "CC_aarch64_apple_darwin=" in github_env
+    assert "x86_64" not in github_env
 
 
 @pytest.mark.parametrize(

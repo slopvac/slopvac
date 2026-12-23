@@ -1575,8 +1575,7 @@ fn lint_with(
     };
     let targets: Vec<PathBuf> = m
         .get_many::<PathBuf>("targets")
-        .map(|v| v.cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.cloned().collect());
     if stdin.is_none() && targets.is_empty() {
         return Err(IoMessage::no_input());
     }
@@ -1598,12 +1597,10 @@ fn lint_with(
             max_per_100_words: m.get_one::<f64>("max-per-100-words").copied(),
             only_categories: m
                 .get_many::<String>("category")
-                .map(|v| v.cloned().collect())
-                .unwrap_or_default(),
+                .map_or_default(|v| v.cloned().collect()),
             disable: m
                 .get_many::<String>("disable")
-                .map(|v| v.cloned().collect())
-                .unwrap_or_default(),
+                .map_or_default(|v| v.cloned().collect()),
             locale: m.get_one::<String>("locale").cloned(),
         },
         binary_clock: Some(console.env.clock()),
@@ -2106,7 +2103,7 @@ mod plugin_dir_tests {
         assert!(
             built.is_ok(),
             "{}",
-            built.err().map(|e| e.to_string()).unwrap_or_default()
+            built.err().map_or_default(|e| e.to_string())
         );
     }
 

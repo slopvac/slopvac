@@ -559,8 +559,7 @@ impl Xlsx {
             let state = sheet
                 .state
                 .as_ref()
-                .map(|s| format!(r#" state="{s}""#))
-                .unwrap_or_default();
+                .map_or_default(|s| format!(r#" state="{s}""#));
             write!(
                 list,
                 r#"<sheet name="{}" sheetId="{}"{state} r:id="s{n}"/>"#,

@@ -124,8 +124,7 @@ pub fn command() -> Command {
 fn term_files(m: &ArgMatches, cwd: &Path) -> Vec<PathBuf> {
     let given: Vec<PathBuf> = m
         .get_many::<String>("files")
-        .map(|v| v.map(|s| cwd.join(s)).collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.map(|s| cwd.join(s)).collect());
     if given.is_empty() {
         vec![cwd.join(DEFAULT_FILE)]
     } else {
@@ -276,8 +275,7 @@ fn cmd_add(
         term: term.clone(),
         variants: m
             .get_many::<String>("variant")
-            .map(|v| v.cloned().collect())
-            .unwrap_or_default(),
+            .map_or_default(|v| v.cloned().collect()),
         kind: m.get_one::<String>("kind").cloned(),
         ignore_case,
         case_sensitive,
@@ -389,8 +387,7 @@ fn cmd_suggest(
     let found = crate::suggest::suggest(&inputs, &known, min);
     let accept: Vec<&String> = m
         .get_many::<String>("accept")
-        .map(Iterator::collect)
-        .unwrap_or_default();
+        .map_or_default(Iterator::collect);
     if accept.is_empty() {
         for s in &found {
             writeln!(out, "{}\t{}\t{}\t{}", s.term, s.count, s.files, s.first)

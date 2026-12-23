@@ -660,8 +660,7 @@ impl Recipe {
             .filter(|e| e.state == State::Done && e.of(&self.owner.plugin, &self.owner.harness));
         let mut created_dirs: Vec<DirId> = prior_entry
             .as_ref()
-            .map(|e| e.created_dirs.clone())
-            .unwrap_or_default();
+            .map_or_default(|e| e.created_dirs.clone());
         let created_file = match validated {
             Current::Absent => true,
             Current::File { .. } => prior_entry.as_ref().is_some_and(|e| e.created_file),

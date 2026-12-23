@@ -136,12 +136,11 @@ fn parse(text: &str) -> DocumentMut {
 }
 
 fn levels(t: Option<&dyn TableLike>) -> BTreeMap<String, String> {
-    t.map(|t| {
+    t.map_or_default(|t| {
         t.iter()
             .filter_map(|(k, v)| v.as_str().map(|s| (k.to_owned(), s.to_owned())))
             .collect()
     })
-    .unwrap_or_default()
 }
 
 pub(crate) fn read_dials(item: &Item) -> Option<Dials> {
@@ -166,7 +165,7 @@ fn style(text: &str) -> Layer {
     let categories = doc
         .get("categories")
         .and_then(Item::as_table_like)
-        .map(|t| {
+        .map_or_default(|t| {
             t.iter()
                 .map(|(k, v)| {
                     (
@@ -175,8 +174,7 @@ fn style(text: &str) -> Layer {
                     )
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     Layer {
         categories,
         rules: levels(doc.get("rules").and_then(Item::as_table_like)),

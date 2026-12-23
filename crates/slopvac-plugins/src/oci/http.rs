@@ -520,7 +520,7 @@ impl Transport {
                 b = b.header("Authorization", a);
             }
             let request = b
-                .body(req.body.map(<[u8]>::to_vec).unwrap_or_default())
+                .body(req.body.map_or_default(<[u8]>::to_vec))
                 .map_err(|e| {
                     OciError::Invalid(
                         crate::messages::transport::TransportText::OciRequest {

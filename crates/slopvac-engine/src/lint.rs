@@ -1669,17 +1669,13 @@ impl Engine {
         match self.catalog.get(id) {
             None => Target::Unknown,
             Some(_) if !self.running.contains(id) => Target::Inactive,
-            Some(Catalog::Loaded(_)) => Target::Active(
-                self.loaded(id)
-                    .map(|r| {
-                        r.rule()
-                            .exceptions()
-                            .iter()
-                            .map(|e| e.name.as_str())
-                            .collect()
-                    })
-                    .unwrap_or_default(),
-            ),
+            Some(Catalog::Loaded(_)) => Target::Active(self.loaded(id).map_or_default(|r| {
+                r.rule()
+                    .exceptions()
+                    .iter()
+                    .map(|e| e.name.as_str())
+                    .collect()
+            })),
             Some(Catalog::Diagram) => Target::Active(Vec::new()),
         }
     }

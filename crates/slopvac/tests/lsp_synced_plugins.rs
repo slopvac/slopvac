@@ -251,10 +251,7 @@ impl Session {
 
     /// The diagnostics of the next `publishDiagnostics` for `uri`.
     fn diagnostics(&self, uri: &str) -> Vec<Value> {
-        self.published_until(uri)
-            .pop()
-            .map(|(_, d)| d)
-            .unwrap_or_default()
+        self.published_until(uri).pop().map_or_default(|(_, d)| d)
     }
 
     /// Every `publishDiagnostics` up to and including the next one for `uri`, as the URI and the

@@ -1051,7 +1051,7 @@ fn run_bounded(mut cmd: Command, stdin: Vec<u8>, limit: Duration) -> std::io::Re
 // ---- the property ----
 
 /// Whether `line` is the first line of a Rust panic message. The pinned toolchain's default
-/// hook writes `thread '<name>' (<tid>) panicked at <location>:` (Rust 1.99.1,
+/// hook writes `thread '<name>' (<tid>) panicked at <location>:` (Rust 1.100.1,
 /// `library/std/src/panicking.rs:273`). Older toolchains, and the hook that slopvac installs
 /// under GitHub Actions, write `thread '<name>' panicked at <location>:`.
 fn is_panic_line(line: &[u8]) -> bool {

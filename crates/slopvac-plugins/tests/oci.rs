@@ -2205,8 +2205,7 @@ fn a_refused_helper_does_not_stop_a_registry_that_serves_anonymous_tokens(
             .1
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, v)| v.clone())
-            .unwrap_or_default()
+            .map_or_default(|(_, v)| v.clone())
     };
     assert!(
         field("code").contains(refusal.code().unwrap()),

@@ -528,8 +528,7 @@ impl Catalog {
     pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
         self.context
             .as_ref()
-            .map(RunContext::extractor_suffixes)
-            .unwrap_or_default()
+            .map_or_default(RunContext::extractor_suffixes)
     }
 
     /// The mapped extractor route for a file named `name`, the longest suffix first.

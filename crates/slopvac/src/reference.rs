@@ -451,9 +451,7 @@ fn part_body(part: &Part<'_>, off: &BTreeSet<CategoryName>) -> Vec<String> {
 
 /// The serde name of a plain value, such as a severity or a scope.
 fn word<T: Serialize>(value: &T) -> String {
-    serde_json::to_string(value)
-        .map(|quoted| quoted.trim_matches('"').to_owned())
-        .unwrap_or_default()
+    serde_json::to_string(value).map_or_default(|quoted| quoted.trim_matches('"').to_owned())
 }
 
 fn clean(text: &str) -> String {

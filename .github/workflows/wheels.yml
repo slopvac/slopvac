@@ -8,7 +8,6 @@ name: Wheels
 # A pull request builds the three Linux wheels of each package only: macOS runners are slow
 # to get and a packaging change breaks Linux first. The call from a release or a release
 # candidate, the daily schedule and a manual dispatch build the full matrix, macOS included.
-# The Intel macOS wheels are built and uploaded but never tested (owner decision).
 #
 # The SDK is one abi3 wheel per target (CPython 3.11 and later) with the native driver
 # from crates/slopvac-plugin-py, plus an sdist. Each SDK wheel's smoke test installs it in a
@@ -65,8 +64,7 @@ jobs:
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
           github.event_name != 'pull_request' && '
-          {"os":"macos-15","target":"aarch64-apple-darwin","smoke":true},
-          {"os":"macos-15-intel","target":"x86_64-apple-darwin","smoke":false},' || '',
+          {"os":"macos-15","target":"aarch64-apple-darwin","smoke":true},' || '',
           '
           {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","manylinux":"auto","smoke":true},
           {"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","manylinux":"auto","smoke":true},
@@ -99,9 +97,8 @@ jobs:
           manylinux: ${{ matrix.manylinux || 'off' }}
           args: --manifest-path crates/slopvac/Cargo.toml --out wheelhouse
 
-      # Intel macOS is built and uploaded but never tested (owner decision).
       - name: Smoke test with uvx
-        if: ${{ matrix.smoke && matrix.target != 'x86_64-apple-darwin' }}
+        if: ${{ matrix.smoke }}
         shell: bash
         run: |
           set -euo pipefail
@@ -123,13 +120,12 @@ jobs:
     strategy:
       fail-fast: false
       # The same rows and per-event split as the CLI's matrix above. `smoke` names where the
-      # smoke test runs: on the runner, in Alpine, or nowhere (Intel macOS).
+      # smoke test runs: on the runner or in Alpine.
       matrix:
         include: >-
           ${{ fromJSON(format('[{0}{1}]',
           github.event_name != 'pull_request' && '
-          {"os":"macos-15","target":"aarch64-apple-darwin","manylinux":"off","smoke":"native"},
-          {"os":"macos-15-intel","target":"x86_64-apple-darwin","manylinux":"off","smoke":"none"},' || '',
+          {"os":"macos-15","target":"aarch64-apple-darwin","manylinux":"off","smoke":"native"},' || '',
           '
           {"os":"ubuntu-24.04","target":"x86_64-unknown-linux-gnu","manylinux":"auto","smoke":"native"},
           {"os":"ubuntu-24.04-arm","target":"aarch64-unknown-linux-gnu","manylinux":"auto","smoke":"native"},

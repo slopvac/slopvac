@@ -95,7 +95,7 @@ jobs:
       contents: read
       id-token: write
     with:
-      # The tool list of mise.toml: `rust` is the toolchain that rust-toolchain.toml pins (1.99.1).
+      # The tool list of mise.toml: `rust` is the toolchain that rust-toolchain.toml pins (1.100.1).
       setup: '{"tools":"rust","install":"none"}'
       # The block installs cargo-codspeed 6.2.0, the version of codspeed-divan-compat in Cargo.lock.
       cargo-codspeed: 6.2.0

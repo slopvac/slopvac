@@ -297,17 +297,15 @@ impl Env {
     }
 
     fn trees(&self) -> Vec<PathBuf> {
-        fs::read_dir(self.data.path().join("slopvac/trees"))
-            .map(|rd| {
-                rd.flatten()
-                    .map(|e| e.path())
-                    .filter(|p| {
-                        p.file_name()
-                            .is_some_and(|n| n.to_string_lossy().starts_with("tree-"))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default()
+        fs::read_dir(self.data.path().join("slopvac/trees")).map_or_default(|rd| {
+            rd.flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("tree-"))
+                })
+                .collect()
+        })
     }
 
     fn assert_no_trees(&self) {

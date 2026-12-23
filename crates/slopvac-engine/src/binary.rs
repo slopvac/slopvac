@@ -1059,7 +1059,7 @@ impl Engine {
     /// [`EngineError::Unsupported`] refusal instead.
     pub fn read_binary(&self, input: &BinaryInput<'_>) -> Result<BinaryRead, EngineError> {
         let read = self.read(input);
-        let text = read.as_ref().map(Read::genre_text).unwrap_or_default();
+        let text = read.as_ref().map_or_default(Read::genre_text);
         let (genre, read) = match (self.container_genre(input, &text), read) {
             (Ok(genre), read) => (genre, read),
             (Err(_), Err(unsupported @ EngineError::Unsupported { .. })) => {

@@ -1163,8 +1163,7 @@ impl Packs {
                 .flat_map(|(_, genre)| crate::genre_layer::foreign_keys(id, genre));
             let styles = pack.styles.iter().flat_map(|(path, text)| {
                 Style::parse_plugin(stem(path), StyleFile::new(id.as_str(), path.as_str()), text)
-                    .map(|style| style.ignored_keys(id.as_str()))
-                    .unwrap_or_default()
+                    .map_or_default(|style| style.ignored_keys(id.as_str()))
             });
             out.extend(genres.chain(styles).map(|key| (id.clone(), key)));
         }

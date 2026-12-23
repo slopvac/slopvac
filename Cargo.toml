@@ -10,9 +10,9 @@ exclude = ["fuzz"]
 [workspace.package]
 version = "3.0.0-rc.10"
 edition = "2024"
-# Stable is 1.99; the floor trails it by two minor releases so contributors on a
-# slightly older toolchain still build. rust-toolchain.toml pins the dev toolchain.
-rust-version = "1.97"
+# Stable is 1.100; the MSRV is that release, so the MSRV job builds with the declared version
+# exactly. rust-toolchain.toml pins the dev toolchain.
+rust-version = "1.100"
 license = "Apache-2.0"
 repository = "https://github.com/slopvac/slopvac"
 homepage = "https://github.com/slopvac/slopvac"

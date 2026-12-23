@@ -50,8 +50,7 @@ fn notices(config: &str) -> Vec<Value> {
         .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
     report["notices"]
         .as_array()
-        .map(|all| all.iter().filter(|n| n["code"] == CODE).cloned().collect())
-        .unwrap_or_default()
+        .map_or_default(|all| all.iter().filter(|n| n["code"] == CODE).cloned().collect())
 }
 
 #[test]

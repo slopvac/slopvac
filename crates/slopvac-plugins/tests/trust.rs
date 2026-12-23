@@ -2852,13 +2852,11 @@ mod unix_only {
 
     /// The entries of the run directory other than its guard, or none when it does not exist.
     fn copies(s: &Scratch) -> Vec<PathBuf> {
-        let mut found: Vec<PathBuf> = fs::read_dir(s.dir("runs"))
-            .map(|rd| {
-                rd.map(|e| e.unwrap().path())
-                    .filter(|p| p.file_name() != Some(std::ffi::OsStr::new(GUARD)))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut found: Vec<PathBuf> = fs::read_dir(s.dir("runs")).map_or_default(|rd| {
+            rd.map(|e| e.unwrap().path())
+                .filter(|p| p.file_name() != Some(std::ffi::OsStr::new(GUARD)))
+                .collect()
+        });
         found.sort();
         found
     }

@@ -50,8 +50,7 @@ impl FakeOpener {
 
     fn calls(&self) -> Vec<String> {
         fs::read_to_string(self.dir.path().join("calls"))
-            .map(|t| t.lines().map(str::to_owned).collect())
-            .unwrap_or_default()
+            .map_or_default(|t| t.lines().map(str::to_owned).collect())
     }
 }
 

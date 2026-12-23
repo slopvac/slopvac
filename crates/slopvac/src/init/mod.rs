@@ -162,8 +162,7 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         .unwrap_or_else(|| PathBuf::from("slopvac.toml"));
     let harnesses: Vec<String> = m
         .get_many::<String>("harness")
-        .map(|v| v.cloned().collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.cloned().collect());
     let no_skills = m.get_flag("no-skills");
     let skip_agents = m.get_flag("skip-agents");
     if skip_agents && (!harnesses.is_empty() || no_skills) {

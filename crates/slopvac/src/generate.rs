@@ -71,8 +71,7 @@ fn section(out: &mut String, cmd: &Command, path: &str, depth: usize) {
             };
             let help = arg
                 .get_help()
-                .map(ToString::to_string)
-                .unwrap_or_default()
+                .map_or_default(ToString::to_string)
                 .replace('|', "\\|");
             let _ = writeln!(out, "| {name} | {help} |");
         }

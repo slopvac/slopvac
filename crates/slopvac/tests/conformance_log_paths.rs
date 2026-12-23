@@ -62,7 +62,7 @@ fn trace_of(operands: &[&str]) -> (Vec<String>, Vec<String>) {
     let args = ["slopvac", "lint", "--format", "json"]
         .into_iter()
         .chain(operands.iter().copied());
-    tracing::dispatcher::with_default(&dispatch, || {
+    let _code = tracing::dispatcher::with_default(&dispatch, || {
         main_with_io(args, &MapEnv::default(), &mut Vec::new(), &mut Vec::new())
     });
     let events = capture.0.lock().unwrap();

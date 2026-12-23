@@ -153,9 +153,8 @@ fn strip(out: &str) -> String {
 }
 
 fn pretty(report: &Report, text: Option<&str>) -> String {
-    let sources: HashMap<String, String> = text
-        .map(|t| HashMap::from([(PATH.to_owned(), t.to_owned())]))
-        .unwrap_or_default();
+    let sources: HashMap<String, String> =
+        text.map_or_default(|t| HashMap::from([(PATH.to_owned(), t.to_owned())]));
     render_human(
         Format::Pretty,
         report,
