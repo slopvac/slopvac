@@ -101,3 +101,23 @@ def test_the_release_gate_installs_the_ts_generator_as_test_yml_does_before_gene
     runs = [s.get("run", "") for s in steps]
     assert install["run"] in runs
     assert runs.index(install["run"]) < runs.index("python3 scripts/generated.py")
+
+
+def test_the_required_ts_sdk_check_has_a_name_no_other_job_shares():
+    # The ruleset matches a required check by its context, the job's `name`. A bare `verdict`
+    # would also be satisfied by a same-named job in another workflow. GitHub runs both
+    # `.yml` and `.yaml` files. The C loader keeps the scan inside the PR test budget and,
+    # like `BaseLoader`, reads every scalar as a string.
+    loader = getattr(yaml, "CBaseLoader", yaml.BaseLoader)
+    name = load("ts-sdk.yml")["jobs"]["verdict"]["name"]
+    assert name == "TypeScript SDK verdict"
+    others = [
+        (wf.name, key)
+        for wf in sorted([*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")])
+        if wf.name != "ts-sdk.yml"
+        for key, job in (
+            yaml.load(wf.read_text(encoding="utf-8"), Loader=loader).get("jobs") or {}
+        ).items()
+        if job.get("name", key) == name
+    ]
+    assert others == []
