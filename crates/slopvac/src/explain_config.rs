@@ -117,7 +117,7 @@ impl ExplainInput {
         config_root: &str,
         root: &Path,
         settings: &Settings,
-        explained: &[Explained],
+        explained: &crate::explain_label::ShownSettings,
         origins: &[RuleOrigin],
         catalog: &Catalog,
     ) -> Self {
@@ -149,6 +149,7 @@ impl ExplainInput {
                 source: settings.genre.source,
             },
             settings: explained
+                .as_slice()
                 .iter()
                 .map(|entry| ExplainSetting::of(entry, root))
                 .collect(),

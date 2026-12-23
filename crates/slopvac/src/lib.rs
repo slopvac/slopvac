@@ -19,6 +19,7 @@ pub mod env;
 pub mod errors;
 pub mod exit;
 pub mod explain_config;
+mod explain_label;
 pub mod generate;
 mod guarded_write;
 pub mod init;
@@ -60,6 +61,7 @@ pub mod versions;
 pub mod workflow_stderr;
 
 pub use env::{Env, SystemEnv};
+pub use explain_label::panic_is_contained as explain_label_panic_is_contained;
 pub use migrate_lint::MigrateConfigure;
 pub use run::{
     Globals, main_with, main_with_io, main_with_stdout, resolve_globals, resolve_globals_with,

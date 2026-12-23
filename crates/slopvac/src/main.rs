@@ -27,6 +27,7 @@ fn install_contained_panic_hook() {
         if slopvac_parse::panic_is_contained()
             || frontmatter_spans::panic_is_contained()
             || slopvac_config::panic_is_contained()
+            || slopvac_cli::explain_label_panic_is_contained()
         {
             return;
         }

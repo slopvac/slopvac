@@ -23,8 +23,8 @@ use slopvac_engine::{
 };
 use slopvac_messages::Catalog as _;
 use slopvac_model::{
-    ConfigSource, Document, InputFormat, KebabName, NonEmptyString, Notice, NoticeData,
-    NoticeLevel, NoticeMessage, Report, SchemaVersion,
+    Document, InputFormat, KebabName, NonEmptyString, Notice, NoticeData, NoticeLevel,
+    NoticeMessage, Report, SchemaVersion,
 };
 use slopvac_sanitize::line;
 
@@ -674,24 +674,21 @@ impl Linter for EngineLinter {
                 run.incomplete.push(err);
                 continue;
             }
-            let mut explained = lint_settings::explain(&resolved, &catalog);
-            for entry in &mut explained {
-                let is_path = PATH_SETTINGS.contains(&entry.path.as_str());
-                redact_value(&mut entry.value, is_path.then_some((&entry.source, config)));
-                for replaced in &mut entry.overridden {
-                    redact_value(
-                        &mut replaced.value,
-                        is_path.then_some((&replaced.source, config)),
-                    );
-                }
-            }
+            let explained = crate::explain_label::ShownSettings::new(
+                lint_settings::explain(&resolved, &catalog),
+                config,
+            );
             let root = redact::shown_path(&config.root, &request.root);
             if !text.is_empty() {
                 text.push('\n');
             }
             text.push_str(&slopvac_sanitize::line(&item.shown));
             text.push('\n');
-            text.push_str(&slopvac_config::render_explain(config, &explained, &root));
+            text.push_str(&slopvac_config::render_explain(
+                config,
+                explained.as_slice(),
+                &root,
+            ));
             // The levels come from the function lint builds its settings with.
             match lint_settings::build_with_origins(
                 &catalog,
@@ -744,48 +741,6 @@ fn front_matter_resolved(config: Option<&LoadedConfig>) -> bool {
             slopvac_config::frontmatter::Policy::from_config,
         )
         .enabled
-}
-
-/// The settings whose values are file paths (`schemas/v3/config.schema.json`).
-const PATH_SETTINGS: [&str; 2] = ["terms.files", "terms.blocklists"];
-
-/// Redact a config value before it is printed (config.md, section 1.4.1). A string that starts
-/// with a scheme is one URL and loses its user-info, query and fragment; a URL inside a longer
-/// string keeps only its scheme, host and port. With `path`, the value of a path setting and
-/// its origin, each string is a path relative to the origin's file and shows relative to the
-/// config root, or as `<external>/<file name>` outside it.
-fn redact_value(value: &mut serde_json::Value, path: Option<(&ConfigSource, &LoadedConfig)>) {
-    match value {
-        serde_json::Value::String(text) => {
-            // A value that starts with a scheme is one URL, whatever it holds after the scheme,
-            // so its query and fragment always go. A value with whitespace is also a longer
-            // value, so a URL inside it is shortened as well.
-            let one_url = redact::leading_scheme_len(text).is_some();
-            if one_url {
-                // A URL left in the path loses its user-info too.
-                *text = redact::strip_url_userinfo(&redact::redact_url_value(text));
-            }
-            if !one_url || text.contains(char::is_whitespace) {
-                *text = redact::redact_embedded_urls(text);
-            }
-            if let Some((source, config)) = path {
-                let base = source.file.as_deref().map_or_else(
-                    || config.root.clone(),
-                    |file| {
-                        config
-                            .root
-                            .join(file)
-                            .parent()
-                            .map_or_else(|| config.root.clone(), Path::to_path_buf)
-                    },
-                );
-                *text = redact::shown_path(&base.join(&*text), &config.root);
-            }
-        }
-        serde_json::Value::Array(items) => items.iter_mut().for_each(|v| redact_value(v, path)),
-        serde_json::Value::Object(map) => map.values_mut().for_each(|v| redact_value(v, path)),
-        _ => {}
-    }
 }
 
 /// Load the configs, the rules for `purpose` and the inputs of a run, or say why it cannot
