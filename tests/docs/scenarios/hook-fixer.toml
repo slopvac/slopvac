@@ -1,0 +1,125 @@
+id = "hook-fixer"
+title = "Fix a finding with a fixer hook"
+summary = "A fixer proposes edits for the findings that the `rules` list names. `lint --fix` applies them."
+example = true
+hooks = ["fixer"]
+executable = ["plugins/acme/bin/plugin"]
+host_network = true
+
+[files]
+"plugins/acme/bin/plugin" = '''
+#!/usr/bin/python3
+import json, sys
+
+HOOKS = [{"kind": "fixer", "id": "swap"}]
+
+
+def read():
+    length = 0
+    while line := sys.stdin.buffer.readline().strip():
+        name, _, value = line.partition(b":")
+        if name.lower() == b"content-length":
+            length = int(value)
+    return json.loads(sys.stdin.buffer.read(length)) if length else None
+
+
+def send(id_, result):
+    body = json.dumps({"jsonrpc": "2.0", "id": id_, "result": result}).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+
+
+SWAPS = {"delve": "dig"}
+
+
+def handle(params):
+    results = []
+    for doc in params["documents"]:
+        data = doc["text"].encode()
+        edits = []
+        for index, finding in enumerate(doc["findings"]):
+            span = finding["span"]
+            word = data[span["start"]:span["end"]].decode()
+            if word in SWAPS:
+                edits.append({"finding": index, "span": span, "text": SWAPS[word]})
+        results.append({"document": doc["id"], "edits": edits})
+    return {"results": results}
+
+while (msg := read()) is not None:
+    method = msg.get("method")
+    if method == "initialize":
+        send(msg["id"], {
+            "protocolVersion": 1,
+            "pluginInfo": {"name": "acme", "version": "1.0.0"},
+            "capabilities": {"hooks": HOOKS, "requiresNetwork": False,
+                             "features": {"required": [], "optional": []}},
+            "limits": {"maxMessageBytes": 1048576, "maxBatchDocuments": 64, "maxInFlight": 4},
+        })
+    elif method == "fixer/fix":
+        send(msg["id"], handle(msg["params"]))
+    elif method == "shutdown":
+        send(msg["id"], None)
+    elif method == "exit":
+        break
+'''
+"plugins/acme/slopvac-plugin.toml" = '''
+schema_version = 3
+id = "acme"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+
+[provides]
+
+[plugin]
+command = "bin/plugin"
+network = false
+hooks = [{ kind = "fixer", id = "swap" }]
+features = { required = [], optional = [] }
+'''
+"slopvac.toml" = '''
+schema_version = 3
+
+[[hooks.fixers]]
+hook = "acme:swap"
+rules = ["core:prose-inflation.slop-lexicon"]
+'''
+"doc.md" = '''
+It is worth noting that we delve into a rich tapestry.
+'''
+
+[[steps]]
+name = "Lock the plugin"
+argv = ["plugins", "add", "acme", "--source", "plugins/acme"]
+exit = 0
+note = "A code plugin loads only after you trust it."
+
+[[steps]]
+name = "Trust the plugin"
+argv = ["plugins", "trust", "acme"]
+exit = 0
+
+[[steps]]
+name = "Lint before the fix"
+argv = ["lint", "doc.md", "--format", "json"]
+exit = 1
+parse = "json"
+[steps.expect]
+"summary.errors" = 2
+
+[[steps]]
+name = "Apply the fixer"
+argv = ["lint", "--fix", "doc.md", "--format", "json"]
+exit = 1
+parse = "json"
+note = "The report describes the lint before the fix."
+
+[[steps]]
+name = "Lint after the fix"
+argv = ["lint", "doc.md", "--format", "json"]
+exit = 1
+parse = "json"
+note = "The fixer removed the slop-lexicon error. The built-in findings stay."
+[steps.expect]
+"summary.errors" = 1
+

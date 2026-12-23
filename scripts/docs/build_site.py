@@ -47,10 +47,12 @@ from urllib.parse import urlsplit
 import example_pages
 import fragments
 import guide_pages
+import host_gates
 import llms
 import mdlinks
 import pack_inventory
 import plugin_pages
+import recipe_pages
 import scenarios
 import starlight
 import validation_plugin_pages
@@ -700,7 +702,7 @@ SECTIONS = (
 INDEX_GROUPS = (
     ("Start", ("guides/quick-start.md", "guides/examples.md")),
     ("Integrate", ("guides/ci.md", "guides/agent-integration.md", "guides/agent-setup.md", "guides/output-formats.md", "guides/reviewdog-setup.md")),
-    ("Extend", ("guides/writing-plugins.md", "guides/publishing-plugins.md", "guides/binary-inputs.md", "guides/validation-plugins.md")),
+    ("Extend", ("guides/writing-plugins.md", "guides/publishing-plugins.md", "guides/binary-inputs.md", "guides/plugin-recipes.md", "guides/validation-plugins.md")),
 )
 
 
@@ -743,6 +745,7 @@ TITLES = {
     "publishing-plugins": "Publish a plugin",
     "binary-inputs": "Lint binary inputs",
     "validation-plugins": "Validation plugins",
+    "plugin-recipes": "Plugin recipes",
 }
 
 
@@ -766,6 +769,7 @@ def build(
     core: tuple[Path, dict[str, Path]] | None = (CORE_DIR, CORE_ROOTS),
     guides_dir: Path = GUIDES_DIR,
     embeds: Mapping[str, str] | None = None,
+    host_tests_junit: Path | None = None,
 ) -> Pages:
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
@@ -809,6 +813,12 @@ def build(
             else {}
         ),
     }
+    # A section that teaches a host behavior waits for the host tests that prove it.
+    gates = host_gates.open_gates(
+        host_gates.load_gates(),
+        host_tests_junit if host_tests_junit is not None else host_gates.report_from_env(),
+    )
+    examples.update(recipe_pages.generate_recipe_pages(scenarios.load_all(), gates))
     guides = guide_pages.generate_guides(
         guides_dir,
         REPO_URL,

@@ -1,0 +1,148 @@
+id = "hook-tagger"
+title = "Gate a rule with a tagger hook"
+summary = "A tagger marks spans with a context tag. A plugin rule that lists the tag under `contexts.only` fires only in those spans."
+example = true
+hooks = ["tagger"]
+executable = ["plugins/acme/bin/plugin"]
+host_network = true
+
+[files]
+"plugins/acme/bin/plugin" = '''
+#!/usr/bin/python3
+import json, sys
+
+HOOKS = [{"kind": "tagger", "id": "domain", "tags": ["acme-sentinel"]}]
+
+
+def read():
+    length = 0
+    while line := sys.stdin.buffer.readline().strip():
+        name, _, value = line.partition(b":")
+        if name.lower() == b"content-length":
+            length = int(value)
+    return json.loads(sys.stdin.buffer.read(length)) if length else None
+
+
+def send(id_, result):
+    body = json.dumps({"jsonrpc": "2.0", "id": id_, "result": result}).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+
+
+def handle(params):
+    results = []
+    for doc in params["documents"]:
+        end = len(doc["text"].encode())
+        tag = {"kind": "acme-sentinel", "span": {"start": 0, "end": end},
+               "confidence": 1, "evidence": "whole file"}
+        results.append({"document": doc["id"], "tags": [tag]})
+    return {"results": results}
+
+while (msg := read()) is not None:
+    method = msg.get("method")
+    if method == "initialize":
+        send(msg["id"], {
+            "protocolVersion": 1,
+            "pluginInfo": {"name": "acme", "version": "1.0.0"},
+            "capabilities": {"hooks": HOOKS, "requiresNetwork": False,
+                             "features": {"required": [], "optional": []}},
+            "limits": {"maxMessageBytes": 1048576, "maxBatchDocuments": 64, "maxInFlight": 4},
+        })
+    elif method == "tagger/tag":
+        send(msg["id"], handle(msg["params"]))
+    elif method == "shutdown":
+        send(msg["id"], None)
+    elif method == "exit":
+        break
+'''
+"plugins/acme/slopvac-plugin.toml" = '''
+schema_version = 3
+id = "acme"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+
+[provides]
+categories = ["categories/c.json"]
+[plugin]
+command = "bin/plugin"
+network = false
+hooks = [{ kind = "tagger", id = "domain", tags = ["acme-sentinel"] }]
+features = { required = [], optional = [] }
+'''
+"plugins/acme/categories/c.json" = '''
+{
+  "schema_version": 3,
+  "id": "c",
+  "title": "Sentinel",
+  "description": "Words that only a tagged span can trigger.",
+  "rules": [
+    {
+      "id": "kludge",
+      "name": "Kludge",
+      "message": "Found {match} in a sentinel.",
+      "severity": "warning",
+      "match": {
+        "kind": "tokens",
+        "tokens": [
+          "kludge"
+        ]
+      },
+      "contexts": {
+        "only": [
+          "acme-sentinel"
+        ]
+      },
+      "citation": {
+        "source": "docs"
+      }
+    }
+  ]
+}
+'''
+"slopvac.toml" = '''
+schema_version = 3
+'''
+"doc.md" = '''
+The team shipped a kludge to get the release out.
+'''
+
+[[steps]]
+name = "Lock the plugin"
+argv = ["plugins", "add", "acme", "--source", "plugins/acme"]
+exit = 0
+note = "A code plugin loads only after you trust it."
+
+[[steps]]
+name = "Trust the plugin"
+argv = ["plugins", "trust", "acme"]
+exit = 0
+
+[[steps]]
+name = "Lint without the tagger"
+argv = ["lint", "doc.md", "--format", "json"]
+exit = 0
+parse = "json"
+rule_ids = []
+note = "The plugin rule is gated on a tag that nothing sets yet."
+
+[[steps]]
+name = "List the tagger"
+argv = ["lint", "doc.md", "--format", "json"]
+exit = 0
+parse = "json"
+rule_ids = ["acme:c.kludge"]
+note = "With the tagger listed, the gated rule fires."
+[steps.write]
+"slopvac.toml" = '''
+schema_version = 3
+
+[hooks]
+taggers = ["acme:domain"]
+
+[[plugins]]
+id = "acme"
+source = "plugins/acme"
+version = "^1.0.0"
+'''
+

@@ -30,7 +30,9 @@ _STEP_KEYS = {
     "name", "argv", "exit", "write", "stdin", "parse", "expect", "rule_ids",
     "notice_codes", "files_after", "note",
 }
-_TOP_KEYS = {"id", "title", "summary", "example", "hooks", "files", "steps"}
+_TOP_KEYS = {
+    "id", "title", "summary", "example", "hooks", "files", "executable", "gate", "host_network", "steps",
+}
 
 
 @dataclass(frozen=True)
@@ -57,6 +59,15 @@ class Scenario:
     hooks: tuple[str, ...]
     files: dict[str, str]
     steps: tuple[Step, ...]
+    # Paths of ``files`` that get the execute bit, such as the script of a code plugin.
+    executable: tuple[str, ...] = ()
+    # The id of the host-test gate (docs/host-gates.toml) that a page of this scenario waits for.
+    gate: str = ""
+    # Run without the network namespace. Only a scenario that runs a code plugin may ask: the
+    # host refuses to start a plugin whose directories have an owner that a user namespace
+    # cannot map, so under ``unshare -rn`` no plugin starts. The plugin is a fixture file of the
+    # scenario with ``network = false``, and the run keeps ``--offline``.
+    host_network: bool = False
 
 
 @dataclass(frozen=True)
@@ -105,10 +116,19 @@ def load_scenario(path: Path) -> Scenario:
     steps = tuple(_step(f"{where}: step {n}", s) for n, s in enumerate(raw.get("steps", []), 1))
     if not steps:
         raise SystemExit(f"{where}: a scenario needs at least one step")
+    files = dict(raw.get("files", {}))
+    executable = tuple(raw.get("executable", []))
+    if missing := sorted(set(executable) - files.keys()):
+        raise SystemExit(f"{where}: executable names no input file: {', '.join(missing)}")
+    if raw.get("host_network") and not executable:
+        raise SystemExit(f"{where}: host_network is for a scenario that runs a code plugin")
+    if raw.get("gate") and raw.get("example"):
+        raise SystemExit(f"{where}: a gated scenario is not an example; its page waits for the gate")
     return Scenario(
         id=raw["id"], title=raw["title"], summary=raw.get("summary", ""),
         example=bool(raw.get("example", False)), hooks=tuple(raw.get("hooks", [])),
-        files=dict(raw.get("files", {})), steps=steps,
+        files=files, steps=steps, executable=executable, gate=raw.get("gate", ""),
+        host_network=bool(raw.get("host_network", False)),
     )
 
 
@@ -192,8 +212,10 @@ def run_scenario(scenario: Scenario, binary: Path, root: Path | None = None) -> 
         # A `.git` entry ends the upward config walk (docs/contract/config.md, section 2,
         # rule 3), so no ancestor `slopvac.toml` of the temporary root can reach a step.
         (work / ".git").mkdir()
-        prefix = network_prefix()
+        prefix = [] if scenario.host_network else network_prefix()
         _put(work, scenario.files)
+        for name in scenario.executable:
+            (work / name).chmod(0o755)
         env = scenario_env(home, binary)
         results = []
         for step in scenario.steps:
@@ -259,6 +281,15 @@ def _fence(text: str, lang: str = "") -> list[str]:
     return [f"{ticks}{lang}", text.rstrip("\n"), ticks]
 
 
+_LANGS = {".py": "python", ".toml": "toml", ".json": "json", ".sh": "sh"}
+
+
+def _lang(name: str, text: str = "") -> str:
+    if text.startswith("#!") and "python" in text.splitlines()[0]:
+        return "python"
+    return _LANGS.get(Path(name).suffix, "markdown")
+
+
 def _argv(step: Step) -> str:
     quoted = [a if a and all(c.isalnum() or c in "-_./=:@," for c in a) else json.dumps(a) for a in step.argv]
     return " ".join(["slopvac", *quoted])
@@ -267,7 +298,7 @@ def _argv(step: Step) -> str:
 def render_step(step: Step) -> list[str]:
     lines = [f"### {step.name}", ""]
     for name, text in step.write.items():
-        lines += [f"Write `{name}`:", "", *_fence(text, "markdown"), ""]
+        lines += [f"Write `{name}`:", "", *_fence(text, _lang(name, text)), ""]
     lines += ["Run:", "", *_fence(_argv(step), "sh"), ""]
     lines.append(f"Exit code: {step.exit}.")
     facts = []
@@ -295,7 +326,8 @@ def render_scenario(scenario: Scenario, level: int = 2) -> str:
     if scenario.hooks:
         lines += ["Hooks that ran: " + ", ".join(scenario.hooks) + ".", ""]
     for name, text in scenario.files.items():
-        lines += [f"Input file `{name}`:", "", *_fence(text, "markdown"), ""]
+        mark = " (executable)" if name in scenario.executable else ""
+        lines += [f"Input file `{name}`{mark}:", "", *_fence(text, _lang(name, text)), ""]
     for step in scenario.steps:
         lines += [("#" * (level + 1)) + line[3:] if line.startswith("###") else line
                   for line in render_step(step)]

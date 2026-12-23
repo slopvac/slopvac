@@ -1,0 +1,22 @@
+# Host-test gates for the docs site.
+#
+# A docs section that teaches a host behavior is published only when the host tests that
+# prove the behavior passed. `scripts/docs/host_gates.py` reads a nextest JUnit report (the
+# `SLOPVAC_HOST_TESTS_JUNIT` variable or `--host-tests-junit`) and opens a gate when every
+# test of it passed. With no report, or a test that failed, is missing or was skipped, the
+# gate stays shut, the section is left out of the site, and `llms.txt` and `llms-full.txt`
+# leave it out too. A test is named `<nextest binary id>::<test name>`.
+
+[gate.recipe-preview-check]
+tests = [
+  "slopvac::hooks_s6_plan::the_plan_shows_one_file_per_entry_with_the_path_escaped",
+  "slopvac::hooks_s5_write::without_apply_nothing_is_written",
+  "slopvac::hooks_s5_write::check_of_a_matching_write_exits_0_and_a_changed_or_absent_one_exits_1",
+  "slopvac::hooks_s5_write::check_writes_nothing",
+]
+
+[gate.recipe-apply]
+tests = [
+  "slopvac::hooks_s6_plan::the_setup_lifecycle_runs_plan_apply_check_edit_and_remove",
+  "slopvac::hooks_s5_write::a_resumed_apply_completes_the_plan",
+]
