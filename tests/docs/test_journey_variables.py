@@ -12,6 +12,9 @@ JOURNEYS = Path(__file__).resolve().parents[2] / "docs" / "journeys"
 SH_BLOCK = re.compile(r"^```(?:sh|bash)\n(.*?)^```$", re.S | re.M)
 ASSIGN = re.compile(r"(?:^|[\s;(])(?:export\s+|local\s+)?([A-Za-z_][A-Za-z0-9_]*)=", re.M)
 FOR_VAR = re.compile(r"\bfor (\w+) in")
+# `: "${NAME:?why}"` declares an operator-supplied input and fails closed when it is unset;
+# `: "${NAME:=default}"` sets a default. Both make the name known to later lines.
+DECLARED = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*):[?=]")
 USE = re.compile(r"\$\{?([A-Z_][A-Z0-9_]*)")
 ENVIRONMENT = {"HOME", "PATH", "PWD", "TMPDIR", "OPTIND"}
 
@@ -24,7 +27,7 @@ def recipe() -> str:
 
 
 def assigned(text: str) -> set[str]:
-    return set(ASSIGN.findall(text)) | set(FOR_VAR.findall(text))
+    return set(ASSIGN.findall(text)) | set(FOR_VAR.findall(text)) | set(DECLARED.findall(text))
 
 
 # Only a top-level source line counts: one indented under a branch may never run.
