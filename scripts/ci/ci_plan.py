@@ -9,6 +9,9 @@ The Rust scope only narrows a pull request. The queue and main, and any run whos
 routing was edited, must cover the whole workspace; a scope that breaks that rule fails
 this script, and with it the plan.
 
+The `rust-os` entry follows the OS-surface legs that scripts/ci/os_surface.py planned from
+the changed files (OS_LEGS): it runs when that list is not empty.
+
 The `heavy` entry is the heavy test tier (heavy.yml): a manual dispatch only. Pull
 requests, the merge queue and the schedule never run it here; nightly.yml and
 publish-pypi.yml call heavy.yml themselves.
@@ -152,6 +155,8 @@ def plan(environ: dict[str, str]) -> dict[str, bool]:
         "rust": rust_tests,
         "rust-doctests": on("rust"),
         "rust-build-checks": on("rust"),
+        # The OS-surface legs that scripts/ci/os_surface.py planned from the changed files.
+        "rust-os": environ.get("OS_LEGS", "") not in ("", "[]"),
         "action-contract": on("action"),
         "docs-site": on("docs-site"),
     }
@@ -244,6 +249,7 @@ def main() -> int:
             out.write(f"plan={text}\n")
             out.write(f"stages={stage_text}\n")
             out.write(f"heavy={'true' if result['heavy'] else 'false'}\n")
+            out.write(f"rust-os={'true' if result['rust-os'] else 'false'}\n")
             for key, runs in lane_plan(environ).items():
                 out.write(f"{key}={'true' if runs else 'false'}\n")
             out.write(f"rust_parts={json.dumps(parts)}\n")

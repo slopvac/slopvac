@@ -338,6 +338,7 @@ def test_every_rust_cache_step_is_checked():
         ("test.yml", "rust-doctests"),
         ("test.yml", "rust-build-checks"),
         ("heavy.yml", "rust"),
+        ("test.yml", "rust-os"),
         ("test.yml", "pytest"),
         ("test.yml", "fast-checks"),
         ("test.yml", "fast-checks:plugins"),
@@ -346,9 +347,9 @@ def test_every_rust_cache_step_is_checked():
     }
 
 
-# The shards and the doctests restore rust-cache-warm's entry and never save. The two caches of
+# The shards, the doctests and the OS legs restore rust-cache-warm's entry and never save. The two caches of
 # fast-checks save only on main, where nightly.yml writes the same keys (the job skips pushes).
-RESTORE_ONLY = {("test.yml", "rust-doctests"), ("test.yml", "rust")}
+RESTORE_ONLY = {("test.yml", "rust-doctests"), ("test.yml", "rust"), ("test.yml", "rust-os")}
 
 
 @pytest.mark.parametrize(
@@ -514,6 +515,8 @@ def rust_row(name, part=None):
     if target:
         row["target"] = target
         row["musl"] = "true"
+    if name != "linux-x64":
+        row["surface"] = "true"
     if name.startswith("macos-"):
         row["timeout"] = "90"
     if part:
@@ -528,7 +531,7 @@ def split(name):
 HEAVY_ROWS = [
     *split("linux-x64"),
     rust_row("linux-arm64"),
-    *split("linux-x64-musl"),
+    rust_row("linux-x64-musl"),
     rust_row("linux-arm64-musl"),
     rust_row("macos-arm64"),
 ]

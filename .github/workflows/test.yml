@@ -126,6 +126,11 @@ jobs:
       rust_parts: ${{ steps.plan.outputs.rust_parts }}
       rust_parts_total: ${{ steps.plan.outputs.rust_parts_total }}
       rust_profile: ${{ steps.plan.outputs.rust_profile }}
+      # The matrix rows of `rust-os`: the platform legs whose OS surface the change touches
+      # (scripts/ci/os_surface.py). `[]` runs none.
+      os_legs: ${{ steps.os.outputs.os_legs }}
+      # `true` when `os_legs` holds a leg: the plan's `rust-os` entry, for the job condition.
+      rust-os: ${{ steps.plan.outputs.rust-os }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -222,6 +227,25 @@ jobs:
             echo "\`$MATCHED\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The changed files, for the OS-surface legs. A pull request and a merge group list
+      # them against their base; the other events run no OS leg in this workflow.
+      - name: List the changed files
+        id: changed
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        uses: sjors-agentic/ci-workflows/actions/changed-files@eb63735ff426eb8373feadb52f2de828c5398242 # v3.5.2
+
+      # Which platform legs `rust-os` runs: each leg whose surface units, a root config
+      # file, a lockfile, a workflow or an unknown path the change touches. macOS never runs
+      # on a pull request. An unreadable list runs every leg the event allows.
+      - name: Plan the OS legs
+        id: os
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHANGED_FILES: ${{ steps.changed.outputs.files }}
+          # The deleted files come from git: changed-files lists none.
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+        run: python3 scripts/ci/os_surface.py plan
+
       # The plan ci-gate checks the gated jobs against. A push to main runs no gate, so it
       # needs no plan. The script also fails a Rust scope that narrows a run which must
       # cover the whole workspace.
@@ -251,6 +275,7 @@ jobs:
           A11Y: ${{ steps.filter.outputs.a11y }}
           DOCS_SITE: ${{ steps.filter.outputs.docs-site }}
           PLUGINS: ${{ steps.filter.outputs.plugins }}
+          OS_LEGS: ${{ steps.os.outputs.os_legs }}
         run: python3 scripts/ci/ci_plan.py
 
   # The short checks of every pull request and queue entry, as the parts of one job, so a run
@@ -1113,10 +1138,13 @@ jobs:
   # JUnit timings (scripts/ci/ci_plan.py). Four test binaries need
   # the build machine (BUILD_TREE_TESTS: they build code in the run or read the cargo
   # registry), which the shards leave out; `rust-doctests` runs them with the doctests,
-  # unsharded. The other platform legs (linux-arm64, the musl targets and macOS)
-  # are the heavy tier in heavy.yml: they run on a dispatch, in nightly.yml and on every
-  # release candidate. The musl build and the macOS cross-check of rust-build-checks stay here as
-  # the cheap stand-ins that catch a musl or macOS build break on each change. ci-gate sees the whole
+  # unsharded. The other platform legs (linux-arm64, the musl targets and macOS) run their
+  # OS surface in `rust-os` when a change touches it, and in heavy.yml on a dispatch, the
+  # nightly run and every release candidate, which runs their whole suite.
+  # The musl build and the macOS cross-check of rust-build-checks build every crate for those
+  # targets on each change: any crate's change can break code that only builds there. The
+  # cross-check type-checks aarch64-apple-darwin from Linux; `rust-os` runs and lints macOS
+  # code natively, so the two do not repeat each other. ci-gate sees the whole
   # shard matrix and the doctests as two gated jobs.
   #
   # rust-cache-warm is the one job that saves the cache, on a push to main. The shards,
@@ -1402,8 +1430,9 @@ jobs:
   # - macOS: pull requests test linux-x64 only, so code that compiles on Linux but not on
   #   macOS reached the merge queue: on #838 rustix's RawMode is u16 on macOS and u32 on
   #   Linux. This part type-checks the macOS target from Linux. `cargo check` links nothing,
-  #   and zig compiles the C in the build scripts, so no Apple SDK is needed. The queue runs no
-  #   macOS test leg (nightly.yml and a dispatch run heavy.yml).
+  #   and zig compiles the C in the build scripts, so no Apple SDK is needed. The queue also
+  #   runs the macOS surface tests of `rust-os` (nightly.yml and a dispatch run heavy.yml for
+  #   the whole suite).
   #
   # Each check runs unless the run was cancelled, so a failed part does not hide the others;
   # it needs only its own setup steps. Only the MSRV check names the MSRV toolchain (`+MSRV`);
@@ -1526,6 +1555,89 @@ jobs:
   # it is slow, and no pull request waits for it. A fast job that its class skipped does not
   # hold it back. The job id is `heavy`; ci-gate's `heavy-gate` step judges it, while the other
   # callers keep `heavy / heavy-gate`.
+  # The OS surface: each platform leg other than linux-x64 runs only the tests of the code
+  # that behaves differently there (scripts/ci/os_surface.py, docs/testing-rust.md#os-surface).
+  # A pull request runs linux-arm64 and linux-x64-musl when it touches their surface; the
+  # merge queue runs those and macos-arm64 the same way. The nightly run and every release
+  # candidate run every leg in heavy.yml. A leg builds only the targets it tests; the macOS
+  # leg also runs clippy on them, because no other job lints macOS-only code natively.
+  rust-os:
+    name: Rust OS surface (${{ matrix.name }})
+    needs: changes
+    if: >-
+      !cancelled() && github.event_name != 'push' && needs.changes.result == 'success' &&
+      needs.changes.outputs['rust-os'] == 'true'
+    runs-on: ${{ matrix.os }}
+    # Hosted macOS arm64 runners are sometimes never assigned (bead slopvac-8l4.14.36); the
+    # limit ends a stuck build or runner. nextest's ci profile ends a hung test on its own.
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.os_legs) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Add the musl target
+        if: matrix.target
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add "$TARGET"
+          echo "CARGO_BUILD_TARGET=$TARGET" >> "$GITHUB_ENV"
+        env:
+          TARGET: ${{ matrix.target }}
+
+      # The nightly run of heavy.yml saves this cache on main, from the same leg.
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: os-${{ matrix.name }}
+          save-if: false
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      # The nextest setup script build-plugin-py-env builds the uv environment that the plugin
+      # host's SDK tests run on.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: true
+          cache-python: true
+          cache-suffix: rust-pyenv
+          ignore-nothing-to-cache: true
+
+      - name: Clippy for macOS
+        if: runner.os == 'macOS'
+        env:
+          LEG: ${{ matrix.name }}
+        run: python3 scripts/ci/os_surface.py clippy "$LEG" -- --locked -- -D warnings
+
+      - name: Test the OS surface
+        env:
+          LEG: ${{ matrix.name }}
+        run: python3 scripts/ci/os_surface.py run "$LEG" -- --locked --profile ci --no-tests=pass
+
+      - name: Upload JUnit report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: junit-os-${{ matrix.name }}
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
+
   heavy:
     needs:
       - changes
@@ -2007,6 +2119,7 @@ jobs:
       - rust-doctests
       - rust-build-checks
       - heavy
+      - rust-os
       - action-contract
       - docs-site
     if: ${{ always() && github.event_name != 'push' }}

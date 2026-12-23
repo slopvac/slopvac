@@ -41,25 +41,30 @@ ROWS = RUST["strategy"]["matrix"]["include"]
 CALLERS = ("test.yml", "nightly.yml", "publish-pypi.yml")
 
 
-def test_heavy_yml_is_only_called_and_takes_the_gate_input():
+def test_heavy_yml_is_only_called_and_takes_the_gate_and_scope_inputs():
     assert set(HEAVY["on"]) == {"workflow_call"}
     # `gate: false` skips the gate job; test.yml's ci-gate judges the tier in its own step.
     inputs = HEAVY["on"]["workflow_call"]["inputs"]
-    assert set(inputs) == {"gate"}
+    assert set(inputs) == {"gate", "scope"}
     assert inputs["gate"]["type"] == "boolean"
     assert inputs["gate"]["default"] == "true"
+    # `surface` narrows the legs other than linux-x64 to their OS surface.
+    assert inputs["scope"] == {"type": "string", "default": "surface"}
     assert set(JOBS) == {"rust", "heavy-gate"}
     assert HEAVY["permissions"] == {}
 
 
 @pytest.mark.parametrize("workflow", CALLERS)
-def test_every_caller_names_its_job_heavy_and_passes_only_the_gate_input(workflow):
+def test_every_caller_names_its_job_heavy_and_passes_only_its_inputs(workflow):
     body = load(workflow)["jobs"]["heavy"]
     assert body["uses"] == "./.github/workflows/heavy.yml"
     assert body["permissions"] == {"contents": "read"}
     # test.yml folds the gate into ci-gate; the other callers keep `heavy / heavy-gate`.
+    # A release candidate runs the whole suite on every shipped target.
     if workflow == "test.yml":
         assert body["with"] == {"gate": "false"}
+    elif workflow == "publish-pypi.yml":
+        assert body["with"] == {"scope": "full"}
     else:
         assert "with" not in body
     assert "!cancelled()" in body["if"]
@@ -123,8 +128,10 @@ def step_named(name: str) -> dict:
     return step
 
 
-def runs_on_row(step: dict, row: dict) -> bool:
+def runs_on_row(step: dict, row: dict, scope: str = "full") -> bool:
     context = {f"matrix.{key}": item for key, item in row.items()}
+    context["inputs.scope"] = scope
+    context["runner.os"] = "macOS" if row["os"].startswith("macos-") else "Linux"
     return evaluate(step["if"], context) if "if" in step else True
 
 
@@ -143,12 +150,26 @@ def test_each_split_leg_runs_both_partitions_and_its_doctests_once():
     assert partitions == {
         "linux-x64": split,
         "linux-arm64": [""],
-        "linux-x64-musl": split,
+        "linux-x64-musl": [""],
         "linux-arm64-musl": [""],
         "macos-arm64": [""],
     }
     assert "$PARTITION" in test["run"]
     assert doctest_runs == dict.fromkeys(partitions, 1)
+
+
+def test_the_surface_scope_runs_the_whole_suite_on_linux_x64_only():
+    whole, surface = step_named("Test"), step_named("Test the OS surface")
+    clippy, doctests = step_named("Clippy for macOS"), step_named("Doctests")
+    for row in ROWS:
+        on_surface = row["name"] != "linux-x64"
+        assert runs_on_row(whole, row, "surface") is not on_surface
+        assert runs_on_row(surface, row, "surface") is on_surface
+        assert runs_on_row(surface, row, "full") is False
+        assert runs_on_row(clippy, row, "surface") is (row["name"] == "macos-arm64")
+        if on_surface:
+            assert runs_on_row(doctests, row, "surface") is False
+    assert surface["run"].startswith("python3 scripts/ci/os_surface.py run")
 
 
 def test_a_pull_request_tests_its_head_commit():
