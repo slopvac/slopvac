@@ -115,6 +115,8 @@ OUTSIDE_SOURCES = [
     ".cargo/config.toml",
     ".github/workflows/test.yml",
     ".github/pull_request_template.md",
+    # A fixture that integration targets include, outside every crate.
+    "test-support/child_writer.rs",
     # Anything unknown.
     "new-root-file.toml",
 ]
