@@ -530,7 +530,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:cannot|can't|will not|won't|do not|don't|does not|doesn't|unable to|not possible|not available|not accessible|no way)\\b[^.!?\\n]{1,60}\\b(?:without|unless|until you)\\b",
+        "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|never|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)[^.!?;:,\\n]{1,60}\\b(?:without|unless|until you)\\b",
         "ignore_case": true
       },
       "examples": [
