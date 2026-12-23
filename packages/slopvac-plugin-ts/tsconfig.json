@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "node16",
+    "moduleResolution": "node16",
+    "lib": ["ES2022"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "declaration": true,
+    "outDir": "dist",
+    "rootDir": "src",
+    "stripInternal": true,
+    "skipLibCheck": false,
+    "types": []
+  },
+  "include": ["src"]
+}

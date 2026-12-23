@@ -1,0 +1,21 @@
+{
+  "name": "@slopvac/plugin-darwin-x64",
+  "version": "0.1.0",
+  "description": "The darwin-x64 Node-API addon of @slopvac/plugin.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/slopvac/slopvac.git",
+    "directory": "packages/slopvac-plugin-ts/npm/darwin-x64"
+  },
+  "main": "slopvac-plugin.node",
+  "files": [
+    "slopvac-plugin.node"
+  ],
+  "os": [
+    "darwin"
+  ],
+  "cpu": [
+    "x64"
+  ]
+}

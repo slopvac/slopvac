@@ -1,0 +1,36 @@
+{
+  "name": "@slopvac/plugin",
+  "version": "0.1.0",
+  "description": "Write slopvac plugins in TypeScript: the hook API over the slopvac-plugin Rust driver, through a Node-API addon.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/slopvac/slopvac.git",
+    "directory": "packages/slopvac-plugin-ts"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "bun": ">=1.2"
+  },
+  "scripts": {
+    "addon": "node scripts/build-addon.mjs",
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc -p tsconfig.json --noEmit && tsc -p examples/tsconfig.json --noEmit && tsc -p test/tsconfig.json",
+    "generate": "node scripts/gen-types.mjs",
+    "docs": "typedoc",
+    "examples": "node scripts/build-examples.mjs",
+    "test": "tsc -p tsconfig.json && node --test \"test/*.test.mjs\""
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "16.0.0",
+    "typedoc": "0.28.20",
+    "typescript": "6.0.3"
+  },
+  "overrides": {
+    "minimatch": "11.0.22"
+  }
+}

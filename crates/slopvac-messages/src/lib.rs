@@ -34,6 +34,7 @@ mod entry;
 mod ftl;
 mod suggest;
 mod template;
+mod typescript;
 mod value;
 
 pub use audit::{Violation, audit};
@@ -42,4 +43,5 @@ pub use entry::{Entry, Kind, Param, ParamKind};
 pub use ftl::to_ftl;
 pub use slopvac_messages_derive::Catalog;
 pub use suggest::closest;
+pub use typescript::to_typescript;
 pub use value::{Arg, ToCount, Value};

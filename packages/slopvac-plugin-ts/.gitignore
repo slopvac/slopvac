@@ -1,0 +1,5 @@
+/node_modules/
+/dist/
+/docs/api/
+/slopvac-plugin.node
+/npm/*/slopvac-plugin.node

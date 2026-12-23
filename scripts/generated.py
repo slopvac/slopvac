@@ -20,7 +20,7 @@ Groups: `recurring` runs in CI and the pre-push hook. `pre-release-once` holds t
 against the 2.x implementation and Vale; they run once, by hand, before 3.0 ships, and
 never in a workflow.
 
-Needs `uv` and `cargo` on PATH. The pinned Python below must match mise.toml: the Unicode
+Needs `uv`, `cargo` and `node` on PATH, and `npm ci` run in packages/slopvac-plugin-ts. The pinned Python below must match mise.toml: the Unicode
 tables depend on the interpreter's Unicode version, and their generator exits 77 on another.
 """
 
@@ -69,6 +69,8 @@ ENTRIES: tuple[Entry, ...] = (
             "docs/reference/plugin-protocol-codes.json",
             "docs/reference/error-codes.json",
             "docs/migrate-2-to-3.md",
+            # The TypeScript SDK's messages, from the catalog in slopvac-plugins.
+            "packages/slopvac-plugin-ts/src/messages.ts",
         ),
         # The schema crate compiles the Rust that the table generators rewrite, and the
         # sanitize table feeds the `source` pattern of the lock schema.
@@ -84,6 +86,19 @@ ENTRIES: tuple[Entry, ...] = (
             "pyproject.toml",
         ),
         outputs=("packages/slopvac-plugin/src/slopvac_plugin/_models.py",),
+        needs=("schemas",),
+    ),
+    # The TypeScript SDK's wire types. The generator is the package's pinned
+    # json-schema-to-typescript, so `npm ci` in packages/slopvac-plugin-ts comes first.
+    Entry(
+        "ts-sdk-types",
+        ("node", "packages/slopvac-plugin-ts/scripts/gen-types.mjs"),
+        inputs=(
+            "packages/slopvac-plugin-ts/scripts/gen-types.mjs",
+            "packages/slopvac-plugin-ts/package-lock.json",
+            "schemas/v3",
+        ),
+        outputs=("packages/slopvac-plugin-ts/src/protocol.ts",),
         needs=("schemas",),
     ),
     Entry(

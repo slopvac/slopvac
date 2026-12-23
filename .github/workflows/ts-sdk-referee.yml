@@ -1,0 +1,88 @@
+name: TypeScript SDK referee
+
+# The full TypeScript SDK referee: every example plugin of packages/slopvac-plugin-ts,
+# compiled with `bun build --compile`, against the pure-Python conformance suite
+# (slopvac-plugin-node::conformance, nextest profile `ts-referee`). The `ci` and `ci-pr`
+# profiles leave that binary out, because their runners install no Bun. This workflow
+# provisions node, npm and bun, and the profile's setup script builds the addon and the
+# executables once before the tests read them.
+#
+# Two workflows call it:
+# - ts-sdk.yml, on its nightly schedule and on a dispatch;
+# - release-gate.yml, as the job `ts-sdk-referee`, so every release candidate
+#   (publish-pypi.yml) and every release (release.yml) needs it to pass.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  referee:
+    name: Referee the TypeScript examples
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      # A pull-request run of the caller checks out its head; any other call, the caller's
+      # commit (`github.sha` is the caller's in a reusable workflow).
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # mise verifies the node and bun downloads against mise.lock.
+      - name: Install node and bun
+        uses: jdx/mise-action@d5574b52816a478f9d4e6529a3f6ff17a8a36785 # v5.2.8
+        with:
+          version: 2026.11.9
+          # The mise binary for the runner: SHA256SUMS of mise v2026.11.9, linux-arm64 and linux-x64.
+          sha256: >-
+            ${{ runner.arch == 'ARM64'
+            && 'b8dd05af6447cee933928664982a8cb2fa646e6951cfc8539db23ce2554a7b04'
+            || 'f13f3e5ec88807e0161669b3aa07a91d84478cdf1e95b5b92b63f85a25d42395' }}
+          install_args: --locked node bun
+          cache: false
+          env: false
+          add_shims_to_path: false
+      - name: Put node and bun on PATH
+        run: |
+          set -eu
+          for tool in node bun; do
+            mise bin-paths "$tool" >> "$GITHUB_PATH"
+          done
+
+      # No cache writes: a release call must not save one.
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ts-sdk-referee
+          save-if: false
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      # The referee runs in the repository's locked uv environment (`uv run --locked`), which
+      # installs slopvac-plugin[conformance]; the test fails when that cannot import it.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      - name: Provision the referee environment
+        run: uv sync --locked
+
+      # The profile's setup script, build-ts-examples, builds the addon and the eight
+      # executables once; in CI a missing tool or executable fails the run.
+      - name: Referee every TypeScript example
+        run: >-
+          cargo nextest run -p slopvac-plugin-node --test conformance --locked
+          --profile ts-referee

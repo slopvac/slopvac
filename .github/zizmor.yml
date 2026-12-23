@@ -12,6 +12,7 @@ rules:
       - release-gate.yml
       - release.yml
       - test.yml
+      - ts-sdk.yml
   # cargo-dist generates this matrix `container:` expression; dist-workspace.toml sets no
   # container, so the matrix names no image.
   unpinned-images:

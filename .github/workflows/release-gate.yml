@@ -30,6 +30,7 @@ on:
       - tests/test_release_gate.py
       - tests/test_release_gate_workflow.py
       - .github/workflows/a11y.yml
+      - .github/workflows/ts-sdk-referee.yml
       - tests/a11y/**
       - crates/slopvac-report/**
 
@@ -100,7 +101,11 @@ jobs:
 
       # The tagged tree must equal what the generators write. A candidate tag can point at a
       # release-please branch whose own run has not passed yet. This is the one place the gate
-      # repeats the `generated` job of test.yml.
+      # repeats the `generated` job of test.yml, so it installs the TypeScript SDK's generator
+      # (ts-sdk-types) with the same locked step.
+      - name: Install the TypeScript SDK's generator
+        run: npm ci --prefix packages/slopvac-plugin-ts --ignore-scripts --no-audit --no-fund
+
       - name: Generated files
         run: python3 scripts/generated.py
 
@@ -150,3 +155,13 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/a11y.yml
+
+  # The TypeScript SDK's full referee: every example compiled with Bun against the conformance
+  # suite. The heavy tier's `ci` profile leaves it out, because its runners have no Bun, so a
+  # candidate or a release that fails it publishes nothing.
+  ts-sdk-referee:
+    name: TypeScript SDK referee
+    if: github.event.pull_request.draft != true
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ts-sdk-referee.yml

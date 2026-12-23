@@ -8,7 +8,7 @@ Worked examples of each tool live in [`crates/slopvac/tests/testing_toolkit.rs`]
 
 | Need | Tool | Where |
 |---|---|---|
-| Run tests | `cargo nextest run` | Everywhere. Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect, in one leg for a selection of three crates or fewer and six shards otherwise, which leaves out the heavy tests in `.config/nextest.toml`; the merge queue runs `--profile ci` in six shards, heavy tests included. Each shard builds its tests from the warm rust-cache that `Rust cache warm-up` saves on `main`; nightly and every release candidate run `--profile ci`, the whole suite on every platform leg. |
+| Run tests | `cargo nextest run` | Everywhere. Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect, in one leg for a selection of three crates or fewer and six shards otherwise, which leaves out the heavy tests in `.config/nextest.toml`; the merge queue runs `--profile ci` in six shards, heavy tests included. Each shard builds its tests from the warm rust-cache that `Rust cache warm-up` saves on `main`; nightly and every release candidate run `--profile ci`, the whole suite on every platform leg. Neither profile runs `slopvac-plugin-node::conformance`, the TypeScript SDK referee, because those runners install no Bun: the `ts-referee` profile runs it in `.github/workflows/ts-sdk-referee.yml`, nightly and in the release gate. |
 | Doctests | `cargo test --doc` | nextest does not run them. |
 | Command-line behaviour | snapbox | `crates/<crate>/tests/*.rs`, driving the built binary. |
 | Large or structured output | insta | Beside the test, in `snapshots/`. |

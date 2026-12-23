@@ -628,6 +628,7 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         "release-gate.yml",
         "release.yml",
         "test.yml",
+        "ts-sdk.yml",
         "wheels.yml",
     }
     # test.yml also runs when a label is added, so the `ci:heavy` label starts the
@@ -747,10 +748,16 @@ def test_the_heavy_job_runs_on_a_dispatch_only(context, status, runs):
 ROOT_JOBS = [
     ("release-gate.yml", "release-gate"),
     ("release-gate.yml", "a11y"),
+    ("release-gate.yml", "ts-sdk-referee"),
     ("release.yml", "route"),
     ("test.yml", "changes"),
+    ("ts-sdk.yml", "check"),
+    ("ts-sdk.yml", "plan"),
     ("wheels.yml", "build"),
 ]
+
+# Root jobs that run on the schedule and a dispatch only, so no pull request runs them.
+SCHEDULED_ROOT_JOBS = [("ts-sdk.yml", "referee")]
 
 
 def test_every_job_that_needs_nothing_is_listed_as_a_root():
@@ -760,7 +767,15 @@ def test_every_job_that_needs_nothing_is_listed_as_a_root():
         for job, spec in workflow["jobs"].items()
         if "needs" not in spec
     ]
-    assert roots == ROOT_JOBS
+    assert sorted(roots) == sorted(ROOT_JOBS + SCHEDULED_ROOT_JOBS)
+
+
+@pytest.mark.parametrize(
+    "context", [DRAFT_PR, CONVERTED, *NOT_DRAFT], ids=["draft", "converted", *NOT_DRAFT_IDS]
+)
+@pytest.mark.parametrize(("workflow", "job"), SCHEDULED_ROOT_JOBS)
+def test_scheduled_root_jobs_skip_every_pull_request_and_queue_run(workflow, job, context):
+    assert not runs(load(workflow)["jobs"][job]["if"], context)
 
 
 @pytest.mark.parametrize("context", [DRAFT_PR, CONVERTED], ids=["draft", "converted"])

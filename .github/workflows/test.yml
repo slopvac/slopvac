@@ -666,6 +666,10 @@ jobs:
           version: "0.13.4"
           enable-cache: true
 
+      # The TypeScript SDK's type generator (ts-sdk-types), pinned in its lock file.
+      - name: Install the TypeScript SDK's generator
+        run: npm ci --prefix packages/slopvac-plugin-ts --ignore-scripts --no-audit --no-fund
+
       - name: Regenerate and compare
         run: python3 scripts/generated.py
 

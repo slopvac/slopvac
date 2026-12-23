@@ -20,6 +20,7 @@
     "slopvac-pcre2": "crates/slopvac-pcre2",
     "slopvac-plugin": "crates/slopvac-plugin",
     "slopvac-plugin-loader": "crates/slopvac-plugin-loader",
+    "slopvac-plugin-node": "crates/slopvac-plugin-node",
     "slopvac-plugins": "crates/slopvac-plugins",
     "slopvac-pos": "crates/slopvac-pos",
     "slopvac-report": "crates/slopvac-report",
@@ -176,6 +177,9 @@
       "slopvac-rules",
       "slopvac-sanitize",
       "slopvac-styles"
+    ],
+    "slopvac-plugin-node": [
+      "slopvac-plugin"
     ],
     "slopvac-plugins": [
       "frontmatter-spans",

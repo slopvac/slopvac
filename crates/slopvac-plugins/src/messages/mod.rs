@@ -1,11 +1,12 @@
 //! The messages `slopvac-plugins` reports: error codes and the text of every failure, notice and
 //! summary line.
 //!
-//! The catalogs sit in eight files by area: [`cli`] (the `plugins` command group), [`host`] (the plugin host, its protocol and its
+//! The catalogs sit in nine files by area: [`cli`] (the `plugins` command group), [`host`] (the plugin host, its protocol and its
 //! process), [`trust`] (trust store, signatures, revocation and strict mode), [`transport`]
 //! (the OCI client, safe extraction and applying fixes), [`sync`] (sync, the lock and update),
 //! [`pyenv`] (the plugin index and managed Python environments), [`provenance`] (the
-//! lock provenance floor), and [`author`] (the artifact that `plugins build` writes). Each file derives `Catalog`
+//! lock provenance floor), [`author`] (the artifact that `plugins build` writes), and [`sdk`]
+//! (the TypeScript SDK, which renders its messages from a generated module). Each file derives `Catalog`
 //! for three kinds of entry: one per published error code, sentences with parameters, and fixed phrases
 //! that callers read as `&'static str`. The binary registers all of them through
 //! [`message_entries`].
@@ -23,6 +24,7 @@ pub(crate) mod cli;
 pub(crate) mod host;
 pub(crate) mod provenance;
 pub(crate) mod pyenv;
+pub(crate) mod sdk;
 pub(crate) mod sync;
 pub(crate) mod transport;
 pub(crate) mod trust;
@@ -37,7 +39,8 @@ pub(crate) fn offline_network_needed(command: &str) -> String {
 }
 
 /// The entries of every plugins catalog, for the one registration of `slopvac-plugins`: the
-/// command group, the host, trust, transport, pyenv, sync and provenance catalogs in that order.
+/// command group, the host, trust, transport, pyenv, sync, provenance, author and SDK catalogs in
+/// that order.
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
     static ALL: OnceLock<Vec<Entry>> = OnceLock::new();
@@ -51,6 +54,7 @@ pub fn message_entries() -> &'static [Entry] {
             sync::entries(),
             provenance::entries(),
             author::entries(),
+            sdk::entries(),
         ]
         .concat()
     })
