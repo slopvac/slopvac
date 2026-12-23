@@ -1,7 +1,7 @@
 # Validation plugins
 
 These packs exercise every plugin surface of slopvac 3.0: the data-only `provides` slots and
-the eight SDK hook kinds, each with one valid sentinel and one refusal. The Python set adds a
+the eight SDK hook kinds, each with one valid sentinel and, for most packs, one refusal (`none` in the index marks a pack without one). The Python set adds a
 second, realistic plugin per hook kind for the docs site. The GA walk-through
 copies them into its scratch projects, and the docs site lists them as SDK examples.
 
@@ -83,13 +83,22 @@ the output or absent from it.
 
 ## The managed Python runtime
 
-`managed::<id>` installs each Python pack as it ships, with `plugins add` and `plugins sync`
-offline, then trusts it. The packs carry `managed_bug_code = "plugins-trust-inputs-failed"` in
-`index.toml` (bead slopvac-8l4.9.216.23): the CLI gives `plugins add`, `sync` and `trust` no
-managed Python environments, so `plugins trust` exits 2 with that code. The test expects that
-failure and fails once it no longer happens. With the marker removed, it runs the first case of
-the pack's fixture through the managed runtime. Until then the `host::` and `referee::` tests of a
-Python pack run its native copy.
+`managed::<id>` checks each Python pack as it ships, with `pylock.toml` and the SDK wheel. It
+makes two separate checks:
+
+1. **Artifact check (runs today).** The offline installer (`install_offline`) installs the staged
+   copy and verifies the lock and every wheel hash. This proves the shipped artifact, not the CLI.
+2. **CLI check (skipped today).** `plugins add`, `plugins sync` offline and `plugins trust`, then
+   the steps of the first case of the pack's fixture through the managed runtime. This is the
+   intended end-to-end behaviour of `docs/contract/plugins.md`.
+
+The packs carry `managed_bug_code = "plugins-trust-inputs-failed"` in `index.toml` (bead
+slopvac-8l4.9.216.23): the CLI builds no managed Python environments, so `plugins trust` exits 2
+with that code. While the marker is present, `managed::<id>` runs only the artifact check and
+skips the CLI check. Only the tagger wiring guard (`managed_wiring_gap`, one pack) runs the CLI
+path, and it expects that refusal; it fails once the refusal stops, so the marker then comes out
+of the index (#1649) and every `managed::<id>` runs the CLI check. Until then the `host::` and
+`referee::` tests of a Python pack run its native copy.
 
 ## The raw wire fixture
 

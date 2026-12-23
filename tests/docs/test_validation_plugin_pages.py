@@ -107,7 +107,8 @@ def test_the_gate_opens_only_when_every_sdk_language_is_published(tmp_path: Path
     index.write_text(INDEX)
     assert not validation_plugin_pages.publishable(index)
     assert not validation_plugin_pages.publishable(index, {"rust": False})
-    assert validation_plugin_pages.publishable(index, {"rust": True})
+    assert not validation_plugin_pages.publishable(index, {"rust": True})
+    assert validation_plugin_pages.publishable(index, {"rust": True, "python": True})
 
 
 def test_the_introduction_does_not_promise_a_refusal_to_a_pack_that_has_none() -> None:
@@ -124,4 +125,7 @@ def test_a_reporter_refusal_is_the_document_invalid_exit_and_no_output_file() ->
     ]
     assert len(reporters) == 3
     for row in reporters:
-        assert row[5].startswith("`probe` on a path holding `vp-refuse` fails with `document-invalid`: exit 2"), row
+        refusal = row[5]
+        assert "`document-invalid`" in refusal, row
+        assert "exit 2" in refusal, row
+        assert "no `--out` file" in refusal, row
