@@ -122,6 +122,32 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("packages/slopvac-plugin-ts/api",),
         needs=("schemas", "ts-sdk-types"),
     ),
+    # The Python SDK's stub for the native module. pyo3-stub-gen reads the `gen_stub` items of
+    # crates/slopvac-plugin-py and the package's pyproject.toml; `stub_gen` links libpython, so
+    # only this entry builds it (`stub-gen` feature).
+    Entry(
+        "py-sdk-stub",
+        (
+            "cargo",
+            "run",
+            "--quiet",
+            "--locked",
+            "-p",
+            "slopvac-plugin-py",
+            "--features",
+            "stub-gen",
+            "--bin",
+            "stub_gen",
+        ),
+        inputs=(
+            "crates/slopvac-plugin-py",
+            "packages/slopvac-plugin/pyproject.toml",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+        ),
+        outputs=("packages/slopvac-plugin/src/slopvac_plugin/_core.pyi",),
+    ),
     Entry(
         "text-unicode-tables",
         (*UV_PY, "crates/slopvac-text/tools/generate_unicode.py"),

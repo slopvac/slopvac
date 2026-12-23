@@ -37,8 +37,10 @@ use slopvac_plugin::{
     Segment, SegmentKind, Span, Tag, Tagger, Task,
 };
 
-/// A plugin under construction: the driver's [`Plugin`] builder, which the Python `Plugin`
-/// fills as its decorators run, until `run` or `serve` takes it.
+/// A plugin under construction: the driver's `Plugin` builder, which the Python `Plugin`
+/// fills as its decorators run, until `run` or `serve` takes it. Each refusal raises
+/// `ValueError`.
+#[pyo3_stub_gen::derive::gen_stub_pyclass]
 #[pyclass(frozen, module = "slopvac_plugin._core")]
 struct Builder {
     plugin: Mutex<Option<Plugin>>,
@@ -47,12 +49,14 @@ struct Builder {
 
 /// The view of one request that a Python `Context` reads: its id, the session's offline mode
 /// and features, and the cancel flag (`is_set`, as on `threading.Event`).
+#[pyo3_stub_gen::derive::gen_stub_pyclass]
 #[pyclass(frozen, module = "slopvac_plugin._core")]
 struct Request {
     ctx: Context,
     features: Arc<[String]>,
 }
 
+#[pyo3_stub_gen::derive::gen_stub_pymethods]
 #[pymethods]
 impl Request {
     /// The request id.
@@ -87,6 +91,7 @@ fn setup_error(e: &slopvac_plugin::SetupError) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
+#[pyo3_stub_gen::derive::gen_stub_pymethods]
 #[pymethods]
 impl Builder {
     #[new]
@@ -130,7 +135,17 @@ impl Builder {
         clippy::needless_pass_by_value,
         reason = "PyO3 extracts a Python list argument into an owned Vec"
     )]
-    fn hook(&self, kind: &str, id: &str, values: Vec<String>, call: Py<PyAny>) -> PyResult<()> {
+    fn hook(
+        &self,
+        kind: &str,
+        id: &str,
+        values: Vec<String>,
+        #[gen_stub(override_type(
+            type_repr = "collections.abc.Callable[..., typing.Any]",
+            imports = ("collections.abc", "typing")
+        ))]
+        call: Py<PyAny>,
+    ) -> PyResult<()> {
         let mut slot = self.plugin.lock().unwrap_or_else(PoisonError::into_inner);
         let plugin = slot.take().ok_or_else(served)?;
         let hook = PyHook {
@@ -179,7 +194,14 @@ impl Builder {
     }
 
     /// Serve on two Python binary file objects and return the exit status.
-    fn serve(&self, py: Python<'_>, stdin: Py<PyAny>, stdout: Py<PyAny>) -> PyResult<i32> {
+    fn serve(
+        &self,
+        py: Python<'_>,
+        #[gen_stub(override_type(type_repr = "typing.BinaryIO", imports = ("typing",)))]
+        stdin: Py<PyAny>,
+        #[gen_stub(override_type(type_repr = "typing.BinaryIO", imports = ("typing",)))]
+        stdout: Py<PyAny>,
+    ) -> PyResult<i32> {
         let plugin = self.take()?;
         Ok(py.detach(move || plugin.serve(BufReader::new(PyRead(stdin)), PyWrite(stdout))))
     }
@@ -647,6 +669,12 @@ fn binary_segment(
     })
 }
 
+// The stub's module docstring, which a `#[pymodule]` doc comment does not reach.
+pyo3_stub_gen::module_doc!(
+    "slopvac_plugin._core",
+    "The native driver of the SDK, built from `crates/slopvac-plugin-py`.\n\nAuthors use `slopvac_plugin.Plugin`; this module is its engine."
+);
+
 /// The `slopvac_plugin._core` module.
 #[pymodule]
 #[pyo3(name = "_core")]
@@ -654,4 +682,14 @@ fn core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Builder>()?;
     m.add_class::<Request>()?;
     Ok(())
+}
+
+/// The stub generator's view of the module: `src/bin/stub_gen.rs` reads the pyproject next to
+/// the package and the `gen_stub` items above.
+#[cfg(feature = "stub-gen")]
+pub fn stub_info() -> pyo3_stub_gen::Result<pyo3_stub_gen::StubInfo> {
+    pyo3_stub_gen::StubInfo::from_pyproject_toml(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packages/slopvac-plugin/pyproject.toml"
+    ))
 }
