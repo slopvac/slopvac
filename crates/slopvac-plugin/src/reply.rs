@@ -329,7 +329,7 @@ pub fn match_entries<'a>(
 /// # Errors
 /// [`ReplyError::NonFinite`], placed at the number, for a non-finite number that `read` reads,
 /// and whatever `read` returns.
-pub fn checked<T, E: From<ReplyError>>(
+pub fn checked<T, E: From<ReplyError> + std::fmt::Debug>(
     v: &Value,
     overflow: &Overflow,
     read: impl Fn(&Value) -> Result<T, E>,

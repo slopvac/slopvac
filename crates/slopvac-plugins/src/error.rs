@@ -137,7 +137,8 @@ pub enum PluginError {
     #[error("{}", messages::protocol_violation(&.0.reason))]
     ProtocolViolation(Refusal),
     /// A result does not match its schema or breaks a rule such as span bounds. The refusal
-    /// carries the JSON Pointer of the offending value.
+    /// carries the JSON Pointer of the offending value, relative to the result; for a malformed
+    /// `error` object it is relative to the message (see [`PluginError::pointer`]).
     #[error("{}", messages::output_invalid(&.0.reason))]
     OutputInvalid(Refusal),
     /// The program did not start.
@@ -216,6 +217,10 @@ impl PluginError {
     /// The JSON Pointer of the value that a [`PluginError::OutputInvalid`] refused, relative to
     /// the result, or that a [`PluginError::ProtocolViolation`] refused, relative to the message;
     /// `None` for every other error.
+    ///
+    /// One [`PluginError::OutputInvalid`] is relative to the message instead: a reply that
+    /// carries an `error` object has no result, so a refusal of that object, such as
+    /// `/error/code` for a code that is not a number, starts at `/error`.
     #[must_use]
     pub fn pointer(&self) -> Option<&str> {
         match self {

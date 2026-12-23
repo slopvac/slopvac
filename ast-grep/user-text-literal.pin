@@ -16,7 +16,6 @@ crates/slopvac-plugins/src/index/model.rs e4c211d65ccf6bb5 # write!(f, "{} (fing
 crates/slopvac-plugins/src/oci/auth.rs 441cc169d238ae9d # format!( "Basic {}",
 crates/slopvac-plugins/src/oci/client.rs 12c4b21f204e77fb # "bearer" => format!( "Bearer {}",
 crates/slopvac-plugins/src/oci/client.rs f6a0cd1fae0ada0e # Some((token, refused)) =>
-crates/slopvac-plugins/src/protocol_corpus.rs 97c0cae21985ccf6 # Err(PluginError::OutputInvalid(format!(
 crates/slopvac-report/src/checkstyle.rs 69dfaf9e48ff3440 # put( &mut out, format_args!( " <error
 crates/slopvac-report/src/checkstyle.rs 6f809af3d08741c0 # let _ = writeln!( out, " <error
 crates/slopvac-report/src/checkstyle.rs 8aa202fe55dd3a4d # let _ = writeln!( out, " <file

@@ -1621,37 +1621,49 @@ fn check_reply(
         }
     }
     let hooks = offered_hooks(&caps.hooks, cfg, decl).map_err(mismatch)?;
-    let out = |m: String| PluginError::OutputInvalid(messages::named(&spec.name, &m).into());
+    // A limit out of range names the member in the `initialize` result.
+    let out = |m: String, at: &str| {
+        PluginError::OutputInvalid(Refusal::new(messages::named(&spec.name, &m)).at(at))
+    };
     let l = reply.limits;
     let max_msg = usize::try_from(l.max_message_bytes)
         .ok()
         .filter(|&m| m as u64 >= MIN_MESSAGE_BYTES && m <= cfg.max_message_bytes)
         .ok_or_else(|| {
-            out(HostText::LimitOutOfRange {
-                field: "maxMessageBytes".to_owned(),
-                value: l.max_message_bytes,
-            }
-            .to_string())
+            out(
+                HostText::LimitOutOfRange {
+                    field: "maxMessageBytes".to_owned(),
+                    value: l.max_message_bytes,
+                }
+                .to_string(),
+                "/limits/maxMessageBytes",
+            )
         })?;
     let max_batch = usize::try_from(l.max_batch_documents)
         .ok()
         .filter(|&m| (1..=cfg.max_batch_documents).contains(&m))
         .ok_or_else(|| {
-            out(HostText::LimitOutOfRange {
-                field: "maxBatchDocuments".to_owned(),
-                value: l.max_batch_documents,
-            }
-            .to_string())
+            out(
+                HostText::LimitOutOfRange {
+                    field: "maxBatchDocuments".to_owned(),
+                    value: l.max_batch_documents,
+                }
+                .to_string(),
+                "/limits/maxBatchDocuments",
+            )
         })?;
     let max_flight = usize::try_from(l.max_in_flight)
         .ok()
         .filter(|&m| (1..=cfg.max_in_flight).contains(&m))
         .ok_or_else(|| {
-            out(HostText::LimitOutOfRange {
-                field: "maxInFlight".to_owned(),
-                value: l.max_in_flight,
-            }
-            .to_string())
+            out(
+                HostText::LimitOutOfRange {
+                    field: "maxInFlight".to_owned(),
+                    value: l.max_in_flight,
+                }
+                .to_string(),
+                "/limits/maxInFlight",
+            )
         })?;
     let wants_path = |s: &[String]| s.iter().any(|f| f == FEATURE_DOCUMENT_PATH);
     let document_path = cfg.features.iter().any(|f| f == FEATURE_DOCUMENT_PATH)

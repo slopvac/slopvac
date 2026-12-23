@@ -162,21 +162,26 @@ impl Overflow {
     /// The first of these places that `read` reads in `value`, relative to it: where a
     /// non-finite number sits that the reader would take.
     ///
-    /// A typed reader takes either a number or a string at each place it reads, never both,
-    /// and a reader of anything else takes neither. So a place where `read` refuses `0` or
-    /// `"x"` is one it reads; a place where it takes both is one it ignores.
-    pub fn first_read_by<T, E>(
+    /// A place counts as read only when changing its value changes what `read` returns. The
+    /// place holds `null` in `value`; a typed reader takes either a number or a string at each
+    /// place it reads, never both, so a place where `0` or `"x"` gives a result other than the
+    /// `null` one is a place `read` reads. A place where all three give the same result,
+    /// accepted or refused, is one it ignores: a refusal caused elsewhere in `value` stays the
+    /// ordinary typed error and does not name this place.
+    pub fn first_read_by<T, E: std::fmt::Debug>(
         &self,
         value: &Value,
         read: impl Fn(&Value) -> Result<T, E>,
     ) -> Option<&str> {
+        let outcome = |v: &Value| read(v).map(drop).map_err(|e| format!("{e:?}"));
+        let baseline = outcome(value);
         self.0.iter().map(String::as_str).find(|p| {
             [Value::from(0), Value::from("x")].into_iter().any(|probe| {
                 let mut v = value.clone();
                 if let Some(slot) = v.pointer_mut(p) {
                     *slot = probe;
                 }
-                read(&v).is_err()
+                outcome(&v) != baseline
             })
         })
     }
