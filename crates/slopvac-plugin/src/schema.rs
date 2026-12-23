@@ -35,7 +35,7 @@ pub mod text {
     pub const RENDER_RESULT: &str = "Rendered text. The host writes it to stdout or to the file the user named. The host strips terminal control characters other than newline and tab before it writes to a terminal.";
 
     /// Description of `RecipeFile`.
-    pub const RECIPE_FILE: &str = "One planned file operation. path is relative to the project root, with no .. segment, no drive letter and no backslash. write creates or replaces the file. merge replaces a block that carries a slopvac marker, appends a managed block to an existing file that has none, and creates the file when it does not exist. remove deletes the file or the block. content is required for write and merge.";
+    pub const RECIPE_FILE: &str = "One file operation in a recipe. path is relative to the project root, with no .. segment, no drive letter and no backslash. write creates or replaces the file. merge replaces a block that carries a slopvac marker, appends a managed block to an existing file that has none, and creates the file when it does not exist. remove deletes the file or the block. content is required for write and merge.";
 
     /// Description of `FixEdit`.
     pub const FIX_EDIT: &str = "An edit with the finding that authorizes it. finding is the zero-based index into the findings array of the same document in the request. The host accepts the edit only when span lies inside the span of that finding, endpoints included. A zero-width span is an insertion and follows the same rule.";
