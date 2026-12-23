@@ -171,6 +171,12 @@ default-filter = "binary_id(slopvac-plugin-node::conformance)"
 # trust` and two runs). It is the one pull-request case that installs a data pack from its
 # directory and lints with it, the packaging contract of the validation packs; a PR that
 # changes a pack or the install path must catch a break before the walk-through uses it.
+# PR-justified: managed::py_tagger takes 0.9 to 1.1 s (an offline `plugins add`, `plugins sync`
+# and `plugins trust` of the pack as it ships). It is the one pull-request case that installs a
+# Python pack from its pylock.toml and SDK wheel, and it holds the expected failure of bead
+# slopvac-8l4.9.216.23; a PR that changes the SDK, a pack or the managed runtime must catch a
+# broken lock, a hash mismatch or the fix of that bug before merge. The other Python cases
+# (2 to 11 s each) run nightly.
 [profile.vp]
 inherits = "ci"
 default-filter = "binary_id(slopvac::validation_plugins)"
