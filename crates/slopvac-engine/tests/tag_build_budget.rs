@@ -103,15 +103,15 @@ fn a_table_of_cells_of_one_character_is_not_checked_and_builds_no_index() {
     let source = table(3_000, 100, "a");
     let limit = source.len() / 4 + 65_536;
     let _ = (take_build_elements(), take_materialised_tags());
-    let _ = slopvac_text::take_cell_records_built();
+    let _ = slopvac_text::take_sentences_built();
     let result = engine().lint(&Input::markdown("a.md", &source));
     assert_eq!(
         result.map(|d| d.findings.len()),
         Err(EngineError::CellBudget { limit })
     );
     assert_eq!(take_build_elements(), 0, "an index was built");
-    // The cells are charged before their records are built, so no record passes the budget.
-    let built = slopvac_text::take_cell_records_built();
+    // The cells are charged before their sentences are built, so no record passes the budget.
+    let built = slopvac_text::take_sentences_built();
     assert!(built <= limit, "{built} records for a budget of {limit}");
 }
 
@@ -133,13 +133,12 @@ fn document_engine() -> Engine {
 }
 
 #[test]
-fn a_table_cell_of_many_sentences_is_not_checked_when_a_document_rule_splits_it() {
-    // One cell holds 300000 sentences of 4 bytes. The cell is one sentence under the cell
-    // budget, but a document rule reads the table as one text and splits the cell into
-    // sentences. One sentence for every 8 bytes, plus 65,536, allows 215,536 of them.
+fn a_table_cell_of_many_sentences_is_not_checked() {
+    // One cell holds 300000 sentences of 4 bytes. The cell is split into sentences, and one
+    // sentence for every 8 bytes, plus 65,536, allows 215,536 of them.
     let source = format!("| h |\n|---|\n| {} |\n", "Go. ".repeat(300_000));
     let limit = source.len() / 8 + 65_536;
-    let result = document_engine().lint(&Input::markdown("a.md", &source));
+    let result = engine().lint(&Input::markdown("a.md", &source));
     assert_eq!(
         result.map(|d| d.findings.len()),
         Err(EngineError::SentenceBudget { limit })
@@ -200,7 +199,7 @@ fn the_split_of_a_dense_code_block_builds_no_record_past_the_budget()
 }
 
 #[test]
-fn the_split_of_a_composite_text_builds_no_record_past_the_budget() {
+fn the_split_of_a_table_cell_builds_no_record_past_the_budget() {
     let source = format!("| h |\n|---|\n| {} |\n", "Go. ".repeat(300_000));
     let limit = source.len() / 8 + 65_536;
     let _ = slopvac_text::take_sentences_built();
@@ -209,8 +208,12 @@ fn the_split_of_a_composite_text_builds_no_record_past_the_budget() {
             .lint(&Input::markdown("a.md", &source))
             .is_err()
     );
+    // The first sentence of each of the two cells is charged to the cell budget.
     let built = slopvac_text::take_sentences_built();
-    assert!(built <= limit, "{built} records for a budget of {limit}");
+    assert!(
+        built <= limit + 2,
+        "{built} records for a budget of {limit}"
+    );
 }
 
 #[test]
@@ -246,21 +249,6 @@ fn antecedent_engine(extra: &serde_json::Value) -> Engine {
 const ANTECEDENT_SENTENCES: usize = 2;
 
 #[test]
-fn the_antecedent_look_back_in_a_table_cell_holds_only_the_sentences_it_needs() {
-    // One cell of 300000 sentences, then a match. Preparation reads the cell as one
-    // sentence, so the look-back is the only split of its text.
-    let source = format!(
-        "| h |\n|---|\n| {}It reads JSON; it does not read YAML. |\n",
-        "Go. ".repeat(300_000)
-    );
-    let _ = slopvac_text::take_peak_sentences_held();
-    let result = antecedent_engine(&json!({})).lint(&Input::markdown("a.md", &source));
-    assert!(result.is_ok(), "{:?}", result.map(|d| d.findings.len()));
-    let held = slopvac_text::take_peak_sentences_held();
-    assert!(held <= ANTECEDENT_SENTENCES, "{held} records held at once");
-}
-
-#[test]
 fn the_antecedent_look_back_in_a_raw_scope_line_holds_only_the_sentences_it_needs() {
     // A raw-scope rule reads the lines of the file, and preparation splits none of a code
     // block: the line of 300000 sentences is split only by the look-back.
@@ -277,12 +265,12 @@ fn the_antecedent_look_back_in_a_raw_scope_line_holds_only_the_sentences_it_need
 }
 
 #[test]
-fn a_composite_text_draws_on_the_budget_the_prose_already_used() {
-    // 70000 sentences in a paragraph and two table cells of 35000. The composite text a
-    // document rule reads takes the paragraph's sentences from its block and splits each cell
-    // as prose. The budget is 135,538, and the paragraph leaves 65,538 of it. Each cell's
-    // split fits in that alone, so a composite that checked the count without charging it
-    // would pass; both, with the one sentence of the header cell, are 70001 and are refused.
+fn table_cells_draw_on_the_budget_the_prose_already_used() {
+    // 70000 sentences in a paragraph and two table cells of 35000. Each cell is split as
+    // prose, and all but its first sentence are charged to the sentence budget. The budget is
+    // 135,538, and the paragraph leaves 65,538 of it. Each cell's split fits in that alone, so
+    // a split that checked the count without charging it would pass; both are 69,998 and are
+    // refused.
     let cell = "Go. ".repeat(35_000);
     let source = format!(
         "{}\n\n| h |\n|---|\n| {cell}|\n| {cell}|\n",
@@ -347,24 +335,6 @@ fn a_budget_failure_in_a_code_block_wins_over_a_later_tagger_that_fails()
         Err(EngineError::SentenceBudget { limit })
     );
     Ok(())
-}
-
-#[test]
-fn the_antecedent_look_back_peaks_at_one_record_per_split_when_the_earlier_block_lacks_one() {
-    // The match sits in a sentence whose text before it, `It reads JSON`, is one sentence, so
-    // one of the two antecedents is missing. The table cell before it holds 300000 sentences,
-    // which preparation reads as one: the cell is asked for one record. The counter is the
-    // peak of one split, so it does not count the record of the current block that the
-    // look-back holds beside it.
-    let source = format!(
-        "| h |\n|---|\n| {} |\n\nIt reads JSON; it does not read YAML.\n",
-        "Go. ".repeat(300_000)
-    );
-    let _ = slopvac_text::take_peak_sentences_held();
-    let result = antecedent_engine(&json!({})).lint(&Input::markdown("a.md", &source));
-    assert!(result.is_ok(), "{:?}", result.map(|d| d.findings.len()));
-    let held = slopvac_text::take_peak_sentences_held();
-    assert_eq!(held, 1, "{held} records at the peak of one split");
 }
 
 #[test]

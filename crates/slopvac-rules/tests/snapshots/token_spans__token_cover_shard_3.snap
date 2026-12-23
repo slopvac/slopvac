@@ -3,8 +3,6 @@ source: crates/slopvac-rules/tests/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
 961	core:ai-tells-structure.negative-guarantee-core	4182..4201	"The form never sets"
-961	core:ste-practices.omitted-conjunction-that	5597..5607	"checks the"
-961	core:ste-practices.omitted-conjunction-that	8118..8127	"shows the"
 961	core:ste-practices.false-friend-term	2840..2853	"argument list"
 961	core:ste-punctuation.semicolon-used	1650..1651	";"
 961	core:ste-punctuation.semicolon-used	10265..10266	";"

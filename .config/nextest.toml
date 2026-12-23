@@ -557,9 +557,10 @@ not test(/^perf_budget::/) & not (
   )) |
   (binary_id(slopvac::lint_summary_passed) & test(=a_run_stopped_by_the_match_limit_does_not_pass)) |
   (binary_id(slopvac::lint_synced_plugins) & (
-    test(=the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_prose::case_2_a_document_rule_with_padding) |
-    test(=the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_prose::case_3_a_sentence_rule) |
-    test(=the_composite_text_a_plugin_document_rule_reads_draws_on_the_count_of_the_prose::case_1_a_document_rule) |
+    test(=table_cells_and_the_composite_text_draw_on_the_count_of_the_prose::case_2_a_document_rule_with_padding) |
+    test(=table_cells_and_the_composite_text_draw_on_the_count_of_the_prose::case_3_a_sentence_rule) |
+    test(=table_cells_and_the_composite_text_draw_on_the_count_of_the_prose::case_4_a_sentence_rule_with_padding) |
+    test(=table_cells_and_the_composite_text_draw_on_the_count_of_the_prose::case_1_a_document_rule) |
     test(=a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_2_prose_and_an_untagged_code_block) |
     test(=a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path::case_5_run_bytes_at_a_manifest_charge) |
     test(=a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_1_prose_and_a_tagged_code_block) |

@@ -589,6 +589,37 @@ mod tests {
         detects_nth(source, needle, 0)
     }
 
+    /// The look-back asks the earlier block for the records still missing, not for two more,
+    /// and that block was split during preparation. The match sits after one sentence of its
+    /// own block, so one antecedent is missing. The earlier block holds three sentences, so a
+    /// look-back that asked it for two would hold two records at once.
+    #[test]
+    fn the_look_back_asks_the_earlier_block_for_only_the_missing_records() {
+        let source = format!("Alpha one. Beta two. Gamma three.\n\nIntro line. {NEEDLE}.\n");
+        let document = parse_markdown(&source, Span::new(0, source.len()).unwrap()).unwrap();
+        let block = document.blocks.last().unwrap();
+        let projection = block.projection.as_ref().unwrap();
+        // The site is built by hand, so the counter sees only the look-back.
+        let at = projection.text().find(NEEDLE).unwrap();
+        let range = 0..NEEDLE.len();
+        let site = MatchSite {
+            text: &projection.text()[at..],
+            range: &range,
+            span: block.span,
+            origin: Some(TextOrigin {
+                projection,
+                base: at,
+            }),
+            document: &document,
+            tags: &[],
+        };
+        let _ = slopvac_text::take_peak_sentences_held();
+        let sentences = NegatedAntecedent::preceding(&site).unwrap();
+        let held = slopvac_text::take_peak_sentences_held();
+        assert_eq!(sentences, ["Gamma three.", "Intro line."]);
+        assert_eq!(held, 1, "{held} records at the peak of one split");
+    }
+
     #[test]
     fn a_term_in_the_previous_sentence_of_the_same_block_is_detected() {
         let doc = format!("The module loads YAML files. {NEEDLE}.\n");

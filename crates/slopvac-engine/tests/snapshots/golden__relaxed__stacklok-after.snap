@@ -283,7 +283,7 @@ expression: project(&doc)
   },
   "paragraphs": 83,
   "score": 98.4,
-  "sentences": 349,
+  "sentences": 351,
   "suggestions": 23,
   "total_findings": 23,
   "warnings": 0,

@@ -159,7 +159,6 @@ fn choosing_a_genre_splits_no_sentence() {
     let pre = engine.preparse(&input).expect("the document reads");
     let _ = slopvac_text::take_sentences_built();
     let _ = slopvac_text::take_cuts_found();
-    let _ = slopvac_text::take_cell_records_built();
 
     engine.detect_genre(&input, &pre).expect("detection works");
     engine.explain_genre(&input, &pre).expect("detection works");
@@ -168,10 +167,9 @@ fn choosing_a_genre_splits_no_sentence() {
         (
             slopvac_text::take_sentences_built(),
             slopvac_text::take_cuts_found(),
-            slopvac_text::take_cell_records_built(),
         ),
-        (0, 0, 0),
-        "sentences built, boundaries found and cell records built"
+        (0, 0),
+        "sentences built and boundaries found"
     );
 }
 

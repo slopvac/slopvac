@@ -133,10 +133,19 @@ def core_files() -> dict[str, str]:
 
 
 def lexical_rules():
+    """The lexical rules as 3.x ships them: 2.x rules, with each 3.x-only pattern swapped in.
+
+    The frozen 2.x YAML holds the old pattern; ``v3_rule_overrides.json`` holds the one the
+    catalogue ships, so the Python reference spans follow the catalogue.
+    """
+    overrides = load_converter().RULE_OVERRIDES
     rules = []
     for category in load_ruleset().categories.values():
         for rule in category.rules:
             if rule.kind in (RuleKind.TOKENS, RuleKind.PATTERN, RuleKind.SUBSTITUTION):
+                override = overrides.get(rule.qualified_id)
+                if override is not None:
+                    rule = rule.model_copy(update={"pattern": override["pattern"]})
                 rules.append(rule)
     rules.sort(key=lambda r: r.qualified_id)
     return rules

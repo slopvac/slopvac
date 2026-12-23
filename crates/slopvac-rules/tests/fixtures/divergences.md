@@ -15,3 +15,15 @@ the first row. 84 rules and 152 pairs are affected.
 | `\u` and `\U` escapes | Python `regex` reads them; the 2.x data has none since PR #276 | The loader rejects them | The v3 schema rejects both. Rule data uses the literal character or `\x{XXXX}`. |
 | Match limits | Unbounded | `slopvac-pcre2` applies the policy from slopvac-8l4.3.20: interpreter match 10M, depth 10M and heap 256 MiB, JIT match 100k and an 8 MiB JIT stack, with a retry on the interpreter when the JIT gives up. A pathological input returns a typed error, so the engine reports the document incomplete | Python's `regex` has no limits, so a catastrophic pattern runs until it finishes. |
 | Substitution replacement lookup | `engine.match_substitution` finds the replacement for a matched span | Not ported here | The rules loader compiles the keys and exposes the entries in file order. The engine (slopvac-8l4.3.8) looks up the replacement. |
+
+## 3.x patterns that differ from the 2.x YAML
+
+The frozen 2.x YAML is never edited, so a rule that 3.x matches differently carries its pattern
+and citation note in `scripts/contract/v3_rule_overrides.json`. `convert_rules_v2_to_v3.py`
+applies the entry and fails when the SHA-256 of the 2.x pattern or note it replaces changes.
+`generate.py` gives Python the same pattern, so the corpus spans follow the catalogue and the
+table above still compares like with like. `omitted_that.rs` pins the behaviour.
+
+| Rule | 2.x YAML | 3.x catalogue |
+| --- | --- | --- |
+| `ste-practices.omitted-conjunction-that` | "mean" fires on any following determiner or subject pronoun, and "these hold" and "these apply" are not clauses | "mean" needs a noun phrase and then a finite verb, and a noun phrase ends before a relative pronoun or a subordinator ("means a PNG format", "shows the cache and exits"); "lack" and "hold" join the base verbs after a plural noun, and "these hold" and "these apply" fire only at a clause end or before a conjunction or preposition ("shows these hold times" stays clean) |

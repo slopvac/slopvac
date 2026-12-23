@@ -400,7 +400,7 @@ proptest! {
     }
 }
 
-/// A tagger that tags the sentence of every wrapped cell, the cell whose text holds `Must`, with `mark`, and keeps the span `sentences` returned for it.
+/// A tagger that tags each sentence of every wrapped cell, the cell whose text holds `Must`, with `mark`, and keeps the spans `sentences` returned for it.
 struct WrappedCell {
     seen: Arc<Mutex<Vec<Range<usize>>>>,
 }
@@ -434,17 +434,19 @@ impl Tagger for WrappedCell {
 /// A tag that starts and ends inside lines of a wrapped cell is clipped at both ends.
 ///
 /// The cell holds U+001F before `Must` on its first line and after `go.` on its last. The
-/// projection keeps them in the extents of the lines, and the sentence of the cell leaves them
-/// out, so the tag starts after the first line's extent starts and ends before the last one's
-/// end. A gated match on the control character lies outside the tag, and `Must` and `go.` just
+/// projection keeps them in the extents of the lines, and the sentences of the cell leave them
+/// out, so the first tag starts after the first line's extent starts and the last ends before
+/// the last one's end. A gated match on the control character lies outside the tag, and `Must` and `go.` just
 /// inside it.
 #[test]
 fn a_tag_that_starts_and_ends_inside_lines_of_a_wrapped_cell_is_clipped_at_both_ends() {
     let left = ["\u{1f}Must go.", "Must go.", "Must go.\u{1f}"];
     let source = wrapped_table_of(&left, 11);
-    // The sentence of the cell, from the source: `Must` of the first line to `go.` of the last.
-    let start = source.find("Must").unwrap();
-    let end = source.rfind("go.").unwrap() + "go.".len();
+    // The three sentences of the cell, from the source: `Must go.` on each line.
+    let spans: Vec<Range<usize>> = source
+        .match_indices("Must go.")
+        .map(|(at, text)| at..at + text.len())
+        .collect();
     let gate = json!({"contexts": {"only": ["mark"]}});
     let rules = [
         common::rule(
@@ -472,7 +474,7 @@ fn a_tag_that_starts_and_ends_inside_lines_of_a_wrapped_cell_is_clipped_at_both_
         .with_taggers(registry)
         .lint(&Input::rst("t.rst", &source))
         .unwrap();
-    assert_eq!(*seen.lock().unwrap(), std::slice::from_ref(&(start..end)));
+    assert_eq!(*seen.lock().unwrap(), spans);
     // `Must` is at column 3 of each line but the first, where the control character takes it;
     // `go.` is five columns after.
     let mut got: Vec<_> = common::places(&doc);

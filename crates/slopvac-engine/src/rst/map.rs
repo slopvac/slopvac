@@ -160,8 +160,8 @@ pub(super) fn project(source: &str, bom: usize, nodes: &[Node]) -> Mapped {
         document: Document {
             blocks,
             code_spans,
-            html_blocks: Vec::new(),
             unindexed_code,
+            ..Document::default()
         },
         notices,
         work: mapper.m.work(),

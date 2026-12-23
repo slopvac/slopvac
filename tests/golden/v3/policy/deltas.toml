@@ -6642,6 +6642,116 @@ removed = true
 reason = "The spelling rule ships off in the 3.0 default styles; a config entry turns it on (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "maintainer 2026-12-21"
 
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 254
+column = 24
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 314
+column = 39
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 311
+column = 61
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 329
+column = 39
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 527
+column = 29
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 254
+column = 24
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 314
+column = 39
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 311
+column = 61
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 329
+column = 39
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-practices.omitted-conjunction-that"
+line = 527
+column = 29
+reason = "3.x narrows `ste-practices.omitted-conjunction-that` so a reporting verb with a direct object (\"shows the ...\") no longer fires; the 2.x reference is frozen and keeps the finding. The rule change is 3.x only, in `scripts/contract/v3_rule_overrides.json` (owner-approved dogfood rule fix F4, 2026-12-23, ~/unison/slopvac-lead/dogfood/RULE-DECISIONS.md; lead ruling 2026-12-23: move F4 to the 3.x catalogue, packages/slopvac-lint stays frozen)."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
 # --- derived by `golden.py derive`: rewritten on each run, review before commit
 
 [[delta]]
@@ -7995,7 +8105,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.497, prose = { findings = 11, errors = 3, warnings = 8, per_100_words = 0.304 }, score = 94.2, sentences = 311, suggestions = 0, total_findings = 18, warnings = 15 }
+] }, per_100_words = 0.497, prose = { findings = 11, errors = 3, warnings = 8, per_100_words = 0.304 }, score = 94.2, sentences = 312, suggestions = 0, total_findings = 18, warnings = 15 }
 
 [[delta]]
 input = "stacklok-after"
@@ -8037,7 +8147,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, spelling = { findings = 0, errors = 0, warnings = 0, suggestions = 0, per_100_words = 0.0, gating_per_100_words = -0.0, budget = 0.5, score = 100.0, over_budget = false }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.285, prose = { findings = 6, errors = 3, warnings = 3, per_100_words = 0.171 }, score = 96.3, sentences = 349, total_findings = 10, warnings = 7 }
+] }, per_100_words = 0.285, prose = { findings = 6, errors = 3, warnings = 3, per_100_words = 0.171 }, score = 96.3, sentences = 351, total_findings = 10, warnings = 7 }
 
 [[delta]]
 input = "issue-252"
@@ -10268,7 +10378,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.497, prose = { findings = 11, errors = 3, warnings = 8, per_100_words = 0.304 }, score = 97.1, sentences = 311, suggestions = 0, total_findings = 18, warnings = 15 }
+] }, per_100_words = 0.497, prose = { findings = 11, errors = 3, warnings = 8, per_100_words = 0.304 }, score = 97.1, sentences = 312, suggestions = 0, total_findings = 18, warnings = 15 }
 exit_code = 1
 
 [[delta]]
@@ -10311,7 +10421,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, spelling = { findings = 0, errors = 0, warnings = 0, suggestions = 0, per_100_words = 0.0, gating_per_100_words = -0.0, budget = 1.5, score = 100.0, over_budget = false }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.285, prose = { findings = 6, errors = 3, warnings = 3, per_100_words = 0.171 }, score = 98.2, sentences = 349, suggestions = 0, total_findings = 10, warnings = 7 }
+] }, per_100_words = 0.285, prose = { findings = 6, errors = 3, warnings = 3, per_100_words = 0.171 }, score = 98.2, sentences = 351, suggestions = 0, total_findings = 10, warnings = 7 }
 exit_code = 1
 
 [[delta]]
@@ -12243,7 +12353,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = [
   "budget",
-] } }, errors = 3, per_100_words = 0.497, prose = { findings = 11, errors = 3, warnings = 8, per_100_words = 0.304 }, score = 98.9, sentences = 311, suggestions = 0, total_findings = 18, warnings = 15 }
+] } }, errors = 3, per_100_words = 0.497, prose = { findings = 11, errors = 3, warnings = 8, per_100_words = 0.304 }, score = 98.9, sentences = 312, suggestions = 0, total_findings = 18, warnings = 15 }
 
 [[delta]]
 input = "stacklok-after"
@@ -12275,7 +12385,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
   "budget",
 ] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = [
   "budget",
-] } }, errors = 3, per_100_words = 0.285, prose = { findings = 6, errors = 3, warnings = 3, per_100_words = 0.171 }, score = 99.3, sentences = 349, suggestions = 0, total_findings = 10, warnings = 7 }
+] } }, errors = 3, per_100_words = 0.285, prose = { findings = 6, errors = 3, warnings = 3, per_100_words = 0.171 }, score = 99.3, sentences = 351, suggestions = 0, total_findings = 10, warnings = 7 }
 
 [[delta]]
 input = "issue-252"

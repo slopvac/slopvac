@@ -616,38 +616,86 @@ fn a_raw_html_block_counts_in_words_sentences_and_paragraphs() {
 }
 
 #[test]
-fn a_table_cell_with_two_sentences_counts_as_one_sentence_as_in_2x() {
+fn a_table_cell_with_two_sentences_counts_as_two_sentences() {
     let e = engine(&[tokens("dull", "leverage", &json!({}))]);
     let doc = lint(&e, "|A|B|\n|-|-|\n|Stop it. Then wait.|Done.|\n");
-    // Four cells, one sentence each: A, B, "Stop it. Then wait." and Done. Words: 1 + 1 + 4 + 1.
-    assert_eq!((doc.words, doc.sentences), (7, 4));
+    // A, B, "Stop it.", "Then wait." and "Done.". Words: 1 + 1 + 2 + 2 + 1.
+    assert_eq!((doc.words, doc.sentences), (7, 5));
 }
 
 #[rstest]
-#[case::plain_lf("Stop it. Then wait.", "\n", 9, 27)]
-#[case::plain_crlf("Stop it. Then wait.", "\r\n", 11, 29)]
-#[case::inline_code_lf("Stop `x`. Then wait.", "\n", 9, 28)]
-#[case::inline_code_crlf("Stop `x`. Then wait.", "\r\n", 11, 30)]
-fn a_sentence_rule_matches_across_both_sentences_of_a_table_cell_at_exact_positions(
+#[case::plain_lf("Stop it. Then wait.", "\n", 18, 27, 11)]
+#[case::plain_crlf("Stop it. Then wait.", "\r\n", 20, 29, 11)]
+#[case::inline_code_lf("Stop `x`. Then wait.", "\n", 19, 28, 12)]
+#[case::inline_code_crlf("Stop `x`. Then wait.", "\r\n", 21, 30, 12)]
+fn a_sentence_rule_matches_the_second_sentence_of_a_table_cell_at_its_exact_position(
     #[case] cell: &str,
     #[case] eol: &str,
     #[case] start: usize,
     #[case] end: usize,
+    #[case] column: usize,
 ) {
-    // The cell is one sentence in 2.x, so a sentence-scoped pattern can span its full stop.
-    let e = engine(&[rule(
-        "span",
-        &json!({"kind": "pattern", "pattern": r"^Stop.*\. Then wait"}),
-        &json!({"scope": "sentence"}),
-    )]);
+    // A cell is split into sentences, so a sentence-scoped pattern does not span its full
+    // stop, and an anchored one finds the second sentence where it starts in the cell.
+    let e = engine(&[
+        rule(
+            "across",
+            &json!({"kind": "pattern", "pattern": r"Stop.*\. Then"}),
+            &json!({"scope": "sentence"}),
+        ),
+        rule(
+            "second",
+            &json!({"kind": "pattern", "pattern": r"^Then wait"}),
+            &json!({"scope": "sentence"}),
+        ),
+    ]);
     let source = format!("|H|{eol}|-|{eol}|{cell}|{eol}");
     let doc = lint(&e, &source);
-    assert_eq!(doc.findings.len(), 1);
+    assert_eq!(doc.findings.len(), 1, "{:?}", doc.findings);
     let f = &doc.findings[0];
+    assert_eq!(*f.rule_id(), id("core:cat.second"));
     let span = f.extent().unwrap().span;
     assert_eq!((span.start(), span.end()), (start, end));
-    assert_eq!((f.start().line(), f.start().column()), (3, 2));
+    assert_eq!((f.start().line(), f.start().column()), (3, column));
     assert_eq!(f.matched_text(), &source[start..end]);
+}
+
+#[rstest]
+#[case::mdx("a.mdx", "|H|\n|-|\n|Stop it. Then wait.|\n", 3)]
+fn a_sentence_rule_matches_a_later_sentence_of_an_mdx_cell_at_its_exact_position(
+    #[case] path: &str,
+    #[case] source: &str,
+    #[case] line: usize,
+) {
+    let e = engine(&[rule(
+        "second",
+        &json!({"kind": "pattern", "pattern": r"^Then wait"}),
+        &json!({"scope": "sentence"}),
+    )]);
+    let doc = e.lint(&Input::mdx(path, source)).unwrap();
+    assert_eq!(doc.findings.len(), 1, "{:?}", doc.findings);
+    let f = &doc.findings[0];
+    let at = source.find("Then wait").unwrap();
+    let span = f.extent().unwrap().span;
+    assert_eq!((span.start(), span.end()), (at, at + "Then wait".len()));
+    assert_eq!(f.start().line(), line);
+    assert_eq!(f.matched_text(), "Then wait");
+}
+
+/// Pins today's behaviour of standalone HTML, which the table-cell sentence promise leaves
+/// out (bead slopvac-8l4.24.68): `lint` joins the text of a source line into one paragraph, so
+/// a sentence runs across adjacent cells. Markdown and MDX cells are split apart; see the
+/// MDX case above. When the bead lands, this must flip to one finding at `Next one`.
+#[test]
+fn standalone_html_cells_on_one_line_still_share_a_sentence() {
+    let e = engine(&[rule(
+        "second",
+        &json!({"kind": "pattern", "pattern": r"^Next one"}),
+        &json!({"scope": "sentence"}),
+    )]);
+    let source = "<table><tr><td>No period</td><td>Next one.</td></tr></table>\n";
+    let doc = e.lint(&Input::html("a.html", source)).unwrap();
+    assert!(doc.findings.is_empty(), "{:?}", doc.findings);
 }
 
 #[test]

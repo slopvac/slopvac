@@ -15,6 +15,7 @@ can consume them.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
@@ -26,6 +27,7 @@ import yaml
 DEFAULT_RULES_DIR = (
     Path(__file__).resolve().parents[2] / "packages/slopvac-lint/src/slopvac/rules"
 )
+RULE_OVERRIDES_FILE = Path(__file__).resolve().parent / "v3_rule_overrides.json"
 SCHEMA_VERSION = 3
 # The rule-less category that 3.0 gives the generated spelling rule, and the 2.x category
 # whose weight, budgets and profiles it keeps.
@@ -61,6 +63,7 @@ def load_removed_rules(path: Path = REMOVED_RULES_FILE) -> frozenset[str]:
 
 
 REMOVED_RULES = load_removed_rules()
+RULE_OVERRIDES = json.loads(RULE_OVERRIDES_FILE.read_text(encoding="utf-8"))
 
 CATEGORY_ID = re.compile(r"^[a-z][a-z0-9-]*$")
 
@@ -419,6 +422,32 @@ def _apply_citation_note_override(category_id: str, source: dict, rule: dict) ->
     return {**rule, "citation": {**citation, "note": override[1]}}
 
 
+def _sha256(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
+    """Give ``rule`` its 3.x-only pattern and note; ``source`` is the raw 2.x rule.
+
+    The frozen 2.x YAML is never edited, so a rule that 3.x matches differently carries
+    its pattern and note in ``v3_rule_overrides.json``. The entry names the SHA-256 of the
+    2.x text it replaces, and a source that drifts from it fails the conversion.
+    """
+    key = f"{category_id}.{rule['id']}"
+    override = RULE_OVERRIDES.get(key)
+    if override is None:
+        return rule
+    if _sha256(str(source.get("pattern"))) != override["source_pattern_sha256"]:
+        raise ConversionError(f"{key}: the 2.x pattern no longer matches its 3.x override")
+    if _sha256(str(source["provenance"].get("note"))) != override["source_note_sha256"]:
+        raise ConversionError(f"{key}: the 2.x note no longer matches its 3.x override")
+    return {
+        **rule,
+        "match": {**rule["match"], "pattern": override["pattern"]},
+        "citation": {**rule["citation"], "note": override["note"]},
+    }
+
+
 def convert_category(category: dict) -> dict:
     """One 2.x category mapping to a v3 category instance."""
     if not CATEGORY_ID.fullmatch(str(category.get("id", ""))):
@@ -433,7 +462,11 @@ def convert_category(category: dict) -> dict:
         if key in category:
             out[key] = category[key]
     out["rules"] = [
-        _apply_citation_note_override(category["id"], r, convert_rule(r))
+        apply_rule_override(
+            category["id"],
+            r,
+            _apply_citation_note_override(category["id"], r, convert_rule(r)),
+        )
         for r in category["rules"]
         if f"{category['id']}.{r['id']}" not in REMOVED_RULES
     ]
