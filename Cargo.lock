@@ -3538,6 +3538,7 @@ name = "slopvac-plugin-py"
 version = "3.0.0-rc.10"
 dependencies = [
  "pyo3",
+ "pyo3-build-config",
  "pyo3-introspection",
  "serde_json",
  "slopvac-plugin",

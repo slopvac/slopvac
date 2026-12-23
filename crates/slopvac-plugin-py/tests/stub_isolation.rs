@@ -6,6 +6,11 @@
 //! `packages/slopvac-plugin/tests/test_wheel_build.py` checks that the maturin settings ask for
 //! no feature. `cargo tree` reads the lock file and the cached registry index only
 //! (`--offline`), so the test is fast and builds nothing.
+//!
+//! The positive side, that `--features stub-gen` brings the generator in, has no test here:
+//! the `py-sdk-stub` regeneration gate compiles it. `src/bin/stub_gen.rs` needs
+//! `pyo3-introspection`, and `src/lib.rs` needs `pyo3::inspect`, which exists only with
+//! `experimental-inspect`, so dropping either from the feature breaks that build.
 
 use std::error::Error;
 use std::path::Path;
@@ -78,20 +83,6 @@ fn default_graph_excludes_the_stub_generator() -> Result<(), Box<dyn Error>> {
     assert!(
         !pyo3_inspects(&graph),
         "the default build of slopvac-plugin-py turns on pyo3/{INSPECT}"
-    );
-    Ok(())
-}
-
-#[test]
-fn stub_gen_feature_adds_the_stub_generator() -> Result<(), Box<dyn Error>> {
-    let graph = normal_graph(&["stub-gen"])?;
-    assert!(
-        has_package(&graph, GENERATOR),
-        "--features stub-gen should bring in {GENERATOR}"
-    );
-    assert!(
-        pyo3_inspects(&graph),
-        "--features stub-gen should turn on pyo3/{INSPECT}"
     );
     Ok(())
 }

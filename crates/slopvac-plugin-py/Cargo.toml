@@ -24,6 +24,9 @@ serde_json.workspace = true
 # The binding wraps the driver, so it turns on the feature the host leaves off.
 slopvac-plugin = { workspace = true, features = ["driver"] }
 
+[build-dependencies]
+pyo3-build-config.workspace = true
+
 [features]
 # Builds the `stub_gen` binary that writes the `_core` stub (scripts/generated.py, entry
 # `py-sdk-stub`). It turns on pyo3's `experimental-inspect`, which embeds the module's

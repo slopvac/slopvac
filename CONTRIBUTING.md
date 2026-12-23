@@ -41,7 +41,8 @@ A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-confi
 - the schemas under `schemas/v3`, the reference data files and `docs/migrate-2-to-3.md`
 - the Unicode tables of `slopvac-text` and `slopvac-sanitize`
 - `release-please-config.json`
-- the RST fixtures, the token cover fixture and the SDK models.
+- the RST fixtures, the token cover fixture and the SDK models
+- the Python SDK's `_core.pyi` stub, which `python3 scripts/generated.py --only py-sdk-stub` regenerates from the compiled module. Do not edit it by hand.
 
 Run `task generated -- --write` to regenerate without the check. A generator owns its output directory, so a file that no generator writes any more shows up as a deletion.
 
