@@ -36,7 +36,7 @@ mod conformance {
         }
     }
 
-    use slopvac_terms::{Blocklist, EntryProblem, TermsError};
+    use slopvac_terms::{Blocklist, EntryProblem, ParseProblem, TermsError};
 
     /// The fault a refusal names, read from its fields. The text of a refusal quotes nothing
     /// the file holds (policies section 1.7), so the table pins the fields instead.
@@ -44,8 +44,8 @@ mod conformance {
     enum Fault<'a> {
         /// The parser refused the file at this one-based line and column.
         ParseAt(usize, usize),
-        /// The file has the wrong shape, for a fixed reason and at no position.
-        Shape,
+        /// A required array is missing, at no position.
+        MissingArray(ParseProblem),
         /// A blocklist has no `schema_version`.
         NoVersion,
         /// The key at this path is not in the schema.
@@ -60,7 +60,9 @@ mod conformance {
                 at: Some((line, column)),
                 ..
             } => Fault::ParseAt(*line, *column),
-            TermsError::Parse { at: None, .. } => Fault::Shape,
+            TermsError::Parse {
+                at: None, problem, ..
+            } => Fault::MissingArray(*problem),
             TermsError::MissingSchemaVersion { .. } => Fault::NoVersion,
             TermsError::UnknownKey { key, .. } => Fault::UnknownKey(key),
             TermsError::Entry {
@@ -82,7 +84,7 @@ mod conformance {
     const TERMS_REASONS: [(&str, Fault<'static>); 9] = [
         (
             "blank-term.toml",
-            Fault::Entry(1, EntryProblem::MissingWord),
+            Fault::Entry(1, EntryProblem::MissingTerm),
         ),
         (
             "both-casing-modes.toml",
@@ -91,7 +93,7 @@ mod conformance {
         ("case-sensitive-not-bool.toml", Fault::ParseAt(5, 18)),
         (
             "empty-term.toml",
-            Fault::Entry(1, EntryProblem::MissingWord),
+            Fault::Entry(1, EntryProblem::MissingTerm),
         ),
         (
             "kind-not-kebab.toml",
@@ -152,7 +154,10 @@ mod conformance {
     /// problem, so the table pins those.
     const BLOCKLIST_REASONS: [(&str, Fault<'static>); 13] = [
         ("no-version.toml", Fault::NoVersion),
-        ("wrong-table.toml", Fault::Shape),
+        (
+            "wrong-table.toml",
+            Fault::MissingArray(ParseProblem::MissingEntriesArray),
+        ),
         ("unknown-key.toml", Fault::UnknownKey("entries[1].severity")),
         ("no-word.toml", Fault::Entry(1, EntryProblem::MissingWord)),
         (

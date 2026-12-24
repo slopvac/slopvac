@@ -2,7 +2,9 @@
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use rstest::rstest;
-use slopvac_terms::{Blocklist, EntryProblem, Pos, TermEntry, TermSet, TermsError, TermsFile};
+use slopvac_terms::{
+    Blocklist, EntryProblem, ParseProblem, Pos, TermEntry, TermSet, TermsError, TermsFile,
+};
 
 fn term(t: &str) -> TermEntry {
     TermEntry {
@@ -174,7 +176,14 @@ fn terms_file_rejects_bad_input() {
             |e| matches!(e, TermsError::UnknownKey { key, parent: None, .. } if key == "foo"),
         ),
         ("schema_version = 3\n", |e| {
-            matches!(e, TermsError::Parse { at: None, .. })
+            matches!(
+                e,
+                TermsError::Parse {
+                    at: None,
+                    problem: ParseProblem::MissingTermsArray,
+                    ..
+                }
+            )
         }),
         (
             "schema_version = 3\n[[terms]]\nterm = \"A\"\ncase = \"exact\"\n",
@@ -200,7 +209,7 @@ fn terms_file_rejects_bad_input() {
             |e| entry_problem(e) == Some((2, EntryProblem::Duplicate)),
         ),
         ("schema_version = 3\n[[terms]]\nterm = \" \"\n", |e| {
-            entry_problem(e) == Some((1, EntryProblem::MissingWord))
+            entry_problem(e) == Some((1, EntryProblem::MissingTerm))
         }),
     ];
     for (text, expected) in cases {
@@ -305,7 +314,14 @@ fn blocklist_loads_json() {
 fn blocklist_rejects_bad_files() {
     let cases: [(&str, Expect); 6] = [
         ("schema_version = 3\n[[words]]\nword = \"a\"\n", |e| {
-            matches!(e, TermsError::Parse { at: None, .. })
+            matches!(
+                e,
+                TermsError::Parse {
+                    at: None,
+                    problem: ParseProblem::MissingEntriesArray,
+                    ..
+                }
+            )
         }),
         (
             "schema_version = 3\n[[entries]]\nword = \"a\"\npos = \"verb\"\n",
@@ -486,7 +502,17 @@ fn yaml_blocklist_entries_get_the_same_validation() {
         "{e:?}"
     );
     let e = Blocklist::parse("b.yml", "yaml", "schema_version: 3\nother: 1\n").unwrap_err();
-    assert!(matches!(e, TermsError::Parse { at: None, .. }), "{e:?}");
+    assert!(
+        matches!(
+            e,
+            TermsError::Parse {
+                at: None,
+                problem: ParseProblem::MissingEntriesArray,
+                ..
+            }
+        ),
+        "{e:?}"
+    );
 }
 
 #[test]
@@ -819,10 +845,27 @@ mod refusal_location {
     }
 
     #[test]
+    fn a_blank_term_names_the_term_field_and_quotes_no_value() {
+        let e = TermsFile::parse("t.toml", "schema_version = 3\n[[terms]]\nterm = \" \"\n")
+            .unwrap_err();
+        assert_eq!(e.to_string(), "t.toml: entry 1 has an empty `term`");
+    }
+
+    #[test]
     fn a_blocklist_without_entries_names_none_of_its_keys() {
         let e =
             Blocklist::parse("b.toml", "toml", "schema_version = 3\nSentinelco = 1\n").unwrap_err();
-        assert!(matches!(e, TermsError::Parse { .. }), "{e:?}");
+        assert!(
+            matches!(
+                e,
+                TermsError::Parse {
+                    at: None,
+                    problem: ParseProblem::MissingEntriesArray,
+                    ..
+                }
+            ),
+            "{e:?}"
+        );
         assert_unquoted(&e);
     }
 }

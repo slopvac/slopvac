@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::Deserialize;
 
 use crate::messages::TermsText;
-use crate::{EntryProblem, TermsError};
+use crate::{EntryProblem, ParseProblem, TermsError};
 
 /// One term.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,7 +43,7 @@ impl TermEntry {
         };
         if self.term.chars().count() < MIN_TEXT_LEN || self.term.trim().is_empty() {
             return Err(err(
-                EntryProblem::MissingWord,
+                EntryProblem::MissingTerm,
                 TermsText::TermEmpty.to_string(),
             ));
         }
@@ -201,8 +201,9 @@ impl TermsFile {
             return Err(unknown(key.clone(), None));
         }
         let Some(raw_terms) = raw.terms else {
-            return Err(TermsError::malformed(
+            return Err(TermsError::missing_array(
                 path,
+                ParseProblem::MissingTermsArray,
                 TermsText::MissingTermsArray.to_string(),
             ));
         };
@@ -222,7 +223,7 @@ impl TermsFile {
             };
             if entry.term.chars().count() < MIN_TEXT_LEN || entry.term.trim().is_empty() {
                 return Err(entry_err(
-                    EntryProblem::MissingWord,
+                    EntryProblem::MissingTerm,
                     i + 1,
                     TermsText::TermEmptyAt { number: i + 1 }.to_string(),
                 ));

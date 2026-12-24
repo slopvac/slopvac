@@ -227,7 +227,7 @@ const SUMMARY_ONE_FAIL: &str =
 #[case::empty_entry(
     &[("entry.toml", "schema_version = 3\n\n[[terms]]\nterm = \"\"\n")],
     &["terms", "list", "--files", "entry.toml"],
-    "error[terms-entry]: entry.toml: entry 1 has no word\n"
+    "error[terms-entry]: entry.toml: entry 1 has an empty `term`\n"
 )]
 #[case::duplicate_entry(
     &[("dup.toml", "schema_version = 3\n\n[[terms]]\nterm = \"Foo\"\n\n[[terms]]\nterm = \"Foo\"\n")],

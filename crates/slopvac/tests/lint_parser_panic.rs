@@ -253,14 +253,15 @@ fn a_toml_parser_panic_in_the_config_is_a_config_parse_error(#[case] bytes: Vec<
 
 /// An MDX syntax error is a `lint-failed` notice that names where the error is and quotes no
 /// document text: the tag name in the parser's reason is the user's own text (policies
-/// section 1.7).
+/// section 1.7). The position counts the front matter. The test reads the JSON report with
+/// this file's own runner and `serde_json`, not snapbox, because it matches one field.
 #[test]
 fn an_mdx_syntax_error_notice_quotes_no_document_text() -> TestResult {
     let dir = tempfile::tempdir_in(support::neutral_dir())?;
     let home = tempfile::tempdir_in(support::neutral_dir())?;
     fs::write(
         dir.path().join("a.mdx"),
-        "# T\n\n<Sentinelco>\n\nhi </Other>\n",
+        "---\ntitle: x\n---\n# T\n\n<Sentinelco>\n\nhi </Other>\n",
     )?;
     let out = slopvac(
         dir.path(),
@@ -280,10 +281,14 @@ fn an_mdx_syntax_error_notice_quotes_no_document_text() -> TestResult {
     let message = failed[0]["message"]
         .as_str()
         .expect("a notice has a message");
-    assert!(
-        !message.contains("Sentinelco"),
-        "the notice quotes the document"
-    );
-    assert!(!String::from_utf8_lossy(&out.stderr).contains("Sentinelco"));
+    // Line 8 counts the three front matter lines.
+    assert!(message.contains("line 8, column 4"), "{message}");
+    for tag in ["Sentinelco", "Other"] {
+        assert!(
+            !message.contains(tag),
+            "the notice quotes the document: {message}"
+        );
+        assert!(!String::from_utf8_lossy(&out.stderr).contains(tag));
+    }
     Ok(())
 }

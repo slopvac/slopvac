@@ -12,7 +12,7 @@ use std::path::Path;
 use serde::Deserialize;
 
 use crate::messages::TermsText;
-use crate::{EntryProblem, TermsError};
+use crate::{EntryProblem, ParseProblem, TermsError};
 
 /// Parts of speech a blocklist entry can name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -288,8 +288,9 @@ impl Blocklist {
     pub fn parse(path: &str, format: &str, text: &str) -> Result<Self, TermsError> {
         let raw = read_versioned(path, format, text)?;
         let Some(records) = raw.entries else {
-            return Err(TermsError::malformed(
+            return Err(TermsError::missing_array(
                 path,
+                ParseProblem::MissingEntriesArray,
                 TermsText::MissingEntries.to_string(),
             ));
         };

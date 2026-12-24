@@ -6,8 +6,10 @@ use crate::messages::{TermsMessage, TermsPhrase};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EntryProblem {
-    /// A blocklist entry has no word, or a terms entry has an empty term.
+    /// A blocklist entry has no word.
     MissingWord,
+    /// A terms entry has an empty term.
+    MissingTerm,
     /// A blocklist entry has a part of speech that is not recognised.
     UnknownPos,
     /// A blocklist entry has no reason.
@@ -32,6 +34,7 @@ impl EntryProblem {
     pub const fn describe(self) -> &'static str {
         match self {
             Self::MissingWord => TermsPhrase::ProblemMissingWord,
+            Self::MissingTerm => TermsPhrase::ProblemMissingTerm,
             Self::UnknownPos => TermsPhrase::ProblemUnknownPos,
             Self::MissingReason => TermsPhrase::ProblemMissingReason,
             Self::Duplicate => TermsPhrase::ProblemDuplicate,
@@ -43,6 +46,20 @@ impl EntryProblem {
         }
         .as_static()
     }
+}
+
+/// Why a file was refused as not valid for its format, without any of its text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ParseProblem {
+    /// The parser rejected the syntax or a value.
+    Invalid,
+    /// A terms file has no `terms` array.
+    MissingTermsArray,
+    /// A blocklist has no `entries` array.
+    MissingEntriesArray,
+    /// Any other fixed reason, such as an unsupported import source.
+    Other,
 }
 
 /// Why a terms or blocklist file could not be loaded.
@@ -81,6 +98,8 @@ pub enum TermsError {
         message: String,
         /// The one-based line and column the parser points at, when it gives one.
         at: Option<(usize, usize)>,
+        /// The kind of problem, for a caller that matches on it.
+        problem: ParseProblem,
     },
     /// A blocklist has no `schema_version`, as a 2.x blocklist.
     #[error("{}", missing_version_text(.path))]
@@ -232,6 +251,7 @@ impl TermsError {
             path: path.to_owned(),
             message: TermsPhrase::ParseInvalid.as_static().to_owned(),
             at,
+            problem: ParseProblem::Invalid,
         }
     }
 
@@ -251,6 +271,17 @@ impl TermsError {
             path: path.to_owned(),
             message,
             at: None,
+            problem: ParseProblem::Other,
+        }
+    }
+
+    /// The refusal of a file that lacks a required array.
+    pub(crate) fn missing_array(path: &str, problem: ParseProblem, message: String) -> Self {
+        Self::Parse {
+            path: path.to_owned(),
+            message,
+            at: None,
+            problem,
         }
     }
 

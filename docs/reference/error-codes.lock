@@ -2625,6 +2625,7 @@ terms-problem-bad-variant text
 terms-problem-conflicting-casing text
 terms-problem-duplicate text
 terms-problem-missing-reason text
+terms-problem-missing-term text
 terms-problem-missing-word text
 terms-problem-not-suggestion text
 terms-problem-other text

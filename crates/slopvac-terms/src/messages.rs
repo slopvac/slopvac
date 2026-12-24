@@ -283,6 +283,10 @@ pub(crate) enum TermsPhrase {
     #[code("terms-problem-missing-word")]
     #[text("has no word")]
     ProblemMissingWord,
+    /// A terms entry has an empty `term`. The value is never quoted.
+    #[code("terms-problem-missing-term")]
+    #[text("has an empty `term`")]
+    ProblemMissingTerm,
     /// An entry has an unrecognised part of speech.
     #[code("terms-problem-unknown-pos")]
     #[text("has an unrecognized part of speech")]
