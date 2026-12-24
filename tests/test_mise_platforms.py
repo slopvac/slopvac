@@ -74,4 +74,4 @@ def test_the_guard_accepts_what_it_should():
 
 def test_cargo_sort_builds_from_crates_io():
     assert "github:DevinR528/cargo-sort" not in TOOLS
-    assert TOOLS["cargo:cargo-sort"] == "2.1.4"
+    assert TOOLS["cargo:cargo-sort"] == "2.1.5"

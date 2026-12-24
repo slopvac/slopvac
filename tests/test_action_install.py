@@ -116,7 +116,7 @@ def runner(tmp_path: Path):
     if shutil.which("uv") is None:
         pytest.fail(
             "uv is required for the Action install tests; install the pinned tool "
-            "with `mise install` (uv 0.13.4, from mise.toml) and rerun"
+            "with `mise install` (uv 0.14.0, from mise.toml) and rerun"
         )
     links = tmp_path / "links"
     links.mkdir()
