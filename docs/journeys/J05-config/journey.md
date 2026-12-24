@@ -1,7 +1,7 @@
 ---
 id: J05
 title: Configure a project
-version: 3
+version: 4
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -345,6 +345,44 @@ done
 - **Expect (negative):** a config above the home directory does not apply to a file below it, and a relative `HOME` does not stop the walk.
 - **Trace:** `docs/contract/config.md` section 2 rules 3, 4 and 13 (a home directory ends the walk when `HOME` is absolute; the nearest config is the root; a config that sets `root` is refused with `config-unknown-key`), `docs/reference/error-codes.lock` (`config-key-root-help`), PR #1690, PR #1694.
 
+### S15 -- Leave out only the files of a nested config that does not load {#S15}
+
+- **Do:** put a config with an unknown key in a subdirectory, and lint a file beside the root config, a file in a good subdirectory and a file under the bad config. Then explain the same three inputs.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j05"; rm -rf nb; mkdir -p nb/good nb/bad; cd nb; git init -q
+printf 'schema_version = 3\n' > slopvac.toml
+printf 'We leverage a robust parser.\n' > a.md; cp a.md good/b.md; cp a.md bad/c.md
+printf 'schema_version = 3\nzzz = 1\n' > bad/slopvac.toml
+rc=0; "$SLOPVAC" lint a.md good/b.md bad/c.md --json > l.json 2> l.err || rc=$?; echo "lint exit=$rc"
+"$VENV/bin/python" "$JREP" lint l.json | grep -E '^D '; grep -a '^error\[' l.err
+sv_run "explain" x.out "$SLOPVAC" lint a.md good/b.md bad/c.md --explain-config --format json
+grep -a -o '"path": "[a-z/.]*"' x.out; grep -a '^error\[' x.out
+```
+
+- **Expect:** `lint exit=2` and `explain exit=2`. The lint report holds a document line for `a.md` and for `good/b.md`, with their findings, and none for `bad/c.md`. Both runs print `error[config-unknown-key]` for the unknown key `zzz`. The explanation holds the records of `a.md` and `good/b.md` and none for `bad/c.md`.
+- **Expect (negative):** the config that fails does not stop the inputs outside its directory, and no input under it is linted with the parent config.
+- **Trace:** `docs/contract/config.md` section 1.4.1 (a nested config that cannot be loaded leaves out the inputs under it and no others) and section 2, rule 12, PR #1679.
+
+### S16 -- Count the dashes of the source against the ceiling {#S16}
+
+- **Do:** lint a document that holds one em dash in a code span and one en dash in a fence, with the `no-unicode-dash` rule off, against `thresholds.max_unicode_dashes` of 1 and of 2.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j05"; rm -rf ud; mkdir ud; cd ud; git init -q
+printf 'Use \140a \342\200\224 b\140 here.\n\n\140\140\140\nx \342\200\223 y\n\140\140\140\n' > d.md
+printf 'schema_version = 3\n[thresholds]\nmax_unicode_dashes = 1\n' > one.toml
+printf 'schema_version = 3\n[thresholds]\nmax_unicode_dashes = 2\n' > two.toml
+sv_run "one" o.out "$SLOPVAC" lint d.md --config one.toml --disable core:prose-format.no-unicode-dash; grep -a 'Unicode dash' o.out
+sv_run "two" t.out "$SLOPVAC" lint d.md --config two.toml --disable core:prose-format.no-unicode-dash; grep -c 'Unicode dash' t.out || true
+```
+
+- **Expect:** `one exit=1` and the line `d.md: 2 Unicode dash(es), limit 1`. `two exit=0` and a count of `0`: two dashes meet a ceiling of 2.
+- **Expect (negative):** the dashes inside the code span and the fence still count, and turning the rule off does not lift the ceiling, because the ceiling counts the dashes of the source and not the findings.
+- **Trace:** `docs/contract/config.md` section 1.3 (`thresholds.max_unicode_dashes`), PR #1679.
+
 ## Success criteria
 
 - SC1: Steps S1 to S3 name, for each setting, the file, the line and the layer, and the values that it replaced, with no absolute path in any origin.
@@ -353,6 +391,7 @@ done
 - SC4: Step S10 refuses 6 of the 7 invalid configs with exit 2, and accepts the unknown rule with a notice and exit 0.
 - SC5: Step S11 refuses all 4 invalid `[hooks]` tables and the orphan options table with exit 2 and a code, and accepts the empty table with exit 0.
 - SC6: Step S12 gives 1 mode for the run: the root config sets it for 2 of 2 Python files, and `--mode` overrides it. Step S13 gives 1 `input-excluded` notice for the named file and 0 for the walk. Step S14 refuses 1 `root` key and gives `strict`, `normal`, `strict` for the 3 `HOME` values.
+- SC7: Step S15 lints 2 of 3 inputs and leaves out the 1 under the config that fails, and S16 fails the ceiling of 1 and passes the ceiling of 2 on the same 2 dashes.
 
 ## Known gaps
 
@@ -370,6 +409,9 @@ done
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 
+- **Δ4** 2026-12-24 · +S15, +S16 · behavior-change
+  A nested config that does not load leaves out only the inputs under it, and `thresholds.max_unicode_dashes` counts the dashes of the source, code spans and fences included.
+  Evidence: PR #1679, `docs/contract/config.md` sections 1.3, 1.4.1 and 2 · by: journey-scribe (intent-gated)
 - **Δ3** 2026-12-24 · +S12, +S13, +S14 · behavior-change
   The `mode` key is read once per run from the root config, and `--mode` wins. A named input that `exclude` covers gets an `input-excluded` info notice. A `root` key is refused, the walk up ends at an absolute `HOME`, and a configless file gets the core defaults.
   Evidence: PR #1700, PR #1690, PR #1694, `docs/contract/config.md` sections 1.3, 2 and 4 · by: journey-scribe (intent-gated)

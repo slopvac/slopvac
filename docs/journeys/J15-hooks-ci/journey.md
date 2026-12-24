@@ -1,7 +1,7 @@
 ---
 id: J15
 title: Run slopvac in git hooks and CI
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-13
 actors: [ci-maintainer]
@@ -652,7 +652,7 @@ git rev-list --count HEAD
 
 ### S15 -- Run the composite steps of the Action on this host {#S15}
 
-- **Do:** run the `run:` steps of `action.yml` in order with `lib/actrun.py`. It reads the file with PyYAML, evaluates each `if:` and each `${{ }}` expression, and runs each shell step with bash. It never runs a step with `uses:` (setup-uv, reviewdog, upload-sarif, upload-artifact): such a step prints `needs runner`. The runs use a repository `am` with `docs/bad.md` (findings), `docs/good.md` and a `lenient.toml` that turns the `slop-lexicon` rule off. The helper `act` prints the exit code and one token per step. The token is `r<N>` for a step that ran with exit N and `-` for a step that its `if:` skipped. It is `af` for one skipped after a failure and `U` for one that needs a runner. Cover the defaults, `paths`, `config`, `reporter`, the report switches, the file names and the four removed inputs. Replace the binary with the recording stand-in of P4 to read the arguments that `config`, `min-score`, `max-per-100-words` and `paths` give the CLI. Then run the plugin sync with and without a lockfile, an ordinary `pull_request` with a local merge ref, the omitted `version` and an explicit `version`.
+- **Do:** run the `run:` steps of `action.yml` in order with `lib/actrun.py`. It reads the file with PyYAML, evaluates each `if:` and each `${{ }}` expression, and runs each shell step with bash. It never runs a step with `uses:` (setup-uv, reviewdog, upload-sarif, upload-artifact): such a step prints `needs runner`. The runs use a repository `am` with `docs/bad.md` (findings), `docs/good.md` and a `lenient.toml` that turns the `slop-lexicon` rule off. The helper `act` prints the exit code and one token per step. The token is `r<N>` for a step that ran with exit N and `-` for a step that its `if:` skipped. It is `af` for one skipped after a failure and `U` for one that needs a runner. Cover the defaults, `paths`, `config`, `reporter`, the report switches, the file names and the seven removed inputs. Replace the binary with the recording stand-in of P4 to read the arguments that `config`, `min-score`, `max-per-100-words` and `paths` give the CLI. Then run the plugin sync with and without a lockfile, an ordinary `pull_request` with a local merge ref, the omitted `version` and an explicit `version`.
 
 ```sh
 . "$JLIB"
@@ -681,9 +681,11 @@ act "config" --input config=lenient.toml; outs
 act "reporter none" --input reporter=none; steps
 act "reports off" --input sarif=false --input codeclimate=false; steps; files
 act "file names" --input rdjsonl-file=custom.rdjsonl --input sarif-file=custom.sarif --input sarif-category=other; files
-for k in profile vale vale-version rules-dir; do
+for k in profile vale vale-version rules-dir annotate upload-sarif source; do
   act "removed $k" --input "$k=x"; steps; grep -o "the input '[a-z-]*' was removed in 3.0" "$ACT_OUT"
 done
+act "removed false" --input upload-sarif=false; steps; grep -o "the input '[a-z-]*' was removed in 3.0" "$ACT_OUT"
+act "removed empty" --input annotate=; steps; grep -o "the input '[a-z-]*' was removed in 3.0" "$ACT_OUT"
 export ARGV_LOG
 : > "$ARGV_LOG"
 act "argv" --input binary="$SHIM/slopvac" --input config=lenient.toml --input min-score=90 --input max-per-100-words=3 --input paths=docs/bad.md
@@ -730,9 +732,9 @@ steps
 export SLOPVAC_OFFLINE=1
 ```
 
-- **Expect:** `default exit=1` prints `0:r0 1:- 2:- 3:- 4:r0 5:r0 6:r1 7:U 8:r0 9:U 10:U 11:r1`, then `findings=4 passed=false`, then `slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json`. The removed-input guard, the target, the sync and the report step run, and the install steps are skipped because `binary` is set. The failed lint step does not stop the later steps, and the last step marks the job failed. `good file exit=0` prints `... 6:r0 ... 11:-`, then `findings=0 passed=true`. `config exit=1` prints `findings=2 passed=false`: the config turned off the rule that gave 2 of the 4 findings. `reporter none` prints `7:- 8:-`. `reports off` prints `9:- 10:-` and a file list of `slopvac.rdjsonl` only. `file names` lists `slopvac-codeclimate.json custom.rdjsonl custom.sarif`: the two renamed reports have their new names, and the Code Climate report keeps its default. Each `removed <input>` prints `exit=1`, then `0:r2 1:af ... 6:af`, then `the input '<input>' was removed in 3.0`. The `argv` run prints the line `argv: --version` and four `argv: --offline lint --format <json|rdjsonl|sarif|codeclimate> --out <file> --config lenient.toml --min-score 90 --max-per-100-words 3 -- docs/bad.md` lines, so each input reaches every report call. `lockfile exit=0` prints `... 5:r0 6:r0 ...` and `1` for the line `ext 1.0.0: in place` that `plugins sync` printed, and `no lockfile exit=0` prints `no .slopvac/plugins.lock; skipping plugins sync`. `pull_request exit=1` prints `- docs/new.md` only, then `findings=4 passed=false`: the comparison uses the first parent of the merge commit as base, so `docs/base-only.md` is not a change of the pull request. `omitted version exit=1` prints `2:r1` and `slopvac 2.18.1 is older than 3.0`, or the number of the newest stable release at the time: an empty `version` pins the latest stable release, and the guard refuses it. `explicit version exit=0` prints `2:r0 3:r0` and `slopvac 3.0.0-rc.10`.
+- **Expect:** `default exit=1` prints `0:r0 1:- 2:- 3:- 4:r0 5:r0 6:r1 7:U 8:r0 9:U 10:U 11:r1`, then `findings=4 passed=false`, then `slopvac.sarif slopvac.rdjsonl slopvac-codeclimate.json`. The removed-input guard, the target, the sync and the report step run, and the install steps are skipped because `binary` is set. The failed lint step does not stop the later steps, and the last step marks the job failed. `good file exit=0` prints `... 6:r0 ... 11:-`, then `findings=0 passed=true`. `config exit=1` prints `findings=2 passed=false`: the config turned off the rule that gave 2 of the 4 findings. `reporter none` prints `7:- 8:-`. `reports off` prints `9:- 10:-` and a file list of `slopvac.rdjsonl` only. `file names` lists `slopvac-codeclimate.json custom.rdjsonl custom.sarif`: the two renamed reports have their new names, and the Code Climate report keeps its default. Each `removed <input>` of the seven (`profile`, `vale`, `vale-version`, `rules-dir`, `annotate`, `upload-sarif`, `source`) prints `exit=1`, then `0:r2 1:af ... 6:af`, then `the input '<input>' was removed in 3.0`. `removed false` and `removed empty` print the same for `upload-sarif=false` and an empty `annotate`: only an omitted input passes, so a literal `false` or an empty string is refused too. The `argv` run prints the line `argv: --version` and four `argv: --offline lint --format <json|rdjsonl|sarif|codeclimate> --out <file> --config lenient.toml --min-score 90 --max-per-100-words 3 -- docs/bad.md` lines, so each input reaches every report call. `lockfile exit=0` prints `... 5:r0 6:r0 ...` and `1` for the line `ext 1.0.0: in place` that `plugins sync` printed, and `no lockfile exit=0` prints `no .slopvac/plugins.lock; skipping plugins sync`. `pull_request exit=1` prints `- docs/new.md` only, then `findings=4 passed=false`: the comparison uses the first parent of the merge commit as base, so `docs/base-only.md` is not a change of the pull request. `omitted version exit=1` prints `2:r1` and `slopvac 2.18.1 is older than 3.0`, or the number of the newest stable release at the time: an empty `version` pins the latest stable release, and the guard refuses it. `explicit version exit=0` prints `2:r0 3:r0` and `slopvac 3.0.0-rc.10`.
 - **Expect (negative):** no run starts reviewdog or an upload, because those steps have `uses:` and print `U`. The `no lockfile` run does not run `plugins sync`. `reports off` writes neither a SARIF file nor a Code Climate file. `file names` writes no `slopvac.sarif` and no `slopvac.rdjsonl`. The run with `reporter none` starts no reviewdog step.
-- **Trace:** `action.yml` (the inputs `paths`, `config`, `min-score`, `max-per-100-words`, `reporter`, `sarif`, `sarif-file`, `sarif-category`, `codeclimate`, `rdjsonl-file`, `version`, `binary` and the four removed inputs; the step conditions), `scripts/action_v3.py` (`install`, `sync`, `resolve-targets`, `lint`, `report`), `docs/ci/github-action.md`.
+- **Trace:** `action.yml` (the inputs `paths`, `config`, `min-score`, `max-per-100-words`, `reporter`, `sarif`, `sarif-file`, `sarif-category`, `codeclimate`, `rdjsonl-file`, `version`, `binary` and the seven removed inputs; the step conditions), `scripts/action_v3.py` (`install`, `sync`, `resolve-targets`, `lint`, `report`), `docs/ci/github-action.md`.
 - **Needs:** the rows of the table that need a runner belong to S7: the reviewdog post with a `github-token` (it exits 2 when `reporter` names a mode and `reviewdog` is not installed), the upload of SARIF and Code Climate, and the `permissions` of a real job. The omitted and the explicit `version` need PyPI.
 
 ## Success criteria
@@ -763,6 +765,10 @@ export SLOPVAC_OFFLINE=1
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+
+- **Δ5** 2026-12-24 · S15 · behavior-change
+  The Action refuses the 2.x inputs `annotate`, `upload-sarif` and `source` with exit 2 and the replacement, as it does `profile`, `vale`, `vale-version` and `rules-dir`. Any set value is refused, a literal `false` and an empty string included.
+  Evidence: PR #1703, `action.yml`, `docs/migrate-2-to-3.md` section 6 · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-22 · +S13 · behavior-change
   With `changed-files-only`, the Action refuses a checkout that does not contain the pull request head, and under `pull_request_target` it compares against the base SHA.
   Evidence: PR #1215 (refuse changed-files-only on a base-only checkout), `action.yml` input `changed-files-only` · by: journey-scribe (intent-gated)

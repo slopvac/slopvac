@@ -1,7 +1,7 @@
 ---
 id: J02
 title: Lint files, directories and standard input
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -353,13 +353,34 @@ cmp f.md dry2.md && echo "file unchanged"; test -e dry.html && echo "REPORT WRIT
 - **Expect (negative):** no refused call writes the linted file or a report.
 - **Trace:** `docs/reference/cli.md` (`--dry-run`: takes a text-shaped format and refuses `--out` and `--open`), `docs/contract/config.md` section 1.3.4 (`dry-run-out-unsupported`, exit 2 before the lint).
 
+### S20 -- Show terms entries of --explain-config by class {#S20}
+
+- **Do:** write a config whose `terms.files` holds a URL with user-info and a port, a file inside the root, a path outside the root and a name with a `?`, and whose `terms.blocklists` holds a URL with an empty authority. Explain it as JSON and as text, and look for the secret parts of the entries.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j02"; rm -rf s20; mkdir -p s20/lists; cd s20; git init -q
+printf 'The parser reads one file.\n' > a.md
+printf 'schema_version = 3\n\n[terms]\nfiles = ["https://user:hunter2@example.test:8443/a/list.toml", "lists/acme list.toml", "../outside/secret-token.toml", "my notes?draft.toml"]\nblocklists = ["https:///private/list.toml"]\n' > slopvac.toml
+rc=0; "$SLOPVAC" lint a.md --explain-config --format json > e.json || rc=$?; echo "json exit=$rc"
+"$VENV/bin/python" "$JREP" get e.json inputs.0.config_root
+"$VENV/bin/python" "$JREP" explain e.json | grep -E ' terms\.(files|blocklists) '
+sv_run "text" e.txt "$SLOPVAC" lint a.md --explain-config; grep -E '^terms\.(files|blocklists) ' e.txt
+grep -c -E 'hunter2|8443|secret-token|private' e.json e.txt
+```
+
+- **Expect:** `json exit=0` and `text exit=0` print. The `terms.files` value is `["https://example.test/...","lists/acme list.toml","<external>","<redacted>"]` from `project slopvac.toml:4:1`, in both forms: the URL keeps its scheme and host and takes the fixed suffix `/...`, the name inside the root shows as its alias, the path outside the root shows as `<external>` and the name with `?` shows as `<redacted>`. The `terms.blocklists` value is `["<redacted>"]`, because the empty authority makes the URL ambiguous. Both counts of the last line are `0`.
+- **Expect (negative):** no output holds the password, the port, the file name outside the root or the path of the URL.
+- **Trace:** `docs/contract/config.md` section 1.4.1 (the four classes of a `terms.files` or `terms.blocklists` entry), PR #1669.
+
 ## Success criteria
 
-- SC1: The 19 steps give the exit code that each Expect names, and 0, 1 and 2 each appear at least once.
+- SC1: The 20 steps give the exit code that each Expect names, and 0, 1 and 2 each appear at least once.
 - SC2: Steps S1 to S5 list `F` lines only at the files and lines that each Expect names, and no step lists a finding in `docs/b.md` or `docs/c.txt` before S12 edits `docs/b.md`.
 - SC3: Steps S6 to S10 change the selection or the gate as stated: each rule list and gate result named in an Expect is present, and no other rule id appears.
 - SC4: Steps S11 and S12 scope the report to the changed lines: S11 gives 1 file and 1 line, S12 gives 3 files and 3 lines.
 - SC5: Steps S13 to S19 change only `fix.md`, write files only at the paths that the steps name, and leave `dry.md`, `dry2.md` and the clean file byte for byte unchanged.
+- SC6: Step S20 shows each of the 5 `terms.files` and `terms.blocklists` entries as the label of its class, and 0 of the 4 secret strings of the config reach the JSON or the text.
 
 ## Known gaps
 
@@ -371,6 +392,9 @@ cmp f.md dry2.md && echo "file unchanged"; test -e dry.html && echo "REPORT WRIT
 
 ## Delta log
 
+- **Δ3** 2026-12-24 · +S20 · behavior-change
+  `--explain-config` shows each `terms.files` and `terms.blocklists` entry as the label of one of four classes, so a configured URL secret never reaches the output.
+  Evidence: PR #1669, `docs/contract/config.md` section 1.4.1 · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-22 · +S18, +S19 · behavior-change
   `lint --fix --dry-run` prints the diff of each fix and writes nothing. It refuses a missing `--fix`, a report destination and a format that is not text-shaped, each with exit 2.
   Evidence: PR #1621 (`609e14ae`), `docs/reference/cli.md` (`--dry-run`), `docs/contract/config.md` section 1.3.4 · by: journey author (intent-gated)
