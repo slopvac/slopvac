@@ -2682,3 +2682,32 @@ def test_constraint_change_in_properties_beside_unevaluated_still_fails(
     found = run(tmp_path, _evaluated(old), _evaluated(new), direction=direction)
     assert (BESIDE, "constraint-changed") in kinds(found)
     assert pointer in [f.pointer for f in found]
+
+
+# Annotation edits inside not, contains and if are normalised like the rest.
+_APPLICATORS = ("not", "contains", "if")
+
+
+def _beside(keyword: str, body: dict) -> dict:
+    schema: dict = {keyword: body}
+    if keyword == "if":
+        schema["then"] = {"required": ["x"]}
+    return _prop_schema(
+        {"unevaluatedProperties": False, "properties": {"a": schema}}
+    )
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+@pytest.mark.parametrize("keyword", _APPLICATORS)
+def test_annotation_only_change_inside_applicator_passes(tmp_path, direction, keyword):
+    old = _beside(keyword, {"type": "string", "description": "old"})
+    new = _beside(keyword, {"type": "string", "description": "new"})
+    assert kinds(run(tmp_path, old, new, direction=direction)) == []
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+@pytest.mark.parametrize("keyword", _APPLICATORS)
+def test_type_change_inside_applicator_still_reports(tmp_path, direction, keyword):
+    old = _beside(keyword, {"type": "string", "description": "old"})
+    new = _beside(keyword, {"type": "integer", "description": "old"})
+    assert kinds(run(tmp_path, old, new, direction=direction)) != []

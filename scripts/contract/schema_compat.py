@@ -526,7 +526,7 @@ _CONTAINS_GROUP = ("contains", "minContains", "maxContains")
 
 def _contains_group(node: dict) -> frozenset[str]:
     """``contains`` with its bounds, as one value: the bounds belong to this object."""
-    group = {k: node[k] for k in _CONTAINS_GROUP if k in node}
+    group = _constraints_only({k: node[k] for k in _CONTAINS_GROUP if k in node})
     return frozenset({_canon(group)}) if group else frozenset()
 
 
@@ -561,11 +561,23 @@ def _constraints_only(node: object) -> object:
         elif key in _SCHEMA_SINGLE or key in _SCHEMA_LISTS or key in (
             "additionalProperties",
             "additionalItems",
+            "not",
         ):
             out[key] = _constraints_only(value)
         else:
             out[key] = value
     return out
+
+
+def _keyword_value(key: str, value: object) -> object:
+    """The value of one keyword with annotations removed inside it."""
+    stripped = _constraints_only({key: value})
+    return stripped.get(key) if isinstance(stripped, dict) else value
+
+
+def _same_constraints(a: object, b: object) -> bool:
+    """Equal once annotations are removed at every schema position."""
+    return _canon(_constraints_only(a)) == _canon(_constraints_only(b))
 
 
 def _own_eff(node: dict | bool) -> Eff:
@@ -598,14 +610,15 @@ def _own_eff(node: dict | bool) -> Eff:
         contains=_contains_group(node),
         unevaluated=any(k in node for k in _UNEVALUATED),
         applicators={
-            k: frozenset({_canon(_constraints_only({k: node[k]})[k])})
+            k: frozenset({_canon(_keyword_value(k, node[k]))})
             for k in _EVALUATION_APPLICATORS
             if k in node
         },
-        cond=frozenset({_canon(node["if"])}) if "if" in node else frozenset(),
+        cond=frozenset({_canon(_constraints_only(node["if"]))})
+        if "if" in node else frozenset(),
         branches="then" in node or "else" in node,
         other={
-            k: frozenset({_canon(v)})
+            k: frozenset({_canon(_keyword_value(k, v))})
             for k, v in node.items()
             if k not in _EFFECTIVE_HANDLED
             and k not in _CATCH_ALL_EXEMPT
@@ -1107,7 +1120,7 @@ class Comparer:
                         yield from self.compare(file, doc, child, {}, new_sub)
         for key in _SCHEMA_SINGLE:
             if key in o and key in n:
-                if key == "if" and not _same(o[key], n[key]):
+                if key == "if" and not _same_constraints(o[key], n[key]):
                     if not {"then", "else"} & (o.keys() | n.keys()):
                         # Without then/else the effective comparison stays silent.
                         yield Finding(
@@ -1320,7 +1333,7 @@ def _compare_scalars(file: str, ptr: str, o: dict, n: dict) -> Iterator[Finding]
             yield find(key, "constraint-added")
     if n.get("uniqueItems") is True and o.get("uniqueItems") is not True:
         yield find("uniqueItems", "constraint-added")
-    if "not" in n and not _same(o.get("not"), n["not"]):
+    if "not" in n and not _same_constraints(o.get("not"), n["not"]):
         yield find("not", "constraint-added")
     for key, value in n.get("dependentRequired", {}).items():
         known = o.get("dependentRequired", {}).get(key, [])
