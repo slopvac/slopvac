@@ -646,9 +646,17 @@
     "pattern": "\\b(?!(?i:family|supply|early|only|daily|weekly|monthly|quarterly|yearly|hourly|nightly|friendly|holy|ugly|reply|apply|rely|ally|fly|assembly|anomaly|poly|july|italy|elderly|costly|deadly|lively|lonely|lovely|orderly|timely|curly|silly|jelly|belly|bully|rally|lily|homely|likely|unlikely|unruly|worldly)-)[^\\s-]+ly-\\w+\\b"
   },
   "ai-tells-formatting.emoji-list-markers": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also reads a numbered list marker of ASCII digits (\"1. 🚀 Install\", slopvac-sc49.8, rule 163).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also reads a numbered list marker of ASCII digits (\"1. 🚀 Install\", slopvac-sc49.8, rule 163); the rule skips code blocks, because a raw line in fenced or indented output is literal text, not a Markdown list (\"1. 🚀 Install\" in a `text` fence; PR #1720 review).",
     "source_pattern_sha256": "659746c575f93e8502d3e1252fb8b79c2f21693644caed0c4e5756e62b2fc858",
-    "pattern": "(?m)^[ \\t]*(?:[-*+]|[0-9]{1,9}[.)])[ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]"
+    "pattern": "(?m)^[ \\t]*(?:[-*+]|[0-9]{1,9}[.)])[ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]",
+    "fields": {
+      "exclude_blocks": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          "code"
+        ]
+      }
+    }
   },
   "prose-craft.future-tense": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern reads a sentence-initial contraction (\"You'll need a token.\", slopvac-sc49.8, rule 172).",

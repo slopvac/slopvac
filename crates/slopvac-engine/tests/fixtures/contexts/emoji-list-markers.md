@@ -17,3 +17,23 @@
 
 <!-- silent: fp, an emoji at the end of a numbered item -->
 1. Install the plugin 🚀
+
+<!-- silent: fp, a numbered line in fenced output is not a list (PR #1720 review) -->
+```text
+1. 🚀 Install the plugin
+```
+
+<!-- silent: fp, a bullet line in fenced output is not a list -->
+```text
+- 🚀 Install the plugin
+```
+
+<!-- silent: fp, a numbered line in a tilde fence -->
+~~~
+1) 🚀 Install the plugin
+~~~
+
+<!-- silent: fp, a numbered line in an indented code block -->
+Output:
+
+    2. 🔧 Configure it

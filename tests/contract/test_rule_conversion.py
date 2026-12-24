@@ -613,6 +613,7 @@ def test_a_fields_override_sets_whole_rule_keys_and_keeps_the_rest(
         monkeypatch,
         fields={
             "allowlist": {"source_sha256": sha(None), "value": ["slide master"]},
+            "exclude_blocks": {"source_sha256": sha(None), "value": ["code"]},
             "examples": {
                 "source_sha256": sha(
                     rule_examples := [{"bad": "utilize it", "good": "use it"}]
@@ -623,6 +624,7 @@ def test_a_fields_override_sets_whole_rule_keys_and_keeps_the_rest(
     )
     out = convert.apply_rule_override("cat", source, rule)
     assert out["allowlist"] == ["slide master"]
+    assert out["exclude_blocks"] == ["code"]
     assert out["examples"][0]["note"] == "n"
     assert out["match"] == rule["match"]
 

@@ -460,7 +460,7 @@ def _sha256(text: str) -> str:
 
 # The rule keys an override may set whole. `match` and `citation` have their own entries.
 OVERRIDE_RULE_FIELDS = frozenset(
-    {"contexts", "exceptions", "allowlist", "examples", "message", "what", "why"}
+    {"contexts", "exceptions", "allowlist", "examples", "message", "what", "why", "exclude_blocks"}
 )
 # The 3.x-only rule keys that the 2.x YAML never has: an override adds them, guarded by the
 # hash of an absent value.
