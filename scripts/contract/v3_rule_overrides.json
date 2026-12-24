@@ -658,16 +658,5 @@
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern reads a sentence-initial contraction (\"You'll need a token.\", slopvac-sc49.8, rule 172).",
     "source_pattern_sha256": "73e64a4d140bc14d461e93fdffbb186664f1c171abd4e0359d832fad5f5c49cd",
     "pattern": "\\b(?=(?:will|shall)\\s)(?!(?:(?<=\\bthat\\s{1,3})|(?<=\\b(?:which|where|when|what)(?:\\s{1,3}[\\w-]{1,40}){0,2}\\s{1,3}))(?:will|shall)\\s+(?:not\\s+)?be\\b)(?:will|shall)\\s+(?:not\\s+)?(?=[a-z])|\\b(?:[Ww]e|[Ii]t|[Tt]his|[Tt]hat|[Yy]ou|[Tt]hey)'ll\\b|\\b(?:is|are) going to\\s+(?=[a-z])"
-  },
-  "docs-discipline.internal-refs": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule reads an all-caps ADR (\"Read the ADR first.\", slopvac-sc49.8, rule 241); an all-caps numbered id (ADR-12) stays with history-internal-reference.",
-    "source_pattern_sha256": "bb5ba90d8d1a8b6bc19a78e333b13d04498be829574009f38fdafefecb91b3de",
-    "pattern": "(\\bspecs?/|\\.specify/|\\bADRs?\\b(?![- ]?\\d)|\\bADR ?\\d+|\\b(?-i:adr|Adr)-\\d+|\\bconstitution\\b|\\bdesign doc(ument)?\\b|per the spec\\b|as specified in\\b|extracted from\\b|mirrors (the )?\\w+ (package|repo)|aligned with\\b)",
-    "match_fields": {
-      "match_all_caps": {
-        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": true
-      }
-    }
   }
 }
