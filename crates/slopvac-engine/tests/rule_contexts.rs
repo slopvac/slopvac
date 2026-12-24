@@ -291,7 +291,10 @@ fn the_appositive_message_asks_for_the_exclusion_in_a() {
         message.contains("reads JSON and rejects YAML input"),
         "{message}"
     );
-    assert!(message.contains("only if nothing else is accepted"), "{message}");
+    assert!(
+        message.contains("only if nothing else is accepted"),
+        "{message}"
+    );
 }
 
 #[test]
