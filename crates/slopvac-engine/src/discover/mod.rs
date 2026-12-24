@@ -362,6 +362,14 @@ fn unsupported_message(name: &str) -> String {
     .to_string()
 }
 
+/// Whether the walk of `root` enters `entry`: the shared admission rule, and not a directory of
+/// the built-in `exclude` list when `prune` is on.
+fn admits(root: &Path, prune: bool, entry: &ignore::DirEntry) -> bool {
+    let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
+    slopvac_fs::walk_admits(entry.depth(), entry.file_type(), entry.file_name())
+        && !(prune && is_dir && slopvac_config::prunes_by_default(root, entry.path()))
+}
+
 fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), DiscoverError> {
     let mut builder = WalkBuilder::new(root);
     builder
@@ -370,12 +378,7 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         .follow_links(false);
     configure_gitignore(&mut builder, root, options.use_gitignore);
     let (walk_root, prune) = (root.to_path_buf(), options.prune_defaults);
-    builder.filter_entry(move |entry| {
-        slopvac_fs::walk_admits(entry.depth(), entry.file_type(), entry.file_name())
-            && !(prune
-                && entry.file_type().is_some_and(|t| t.is_dir())
-                && slopvac_config::prunes_by_default(&walk_root, entry.path()))
-    });
+    builder.filter_entry(move |entry| admits(&walk_root, prune, entry));
     let mut files: Vec<PathBuf> = Vec::new();
     for entry in builder.build() {
         let entry = entry.map_err(|source| DiscoverError::Walk {

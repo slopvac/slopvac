@@ -300,6 +300,15 @@ fn config_problem(e: &ConfigError) -> Problem {
     }
 }
 
+/// Whether the walk of `root` enters `entry`: the shared admission rule, and not a directory of
+/// the built-in `exclude` list, which `validate` leaves out as `lint` does when no config
+/// governs the walk.
+fn walk_admits_below(root: &Path, entry: &ignore::DirEntry) -> bool {
+    let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
+    walk_admits(entry.depth(), entry.file_type(), entry.file_name())
+        && !(is_dir && crate::prune::prunes_by_default(root, entry.path()))
+}
+
 fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for p in paths {
@@ -317,11 +326,7 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
                 .follow_links(false)
                 .filter_entry({
                     let root = p.clone();
-                    move |e| {
-                        walk_admits(e.depth(), e.file_type(), e.file_name())
-                            && !(e.file_type().is_some_and(|t| t.is_dir())
-                                && crate::prune::prunes_by_default(&root, e.path()))
-                    }
+                    move |e| walk_admits_below(&root, e)
                 })
                 .build()
             {
