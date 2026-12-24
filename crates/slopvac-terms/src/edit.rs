@@ -225,6 +225,7 @@ impl TermsDoc {
                     t.insert(k, v);
                 }
                 a.push(t);
+                tidy(a);
             }
             Some(Item::ArrayOfTables(tables)) => tables.push(Self::table(entry)),
             _ => {
@@ -262,12 +263,42 @@ impl TermsDoc {
                     .position(|v| v.as_inline_table().and_then(inline_term) == Some(term));
                 at.is_some_and(|i| {
                     a.remove(i);
+                    tidy(a);
                     true
                 })
             }
             _ => false,
         }
     }
+}
+
+/// Lay out an inline `terms` array one entry per line with two spaces of indent and a trailing
+/// comma, or as `[]` when it is empty. A comment in an entry's own decoration stays.
+fn tidy(a: &mut Array) {
+    let plain = |s: Option<&toml_edit::RawString>| {
+        s.and_then(toml_edit::RawString::as_str)
+            .is_some_and(|t| !t.contains('#'))
+    };
+    if plain(a.decor().prefix()) {
+        a.decor_mut().set_prefix(" ");
+    }
+    if a.is_empty() {
+        a.set_trailing("");
+        a.set_trailing_comma(false);
+        return;
+    }
+    for v in a.iter_mut() {
+        if plain(v.decor().prefix()) {
+            v.decor_mut().set_prefix("\n  ");
+        }
+        if plain(v.decor().suffix()) {
+            v.decor_mut().set_suffix("");
+        }
+    }
+    if plain(Some(a.trailing())) {
+        a.set_trailing("\n");
+    }
+    a.set_trailing_comma(true);
 }
 
 /// Whether `add` should treat a term as case-insensitive when no flag says so:

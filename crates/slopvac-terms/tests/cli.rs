@@ -676,3 +676,52 @@ fn add_accepts_every_kind_the_built_in_terms_use() {
         assert!(m.is_ok(), "{kind}");
     }
 }
+
+/// The file after a run of adds and removes: one entry per line, normal spacing, comments and
+/// order kept, and `terms = []` once the last term is gone.
+#[test]
+fn add_and_remove_keep_the_file_readable() {
+    let dir = scratch("readable");
+    std::fs::create_dir_all(dir.join(".slopvac")).unwrap();
+    let path = dir.join(".slopvac/terms.toml");
+    std::fs::write(
+        &path,
+        "# Project terms.\nschema_version = 3\n\n# Add new terms below.\nterms = []\n",
+    )
+    .unwrap();
+    terms(&dir, &["add", "Acme", "--kind", "product"]);
+    terms(&dir, &["add", "dbt"]);
+    terms(
+        &dir,
+        &[
+            "add",
+            "AcmeCloud",
+            "--variant",
+            "Acme Cloud",
+            "--case-sensitive",
+        ],
+    );
+    terms(&dir, &["remove", "dbt"]);
+    let text = file(&dir);
+    assert_eq!(
+        text,
+        "# Project terms.\nschema_version = 3\n\n# Add new terms below.\nterms = [\n  \
+         { term = \"Acme\", kind = \"product\" },\n  \
+         { term = \"AcmeCloud\", variants = [\"Acme Cloud\"], case_sensitive = true },\n]\n"
+    );
+    let parsed: toml::Value = toml::from_str(&text).unwrap();
+    let names: Vec<&str> = parsed["terms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["term"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Acme", "AcmeCloud"]);
+    terms(&dir, &["remove", "Acme"]);
+    terms(&dir, &["remove", "AcmeCloud"]);
+    assert_eq!(
+        file(&dir),
+        "# Project terms.\nschema_version = 3\n\n# Add new terms below.\nterms = []\n"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
