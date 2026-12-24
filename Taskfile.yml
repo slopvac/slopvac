@@ -7,14 +7,7 @@
 # `| shellQuote`; never `squote`, which leaves an embedded apostrophe unescaped.
 # Safety values stay inline in the commands: an inherited environment variable overrides
 # Taskfile `vars` and `env`.
-version: '3.55'
-
-# The shared ci-workflows package tasks: `task package:contents` lists what each publishable crate, npm
-# package and hatch dist would ship and fails on an agent or tooling path (docs/package-contents.md).
-includes:
-  package:
-    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/package.yml?ref=v3.8.0
-    flatten: true
+version: "3"
 
 vars:
   # The same package directories as `package-contents-paths` of the static-checks job in
@@ -243,6 +236,25 @@ tasks:
             --vulture-paths "packages/slopvac-plugin scripts tests evals
             examples/validation-plugins/python crates/slopvac-engine/src/rst/driver.py"
             --vulture-whitelist vulture_allowlist.py
+
+  package:contents:
+    desc: What each publishable package would ship; fails on an agent or tooling path (docs/package-contents.md).
+    summary: |
+      Runs the shared `ciwf-package-contents` helper at the pinned ci-workflows release, the code
+      the CI `package-contents` check and the publish-time guards run. It lists with the cargo, npm
+      and uv on PATH (run it as `mise x -- task package:contents` for the pinned node) and
+      publishes nothing. `PACKAGE_CONTENTS` is `block` (default) or `report`, which only warns;
+      `PACKAGE_CONTENTS_ALLOW` is newline-separated globs that are never reported;
+      `PACKAGE_CONTENTS_PATHS` (top of this file) must equal `package-contents-paths` of the
+      static-checks job in `.github/workflows/test.yml`. The pin and date match `complexity-run`.
+    cmds:
+      - >-
+        uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
+        --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+        ciwf-package-contents --mode {{.PACKAGE_CONTENTS | default "block" | shellQuote}}
+        {{if .PACKAGE_CONTENTS_ALLOW}}--allow {{.PACKAGE_CONTENTS_ALLOW | shellQuote}}{{end}}
+        {{if .PACKAGE_CONTENTS_PATHS}}--paths {{.PACKAGE_CONTENTS_PATHS | shellQuote}}{{end}}
+        {{.CLI_ARGS}}
 
   complexity-run:
     internal: true
