@@ -41,8 +41,8 @@ SECTIONS = (
 _RANK = {key: n for n, (key, _) in enumerate(SECTIONS)}
 # The order of a guide that declares none: after every ordered entry of its section.
 UNORDERED = 10_000
-# The pages that hold the navigation itself.
-NAV_PAGES = frozenset({"index.md", "guides/index.md"})
+# The page that holds the navigation itself: the site index lists every entry.
+NAV_PAGES = frozenset({"index.md"})
 NAV_FILE = "nav.json"
 
 
@@ -66,6 +66,7 @@ DEFAULT = Meta("guides", UNORDERED)
 
 GENERATED: Mapping[str, Meta] = {
     "guides/install.md": Meta("get-started", 10),
+    "guides/index.md": Meta("guides", 5, "All guides"),
     "guides/examples.md": Meta("guides", 10),
     "guides/plugin-recipes.md": Meta("guides", 90),
     "guides/validation-plugins.md": Meta("guides", 100),

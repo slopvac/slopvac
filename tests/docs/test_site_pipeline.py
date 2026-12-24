@@ -563,7 +563,12 @@ def _index_links(text: str) -> list[list[str]]:
 def test_the_navigation_starts_with_install_and_quick_start(site: dict[str, str]) -> None:
     tree = json.loads(site[nav.NAV_FILE])["sections"]
     assert [s["id"] for s in tree] == ["get-started", "guides", "concepts", "reference", "contributing"]
-    assert [i["target"] for i in tree[0]["items"]][:2] == ["guides/install.md", "guides/quick-start.md"]
+    assert [i["target"] for i in tree[0]["items"]] == [
+        "guides/install.md",
+        "guides/quick-start.md",
+        "guides/quick-start.md#step-1-create-a-config",
+        "guides/ci.md",
+    ]
     assert "cli/index.md" in [i["target"] for i in tree[3]["items"]]
 
 

@@ -24,6 +24,9 @@ _TAIL = r"""(#[^)\s]*)?(\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^)\\
 _DESTINATION = re.compile(r"\]\((?!/)([^)#:\s]+\.(?:md|json))" + _TAIL)
 # Any relative destination, including directories and other file types.
 _ANY_DESTINATION = re.compile(r"\]\((?!/)([^)#:\s]+)" + _TAIL)
+# An angle-bracket destination may hold spaces: ``](<my notes.md>)``. The brackets are
+# not part of the target. Only ``any_target`` reads it.
+_ANGLE_DESTINATION = re.compile(r"\]\(<(?!/)([^<>#:\n]+)>" + _TAIL)
 
 
 @dataclass(frozen=True)
@@ -37,7 +40,7 @@ class Link:
     title: str = ""
 
 
-def _scan(unit: str, base: int, destination: re.Pattern[str]) -> list[Link]:
+def _scan(unit: str, base: int, destinations: tuple[re.Pattern[str], ...]) -> list[Link]:
     links = []
     open_brackets = 0
     i = 0
@@ -54,7 +57,7 @@ def _scan(unit: str, base: int, destination: re.Pattern[str]) -> list[Link]:
             i = closing.end() if closing else run.end()
         elif char == "]" and open_brackets:
             open_brackets -= 1
-            match = destination.match(unit, i)
+            match = next((m for d in destinations if (m := d.match(unit, i))), None)
             if match:
                 links.append(
                     Link(
@@ -79,7 +82,7 @@ def find_links(text: str, *, any_target: bool = False) -> list[Link]:
 
     With ``any_target`` a relative link to any path counts, such as a directory.
     """
-    destination = _ANY_DESTINATION if any_target else _DESTINATION
+    destination = (_ANGLE_DESTINATION, _ANY_DESTINATION) if any_target else (_DESTINATION,)
     links: list[Link] = []
     fence: tuple[str, int] | None = None
     unit_start = 0

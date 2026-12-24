@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
 import guide_pages
+import mdlinks
 import nav
 import starlight
 import validation_plugin_pages
@@ -76,6 +77,10 @@ def test_real_guides_are_published_with_resolving_links() -> None:
     assert published
     assert all(f"({Path(p).name})" in pages["guides/index.md"] for p in published)
     assert published <= placed
+    # The guide index is reachable from the site index and from the sidebar data.
+    index_targets = {link.target for link in mdlinks.find_links(pages["index.md"])}
+    assert "guides/index.md" in index_targets
+    assert "guides/index.md" in placed
 
 
 def test_starlight_routes_a_guide_at_v3_guides_slug(tmp_path: Path) -> None:
@@ -181,6 +186,6 @@ def test_the_sidebar_is_the_navigation_tree_in_its_order(tmp_path: Path) -> None
     assert [g["label"] for g in sidebar] == ["Get started", "Guides", "Contributing"]
     assert [(g["label"], [(i["label"], i["slug"]) for i in g["items"]]) for g in sidebar[:2]] == [
         ("Get started", [("Bee", "v3/guides/b"), ("A", "v3/guides/a")]),
-        ("Guides", [("C", "v3/guides/c")]),
+        ("Guides", [("All guides", "v3/guides"), ("C", "v3/guides/c")]),
     ]
     assert not (tmp_path / "site/public/nav.json").exists()

@@ -10,6 +10,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
+import build_site
 import install_page
 import nav
 import starlight
@@ -62,6 +63,19 @@ def test_a_page_without_an_entry_is_reported() -> None:
     assert nav.unplaced(pages, nav.tree(pages, {})) == ["orphan/page.md"]
 
 
+def test_the_build_refuses_a_page_the_tree_misses(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="orphan/page.md"):
+        build_site.navigation({"orphan/page.md": "# O\n"}, tmp_path)
+
+
+def test_the_guide_index_is_a_tree_entry_and_only_the_site_index_is_exempt() -> None:
+    pages = {"index.md": "", "guides/index.md": "# Guides\n"}
+    sections = nav.tree(pages, {})
+    assert [i.target for _, _, items in sections for i in items] == ["guides/index.md"]
+    assert nav.unplaced(pages, sections) == []
+    assert nav.unplaced(pages, []) == ["guides/index.md"]
+
+
 def test_an_anchor_link_joins_only_when_its_page_exists() -> None:
     link = nav.Link(nav.Meta("get-started", 1), "Anchor", "guides/q.md#x")
     assert nav.tree({}, {}, [link]) == []
@@ -91,7 +105,7 @@ def test_the_install_page_is_the_readme_section(tmp_path: Path) -> None:
     assert install_page.generate_install(readme) == {"guides/install.md": "# Install\n\nRun `x`.\n"}
 
 
-@pytest.mark.parametrize("body", ["See [it](docs/x.md).", "```sh\nuv tool install x\n```"])
+@pytest.mark.parametrize("body", ["See [it](docs/x.md).", "See [it](<docs/notes.md>).", "See [it](<docs/my notes.md>).", "```sh\nuv tool install x\n```"])
 def test_the_install_section_refuses_relative_links_and_command_blocks(tmp_path: Path, body: str) -> None:
     readme = tmp_path / "README.md"
     readme.write_text(f"## Install\n\n{body}\n")
