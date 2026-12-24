@@ -219,7 +219,14 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
     let root = cwd();
     let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
     let walk = terms_paths::Walk::new(&root, discovery);
-    let result = slopvac_terms::cli::run_expanding(m, &root, out, &|path| walk.expand(path));
+    let result = {
+        let expand = |path: &str| walk.expand(path);
+        let source = slopvac_terms::cli::SuggestSource::new(
+            &expand,
+            slopvac_terms::cli::SUGGEST_INPUT_BYTES,
+        );
+        slopvac_terms::cli::run_expanding(m, &root, out, &source)
+    };
     // A config that stopped the walk is reported as `lint` reports it.
     if let Some(failure) = walk.failure() {
         return Err(failure);

@@ -365,7 +365,7 @@ fn cmd_suggest(
     cwd: &Path,
     paths: &[PathBuf],
     out: &mut dyn Write,
-    expand: Expand<'_>,
+    source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
     let project = load_project(paths, cwd)?;
     let known: std::collections::BTreeSet<String> = TermsFile::builtin()
@@ -378,17 +378,28 @@ fn cmd_suggest(
     let mut texts = Vec::new();
     // Overlapping operands reach one file more than once; it is read and counted once.
     let mut seen = std::collections::HashSet::new();
+    // What is left of the input budget. Each read is capped at it, so the text kept stays
+    // within the budget whatever the operands reach.
+    let mut left = source.budget;
     for given in m.get_many::<String>("paths").expect("required") {
-        for file in expand(given)? {
+        for file in (source.expand)(given)? {
             let path = cwd.join(&file.path);
             if !seen.insert(std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
                 continue;
             }
-            let text = crate::read::read_existing(
-                &path,
-                &label(cwd, &path),
-                slopvac_fs::MAX_DOCUMENT_BYTES,
-            )?;
+            let shown = label(cwd, &path);
+            let cap = left.min(slopvac_fs::MAX_DOCUMENT_BYTES);
+            let text = crate::read::read_existing(&path, &shown, cap).map_err(|e| match e {
+                TermsError::TooLarge { .. } if cap < slopvac_fs::MAX_DOCUMENT_BYTES => {
+                    TermsError::TooLarge {
+                        code: crate::messages::inputs_too_large_code(),
+                        path: shown.clone(),
+                        cap: source.budget,
+                    }
+                }
+                other => other,
+            })?;
+            left = left.saturating_sub(text.len() as u64);
             texts.push((file.shown, text));
         }
     }
@@ -494,9 +505,34 @@ fn cmd_import(
 /// # Errors
 /// File, parse and validation errors.
 pub fn run(matches: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<i32, TermsError> {
-    run_expanding(matches, cwd, out, &|path| {
-        Ok(vec![SuggestFile::given(path)])
-    })
+    let given = |path: &str| Ok(vec![SuggestFile::given(path)]);
+    run_expanding(
+        matches,
+        cwd,
+        out,
+        &SuggestSource::new(&given, SUGGEST_INPUT_BYTES),
+    )
+}
+
+/// The most bytes that one `terms suggest` run reads, over all its files: two documents at the
+/// document cap. A directory operand can reach a whole checkout, and the run keeps every file
+/// it reads, so the total needs a bound of its own.
+pub const SUGGEST_INPUT_BYTES: u64 = 2 * slopvac_fs::MAX_DOCUMENT_BYTES;
+
+/// Where `terms suggest` finds its files and how many bytes it may read in all.
+pub struct SuggestSource<'a> {
+    expand: Expand<'a>,
+    budget: u64,
+}
+
+impl<'a> SuggestSource<'a> {
+    /// The files that `expand` gives for each operand, at most `budget` bytes of them in all.
+    /// A run that would read more fails with `terms-suggest-inputs-too-large` before it writes
+    /// any term.
+    #[must_use]
+    pub fn new(expand: Expand<'a>, budget: u64) -> Self {
+        Self { expand, budget }
+    }
 }
 
 /// One file that `terms suggest` reads.
@@ -525,15 +561,17 @@ impl SuggestFile {
 /// operand as one file; the CLI passes the walk that `lint` uses, so a directory works.
 pub type Expand<'a> = &'a dyn Fn(&str) -> Result<Vec<SuggestFile>, TermsError>;
 
-/// Like [`run`], with `expand` choosing the files of each `terms suggest` operand.
+/// Like [`run`], with `source` choosing the files of each `terms suggest` operand and the
+/// input budget.
 ///
 /// # Errors
-/// As [`run`], and whatever `expand` returns.
+/// As [`run`], whatever the expand of `source` returns, and
+/// [`TermsError::TooLarge`] when the files go over its budget.
 pub fn run_expanding(
     matches: &ArgMatches,
     cwd: &Path,
     out: &mut dyn Write,
-    expand: Expand<'_>,
+    source: &SuggestSource<'_>,
 ) -> Result<i32, TermsError> {
     let Some((name, m)) = matches.subcommand() else {
         return Ok(2);
@@ -546,7 +584,7 @@ pub fn run_expanding(
         "remove" => cmd_remove(m, cwd, &paths, out),
         "check" => cmd_check(m, cwd, &paths, out),
         "import" => cmd_import(m, cwd, &paths, out),
-        "suggest" => cmd_suggest(m, cwd, &paths, out, expand),
+        "suggest" => cmd_suggest(m, cwd, &paths, out, source),
         _ => Ok(2),
     }
 }

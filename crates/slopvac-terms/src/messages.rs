@@ -29,6 +29,15 @@ pub(crate) enum TermsMessage {
         #[count]
         cap: u64,
     },
+    /// The files that one `terms suggest` run reads are larger than its input budget together.
+    #[code("terms-suggest-inputs-too-large")]
+    #[message("{path} takes the files that terms suggest reads over {cap} bytes in all")]
+    InputsTooLarge {
+        #[display_path]
+        path: String,
+        #[count]
+        cap: u64,
+    },
     /// A file is larger than its size cap. The code names the cap that applies.
     #[code("terms-error-too-large")]
     #[text("[{code}] {path} is larger than {cap} bytes")]
@@ -398,6 +407,16 @@ pub(crate) enum TermsPhrase {
 #[must_use]
 pub fn file_too_large_code() -> &'static str {
     TermsMessage::FileTooLarge {
+        path: String::new(),
+        cap: 0,
+    }
+    .code()
+}
+
+/// The stable code of a `terms suggest` run whose files go over its input budget.
+#[must_use]
+pub fn inputs_too_large_code() -> &'static str {
+    TermsMessage::InputsTooLarge {
         path: String::new(),
         cap: 0,
     }

@@ -77,8 +77,9 @@ pub enum TermsError {
         /// OS message.
         message: String,
     },
-    /// The file is larger than the cap. Its stable code is `terms-file-too-large`, or
-    /// `document-too-large` for a document.
+    /// The file is larger than the cap. Its stable code is `terms-file-too-large`,
+    /// `document-too-large` for a document, or `terms-suggest-inputs-too-large` when the files
+    /// of a `terms suggest` run go over its input budget; `cap` is then that budget.
     #[error("{}", too_large_text(.code, .path, *.cap))]
     TooLarge {
         /// The stable code.
@@ -202,6 +203,13 @@ fn io_text(path: &str, message: &str) -> String {
 fn too_large_text(code: &str, path: &str, cap: u64) -> String {
     if code == crate::file_too_large_code() {
         return TermsMessage::FileTooLarge {
+            path: path.to_owned(),
+            cap,
+        }
+        .to_string();
+    }
+    if code == crate::messages::inputs_too_large_code() {
+        return TermsMessage::InputsTooLarge {
             path: path.to_owned(),
             cap,
         }

@@ -2647,6 +2647,7 @@ terms-removed text
 terms-schema-version error
 terms-search-about text
 terms-suggest-about text
+terms-suggest-inputs-too-large error
 terms-unknown-key error
 text-match-failed text
 text-pattern-invalid text

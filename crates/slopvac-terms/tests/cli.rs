@@ -815,3 +815,56 @@ fn a_duplicate_add_to_an_inline_array_changes_nothing() {
     assert_eq!(body(&dir), text);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// `terms suggest` with `budget` bytes for its inputs, the files named as given.
+fn suggest_within(
+    dir: &Path,
+    budget: u64,
+    cli_args: &[&str],
+) -> Result<String, slopvac_terms::TermsError> {
+    let mut argv = vec!["terms", "suggest"];
+    argv.extend_from_slice(cli_args);
+    let m = command().try_get_matches_from(argv).unwrap();
+    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(path)]);
+    let source = slopvac_terms::cli::SuggestSource::new(&given, budget);
+    let mut buf = Vec::new();
+    slopvac_terms::cli::run_expanding(&m, dir, &mut buf, &source)?;
+    Ok(String::from_utf8(buf).unwrap())
+}
+
+/// The input budget bounds the bytes of all files together: files that fill it exactly are
+/// read, and one byte more stops the run with a typed error before any term is written.
+#[test]
+fn suggest_reads_up_to_its_input_budget_and_refuses_one_byte_more() {
+    let dir = scratch("suggest-budget");
+    let a = "Ask Zephyrix about Zephyrix.\n";
+    let b = "Zephyrix and Quuxlabs. Quuxlabs.\n";
+    std::fs::write(dir.join("a.md"), a).unwrap();
+    std::fs::write(dir.join("b.md"), b).unwrap();
+    let total = (a.len() + b.len()) as u64;
+    let out = suggest_within(&dir, total, &["a.md", "b.md"]).unwrap();
+    let terms: Vec<&str> = out.lines().filter_map(|l| l.split('\t').next()).collect();
+    assert_eq!(terms, ["Zephyrix", "Quuxlabs"]);
+    let args = ["a.md", "b.md", "--accept", "Zephyrix"];
+    let err = suggest_within(&dir, total - 1, &args).unwrap_err();
+    let slopvac_terms::TermsError::TooLarge { code, cap, .. } = err else {
+        panic!("expected the budget error: {err:?}");
+    };
+    assert_eq!(code, slopvac_terms::inputs_too_large_code());
+    assert_eq!(cap, total - 1);
+    assert!(!dir.join(".slopvac/terms.toml").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// One file alone over the budget is the budget error too, not the document cap.
+#[test]
+fn suggest_refuses_one_file_over_its_input_budget() {
+    let dir = scratch("suggest-budget-one");
+    std::fs::write(dir.join("a.md"), "Zephyrix and Zephyrix.\n").unwrap();
+    let err = suggest_within(&dir, 4, &["a.md"]).unwrap_err();
+    let slopvac_terms::TermsError::TooLarge { code, .. } = err else {
+        panic!("expected the budget error: {err:?}");
+    };
+    assert_eq!(code, slopvac_terms::inputs_too_large_code());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
