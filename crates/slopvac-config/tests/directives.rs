@@ -721,6 +721,23 @@ fn a_mistyped_directive_with_no_space_is_still_reported(#[case] doc: &str) {
     assert_eq!(read.settings, Vec::new());
 }
 
+/// Only the two `slopvac:managed` lines that `init` and `setup` write are markers
+/// (`crates/slopvac-agents/src/managed.rs`). Any other `managed` comment is read as a directive,
+/// so a setting hidden after the marker word is reported, not dropped.
+#[rstest::rstest]
+#[case::bare("<!-- slopvac:managed -->\n")]
+#[case::no_separator("<!-- slopvac:managed disable=no-hedging -->\n")]
+#[case::setting_after_the_note("<!-- slopvac:managed; disable=no-hedging -->\n")]
+#[case::marker_with_a_tail(
+    "<!-- slopvac:managed; slopvac setup rewrites this file locale=en-GB -->\n"
+)]
+fn a_managed_comment_that_no_command_writes_is_read_as_a_directive(#[case] doc: &str) {
+    assert_eq!(find(doc, "SKILL.md").len(), 1);
+    let read = read(doc, "SKILL.md", &default_policy());
+    assert_ne!(read.diagnostics, Vec::new());
+    assert_eq!(read.settings, Vec::new());
+}
+
 /// White space after `slopvac:` is optional (docs/contract/config.md, inline directives).
 #[test]
 fn a_directive_with_no_space_after_the_colon_sets_its_field() {

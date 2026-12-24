@@ -32,7 +32,7 @@ The order comes from the plan, section "Layer order". Environment switches (`SLO
 
 #### 1.1.1 Inline directives
 
-A `slopvac:` comment in a document sets fields for that document, in the `directive` layer. White space after `slopvac:` is optional, so `<!-- slopvac:locale=en-GB -->` sets `locale`. A comment whose body is exactly `slopvac:begin` or `slopvac:end` is a steering marker, not a directive.
+A `slopvac:` comment in a document sets fields for that document, in the `directive` layer. White space after `slopvac:` is optional, so `<!-- slopvac:locale=en-GB -->` sets `locale`. A comment whose body is exactly `slopvac:begin` or `slopvac:end` is a steering marker, not a directive. So are the two ownership markers that `slopvac init` and `slopvac setup` write at the top of a skill file, `slopvac:managed; slopvac setup rewrites this file` and `slopvac:managed; slopvac init or slopvac setup rewrites this file`, each matched exactly. Any other comment that starts `slopvac:managed` is read as a directive, so a setting after the word `managed` is reported.
 
 ### 1.2 Merge rules
 
