@@ -9,12 +9,13 @@ use std::path::Path;
 use slopvac_config::Discovery;
 use slopvac_engine::discover::{Options, Selection, discover};
 use slopvac_terms::TermsError;
+use slopvac_terms::cli::SuggestFile;
 
 /// The files of `operand`, named as discovery builds them from the operand.
-pub(super) fn expand(root: &Path, operand: &str) -> Result<Vec<String>, TermsError> {
+pub(super) fn expand(root: &Path, operand: &str) -> Result<Vec<SuggestFile>, TermsError> {
     let target = root.join(slopvac_engine::discover::resolve_target(Path::new(operand)));
     if !target.is_dir() {
-        return Ok(vec![operand.to_owned()]);
+        return Ok(vec![SuggestFile::given(operand)]);
     }
     let found = discover(
         &[operand],
@@ -38,6 +39,9 @@ pub(super) fn expand(root: &Path, operand: &str) -> Result<Vec<String>, TermsErr
                 .and_then(|c| abs.strip_prefix(&c.root).ok().map(|rel| c.is_excluded(rel)))
                 .unwrap_or(false)
         })
-        .map(|file| file.path.to_string_lossy().into_owned())
+        .map(|file| SuggestFile {
+            shown: slopvac_sanitize::line(&file.path.to_string_lossy()),
+            path: file.path,
+        })
         .collect())
 }

@@ -418,3 +418,73 @@ fn terms_suggest_walks_a_directory_like_lint() {
     assert!(!suggested.contains(&"Vendoria"), "{suggested:?}");
     assert!(!suggested.contains(&"Sourceco"), "{suggested:?}");
 }
+
+/// One row of `terms suggest`: the term, its count, the files it is in and its first place.
+#[derive(Debug, PartialEq, Eq)]
+struct Suggested {
+    term: String,
+    count: usize,
+    files: usize,
+    first: String,
+}
+
+/// The rows of `terms suggest` output; a row that is not four tab-separated fields fails.
+fn suggested(stdout: &[u8]) -> Vec<Suggested> {
+    let text = std::str::from_utf8(stdout).expect("utf8");
+    text.lines()
+        .map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            assert_eq!(fields.len(), 4, "a row of four fields: {line:?}");
+            let (term, count, files, first) = (fields[0], fields[1], fields[2], fields[3]);
+            Suggested {
+                term: term.to_owned(),
+                count: count.parse().expect("count"),
+                files: files.parse().expect("files"),
+                first: first.to_owned(),
+            }
+        })
+        .collect()
+}
+
+/// `terms suggest <args>` in `dir`, exit 0, and its rows.
+fn suggest_rows(dir: &Path, args: &[&str]) -> Vec<Suggested> {
+    let out = slopvac()
+        .current_dir(dir)
+        .args(["terms", "suggest"])
+        .args(args)
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    suggested(&out)
+}
+
+/// A walked file is read by its own path, so a name that is not UTF-8 still reads.
+#[cfg(unix)]
+#[test]
+fn terms_suggest_reads_a_walked_file_whose_name_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(&docs).expect("docs");
+    let raw = docs.join(std::ffi::OsStr::from_bytes(b"\xff.md"));
+    fs::write(raw, "Ask Zephyrix about Zephyrix today.\n").expect("raw");
+    let rows = suggest_rows(dir.path(), &["docs"]);
+    let zephyrix = rows.iter().find(|r| r.term == "Zephyrix").expect("Zephyrix");
+    assert_eq!((zephyrix.count, zephyrix.files), (2, 1), "{rows:?}");
+}
+
+/// A walked file's name is escaped in its row, so a tab in it cannot add a field.
+#[cfg(unix)]
+#[test]
+fn terms_suggest_escapes_a_tab_in_a_walked_file_name() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(&docs).expect("docs");
+    fs::write(docs.join("a\tb.md"), "Quuxlabs and Quuxlabs agree.\n").expect("tab");
+    let rows = suggest_rows(dir.path(), &["docs"]);
+    let quux = rows.iter().find(|r| r.term == "Quuxlabs").expect("Quuxlabs");
+    assert_eq!((quux.count, quux.files), (2, 1), "{rows:?}");
+    assert!(quux.first.starts_with("docs/a\\u{9}b.md:"), "{rows:?}");
+}

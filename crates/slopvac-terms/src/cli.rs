@@ -377,9 +377,14 @@ fn cmd_suggest(
         .collect();
     let mut texts = Vec::new();
     for given in m.get_many::<String>("paths").expect("required") {
-        for p in expand(given)? {
-            let text = read_input(cwd, &p, slopvac_fs::MAX_DOCUMENT_BYTES)?;
-            texts.push((p, text));
+        for file in expand(given)? {
+            let path = cwd.join(&file.path);
+            let text = crate::read::read_existing(
+                &path,
+                &label(cwd, &path),
+                slopvac_fs::MAX_DOCUMENT_BYTES,
+            )?;
+            texts.push((file.shown, text));
         }
     }
     let inputs: Vec<_> = texts
@@ -484,12 +489,34 @@ fn cmd_import(
 /// # Errors
 /// File, parse and validation errors.
 pub fn run(matches: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<i32, TermsError> {
-    run_expanding(matches, cwd, out, &|path| Ok(vec![path.to_owned()]))
+    run_expanding(matches, cwd, out, &|path| Ok(vec![SuggestFile::given(path)]))
+}
+
+/// One file that `terms suggest` reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SuggestFile {
+    /// Where the file is, relative to the working directory or absolute. It is read by this
+    /// path, so a name that is not UTF-8 reads.
+    pub path: PathBuf,
+    /// The name that the output rows show. It must stay on one line, so a walked name has its
+    /// tabs and newlines escaped.
+    pub shown: String,
+}
+
+impl SuggestFile {
+    /// The file named by an operand as given, shown as given.
+    #[must_use]
+    pub fn given(operand: &str) -> Self {
+        Self {
+            path: PathBuf::from(operand),
+            shown: operand.to_owned(),
+        }
+    }
 }
 
 /// How `terms suggest` turns one `PATHS` operand into the files to read. [`run`] reads each
 /// operand as one file; the CLI passes the walk that `lint` uses, so a directory works.
-pub type Expand<'a> = &'a dyn Fn(&str) -> Result<Vec<String>, TermsError>;
+pub type Expand<'a> = &'a dyn Fn(&str) -> Result<Vec<SuggestFile>, TermsError>;
 
 /// Like [`run`], with `expand` choosing the files of each `terms suggest` operand.
 ///
