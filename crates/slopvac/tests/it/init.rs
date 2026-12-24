@@ -564,3 +564,27 @@ fn a_path_through_a_missing_directory_installs_the_harness_at_the_resolved_root(
     assert!(dir.path().join("AGENTS.md").is_file());
     assert!(!dir.path().join("missing").exists());
 }
+
+/// A file that `init` wrote must lint without a configuration error: the managed marker in
+/// the skill is no inline directive.
+#[test]
+fn lint_finds_nothing_in_the_files_init_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(dir.path())
+        .status()
+        .unwrap();
+    assert!(git.success());
+    slopvac(dir.path()).arg("init").assert().code(0);
+    let out = slopvac(dir.path())
+        .args(["lint", ".", "--format", "json"])
+        .assert()
+        .code(predicate::in_iter([0, 1]))
+        .get_output()
+        .stdout
+        .clone();
+    let report: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(report["summary"]["findings"], 0, "{report}");
+    assert_eq!(report["summary"]["errors"], 0, "{report}");
+}

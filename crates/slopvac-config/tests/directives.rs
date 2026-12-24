@@ -698,6 +698,10 @@ fn a_steering_block_marker_is_no_directive(#[case] doc: &str, #[case] file: &str
 #[case::begin("<!-- slopvac:begin -->\n")]
 #[case::end("<!-- slopvac:end -->\n")]
 #[case::padded("<!--  slopvac:begin  -->\n")]
+#[case::managed_by_setup("<!-- slopvac:managed; slopvac setup rewrites this file -->\n")]
+#[case::managed_by_init(
+    "<!-- slopvac:managed; slopvac init or slopvac setup rewrites this file -->\n"
+)]
 fn a_steering_marker_gives_no_directive_and_no_diagnostic(#[case] doc: &str) {
     let read = read(doc, "AGENTS.md", &default_policy());
     assert_eq!(read.diagnostics, Vec::new());

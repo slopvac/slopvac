@@ -424,10 +424,12 @@ impl Literals {
 
 /// Whether the text after `slopvac:` makes the comment a steering marker. A comment whose body
 /// is exactly `slopvac:begin` or `slopvac:end`, compared after trimming, is the marker that
-/// the 2.x steering block carries, not a directive. Every other `slopvac:` comment is read as
+/// the 2.x steering block carries, not a directive. The same holds for `slopvac:managed`, with
+/// or without a `;` note: `init` and `setup` write it at the top of each skill file. Every other `slopvac:` comment is read as
 /// a directive, so a mistyped one is reported.
 fn is_steering_marker(after_keyword: &str) -> bool {
-    matches!(after_keyword.trim_end(), "begin" | "end")
+    let marker = after_keyword.trim_end();
+    matches!(marker, "begin" | "end" | "managed") || marker.starts_with("managed;")
 }
 
 /// The byte range of the text after `slopvac:` in a directive comment, if `line` is one.
