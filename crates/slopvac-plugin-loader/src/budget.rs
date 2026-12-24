@@ -72,6 +72,9 @@ pub struct Budget {
     rules: usize,
     pattern_bytes: u64,
     jit_bytes: u64,
+    /// Whether a checked load charged the embedded core already. A run that loads the plugins
+    /// of several configs charges the core once.
+    core_charged: bool,
 }
 
 impl Default for Budget {
@@ -90,6 +93,7 @@ impl Budget {
             rules: 0,
             pattern_bytes: 0,
             jit_bytes: 0,
+            core_charged: false,
         }
     }
 
@@ -97,6 +101,13 @@ impl Budget {
     #[must_use]
     pub const fn limits(&self) -> &Limits {
         &self.limits
+    }
+
+    /// Mark the embedded core as charged, and say whether it was charged before.
+    pub(crate) const fn charge_core_once(&mut self) -> bool {
+        let before = self.core_charged;
+        self.core_charged = true;
+        before
     }
 
     /// Count `n` bytes read from a pack file.
