@@ -9,10 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "crates/slopvac-migrate/data/migrate-guide.md"
 FOOTER = ROOT / "docs/release/3.0.0-unpinned-action-footer.txt"
 INTRO = "Old Action tags are immutable, so they cannot warn you. For the root Action:"
-# release-please reads the footer with conventional-commits-parser, whose default
-# note keyword is "BREAKING CHANGE". A later line shaped like "Token: value" would
-# start a second footer, so the warning must stay one paragraph.
-TOKEN_LINE = re.compile(r"^[\w-]+(: | #)")
+# release-please 17.6.0 (pinned in .github/workflows/release-please.yml) reads commit
+# messages with @conventional-commits/parser 0.4.1. A later line shaped like
+# "Token: value" would start a second footer, so the warning stays one line.
+# The 2.1.0 boundary is the first release whose Action passes --no-vale.
+NO_VALE = "`--no-vale` when `vale` is false (v2.1.0 and later)"
 
 
 def _root_action_bullets() -> list[str]:
@@ -49,10 +50,17 @@ def test_the_footer_carries_every_fact_of_the_guide_warning() -> None:
     assert "exit 2" in footer
 
 
-def test_the_footer_is_one_breaking_change_paragraph() -> None:
+def test_the_no_vale_condition_keeps_its_version_boundary() -> None:
+    guide = GUIDE.read_text(encoding="utf-8")
     footer = FOOTER.read_text(encoding="utf-8")
-    lines = footer.splitlines()
-    assert lines[0].startswith("BREAKING CHANGE: ")
+    assert NO_VALE in guide
+    assert NO_VALE in footer
+
+
+def test_the_footer_is_one_breaking_change_line() -> None:
+    footer = FOOTER.read_text(encoding="utf-8")
     assert footer.endswith("\n")
-    assert all(lines)
-    assert not [line for line in lines[1:] if TOKEN_LINE.match(line)]
+    lines = footer.splitlines()
+    assert len(lines) == 1
+    assert lines[0].strip() == lines[0]
+    assert lines[0].startswith("BREAKING CHANGE: ")

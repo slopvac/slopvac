@@ -66,7 +66,7 @@ To promote `3.0.0`, the release notes must warn users of unpinned 2.x Actions. O
 cat docs/release/3.0.0-unpinned-action-footer.txt
 ```
 
-The file repeats the facts of the migration guide's root-Action warning, and `tests/test_release_notes_footer.py` fails when the guide and the file differ. The file is one paragraph that starts with `BREAKING CHANGE: `, the shape that `conventional-commits-parser` reads as one note. A line of the form `Token: value` inside it would start a second footer.
+The file repeats the facts of the migration guide's root-Action warning, and `tests/test_release_notes_footer.py` fails when the guide and the file differ. The file is one line that starts with the `BREAKING CHANGE:` marker and a space. release-please 17.6.0 reads commit messages with `@conventional-commits/parser` 0.4.1, which reads that line as one breaking note. A later line of the form `Token: value` would start a second footer, so the test requires exactly one nonempty line.
 
 To promote `X.Y.Z`:
 
