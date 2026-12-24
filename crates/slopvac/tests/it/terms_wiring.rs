@@ -590,3 +590,28 @@ fn terms_suggest_skips_a_broken_config_that_the_enclosing_one_excludes() {
     let terms: Vec<&str> = rows.iter().map(|r| r.term.as_str()).collect();
     assert_eq!(terms, ["Zephyrix"], "{rows:?}");
 }
+
+/// Operands that overlap read each file once, so the counts of `suggest docs docs/sub` and of a
+/// file named twice are those of `suggest docs`.
+#[test]
+fn terms_suggest_reads_a_file_once_however_many_operands_reach_it() {
+    let dir = nested_project();
+    fs::write(
+        dir.path().join("docs/sub/private/notes.md"),
+        "Zephyrix and Hiddenco meet. Hiddenco agrees.\n",
+    )
+    .expect("notes");
+    let once = suggest_rows(dir.path(), &["docs"]);
+    assert!(
+        once.iter().any(|r| r.term == "Zephyrix" && r.files == 2),
+        "{once:?}"
+    );
+    assert_eq!(suggest_rows(dir.path(), &["docs", "docs/sub"]), once);
+    assert_eq!(
+        suggest_rows(
+            dir.path(),
+            &["docs", "docs/sub/private/notes.md", "./docs/guide.md"]
+        ),
+        once
+    );
+}

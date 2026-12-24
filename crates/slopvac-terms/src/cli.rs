@@ -376,9 +376,14 @@ fn cmd_suggest(
         .map(|s| s.to_lowercase())
         .collect();
     let mut texts = Vec::new();
+    // Overlapping operands reach one file more than once; it is read and counted once.
+    let mut seen = std::collections::HashSet::new();
     for given in m.get_many::<String>("paths").expect("required") {
         for file in expand(given)? {
             let path = cwd.join(&file.path);
+            if !seen.insert(std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
+                continue;
+            }
             let text = crate::read::read_existing(
                 &path,
                 &label(cwd, &path),
