@@ -422,7 +422,14 @@ fn text_output_has_no_raw_terminal_controls(#[case] hostile: &str) {
 #[case::sarif(Format::Sarif)]
 fn json_formats_escape_bidi_and_control_text_the_same_way(#[case] format: Format) {
     let hostile = "a\u{202e}b\u{2066}c\u{200f}d\u{7}e\u{85}f\u{9b}g";
-    let report = report_for(Some((0, 1)), [1, 1, 1, 2], hostile);
+    let mut value = serde_json::to_value(report_for(Some((0, 1)), [1, 1, 1, 2], hostile)).unwrap();
+    let finding = &mut value["documents"][0]["findings"][0];
+    finding["rule_id"] = json!("acme:sample.rule");
+    finding["plugin"] = json!("acme");
+    finding["category"] = json!("acme-style");
+    finding["provenance"] = json!({"plugin": "acme", "version": "1.2.3"});
+    let report: Report = serde_json::from_value(value).unwrap();
+    assert_eq!(report.documents[0].findings[0].rule_id().pack(), "acme");
     let rendered = out(format, &report, "a");
     for c in hostile.chars().filter(|c| !c.is_ascii_alphabetic()) {
         assert!(
