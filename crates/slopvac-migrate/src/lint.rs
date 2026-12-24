@@ -98,7 +98,8 @@ pub trait Configure {
     /// Check the config that sets the run of `root`, the comparison root, before any document
     /// is read. A lint run takes its whole-run settings, such as its plugin set, from that
     /// config, so the check runs on every comparison, even when each document has a nearer
-    /// config.
+    /// config. The comparison also checks each config that covers a document this way, before
+    /// that config loads, because a data-plugin run loads each input's own plugins.
     ///
     /// `config_dir` is the directory of that config: `root` when it holds one, else the
     /// directory of the config above it that `slopvac lint` finds. Its `extends` paths resolve
@@ -581,8 +582,13 @@ impl EngineLinter {
     /// The settings of each document, from the config in `Doc::dir`, the nearest one at or
     /// below the root or else the one above it. Each document under a config gets its path
     /// relative to that config.
+    ///
+    /// A config that covers a document is checked as the root config is (`check_root`) before
+    /// it loads: lint loads the plugins that each input's own config lists in a data-plugin
+    /// run, so a nested `[[plugins]]` list stops the comparison as the root's does.
     fn settings_of(
         &self,
+        base: &Path,
         docs: &mut [Doc],
         configs: &HashMap<PathBuf, String>,
         phase: Phase,
@@ -595,6 +601,9 @@ impl EngineLinter {
             let dir = doc.dir.clone().unwrap_or_else(|| doc.fallback.clone());
             if !loaded.contains_key(&dir) {
                 let config = config_text(configs, &dir, covered, phase);
+                if covered {
+                    self.configure.check_root(base, &dir, config, layers)?;
+                }
                 let of = self.configure.load(&dir, config, layers)?;
                 loaded.insert(dir.clone(), of);
             }
@@ -742,6 +751,7 @@ impl EngineLinter {
             });
         }
         let settings = self.settings_of(
+            &base,
             &mut docs,
             &configs,
             phase,

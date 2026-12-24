@@ -211,19 +211,18 @@ fn assert_stops_naming(sandbox: &Sandbox, listed: &str) {
     );
 }
 
-/// Lint takes its plugins from the run root, so a nested config's `[[plugins]]` list does not
-/// change the parent run, and the parent comparison completes.
+/// In a data-plugin run, lint loads the plugins that a nested config lists for the files under
+/// it (config.md, section 1.3.5), so a nested `[[plugins]]` list stops the comparison as the
+/// root's does, and the refusal names the nested file.
 #[test]
-fn a_nested_plugin_list_does_not_stop_the_parent_comparison() {
+fn a_nested_plugin_list_stops_the_comparison() {
     let sandbox = Sandbox::new();
     let project = sandbox.project();
     write(&project.join("slopvac.toml"), "schema_version = 3\n");
     write(&project.join("nested/slopvac.toml"), PLUGINS_ONLY);
     write(&project.join("nested/notes.md"), "# Notes\n\nPlain text.\n");
 
-    let out = sandbox.run(&["migrate", "."]);
-
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    assert_stops_naming(&sandbox, "nested/slopvac.toml");
 }
 
 /// The root config lists the plugin and a plugin-free nested config holds the `[[genres]]`
