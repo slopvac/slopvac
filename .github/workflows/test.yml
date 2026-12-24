@@ -849,12 +849,11 @@ jobs:
         run: bash scripts/install_cargo_dist.sh
 
       - name: "release-workflow: regenerate and compare"
-        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
-        run: |
-          set -euo pipefail
-          bash scripts/dist_generate.sh
-          git diff --exit-code -- .github/workflows/release.yml scripts/release_workflow_pins.json \
-            dist-workspace.toml
+        if: >-
+          ${{ !cancelled() && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['release-workflow'] == 'true') &&
+          steps.dist.outcome == 'success' }}
+        run: bash scripts/check_release_workflow.sh
 
       # Type-check the generated TypeScript: protocol.ts (through the package's tsconfig, strict)
       # and every declaration file of api/ (tsconfig.api.json). The generated check above

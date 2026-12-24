@@ -52,25 +52,54 @@ def test_cargo_binstall_comes_from_the_digest_checked_script():
     assert (ROOT / "scripts" / "install_cargo_binstall.sh").is_file()
 
 
-# Cache off whenever wheels.yml is called with a version, which is the candidate publishing path.
-UNCACHED_WHEN_VERSIONED = {False, "false", "${{ inputs.version == '' }}"}
+# wheels.yml caches uv only when its caller passes no version. publish-pypi.yml (the candidate
+# CLI path) passes one; publish-plugin-sdk.yml passes `package: plugin-sdk` and no version.
+CANDIDATE_CLI_CACHE = "${{ inputs.version == '' }}"
 
 
-@pytest.mark.parametrize(
-    ("where", "step"),
-    [
-        (where, step)
-        for where, step in steps_using("astral-sh/setup-uv")
-        if where.startswith(("wheels.yml:", "publish-pypi.yml:"))
-    ],
-)
-def test_setup_uv_cache_is_off_on_the_candidate_publishing_path(where, step):
-    assert step["with"].get("enable-cache") in UNCACHED_WHEN_VERSIONED, where
+def test_the_candidate_cli_build_caches_uv_only_when_called_without_a_version():
+    wheels = load("wheels.yml")
+    (step,) = [
+        s
+        for s in wheels["jobs"]["build"]["steps"]
+        if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    assert step["with"]["enable-cache"] == CANDIDATE_CLI_CACHE
+    call = load("publish-pypi.yml")["jobs"]["wheels"]
+    assert call["uses"] == "./.github/workflows/wheels.yml"
+    assert call["with"].get("version"), "the candidate caller must pass its version"
 
 
-def test_the_publishing_workflows_scan_finds_the_wheel_build():
-    names = [w for w, _ in steps_using("astral-sh/setup-uv") if w.startswith("wheels.yml:build:")]
-    assert names
+def test_the_sdk_publishing_path_never_enables_the_uv_cache():
+    call = load("publish-plugin-sdk.yml")["jobs"]["wheels"]
+    assert call["uses"] == "./.github/workflows/wheels.yml"
+    assert call["with"]["package"] == "plugin-sdk"
+    assert "version" not in call["with"], (
+        "a versioned call would need the cache expression"
+    )
+    wheels_jobs = {w: s for w, s in steps_using("astral-sh/setup-uv")}
+    sdk = {
+        w: s
+        for w, s in wheels_jobs.items()
+        if w.startswith(("wheels.yml:plugin-sdk", "publish-plugin-sdk.yml:"))
+    }
+    assert {w.split(":")[1] for w in sdk if w.startswith("wheels.yml")} == {
+        "plugin-sdk",
+        "plugin-sdk-sdist",
+    }
+    for where, step in sdk.items():
+        assert step["with"].get("enable-cache") in (False, "false"), where
+
+
+def test_the_candidate_publishing_jobs_never_enable_the_uv_cache():
+    steps = [
+        (w, s)
+        for w, s in steps_using("astral-sh/setup-uv")
+        if w.startswith("publish-pypi.yml:")
+    ]
+    assert steps
+    for where, step in steps:
+        assert step["with"].get("enable-cache") in (False, "false"), where
 
 
 def _run_steps():
@@ -92,10 +121,15 @@ def test_no_workflow_installs_a_release_build_tool_without_a_digest(tool):
     assert bad == []
 
 
-def test_the_candidate_job_installs_both_tools_from_the_digest_checked_scripts():
-    runs = [run for where, run in _run_steps() if where.startswith("publish-pypi.yml:")]
+def test_the_archives_job_installs_both_tools_before_it_builds():
+    runs = [
+        str(step.get("run", ""))
+        for step in load("publish-pypi.yml")["jobs"]["archives"]["steps"]
+    ]
+    (build,) = [i for i, run in enumerate(runs) if re.search(r"(^|\s)dist build\b", run)]
     for script in ("install_cargo_dist.sh", "install_cargo_auditable.sh"):
-        assert any(f"scripts/{script}" in run for run in runs), script
+        (installed,) = [i for i, run in enumerate(runs) if f"scripts/{script}" in run]
+        assert installed < build, script
 
 
 def curl_commands(text: str) -> list[list[str]]:

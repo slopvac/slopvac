@@ -82,33 +82,33 @@ inputs:
     required: false
     default: ""
   profile:
-    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
     required: false
-    default: ""
+    default: "<removed in 3.0>"
   vale:
-    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
     required: false
-    default: ""
+    default: "<removed in 3.0>"
   vale-version:
-    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
     required: false
-    default: ""
+    default: "<removed in 3.0>"
   rules-dir:
-    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
     required: false
-    default: ""
+    default: "<removed in 3.0>"
   annotate:
-    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
     required: false
-    default: ""
+    default: "<removed in 3.0>"
   upload-sarif:
-    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
     required: false
-    default: ""
+    default: "<removed in 3.0>"
   source:
-    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
     required: false
-    default: ""
+    default: "<removed in 3.0>"
   binary:
     description: Use this slopvac binary instead of installing one from PyPI. For testing an unreleased build.
     required: false
@@ -150,7 +150,11 @@ runs:
   using: composite
   steps:
     # A composite action cannot see an undeclared `with:` key, so the removed
-    # 2.x inputs are declared and refused here, before anything installs.
+    # 2.x inputs are declared and refused here, before anything installs. Each
+    # declares a sentinel default that no caller passes, so an omitted input is
+    # told apart from one set to an empty value or to `false`; any other value
+    # is refused. The messages are inline: this step runs before slopvac is
+    # installed, so no message registry is available (docs/engineering.md).
     - name: Refuse removed 2.x inputs
       shell: bash
       env:
@@ -164,8 +168,9 @@ runs:
       run: |
         set -euo pipefail
         failed=0
+        SENTINEL='<removed in 3.0>'
         check() {
-          if [[ -n "$2" ]]; then
+          if [[ "$2" != "$SENTINEL" ]]; then
             echo "::error title=slopvac::the input '$1' was removed in 3.0; delete it from the workflow. See docs/migrate-2-to-3.md#6-removed-in-30 ${3:-}"
             failed=1
           fi

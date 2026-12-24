@@ -340,6 +340,7 @@ release-workflow:
   - 'Cargo.lock'
   - 'crates/*/Cargo.toml'
   - 'scripts/dist_generate.sh'
+  - 'scripts/check_release_workflow.sh'
   - 'scripts/patch_release_workflow.py'
   - 'scripts/release_workflow_pins.json'
   - 'scripts/install_cargo_dist.sh'

@@ -534,6 +534,7 @@ PARTS = {
     ("fast-checks", "markdown audit: audit tracked Markdown"): ("docs",),
     ("fast-checks", "generated: regenerate and compare"): ("generated",),
     ("fast-checks", "release-workflow: install dist"): ("release-workflow",),
+    ("fast-checks", "release-workflow: regenerate and compare"): ("release-workflow",),
     ("rust-build-checks", "musl: build"): ("rust",),
     ("rust-build-checks", "macOS: check"): ("rust",),
     ("pytest", "Run the sdk pytest lane"): ("test-sdk",),
@@ -3726,40 +3727,125 @@ def test_a_go_tables_generator_change_runs_its_complexity_step():
     assert "complexity" in outputs
 
 
-# The inputs of scripts/dist_generate.sh: dist's config and manifests, the patcher with its
-# pins and callee workflows, and the installer that fetches dist at its pin.
-RELEASE_WORKFLOW_INPUTS = {
+# Paths whose change alters what scripts/dist_generate.sh produces: dist's config and
+# manifests, the patcher with its pins and callee workflows, the installers that fetch dist,
+# and the locked environment the patcher runs in.
+RELEASE_WORKFLOW_INPUTS = [
     ".github/workflows/release.yml",
     ".github/workflows/release-provenance.yml",
     "dist-workspace.toml",
     "Cargo.toml",
     "Cargo.lock",
+    "crates/slopvac/Cargo.toml",
     "scripts/dist_generate.sh",
+    "scripts/check_release_workflow.sh",
     "scripts/patch_release_workflow.py",
     "scripts/release_workflow_pins.json",
     "scripts/install_cargo_dist.sh",
+    "scripts/install_release_archive.sh",
+    "pyproject.toml",
+    "uv.lock",
+]
+
+
+@pytest.mark.parametrize("path", RELEASE_WORKFLOW_INPUTS)
+def test_a_generator_input_runs_the_release_workflow_check(path):
+    outputs = classes_of([path])
+    assert part_runs("fast-checks", "release-workflow: install dist", outputs) is True
+    assert (
+        part_runs("fast-checks", "release-workflow: regenerate and compare", outputs)
+        is True
+    )
+
+
+CHECK = ROOT / "scripts" / "check_release_workflow.sh"
+GENERATED = {
+    ".github/workflows/release.yml": "name: release\n",
+    "scripts/release_workflow_pins.json": "{}\n",
+    "dist-workspace.toml": "[dist]\n",
 }
 
 
-def test_the_release_workflow_class_lists_every_generator_input():
-    paths = yaml.safe_load((ROOT / ".github" / "ci-paths.yml").read_text())
-    assert RELEASE_WORKFLOW_INPUTS <= set(paths["release-workflow"])
+def _git(cwd: Path, *args: str) -> None:
+    env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+    identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(
+        ["git", *identity, *args], cwd=cwd, env=env, check=True, capture_output=True
+    )
 
 
-def test_the_release_workflow_check_regenerates_and_fails_on_a_diff():
-    install = job_step("fast-checks", "release-workflow: install dist")
+def _release_repo(tmp_path: Path) -> tuple[Path, Path]:
+    """A committed repository and a stand-in generator that rewrites the three files."""
+    repo = tmp_path / "repo"
+    for name, text in GENERATED.items():
+        (repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo / name).write_text(text)
+    _git(repo, "init", "-q")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "base")
+    generator = tmp_path / "generate.sh"
+    # Like the real generator, write each file back with a trailing newline, creating it when
+    # it is missing.
+    body = "".join(
+        f"mkdir -p $(dirname {name}); printf '%s\\n' {text.strip()!r} > {name}\n"
+        for name, text in GENERATED.items()
+    )
+    generator.write_text("#!/usr/bin/env bash\nset -e\n" + body)
+    return repo, generator
+
+
+def _run_check(repo: Path, generator: Path) -> subprocess.CompletedProcess[str]:
+    env = {**os.environ, "DIST_GENERATE": str(generator)}
+    return subprocess.run(
+        ["bash", str(CHECK)],
+        cwd=repo,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_release_workflow_check_passes_on_a_clean_tree(tmp_path):
+    repo, generator = _release_repo(tmp_path)
+    assert _run_check(repo, generator).returncode == 0
+
+
+def test_the_release_workflow_check_fails_on_a_modified_committed_file(tmp_path):
+    repo, generator = _release_repo(tmp_path)
+    (repo / ".github/workflows/release.yml").write_text("name: hand edited\n")
+    _git(repo, "commit", "-q", "-am", "edit")
+    assert _run_check(repo, generator).returncode != 0
+
+
+def test_the_release_workflow_check_fails_when_the_workflow_is_deleted_in_a_commit(
+    tmp_path,
+):
+    repo, generator = _release_repo(tmp_path)
+    _git(repo, "rm", "-q", ".github/workflows/release.yml")
+    _git(repo, "commit", "-q", "-m", "delete")
+    result = _run_check(repo, generator)
+    assert result.returncode != 0
+    assert "release.yml is not committed" in result.stderr
+    # The generator was never reached, so it did not recreate the file as untracked.
+    assert not (repo / ".github/workflows/release.yml").exists()
+
+
+def test_the_release_workflow_compare_step_runs_the_check_script():
     compare = job_step("fast-checks", "release-workflow: regenerate and compare")
-    assert install["run"] == "bash scripts/install_cargo_dist.sh"
-    lines = [line.split() for line in compare["run"].splitlines()]
-    assert ["bash", "scripts/dist_generate.sh"] in lines
-    (diff,) = [line for line in lines if line[:3] == ["git", "diff", "--exit-code"]]
-    assert {".github/workflows/release.yml", "scripts/release_workflow_pins.json"} <= set(diff)
+    assert compare["run"] == "bash scripts/check_release_workflow.sh"
+    assert job_step("fast-checks", "release-workflow: install dist")["run"] == (
+        "bash scripts/install_cargo_dist.sh"
+    )
 
 
 def test_the_release_workflow_check_needs_no_secret_and_holds_only_read_permissions():
     workflow = load("test.yml")
     assert set(workflow["permissions"].values()) == {"read"}
     assert "permissions" not in workflow["jobs"]["fast-checks"]
-    for name in ("release-workflow: install dist", "release-workflow: regenerate and compare"):
+    for name in (
+        "release-workflow: install dist",
+        "release-workflow: regenerate and compare",
+    ):
         step = job_step("fast-checks", name)
         assert "secrets." not in str(step)

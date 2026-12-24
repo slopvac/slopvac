@@ -1736,7 +1736,12 @@ def _removed_inputs():
 def _refuse(**inputs):
     """Run the refusal step's script with the given inputs set, as the runner would."""
     step = _step(REFUSE_STEP)
-    env = {k: "" for k in step["env"]}
+    declared = yaml.safe_load(ACTION.read_text(encoding="utf-8"))["inputs"]
+    # An omitted input reaches the step as its declared default.
+    env = {}
+    for var, marker in step["env"].items():
+        name = marker.removeprefix("${{ inputs.").removesuffix(" }}")
+        env[var] = declared[name]["default"]
     for name, value in inputs.items():
         marker = "${{ inputs." + name.replace("_", "-") + " }}"
         (var,) = [k for k, v in step["env"].items() if v == marker]
@@ -1781,6 +1786,21 @@ def test_a_removed_input_fails_with_exit_2_and_guidance(name):
 
 def test_no_removed_input_set_passes_the_refusal_step():
     assert _refuse().returncode == 0
+
+
+@pytest.mark.parametrize("name", _removed_inputs())
+@pytest.mark.parametrize("value", ["", "false", "true", " "], ids=["empty", "false", "true", "blank"])
+def test_a_removed_input_set_to_any_value_is_refused(name, value):
+    """An explicit empty value or a literal `false` is a use of the input, not an omission."""
+    done = _refuse(**{name.replace("-", "_"): value})
+    assert done.returncode == 2
+    assert f"the input '{name}' was removed in 3.0" in done.stdout
+
+
+@pytest.mark.parametrize("name", _removed_inputs())
+def test_a_removed_input_is_omitted_only_by_its_sentinel_default(name):
+    spec = yaml.safe_load(ACTION.read_text(encoding="utf-8"))["inputs"][name]
+    assert spec["default"] not in ("", "true", "false")
 
 
 @pytest.mark.parametrize(
