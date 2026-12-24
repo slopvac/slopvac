@@ -14,8 +14,8 @@ trace: [docs/site.md, docs/site.toml, docs/landing.md, scripts/docs/landing.py, 
 
 A new user lands on the landing page of `https://slopvac.dev/`, sees a finding and the house-style summary, and finds the install command on the Install page. The user follows the quick start against the installed release and reads the page of a rule that the lint reported. Then the user searches the site, fetches `llms.txt`, and follows an old link from before the move to slopvac.dev. Done means these hold:
 
-- The landing page has its six sections, and its install command and rule counts agree with the release and its catalog.
-- The install command agrees with the release that the site links.
+- The landing page has its six sections, and its rule counts agree with the catalog of the release that the site describes.
+- The install command of the Install page agrees with the release that the site links. The landing page keeps the fixed, unpinned line `uv tool install slopvac` (`docs/site.md:32`).
 - A plugin author finds the plugin guides, the validation plugins and the SDK reference.
 - Every published quick-start command equals the checked-in argv that the page is generated from, and the candidate gives each exit code and fact of that argv.
 - The rule page matches `slopvac explain`.
@@ -98,8 +98,8 @@ PY
 echo "under test: $SLOPVAC_RC"
 ```
 
-- **Expect:** the quick start answers 200 and prints `True`: it links the Install page. The Install page answers 200. For 3.0 the command of that row is `'uv tool install slopvac'`, with `pin None`. While 3.0 is a candidate, the page pins the newest published candidate, and the command is `'uv tool install 'slopvac==V''` with `pin V`. The last line records the version that the run installed. The run compares it with `V`; a difference needs the date of P4 before it is triaged (G3), and S2 does not fail on it.
-- **Expect (negative):** the page names no install channel that cannot install 3.0 at the time of the run.
+- **Expect:** the quick start answers 200 and prints `True`: it links the Install page. The Install page answers 200. For 3.0 the command of that row is `'uv tool install slopvac'`, with `pin None`. While 3.0 is a candidate, the page pins the candidate that the README names, and the command is `'uv tool install 'slopvac==V''` with `pin V`. The page copies the README install section without a PyPI lookup (`scripts/docs/install_page.py:21-31`), so the pin can lag a newer upload. The last line records the version that the run installed. The run compares it with `V`; a difference needs the date of P4 before it is triaged (G3), and S2 does not fail on it.
+- **Expect (negative):** the page presents no channel as installable now unless it can install the release under test. A row that the README marks as not available yet, such as Homebrew or the release archives before 3.0.0 (`README.md:45-46`), is an accurate notice and not a defect. The final 3.0 page lists each channel as available, and each then installs it.
 - **Trace:** `docs/guides/quick-start.md` ("Before you start" links the Install page), `docs/guides/install.md`, `scripts/docs/build_site.py` (`release_ref`).
 
 ### S3 -- Follow the quick start {#S3}
@@ -267,31 +267,51 @@ echo "browser exit=$?"
 
 ### S8 -- Match the site to the release and its catalog {#S8}
 
-- **Do:** read the version that the install command of the Install page pins, if it pins one. Check that PyPI has that version as a wheel. Read the rule and category counts of the landing page and, when the site pins the candidate under test, compare them with `slopvac rules --format json` of the candidate.
+- **Do:** read the version that the install command of the Install page pins, if it pins one. Decide which release the site describes. A pinned row names a candidate, and the run checks that PyPI has that version as a wheel. An unpinned row names the final 3.0 release, so the version under test must be a final `3.0.N`, and the run requests no version from PyPI. Read the rule and category counts of the landing page. Compare them with `slopvac rules --format json` of the candidate whenever the site and the binary describe the same release: the pinned version equals `$SLOPVAC_RC`, or the row is unpinned and `$SLOPVAC_RC` is final.
 
 ```sh
 J="$JROOT/work/j19"; cd "$J"
 "$DENY" "$SLOPVAC" rules --format json > rules.json; echo "rules exit=$?"
-"$VENV/bin/python" - <<'EOF' > landing.txt
-import html, json, re
+"$VENV/bin/python" - "$SLOPVAC_RC" <<'EOF' > landing.txt
+import html, json, re, sys
+rc = sys.argv[1]
 cell = re.search(r"<td>uv \(default\)</td>\s*<td><code[^>]*>([^<]*)</code>", open("install.html").read())
 pins = re.findall(r"slopvac==([0-9][0-9a-z.]*)", html.unescape(cell.group(1)))
 print("pins", pins)
 tune = open("home.html").read().split('id="tune"', 1)[1].split("</section>", 1)[0]
 counts = re.findall(r"(\d+) rules in (\d+) categories", html.unescape(re.sub(r"<[^>]+>", "", tune)))
 listing = json.load(open("rules.json"))
-print("landing", counts, [(len(listing["rules"]), len(listing["categories"]))])
+catalog = [(len(listing["rules"]), len(listing["categories"]))]
+print("landing", counts, catalog)
+if len(pins) > 1:
+    mode = "ambiguous"
+elif pins:
+    mode = "same release" if pins[0] == rc else "other release"
+elif re.fullmatch(r"3\.0\.[0-9]+", rc):
+    mode = "same release"
+else:
+    mode = "final row, candidate under test"
+print("mode", mode)
+if mode == "same release":
+    print("counts agree", counts == [(str(r), str(c)) for r, c in catalog])
+if len(pins) == 1:
+    print("pin", pins[0])
 EOF
 cat landing.txt
-V=$(sed -n "s/^pins \['\(.*\)'\]$/\1/p" landing.txt)
-F "https://pypi.org/pypi/slopvac/$V/json" pypi.json
-"$VENV/bin/python" -c 'import json; print(any(f["packagetype"] == "bdist_wheel" for f in json.load(open("pypi.json"))["urls"]))'
-[ "$V" = "$SLOPVAC_RC" ] && echo "the site pins the candidate" || echo "the site pins $V, not the candidate"
+V=$(sed -n 's/^pin //p' landing.txt)
+if [ -n "$V" ]; then
+  F "https://pypi.org/pypi/slopvac/$V/json" pypi.json
+  "$VENV/bin/python" -c 'import json; print(any(f["packagetype"] == "bdist_wheel" for f in json.load(open("pypi.json"))["urls"]))'
+else
+  echo "unpinned row: no PyPI request"
+fi
 ```
 
-- **Expect:** `rules exit=0`. `pins ['<V>']` while 3.0 is a candidate: one version in the install command of the Install page, and `pins []` for 3.0, where the command is `uv tool install slopvac` (then the run skips the PyPI lines and compares the final release instead). `200 https://pypi.org/pypi/slopvac/<V>/json application/json` and `True`: PyPI holds a wheel of that version. The `landing` line holds the pair of the landing page, `[('<r>', '<c>')]`, and the pair of the catalog, `[(<r>, <c>)]`. When the site pins the candidate, the two pairs agree. When it pins another release, the run records the date of P4 and compares nothing more (G3).
-- **Expect (negative):** the install row names no archive, installer, Homebrew formula or `cargo install`.
-- **Trace:** `docs/site.md` (Landing page), `scripts/docs/landing.py` (the `{{rules}}` and `{{categories}}` placeholders), `docs/guides/install.md`.
+- **Expect:** `rules exit=0`. The `pins` line holds one version while 3.0 is a candidate, and `[]` for the final release, where the command is `uv tool install slopvac`. The `landing` line holds the pair of the landing page, `[('<r>', '<c>')]`, and the pair of the catalog, `[(<r>, <c>)]`.
+  - Pinned row: `mode` is `same release` when the pin equals `$SLOPVAC_RC`, and the run then prints `counts agree True`. When the pin differs, `mode` is `other release`, the run records the date of P4 and compares no counts (G3). Then `pin <V>`, `200 https://pypi.org/pypi/slopvac/<V>/json application/json` and `True`: PyPI holds a wheel of that version.
+  - Unpinned row: for the final release (`$SLOPVAC_RC` is `3.0.N`), `mode` is `same release`, `counts agree True` follows, and the last line is `unpinned row: no PyPI request`. With a candidate under test, `mode` is `final row, candidate under test`: the site already describes the final release, so the run records the date of P4 and compares nothing (G3).
+- **Expect (negative):** `mode ambiguous` or `counts agree False` fails the step. The install row names no archive, installer, Homebrew formula or `cargo install` as a way to install the release under test.
+- **Trace:** `docs/site.md` (Landing page: the install command is the fixed line `uv tool install slopvac`), `scripts/docs/landing.py` (the `{{rules}}` and `{{categories}}` placeholders), `docs/guides/install.md`.
 
 ### S9 -- Find the plugin guides and the SDK reference {#S9}
 
@@ -376,7 +396,7 @@ EOF
 - SC3: The rule URL from `explain` (S4) answers 200 at `https://slopvac.dev/` with no redirect, and it is the page's canonical URL. The page agrees with `explain` on 3 of 3 fields: id, severity and kind.
 - SC4: The deploy probe passes all of its checks (S5).
 - SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
-- SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and the Install page pins 1 version with a wheel on PyPI (S2, S8). For the candidate's own release, the landing page states the candidate's rule and category counts (S8).
+- SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and the Install page of a candidate build pins 1 version with a wheel on PyPI, and the Install page of the final release pins none (S2, S8). When the site and the binary describe the same release, the landing page states the catalog's rule and category counts (S8).
 - SC8: 5 of 5 plugin and SDK pages answer 200, and the validation plugin page names every pack of the index (S9).
 - SC9: In S10 a first visit is light with the choice stored, and a chosen `dark` survives a reload: 2 of 2 reads. In S11 the formats page answers 200 and names the 12 formats of `--format`.
 - SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
