@@ -934,6 +934,36 @@ def test_rust_cache_after_the_restore_cannot_remove_the_prose_binary(paths):
     assert audit["with"]["slopvac-bin"] == PROSE_BIN
 
 
+CONSUMERS = ["prose: gate this repo's own docs", "markdown audit: audit tracked Markdown"]
+
+
+@pytest.mark.parametrize(
+    ("cache_hit", "build", "runs"),
+    [
+        # A hit skips the build: both consumers must still run.
+        ("true", "skipped", True),
+        # A miss: neither runs before the build succeeds, or when it fails.
+        ("false", "skipped", False),
+        ("false", "failure", False),
+        ("false", "success", True),
+    ],
+    ids=["hit-build-skipped", "miss-build-pending", "miss-build-failed", "miss-build-passed"],
+)
+def test_the_binary_consumers_run_on_a_hit_and_after_a_successful_build(
+    cache_hit, build, runs
+):
+    outputs = {"docs"}
+    state = {
+        **steps_passed("fast-checks"),
+        "steps.binary.outputs.cache-hit": cache_hit,
+        "steps.build.outcome": build,
+    }
+    assert {
+        name: evaluate(job_step("fast-checks", name)["if"], outputs, extra=state)
+        for name in CONSUMERS
+    } == dict.fromkeys(CONSUMERS, runs)
+
+
 def run_fallback_build(script: str, tmp: Path) -> Path:
     """Run a build step's `run` script with a stub `cargo`; return the runner temp dir.
 
