@@ -78,8 +78,8 @@ impl Harness {
 }
 
 /// Every supported harness, in listing order. `.agents/skills` is the shared
-/// skill location that agents, codex and opencode all read.
-pub const HARNESSES: [Harness; 6] = [
+/// skill location that agents, codex, pi and opencode all read.
+pub const HARNESSES: [Harness; 7] = [
     Harness {
         name: "agents",
         steering: "AGENTS.md",
@@ -88,6 +88,12 @@ pub const HARNESSES: [Harness; 6] = [
     },
     Harness {
         name: "codex",
+        steering: "AGENTS.md",
+        skills: Some(".agents/skills"),
+        agents: None,
+    },
+    Harness {
+        name: "pi",
         steering: "AGENTS.md",
         skills: Some(".agents/skills"),
         agents: None,

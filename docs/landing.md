@@ -96,7 +96,7 @@ slopvac lint README.md
 ```
 
 - [Quick start](guides/quick-start.md)
-- [Office and diagram files](guides/binary-inputs.md)
+- [Input and output formats](guides/formats.md)
 - [Lint in CI](guides/ci.md)
 - [slopvac review](cli/review.md)
 - [Configuration](config/index.md)

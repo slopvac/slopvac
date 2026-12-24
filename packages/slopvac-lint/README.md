@@ -165,6 +165,7 @@ slopvac setup kiro                            # one harness; reads config, never
 | Generic AGENTS.md consumers | `agents` | `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
 | Codex | `codex` | an `AGENTS.override.md` with non-whitespace content, otherwise `AGENTS.md` (an unsafe or unreadable override refuses setup) | `.agents/skills/slopvac-prose/SKILL.md` |
 | Claude Code | `claude` | `CLAUDE.md` | `.claude/skills/slopvac-prose/SKILL.md` |
+| pi | `pi` | `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
 | Oh My Pi | `omp` | `.omp/AGENTS.md` | `.omp/skills/slopvac-prose/SKILL.md` |
 | OpenCode | `opencode` | `AGENTS.md` | `.agents/skills/slopvac-prose/SKILL.md` |
 | Kiro | `kiro` | `.kiro/steering/slopvac.md` (`inclusion: always` for a new file) | `.kiro/skills/slopvac-prose/SKILL.md` |

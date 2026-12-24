@@ -68,6 +68,12 @@
     },
     {
       "agents": false,
+      "name": "pi",
+      "skills": true,
+      "steering": true
+    },
+    {
+      "agents": false,
       "name": "omp",
       "skills": true,
       "steering": true

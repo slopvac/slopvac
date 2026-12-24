@@ -123,7 +123,7 @@ FILE_NAMES = {"gemfile": "Gemfile", "rakefile": "Rakefile", "brewfile": "Brewfil
               "sconstruct": "SConstruct"}
 # The harnesses by registry name. `agents` is the generic one: any agent that reads AGENTS.md.
 HARNESS_NAMES = {"claude": "Claude Code", "codex": "Codex", "opencode": "OpenCode",
-                 "kiro": "Kiro", "omp": "omp"}
+                 "kiro": "Kiro", "omp": "omp", "pi": "pi"}
 GENERIC_HARNESS = "agents"
 # The code-plugin hook kinds by wire name; `None` marks a kind the page names elsewhere
 # (binary extractors are extractors, recipes have their own line).

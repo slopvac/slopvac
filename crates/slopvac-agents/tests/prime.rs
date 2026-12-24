@@ -852,7 +852,7 @@ fn run_renders_the_requested_topic_and_level() {
     let root = tempfile::tempdir().unwrap();
     let out = run(&m, root.path());
     assert!(out.starts_with("# Prime: setup"));
-    assert!(out.contains("agents, codex, omp, kiro, claude, opencode"));
+    assert!(out.contains("agents, codex, pi, omp, kiro, claude, opencode"));
     assert!(
         prime::command()
             .try_get_matches_from(["prime", "bogus"])
