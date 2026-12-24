@@ -111,8 +111,17 @@ fn adding_a_duplicate_is_an_error() {
     let m = command()
         .try_get_matches_from(["terms", "add", "Acme"])
         .unwrap();
-    let e = run(&m, &dir, &mut Vec::new()).unwrap_err().to_string();
-    assert!(e.contains("term `Acme` already exists"), "{e}");
+    let e = run(&m, &dir, &mut Vec::new()).unwrap_err();
+    assert!(
+        matches!(
+            e,
+            slopvac_terms::TermsError::Entry {
+                problem: slopvac_terms::EntryProblem::Duplicate,
+                ..
+            }
+        ),
+        "{e:?}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

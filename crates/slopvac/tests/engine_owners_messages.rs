@@ -227,12 +227,12 @@ const SUMMARY_ONE_FAIL: &str =
 #[case::empty_entry(
     &[("entry.toml", "schema_version = 3\n\n[[terms]]\nterm = \"\"\n")],
     &["terms", "list", "--files", "entry.toml"],
-    "error[terms-entry]: entry.toml: term 1 is empty\n"
+    "error[terms-entry]: entry.toml: entry 1 has no word\n"
 )]
 #[case::duplicate_entry(
     &[("dup.toml", "schema_version = 3\n\n[[terms]]\nterm = \"Foo\"\n\n[[terms]]\nterm = \"Foo\"\n")],
     &["terms", "list", "--files", "dup.toml"],
-    "error[terms-entry]: dup.toml: duplicate term `Foo`\n"
+    "error[terms-entry]: dup.toml: entry 2 is a duplicate\n"
 )]
 #[case::schema_version(
     &[("v.toml", "schema_version = 2\n")],
@@ -247,7 +247,7 @@ const SUMMARY_ONE_FAIL: &str =
 #[case::unknown_key(
     &[("k.toml", "schema_version = 3\nfoo = 1\n")],
     &["terms", "list", "--files", "k.toml"],
-    "error[terms-unknown-key]: k.toml: unknown key `foo`\n"
+    "error[terms-unknown-key]: k.toml: unknown top-level key; only the schema's keys and keys that start with `x-` are allowed\n"
 )]
 #[case::missing_terms_array(
     &[("m.toml", "schema_version = 3\n")],

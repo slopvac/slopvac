@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::messages::{TermsPhrase, TermsText};
+use crate::messages::TermsText;
 use crate::{EntryProblem, TermsError};
 
 /// Parts of speech a blocklist entry can name.
@@ -188,13 +188,13 @@ fn read_raw<T: serde::de::DeserializeOwned>(
     format: &str,
     text: &str,
 ) -> Result<T, TermsError> {
-    let parse_err = |message: String| TermsError::Parse {
-        path: path.to_owned(),
-        message,
-    };
     let raw: T = match format {
-        "toml" => toml::from_str(text).map_err(|e| parse_err(e.to_string()))?,
-        "json" => serde_json::from_str(text).map_err(|e| parse_err(e.to_string()))?,
+        "toml" => toml::from_str(text).map_err(|e| {
+            TermsError::invalid_at_offset(path, text, e.span().map(|span| span.start))
+        })?,
+        "json" => serde_json::from_str(text).map_err(|e| {
+            TermsError::invalid(path, (e.line() > 0).then(|| (e.line(), e.column())))
+        })?,
         // `no_schema` rejects unquoted numbers and booleans in string fields,
         // as TOML and JSON do.
         "yml" | "yaml" => {
@@ -202,11 +202,19 @@ fn read_raw<T: serde::de::DeserializeOwned>(
             options.no_schema = true;
             // `n` and `v` are part-of-speech codes, not YAML 1.1 booleans.
             options.strict_booleans = true;
-            serde_saphyr::from_str_with_options(text, options)
-                .map_err(|e| parse_err(e.to_string()))?
+            serde_saphyr::from_str_with_options(text, options).map_err(|e| {
+                let at = e.location().and_then(|at| {
+                    Some((
+                        usize::try_from(at.line()).ok()?,
+                        usize::try_from(at.column()).ok()?,
+                    ))
+                });
+                TermsError::invalid(path, at)
+            })?
         }
         other => {
-            return Err(parse_err(
+            return Err(TermsError::malformed(
+                path,
                 TermsText::BadSuffix {
                     suffix: other.to_owned(),
                 }
@@ -280,27 +288,18 @@ impl Blocklist {
     pub fn parse(path: &str, format: &str, text: &str) -> Result<Self, TermsError> {
         let raw = read_versioned(path, format, text)?;
         let Some(records) = raw.entries else {
-            let named = raw
-                .other
-                .keys()
-                .map(|k| format!("`{k}`"))
-                .collect::<Vec<_>>();
-            let named = if named.is_empty() {
-                TermsPhrase::DefinesNothing.as_static().to_owned()
-            } else {
-                named.join(", ")
-            };
-            return Err(TermsError::Parse {
-                path: path.to_owned(),
-                message: TermsText::MissingEntries { named }.to_string(),
-            });
+            return Err(TermsError::malformed(
+                path,
+                TermsText::MissingEntries.to_string(),
+            ));
         };
-        let unknown = |key: String| TermsError::UnknownKey {
+        let unknown = |key: String, parent: Option<String>| TermsError::UnknownKey {
             path: path.to_owned(),
             key,
+            parent,
         };
         if let Some(key) = raw.other.keys().find(|k| !k.starts_with("x-")) {
-            return Err(unknown(key.clone()));
+            return Err(unknown(key.clone(), None));
         }
         let entry_err = |problem: EntryProblem, number: usize, message: String| TermsError::Entry {
             path: path.to_owned(),
@@ -313,7 +312,8 @@ impl Blocklist {
         for (index, record) in records.into_iter().enumerate() {
             let number = index + 1;
             if let Some(key) = record.other.keys().find(|k| !k.starts_with("x-")) {
-                return Err(unknown(format!("entries[{number}].{key}")));
+                let parent = format!("entries[{number}]");
+                return Err(unknown(format!("{parent}.{key}"), Some(parent)));
             }
             let word = record.word.unwrap_or_default().trim().to_lowercase();
             if word.is_empty() {

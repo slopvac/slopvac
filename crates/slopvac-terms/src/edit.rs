@@ -81,9 +81,8 @@ impl TermsDoc {
         match crate::read::read(path, &shown, crate::MAX_TERMS_FILE_BYTES) {
             Ok(text) => {
                 crate::TermsFile::parse(&shown, &text)?;
-                let doc = text.parse::<DocumentMut>().map_err(|e| TermsError::Parse {
-                    path: shown,
-                    message: e.to_string(),
+                let doc = text.parse::<DocumentMut>().map_err(|e| {
+                    TermsError::invalid_at_offset(&shown, &text, e.span().map(|span| span.start))
                 })?;
                 Ok(Self { doc })
             }

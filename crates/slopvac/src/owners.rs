@@ -696,6 +696,80 @@ mod tests {
         assert_eq!(terms_io_code(), "terms-io");
     }
 
+    /// A term the user wrote, which no refusal quotes (policies section 1.7).
+    const SENTINEL: &str = "Sentinelco";
+
+    /// Each refusal of a terms file names where the problem is, never the term or the text the
+    /// file holds there.
+    #[rstest]
+    #[case::entry(
+        "schema_version = 3\nterms = [{ term = \"Sentinelco\" }, { term = \"Sentinelco\" }]\n",
+        "terms-entry"
+    )]
+    #[case::top_level_key(
+        "schema_version = 3\nSentinelco = 1\nterms = []\n",
+        "terms-unknown-key"
+    )]
+    #[case::entry_key(
+        "schema_version = 3\nterms = [{ term = \"a\", Sentinelco = 1 }]\n",
+        "terms-unknown-key"
+    )]
+    #[case::syntax(
+        "schema_version = 3\nterms = [{ term = \"Sentinelco\" \n",
+        "terms-parse"
+    )]
+    #[case::value(
+        "schema_version = 3\nterms = [{ term = \"a\", variants = \"Sentinelco\" }]\n",
+        "terms-parse"
+    )]
+    fn a_terms_refusal_quotes_no_term(#[case] text: &str, #[case] code: &str) {
+        let err = slopvac_terms::TermsFile::parse("terms.toml", text).unwrap_err();
+        let refused = terms_error(&err, &UpgradeHelp::default());
+        assert_eq!(refused.code, code);
+        assert!(
+            !refused.message.contains(SENTINEL),
+            "the {code} refusal quotes the file"
+        );
+        assert!(
+            !err.to_string().contains(SENTINEL),
+            "the source error quotes the file"
+        );
+    }
+
+    /// The `genre-failed` refusal of a document that does not parse quotes none of its text.
+    #[test]
+    fn a_genre_refusal_quotes_no_document_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.mdx");
+        let src = "# T\n\n<Sentinelco>\n\nhi </Other>\n";
+        std::fs::write(&file, src).unwrap();
+        let path = file.to_string_lossy().into_owned();
+        let discovery = Discovery::new(crate::lint_settings::presets());
+        let plugins = RunPlugins::of(None).unwrap();
+        let rules = Catalog::load_with(
+            &plugins,
+            &crate::lint_settings::declared_contexts(),
+            Purpose::Match,
+        )
+        .unwrap();
+        let run = GenreRun {
+            rules: &rules,
+            discovery: &discovery,
+            root: dir.path(),
+            extra: &[],
+            roots: genre_roots(dir.path(), std::slice::from_ref(&path)),
+        };
+        let mut failures = Vec::new();
+        let chosen = genre_of(&run, &path, src, &mut failures).unwrap();
+        assert!(chosen.is_none());
+        let codes: Vec<_> = failures.iter().map(|f| f.code).collect();
+        assert_eq!(codes, ["genre-failed"]);
+        assert!(
+            !failures[0].message.contains(SENTINEL),
+            "the refusal quotes the document"
+        );
+    }
+
     /// Every probe of a run excludes the directory of every input, as `lint` does, not only
     /// the directory of the file it reads.
     #[test]

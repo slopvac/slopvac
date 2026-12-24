@@ -39,12 +39,25 @@ pub(crate) enum TermsMessage {
         #[count]
         cap: u64,
     },
-    /// A file is not valid for its format.
+    /// A file is not valid for its format. The message is a fixed sentence.
     #[code("terms-error-parse")]
     #[text("cannot parse {path}: {message}")]
     Parse {
         #[display_path]
         path: String,
+        message: String,
+    },
+    /// A file is not valid for its format at a line and column. The message is a fixed
+    /// sentence.
+    #[code("terms-error-parse-at")]
+    #[text("cannot parse {path} at line {line}, column {column}: {message}")]
+    ParseAt {
+        #[display_path]
+        path: String,
+        #[count]
+        line: usize,
+        #[count]
+        column: usize,
         message: String,
     },
     /// A blocklist has no `schema_version`, as a 2.x blocklist.
@@ -77,21 +90,44 @@ pub(crate) enum TermsMessage {
         found: String,
         supported: String,
     },
-    /// A file has a key the schema does not define.
+    /// A file has a top-level key the schema does not define. The key is the file's text, so
+    /// it is not named.
     #[code("terms-error-unknown-key")]
-    #[text("{path}: unknown key `{key}`")]
+    #[text(
+        "{path}: unknown top-level key; only the schema's keys and keys that start with `x-` are allowed"
+    )]
     UnknownKey {
         #[display_path]
         path: String,
-        key: String,
     },
-    /// A term or blocklist entry is invalid. The message says which entry and why.
+    /// An entry has a key the schema does not define. The entry shows as `terms[3]`.
+    #[code("terms-error-unknown-key-in")]
+    #[text(
+        "{path}: unknown key in {parent}; only the schema's keys and keys that start with `x-` are allowed"
+    )]
+    UnknownKeyIn {
+        #[display_path]
+        path: String,
+        parent: String,
+    },
+    /// A term or blocklist entry at no known position is invalid. The problem is a fixed
+    /// phrase.
     #[code("terms-error-entry")]
-    #[text("{path}: {message}")]
+    #[text("{path}: an entry {problem}")]
     Entry {
         #[display_path]
         path: String,
-        message: String,
+        problem: String,
+    },
+    /// The entry at a one-based position is invalid. The problem is a fixed phrase.
+    #[code("terms-error-entry-numbered")]
+    #[text("{path}: entry {number} {problem}")]
+    EntryNumbered {
+        #[display_path]
+        path: String,
+        #[count]
+        number: usize,
+        problem: String,
     },
 }
 
@@ -141,10 +177,11 @@ pub(crate) enum TermsText {
     #[code("terms-blocklist-bad-suffix")]
     #[text("unrecognized suffix `{suffix}`; use .toml, .json, .yml or .yaml")]
     BadSuffix { suffix: String },
-    /// A blocklist has no `entries` array. The other keys it defines show as a list.
+    /// A blocklist has no `entries` array. Its other keys are the file's text, so none is
+    /// named.
     #[code("terms-blocklist-missing-entries")]
-    #[text("no `entries` array; it defines {named}. Each word is an `[[entries]]` table")]
-    MissingEntries { named: String },
+    #[text("no `entries` array. Each word is an `[[entries]]` table")]
+    MissingEntries,
     /// A blocklist entry has no word.
     #[code("terms-blocklist-entry-no-word")]
     #[text("entry {number} has no `word`")]
@@ -270,14 +307,19 @@ pub(crate) enum TermsPhrase {
     #[code("terms-problem-bad-variant")]
     #[text("has an empty or repeated variant")]
     ProblemBadVariant,
+    /// A term that `terms suggest --accept` names is not a suggestion.
+    #[code("terms-problem-not-suggestion")]
+    #[text("is not a suggestion; run without --accept to see them")]
+    ProblemNotSuggestion,
     /// Any other problem with an entry.
     #[code("terms-problem-other")]
     #[text("is not valid")]
     ProblemOther,
-    /// What a blocklist without an `entries` array defines.
-    #[code("terms-defines-nothing")]
-    #[text("nothing")]
-    DefinesNothing,
+    /// A file that its parser rejected. The parser's message can quote the file, so it is
+    /// dropped.
+    #[code("terms-parse-invalid")]
+    #[text("the syntax or a value is not valid")]
+    ParseInvalid,
     /// The case mode of a term that ignores case.
     #[code("terms-mode-ignore-case")]
     #[text("ignoring case")]

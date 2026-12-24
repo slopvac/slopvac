@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use rstest::rstest;
-use slopvac_terms::{Blocklist, Pos, TermEntry, TermSet, TermsError, TermsFile};
+use slopvac_terms::{Blocklist, EntryProblem, Pos, TermEntry, TermSet, TermsError, TermsFile};
 
 fn term(t: &str) -> TermEntry {
     TermEntry {
@@ -147,43 +147,65 @@ fn terms_file_needs_only_term() {
     assert_eq!(TermSet::from_file(&f).len(), 2);
 }
 
+/// Whether a refusal is the one a case expects.
+type Expect = fn(&TermsError) -> bool;
+
+/// The position and the kind of problem of an entry refusal.
+fn entry_problem(e: &TermsError) -> Option<(usize, EntryProblem)> {
+    match e {
+        TermsError::Entry {
+            number: Some(n),
+            problem,
+            ..
+        } => Some((*n, *problem)),
+        _ => None,
+    }
+}
+
 #[test]
 fn terms_file_rejects_bad_input() {
-    let cases = [
-        ("schema_version = 2\n", "schema_version 2"),
+    let cases: [(&str, Expect); 9] = [
+        (
+            "schema_version = 2\n",
+            |e| matches!(e, TermsError::SchemaVersion { found, .. } if found == "2"),
+        ),
         (
             "schema_version = 3\nterms = []\nfoo = 1\n",
-            "unknown key `foo`",
+            |e| matches!(e, TermsError::UnknownKey { key, parent: None, .. } if key == "foo"),
         ),
-        ("schema_version = 3\n", "missing `terms`"),
+        ("schema_version = 3\n", |e| {
+            matches!(e, TermsError::Parse { at: None, .. })
+        }),
         (
             "schema_version = 3\n[[terms]]\nterm = \"A\"\ncase = \"exact\"\n",
-            "unknown key `terms[1].case`",
+            |e| {
+                matches!(e, TermsError::UnknownKey { key, parent: Some(p), .. }
+                    if key == "terms[1].case" && p == "terms[1]")
+            },
         ),
         (
             "schema_version = 3\n[[terms]]\nterm = \"A\"\nkind = \"Proper Noun\"\n",
-            "kebab-case",
+            |e| entry_problem(e) == Some((1, EntryProblem::BadKind)),
         ),
         (
             "schema_version = 3\n[[terms]]\nterm = \"A\"\nvariants = [\"a\", \"a\"]\n",
-            "variant `a` twice",
+            |e| entry_problem(e) == Some((1, EntryProblem::BadVariant)),
         ),
         (
             "schema_version = 3\n[[terms]]\nterm = \"A\"\nvariants = [\"\"]\n",
-            "empty variant",
+            |e| entry_problem(e) == Some((1, EntryProblem::BadVariant)),
         ),
         (
             "schema_version = 3\n[[terms]]\nterm = \"A\"\n[[terms]]\nterm = \"A\"\n",
-            "duplicate term `A`",
+            |e| entry_problem(e) == Some((2, EntryProblem::Duplicate)),
         ),
-        (
-            "schema_version = 3\n[[terms]]\nterm = \" \"\n",
-            "term 1 is empty",
-        ),
+        ("schema_version = 3\n[[terms]]\nterm = \" \"\n", |e| {
+            entry_problem(e) == Some((1, EntryProblem::MissingWord))
+        }),
     ];
-    for (text, needle) in cases {
-        let e = TermsFile::parse("t.toml", text).unwrap_err().to_string();
-        assert!(e.contains(needle), "{e} should contain {needle}");
+    for (text, expected) in cases {
+        let e = TermsFile::parse("t.toml", text).unwrap_err();
+        assert!(expected(&e), "{text:?}: {e:?}");
     }
 }
 
@@ -264,9 +286,10 @@ fn blocklist_accepts_each_listed_pos_as_its_long_form(#[case] raw: &str, #[case]
 #[case::empty("")]
 fn blocklist_rejects_a_pos_outside_the_listed_set(#[case] raw: &str) {
     let error = Blocklist::parse("b.toml", "toml", &pos_blocklist(raw)).unwrap_err();
-    assert!(
-        error.to_string().contains("unrecognized `pos`"),
-        "{raw:?}: {error}"
+    assert_eq!(
+        entry_problem(&error),
+        Some((1, EntryProblem::UnknownPos)),
+        "{raw:?}: {error:?}"
     );
 }
 
@@ -280,37 +303,37 @@ fn blocklist_loads_json() {
 
 #[test]
 fn blocklist_rejects_bad_files() {
-    let cases = [
-        (
-            "schema_version = 3\n[[words]]\nword = \"a\"\n",
-            "no `entries` array; it defines `words`",
-        ),
+    let cases: [(&str, Expect); 6] = [
+        ("schema_version = 3\n[[words]]\nword = \"a\"\n", |e| {
+            matches!(e, TermsError::Parse { at: None, .. })
+        }),
         (
             "schema_version = 3\n[[entries]]\nword = \"a\"\npos = \"verb\"\n",
-            "has no `reason`",
+            |e| entry_problem(e) == Some((1, EntryProblem::MissingReason)),
         ),
         (
             "schema_version = 3\n[[entries]]\nword = \"a\"\npos = \"zzz\"\nreason = \"r\"\n",
-            "unrecognized `pos`",
+            |e| entry_problem(e) == Some((1, EntryProblem::UnknownPos)),
         ),
         (
             "schema_version = 3\n[[entries]]\npos = \"verb\"\nreason = \"r\"\n",
-            "has no `word`",
+            |e| entry_problem(e) == Some((1, EntryProblem::MissingWord)),
         ),
         (
             "schema_version = 3\n[[entries]]\nword = \"a\"\npos = \"verb\"\nreason = \"r\"\n[[entries]]\nword = \"A\"\npos = \"v\"\nreason = \"r\"\n",
-            "duplicate entry `a`",
+            |e| entry_problem(e) == Some((2, EntryProblem::Duplicate)),
         ),
         (
             "schema_version = 3\n[[entries]]\nword = \"a\"\npos = \"verb\"\nreason = \"r\"\nextra = 1\n",
-            "unknown key `entries[1].extra`",
+            |e| {
+                matches!(e, TermsError::UnknownKey { key, parent: Some(p), .. }
+                    if key == "entries[1].extra" && p == "entries[1]")
+            },
         ),
     ];
-    for (text, needle) in cases {
-        let e = Blocklist::parse("b.toml", "toml", text)
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains(needle), "{e} should contain {needle}");
+    for (text, expected) in cases {
+        let e = Blocklist::parse("b.toml", "toml", text).unwrap_err();
+        assert!(expected(&e), "{text:?}: {e:?}");
     }
 }
 
@@ -395,8 +418,12 @@ fn quoted_and_bracketed_terms_still_match() {
 fn ignore_case_and_case_sensitive_together_is_an_error() {
     let text =
         "schema_version = 3\n[[terms]]\nterm = \"Go\"\nignore_case = true\ncase_sensitive = true\n";
-    let e = TermsFile::parse("t.toml", text).unwrap_err().to_string();
-    assert!(e.contains("both ignore_case and case_sensitive"), "{e}");
+    let e = TermsFile::parse("t.toml", text).unwrap_err();
+    assert_eq!(
+        entry_problem(&e),
+        Some((1, EntryProblem::ConflictingCasing)),
+        "{e:?}"
+    );
 }
 
 fn scratch(name: &str) -> std::path::PathBuf {
@@ -453,10 +480,13 @@ fn blocklist_loads_yml_and_yaml_files() {
 fn yaml_blocklist_entries_get_the_same_validation() {
     let text = "schema_version: 3\nentries:\n  - word: leverage\n    pos: verb\n";
     let e = Blocklist::parse("b.yml", "yml", text).unwrap_err();
-    assert!(matches!(e, TermsError::Entry { .. }), "{e}");
-    assert!(e.to_string().contains("no `reason`"), "{e}");
+    assert_eq!(
+        entry_problem(&e),
+        Some((1, EntryProblem::MissingReason)),
+        "{e:?}"
+    );
     let e = Blocklist::parse("b.yml", "yaml", "schema_version: 3\nother: 1\n").unwrap_err();
-    assert!(e.to_string().contains("no `entries` array"), "{e}");
+    assert!(matches!(e, TermsError::Parse { at: None, .. }), "{e:?}");
 }
 
 #[test]
@@ -701,4 +731,98 @@ fn a_too_large_error_with_the_catalog_code_reads_as_the_terms_file_error() {
         cap: 7,
     };
     assert_eq!(error.to_string(), "t.toml is larger than 7 bytes");
+}
+
+/// A refusal carries where the problem is as data, and its text quotes nothing the file holds
+/// (policies section 1.7).
+mod refusal_location {
+    use super::*;
+
+    const SENTINEL: &str = "Sentinelco";
+
+    fn terms(text: &str) -> TermsError {
+        TermsFile::parse("terms.toml", text).unwrap_err()
+    }
+
+    fn assert_unquoted(e: &TermsError) {
+        assert!(!e.to_string().contains(SENTINEL), "{e:?}");
+    }
+
+    #[rstest]
+    #[case::syntax("schema_version = 3\nterms = [{ term = \"Sentinelco\" \n", (2, 31))]
+    #[case::value(
+        "schema_version = 3\nterms = [{ term = \"a\", variants = \"Sentinelco\" }]\n",
+        (2, 35)
+    )]
+    fn a_parse_error_keeps_the_parser_position(#[case] text: &str, #[case] want: (usize, usize)) {
+        let e = terms(text);
+        assert!(
+            matches!(e, TermsError::Parse { at: Some(at), .. } if at == want),
+            "{e:?}"
+        );
+        assert_unquoted(&e);
+    }
+
+    #[rstest]
+    #[case::json(
+        "json",
+        "{\"schema_version\": 3,\n \"entries\": [\"Sentinelco\"]}",
+        Some(2)
+    )]
+    #[case::yaml("yaml", "schema_version: 3\nentries: Sentinelco\n", Some(2))]
+    #[case::toml("toml", "schema_version = 3\nentries = \"Sentinelco\"\n", Some(2))]
+    fn a_blocklist_parse_error_keeps_the_line(
+        #[case] format: &str,
+        #[case] text: &str,
+        #[case] line: Option<usize>,
+    ) {
+        let e = Blocklist::parse("b", format, text).unwrap_err();
+        let TermsError::Parse { at, .. } = &e else {
+            panic!("a parse error: {e:?}");
+        };
+        assert_eq!(at.map(|(l, _)| l), line);
+        assert_unquoted(&e);
+    }
+
+    #[test]
+    fn a_duplicate_term_keeps_its_number() {
+        let e = terms(
+            "schema_version = 3\nterms = [{ term = \"Sentinelco\" }, { term = \"Sentinelco\" }]\n",
+        );
+        assert!(
+            matches!(
+                e,
+                TermsError::Entry {
+                    number: Some(2),
+                    problem: EntryProblem::Duplicate,
+                    ..
+                }
+            ),
+            "{e:?}"
+        );
+        assert_unquoted(&e);
+    }
+
+    #[rstest]
+    #[case::top_level("schema_version = 3\nSentinelco = 1\nterms = []\n", None)]
+    #[case::in_an_entry(
+        "schema_version = 3\nterms = [{ term = \"a\" }, { term = \"b\", Sentinelco = 1 }]\n",
+        Some("terms[2]")
+    )]
+    fn an_unknown_key_keeps_its_entry(#[case] text: &str, #[case] parent: Option<&str>) {
+        let e = terms(text);
+        let TermsError::UnknownKey { parent: got, .. } = &e else {
+            panic!("an unknown key: {e:?}");
+        };
+        assert_eq!(got.as_deref(), parent);
+        assert_unquoted(&e);
+    }
+
+    #[test]
+    fn a_blocklist_without_entries_names_none_of_its_keys() {
+        let e =
+            Blocklist::parse("b.toml", "toml", "schema_version = 3\nSentinelco = 1\n").unwrap_err();
+        assert!(matches!(e, TermsError::Parse { .. }), "{e:?}");
+        assert_unquoted(&e);
+    }
 }

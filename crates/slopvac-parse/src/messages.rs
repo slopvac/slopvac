@@ -10,10 +10,23 @@ pub(crate) enum ParseMessage {
     #[code("parse-body-span-invalid")]
     #[text("invalid body span: {reason}")]
     BodySpan { reason: String },
-    /// The MDX parser refused the body. The parser's message follows.
+    /// The MDX parser refused the body. Where it did follows, never the parser's reason.
     #[code("parse-mdx-syntax")]
     #[text("MDX syntax error: {reason}")]
     MdxSyntax { reason: String },
+    /// The line and column at which the MDX parser refused the body.
+    #[code("parse-mdx-place")]
+    #[text("at line {line}, column {column}")]
+    MdxPlace {
+        #[count]
+        line: usize,
+        #[count]
+        column: usize,
+    },
+    /// The MDX parser refused the body and gave no position.
+    #[code("parse-mdx-unplaced")]
+    #[text("the parser gave no position")]
+    MdxUnplaced,
     /// A third-party parser panicked on the document. The panic is contained.
     #[code("parse-parser-failed")]
     #[text("the parser failed on this input")]

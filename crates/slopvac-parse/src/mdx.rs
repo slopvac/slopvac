@@ -35,7 +35,25 @@ fn read(text: &str, with_checker: bool) -> Result<Node, ParseError> {
         mdx_esm_parse: Some(Box::new(|_| MdxSignal::Ok)),
         ..ParseOptions::mdx()
     };
-    to_mdast(text, &options).map_err(|m| ParseError::Mdx(m.to_string()))
+    to_mdast(text, &options).map_err(|m| ParseError::Mdx(place(&m)))
+}
+
+/// Where markdown-rs refused the body, as the payload of [`ParseError::Mdx`]. The parser's
+/// reason can quote the document, such as a tag name, so only its line and column are kept
+/// (policies section 1.7).
+fn place(message: &markdown::message::Message) -> String {
+    let point = message.place.as_deref().map(|place| match place {
+        markdown::message::Place::Point(point) => point,
+        markdown::message::Place::Position(position) => &position.start,
+    });
+    match point {
+        Some(point) => crate::messages::ParseMessage::MdxPlace {
+            line: point.line,
+            column: point.column,
+        }
+        .to_string(),
+        None => crate::messages::ParseMessage::MdxUnplaced.to_string(),
+    }
 }
 
 /// Fenced code blocks of a tree, from the parser's own nodes.

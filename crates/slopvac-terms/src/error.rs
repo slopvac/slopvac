@@ -20,6 +20,8 @@ pub enum EntryProblem {
     BadKind,
     /// A term has an empty variant, or lists a variant twice.
     BadVariant,
+    /// A term that `terms suggest --accept` names is not one of the suggestions.
+    NotASuggestion,
     /// Any other problem with an entry.
     Other,
 }
@@ -36,6 +38,7 @@ impl EntryProblem {
             Self::ConflictingCasing => TermsPhrase::ProblemConflictingCasing,
             Self::BadKind => TermsPhrase::ProblemBadKind,
             Self::BadVariant => TermsPhrase::ProblemBadVariant,
+            Self::NotASuggestion => TermsPhrase::ProblemNotSuggestion,
             Self::Other => TermsPhrase::ProblemOther,
         }
         .as_static()
@@ -43,6 +46,10 @@ impl EntryProblem {
 }
 
 /// Why a terms or blocklist file could not be loaded.
+///
+/// `Display` names the file, the place and the kind of problem, never a term, a key or other
+/// text the file holds, so the error can reach an error chain or a log (policies section 1.7).
+/// Some fields stay raw for a caller that matches on them; `Display` never shows those.
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum TermsError {
     /// The file could not be read.
@@ -65,12 +72,15 @@ pub enum TermsError {
         cap: u64,
     },
     /// The file is not valid for its format.
-    #[error("{}", parse_text(.path, .message))]
+    #[error("{}", parse_text(.path, .message, *.at))]
     Parse {
         /// File path as given.
         path: String,
-        /// Parser message with position.
+        /// What is wrong, in a fixed sentence that holds none of the file's text. The parser's
+        /// own message can quote the file, so it is dropped.
         message: String,
+        /// The one-based line and column the parser points at, when it gives one.
+        at: Option<(usize, usize)>,
     },
     /// A blocklist has no `schema_version`, as a 2.x blocklist.
     #[error("{}", missing_version_text(.path))]
@@ -87,19 +97,22 @@ pub enum TermsError {
         found: String,
     },
     /// The file has an unknown key.
-    #[error("{}", unknown_key_text(.path, .key))]
+    #[error("{}", unknown_key_text(.path, .parent.as_deref()))]
     UnknownKey {
         /// File path as given.
         path: String,
-        /// Offending key.
+        /// Offending key, raw: it is the file's own text, so `Display` does not show it.
         key: String,
+        /// The entry that holds the key, such as `terms[3]`, or `None` at the top level.
+        parent: Option<String>,
     },
     /// A term or blocklist entry is invalid.
-    #[error("{}", entry_text(.path, .message))]
+    #[error("{}", entry_text(.path, *.number, *.problem))]
     Entry {
         /// File path as given.
         path: String,
-        /// What is wrong with which entry.
+        /// What is wrong with which entry, raw: it can quote the entry, so `Display` shows
+        /// `number` and `problem` instead.
         message: String,
         /// The one-based position of the entry in the file, when known.
         number: Option<usize>,
@@ -132,12 +145,21 @@ fn too_large_text(code: &str, path: &str, cap: u64) -> String {
     .to_string()
 }
 
-fn parse_text(path: &str, message: &str) -> String {
-    TermsMessage::Parse {
-        path: path.to_owned(),
-        message: message.to_owned(),
+fn parse_text(path: &str, message: &str, at: Option<(usize, usize)>) -> String {
+    match at {
+        Some((line, column)) => TermsMessage::ParseAt {
+            path: path.to_owned(),
+            line,
+            column,
+            message: message.to_owned(),
+        }
+        .to_string(),
+        None => TermsMessage::Parse {
+            path: path.to_owned(),
+            message: message.to_owned(),
+        }
+        .to_string(),
     }
-    .to_string()
 }
 
 fn missing_version_text(path: &str) -> String {
@@ -171,23 +193,67 @@ fn newer_version(found: &str) -> bool {
         .is_ok_and(|n| n > u64::from(slopvac_model::SchemaVersion::VALUE))
 }
 
-fn unknown_key_text(path: &str, key: &str) -> String {
-    TermsMessage::UnknownKey {
-        path: path.to_owned(),
-        key: key.to_owned(),
+fn unknown_key_text(path: &str, parent: Option<&str>) -> String {
+    match parent {
+        Some(parent) => TermsMessage::UnknownKeyIn {
+            path: path.to_owned(),
+            parent: parent.to_owned(),
+        }
+        .to_string(),
+        None => TermsMessage::UnknownKey {
+            path: path.to_owned(),
+        }
+        .to_string(),
     }
-    .to_string()
 }
 
-fn entry_text(path: &str, message: &str) -> String {
-    TermsMessage::Entry {
-        path: path.to_owned(),
-        message: message.to_owned(),
+fn entry_text(path: &str, number: Option<usize>, problem: EntryProblem) -> String {
+    let problem = problem.describe().to_owned();
+    match number {
+        Some(number) => TermsMessage::EntryNumbered {
+            path: path.to_owned(),
+            number,
+            problem,
+        }
+        .to_string(),
+        None => TermsMessage::Entry {
+            path: path.to_owned(),
+            problem,
+        }
+        .to_string(),
     }
-    .to_string()
 }
 
 impl TermsError {
+    /// The refusal of a file its parser rejected at `at`, a one-based line and column. The
+    /// parser's message is dropped, because it can quote the file.
+    pub(crate) fn invalid(path: &str, at: Option<(usize, usize)>) -> Self {
+        Self::Parse {
+            path: path.to_owned(),
+            message: TermsPhrase::ParseInvalid.as_static().to_owned(),
+            at,
+        }
+    }
+
+    /// [`TermsError::invalid`] at byte `offset` of `text`, when the parser gives one.
+    pub(crate) fn invalid_at_offset(path: &str, text: &str, offset: Option<usize>) -> Self {
+        let at = offset.and_then(|offset| {
+            let index = slopvac_model::SourceIndex::new(text, slopvac_model::BomMode::Disk);
+            let at = index.line_col(offset.min(text.len())).ok()?;
+            Some((at.line(), at.column()))
+        });
+        Self::invalid(path, at)
+    }
+
+    /// The refusal of a file for a reason that holds none of its text.
+    pub(crate) fn malformed(path: &str, message: String) -> Self {
+        Self::Parse {
+            path: path.to_owned(),
+            message,
+            at: None,
+        }
+    }
+
     /// Whether this is a `schema_version` newer than this build reads, which an upgrade of
     /// slopvac fixes and `slopvac migrate` does not.
     #[must_use]

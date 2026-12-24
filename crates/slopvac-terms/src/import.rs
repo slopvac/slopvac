@@ -119,16 +119,13 @@ pub fn parse(path: &str, source: Source, text: &str) -> Result<Imported, TermsEr
                 .extension()
                 .map(std::ffi::OsStr::to_ascii_lowercase);
             if ext.is_some_and(|e| e == "yml" || e == "yaml") {
-                return Err(TermsError::Parse {
-                    path: path.to_owned(),
-                    message: TermsText::CspellYaml.to_string(),
-                });
+                return Err(TermsError::malformed(
+                    path,
+                    TermsText::CspellYaml.to_string(),
+                ));
             }
             let cfg: Cspell = serde_json::from_str(&strip_json_comments(text)).map_err(|e| {
-                TermsError::Parse {
-                    path: path.to_owned(),
-                    message: e.to_string(),
-                }
+                TermsError::invalid(path, (e.line() > 0).then(|| (e.line(), e.column())))
             })?;
             for w in cfg.words.iter().chain(&cfg.ignore_words) {
                 push(&mut out, w);
@@ -159,10 +156,7 @@ pub fn parse(path: &str, source: Source, text: &str) -> Result<Imported, TermsEr
 /// `pyproject.toml`. An unbalanced quote or a TOML array is an error, so the
 /// import stops before it changes anything.
 fn unquote<'a>(path: &str, value: &'a str) -> Result<&'a str, TermsError> {
-    let bad = |message: TermsText| TermsError::Parse {
-        path: path.to_owned(),
-        message: message.to_string(),
-    };
+    let bad = |message: TermsText| TermsError::malformed(path, message.to_string());
     if value.starts_with('[') {
         return Err(bad(TermsText::IgnoreWordsArray));
     }

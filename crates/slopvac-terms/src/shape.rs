@@ -177,9 +177,8 @@ impl TermsFile {
     /// Bad TOML or shape, wrong `schema_version`, unknown non-`x-` keys, and
     /// empty or duplicate terms.
     pub fn parse(path: &str, text: &str) -> Result<Self, TermsError> {
-        let raw: RawFile = toml::from_str(text).map_err(|e| TermsError::Parse {
-            path: path.to_owned(),
-            message: e.to_string(),
+        let raw: RawFile = toml::from_str(text).map_err(|e| {
+            TermsError::invalid_at_offset(path, text, e.span().map(|span| span.start))
         })?;
         if raw.schema_version != TERMS_SCHEMA_VERSION {
             return Err(TermsError::SchemaVersion {
@@ -193,24 +192,26 @@ impl TermsFile {
             number: Some(number),
             problem,
         };
-        let unknown = |key: &str| TermsError::UnknownKey {
+        let unknown = |key: String, parent: Option<String>| TermsError::UnknownKey {
             path: path.to_owned(),
-            key: key.to_owned(),
+            key,
+            parent,
         };
         if let Some(key) = raw.extra.keys().find(|k| !k.starts_with("x-")) {
-            return Err(unknown(key));
+            return Err(unknown(key.clone(), None));
         }
         let Some(raw_terms) = raw.terms else {
-            return Err(TermsError::Parse {
-                path: path.to_owned(),
-                message: TermsText::MissingTermsArray.to_string(),
-            });
+            return Err(TermsError::malformed(
+                path,
+                TermsText::MissingTermsArray.to_string(),
+            ));
         };
         let mut seen = BTreeSet::new();
         let mut terms = Vec::with_capacity(raw_terms.len());
         for (i, t) in raw_terms.into_iter().enumerate() {
             if let Some(key) = t.extra.keys().find(|k| !k.starts_with("x-")) {
-                return Err(unknown(&format!("terms[{}].{key}", i + 1)));
+                let parent = format!("terms[{}]", i + 1);
+                return Err(unknown(format!("{parent}.{key}"), Some(parent)));
             }
             let entry = TermEntry {
                 term: t.term,

@@ -250,3 +250,40 @@ fn a_toml_parser_panic_in_the_config_is_a_config_parse_error(#[case] bytes: Vec<
     assert_quiet("stderr", &stderr, dir.path(), home.path());
     Ok(())
 }
+
+/// An MDX syntax error is a `lint-failed` notice that names where the error is and quotes no
+/// document text: the tag name in the parser's reason is the user's own text (policies
+/// section 1.7).
+#[test]
+fn an_mdx_syntax_error_notice_quotes_no_document_text() -> TestResult {
+    let dir = tempfile::tempdir_in(support::neutral_dir())?;
+    let home = tempfile::tempdir_in(support::neutral_dir())?;
+    fs::write(
+        dir.path().join("a.mdx"),
+        "# T\n\n<Sentinelco>\n\nhi </Other>\n",
+    )?;
+    let out = slopvac(
+        dir.path(),
+        home.path(),
+        &["lint", "a.mdx", "--format", "json"],
+    )?;
+    assert_eq!(out.status.code(), Some(2));
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let notices = report["notices"]
+        .as_array()
+        .expect("the report has notices");
+    let failed: Vec<&serde_json::Value> = notices
+        .iter()
+        .filter(|n| n["code"] == "lint-failed")
+        .collect();
+    assert_eq!(failed.len(), 1, "one lint-failed notice: {notices:?}");
+    let message = failed[0]["message"]
+        .as_str()
+        .expect("a notice has a message");
+    assert!(
+        !message.contains("Sentinelco"),
+        "the notice quotes the document"
+    );
+    assert!(!String::from_utf8_lossy(&out.stderr).contains("Sentinelco"));
+    Ok(())
+}
