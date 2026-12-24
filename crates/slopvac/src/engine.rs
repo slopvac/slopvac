@@ -1168,8 +1168,9 @@ fn validate_configs(
         // Each config is checked against its own catalogue. A catalogue that did not build
         // is reported here for a named directory, and with the first input under it otherwise.
         // A config that no input of the run reaches has no catalogue unless it takes the core
-        // one, and is not checked.
+        // one; its keys qualified with `core:` are checked against the core catalogue.
         let Some(catalog) = sets.for_validation(&config) else {
+            notices.extend(lint_settings::validate_core_keys(&config, sets.first())?);
             continue;
         };
         match catalog {

@@ -488,6 +488,33 @@ pub fn validate(config: &LoadedConfig, rules: &Catalog) -> Result<Vec<Notice>, C
     validate_located(config, rules).map_err(|located| located.error)
 }
 
+/// As [`validate`], for a config whose plugins the run does not load, against `core`, the
+/// core catalogue: only the `rules` and `categories` keys qualified with `core:` are checked,
+/// since a bare key or a key of another plugin may name what an unloaded plugin defines.
+/// Styles, plugin layers and the blocklist notice are not checked.
+///
+/// # Errors
+/// `config-unknown-category` for a `core:` category that the core does not define.
+pub(crate) fn validate_core_keys(
+    config: &LoadedConfig,
+    core: &Catalog,
+) -> Result<Vec<Notice>, CliError> {
+    let is_core = |setting: &&Setting| {
+        matches!(setting.path.as_slice(), [head, key, ..]
+            if (head == "rules" || head == "categories") && key.starts_with("core:"))
+    };
+    let mut notes = RuleNotes::default();
+    for file in &config.files {
+        let blocks = file.blocks.iter().map(|block| &block.settings);
+        for settings in std::iter::once(&file.settings).chain(blocks) {
+            let core_keys: Vec<Setting> = settings.iter().filter(is_core).cloned().collect();
+            check_names(&core_keys, core, &config.root, &mut notes)
+                .map_err(|located| located.error)?;
+        }
+    }
+    rule_notices(notes)
+}
+
 /// As [`validate`], with the place of a failure.
 ///
 /// # Errors

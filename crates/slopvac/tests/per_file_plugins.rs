@@ -477,18 +477,18 @@ fn git(tree: &Tree, dir: &str, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
+/// The config of `u/` in [`diff_tree`] that names a `[hooks]` route.
+const HOOK_CONFIG: &str = "schema_version = 3\n\n[[hooks.scorers]]\nhook = \"acme:quality\"\n";
+
 /// A repository with a committed tree and one change: `c/` lists the data plugin `beta`, and
-/// `c/x.md` gains a `betaword` line, line 5. `u/` names a `[hooks]` route; `u/y.md` is
+/// `c/x.md` gains a `betaword` line, line 5. `u/` has the config `u_config`; `u/y.md` is
 /// committed unchanged when `with_file`, and `u/` holds only its config otherwise.
-fn diff_tree(with_file: bool) -> Tree {
+fn diff_tree(u_config: &str, with_file: bool) -> Tree {
     let tree = Tree::new();
     tree.write("home/gitconfig", "");
     tree.data_project("repo/c", "beta", "betaword");
     tree.write("repo/c/x.md", "# Title\n\nPlain words here.\n");
-    tree.write(
-        "repo/u/slopvac.toml",
-        "schema_version = 3\n\n[[hooks.scorers]]\nhook = \"acme:quality\"\n",
-    );
+    tree.write("repo/u/slopvac.toml", u_config);
     if with_file {
         tree.write("repo/u/y.md", DOC);
     }
@@ -517,10 +517,9 @@ fn diff_tree(with_file: bool) -> Tree {
     tree
 }
 
-/// Assert that `slopvac lint --format json --diff-working-tree <targets>` in `repo/` of
-/// `tree` exits 0 with one document, `c/x.md`, whose plugin finding is `beta:c.r0` on line 5,
-/// and no notice.
-fn assert_diff_lints_only_the_change(tree: &Tree, targets: &[&str]) {
+/// `slopvac lint --format json --diff-working-tree <targets>` in `repo/` of `tree`: the exit
+/// status, the report and standard error.
+fn diff_lint(tree: &Tree, targets: &[&str]) -> (Option<i32>, Value, String) {
     let mut command = tree.slopvac("repo");
     support::git::remove_git_variables(&mut command, std::env::vars_os().map(|(name, _)| name));
     let out = command
@@ -529,13 +528,19 @@ fn assert_diff_lints_only_the_change(tree: &Tree, targets: &[&str]) {
         .output()
         .unwrap();
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-
-    assert_eq!(
+    (
         out.status.code(),
-        Some(0),
-        "{report}\n{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+        report,
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    )
+}
+
+/// Assert that [`diff_lint`] of `targets` exits 0 with one document, `c/x.md`, whose plugin
+/// finding is `beta:c.r0` on line 5, and no notice.
+fn assert_diff_lints_only_the_change(tree: &Tree, targets: &[&str]) {
+    let (code, report, stderr) = diff_lint(tree, targets);
+
+    assert_eq!(code, Some(0), "{report}\n{stderr}");
     let docs: Vec<&str> = report["documents"]
         .as_array()
         .unwrap()
@@ -559,7 +564,7 @@ fn assert_diff_lints_only_the_change(tree: &Tree, targets: &[&str]) {
 /// plugin of its own config. `u/` adds no notice and no document.
 #[test]
 fn a_diff_scoped_run_takes_no_config_from_an_unchanged_subtree() {
-    let tree = diff_tree(true);
+    let tree = diff_tree(HOOK_CONFIG, true);
     assert_diff_lints_only_the_change(&tree, &["."]);
 }
 
@@ -568,8 +573,41 @@ fn a_diff_scoped_run_takes_no_config_from_an_unchanged_subtree() {
 /// data-plugin run and `c/x.md` takes the plugin of its own config.
 #[test]
 fn a_diff_scoped_run_takes_no_config_from_a_named_empty_directory() {
-    let tree = diff_tree(false);
+    let tree = diff_tree(HOOK_CONFIG, false);
     assert_diff_lints_only_the_change(&tree, &["c/x.md", "u"]);
+}
+
+/// The `[[plugins]]` list of a `u/` config in [`diff_tree`]: the plugin `gamma`, which is never
+/// installed.
+const GAMMA: &str = "\n[[plugins]]\nid = \"gamma\"\nsource = \"plugins/gamma\"\n";
+
+/// A config that the diff scope leaves unreached loads no plugin, but its keys qualified with
+/// `core:` are still checked against the core catalogue: `u/` lists `gamma`, and its unknown
+/// category `core:nope` stops the run with `config-unknown-category`.
+#[test]
+fn an_unreached_plugin_config_still_checks_its_core_keys() {
+    let qualified = format!("schema_version = 3\n\n[categories]\n\"core:nope\" = \"off\"\n{GAMMA}");
+    let tree = diff_tree(&qualified, true);
+    let (code, report, stderr) = diff_lint(&tree, &["."]);
+    assert_eq!(code, Some(2), "{report}\n{stderr}");
+    assert_eq!(report["documents"], serde_json::json!([]), "{report}");
+    let codes: Vec<&str> = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["code"].as_str())
+        .collect();
+    assert_eq!(codes, ["config-unknown-category"], "{report}");
+}
+
+/// A bare key of an unreached plugin config may name a category of a plugin that the run does
+/// not load, so it is not checked: `u/` lists `gamma` and the bare category `nope`, and the
+/// run lints `c/x.md` alone.
+#[test]
+fn an_unreached_plugin_config_leaves_its_bare_keys_unchecked() {
+    let bare = format!("schema_version = 3\n\n[categories]\nnope = \"off\"\n{GAMMA}");
+    let tree = diff_tree(&bare, true);
+    assert_diff_lints_only_the_change(&tree, &["."]);
 }
 
 /// `--disable` and `--category` select across the run's plugin sets: a qualified name that
