@@ -7,6 +7,19 @@ It's not a linter, it's a review partner.
 <!-- matches: Not a linter, but -->
 Not a linter, but a review partner.
 
+<!-- fires: tp, a leading negation with a clause before but -->
+<!-- matches: Not because it is fast, but -->
+Not because it is fast, but because it is predictable.
+
+<!-- silent: fp, a status participle before but, then what still works -->
+Not found, but the cache has a copy.
+
+<!-- silent: fp, a lone participle before but -->
+Not loaded, but cached.
+
+<!-- silent: known gap, a bare noun before but reads like a status fragment -->
+Not speed, but determinism.
+
 <!-- fires: tp, a leading negation with a bare comma and a determiner on each side -->
 <!-- matches: Not a linter, a review partner -->
 Not a linter, a review partner.

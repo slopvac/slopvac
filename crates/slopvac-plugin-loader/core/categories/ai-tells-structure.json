@@ -19,7 +19,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:[^,;.!?\\n]{1,60},\\s+but\\b|(?:a|an)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+(?:a|an)|\\.\\s+(?-i:A|An))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?])|the\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+the|\\.\\s+(?-i:The))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?]))",
+        "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:(?![\\w'-]+,)[^,;.!?\\n]{1,60},\\s+but\\b|(?:a|an)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+(?:a|an)|\\.\\s+(?-i:A|An))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?])|the\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+the|\\.\\s+(?-i:The))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?]))",
         "ignore_case": true
       },
       "examples": [
