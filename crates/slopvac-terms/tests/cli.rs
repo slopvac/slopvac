@@ -733,6 +733,27 @@ fn an_add_to_a_one_line_array_puts_each_entry_on_its_own_line() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// An array that is already one entry per line keeps its own indent, comments and trailing
+/// white space: an add copies the indent of the last entry and a remove takes out one line.
+#[test]
+fn edits_to_a_multiline_array_leave_the_other_lines_alone() {
+    let text = "terms = [\n    # Products.\n    { term = \"Acme\" },   \n    \
+                { term = \"Beta\" },\n    { term = \"Gamma\" }\n]\n";
+    let (dir, _) = versioned("multiline", text);
+    terms(&dir, &["remove", "Beta"]);
+    assert_eq!(
+        body(&dir),
+        "terms = [\n    # Products.\n    { term = \"Acme\" },   \n    { term = \"Gamma\" }\n]\n"
+    );
+    terms(&dir, &["add", "Widget"]);
+    assert_eq!(
+        body(&dir),
+        "terms = [\n    # Products.\n    { term = \"Acme\" },   \n    { term = \"Gamma\" },\n    \
+         { term = \"Widget\" }\n]\n"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Removing every entry leaves `terms = []`.
 #[test]
 fn removing_every_entry_leaves_an_empty_array() {
@@ -745,6 +766,20 @@ fn removing_every_entry_leaves_an_empty_array() {
     );
     terms(&dir, &["remove", "Beta"]);
     assert_eq!(file(&dir), format!("{HEAD}terms = []\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A comment after the last entry outlives that entry: it moves after the empty array.
+#[test]
+fn removing_the_last_entry_keeps_the_array_comment() {
+    let (dir, _) = versioned(
+        "remove-keeps-note",
+        "terms = [{ term = \"Acme\" }, # keep this note\n]\n",
+    );
+    terms(&dir, &["remove", "Acme"]);
+    assert_eq!(body(&dir), "terms = [] # keep this note\n");
+    let parsed: toml::Value = toml::from_str(&body(&dir)).unwrap();
+    assert_eq!(parsed["terms"].as_array().map(Vec::len), Some(0));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

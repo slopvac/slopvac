@@ -224,8 +224,20 @@ impl TermsDoc {
                 for (k, v) in fields(entry) {
                     t.insert(k, v);
                 }
+                let indent = multiline_indent(a);
+                if indent.is_some() && !a.trailing_comma() {
+                    end_after_last(a);
+                }
                 a.push(t);
-                tidy(a);
+                match indent {
+                    Some(indent) => {
+                        if let Some(v) = a.get_mut(a.len() - 1) {
+                            v.decor_mut().set_prefix(format!("\n{indent}"));
+                            v.decor_mut().set_suffix("");
+                        }
+                    }
+                    None => tidy(a),
+                }
             }
             Some(Item::ArrayOfTables(tables)) => tables.push(Self::table(entry)),
             _ => {
@@ -262,8 +274,16 @@ impl TermsDoc {
                     .iter()
                     .position(|v| v.as_inline_table().and_then(inline_term) == Some(term));
                 at.is_some_and(|i| {
-                    a.remove(i);
-                    tidy(a);
+                    let multiline = multiline_indent(a).is_some();
+                    let removed = a.remove(i);
+                    if multiline {
+                        keep_line_end(a, i, &removed);
+                    }
+                    if a.is_empty() {
+                        empty(a);
+                    } else if !multiline {
+                        tidy(a);
+                    }
                     true
                 })
             }
@@ -272,21 +292,69 @@ impl TermsDoc {
     }
 }
 
-/// Lay out an inline `terms` array one entry per line with two spaces of indent and a trailing
-/// comma, or as `[]` when it is empty. A comment in an entry's own decoration stays.
-fn tidy(a: &mut Array) {
-    // An unset decoration counts as plain, so a new entry gets an explicit layout rather than
-    // the `toml_edit` default, which keeps it on the line before.
-    let plain = |s: Option<&toml_edit::RawString>| {
-        s.is_none_or(|r| r.as_str().is_some_and(|t| !t.contains('#')))
+/// The text of a decoration; an unset one, or one that points into the source, reads empty.
+fn text(s: Option<&toml_edit::RawString>) -> &str {
+    s.and_then(toml_edit::RawString::as_str).unwrap_or_default()
+}
+
+/// Whether a decoration holds only white space; an unset one counts, so a new entry gets an
+/// explicit layout rather than the `toml_edit` default.
+fn plain(s: Option<&toml_edit::RawString>) -> bool {
+    s.is_none_or(|r| r.as_str().is_some_and(|t| !t.contains('#')))
+}
+
+/// The indent of the last entry when the array already has one entry per line, so an edit
+/// can leave the other lines as they are; `None` for a one-line or empty array.
+fn multiline_indent(a: &Array) -> Option<String> {
+    let last = a.iter().last()?;
+    let (_, indent) = text(last.decor().prefix()).rsplit_once('\n')?;
+    Some(if indent.trim().is_empty() {
+        indent.to_owned()
+    } else {
+        "  ".to_owned()
+    })
+}
+
+/// Move the text after the last entry of an array with no trailing comma, such as the newline
+/// before `]`, to the array's trailing text, so the comma that a push adds follows the entry
+/// and not that newline.
+fn end_after_last(a: &mut Array) {
+    let len = a.len();
+    let Some(last) = a.get_mut(len.saturating_sub(1)) else {
+        return;
     };
+    let tail = text(last.decor().suffix()).to_owned();
+    last.decor_mut().set_suffix("");
+    let joined = format!("{tail}{}", text(Some(a.trailing())));
+    a.set_trailing(joined);
+}
+
+/// Hand the end of the line before a removed entry to whatever now follows that line. The text
+/// of the removed entry's prefix up to its first newline is the white space or comment after
+/// the comma on the line before, so it moves to the next entry's prefix, or to the array's
+/// trailing text when the removed entry was the last.
+fn keep_line_end(a: &mut Array, at: usize, removed: &Value) {
+    let Some(head) = text(removed.decor().prefix())
+        .split_once('\n')
+        .map(|(head, _)| head.to_owned())
+        .filter(|head| !head.is_empty())
+    else {
+        return;
+    };
+    if let Some(next) = a.get_mut(at) {
+        let joined = format!("{head}{}", text(next.decor().prefix()));
+        next.decor_mut().set_prefix(joined);
+    } else {
+        let joined = format!("{head}{}", text(Some(a.trailing())));
+        a.set_trailing(joined);
+    }
+}
+
+/// Lay out a one-line inline `terms` array one entry per line with two spaces of indent and a
+/// trailing comma. A comment in an entry's own decoration stays.
+fn tidy(a: &mut Array) {
     if plain(a.decor().prefix()) {
         a.decor_mut().set_prefix(" ");
-    }
-    if a.is_empty() {
-        a.set_trailing("");
-        a.set_trailing_comma(false);
-        return;
     }
     for v in a.iter_mut() {
         if plain(v.decor().prefix()) {
@@ -300,6 +368,18 @@ fn tidy(a: &mut Array) {
         a.set_trailing("\n");
     }
     a.set_trailing_comma(true);
+}
+
+/// Write an emptied inline array as `[]`. A comment that stood after the last entry moves
+/// after the array, so removing the entry does not remove the note.
+fn empty(a: &mut Array) {
+    let note = text(Some(a.trailing())).trim().to_owned();
+    a.set_trailing("");
+    a.set_trailing_comma(false);
+    if !note.is_empty() {
+        let kept = text(a.decor().suffix()).trim_end().to_owned();
+        a.decor_mut().set_suffix(format!("{kept} {note}"));
+    }
 }
 
 /// Whether `add` should treat a term as case-insensitive when no flag says so:
