@@ -83,19 +83,22 @@ pub(crate) struct SetInfo {
 }
 
 impl SetInfo {
-    /// The set of `plugins`, which `config` lists; the core set when it lists none.
-    pub(crate) fn of(config: Option<&LoadedConfig>, plugins: &RunPlugins) -> Self {
+    /// The set of `plugins`, which `config` lists, with the digests that `lock`, the lock of
+    /// its checked load, pins; the core set when it lists none.
+    pub(crate) fn of(
+        config: Option<&LoadedConfig>,
+        plugins: &RunPlugins,
+        lock: Option<&Lockfile>,
+    ) -> Self {
         let Some(config) = config.filter(|_| !plugins.is_empty()) else {
             return Self::default();
         };
-        let lock = slopvac_plugins::lock::read_project_lock(plugins.root(), false).ok();
         let pairs = plugins
             .ids()
             .iter()
             .map(|id| {
                 let lock_id = slopvac_plugin_loader::to_lock_id(id);
                 let digest = lock
-                    .as_ref()
                     .zip(lock_id.ok())
                     .and_then(|(lock, id)| lock.get(&id).map(|p| p.digest.to_string()))
                     .unwrap_or_default();
@@ -109,6 +112,9 @@ impl SetInfo {
     }
 }
 
+/// The checked load of one set, and the lock it was checked against.
+type Loaded = (Arc<Packs>, Arc<Lockfile>);
+
 /// The catalogues of one run.
 pub(crate) struct PluginSets {
     /// Each distinct catalogue with its set, in the order of first use. The first is the core
@@ -118,8 +124,8 @@ pub(crate) struct PluginSets {
     single: bool,
     /// The catalogue of each config, as an index into `catalogs`, or the failure of its load.
     configs: BTreeMap<ConfigKey, Result<usize, CliError>>,
-    /// The checked load of each set, with its failure kept.
-    loads: BTreeMap<SetKey, Result<Arc<Packs>, CliError>>,
+    /// The checked load of each set, with the lock it checked against, and its failure kept.
+    loads: BTreeMap<SetKey, Result<Loaded, CliError>>,
     /// The rule-load budget that every load of the run charges.
     budget: Budget,
     purpose: Purpose,
@@ -210,17 +216,18 @@ impl PluginSets {
             return Ok(0);
         }
         let core = Arc::clone(&self.catalogs[0].0);
-        let packs = if plugins.is_empty() {
-            None
+        let (packs, lock) = if plugins.is_empty() {
+            (None, None)
         } else {
-            Some(self.load(&plugins, &core, &shown(&config_file(config)))?)
+            let (packs, lock) = self.load(&plugins, &core, &shown(&config_file(config)))?;
+            (Some(packs), Some(lock))
         };
         let synced = plugins
             .synced_from(packs, self.purpose)
             .map_err(|r| *r.error)?;
         let catalog = core.share_core().with_synced(synced);
-        self.catalogs
-            .push((Arc::new(catalog), SetInfo::of(Some(config), &plugins)));
+        let info = SetInfo::of(Some(config), &plugins, lock.as_deref());
+        self.catalogs.push((Arc::new(catalog), info));
         Ok(self.catalogs.len() - 1)
     }
 
@@ -233,7 +240,7 @@ impl PluginSets {
         plugins: &RunPlugins,
         core: &Catalog,
         shown: &str,
-    ) -> Result<Arc<Packs>, CliError> {
+    ) -> Result<Loaded, CliError> {
         let root = std::fs::canonicalize(plugins.root()).unwrap_or_else(|_| plugins.root().into());
         let full = self.loads.len() >= MAX_PLUGIN_SETS;
         if full && !self.loads.keys().any(|key| key.root == root) {
@@ -251,7 +258,7 @@ impl PluginSets {
             .or_insert_with(|| {
                 plugins
                     .packs(&lock, reserved, &core.built_in(), budget)
-                    .map(Arc::new)
+                    .map(|packs| (Arc::new(packs), Arc::new(lock)))
                     .map_err(|r| *r.error)
             })
             .clone()

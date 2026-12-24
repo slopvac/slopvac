@@ -370,6 +370,23 @@ impl Catalog {
         Self::load_with_typed(plugins, reserved, purpose).map_err(|r| *r.error)
     }
 
+    /// As [`Catalog::load_with`], with the lock the plugin load checked against: `None` when
+    /// `plugins` lists none.
+    ///
+    /// # Errors
+    /// As [`Catalog::load_with`].
+    pub(crate) fn load_with_lock(
+        plugins: &RunPlugins,
+        reserved: &[String],
+        purpose: Purpose,
+    ) -> Result<(Self, Option<slopvac_plugins::lock::Lockfile>), CliError> {
+        let catalog = Self::load_for(purpose)?;
+        let (synced, lock) = plugins
+            .load_locked(reserved, &catalog.built_in(), purpose)
+            .map_err(|r| *r.error)?;
+        Ok((catalog.with_synced(synced), lock))
+    }
+
     /// As [`Catalog::load_with`], with the typed cause of a plugin refusal.
     ///
     /// # Errors

@@ -945,8 +945,12 @@ fn plugin_sets(
     purpose: Purpose,
 ) -> Result<(PluginSets, Vec<Result<TargetFiles, DiscoverError>>), CliError> {
     let root_sets = || -> Result<PluginSets, CliError> {
-        let rules = Catalog::load_with(plugins, &lint_settings::declared_contexts(), purpose)?;
-        Ok(PluginSets::single(rules, SetInfo::of(root, plugins)))
+        let (rules, lock) =
+            Catalog::load_with_lock(plugins, &lint_settings::declared_contexts(), purpose)?;
+        Ok(PluginSets::single(
+            rules,
+            SetInfo::of(root, plugins, lock.as_ref()),
+        ))
     };
     if plugins.has_routes() || request.reporter.is_some() {
         let sets = root_sets()?;

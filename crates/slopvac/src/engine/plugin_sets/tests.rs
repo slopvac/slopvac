@@ -116,6 +116,22 @@ impl Tree {
         );
         test_seam::with(env, None, || test_trust::with(&self.trust.join(","), f))
     }
+
+    /// [`Self::run`], with `step` run once in the checked load, after the lock is read.
+    fn run_with_step<T>(&self, step: impl FnOnce() + 'static, f: impl FnOnce() -> T) -> T {
+        let path = |p: &str| self.path(p).display().to_string();
+        let env = MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", &path("data")),
+                ("XDG_STATE_HOME", &path("state")),
+                ("HOME", &path("home")),
+            ],
+            false,
+        );
+        test_seam::with(env, Some(Box::new(step)), || {
+            test_trust::with(&self.trust.join(","), f)
+        })
+    }
 }
 
 /// The sets of a match run under `limits`, with `projects` prepared in that order.
@@ -348,6 +364,44 @@ fn a_config_without_plugins_takes_the_core_catalogue() {
     assert_eq!(sets.of(Some(&tree.config("plain"))).unwrap().0, 0);
     assert_eq!(sets.of(None).unwrap().0, 0);
     assert_eq!(ConfigKey::of(None), ConfigKey::Core);
+}
+
+/// The set that `--explain-config` shows carries the digest of the lock that the checked load
+/// verified: a lock removed during the load, after the read, leaves the shown digest as loaded.
+#[test]
+fn the_shown_set_takes_the_digest_of_the_loaded_lock() {
+    let mut tree = Tree::new();
+    tree.project("a", "alpha", &["alphaword"]);
+    let lock = tree.path("a/.slopvac/plugins.lock");
+    let pinned = slopvac_plugins::lock::Lockfile::parse(&fs::read_to_string(&lock).unwrap())
+        .unwrap()
+        .packs()[0]
+        .digest
+        .to_string();
+    let removed = lock.clone();
+
+    let sets = tree.run_with_step(
+        move || fs::remove_file(removed).unwrap(),
+        || {
+            let mut sets = PluginSets::per_config_within(
+                Purpose::Match,
+                Limits::default(),
+                false,
+                UpgradeHelp::default(),
+            )
+            .unwrap();
+            sets.prepare(Some(&tree.config("a")), &|p| p.display().to_string());
+            sets
+        },
+    );
+
+    assert!(!lock.exists(), "the step ran");
+    let (index, _) = sets.of(Some(&tree.config("a"))).unwrap();
+    assert_eq!(
+        sets.info(index).plugins,
+        [("alpha".to_owned(), pinned)],
+        "the digest the load verified"
+    );
 }
 
 /// The `data` of the report notice of `error`.

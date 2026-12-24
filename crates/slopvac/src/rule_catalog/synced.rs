@@ -155,16 +155,32 @@ impl RunPlugins {
         built_in: &[&RuleSet],
         purpose: Purpose,
     ) -> Result<Synced, Refused> {
+        self.load_locked(reserved, built_in, purpose)
+            .map(|(synced, _)| synced)
+    }
+
+    /// As [`RunPlugins::load_typed`], with the lock the load checked against: `None` when no
+    /// plugin is listed, so no lock is read.
+    ///
+    /// # Errors
+    /// As [`RunPlugins::load_typed`].
+    pub(crate) fn load_locked(
+        &self,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+        purpose: Purpose,
+    ) -> Result<(Synced, Option<Lockfile>), Refused> {
         if self.ids.is_empty() {
-            return self.synced_from(None, purpose);
+            return Ok((self.synced_from(None, purpose)?, None));
         }
+        let lock = self.lock()?;
         let packs = self.packs(
-            &self.lock()?,
+            &lock,
             reserved,
             built_in,
             &mut Budget::new(purpose.limits()),
         )?;
-        self.synced_from(Some(Arc::new(packs)), purpose)
+        Ok((self.synced_from(Some(Arc::new(packs)), purpose)?, Some(lock)))
     }
 
     /// The lock under the root of these plugins, read once by the bounded lock reader.
