@@ -348,7 +348,7 @@ Before it uses the network, the command checks the artifact as `plugins sync` ch
 
 - the signature over the statement, by the key that the trust store pins for the registry host and namespace of the destination with the statement's `keyId`. The publisher pins their own key first with `slopvac plugins pin`. The first-party namespace `slopvac` is the exception: on any registry host, its key is the plugins key compiled into slopvac (section 10), and `plugins pin` refuses that namespace. The compiled key replaces only the lookup of a pin for the pair. The command reads and validates the trust store for every namespace, so a trust store that cannot be read stops a first-party publish too, with the code of the trust store failure;
 - the statement against the manifest: its layers, config, `artifactType`, id, namespace and version;
-- the cached revocation list, for the key and the artifact. The check reads only that cached copy.
+- the cached revocation list, for the key and the artifact. The check uses the copy already in the cache.
 
 A missing revocation cache counts as an empty list, and a cached list past its `expires` is used as it is. Either way the command goes on, online too, and reports no notice. This differs from `plugins sync`, which applies the freshness rules of threat-model.md, section 5.3.
 
