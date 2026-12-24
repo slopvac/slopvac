@@ -35,7 +35,7 @@ mod walk;
 
 pub use dirs::{
     CACHE_DIR_VAR, DirKind, HomeFallback, Lookup, ResolvedDir, cache_dir, cache_dir_with,
-    config_dir, config_dir_with, data_dir, data_dir_with, resolve_dir_with, state_dir,
+    config_dir, config_dir_with, data_dir, data_dir_with, home_dir, resolve_dir_with, state_dir,
     state_dir_with,
 };
 pub use error::{Error, InputKind, Op, Reason, Result};

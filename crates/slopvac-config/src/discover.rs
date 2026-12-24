@@ -28,6 +28,8 @@ pub struct Discovery<'p> {
     /// one is refused without reading the 2.x file again.
     legacy: Mutex<HashMap<PathBuf, ConfigError>>,
     upgrade: UpgradeHelp,
+    /// The canonical home directory, where every walk ends after checking it.
+    home: Option<PathBuf>,
 }
 
 impl<'p> Discovery<'p> {
@@ -41,6 +43,7 @@ impl<'p> Discovery<'p> {
             failed: Mutex::default(),
             legacy: Mutex::default(),
             upgrade: UpgradeHelp::default(),
+            home: slopvac_fs::home_dir().and_then(|h| fs::canonicalize(h).ok()),
         }
     }
 
@@ -54,8 +57,8 @@ impl<'p> Discovery<'p> {
     /// The config that applies to files in `dir`, or `None` when no config is on the path.
     ///
     /// The walk starts in `dir` and goes up one directory at a time. It checks a directory for
-    /// `slopvac.toml`, then ends if that directory holds `.git`. A 2.x config met on the way is
-    /// an error.
+    /// `slopvac.toml`, then ends if that directory is a ceiling: it holds `.git`, as a directory
+    /// or a file, or it is the home directory. A 2.x config met on the way is an error.
     pub fn nearest(&self, dir: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
         let dir = fs::canonicalize(dir)
             .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
@@ -74,6 +77,24 @@ impl<'p> Discovery<'p> {
         let dir = fs::canonicalize(dir)
             .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
         self.find(&dir)
+    }
+
+    /// The config that encloses the config file at `nearest`: the nearest config of the
+    /// directory above it, found by the walk that found `nearest`. `None` when the directory of
+    /// `nearest` is a ceiling, where that walk ends, so no lookup crosses it.
+    pub fn enclosing(&self, nearest: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
+        let Some(dir) = nearest.parent() else {
+            return Ok(None);
+        };
+        match dir.parent() {
+            Some(outer) if !self.is_ceiling(dir) => self.nearest(outer),
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether the walk ends at `dir`, a canonical directory.
+    fn is_ceiling(&self, dir: &Path) -> bool {
+        dir.join(".git").exists() || self.home.as_deref() == Some(dir)
     }
 
     /// Load the config at `path` and apply it to every file, as `--config` does.
@@ -137,7 +158,7 @@ impl<'p> Discovery<'p> {
                 }
                 return Err(error);
             }
-            if dir.join(".git").exists() {
+            if self.is_ceiling(dir) {
                 break;
             }
             cur = dir.parent();

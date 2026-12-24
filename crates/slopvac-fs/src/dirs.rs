@@ -42,6 +42,13 @@ fn value(lookup: Lookup<'_>, name: &'static str) -> Result<Option<String>> {
     }
 }
 
+/// The home directory: `HOME` when set and non-empty, else the account's home. `None` when
+/// neither is known, or `HOME` is not valid UTF-8.
+#[must_use]
+pub fn home_dir() -> Option<PathBuf> {
+    home(&process_env, &process_home).ok()
+}
+
 /// The cache directory: `SLOPVAC_CACHE_DIR` when set and non-empty, else `XDG_CACHE_HOME`
 /// (absolute), else `~/.cache`, plus `slopvac`.
 pub fn cache_dir() -> Result<PathBuf> {
