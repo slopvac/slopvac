@@ -156,10 +156,15 @@ mod migration_e2e {
     }
 
     /// Copy every file under `from` to `to`, keeping the relative paths.
+    ///
+    /// A fixture stores its 2.x config as `<name>.2x`, so that discovery in this repository
+    /// does not find it. The copy restores the real name.
     fn copy_tree(from: &Path, to: &Path) -> TestResult {
         for entry in fs::read_dir(from)? {
             let entry = entry?;
-            let dest = to.join(entry.file_name());
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            let dest = to.join(name.strip_suffix(".2x").unwrap_or(&name));
             if entry.file_type()?.is_dir() {
                 fs::create_dir(&dest)?;
                 copy_tree(&entry.path(), &dest)?;

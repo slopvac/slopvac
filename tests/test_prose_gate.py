@@ -26,9 +26,12 @@ WORKFLOW = ROOT / ".github" / "workflows" / "test.yml"
 GATE = "prose: gate this repo's own docs"
 FILE_SET = (
     "README.md",
-    "packages/slopvac-lint/README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "THREAT_MODEL.md",
+    "AGENTS.md",
+    "SUPPORT.md",
     "docs",
-    "packages/slopvac-lint/docs",
 )
 
 
@@ -122,7 +125,18 @@ def test_the_gate_step_keeps_the_exit_code() -> None:
     assert _gate_problems(_prose_job()) == []
 
 
+def _seed_pin(tmp_path: Path) -> None:
+    """The gate reads its trust pin through the repository's reader, so give the stub run one.
+
+    Without a pin the step exits 2 before it lints, which would read as the stub's exit 2.
+    """
+    (tmp_path / "scripts").symlink_to(Path(__file__).resolve().parents[1] / "scripts")
+    (tmp_path / ".slopvac").mkdir()
+    (tmp_path / ".slopvac" / "ci-trust.txt").write_text("sha256:" + "ab12" * 16 + "\n", encoding="utf-8")
+
+
 def _run_gate(script: str, tmp_path: Path, code: int) -> int:
+    _seed_pin(tmp_path)
     stub = tmp_path / "target" / "debug" / "slopvac"
     stub.parent.mkdir(parents=True)
     stub.write_text(f"#!/bin/sh\nexit {code}\n", encoding="utf-8")
@@ -152,6 +166,7 @@ def test_a_swallowing_script_lets_exit_2_pass(tmp_path, mutate) -> None:
 
 def _run_two(script: str, tmp_path: Path, docs: int, config: int) -> int:
     """Run a step against a stub that exits `config` in code-comments mode, else `docs`."""
+    _seed_pin(tmp_path)
     stub = tmp_path / "target" / "debug" / "slopvac"
     stub.parent.mkdir(parents=True)
     stub.write_text(

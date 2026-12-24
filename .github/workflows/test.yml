@@ -721,14 +721,14 @@ jobs:
           BASE_REV: HEAD^1
         run: |
           python3 scripts/ci/docs_scope.py --out "$RUNNER_TEMP/prose-scope.json" --prose \
-            --under README.md --under packages/slopvac-lint/README.md \
-            --under docs/ --under packages/slopvac-lint/docs/
-      # Off a pull request, or when routing or lint config changed, `docs` and
-      # `packages/slopvac-lint/docs` are passed as directories, not as lists of files, and
-      # the whole tree is linted. The gate covers the supported files under both directories,
-      # subject to the `slopvac.toml` exclusions, so a new doc is gated the moment it is added
-      # instead of being silently unchecked. On a pull request the changed Markdown documents
-      # of those paths are passed by name, with the same exclusions.
+            --under README.md --under CONTRIBUTING.md --under SECURITY.md \
+            --under THREAT_MODEL.md --under AGENTS.md --under SUPPORT.md --under docs/
+      # Off a pull request, or when routing or lint config changed, `docs` is passed as a
+      # directory, not as a list of files, and the whole tree is linted. The gate covers the
+      # supported files under it, subject to the `slopvac.toml` exclusions, so a new doc is
+      # gated the moment it is added instead of being silently unchecked. On a pull request
+      # the changed Markdown documents of those paths are passed by name, with the same
+      # exclusions.
       #
       # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
       # the invocation was invalid, for example a config that is not on schema 3). Exit 2
@@ -744,7 +744,17 @@ jobs:
           PROSE_SCOPE_FILE: ${{ runner.temp }}/prose-scope.json
         run: |
           set -uo pipefail
-          targets=(README.md packages/slopvac-lint/README.md docs packages/slopvac-lint/docs)
+          # The trust hash of plugins/terms (policies.md section 1.6), from the one file that
+          # holds it. `python3 scripts/generated.py --write --only terms-trust` re-locks the
+          # plugin and rewrites the file; `generated.py` fails on a stale one. A changed plugin
+          # has a new hash, so a stale pin would fail this gate with plugin-untrusted.
+          # The reader fails unless the file holds exactly one digest, before any lint runs.
+          if ! SLOPVAC_TRUST="$(python3 scripts/ci/terms_trust.py --print-validated)"; then
+            echo "the terms trust pin is missing or malformed" >&2
+            exit 2
+          fi
+          export SLOPVAC_TRUST
+          targets=(README.md CONTRIBUTING.md SECURITY.md THREAT_MODEL.md AGENTS.md SUPPORT.md docs)
           template=true
           if [ -n "${PROSE_SCOPE_FILE:-}" ] && [ -f "$PROSE_SCOPE_FILE" ]; then
             if [ "$(jq -r .mode "$PROSE_SCOPE_FILE")" = changed ]; then

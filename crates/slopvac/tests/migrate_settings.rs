@@ -221,7 +221,10 @@ fn a_nested_config_assigns_genres_by_paths_relative_to_its_own_directory()
 
 /// The history rule findings that `slopvac lint` itself reports for `path`.
 fn linted_history_count(home: &TestHome, path: &Path) -> Result<usize, Box<dyn Error>> {
+    // The run starts beside the document, so it discovers the config of the test project and
+    // not the repository's own `slopvac.toml`, whose plugin the private home does not trust.
     let assert = slopvac(home)
+        .current_dir(path.parent().ok_or("the document has no directory")?)
         .arg("lint")
         .args(["--format", "json"])
         .arg(path)

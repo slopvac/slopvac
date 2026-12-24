@@ -32,6 +32,8 @@ from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import run_jobs
 from tests.workflow_expr import value as expression_value
 
+pytest_plugins = ["real_binary"]  # the real-binary fixtures
+
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 # BaseLoader keeps every scalar a string, so `on` stays a key and not a boolean.
@@ -3412,3 +3414,43 @@ def test_the_managed_python_is_the_one_every_python_pack_requests():
     ]
     assert len(wanted) == 1
     assert installed == [sorted(wanted)]
+
+
+# The gate trust tests need the built binary, so they live in tests/contract (the contracts
+# lane). Here only the routing that reaches them and the gate's input are checked.
+TRUST_INPUTS = [
+    ".slopvac/ci-trust.txt",
+    ".slopvac/plugins.lock",
+    ".slopvac/terms.toml",
+    "plugins/terms/slopvac-plugin.toml",
+]
+
+
+@pytest.mark.parametrize("path", TRUST_INPUTS)
+def test_a_change_to_the_trust_inputs_runs_the_trust_tests_and_the_prose_gate(path):
+    outputs = classes_of([path])
+    assert "py-contracts" in outputs
+    assert "docs" in outputs
+    assert "docs-site" in outputs
+
+
+def test_a_terms_config_only_change_reaches_both_prose_gates():
+    outputs = classes_of([".slopvac/terms.toml"])
+    assert part_runs("fast-checks", "prose: scope the prose gate", outputs) is True
+    assert "docs-site" in outputs
+
+
+def test_the_prose_gate_gets_its_pin_from_the_one_reader_and_not_from_the_workflow():
+    # The behaviour (what the lint receives, and a refusal of a bad pin) runs the real step in
+    # tests/test_docs_scope.py. Here: the pin is not hard-coded, and the step calls the reader.
+    steps = JOBS["fast-checks"]["steps"]
+    step = next(s for s in steps if s.get("name") == "prose: gate this repo's own docs")
+    assert "SLOPVAC_TRUST" not in step.get("env", {})
+    code = [ln for ln in step["run"].splitlines() if not ln.lstrip().startswith("#")]
+    assert any("scripts/ci/terms_trust.py --print-validated" in ln for ln in code)
+    assert not any("tr -d" in ln for ln in code)
+
+
+def test_a_root_config_change_runs_the_contracts_lane():
+    # The contract tests read slopvac.toml for the audit routing and the trust pin.
+    assert "py-contracts" in classes_of(["slopvac.toml"])

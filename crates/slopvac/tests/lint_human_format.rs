@@ -12,6 +12,8 @@ use slopvac_cli::main_with_io;
 
 /// A document with an error finding from the slop lexicon, at line 1, column 4.
 const DOC: &str = "We leverage the data to move fast.\n";
+/// The config file `project` writes beside the document.
+const CONFIG: &str = "slopvac.toml";
 const RULE: &str = "core:prose-inflation.slop-lexicon";
 
 struct Project {
@@ -23,16 +25,20 @@ fn project() -> Project {
     let dir = tempfile::tempdir().expect("tempdir");
     let doc = dir.path().join("doc.md");
     std::fs::write(&doc, DOC).expect("write");
+    // An explicit config keeps the run off the repository's own `slopvac.toml`, which the
+    // working directory would otherwise select, and off its plugins.
+    std::fs::write(dir.path().join(CONFIG), "schema_version = 3\n").expect("config");
     Project { _dir: dir, doc }
 }
 
 /// Standard output of `slopvac lint <doc> <args>` in `env`.
 fn lint(doc: &Path, args: &[&str], env: &MapEnv) -> String {
     let doc = doc.to_str().expect("utf-8 path");
+    let config = doc_dir_config(doc);
     let mut out = Vec::new();
     let mut err = Vec::new();
     let _ = main_with_io(
-        ["slopvac", "lint", doc]
+        ["slopvac", "lint", doc, "--config", config.as_str()]
             .into_iter()
             .chain(args.iter().copied()),
         env,
@@ -40,6 +46,15 @@ fn lint(doc: &Path, args: &[&str], env: &MapEnv) -> String {
         &mut err,
     );
     String::from_utf8(out).expect("utf-8 stdout")
+}
+
+/// The absolute path of the config `project` wrote beside `doc`.
+fn doc_dir_config(doc: &str) -> String {
+    Path::new(doc)
+        .with_file_name(CONFIG)
+        .to_str()
+        .expect("utf-8 path")
+        .to_owned()
 }
 
 fn terminal(vars: &[(&str, &str)]) -> MapEnv {

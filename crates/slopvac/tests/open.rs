@@ -72,7 +72,11 @@ fn slopvac(opener: &FakeOpener) -> Command {
         opener.dir.path().display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    cmd.env("NO_COLOR", "1").env("PATH", path);
+    // The tempdir is the working directory, so the run reads no config from the repository
+    // the tests are in (its root `slopvac.toml` enables a plugin that is not trusted here).
+    cmd.env("NO_COLOR", "1")
+        .env("PATH", path)
+        .current_dir(opener.dir.path());
     cmd
 }
 
@@ -107,6 +111,7 @@ fn snap_lint_doc(opener: &FakeOpener, args: &[&str]) -> SnapCommand {
     );
     cmd.env("NO_COLOR", "1")
         .env("PATH", path)
+        .current_dir(opener.dir.path())
         .arg("lint")
         .arg(&doc)
         .args(args)

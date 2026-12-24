@@ -14,6 +14,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from typing import TypeIs
 
 
 def gate_problems(name: str, report: object, *, allow_false: bool) -> list[str]:
@@ -114,7 +118,7 @@ def routing_shape_problems(document: object) -> list[str]:
     return problems
 
 
-def _int(value: object) -> bool:
+def _int(value: object) -> TypeIs[int]:
     return type(value) is int
 
 
@@ -157,16 +161,29 @@ def _is_config_source(source: object) -> bool:
     return True
 
 
+def expected_profiles(path: str, genre: object) -> set[str]:
+    """The profiles that the genre routing of `slopvac.toml` may give the document at `path`.
+
+    The repository sets no project profile, so the genre picks it. An agent-instructions file
+    and a reference page are strict; an informal document is relaxed; every other document,
+    `README.md` included, is normal.
+    """
+    genre_id = genre.get("id") if isinstance(genre, dict) else None
+    if path == "AGENTS.md" or path.startswith("docs/reference/"):
+        return {"strict"}
+    return {"relaxed"} if genre_id == "informal" else {"normal"}
+
+
 def routing_problems(inputs: list[dict], paths: list[str], styles: object = None) -> list[str]:
     """Return one message per way the resolved config of an authored document is wrong.
 
     `inputs` holds the records of the document, and `paths` the path of each, as the audit
     normalises it. The repository config must resolve for every document: the config root is
     the working directory, the config sources are the built-in defaults and `slopvac.toml`,
-    and the profile is `normal`. Every record holds a non-empty `settings` list with at most one
-    `thresholds.min_score` setting, whose source is a valid `ConfigSource`. A `README.md` takes
-    `thresholds.min_score` from an override block, so its record holds that setting. Another
-    document takes the default, which the report leaves out, and has no override. The resolved `styles` setting equals `styles`, the
+    and the profile is the one its genre gives (`expected_profiles`). Every record holds a
+    non-empty `settings` list with at most one `thresholds.min_score` setting, whose source is a
+    valid `ConfigSource`. No document takes `thresholds.min_score` from an override block: every
+    one takes the default, which the report leaves out. The resolved `styles` setting equals `styles`, the
     value the repository's `slopvac.toml` holds (`None` when it sets none). The catalogue is
     not empty and not every rule is off.
     The messages hold counts only: a path or a value comes from the repository and can carry
@@ -176,7 +193,7 @@ def routing_problems(inputs: list[dict], paths: list[str], styles: object = None
     for record, path in zip(inputs, paths, strict=True):
         if record.get("config_root") != "." or record.get("config_sources") != [_CORE, _PROJECT]:
             wrong_config += 1
-        if record.get("profile") != "normal":
+        if record.get("profile") not in expected_profiles(path, record.get("genre")):
             wrong_profile += 1
         rules = record.get("rules")
         counts = rules.get("configured") if isinstance(rules, dict) else None
@@ -189,17 +206,14 @@ def routing_problems(inputs: list[dict], paths: list[str], styles: object = None
             # A record with no usable settings can pass no per-setting check.
             wrong_settings += 1
             continue
-        # `--explain-config` lists a resolved key only when a layer sets it. README.md takes
-        # `thresholds.min_score` from an override block, so its record holds exactly one such
-        # setting. Other documents take it from the default and hold none. An entry that is
-        # present must conform to the schema's `ConfigSource`.
+        # `--explain-config` lists a resolved key only when a layer sets it. No document takes
+        # `thresholds.min_score` from an override block. An entry that is present must conform
+        # to the schema's `ConfigSource`.
         sources = [s.get("source") for s in settings if s.get("key") == "thresholds.min_score"]
-        is_readme = path.rsplit("/", 1)[-1] == "README.md"
         if len(sources) > 1 or not all(_is_config_source(src) for src in sources):
             wrong_settings += 1
             continue
-        overridden = bool(sources) and sources[0]["layer"] == "override"
-        if overridden != is_readme:
+        if bool(sources) and sources[0]["layer"] == "override":
             wrong_override += 1
         resolved_styles = [
             s.get("value") for s in settings if s.get("key") == "styles"
@@ -210,13 +224,13 @@ def routing_problems(inputs: list[dict], paths: list[str], styles: object = None
     if wrong_config:
         problems.append(f"routing: {wrong_config} document(s) do not resolve to the repository config")
     if wrong_profile:
-        problems.append(f"routing: {wrong_profile} document(s) do not resolve to the normal profile")
+        problems.append(f"routing: {wrong_profile} document(s) do not resolve to the profile of their genre")
     if wrong_settings:
         problems.append(f"routing: {wrong_settings} document(s) have no resolved settings")
     if wrong_styles:
         problems.append(f"routing: {wrong_styles} document(s) do not resolve to the repository styles")
     if wrong_override:
-        problems.append(f"routing: {wrong_override} document(s) have the wrong README override")
+        problems.append(f"routing: {wrong_override} document(s) have an unexpected min_score override")
     if wrong_rules:
         problems.append(f"routing: {wrong_rules} document(s) have no rule that runs")
     return problems

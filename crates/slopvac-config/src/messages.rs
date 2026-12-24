@@ -768,7 +768,7 @@ pub(crate) enum ConfigPhrase {
     /// Help for the `paths` argument.
     #[code("config-validate-paths")]
     #[text(
-        "Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files, but an .htm file named here is checked. Any file that config excludes is skipped, even when named here"
+        "Documents or directories to check; none checks the config alone. Front matter in an .html file is not read, but its directives are. A directory walk skips .htm files, but an .htm file named here is checked. A file that the config excludes is skipped, even when named here"
     )]
     ValidatePaths,
     /// Help for the `--config` option.

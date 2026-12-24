@@ -126,9 +126,7 @@ def test_the_site_config_is_a_3x_config() -> None:
     config = tomllib.loads(text)
     assert config.get("schema_version") == 3, "site-lint.toml is not on schema 3"
     assert config.get("profile") == "relaxed", "site-lint.toml sets no relaxed profile"
-    assert config.get("styles") == ["core:legacy-relaxed"], (
-        "site-lint.toml lists no styles"
-    )
+    assert "styles" not in config, "site-lint.toml lists styles"
     assert config.get("thresholds") == {"max_unicode_dashes": 1}
     code = [
         ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")

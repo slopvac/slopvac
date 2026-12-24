@@ -186,6 +186,23 @@ ENTRIES: tuple[Entry, ...] = (
         inputs=("crates", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml"),
         outputs=("scripts/docs/landing-facts.json",),
     ),
+    # The lock of the repository's own `terms` plugin and the trust hash that CI names for it in
+    # SLOPVAC_TRUST. Both follow from the plugin tree, which release-please edits on each
+    # release, so a tree change shows up here as drift.
+    Entry(
+        "terms-trust",
+        (*UV_PY, "scripts/ci/terms_trust.py"),
+        inputs=(
+            "scripts/ci/terms_trust.py",
+            "plugins/terms",
+            "crates",
+            "Cargo.toml",
+            "Cargo.lock",
+            "rust-toolchain.toml",
+        ),
+        outputs=(".slopvac/plugins.lock", ".slopvac/ci-trust.txt"),
+        needs=("text-unicode-tables", "sanitize-tables"),
+    ),
     Entry(
         "ci-workspace",
         (*UV_PY, "scripts/ci/rust_test_filter.py", "--write-fixture", "tests/fixtures/ci-workspace.json"),

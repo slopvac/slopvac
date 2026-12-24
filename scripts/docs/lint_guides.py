@@ -22,6 +22,23 @@ from pathlib import Path
 import build_site
 import scenarios
 
+_TRUST = Path(__file__).resolve().parents[1] / "ci" / "terms_trust.py"
+
+
+def pinned_trust() -> str:
+    """The ``SLOPVAC_TRUST`` hash of the prose gate, from the one file that holds it.
+
+    The root ``slopvac.toml`` lists the ``terms`` plugin, and the isolated home of this run
+    records no trust, so the run needs the same hash the prose gate uses.
+    """
+    done = subprocess.run(
+        [sys.executable, str(_TRUST), "--print-validated", str(build_site.ROOT / ".slopvac" / "ci-trust.txt")],
+        capture_output=True, text=True, check=False,
+    )
+    if done.returncode != 0:
+        raise SystemExit(done.stderr.strip() or "the terms trust pin is invalid")
+    return done.stdout.strip()
+
 
 def stage(pages: dict[str, str], directory: Path) -> list[Path]:
     """Write every ``guides/*.md`` page under ``directory`` and return the paths."""
@@ -58,7 +75,7 @@ def lint(binary: Path, staged: list[Path], expected: int) -> int:
     config = build_site.ROOT / "slopvac.toml"
     cwd = Path(os.path.commonpath([p.parent for p in staged]))
     with tempfile.TemporaryDirectory() as home:
-        env = scenarios.scenario_env(Path(home), binary)
+        env = scenarios.scenario_env(Path(home), binary) | {"SLOPVAC_TRUST": pinned_trust()}
         done = subprocess.run(
             [str(binary), "--offline", "lint", "--format", "json", "--config", str(config),
              *map(str, staged)],

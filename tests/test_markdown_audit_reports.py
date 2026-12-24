@@ -95,6 +95,7 @@ def test_the_authored_report_holds_exactly_the_authored_documents(reported, prob
 
 # ---- the audit step's real script, against a stub linter ---------------------------
 
+from markdown_audit_harness import PIN as harness_pin  # noqa: E402
 from markdown_audit_harness import (  # noqa: E402
     assert_output_contract,
     audit_script,
@@ -352,6 +353,44 @@ def test_a_launcher_warning_with_a_payload_reaches_no_stream(tmp_path) -> None:
     assert "WARNPAYLOAD" in _stderr_file(tmp_path)
 
 
+# ---- the trust pin of the repository config -----------------------------------------
+
+
+def test_the_audit_loads_the_trust_pin_for_the_linter(tmp_path) -> None:
+    # The stub, like the binary, exits 2 with no report unless SLOPVAC_TRUST holds the pin.
+    done = run_audit(tmp_path, {})
+    assert_output_contract(done, tmp_path)
+    assert "COMMAND configured EXIT 0" in done.stdout
+
+
+@pytest.mark.parametrize(
+    "pin",
+    [
+        None,
+        "",
+        harness_pin + "," + harness_pin + "\n",
+        harness_pin + "\n" + harness_pin + "\n",
+        harness_pin[:30] + "\n" + harness_pin[30:] + "\n",
+    ],
+    ids=["missing", "empty", "comma-list", "two-lines", "split"],
+)
+def test_the_audit_fails_before_linting_on_a_bad_pin(tmp_path, pin) -> None:
+    case = {"files": {".slopvac/ci-trust.txt": pin}} if pin is not None else {"drop": [".slopvac/ci-trust.txt"]}
+    done = run_audit(tmp_path, case)
+    assert done.returncode != 0
+    assert "COMMAND" not in done.stdout
+    assert "the terms trust pin is missing or malformed" in done.stdout + done.stderr
+
+
+def test_routing_covers_the_authored_documents_that_the_config_does_not_exclude(tmp_path) -> None:
+    from markdown_audit_harness import EXCLUDED
+
+    done = run_audit(tmp_path, {"files": {EXCLUDED: "# Excluded\n"}})
+    assert_output_contract(done, tmp_path)
+    (line,) = [ln for ln in done.stdout.splitlines() if ln.startswith("ROUTING ")]
+    assert json.loads(line.removeprefix("ROUTING "))["documents"] == 3
+
+
 # ---- the routing check on `--explain-config --format json` -------------------------
 
 
@@ -365,11 +404,11 @@ def test_a_correct_audit_prints_the_routing_counts(tmp_path) -> None:
     assert counts == {"documents": 3, "rules_total": 120, "front_matter_resolved": False}
 
 
-def test_a_report_without_min_score_for_other_documents_passes(tmp_path) -> None:
-    """The real report: `docs/a.md` holds no `thresholds.min_score`, README.md holds the override."""
+def test_a_report_without_min_score_for_every_document_passes(tmp_path) -> None:
+    """The real report: no document holds `thresholds.min_score`, README.md included."""
     case = {
-        "routing": 'assert not [s for i in document["inputs"] if i["path"] != "README.md"'
-        ' for s in i["settings"] if s["key"] == "thresholds.min_score"]'
+        "routing": 'assert not [s for i in document["inputs"] for s in i["settings"]'
+        ' if s["key"] == "thresholds.min_score"]'
     }
     done = run_audit(tmp_path, case)
     assert_output_contract(done, tmp_path)
@@ -387,11 +426,11 @@ _ROUTING_FAULTS = {
     ),
     "profile": (
         'document["inputs"][0]["profile"] = "::error::pwned"',
-        "routing: 1 document(s) do not resolve to the normal profile",
+        "routing: 1 document(s) do not resolve to the profile of their genre",
     ),
-    "readme-without-override": (
-        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"] = {"layer": "core"}',
-        "routing: 1 document(s) have the wrong README override",
+    "readme-strict": (
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["profile"] = "strict"',
+        "routing: 1 document(s) do not resolve to the profile of their genre",
     ),
     "readme-settings-empty": (
         'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"] = []',
@@ -402,15 +441,15 @@ _ROUTING_FAULTS = {
         "routing: 1 document(s) have no resolved settings",
     ),
     "readme-source-missing": (
-        'del next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"]',
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "replaced": []})',
         "routing: 1 document(s) have no resolved settings",
     ),
     "readme-source-not-an-object": (
-        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"] = "override"',
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "source": "override", "replaced": []})',
         "routing: 1 document(s) have no resolved settings",
     ),
     "readme-source-layer-empty": (
-        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"] = {"layer": ""}',
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "source": {"layer": ""}, "replaced": []})',
         "routing: 1 document(s) have no resolved settings",
     ),
     "other-source-layer-unknown": (
@@ -426,24 +465,24 @@ _ROUTING_FAULTS = {
         "routing: 1 document(s) have no resolved settings",
     ),
     "readme-source-file-not-a-string": (
-        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["source"].update(file=42)',
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "source": {"layer": "core", "file": 42}, "replaced": []})',
         "routing: 1 document(s) have no resolved settings",
     ),
     "min-score-repeated": (
-        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append(dict(next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]))',
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "source": {"layer": "core"}, "replaced": []})\nnext(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "source": {"layer": "core"}, "replaced": []})',
         "routing: 1 document(s) have no resolved settings",
     ),
     "other-document-min-score-repeated": (
         'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"].extend([{"key": "thresholds.min_score", "value": 0, "source": {"layer": "core"}, "replaced": []}] * 2)',
         "routing: 1 document(s) have no resolved settings",
     ),
-    "readme-min-score-missing": (
-        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"][1]["key"] = "other"',
-        "routing: 1 document(s) have the wrong README override",
+    "readme-with-override": (
+        'next(i for i in document["inputs"] if i["path"] == "README.md")["settings"].append({"key": "thresholds.min_score", "value": 0, "source": {"layer": "override", "file": "slopvac.toml", "line": 68, "column": 1}, "replaced": []})',
+        "routing: 1 document(s) have an unexpected min_score override",
     ),
     "other-document-with-override": (
         'next(i for i in document["inputs"] if i["path"] == "docs/a.md")["settings"][0].update(key="thresholds.min_score", source={"layer": "override", "file": "slopvac.toml", "line": 9, "column": 1})',
-        "routing: 1 document(s) have the wrong README override",
+        "routing: 1 document(s) have an unexpected min_score override",
     ),
     "unexpected-style": (
         'document["inputs"][0]["settings"].append({"key": "styles", "value": ["ste"],'
