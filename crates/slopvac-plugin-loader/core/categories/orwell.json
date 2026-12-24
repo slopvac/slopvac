@@ -91,7 +91,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\bnot\\s+un\\w+"
+        "pattern": "\\bnot\\s+un(?!der|til|less|ion|it|ique|iversal|ix|icode|iform|ified|ify)\\w+"
       },
       "exceptions": [
         {

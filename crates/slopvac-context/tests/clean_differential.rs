@@ -282,6 +282,20 @@ fn observed(tags: Result<Vec<Tag>, Error>) -> Observed {
         .collect()
 }
 
+/// What a sentence's own text tags: the old algorithm's output. The new taggers also tag a
+/// sentence from its neighbour (`next sentence`, `first paragraph of the section`) and a line
+/// under an `Expect` label; `builtin.rs` pins those with explicit spans.
+fn own(tags: Result<Vec<Tag>, Error>) -> Observed {
+    observed(tags)
+        .into_iter()
+        .filter(|(kind, _, _, evidence)| {
+            kind != "expectation"
+                && !evidence.ends_with("(next sentence)")
+                && !evidence.ends_with("(first paragraph of the section)")
+        })
+        .collect()
+}
+
 /// The generator reaches the dotless-i spellings only by chance, so pin them.
 #[test]
 fn dotless_and_dotted_capital_i_do_not_spell_a_verb_cue_in_either_tagger() {
@@ -290,7 +304,7 @@ fn dotless_and_dotted_capital_i_do_not_spell_a_verb_cue_in_either_tagger() {
     for cue in ["w\u{131}ll", "w\u{130}ll", "will"] {
         let doc =
             PlainDocument::from_markdown("a.md", &format!("# T\n\nIt {cue} blocks the port.\n"));
-        assert_eq!(observed(new.tag(&doc)), observed(old.tag(&doc)), "{cue}");
+        assert_eq!(own(new.tag(&doc)), observed(old.tag(&doc)), "{cue}");
     }
 }
 
@@ -300,7 +314,7 @@ proptest! {
         let doc = PlainDocument::from_markdown("a.md", &format!("# T\n\nx {t}\n"));
         let new = RequirementTagger::new().unwrap();
         let old = old::Requirement::new().unwrap();
-        prop_assert_eq!(observed(new.tag(&doc)), observed(old.tag(&doc)));
+        prop_assert_eq!(own(new.tag(&doc)), observed(old.tag(&doc)));
     }
 
     #[test]
@@ -308,6 +322,6 @@ proptest! {
         let doc = PlainDocument::from_markdown("a.md", &format!("# T\n\nx {t}\n"));
         let new = EnforcedInvariantTagger::new().unwrap();
         let old = old::Enforced::new().unwrap();
-        prop_assert_eq!(observed(new.tag(&doc)), observed(old.tag(&doc)));
+        prop_assert_eq!(own(new.tag(&doc)), observed(old.tag(&doc)));
     }
 }

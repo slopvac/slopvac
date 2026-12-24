@@ -3,7 +3,7 @@
 //! A rule lists its exceptions by name. An exception with a `detector` drops a finding on
 //! its own, with no annotation in the document. [`Detectors`] resolves the detector name:
 //!
-//! - `quotation`, `code-span`, `negated-antecedent` and `proper-noun` are built in.
+//! - `quotation`, `code-span`, `negated-antecedent`, `proper-noun` and `declared-term` are built in.
 //! - A name registered with [`Detectors::register`] runs that detector.
 //! - Any other name is a context tag, so `requirement` and `enforced-invariant` come from
 //!   the taggers in `slopvac-context`, and a pack's own tag works the same way. The finding
@@ -452,6 +452,74 @@ impl ProperNoun {
     }
 }
 
+/// A heading whose capitals are declared terms (built-in and project). `title-case-heading`
+/// reads two capitalised words as title case, and the name of a product, such as `MegaLinter`
+/// or `Vale`, is no such word. The detector holds when the heading reads as sentence case
+/// once each occurrence of a declared term is set aside: fewer than two capitalised words
+/// remain, or none after the first is a plain `Xxxx` word.
+///
+/// The terms are the engine's term set, which [`Detectors::with_terms`] hands over. A match
+/// in a text with no declared term is left in place.
+struct DeclaredTerm {
+    terms: slopvac_terms::TermSet,
+}
+
+impl Default for DeclaredTerm {
+    /// An engine with no terms of its own still knows the built-in ones.
+    fn default() -> Self {
+        Self {
+            terms: slopvac_terms::TermSet::builtin(),
+        }
+    }
+}
+
+impl DeclaredTerm {
+    /// The heading with each declared term replaced by a lower-case filler of its length.
+    fn without_terms(text: &str, spans: &[Range<usize>]) -> String {
+        text.char_indices()
+            .map(|(i, c)| {
+                if spans.iter().any(|s| s.contains(&i)) {
+                    'x'
+                } else {
+                    c
+                }
+            })
+            .collect()
+    }
+
+    /// Whether `text` still reads as Title Case: two capitalised words, and one after the
+    /// first that is a plain `Xxxx` word.
+    fn reads_as_title_case(text: &str) -> bool {
+        let words: Vec<&str> = text
+            .split_whitespace()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+            .collect();
+        let capitalised = |w: &str| w.starts_with(|c: char| c.is_ascii_uppercase());
+        let plain = |w: &str| {
+            let mut chars = w.chars();
+            chars.next().is_some_and(|c| c.is_ascii_uppercase())
+                && chars.clone().next().is_some()
+                && chars.all(|c| c.is_ascii_lowercase())
+        };
+        words.iter().filter(|w| capitalised(w)).count() >= 2
+            && words.iter().skip(1).any(|w| plain(w))
+    }
+}
+
+impl Detector for DeclaredTerm {
+    fn name(&self) -> &'static str {
+        "declared-term"
+    }
+
+    fn detects(&self, site: &MatchSite<'_>) -> bool {
+        let spans = self.terms.exempt_spans(site.text);
+        if spans.is_empty() {
+            return false;
+        }
+        !Self::reads_as_title_case(&Self::without_terms(site.text, &spans))
+    }
+}
+
 /// The detectors of a run.
 pub struct Detectors {
     by_name: BTreeMap<String, Box<dyn Detector>>,
@@ -464,8 +532,8 @@ impl Default for Detectors {
 }
 
 impl Detectors {
-    /// The built-in detectors: `quotation`, `code-span`, `negated-antecedent` and
-    /// `proper-noun`.
+    /// The built-in detectors: `quotation`, `code-span`, `negated-antecedent`, `proper-noun` and
+    /// `declared-term`.
     #[must_use]
     pub fn builtin() -> Self {
         let mut detectors = Self {
@@ -476,12 +544,23 @@ impl Detectors {
             Box::new(CodeSpan),
             Box::new(NegatedAntecedent),
             Box::new(ProperNoun),
+            Box::new(DeclaredTerm::default()),
         ] {
             detectors
                 .register(detector)
                 .expect("built-in detector names are distinct");
         }
         detectors
+    }
+
+    /// Hand the engine's declared terms to the `declared-term` detector.
+    pub fn with_terms(&mut self, terms: &slopvac_terms::TermSet) {
+        self.by_name.insert(
+            "declared-term".to_owned(),
+            Box::new(DeclaredTerm {
+                terms: terms.clone(),
+            }),
+        );
     }
 
     /// Add a detector.

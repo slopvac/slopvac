@@ -21,7 +21,7 @@
 {"fixed": "a URL\n\na URL\n", "name": "example/prose-craft.articles/1", "text": "an URL\n\na URL\n"},
 {"fixed": "Open an SSH session.\n\nOpen an SSH session and run a SQL query.\n", "name": "example/prose-craft.articles/2", "text": "Open a SSH session.\n\nOpen an SSH session and run a SQL query.\n"},
 {"fixed": "See the following one.\n\nSee the Rule tiers table.\n", "name": "example/prose-craft.directional-ref/0", "text": "See the table below.\n\nSee the Rule tiers table.\n"},
-{"fixed": "Python 3.2 and later\n\nPython 3.2 and later\n", "name": "example/prose-craft.versions/0", "text": "Python 3.2 and higher\n\nPython 3.2 and later\n"},
+{"fixed": "Python 3.2 and later\n\nPython 3.2 and later\n", "name": "example/prose-craft.versions/0", "text": "Python 3.2 and newer\n\nPython 3.2 and later\n"},
 {"fixed": "to validate\n\nto validate\n", "name": "example/prose-craft.wordiness/0", "text": "in order to validate\n\nto validate\n"},
 {"fixed": "use the loader\n\nuse the loader\n", "name": "example/prose-craft.wordiness/1", "text": "utilize the loader\n\nuse the loader\n"},
 {"fixed": "Start a replica before you migrate.\n\nStart a replica before you migrate.\n", "name": "example/prose-discipline.phrasal-verb/0", "text": "Spin up a replica before you migrate.\n\nStart a replica before you migrate.\n"},

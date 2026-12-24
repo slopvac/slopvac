@@ -72,6 +72,20 @@ expression: project(&doc)
       }
     },
     {
+      "column": 13,
+      "end_column": 64,
+      "end_line": 34,
+      "fix": null,
+      "line": 34,
+      "matched_text": "may not be a strict or reserved keyword without",
+      "rule_id": "core:prose-craft.negative-requirement",
+      "severity": "warning",
+      "span": {
+        "end": 1217,
+        "start": 1166
+      }
+    },
+    {
       "column": 81,
       "end_column": 96,
       "end_line": 34,
@@ -191,10 +205,10 @@ expression: project(&doc)
     "reason_count": 1
   },
   "paragraphs": 9,
-  "score": 87.5,
+  "score": 85.6,
   "sentences": 28,
   "suggestions": 9,
-  "total_findings": 10,
-  "warnings": 0,
+  "total_findings": 11,
+  "warnings": 1,
   "words": 260
 }

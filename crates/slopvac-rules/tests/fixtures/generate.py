@@ -37,7 +37,7 @@ from pathlib import Path
 
 import regex
 from slopvac.engine import rule_pattern
-from slopvac.model import RuleKind
+from slopvac.model import Example, RuleKind
 from slopvac.rules import load_ruleset
 
 HERE = Path(__file__).resolve().parent
@@ -132,11 +132,26 @@ def core_files() -> dict[str, str]:
     }
 
 
+def override_update(override: dict) -> dict:
+    """The Python rule fields that one entry of ``v3_rule_overrides.json`` replaces."""
+    update: dict = {}
+    if "pattern" in override:
+        update["pattern"] = override["pattern"]
+    if "substitutions" in override.get("match_fields", {}):
+        update["substitutions"] = override["match_fields"]["substitutions"]["value"]
+    if "examples" in override.get("fields", {}):
+        update["examples"] = [
+            Example(**e) for e in override["fields"]["examples"]["value"]
+        ]
+    return update
+
+
 def lexical_rules():
     """The lexical rules as 3.x ships them: 2.x rules, with each 3.x-only pattern swapped in.
 
-    The frozen 2.x YAML holds the old pattern; ``v3_rule_overrides.json`` holds the one the
-    catalogue ships, so the Python reference spans follow the catalogue.
+    The frozen 2.x YAML holds the old pattern, substitutions and examples;
+    ``v3_rule_overrides.json`` holds the ones the catalogue ships, so the Python reference
+    spans and corpus follow the catalogue.
     """
     overrides = load_converter().RULE_OVERRIDES
     rules = []
@@ -145,7 +160,7 @@ def lexical_rules():
             if rule.kind in (RuleKind.TOKENS, RuleKind.PATTERN, RuleKind.SUBSTITUTION):
                 override = overrides.get(rule.qualified_id)
                 if override is not None:
-                    rule = rule.model_copy(update={"pattern": override["pattern"]})
+                    rule = rule.model_copy(update=override_update(override))
                 rules.append(rule)
     rules.sort(key=lambda r: r.qualified_id)
     return rules
@@ -208,7 +223,9 @@ def has_dotted_i(text: str) -> bool:
     return text != text.translate(INERT)
 
 
-def spans_for(rules, texts: list[str], inert: bool = False) -> dict[str, dict[str, list[list[int]]]]:
+def spans_for(
+    rules, texts: list[str], inert: bool = False
+) -> dict[str, dict[str, list[list[int]]]]:
     """Rule id -> text index -> code point spans, for the texts that match.
 
     With ``inert`` only the texts that hold U+0130 or U+0131 are searched, with those
@@ -317,8 +334,7 @@ def main(argv: list[str] | None = None) -> None:
                 problems.append(f"categories/{name} is stale")
         on_disk = {p.name for p in CORE.glob("*.json")}
         problems += [
-            f"categories/{n} has no source rule file"
-            for n in sorted(on_disk - set(core))
+            f"categories/{n} has no source rule file" for n in sorted(on_disk - set(core))
         ]
         stored = json.loads(PARITY.read_text(encoding="utf-8"))
         # The Unicode data and the regex release are recorded for the divergences file;

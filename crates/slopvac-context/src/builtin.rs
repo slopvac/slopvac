@@ -39,7 +39,7 @@ pub const TAGGER_FILES: &[BuiltinFile] = yaml_files!("taggers":
     "change-note-admonition", "change-note-file", "procedure-heading", "safety-admonition",
     "safety-heading", "example-heading", "example-admonition", "quote-block",
     "generated-heading", "generated-frontmatter", "generated-notice",
-    "change-note-version-sentence",
+    "scope-heading", "change-note-version-sentence",
 );
 
 /// The built-in genres, which belong to the `core` pack, so `core:consumer` resolves. `consumer`

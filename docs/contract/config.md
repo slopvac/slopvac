@@ -14,7 +14,7 @@ Lowest priority first. A higher layer wins.
 
 | # | Layer | `ConfigSource.layer` | Holds |
 |---|---|---|---|
-| 1 | Core defaults | `core` | Rule definitions, built-in profiles, default `exclude`, the STE categories set to `off` |
+| 1 | Core defaults | `core` | Rule definitions, built-in profiles, default `exclude`, the STE categories set to `off`, and the rules `core:prose-inclusive.exclusive` and `core:prose-craft.latinisms` set to `off` |
 | 2 | Styles | `style` | The `styles` list, in order. The last listed wins. |
 | 3 | Genre chain | `genre` | The settings of the document's genre and the genres it extends |
 | 4 | `extends` | `extends` | Extended configs, in list order. A later entry wins. |

@@ -21,6 +21,18 @@ mod enabled {
         static SENTENCE: Cell<usize> = const { Cell::new(0) };
         static GROUP_VISIT: Cell<usize> = const { Cell::new(0) };
         static GROUP_CHECK: Cell<usize> = const { Cell::new(0) };
+        static MEMBERSHIP: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(crate) fn membership(n: usize) {
+        MEMBERSHIP.with(|c| c.set(c.get() + n));
+    }
+
+    /// Word stems stored or compared to decide whether a sentence is about the guarantee
+    /// before it, since the last call.
+    #[must_use]
+    pub fn take_membership_steps() -> usize {
+        MEMBERSHIP.with(|c| c.replace(0))
     }
 
     pub(crate) fn group_visit(n: usize) {
@@ -153,14 +165,15 @@ mod enabled {
 
 #[cfg(feature = "work-counters")]
 pub(crate) use enabled::{
-    admonition, build, evidence, group_check, group_visit, heading, lookup, materialised, negation,
-    section, sentence, text,
+    admonition, build, evidence, group_check, group_visit, heading, lookup, materialised,
+    membership, negation, section, sentence, text,
 };
 #[cfg(feature = "work-counters")]
 pub use enabled::{
     take_admonition_steps, take_build_elements, take_evidence_bytes, take_group_checks,
     take_group_visits, take_heading_steps, take_lookup_steps, take_materialised_tags,
-    take_negation_steps, take_section_steps, take_sentences_built, take_text_steps,
+    take_membership_steps, take_negation_steps, take_section_steps, take_sentences_built,
+    take_text_steps,
 };
 
 #[cfg(not(feature = "work-counters"))]
@@ -206,3 +219,7 @@ pub(crate) fn group_visit(_n: usize) {}
 #[cfg(not(feature = "work-counters"))]
 #[inline(always)]
 pub(crate) fn group_check(_n: usize) {}
+
+#[cfg(not(feature = "work-counters"))]
+#[inline(always)]
+pub(crate) fn membership(_n: usize) {}

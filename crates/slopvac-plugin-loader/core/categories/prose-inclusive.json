@@ -80,12 +80,12 @@
           "\\bclick(?:ing|ed)? (?:on |the |this )": "select, choose",
           "\\btap(?:ping|ped)? (?:on |the |this )": "select, choose",
           "\\bswipe (?:the |this )": "select, navigate to",
-          "\\bhover over\\b": "point to, focus",
           "\\bdouble[- ]click (?:on |the )": "select, open",
           "\\bright[- ]click (?:on |the )": "open the context menu for",
           "\\blong[- ]press\\b": "select and hold",
           "\\bdrag and drop\\b": "move (name a keyboard path too)",
-          "\\bsee the\\b(?= (?:icon|button|badge|indicator))": "find the"
+          "\\bsee the\\b(?= (?:icon|button|badge|indicator))": "find the",
+          "\\bhover over\\b(?!\\s+(?:an?\\s+|the\\s+|each\\s+)?(?:finding|diagnostic|word|token|range|position|span|character|line|offset|match|`))": "point to, focus"
         },
         "ignore_case": true
       },
@@ -165,7 +165,14 @@
         "source": "Retired Vale style — prose-inclusive/Exclusive.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-inclusive/Exclusive.yml",
         "note": "The bar is a documented industry replacement, not a contested etymology: master/slave, blacklist/whitelist, and the hire-title metaphors are all in Linux kernel, IETF, or Google style guidance. The lookaheads on `master` and `slave` come from Red Hat's ConsciousLanguage; neighbor's version is a bare `\\bmaster\\b` and would flag \"master boot record\" and a quoted \"master branch of a Git repository\", both correct technical terms. Keeping the negative lookaheads is the difference between a rule people leave on and one they switch off. `stakeholder`, `target audience`, `combat`, and `tackle` are deliberately ABSENT: neighbor flags all four, they have no settled replacement, they fired twice on ordinary prose in the source corpus, and a rule a reader disagrees with gets the whole style disabled. GO->PYTHON REGEX NOTE: the `master`/`slave` exemptions are negative LOOKAHEADS, which Go RE2 also lacks -- verify the Vale original actually enforces them before trusting the false-positive claim. Python `regex` supports them, so the port is exact."
-      }
+      },
+      "allowlist": [
+        "slide master",
+        "master page",
+        "notes master",
+        "handout master",
+        "Master title style"
+      ]
     }
   ]
 }

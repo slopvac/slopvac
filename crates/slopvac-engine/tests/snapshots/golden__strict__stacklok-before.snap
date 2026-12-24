@@ -988,20 +988,6 @@ expression: project(&doc)
       "span": null
     },
     {
-      "column": 73,
-      "end_column": 7,
-      "end_line": 310,
-      "fix": null,
-      "line": 309,
-      "matched_text": "and higher",
-      "rule_id": "core:prose-craft.versions",
-      "severity": "warning",
-      "span": {
-        "end": 15717,
-        "start": 15707
-      }
-    },
-    {
       "column": 21,
       "end_column": 22,
       "end_line": 311,
@@ -1055,20 +1041,6 @@ expression: project(&doc)
       "span": {
         "end": 16083,
         "start": 16082
-      }
-    },
-    {
-      "column": 1,
-      "end_column": 41,
-      "end_line": 320,
-      "fix": null,
-      "line": 320,
-      "matched_text": "An allow-always decision never overrides",
-      "rule_id": "core:ai-tells-structure.negative-guarantee-core",
-      "severity": "warning",
-      "span": {
-        "end": 16139,
-        "start": 16099
       }
     },
     {
@@ -1735,10 +1707,10 @@ expression: project(&doc)
     "reason_count": 4
   },
   "paragraphs": 68,
-  "score": 50.8,
+  "score": 51.2,
   "sentences": 312,
   "suggestions": 3,
-  "total_findings": 126,
-  "warnings": 49,
+  "total_findings": 124,
+  "warnings": 47,
   "words": 3621
 }

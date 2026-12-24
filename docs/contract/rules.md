@@ -231,7 +231,7 @@ The 2.x engine resolves `quotation` itself and does not run `negated-antecedent`
 
 ### Built-in detectors
 
-The engine has four built-in detectors: `quotation`, `code-span`, `negated-antecedent` and `proper-noun`.
+The engine has five built-in detectors: `quotation`, `code-span`, `negated-antecedent`, `proper-noun` and `declared-term`.
 A built-in name takes precedence over a context tag of the same name.
 A detector only removes a finding. It never changes the span or the message of the finding it keeps.
 When a detector cannot reach a verdict, the finding stays.
@@ -299,6 +299,12 @@ A declared term is the precise fix for a known name; this detector covers names 
 The rule corpus files `detector-code-span.json` and `detector-negated-antecedent.json` in `schemas/v3/conformance/rule/valid` hold the conformance vectors as `cases`, and the engine test `builtin_detectors` runs them.
 The vectors of `proper-noun` are in `detector-proper-noun.json` and, for the `raw` scope, `detector-proper-noun-raw.json` in the same directory.
 
+`declared-term` is for a heading that capitalises the name of a declared term, such as `Inspired by Vale`.
+It reads the text the rule matched in and finds the occurrences of the engine's declared terms in it, the project's terms and the built-in ones, by the same matching as the term-casing check.
+It sets each occurrence aside and holds when the rest reads as sentence case: fewer than two capitalised words remain, or no word after the first is a plain `Xxxx` word.
+With no declared term in the text it never holds.
+The `title-case-heading` rule uses it.
+
 ### Context tags as detectors
 
 A `detector` name that is not built in names a context tag.
@@ -307,7 +313,7 @@ A match made of more than one source range needs a covering tag for each range.
 The loader does not compare the name with the registered tags.
 A misspelt name therefore loads, never holds, and every finding stays.
 
-The core registers two sentence taggers that a rule can name as a detector or in `contexts`.
+The core registers two sentence taggers, which emit three tags, that a rule can name as a detector or in `contexts`.
 Each tags a whole sentence outside headings and code blocks, so its exception or `skip` holds only for a match inside that one sentence.
 A match that starts in the sentence before, for example at its closing period, is not covered.
 
@@ -318,6 +324,8 @@ A match that starts in the sentence before, for example at its closing period, i
 
   The tagger reads the sentence text of the projection, which masks inline code. In Markdown only the flag and path forms of a negated literal therefore match.
 - `enforced-invariant` tags a sentence that says how a guarantee is enforced. It has an enforcement verb that neither of the two words before it negates: a form of `reject`, `refuse`, `deny`, `block`, `validate`, `enforce`, `prevent`, `require`, `drop`, `ignore`, `fail` or `error`, or `returns an error`. The negating words are `never`, `not`, `no`, `without`, `cannot`, `neither`, `nor` and any word that ends in `n't`. `error`, `errors`, `deny`, `block`, `blocks` and `drop` count only right after `will`, `would`, `can`, `could`, `may`, `might`, `must`, `shall`, `should`, `do`, `does`, `did`, `also`, `always` or `still`, so `will block path traversal` counts, and `the error message`, `a deny`, `error-prone` and `the firewall blocks the port` do not. Or it has a mechanism clause: `because`, `since`, `so that`, or `so` after a comma or a semicolon.
+  A sentence also counts when the next sentence of the same paragraph has one of these and is about the same guarantee. A heading counts only when a sentence of the first paragraph of its section has one and is about the heading. A sentence is about the guarantee when it shares a content word with it (four letters or more, ignoring plural and tense endings, so `edits` and `edit` match) or refers back to it with a pronoun: `It` or `They` at its start, or `it` or `them` anywhere. A leading `This`, `That`, `These` or `Those` refers back only when it stands alone, so the word after it is an enforcement verb (not one of the noun forms above) or one of `is`, `are`, `was`, `were`, `will`, `can`, `also` and `always`: `This is rejected by a hook.` and `That fails the build.` point to an earlier noun. Before a new noun it is a determiner, so `This validator rejects malformed themes.` is about the validator. Enforcement of something else does not count: the second sentence of `The agent never edits the lockfile. The UI validates theme names.` does not cover the first.
+- `expectation` is the second tag of the `requirement` tagger. It tags every sentence of a block under an `Expect` label, `**Expect:**` or `**Expect (negative):**`, because a negative claim is the point of that line. It is a separate tag so that a rule names it on purpose: `negative-guarantee-core` skips it, and a rule that skips only `requirement` still reports there.
 
 Both taggers match without regard to case.
 

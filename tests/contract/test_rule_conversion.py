@@ -568,3 +568,110 @@ def test_a_drifted_2x_source_rejects_the_override(field: str, message: str) -> N
         source = {**source, "provenance": {**source["provenance"], "note": "changed"}}
     with pytest.raises(convert.ConversionError, match=message):
         convert.apply_rule_override(category_id, source, rule)
+
+
+def _synthetic_override(
+    monkeypatch: pytest.MonkeyPatch, **entry: object
+) -> tuple[dict, dict]:
+    """A substitution rule and its converted form, with ``entry`` registered as its override."""
+    source = {
+        "id": "rule-a",
+        "name": "Rule A",
+        "message": "m",
+        "kind": "substitution",
+        "substitutions": {"utilize": "use"},
+        "examples": [{"bad": "utilize it", "good": "use it"}],
+        "provenance": {"source": "s", "note": "n"},
+    }
+    monkeypatch.setattr(convert, "RULE_OVERRIDES", {"cat.rule-a": entry})
+    return source, convert.convert_rule(source)
+
+
+def test_a_fields_override_sets_whole_rule_keys_and_keeps_the_rest(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sha = convert._value_sha256
+    source, rule = _synthetic_override(
+        monkeypatch,
+        fields={
+            "allowlist": {"source_sha256": sha(None), "value": ["slide master"]},
+            "examples": {
+                "source_sha256": sha(
+                    rule_examples := [{"bad": "utilize it", "good": "use it"}]
+                ),
+                "value": [{**rule_examples[0], "note": "n"}],
+            },
+        },
+    )
+    out = convert.apply_rule_override("cat", source, rule)
+    assert out["allowlist"] == ["slide master"]
+    assert out["examples"][0]["note"] == "n"
+    assert out["match"] == rule["match"]
+
+
+def test_a_match_fields_override_replaces_the_substitutions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sha = convert._value_sha256({"utilize": "use"})
+    source, rule = _synthetic_override(
+        monkeypatch,
+        match_fields={
+            "substitutions": {"source_sha256": sha, "value": {"utili[sz]e": "use"}}
+        },
+    )
+    out = convert.apply_rule_override("cat", source, rule)
+    assert out["match"]["substitutions"] == {"utili[sz]e": "use"}
+
+
+@pytest.mark.parametrize("group", ["fields", "match_fields"])
+def test_a_drifted_converted_value_rejects_a_field_override(
+    monkeypatch: pytest.MonkeyPatch, group: str
+) -> None:
+    name = "allowlist" if group == "fields" else "substitutions"
+    source, rule = _synthetic_override(
+        monkeypatch, **{group: {name: {"source_sha256": "0" * 64, "value": []}}}
+    )
+    with pytest.raises(convert.ConversionError, match="no longer matches"):
+        convert.apply_rule_override("cat", source, rule)
+
+
+def test_a_field_override_cannot_set_an_undeclared_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source, rule = _synthetic_override(
+        monkeypatch,
+        fields={
+            "severity": {
+                "source_sha256": convert._value_sha256("warning"),
+                "value": "error",
+            }
+        },
+    )
+    with pytest.raises(convert.ConversionError, match="cannot be overridden"):
+        convert.apply_rule_override("cat", source, rule)
+
+
+def test_a_pattern_only_override_leaves_the_note_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source = {
+        "id": "rule-a",
+        "name": "A",
+        "message": "m",
+        "kind": "pattern",
+        "pattern": "old",
+        "provenance": {"source": "s", "note": "n"},
+    }
+    monkeypatch.setattr(
+        convert,
+        "RULE_OVERRIDES",
+        {
+            "cat.rule-a": {
+                "source_pattern_sha256": convert._sha256("old"),
+                "pattern": "new",
+            }
+        },
+    )
+    out = convert.apply_rule_override("cat", source, convert.convert_rule(source))
+    assert out["match"]["pattern"] == "new"
+    assert out["citation"]["note"] == "n"

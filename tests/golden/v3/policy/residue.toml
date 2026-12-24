@@ -32,8 +32,8 @@ reason = "Block.position sentence-start move (sentence-too-long-descriptive 34:1
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "strict/corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4: differs in ['categories', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'total_findings', 'warnings']; missing [('core:ste-descriptive.sentence-too-long-descriptive', 16, 1)], extra [('core:prose-craft.negative-requirement', 25, 75), ('core:ste-descriptive.sentence-too-long-descriptive', 13, 1)]"
-fingerprint = "1b356051a12ec2c7b351f9470132bdd4a8a407cb933ff4c478b00b79fc55d990"
+line = "strict/corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4: differs in ['categories', 'errors', 'findings', 'gate', 'prose', 'score', 'warnings']; missing [('core:ste-descriptive.sentence-too-long-descriptive', 16, 1)], extra [('core:prose-craft.negative-requirement', 25, 75), ('core:ste-descriptive.sentence-too-long-descriptive', 13, 1)]"
+fingerprint = "063d5407d8392173e939da31b9a422f8691a31b5ad7b3cb21d075be1eb2f19e9"
 class = ["block-position", "vale"]
 reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1 vs 13:1) and a Vale cross-line match (negative-requirement 25:75)."
 modes = ["parity", "preserve"]
@@ -60,15 +60,15 @@ reason = "Block.position sentence-start move (sentence-too-long-descriptive 34:1
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal/corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'total_findings', 'warnings']; missing [('core:ste-descriptive.sentence-too-long-descriptive', 16, 1)], extra [('core:prose-craft.negative-requirement', 25, 75), ('core:ste-descriptive.sentence-too-long-descriptive', 13, 1)]"
-fingerprint = "f48e517523ed06264a78b173f05787e358bd214f61571a86e5ded760d3290538"
+line = "normal/corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4: differs in ['categories', 'findings', 'prose', 'score', 'suggestions', 'warnings']; missing [('core:ste-descriptive.sentence-too-long-descriptive', 16, 1)], extra [('core:prose-craft.negative-requirement', 25, 75), ('core:ste-descriptive.sentence-too-long-descriptive', 13, 1)]"
+fingerprint = "bee6af01ceaf0f0205bcc727d36f70d3502fde7cb0249c85f7f7ffab0332e153"
 class = ["block-position", "vale"]
 reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1 vs 13:1) and a Vale cross-line match (negative-requirement 25:75)."
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "relaxed: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'suggestions']"
-fingerprint = "b7f2c6bc3cb52cf44974e021550e4a3c636bb2fa04567ae31bb0f1482e1bcd75"
+line = "relaxed: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'suggestions']"
+fingerprint = "43b004dedf7d1df42faa8f5075d951f64670c4abef34a1e53d31b6b9609a5148"
 class = ["vale", "block-position"]
 reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The relaxed summary matched only while the removed stacklok run deltas held the enforced-invariant tag (slopvac-8l4.5.66)."
 modes = ["parity", "preserve"]
@@ -89,7 +89,7 @@ modes = ["policy"]
 
 [[residue]]
 line = "strict/corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4: differs in ['findings']; missing [], extra [('core:prose-craft.negative-requirement', 25, 75)]"
-fingerprint = "251a57ccc3c96666eb25c2a4011fb98cfd41cb2a9836b77066db7ec66d7775de"
+fingerprint = "a82208ce4d12e49c43e21a4cffb8adf0326bcf11550ee289a25a7c79e555b247"
 class = ["block-position", "vale"]
 reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1 vs 13:1) and a Vale cross-line match (negative-requirement 25:75)."
 modes = ["policy"]
@@ -103,7 +103,7 @@ modes = ["policy"]
 
 [[residue]]
 line = "normal/corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4: differs in ['findings']; missing [], extra [('core:prose-craft.negative-requirement', 25, 75)]"
-fingerprint = "0dca37319125cddb4a26da7615d1b11325e659029264c70c5c71d8612db0d58e"
+fingerprint = "eea3c11ab5a0c8d9363d25dc4d1cadbe7a08f4d224fa1416a953eae0e5d2519e"
 class = ["block-position", "vale"]
 reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1 vs 13:1) and a Vale cross-line match (negative-requirement 25:75)."
 modes = ["policy"]
@@ -116,55 +116,6 @@ reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the star
 modes = ["policy"]
 
 [[residue]]
-line = "strict/stacklok-before: differs in ['ai_register', 'categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "32599b6c7c77472c1fd45878e63e0aa8c99320f5c5293162151364bd331e65ad"
-class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "strict/stacklok-after: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "71f077683f092ae1ce1bbaa0fe770737d61c78405669a160b4e1727dafd3a3b4"
-class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "strict: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'warnings']"
-fingerprint = "5b86b23a13d4d3a6023301695e65d8550c056004e9783473b2235d4621e52152"
-class = ["vale", "block-position"]
-reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "normal/stacklok-before: differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "da320ef82106d2f30db751d2f0f2cc9fffe5829cd9874fbeee24526bf92f4bce"
-class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "normal/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "653efe1d83b92e201dabd9cd2c3edbb74cf64310ad76d9e9cbb15f6b7d235173"
-class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "normal: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'warnings']"
-fingerprint = "8c771e68d08fbe7dff22b2e096d477238bb44aa9de6ca56b68f8200c59adfc52"
-class = ["vale", "block-position"]
-reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
-modes = ["parity", "preserve"]
-
-[[residue]]
-line = "relaxed/stacklok-before: differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'score', 'sentences', 'suggestions', 'total_findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 32, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 65, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:ste-sentences.complex-text-not-in-vertical-list', 29, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 63, 1)]"
-fingerprint = "17e42c6da205e232605e5f3f13180aac9e33e45aec7fcaaf00a144dc71c56b40"
-class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
-modes = ["parity", "preserve"]
-
-[[residue]]
 line = "relaxed/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose', 'sentences']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 22, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:ste-sentences.complex-text-not-in-vertical-list', 21, 1)]"
 fingerprint = "051b3e885bd9662119347920db83abcf5bb651337b69a204e933eb50b1324cbd"
 class = ["vale", "block-position"]
@@ -173,42 +124,91 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "9db77730a91ca1458c7b5d5676da8fd2e23978509129432bd84d74069b1e7af7"
+fingerprint = "901e9671b0180fd41f2b225e00367a1372b5eda601bf633bc7f68ae5cdf7c6b7"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "strict/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "f8dc1b189864043998deea4faf96e760447800a8e49c3df592b8dbeae2a43b3b"
+fingerprint = "f239afe67ea66e920e3ffc2a86e6aedd67a1116d9139a4fc9ae69c224dd21942"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "normal/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "e0ce41aa0429af91eecab372e0a4687b1236d6c293741559c428fabed6394575"
+fingerprint = "4fd8f557f72f502fcdd0cb148aba644de295104d3d285d62a313d7cfb1484ba4"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "normal/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "ebf7386d14b0ce03f2712c998fbec83579c67aa2568c903dfe51a29bc106d960"
+fingerprint = "e6d1daadcb2e417ad9fb63f56f728720e24d6cac5182e500a6cff217f02d1a7d"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "relaxed/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44)]"
-fingerprint = "45256cd8beb2a4573a1682f92044c0eb0d8d7d0bc4c58c58f4f4f12bc47d20e3"
+fingerprint = "c64e45af8d08265b80ba6db2564908d137a40791bf20ee8ad0e50d553fd135b7"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "relaxed/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73)]"
-fingerprint = "e0ebdc69e6df5e3c4cb371c6e9fafb2097120b438dbf68ca18e31be0e9cfde66"
+fingerprint = "e4d35f4f358e0f51e050317bc81964857ce7c5a7b8c709b5b3e63dd95826ec3a"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["policy"]
+
+[[residue]]
+line = "strict/stacklok-before: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
+fingerprint = "ae2a79c71ca70b15410f499dbc04f5087e0538b5aae190b7b1b0c81d27c2b19e"
+class = ["vale", "block-position"]
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+modes = ["parity", "preserve"]
+
+[[residue]]
+line = "strict/stacklok-after: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
+fingerprint = "b168237809b21a55e1d849115ef1f696089f78d1f5cbe6719581198b33ecd280"
+class = ["vale", "block-position"]
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+modes = ["parity", "preserve"]
+
+[[residue]]
+line = "strict: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'warnings']"
+fingerprint = "94e3a522a64090deada3885ab3b38d0a2705582357936634aebf51211bd5fb3d"
+class = ["vale", "block-position"]
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
+modes = ["parity", "preserve"]
+
+[[residue]]
+line = "normal/stacklok-before: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
+fingerprint = "e3ee59f49931c5dba6821836284f18fecb43b357aef7ec39244843c12954d079"
+class = ["vale", "block-position"]
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+modes = ["parity", "preserve"]
+
+[[residue]]
+line = "normal/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
+fingerprint = "96e0f9b7e71702b304a48e511efa7b7bbbf688fd095f739554a9f344cb13311c"
+class = ["vale", "block-position"]
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+modes = ["parity", "preserve"]
+
+[[residue]]
+line = "normal: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'warnings']"
+fingerprint = "72decc6bbd018856487a39b75286b97fb7b589985120d38ded1939953a7823e8"
+class = ["vale", "block-position"]
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
+modes = ["parity", "preserve"]
+
+[[residue]]
+line = "relaxed/stacklok-before: differs in ['findings', 'sentences']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 32, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 65, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:ste-sentences.complex-text-not-in-vertical-list', 29, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 63, 1)]"
+fingerprint = "0679401b718a2fbfb116ae1afa9a214f0a665436a316e90524d9d21f7be27e0d"
+class = ["vale", "block-position"]
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+modes = ["parity", "preserve"]

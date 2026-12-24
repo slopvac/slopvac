@@ -878,6 +878,7 @@ impl Engine {
     /// `Settings::allowed_words` are never flagged.
     #[must_use]
     pub fn with_terms(mut self, terms: TermSet) -> Self {
+        self.detectors.with_terms(&terms);
         self.terms = terms;
         self
     }
@@ -916,6 +917,7 @@ impl Engine {
             .collect();
         entries.extend(slopvac_terms::TermsFile::builtin().terms);
         self.terms = TermSet::new(entries);
+        self.detectors.with_terms(&self.terms);
         self
     }
 

@@ -35,6 +35,14 @@ const STE_CATEGORIES: [&str; 9] = [
     "core:ste-words",
 ];
 
+/// The core rules that ship off: a project opts in with a `rules` entry. Both are style rules
+/// with little to do with AI slop. A `rules` entry at `off` holds against every `categories`
+/// entry, and only a `rules` entry in a higher layer revives the rule.
+const OFF_RULES: [&str; 2] = [
+    "core:prose-inclusive.exclusive",
+    "core:prose-craft.latinisms",
+];
+
 /// Built-in defaults: the lowest layer.
 #[must_use]
 pub fn core_defaults() -> Vec<Setting> {
@@ -45,6 +53,9 @@ pub fn core_defaults() -> Vec<Setting> {
             Json::String("off".to_owned()),
         )
     });
+    let rules_off = OFF_RULES
+        .iter()
+        .map(|r| core(&["rules", r], Json::String("off".to_owned())));
     vec![
         core(&["mode"], json!(DEFAULT_MODE)),
         core(&["exclude"], json!(DEFAULT_EXCLUDE)),
@@ -64,6 +75,7 @@ pub fn core_defaults() -> Vec<Setting> {
     ]
     .into_iter()
     .chain(ste_off)
+    .chain(rules_off)
     .collect()
 }
 

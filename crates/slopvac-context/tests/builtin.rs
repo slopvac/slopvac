@@ -380,3 +380,124 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     let kinds = kinds_for("a.md", &src, sentence);
     assert_eq!(has(&kinds, "enforced-invariant"), want, "{kinds:?}");
 }
+
+/// F5: the mechanism may come in the next sentence of the same paragraph, and a heading counts
+/// only when the first paragraph of its section names it.
+#[rstest]
+#[case::next_sentence(
+    "# T\n\nAn index never grants access. The server rejects every grant.\n",
+    "An index never grants access.",
+    "enforced-invariant",
+    true
+)]
+#[case::next_sentence_without_mechanism(
+    "# T\n\nAn index never grants access. It is a plain file.\n",
+    "An index never grants access.",
+    "enforced-invariant",
+    false
+)]
+#[case::next_paragraph_is_too_far(
+    "# T\n\nAn index never grants access.\n\nThe server rejects every grant.\n",
+    "An index never grants access.",
+    "enforced-invariant",
+    false
+)]
+#[case::heading_with_mechanism(
+    "# T\n\n## An index never grants access\n\nThe server rejects every grant.\n",
+    "An index never grants access",
+    "enforced-invariant",
+    true
+)]
+#[case::heading_without_mechanism(
+    "# T\n\n## An index never grants access\n\nIt is a plain file.\n",
+    "An index never grants access",
+    "enforced-invariant",
+    false
+)]
+#[case::heading_mechanism_in_a_later_paragraph(
+    "# T\n\n## An index never grants access\n\nIt is a plain file.\n\nThe server rejects every grant.\n",
+    "An index never grants access",
+    "enforced-invariant",
+    false
+)]
+#[case::next_sentence_unrelated_enforcement(
+    "# T\n\nThe agent never edits the lockfile. The UI validates theme names.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
+#[case::next_sentence_names_the_same_object(
+    "# T\n\nThe agent never edits the lockfile. A hook rejects every edit to the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
+#[case::next_sentence_refers_back_with_a_pronoun(
+    "# T\n\nThe agent never edits the lockfile. A hook rejects it.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
+#[case::next_sentence_demonstrative_names_a_new_noun(
+    "# T\n\nThe agent never edits the lockfile. This validator rejects malformed themes.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
+#[case::next_sentence_demonstrative_pronoun(
+    "# T\n\nThe agent never edits the lockfile. This is rejected by a hook.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
+#[case::next_sentence_demonstrative_pronoun_before_the_verb(
+    "# T\n\nThe agent never edits the lockfile. That fails the build.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
+#[case::heading_unrelated_enforcement(
+    "# T\n\n## The agent never edits the lockfile\n\nThe UI validates theme names.\n",
+    "The agent never edits the lockfile",
+    "enforced-invariant",
+    false
+)]
+#[case::heading_names_the_same_object(
+    "# T\n\n## The agent never edits the lockfile\n\nA hook rejects every edit to the lockfile.\n",
+    "The agent never edits the lockfile",
+    "enforced-invariant",
+    true
+)]
+#[case::expect_label(
+    "# T\n\n- **Expect:** `prime` writes no file.\n",
+    "`prime` writes no file.",
+    "expectation",
+    true
+)]
+#[case::expect_negative_label(
+    "# T\n\n**Expect (negative):** `prime` writes no file and creates no `.slopvac` directory.\n",
+    "`prime` writes no file and creates no `.slopvac` directory.",
+    "expectation",
+    true
+)]
+#[case::expect_label_is_not_a_requirement(
+    "# T\n\n**Expect:** the index is a plain file.\n",
+    "the index is a plain file.",
+    "requirement",
+    false
+)]
+#[case::no_label(
+    "# T\n\nThe `prime` command writes no file.\n",
+    "The `prime` command writes no file.",
+    "expectation",
+    false
+)]
+fn reach_beyond_one_sentence(
+    #[case] src: &str,
+    #[case] needle: &str,
+    #[case] kind: &str,
+    #[case] want: bool,
+) {
+    let kinds = kinds_for("a.md", src, needle);
+    assert_eq!(has(&kinds, kind), want, "{kinds:?}");
+}

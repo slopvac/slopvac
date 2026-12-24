@@ -86,7 +86,13 @@
       "citation": {
         "source": "AI tells catalog — formatting.md (\"Title Case In Every Heading\")",
         "note": "The catalog itself concedes the house-style escape (\"unless house style says otherwise\"), so this is advisory everywhere and excluded at relaxed. The pattern accepts a heading of two or more capitalised words, letting a closed list of function words, all-caps initialisms, code spans, digits, and punctuation through; it cannot distinguish a title-cased heading from one that is mostly proper nouns (\"Oh My Pi\", \"Claude Code\"), which is why it never reaches enforced. Recalibrated in the 2026-09-12 audit: the earlier three-plain-words form matched 5 of 143 AI headings and 0 of 191 human; this one matches 30 of 143 AI and 16 of 191 human, the human hits being proper nouns.\nOnly plain capitalised words after the first count (`Server`, not `SDK`, `EventLog`, `gRPC`, `Python3` or a code span), so a heading whose only capitals are acronyms or identifiers passes (issue #257). `ALLOWED_WORDS` in the pattern is a placeholder that matches nothing real; rules.inject_locale_rule swaps in the `[locale] allow` words so a project can declare its proper nouns."
-      }
+      },
+      "exceptions": [
+        {
+          "name": "declared-term",
+          "detector": "declared-term"
+        }
+      ]
     },
     {
       "id": "bold-spray",

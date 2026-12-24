@@ -3,7 +3,7 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 2,
+  "errors": 1,
   "findings": [
     {
       "column": 1,
@@ -196,20 +196,6 @@ expression: project(&doc)
       "span": {
         "end": 1168,
         "start": 1153
-      }
-    },
-    {
-      "column": 128,
-      "end_column": 153,
-      "end_line": 35,
-      "fix": null,
-      "line": 35,
-      "matched_text": "may have as many isolated",
-      "rule_id": "core:prose-discipline.hedged-hedge",
-      "severity": "error",
-      "span": {
-        "end": 1226,
-        "start": 1201
       }
     },
     {
@@ -467,10 +453,10 @@ expression: project(&doc)
     "reason_count": 1
   },
   "paragraphs": 20,
-  "score": 71.2,
+  "score": 73.7,
   "sentences": 33,
   "suggestions": 23,
-  "total_findings": 32,
+  "total_findings": 31,
   "warnings": 7,
   "words": 390
 }

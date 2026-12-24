@@ -371,6 +371,7 @@ Use sentence case in headings
 - **Ships as.** warning
 - **Scope.** heading
 - **Fix.** Lower-case every word but the first and any proper noun.
+- **Suppressible with.** `declared-term`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (catalog)
 
 ### AI tells -- the chat-assistant register (`core:ai-tells-register`)
@@ -585,7 +586,7 @@ State what a component does, not what it never does
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** paragraph
-- **Contexts.** skip `requirement`, `enforced-invariant`
+- **Contexts.** skip `requirement`, `expectation`, `enforced-invariant`
 - **Fix.** State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.
 - **Suppressible with.** `quotation`, `normative-keyword`, `enforced-invariant`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (measured)
@@ -597,6 +598,7 @@ Cut low-value negative inventory
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **Contexts.** skip `out-of-scope`
 - **Fix.** State the actionable behavior, enforced constraint, or reproducible result; delete the inventory otherwise.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (catalog)
@@ -1022,7 +1024,7 @@ Drop the hyphen after an -ly adverb
 Use the English phrase
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Write the English phrase.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
@@ -1325,7 +1327,7 @@ Do not assume the reader's input device
 Replace an exclusionary term with its settled form
 
 - **Kind.** substitution (a from/to map; the message names the replacement)
-- **Ships as.** warning
+- **Ships as.** off (warning when enabled)
 - **Scope.** prose
 - **Fix.** Use the settled replacement.
 - **AI register signal.** `none` (unmeasured)

@@ -8,9 +8,15 @@
 //! - `<!-- synthetic: {json} -->` (optional): the rule is a test-only rule. The object holds
 //!   a `match` and any other rule keys (`contexts`, `scope`, ...). It becomes the rule `<rule>`
 //!   in an engine of its own. Without it, the rule comes from the shipped core rules.
+//! - `<!-- terms: A, B -->` (optional): declared project terms, each spelled as written. The
+//!   engine reads them as it does a project terms file.
 //! - `<!-- fires: <name> -->` or `<!-- silent: <name> -->`: starts a case. The lines up to
 //!   the next case directive are the document. The rule must report at least one finding
 //!   on a `fires` document and none on a `silent` document.
+//! - `<!-- matches: a | b -->` (optional, inside a case): the matched texts of the rule's
+//!   findings, in order, are exactly these. It pins the span of a `fires` case and counts
+//!   its findings; `matches: ` with nothing after it expects none. A case holds at most one
+//!   `matches` directive, and every element between the `|` separators is non-empty.
 //!
 //! The harness checks the rule's own findings only; other rules may fire on the document.
 #![allow(
@@ -34,12 +40,14 @@ struct Case {
     name: String,
     fires: bool,
     document: String,
+    matches: Option<Vec<String>>,
 }
 
 struct Fixture {
     file: String,
     rule: String,
     synthetic: Option<Value>,
+    terms: Vec<String>,
     cases: Vec<Case>,
 }
 
@@ -54,11 +62,15 @@ fn parse(file: &str, text: &str) -> Fixture {
         file: file.to_owned(),
         rule: String::new(),
         synthetic: None,
+        terms: Vec::new(),
         cases: Vec::new(),
     };
     for line in text.lines() {
         match directive(line) {
             Some(("rule", id)) => id.clone_into(&mut fixture.rule),
+            Some(("terms", list)) => {
+                fixture.terms = list.split(", ").map(str::to_owned).collect();
+            }
             Some(("synthetic", json)) => {
                 fixture.synthetic =
                     Some(serde_json::from_str(json).unwrap_or_else(|e| panic!("{file}: {e}")));
@@ -67,7 +79,33 @@ fn parse(file: &str, text: &str) -> Fixture {
                 name: name.to_owned(),
                 fires: verb == "fires",
                 document: String::new(),
+                matches: None,
             }),
+            Some(("matches", list)) => {
+                let case = fixture
+                    .cases
+                    .last_mut()
+                    .unwrap_or_else(|| panic!("{file}: `matches` before a case"));
+                assert!(
+                    case.matches.is_none(),
+                    "{file} / {}: a second `matches` directive",
+                    case.name
+                );
+                case.matches = Some(if list.is_empty() {
+                    Vec::new()
+                } else {
+                    list.split(" | ")
+                        .map(|m| {
+                            assert!(
+                                !m.trim().is_empty(),
+                                "{file} / {}: an empty element in `matches: {list}`",
+                                case.name
+                            );
+                            m.to_owned()
+                        })
+                        .collect()
+                });
+            }
             _ => {
                 if let Some(case) = fixture.cases.last_mut() {
                     case.document.push_str(line);
@@ -116,6 +154,26 @@ fn core_engine() -> Engine {
 
 /// The engine for a fixture: its own for a synthetic rule, the core rules otherwise.
 fn engine_for(fixture: &Fixture) -> Engine {
+    let engine = base_engine_for(fixture);
+    if fixture.terms.is_empty() {
+        return engine;
+    }
+    engine.with_term_entries(
+        fixture
+            .terms
+            .iter()
+            .map(|term| slopvac_terms::TermEntry {
+                term: term.clone(),
+                variants: Vec::new(),
+                kind: None,
+                ignore_case: false,
+                case_sensitive: false,
+            })
+            .collect(),
+    )
+}
+
+fn base_engine_for(fixture: &Fixture) -> Engine {
     let Some(synthetic) = &fixture.synthetic else {
         return core_engine();
     };
@@ -143,11 +201,21 @@ fn every_context_fixture_case_holds() {
             let doc = engine
                 .lint(&Input::markdown("a.md", &case.document))
                 .unwrap();
-            let count = doc
+            let matched: Vec<&str> = doc
                 .findings
                 .iter()
                 .filter(|f| f.rule_id().as_str() == fixture.rule)
-                .count();
+                .map(slopvac_model::Finding::matched_text)
+                .collect();
+            let count = matched.len();
+            if let Some(want) = &case.matches
+                && matched != *want
+            {
+                failures.push(format!(
+                    "{} / {}: expected the matches {want:?}, rule matched {matched:?}",
+                    fixture.file, case.name,
+                ));
+            }
             if (count > 0) != case.fires {
                 failures.push(format!(
                     "{} / {}: expected {}, rule reported {count} finding(s)",
@@ -159,4 +227,34 @@ fn every_context_fixture_case_holds() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+#[should_panic(expected = "a second `matches` directive")]
+fn a_second_matches_directive_is_rejected() {
+    parse(
+        "t.md",
+        "<!-- rule: core:x.y -->\n<!-- fires: a -->\n<!-- matches: one -->\n<!-- matches: two -->\nText.\n",
+    );
+}
+
+#[rstest::rstest]
+#[case::leading("<!-- matches:  | two -->")]
+#[case::middle("<!-- matches: one |  | two -->")]
+#[case::trailing("<!-- matches: one |  -->")]
+#[should_panic(expected = "an empty element")]
+fn an_empty_matches_element_is_rejected(#[case] directive: &str) {
+    parse(
+        "t.md",
+        &format!("<!-- rule: core:x.y -->\n<!-- fires: a -->\n{directive}\nText.\n"),
+    );
+}
+
+#[test]
+fn an_empty_matches_directive_expects_no_finding() {
+    let fixture = parse(
+        "t.md",
+        "<!-- rule: core:x.y -->\n<!-- silent: a -->\n<!-- matches:  -->\nText.\n",
+    );
+    assert_eq!(fixture.cases[0].matches, Some(Vec::new()));
 }

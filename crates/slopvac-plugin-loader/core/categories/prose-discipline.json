@@ -185,11 +185,11 @@
           "\\blooped in\\b": "included",
           "\\btouch base\\b": "speak",
           "\\bdouble(?:s|d)? down on\\b": "commit to",
-          "\\bunpack(?:s|ing)?\\b": "explain",
           "\\blean(?:s|ing)? into\\b": "prioritize",
           "\\blevel(?:s|ling|ing)? up\\b": "improve",
           "\\bwind(?:s|ing)? down\\b": "stop",
-          "\\bsun ?set(?:s|ting)?\\b": "withdraw"
+          "\\bsun ?set(?:s|ting)?\\b": "withdraw",
+          "\\bunpack(?:s|ing)?\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain"
         },
         "ignore_case": true
       },
@@ -500,7 +500,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?<![\\w-])(?:may|might|could|can|should|would)\\s+(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])",
+        "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])",
         "ignore_case": true
       },
       "exceptions": [

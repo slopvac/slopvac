@@ -522,30 +522,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 12,
-      "end_column": 22,
-      "end_line": 125,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 1697,
-              "start": 1687
-            },
-            "text": "and later"
-          }
-        ]
-      },
-      "line": 125,
-      "matched_text": "and higher",
-      "rule_id": "core:prose-craft.versions",
-      "severity": "suggestion",
-      "span": {
-        "end": 1697,
-        "start": 1687
-      }
-    },
-    {
       "column": 1,
       "end_column": 12,
       "end_line": 129,
@@ -685,10 +661,10 @@ expression: project(&doc)
     "reason_count": 3
   },
   "paragraphs": 69,
-  "score": 46.2,
+  "score": 47.0,
   "sentences": 71,
-  "suggestions": 15,
-  "total_findings": 41,
+  "suggestions": 14,
+  "total_findings": 40,
   "warnings": 26,
   "words": 294
 }

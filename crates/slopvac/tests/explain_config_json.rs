@@ -81,7 +81,7 @@ fn above_core(input: &Value) -> Value {
 }
 
 /// Check the configured rules of `input` that the `core` layer set: the STE rules at `off`,
-/// since STE is opt-in. The spelling rule has no `core` entry: it ships at `warning`. Returns how
+/// since STE is opt-in, and the two rules that ship off. The spelling rule has no `core` entry: it ships at `warning`. Returns how
 /// many are `off`.
 fn core_entries(input: &Value) -> u64 {
     let rules = input["configured_rules"]
@@ -90,7 +90,14 @@ fn core_entries(input: &Value) -> u64 {
     let mut off = 0;
     for rule in rules.iter().filter(|r| r["source"]["layer"] == "core") {
         let id = rule["id"].as_str().expect("id");
-        assert!(id.starts_with("core:ste-"), "{rule}");
+        assert!(
+            id.starts_with("core:ste-")
+                || matches!(
+                    id,
+                    "core:prose-inclusive.exclusive" | "core:prose-craft.latinisms"
+                ),
+            "{rule}"
+        );
         assert_eq!(rule["level"], json!("off"), "{rule}");
         off += 1;
     }
