@@ -197,17 +197,15 @@ jobs:
         run: |
           npm ci
           npm run build
-      # The theme test loads the built page in Chromium, so it runs after the build. It uses the
-      # Playwright package pinned in tests/a11y. The browser is installed with its system
-      # libraries, and SLOPVAC_REQUIRE_NODE makes a missing Node, build or package a failure.
-      - name: Test the default theme in a browser
-        env:
-          SLOPVAC_REQUIRE_NODE: "1"
-        run: |
-          set -euo pipefail
-          npm ci --prefix tests/a11y
-          npx --prefix tests/a11y playwright install --with-deps chromium
-          uv run --extra dev pytest tests/docs/test_theme_default.py
+      # The theme job below tests this build in Chromium while rustdoc and the link checks run.
+      # Only the Astro output is uploaded, before rustdoc and the redirects are added.
+      - name: Upload the built site for the theme test
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs-theme-site
+          path: site/dist
+          retention-days: 1
+          if-no-files-found: error
       # Starlight renders a card title as a paragraph, so the page builds its own headings;
       # the check reads the built page, and that OFL.txt sits beside the fonts. Lychee checks
       # the link fragments below.
@@ -281,3 +279,46 @@ jobs:
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site/dist
+
+  # The default theme is light, checked in real Chromium on the built page. It runs in the
+  # digest-pinned Playwright image of a11y.yml (docs/engineering.md), so there is no browser
+  # download at run time, and it starts as soon as the site is built. tests/test_a11y_pins.py
+  # keeps this image equal to a11y.yml's and to the `playwright` pin in tests/a11y.
+  theme:
+    name: Test the default theme in a browser
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    container:
+      # yamllint disable-line rule:line-length
+      image: mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.22.3"
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+      - name: Install the pinned Playwright package
+        run: npm ci --prefix tests/a11y
+      - name: Download the built site
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: docs-theme-site
+          path: site/dist
+      # The test needs only pytest. SLOPVAC_REQUIRE_NODE makes a missing Node, build or
+      # package a failure. A push to main skips it, as it skips the generator test: the
+      # merge-group run already tested this tree.
+      - name: Test the default theme in a browser
+        if: github.event_name != 'push'
+        env:
+          SLOPVAC_REQUIRE_NODE: "1"
+        run: uv run --no-project --with pytest pytest tests/docs/test_theme_default.py

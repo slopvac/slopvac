@@ -74,6 +74,9 @@ def results() -> dict[str, dict]:
 )
 def test_a_first_visit_is_light_and_the_switcher_shows_it(results: dict, scenario: str) -> None:
     assert results[scenario]["initial"] == LIGHT
+    # The head script alone, before the switcher upgrades and reads storage.
+    assert results[scenario]["beforeUpgrade"] == "light"
+    assert results[scenario]["storedInitial"] == "light"
     assert results[scenario]["errors"] == []
 
 
@@ -93,6 +96,7 @@ def test_choosing_auto_follows_the_os(
 ) -> None:
     assert results[scenario]["auto"] == after_auto
     assert results[scenario]["afterOsChange"] == after_os_change
+    assert results[scenario]["storedAfterAuto"] == ""
     assert results[scenario]["errors"] == []
 
 
@@ -107,4 +111,14 @@ def test_choosing_auto_follows_the_os(
 )
 def test_an_explicit_choice_is_kept(results: dict, scenario: str, initial: dict) -> None:
     assert results[scenario]["initial"] == initial
+    assert results[scenario]["beforeUpgrade"] == initial["theme"]
     assert results[scenario]["errors"] == []
+
+
+def test_a_dark_choice_survives_a_reload_without_reseeding(results: dict) -> None:
+    result = results["choice_survives_reload"]
+    assert result["initial"] == LIGHT
+    assert result["reloaded"] == {"theme": "dark", "selector": "dark"}
+    assert result["reloadedBeforeUpgrade"] == "dark"
+    assert result["storedReloaded"] == "dark"
+    assert result["errors"] == []
