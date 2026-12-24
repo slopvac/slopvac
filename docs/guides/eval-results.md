@@ -66,7 +66,7 @@ Until more results exist, these points help you choose:
   ```
 
   In `models.json`, each model has a `family`, a `tier` and a `command` that reads the prompt on stdin. `plan` needs the corpus cache from [What the evals measure](#what-the-evals-measure), and it exits 2 with a fetch hint when documents are missing. It prints `total_calls`, which is 1,560 for the committed `evals/models.json` after `evals.fetch` and `build_derived`. `run` refuses to start until `--confirm-calls` equals `total_calls`, so you confirm the number of calls you pay for. `--max-invocations` is required too: it is a hard cap on spawned model commands, retries included, across resumes. It caps invocations, not dollars.
-- `models rescore` scores an earlier run again from its archived journal with the current scorers, and asks no model, so it costs nothing. See "Rescoring an archived run" in `evals/README.md`.
+- `models rescore` scores an earlier run again from its archived journal with the current scorers, and asks no model, so it spends nothing on a provider. See "Rescoring an archived run" in `evals/README.md`.
 - `models cost` takes a results file or a `.journal.jsonl` file, and prints the tokens and an estimated cost from `evals/prices.json`. The estimate is marked incomplete when usage or a price is missing. The command rejects the output of `eval-run`, which is a different kind of file.
 
 ## Publish a result

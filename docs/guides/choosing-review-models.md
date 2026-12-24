@@ -54,7 +54,7 @@ These rules come from the OpenCode documentation: <https://opencode.ai/docs/agen
 
 For Claude Code, `setup claude --agent` writes the reviewer agent to `.claude/agents/slopvac-reviewer.md`. Claude Code reads its `model:` line as follows:
 
-- The `model:` value is an alias (`sonnet`, `opus`, `haiku` or `fable`), a full model ID that starts with `claude-`, or `inherit`. Slopvac rejects any other value with the error code `setup-reviewer-model-format`, so a typo fails at setup rather than at review time.
+- The `model:` value is an alias (`sonnet`, `opus`, `haiku` or `fable`), a full model ID that starts with `claude-`, or `inherit`. Slopvac rejects any other value with the error code `setup-reviewer-model-format`, so setup refuses a misspelled value instead of writing it.
 - `inherit` means the model of the main conversation.
 - When several sources set a model, Claude Code uses the first one in this list:
   1. The `model` parameter that Claude passes when it starts the subagent.
@@ -100,7 +100,7 @@ To see what a review would do before it calls any provider, run it as a dry run:
 slopvac review revised.md --original original.md --dry-run
 ```
 
-The command prints the review type and the reason for it, the scope, the exact payload, the models it resolved and any notices. A dry run sends nothing to a provider, so it costs nothing and exposes no text.
+The command prints the review type and the reason for it, the scope, the exact payload, the models it resolved and any notices. A dry run sends nothing to a provider, so it makes no provider call and sends no document text.
 
 ## Model recommendations
 
