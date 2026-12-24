@@ -173,6 +173,43 @@ def _children(directory: str, pages: Mapping[str, str]) -> tuple[Item, ...]:
     return (*leaves, *groups)
 
 
+def _page_meta(path: str, guide_meta: Mapping[str, Meta]) -> Meta | None:
+    """A page's nav metadata: its front matter, then ``GENERATED``, then the guide default."""
+    if path in NAV_PAGES or not path.endswith(".md"):
+        return None
+    meta = guide_meta.get(path) or GENERATED.get(path)
+    if meta is None and posixpath.dirname(path) == "guides":
+        meta = DEFAULT
+    return meta
+
+
+def _page_item(path: str, meta: Meta, pages: Mapping[str, str]) -> Item:
+    """A page's nav entry; a reference section index carries its directory's pages."""
+    children = (
+        _children(posixpath.dirname(path), pages)
+        if meta.section == "reference" and posixpath.basename(path) == "index.md"
+        else ()
+    )
+    return Item(meta.label or title(pages[path]), path, children)
+
+
+def _placed(
+    pages: Mapping[str, str], guide_meta: Mapping[str, Meta], extra_links: Sequence[Link]
+) -> list[tuple[tuple[int, int, str], Item]]:
+    """Every nav entry with its sort key, sorted into reader order."""
+    placed: list[tuple[tuple[int, int, str], Item]] = []
+    for path in pages:
+        meta = _page_meta(path, guide_meta)
+        if meta is not None:
+            placed.append((meta.key(path), _page_item(path, meta, pages)))
+    for link in extra_links:
+        page = link.target.split("#", 1)[0]
+        if "://" in link.target or page in pages:
+            placed.append((link.meta.key(link.target), Item(link.label, link.target)))
+    placed.sort(key=lambda pair: pair[0])
+    return placed
+
+
 def tree(
     pages: Mapping[str, str],
     guide_meta: Mapping[str, Meta],
@@ -183,26 +220,7 @@ def tree(
     ``guide_meta`` maps a guide's page path to the metadata of its front matter. The
     other pages take theirs from ``GENERATED``.
     """
-    placed: list[tuple[tuple[int, int, str], Item]] = []
-    for path in pages:
-        if path in NAV_PAGES or not path.endswith(".md"):
-            continue
-        meta = guide_meta.get(path) or GENERATED.get(path)
-        if meta is None and posixpath.dirname(path) == "guides":
-            meta = DEFAULT
-        if meta is None:
-            continue
-        children = (
-            _children(posixpath.dirname(path), pages)
-            if meta.section == "reference" and posixpath.basename(path) == "index.md"
-            else ()
-        )
-        placed.append((meta.key(path), Item(meta.label or title(pages[path]), path, children)))
-    for link in extra_links:
-        page = link.target.split("#", 1)[0]
-        if "://" in link.target or page in pages:
-            placed.append((link.meta.key(link.target), Item(link.label, link.target)))
-    placed.sort(key=lambda pair: pair[0])
+    placed = _placed(pages, guide_meta, extra_links)
     out = []
     for key, label in SECTIONS:
         items = [item for (rank, _, _), item in placed if rank == _RANK[key]]
