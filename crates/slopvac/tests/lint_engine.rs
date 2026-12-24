@@ -1020,7 +1020,10 @@ fn a_named_excluded_file_gets_the_input_excluded_notice_and_a_walked_one_does_no
     let documents = walked["documents"].as_array().expect("documents");
     assert_eq!(documents.len(), 1, "{documents:?}");
     assert!(
-        documents[0]["path"].as_str().expect("path").ends_with("ok.md"),
+        documents[0]["path"]
+            .as_str()
+            .expect("path")
+            .ends_with("ok.md"),
         "{documents:?}"
     );
     assert_eq!(excluded(&walked), Vec::<Value>::new());
