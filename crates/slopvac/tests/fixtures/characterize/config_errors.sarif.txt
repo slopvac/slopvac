@@ -1,0 +1,81 @@
+args: lint --format sarif g1a.md s1/ g2/b.md empty/ g1c.md
+exit: Some(2)
+--- stdout
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "columnKind": "utf16CodeUnits",
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "descriptor": {
+                "id": "config-parse"
+              },
+              "level": "warning",
+              "message": {
+                "text": "not valid TOML: unclosed table, expected `]`\n --> empty/slopvac.toml:2:7"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "config-parse"
+              },
+              "level": "warning",
+              "message": {
+                "text": "not valid TOML: unclosed table, expected `]`\n --> s1/slopvac.toml:2:7"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "config-unknown-key"
+              },
+              "level": "warning",
+              "message": {
+                "text": "g1a.md:4:3: /slopvac"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "config-unknown-key"
+              },
+              "level": "warning",
+              "message": {
+                "text": "g1c.md:4:3: /slopvac"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "config-unknown-key"
+              },
+              "level": "warning",
+              "message": {
+                "text": "g2/b.md:4:3: /slopvac"
+              }
+            }
+          ]
+        }
+      ],
+      "results": [],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/slopvac/slopvac",
+          "name": "slopvac",
+          "rules": [],
+          "version": "[VERSION]"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}
+--- stderr
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> empty/slopvac.toml:2:7
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> s1/slopvac.toml:2:7
+error[config-unknown-key]: g1a.md:4:3: /slopvac
+error[config-unknown-key]: g1c.md:4:3: /slopvac
+error[config-unknown-key]: g2/b.md:4:3: /slopvac

@@ -25,6 +25,8 @@ script.json:
   - "duplicate": true repeats the first entry.
   - "repeat": {"kind", "n"}: a "tags" result of n minimal tags, for budget tests.
 - "die_on": a method; the plugin exits on receiving it.
+- "die_on_call": {"method": m, "n": n}: the plugin exits on receiving the n-th request of
+  method m since it started, so its earlier requests are answered.
 - "hang_on": a method; the plugin reads it and never answers.
 - "request_error": {"method": m, "code": c}: that method fails with a JSON-RPC error.
 - "exit_at_init": true: leave in place of the `initialize` reply.
@@ -127,6 +129,9 @@ HOOK_METHODS = {
 
 LIMITS = {"maxMessageBytes": 1048576, "maxBatchDocuments": 64, "maxInFlight": 4}
 
+# The requests of each hook method this process received, for "die_on_call".
+calls = {}
+
 while True:
     msg = read_msg()
     if msg is None:
@@ -157,6 +162,10 @@ while True:
         with open(os.path.join(log_dir, "requests.jsonl"), "a") as f:
             f.write(json.dumps({"method": method, "params": params}) + "\n")
         if s.get("die_on") == method:
+            sys.exit(3)
+        calls[method] = calls.get(method, 0) + 1
+        nth = s.get("die_on_call")
+        if nth and nth["method"] == method and nth["n"] == calls[method]:
             sys.exit(3)
         if s.get("hang_on") == method:
             # Never answer: block until the host kills the process.

@@ -38,3 +38,5 @@ crates/slopvac-config/tests/fixtures/toml-panic/* -text
 # corpora and the signed test fixtures: they are inert test data, not source.
 fuzz/fixtures export-ignore
 fuzz/seeds export-ignore
+# The slice-1 characterization goldens are compared byte for byte.
+crates/slopvac/tests/fixtures/characterize/** -text

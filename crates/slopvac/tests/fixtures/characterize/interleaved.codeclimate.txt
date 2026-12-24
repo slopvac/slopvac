@@ -1,0 +1,148 @@
+args: lint --format codeclimate zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
+exit: Some(2)
+--- stdout
+[
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "config-unknown-rule",
+    "description": "project slopvac.toml:3:1: unknown rule \"no-such-rule-aa\"; use a rule id from `slopvac rules`",
+    "fingerprint": "61cb62a82d460b7e",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "slopvac.toml"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "config-unknown-rule",
+    "description": "project slopvac.toml:3:1: unknown rule \"no-such-rule-zz\"; use a rule id from `slopvac rules`",
+    "fingerprint": "6bed44ef5e773448",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "slopvac.toml"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "input-unsupported",
+    "description": "n.xyz: not a file kind this run lints",
+    "fingerprint": "af84ca55b8242d5e",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "n.xyz"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "input-unreadable",
+    "description": "locked.docx: cannot read",
+    "fingerprint": "0104333413a881c4",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "locked.docx"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "input-unreadable",
+    "description": "missing: not found",
+    "fingerprint": "f35b69e9819abc70",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "missing"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "input-unreadable",
+    "description": "locked.md: cannot read",
+    "fingerprint": "bf25d93b8f63967e",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "locked.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "input-unreadable",
+    "description": "missing.md: not found",
+    "fingerprint": "1b61d5c6ac96bf50",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "missing.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "config-invalid-value",
+    "description": "u.md:4:3: `genre` names no registered genre",
+    "fingerprint": "4467f38a4a2afdb7",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "u.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  }
+]
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[input-unreadable]: locked.docx: cannot read
+error[input-unreadable]: missing: not found
+error[input-unreadable]: locked.md: cannot read
+error[input-unreadable]: missing.md: not found
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre

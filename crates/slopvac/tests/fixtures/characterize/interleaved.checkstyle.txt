@@ -1,0 +1,51 @@
+args: lint --format checkstyle zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
+exit: Some(2)
+--- stdout
+<?xml version="1.0" encoding="UTF-8"?>
+<checkstyle version="8.0">
+  <file name="zz/zz.md">
+  </file>
+  <file name="ok.md">
+  </file>
+  <file name="good.docx">
+  </file>
+  <file name="dir/a.md">
+  </file>
+  <file name="dir/b.md">
+  </file>
+  <file name="walk/w.md">
+  </file>
+  <file name="aa/aa.md">
+  </file>
+  <file name="slopvac.toml">
+    <error severity="warning" message="project slopvac.toml:3:1: unknown rule &quot;no-such-rule-aa&quot;; use a rule id from `slopvac rules`" source="config-unknown-rule"/>
+  </file>
+  <file name="slopvac.toml">
+    <error severity="warning" message="project slopvac.toml:3:1: unknown rule &quot;no-such-rule-zz&quot;; use a rule id from `slopvac rules`" source="config-unknown-rule"/>
+  </file>
+  <file name="n.xyz">
+    <error severity="warning" message="n.xyz: not a file kind this run lints" source="input-unsupported"/>
+  </file>
+  <file name="locked.docx">
+    <error severity="warning" message="locked.docx: cannot read" source="input-unreadable"/>
+  </file>
+  <file name="missing">
+    <error severity="warning" message="missing: not found" source="input-unreadable"/>
+  </file>
+  <file name="locked.md">
+    <error severity="warning" message="locked.md: cannot read" source="input-unreadable"/>
+  </file>
+  <file name="missing.md">
+    <error severity="warning" message="missing.md: not found" source="input-unreadable"/>
+  </file>
+  <file name="u.md">
+    <error severity="warning" message="u.md:4:3: `genre` names no registered genre" source="config-invalid-value"/>
+  </file>
+</checkstyle>
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[input-unreadable]: locked.docx: cannot read
+error[input-unreadable]: missing: not found
+error[input-unreadable]: locked.md: cannot read
+error[input-unreadable]: missing.md: not found
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre

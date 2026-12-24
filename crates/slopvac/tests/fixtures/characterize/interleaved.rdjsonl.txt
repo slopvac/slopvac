@@ -1,0 +1,18 @@
+args: lint --format rdjsonl zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
+exit: Some(2)
+--- stdout
+{"code":{"value":"config-unknown-rule"},"location":{"path":"slopvac.toml","range":{"start":{"column":1,"line":1}}},"message":"project slopvac.toml:3:1: unknown rule \"no-such-rule-aa\"; use a rule id from `slopvac rules`","severity":"WARNING","source":{"name":"slopvac"}}
+{"code":{"value":"config-unknown-rule"},"location":{"path":"slopvac.toml","range":{"start":{"column":1,"line":1}}},"message":"project slopvac.toml:3:1: unknown rule \"no-such-rule-zz\"; use a rule id from `slopvac rules`","severity":"WARNING","source":{"name":"slopvac"}}
+{"code":{"value":"input-unsupported"},"location":{"path":"n.xyz","range":{"start":{"column":1,"line":1}}},"message":"n.xyz: not a file kind this run lints","severity":"WARNING","source":{"name":"slopvac"}}
+{"code":{"value":"input-unreadable"},"location":{"path":"locked.docx","range":{"start":{"column":1,"line":1}}},"message":"locked.docx: cannot read","severity":"WARNING","source":{"name":"slopvac"}}
+{"code":{"value":"input-unreadable"},"location":{"path":"missing","range":{"start":{"column":1,"line":1}}},"message":"missing: not found","severity":"WARNING","source":{"name":"slopvac"}}
+{"code":{"value":"input-unreadable"},"location":{"path":"locked.md","range":{"start":{"column":1,"line":1}}},"message":"locked.md: cannot read","severity":"WARNING","source":{"name":"slopvac"}}
+{"code":{"value":"input-unreadable"},"location":{"path":"missing.md","range":{"start":{"column":1,"line":1}}},"message":"missing.md: not found","severity":"WARNING","source":{"name":"slopvac"}}
+{"code":{"value":"config-invalid-value"},"location":{"path":"u.md","range":{"start":{"column":1,"line":1}}},"message":"u.md:4:3: `genre` names no registered genre","severity":"WARNING","source":{"name":"slopvac"}}
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[input-unreadable]: locked.docx: cannot read
+error[input-unreadable]: missing: not found
+error[input-unreadable]: locked.md: cannot read
+error[input-unreadable]: missing.md: not found
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre

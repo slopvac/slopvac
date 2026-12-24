@@ -1,0 +1,9 @@
+args: lint --format text a.md g2/b.md c.md g2/d.md
+exit: Some(0)
+--- stdout
+a.md: PASS score 100.0
+g2/b.md: PASS score 100.0
+c.md: PASS score 100.0
+g2/d.md: PASS score 100.0
+4 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS
+--- stderr

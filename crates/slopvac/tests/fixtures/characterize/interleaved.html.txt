@@ -1,0 +1,70 @@
+args: lint --format html zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
+exit: Some(2)
+--- stdout
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>slopvac report: FAIL</title>
+<style>:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--panel:#f3f3f3;--muted:#4d4d4d;--pass:#0b5d1e;--fail:#a40000;--focus:#0050c8}@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#ececec;--panel:#1e1e1e;--muted:#b8b8b8;--pass:#7bd88f;--fail:#ff9d9d;--focus:#8ab4ff}}body{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;margin:0 auto;max-width:60rem;padding:1rem}.panel{background:var(--panel);border:1px solid var(--muted);padding:.5rem 1rem;margin:1rem 0}.pass{color:var(--pass)}.fail{color:var(--fail)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--muted);padding:.25rem .5rem;text-align:left}a:focus,summary:focus{outline:3px solid var(--focus);outline-offset:2px}.skip{position:absolute;left:-999px}.skip:focus{position:static}@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>
+</head>
+<body>
+<a class="skip" href="#findings">Skip to findings</a>
+<main>
+<h1>slopvac report</h1>
+<p class="fail"><strong>FAIL</strong> &mdash; 7 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0. slopvac [VERSION].</p>
+<section class="panel"><h2>Notices</h2>
+<ul>
+<li>warning <code>config-unknown-rule</code>: project slopvac.toml:3:1: unknown rule &quot;no-such-rule-aa&quot;; use a rule id from `slopvac rules`</li>
+<li>warning <code>config-unknown-rule</code>: project slopvac.toml:3:1: unknown rule &quot;no-such-rule-zz&quot;; use a rule id from `slopvac rules`</li>
+<li>warning <code>input-unsupported</code>: n.xyz: not a file kind this run lints</li>
+<li>warning <code>input-unreadable</code>: locked.docx: cannot read</li>
+<li>warning <code>input-unreadable</code>: missing: not found</li>
+<li>warning <code>input-unreadable</code>: locked.md: cannot read</li>
+<li>warning <code>input-unreadable</code>: missing.md: not found</li>
+<li>warning <code>config-invalid-value</code>: u.md:4:3: `genre` names no registered genre</li>
+</ul></section>
+<section class="panel" id="findings"><h2>Documents</h2>
+<table><caption>Result for each document</caption>
+<thead><tr><th scope="col">Document</th><th scope="col">Verdict</th><th scope="col">Score</th><th scope="col">Findings</th></tr></thead>
+<tbody>
+<tr><th scope="row">zz/zz.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">ok.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">good.docx</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">dir/a.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">dir/b.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">walk/w.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">aa/aa.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+</tbody></table></section>
+<details class="panel"><summary>zz/zz.md &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+<details class="panel"><summary>ok.md &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+<details class="panel"><summary>good.docx &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+<details class="panel"><summary>dir/a.md &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+<details class="panel"><summary>dir/b.md &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+<details class="panel"><summary>walk/w.md &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+<details class="panel"><summary>aa/aa.md &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+</main>
+</body>
+</html>
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[input-unreadable]: locked.docx: cannot read
+error[input-unreadable]: missing: not found
+error[input-unreadable]: locked.md: cannot read
+error[input-unreadable]: missing.md: not found
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre

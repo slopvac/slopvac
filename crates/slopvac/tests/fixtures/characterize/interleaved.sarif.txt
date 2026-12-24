@@ -1,0 +1,107 @@
+args: lint --format sarif zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
+exit: Some(2)
+--- stdout
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "columnKind": "utf16CodeUnits",
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "descriptor": {
+                "id": "config-unknown-rule"
+              },
+              "level": "warning",
+              "message": {
+                "text": "project slopvac.toml:3:1: unknown rule \"no-such-rule-aa\"; use a rule id from `slopvac rules`"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "config-unknown-rule"
+              },
+              "level": "warning",
+              "message": {
+                "text": "project slopvac.toml:3:1: unknown rule \"no-such-rule-zz\"; use a rule id from `slopvac rules`"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "input-unsupported"
+              },
+              "level": "warning",
+              "message": {
+                "text": "n.xyz: not a file kind this run lints"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "input-unreadable"
+              },
+              "level": "warning",
+              "message": {
+                "text": "locked.docx: cannot read"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "input-unreadable"
+              },
+              "level": "warning",
+              "message": {
+                "text": "missing: not found"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "input-unreadable"
+              },
+              "level": "warning",
+              "message": {
+                "text": "locked.md: cannot read"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "input-unreadable"
+              },
+              "level": "warning",
+              "message": {
+                "text": "missing.md: not found"
+              }
+            },
+            {
+              "descriptor": {
+                "id": "config-invalid-value"
+              },
+              "level": "warning",
+              "message": {
+                "text": "u.md:4:3: `genre` names no registered genre"
+              }
+            }
+          ]
+        }
+      ],
+      "results": [],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/slopvac/slopvac",
+          "name": "slopvac",
+          "rules": [],
+          "version": "[VERSION]"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[input-unreadable]: locked.docx: cannot read
+error[input-unreadable]: missing: not found
+error[input-unreadable]: locked.md: cannot read
+error[input-unreadable]: missing.md: not found
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre

@@ -1,0 +1,44 @@
+args: lint --format junit zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
+exit: Some(2)
+--- stdout
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="slopvac" tests="15" failures="0">
+  <testsuite name="zz/zz.md" tests="1" failures="0">
+    <testcase classname="zz/zz.md" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="ok.md" tests="1" failures="0">
+    <testcase classname="ok.md" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="good.docx" tests="1" failures="0">
+    <testcase classname="good.docx" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="dir/a.md" tests="1" failures="0">
+    <testcase classname="dir/a.md" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="dir/b.md" tests="1" failures="0">
+    <testcase classname="dir/b.md" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="walk/w.md" tests="1" failures="0">
+    <testcase classname="walk/w.md" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="aa/aa.md" tests="1" failures="0">
+    <testcase classname="aa/aa.md" name="gate"></testcase>
+  </testsuite>
+  <testsuite name="slopvac" tests="8" failures="0">
+    <testcase classname="slopvac.toml" name="config-unknown-rule 1"><system-out>warning config-unknown-rule: project slopvac.toml:3:1: unknown rule &quot;no-such-rule-aa&quot;; use a rule id from `slopvac rules`</system-out></testcase>
+    <testcase classname="slopvac.toml" name="config-unknown-rule 2"><system-out>warning config-unknown-rule: project slopvac.toml:3:1: unknown rule &quot;no-such-rule-zz&quot;; use a rule id from `slopvac rules`</system-out></testcase>
+    <testcase classname="n.xyz" name="input-unsupported 1"><system-out>warning input-unsupported: n.xyz: not a file kind this run lints</system-out></testcase>
+    <testcase classname="locked.docx" name="input-unreadable 1"><system-out>warning input-unreadable: locked.docx: cannot read</system-out></testcase>
+    <testcase classname="missing" name="input-unreadable 1"><system-out>warning input-unreadable: missing: not found</system-out></testcase>
+    <testcase classname="locked.md" name="input-unreadable 1"><system-out>warning input-unreadable: locked.md: cannot read</system-out></testcase>
+    <testcase classname="missing.md" name="input-unreadable 1"><system-out>warning input-unreadable: missing.md: not found</system-out></testcase>
+    <testcase classname="u.md" name="config-invalid-value 1"><system-out>warning config-invalid-value: u.md:4:3: `genre` names no registered genre</system-out></testcase>
+  </testsuite>
+</testsuites>
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[input-unreadable]: locked.docx: cannot read
+error[input-unreadable]: missing: not found
+error[input-unreadable]: locked.md: cannot read
+error[input-unreadable]: missing.md: not found
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre

@@ -1,0 +1,26 @@
+args: lint --format text zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
+exit: Some(2)
+--- stdout
+zz/zz.md: PASS score 100.0
+ok.md: PASS score 100.0
+good.docx: PASS score 100.0
+dir/a.md: PASS score 100.0
+dir/b.md: PASS score 100.0
+walk/w.md: PASS score 100.0
+aa/aa.md: PASS score 100.0
+notice[config-unknown-rule]: project slopvac.toml:3:1: unknown rule "no-such-rule-aa"; use a rule id from `slopvac rules`
+notice[config-unknown-rule]: project slopvac.toml:3:1: unknown rule "no-such-rule-zz"; use a rule id from `slopvac rules`
+notice[input-unsupported]: n.xyz: not a file kind this run lints
+notice[input-unreadable]: locked.docx: cannot read
+notice[input-unreadable]: missing: not found
+notice[input-unreadable]: locked.md: cannot read
+notice[input-unreadable]: missing.md: not found
+notice[config-invalid-value]: u.md:4:3: `genre` names no registered genre
+7 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[input-unreadable]: locked.docx: cannot read
+error[input-unreadable]: missing: not found
+error[input-unreadable]: locked.md: cannot read
+error[input-unreadable]: missing.md: not found
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre

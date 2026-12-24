@@ -1,0 +1,10 @@
+args: lint --format text u.md n.xyz ok.md
+exit: Some(2)
+--- stdout
+ok.md: PASS score 100.0
+notice[input-unsupported]: n.xyz: not a file kind this run lints
+notice[config-invalid-value]: u.md:4:3: `genre` names no registered genre
+1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: FAIL
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre
