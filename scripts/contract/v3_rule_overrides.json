@@ -378,5 +378,10 @@
         "value": "ASD-STE100 caps an explanatory sentence at 25 words. Past that length a reader, and a translator most of all, loses track of which clause belongs to which subject."
       }
     }
+    },
+  "ai-tells-structure.contrastive-inversion-frames": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also catches a sentence that opens on the negation: \"Not A, but B\", \"Not A, B\" and the two-fragment \"Not A. B.\" (owner 2026-12-24, slopvac-sc49.4).",
+    "source_pattern_sha256": "75d1ca306a7f8803fd9222a797f9934e1f7f71641355c0c2b48d4967b5d37a7c",
+    "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)[^,;.!?\\n]{1,60},\\s+(?:but\\b|(?!(?:and|or|so|then|because|if|when|unless|since|as|which|that|though|although|while|yet|but)\\b)[\\w'-]+(?:\\s+[\\w'-]+){0,3}(?=[.!?]))|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:(?:a|an|the)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}\\.\\s+(?-i:A|An|The)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,3}|[\\w'-]+\\.\\s+(?-i:[A-Z])[\\w'-]*)(?=[.!?])"
   }
 }
