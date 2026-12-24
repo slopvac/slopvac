@@ -323,7 +323,7 @@ test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 
 ### S12 -- File with a recording gh: argv and the attended path {#S12}
 
-- **Do:** put a fixture `gh` in a directory of its own. It records each call and answers by a mode file: `auth status` succeeds or fails, `issue list` answers an empty list, a list that holds a duplicate or a failure, and `issue create` prints a URL. Run `report --gh --yes` with `PATH` set to that directory alone, in each mode. The runs leave the offline guard and the update guard unset, and set every proxy variable to a closed port. The fixture directory lies under the scratch directory, whose ancestors a user namespace shows as owned by `nobody`, so `"$DENY"` cannot be used here (G2).
+- **Do:** put a fixture `gh` in a directory of its own. It records each call and answers by a mode file: `auth status` succeeds or fails, `issue list` answers an empty list, a list that holds a duplicate or a failure, and `issue create` prints a URL. Run `report --gh --yes` with `PATH` set to that directory alone, in each mode. The runs leave the offline guard and the update guard unset and run under `"$DENY"`, so the network is denied by the sandbox and not by a guard of the candidate. `"$DENY"` keeps the owners of the directories above the fixture, so the trusted-directory check accepts the fixture directory.
 
 ```sh
 . "$JLIB"
@@ -331,7 +331,7 @@ cd "$JROOT/work/j11/p"
 GD="$JROOT/ghfix"; rm -rf "$GD"; mkdir "$GD"
 printf '#!/bin/sh\nd="%s"\nprintf "%%s\\t" "$@" >> "$d/record"; printf "\\n" >> "$d/record"\nIFS= read -r mode < "$d/mode"\ncase "$1 $2" in\n  "auth status") test "$mode" = authfail && exit 1; exit 0 ;;\n  "issue list") test "$mode" = searchfail && exit 1\n    if test "$mode" = dup; then IFS= read -r t < "$d/title"; printf "[{\\"number\\":7,\\"title\\":\\"%%s\\",\\"url\\":\\"https://github.com/slopvac/slopvac/issues/7\\"}]\\n" "$t"; else printf "[]\\n"; fi; exit 0 ;;\n  "issue create") printf "https://github.com/slopvac/slopvac/issues/99\\n"; exit 0 ;;\nesac\nexit 64\n' "$GD" > "$GD/gh"; chmod 755 "$GD/gh"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
-UN() { env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK -u DO_NOT_TRACK -u CI HTTPS_PROXY=http://127.0.0.1:9 PATH="$GD" "$@"; }
+UN() { "$DENY" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK -u DO_NOT_TRACK -u CI PATH="$GD" "$@"; }
 calls() { sed 's/\t$//; s/\t/ /g' "$GD/record"; : > "$GD/record"; }
 code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
 REC="$XDG_STATE_HOME/slopvac/reporting.json"
@@ -361,7 +361,7 @@ GD="$JROOT/ghfix"; rm -rf "$GD"; mkdir "$GD"
 printf '#!/bin/sh\nd="%s"\nprintf "%%s\\t" "$@" >> "$d/record"; printf "\\n" >> "$d/record"\nIFS= read -r mode < "$d/mode"\ncase "$1 $2" in\n  "auth status") test "$mode" = authfail && exit 1; exit 0 ;;\n  "issue list") test "$mode" = searchfail && exit 1\n    if test "$mode" = dup; then IFS= read -r t < "$d/title"; printf "[{\\"number\\":7,\\"title\\":\\"%%s\\",\\"url\\":\\"https://github.com/slopvac/slopvac/issues/7\\"}]\\n" "$t"; else printf "[]\\n"; fi; exit 0 ;;\n  "issue create") printf "https://github.com/slopvac/slopvac/issues/99\\n"; exit 0 ;;\nesac\nexit 64\n' "$GD" > "$GD/gh"; chmod 755 "$GD/gh"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
 BUG2="${BUG/--field what-happened=It_crashed/}"
-UN() { env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK -u DO_NOT_TRACK -u CI HTTPS_PROXY=http://127.0.0.1:9 PATH="$GD" "$@"; }
+UN() { "$DENY" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK -u DO_NOT_TRACK -u CI PATH="$GD" "$@"; }
 calls() { sed 's/\t$//; s/\t/ /g' "$GD/record" | cut -d' ' -f1,2 | tr '\n' ',' ; echo; : > "$GD/record"; }
 code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
 REC="$XDG_STATE_HOME/slopvac/reporting.json"
@@ -403,7 +403,7 @@ printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/stub.record"\nexit 97\n' "$UD" > 
 printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s/real.record"\nexit 0\n' "$TD" > "$TD/gh"; chmod 755 "$TD/gh"
 BUG="--field agent=pi --field model=test-model --field harness=manual --field latest=Yes --field duplicates=true --field environment=macOS --field command=lint --field what-happened=It_crashed --field expected=No_crash"
 code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
-ON() { env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK -u DO_NOT_TRACK -u CI HTTPS_PROXY=http://127.0.0.1:9 "$@"; }
+ON() { "$DENY" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK -u DO_NOT_TRACK -u CI "$@"; }
 test "$(PATH="$UD:$TD" command -v gh)" = "$UD/gh"
 sv_run "old form" o.txt ON PATH="$UD:$TD:$PATH" "$SLOPVAC" report bug --title t $BUG --body-file y.md --gh --yes; code
 test -e "$UD/stub.record" && echo "old sentinel: stub called" || echo "old sentinel: gh not called"
@@ -430,7 +430,7 @@ test -e "$TD/real.record" && echo "REAL GH CALLED" || echo "real gh not called"
 ## Known gaps
 
 - G1: `report --gh --yes` with the real `gh` is never run (S9). S12 and S13 cover the calls, the duplicate search, the gates and the rate limit against a fixture `gh`. `report-gh-failed` (a `gh issue create` that fails or runs over 60 seconds) is not covered. Unconfirmed.
-- G6: `"$DENY"` cannot run S12 to S14 on Linux. Inside its user namespace every directory above the scratch directory is owned by `nobody`, so the trusted-directory check refuses every directory and `gh` is never found, whatever `PATH` holds. S12 to S14 run with a closed proxy port and the guards unset, which does not prove that slopvac opens no connection. On macOS, `sandbox-exec` keeps the owners, and the same steps can run under `"$DENY"`. Unconfirmed.
+- G6: Resolved: S12 to S14 run under `"$DENY"` on Linux and macOS (bead `slopvac-8l4.23.201`). The earlier Linux wrapper mapped every root-owned directory to `nobody`, so the trusted-directory check refused each one and `gh` was never found.
 - G2: The scrub is best effort. S6 covers one token and one home path. Other secret forms, host names and user names are not covered. Unconfirmed.
 - G3: The prefilled form URL is checked by its host, path, template, title, version and two fields (S5). Its length limits are open. Unconfirmed.
 - G4: `report` with a broken config (`docs/contract/config.md`: a config fact is marked as unavailable) is not covered. Unconfirmed.
