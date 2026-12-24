@@ -5,57 +5,62 @@ order: 40
 
 # Choose an output format
 
-`slopvac lint` writes one report in the format you pick. The field-level contract is [lint-report.md](../contract/lint-report.md). The flags are in the [command-line reference](../reference/cli.md).
+`slopvac lint` writes one report per run, in the format you pick. This page helps you match a format to the person or tool that reads the report. The field-level contract of the report is [lint-report.md](../contract/lint-report.md), and every flag is in the [command-line reference](../reference/cli.md).
 
 ## Pick a format
 
-`--format <name>` selects a format. Each machine format also has a shorthand flag. The table comes from the command line itself:
+You select a format with `--format <name>`. Each machine format also has a shorthand flag, such as `--json` for `--format json`, so a script can stay short. The following table comes from the command line itself, so it always lists the formats of the version you read about:
 
 <!-- embed: format-table -->
 
-What each format fits:
+Each format suits a different reader:
 
-- `text`: logs, scripts and diffs. One line per finding. Stable and without color.
-- `pretty`: a person at a terminal, grouped by document. The layout can change in any release.
-- `full`: `pretty` with the source line quoted under a caret.
-- `json`: programs. The complete report, described by `schemas/v3/lint-report.schema.json`.
-- `github`: workflow commands that GitHub shows as annotations.
-- `sarif`: GitHub code scanning and other SARIF consumers.
-- `rdjsonl`: reviewdog, one diagnostic per line.
-- `codeclimate`: GitLab code quality and Code Climate consumers.
-- `junit`: test dashboards.
-- `checkstyle`: tools that read Checkstyle XML.
-- `markdown`: a PR comment or a job summary.
-- `html`: a report to open in a browser.
+- `text` suits logs, scripts and diffs. It prints one line per finding, stays stable between releases and uses no color.
+- `pretty` suits a person at a terminal. It groups the findings by document, and its layout can change in any release, so do not parse it.
+- `full` is `pretty` with the source line quoted under a caret, so you can see the match without opening the file.
+- `json` suits programs. It holds the complete report, and `schemas/v3/lint-report.schema.json` describes it.
+- `github` prints workflow commands, which GitHub shows as annotations on the pull request.
+- `sarif` feeds GitHub code scanning and any other tool that reads SARIF.
+- `rdjsonl` feeds reviewdog, with one diagnostic per line.
+- `codeclimate` feeds GitLab code quality and other tools that read Code Climate reports.
+- `junit` feeds test dashboards.
+- `checkstyle` feeds tools that read Checkstyle XML.
+- `markdown` suits a pull request comment or a job summary.
+- `html` produces a report to open in a browser.
 
 ## Defaults
 
-- With no `--format` and no shorthand, a terminal gets `pretty` and any other output gets `text`.
-- `--out FILE` and `--open` write `html` unless you name a format.
-- A file that `--out` writes never has color.
-- Exit codes do not depend on the format. 0 passes, 1 means a gate failed, and 2 means the run was incomplete.
+When you name no format, slopvac picks one from where the output goes. These rules decide it:
+
+- With no `--format` and no shorthand flag, a terminal gets `pretty`, and any other output, such as a pipe or a file, gets `text`.
+- `--out FILE` and `--open` write `html`, unless you name a format.
+- A file that `--out` writes never contains color codes.
+
+The exit code does not depend on the format, so a CI job can switch formats without changing how it gates. Slopvac exits with 0 when every document passes, with 1 when a gate failed, and with 2 when the run was incomplete.
+
+Of the following two commands, the first writes a SARIF file, and the second writes the JSON report to standard output and redirects it to a file:
 
 ```sh
 slopvac lint docs/ --format sarif --out slopvac.sarif
 slopvac lint docs/ --json > report.json
 ```
 
-One run writes one format. To produce a second format, run `lint` once per format, or use the GitHub Action, which writes `rdjsonl`, SARIF and Code Climate in one step.
+One run writes one format. To produce a second format, run `lint` once for each format. The GitHub Action is the exception: it writes `rdjsonl`, SARIF and Code Climate in one step.
 
 ## Render with a plugin
 
-A code plugin can declare a `reporter` hook that turns the lint report into any text. Use one in this order:
+When no built-in format fits, a code plugin can render the report. The plugin declares a `reporter` hook, which turns the lint report into any text. To use one, follow these steps in order:
 
 1. Trust the plugin with `slopvac plugins trust`.
-2. List the hook under `reporters` in the `[hooks]` table of `slopvac.toml`. Settings for it go in a `[hooks.options."<plugin>:<hook>"]` table.
+2. List the hook under `reporters` in the `[hooks]` table of `slopvac.toml`. Settings for the hook go in a `[hooks.options."<plugin>:<hook>"]` table.
 3. Pick the hook as the format of a run. The [command-line reference](../reference/cli.md) lists the `--format` selector for a plugin and the `--out` option.
 4. Read the result on standard output, or in the file that `--out` names.
 
-A reporter is never a default format. A hook that `reporters` does not list is refused. A failed reporter ends the run as incomplete and leaves any existing `--out` file as it was. Standard output shows the plugin text escaped, and the `--out` file holds it as the plugin wrote it. The request, the reply and the failure codes are in the [plugin protocol](../contract/plugin-protocol.md). The hook settings are in the [configuration contract](../contract/config.md).
+A reporter is never a default format, so it runs only when you select it. Slopvac refuses a hook that `reporters` does not list. When a reporter fails, the run ends as incomplete, and any existing `--out` file stays as it was. On standard output slopvac shows the plugin text escaped, while the `--out` file holds the text exactly as the plugin wrote it. The [plugin protocol](../contract/plugin-protocol.md) defines the request, the reply and the failure codes, and the [configuration contract](../contract/config.md) defines the hook settings.
 
 ## Severity in each format
 
-A finding is an `error`, a `warning` or a `suggestion`. Each format renames them, and the mapping is fixed:
+Every finding has one of three severities: `error`, `warning` or `suggestion`. Most formats have their own names for severity levels, so slopvac maps each severity to the nearest name of the format. The mapping is fixed, and the table lists it:
 
 | Format | error | warning | suggestion |
 | --- | --- | --- | --- |
@@ -66,24 +71,28 @@ A finding is an `error`, a `warning` or a `suggestion`. Each format renames them
 | checkstyle | `error` | `warning` | `info` |
 | `github` | `error` | `warning` | `notice` |
 
-In JUnit every finding case passes. Only the document's `gate` case fails, so a dashboard shows a failure when the gate fails, not for each finding.
+JUnit treats findings differently from the other formats. Every finding becomes a test case that passes, and only the document's `gate` case can fail. A dashboard therefore shows a failure when the gate of a document fails, not once for each finding.
 
 ## What each format omits
 
-- `rdjsonl`, `codeclimate` and `checkstyle` place every entry in a file, so they leave out a notice that names no file. Use `json` or `sarif` when you need every notice.
-- `github` prints a notice only for an unsupported file that it names.
-- `sarif` and `rdjsonl` omit the column of a finding that has no span and no origin. A binary-host RDJSONL finding uses column 1 as a file anchor, not as a source column, so do not read it as a position.
-- A report that holds a warning notice sets `executionSuccessful` to `false` in SARIF. The exit code stays as it was.
+Some formats cannot hold every part of the report, so they leave a part out. Check this list before you rely on one of them:
+
+- `rdjsonl`, `codeclimate` and `checkstyle` attach every entry to a file, so they leave out any notice that names no file. Use `json` or `sarif` when you need every notice.
+- `github` prints a notice only when the notice is about an unsupported file and names it.
+- `sarif` and `rdjsonl` omit the column of a finding that has no span and no origin. A finding in a binary host file carries column 1 in RDJSONL as an anchor for the file, not as a source column, so do not read it as a position.
+- When the report holds a warning notice, SARIF sets `executionSuccessful` to `false`. The exit code does not change.
 
 ## Rule links
 
-`rdjsonl` and `sarif` carry a link to the rule page for rules of the built-in `core` plugin. A rule of another plugin has no page and no link.
+`rdjsonl` and `sarif` link each finding to the page of its rule, so a reader can open the explanation from the review. Only rules of the built-in `core` plugin have a page. A rule of another plugin has no page, so its findings carry no link.
 
 ## Pick by destination
 
-- GitHub pull request comments: `rdjsonl`, through [reviewdog](reviewdog-setup.md).
-- GitHub code scanning: `sarif`.
-- GitLab merge request widget: `codeclimate`.
-- A CI test tab: `junit`.
-- Your own tooling: `json`, and check `schema_version`.
-- A person: leave the format unset.
+If you know where the report goes, this list names the format to use:
+
+- For GitHub pull request comments, use `rdjsonl` through [reviewdog](reviewdog-setup.md).
+- For GitHub code scanning, use `sarif`.
+- For the GitLab merge request widget, use `codeclimate`.
+- For the test tab of a CI system, use `junit`.
+- For your own tooling, use `json`, and check its `schema_version` before you read other fields.
+- For a person, leave the format unset, and slopvac picks `pretty` or `text`.
