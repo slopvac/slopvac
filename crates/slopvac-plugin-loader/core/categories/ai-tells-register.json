@@ -149,7 +149,10 @@
           "lean into",
           "lean in",
           "at a high level",
-          "the key insight is"
+          "the key insight is",
+          "leans into",
+          "leaned into",
+          "leaning into"
         ],
         "ignore_case": true
       },
@@ -387,7 +390,16 @@
           "a natural consequence of",
           "naturally follows from",
           "comes for free",
-          "happens by itself"
+          "happens by itself",
+          "fall out naturally",
+          "fell out naturally",
+          "emerge organically",
+          "emerged organically",
+          "emerge naturally",
+          "emerged naturally",
+          "come for free",
+          "came for free",
+          "happened by itself"
         ],
         "ignore_case": true
       },

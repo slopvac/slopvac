@@ -641,6 +641,22 @@ def test_a_match_fields_override_replaces_the_substitutions(
     assert out["match"]["substitutions"] == {"utili[sz]e": "use"}
 
 
+def test_a_match_fields_override_replaces_the_tokens_and_the_all_caps_switch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sha = convert._value_sha256
+    source, rule = _synthetic_override(
+        monkeypatch,
+        match_fields={
+            "tokens": {"source_sha256": sha(None), "value": ["utilize", "utilizes"]},
+            "match_all_caps": {"source_sha256": sha(None), "value": True},
+        },
+    )
+    out = convert.apply_rule_override("cat", source, rule)
+    assert out["match"]["tokens"] == ["utilize", "utilizes"]
+    assert out["match"]["match_all_caps"] is True
+
+
 @pytest.mark.parametrize("group", ["fields", "match_fields"])
 def test_a_drifted_converted_value_rejects_a_field_override(
     monkeypatch: pytest.MonkeyPatch, group: str

@@ -1088,7 +1088,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:experts?|researchers?|analysts?|observers?|critics?|studies|surveys?|reports?|sources?|some|many|most)\\s+(?:agree|say|note|suggest|argue|believe|report|found|indicate|point out|warn)\\b|\\b(?:industry|market|recent)\\s+(?:reports?|studies|research|analysis|data)\\s+(?:shows?|suggests?|indicates?|finds?)\\b|\\bit is (?:widely|generally|commonly) (?:known|believed|accepted|understood|reported)\\b",
+        "pattern": "\\b(?:(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists)|experts?|researchers?|analysts?|observers?|critics?|studies|surveys?|reports?|sources?|some|many|most)\\s+(?:agree|say|note|suggest|argue|believe|report|found|indicate|point out|warn|claim)\\b|(?<!\\bthe\\s)(?<!\\bthese\\s)(?<!\\bthose\\s)(?<!\\bour\\s)(?<!\\btheir\\s)(?<!\\bits\\s)(?<!\\bthis\\s)(?<!\\bthat\\s)\\b(?:(?:many|most|some|several|recent)\\s+)?(?:experts|researchers|analysts|critics|studies|surveys|reports|sources|(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists))\\s+(?:have\\s+)?(?:show|shown|claimed)\\b|\\b(?:industry|market|recent)\\s+(?:reports?|studies|research|analysis|data)\\s+(?:shows?|suggests?|indicates?|finds?)\\b|\\bit is (?:widely|generally|commonly) (?:known|believed|accepted|understood|reported)\\b",
         "ignore_case": true
       },
       "exceptions": [

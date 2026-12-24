@@ -137,8 +137,9 @@ def override_update(override: dict) -> dict:
     update: dict = {}
     if "pattern" in override:
         update["pattern"] = override["pattern"]
-    if "substitutions" in override.get("match_fields", {}):
-        update["substitutions"] = override["match_fields"]["substitutions"]["value"]
+    for name in ("substitutions", "tokens"):
+        if name in override.get("match_fields", {}):
+            update[name] = override["match_fields"][name]["value"]
     if "examples" in override.get("fields", {}):
         update["examples"] = [
             Example(**e) for e in override["fields"]["examples"]["value"]

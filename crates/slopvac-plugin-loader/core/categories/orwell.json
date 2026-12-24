@@ -40,7 +40,29 @@
           "in the realm of",
           "hit the ground running",
           "peel back the layers",
-          "the elephant in the room"
+          "the elephant in the room",
+          "moves the needle",
+          "moved the needle",
+          "moving the needle",
+          "unlocks the power of",
+          "unlocked the power of",
+          "unlocking the power of",
+          "harnesses the power of",
+          "harnessed the power of",
+          "harnessing the power of",
+          "navigates the complexities of",
+          "navigated the complexities of",
+          "navigating the complexities of",
+          "hits the ground running",
+          "hitting the ground running",
+          "peels back the layers",
+          "peeled back the layers",
+          "peeling back the layers",
+          "game changers",
+          "paradigm shifts",
+          "silver bullets",
+          "double-edged swords",
+          "deep dives"
         ]
       },
       "exceptions": [
@@ -137,7 +159,10 @@
           "at this point in time": "now",
           "with respect to": "about",
           "in view of": "because of",
-          "by dint of": "by"
+          "by dint of": "by",
+          "with regard to": "about",
+          "in regard to": "about",
+          "with reference to": "about"
         }
       },
       "exceptions": [

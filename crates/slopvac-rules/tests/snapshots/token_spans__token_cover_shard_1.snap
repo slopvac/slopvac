@@ -2,8 +2,6 @@
 source: crates/slopvac-rules/tests/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
-884	core:ste-verbs.complex-tense	55..62	"has one"
-884	core:ste-verbs.passive-voice	805..816	"be exceeded"
 885	core:ste-verbs.passive-voice	167..179	"is versioned"
 886	core:ste-verbs.passive-voice	11..19	"is split"
 887	core:ste-punctuation.hyphen-missing-in-compound-modifier	263..275	"third party "
@@ -111,3 +109,4 @@ expression: "spans(&core(), &texts, range)"
 926	core:ste-verbs.passive-voice	758..767	"be loaded"
 926	core:ste-verbs.passive-voice	1418..1425	"is read"
 927	core:ste-verbs.passive-voice	11..20	"is cached"
+928	core:ste-verbs.passive-voice	452..463	"was written"

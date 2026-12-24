@@ -383,5 +383,255 @@
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also catches a sentence that opens on the negation: \"Not A, but B\", \"Not A, B\" and the two-fragment \"Not A. B.\" (owner 2026-12-24, slopvac-sc49.4).",
     "source_pattern_sha256": "75d1ca306a7f8803fd9222a797f9934e1f7f71641355c0c2b48d4967b5d37a7c",
     "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)[^,;.!?\\n]{1,60},\\s+(?:but\\b|(?!(?:and|or|so|then|because|if|when|unless|since|as|which|that|though|although|while|yet|but)\\b)[\\w'-]+(?:\\s+[\\w'-]+){0,3}(?=[.!?]))|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:(?:a|an|the)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}\\.\\s+(?-i:A|An|The)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,3}|[\\w'-]+\\.\\s+(?-i:[A-Z])[\\w'-]*)(?=[.!?])"
+  },
+  "orwell.stale-figure": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "100222e7d64bc754046d37e5c0e0178c79797daa10c75bbdccefa38262dd922b",
+        "value": [
+          "tip of the iceberg",
+          "double-edged sword",
+          "low-hanging fruit",
+          "move the needle",
+          "game changer",
+          "paradigm shift",
+          "perfect storm",
+          "silver bullet",
+          "holy grail",
+          "secret sauce",
+          "deep dive",
+          "at the end of the day",
+          "a testament to",
+          "unlock the power of",
+          "harness the power of",
+          "navigate the complexities of",
+          "in the realm of",
+          "hit the ground running",
+          "peel back the layers",
+          "the elephant in the room",
+          "moves the needle",
+          "moved the needle",
+          "moving the needle",
+          "unlocks the power of",
+          "unlocked the power of",
+          "unlocking the power of",
+          "harnesses the power of",
+          "harnessed the power of",
+          "harnessing the power of",
+          "navigates the complexities of",
+          "navigated the complexities of",
+          "navigating the complexities of",
+          "hits the ground running",
+          "hitting the ground running",
+          "peels back the layers",
+          "peeled back the layers",
+          "peeling back the layers",
+          "game changers",
+          "paradigm shifts",
+          "silver bullets",
+          "double-edged swords",
+          "deep dives"
+        ]
+      }
+    }
+  },
+  "prose-promotion.promotional-verbs": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "88509ade723e5c683ff0a22b766d20a6c1fb7f2c869688838336580d963029e0",
+        "value": [
+          "showcase",
+          "showcases",
+          "showcasing",
+          "embark",
+          "embarks",
+          "embarking",
+          "foster",
+          "fosters",
+          "fostering",
+          "spearhead",
+          "spearheads",
+          "spearheading",
+          "showcased",
+          "embarked",
+          "fostered",
+          "spearheaded"
+        ]
+      }
+    }
+  },
+  "prose-discipline.marketing-lexicon": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "667b7fbcc4d5b36aa8b419e722d7c3c7be5e422f8b3909a87ac93187dbeb3b06",
+        "value": [
+          "effortless",
+          "effortlessly",
+          "turnkey",
+          "best-in-class",
+          "game-changing",
+          "revolutionary",
+          "next-generation",
+          "supercharge",
+          "supercharged",
+          "unleash",
+          "unleashes",
+          "empower",
+          "empowers",
+          "delightful",
+          "magical",
+          "beautifully",
+          "stunning",
+          "unparalleled",
+          "unmatched",
+          "premier",
+          "first-class",
+          "top-tier",
+          "hassle-free",
+          "pain-free",
+          "zero-effort",
+          "future-proof",
+          "bulletproof",
+          "rock-solid",
+          "blazing",
+          "buttery smooth",
+          "dead simple",
+          "insanely fast",
+          "ridiculously easy",
+          "supercharges",
+          "supercharging",
+          "unleashed",
+          "unleashing",
+          "empowered",
+          "empowering"
+        ]
+      }
+    }
+  },
+  "ai-tells-register.organic-consequence-core": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "ee4e41d25eb368ed9d6d96b2c10b8b14e0dbcdcce302de8b4f07bcd4cb95fff3",
+        "value": [
+          "falls out naturally",
+          "falls out of",
+          "emerges organically",
+          "emerges naturally",
+          "a natural consequence of",
+          "naturally follows from",
+          "comes for free",
+          "happens by itself",
+          "fall out naturally",
+          "fell out naturally",
+          "emerge organically",
+          "emerged organically",
+          "emerge naturally",
+          "emerged naturally",
+          "come for free",
+          "came for free",
+          "happened by itself"
+        ]
+      }
+    }
+  },
+  "ai-tells-register.corporate-analytic-filler-core": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "0762157700b75304ea77ee0b5fe1b6e0258497738302402b6660b077846038b5",
+        "value": [
+          "at its core",
+          "it's worth noting",
+          "it is worth noting",
+          "worth noting that",
+          "importantly",
+          "more importantly",
+          "nuanced",
+          "lean into",
+          "lean in",
+          "at a high level",
+          "the key insight is",
+          "leans into",
+          "leaned into",
+          "leaning into"
+        ]
+      }
+    }
+  },
+  "ste-words.slang-or-jargon-term": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "e2d71fdba958102b67e46683cce8593b1b3708f90905fc757f45430e2d62f69b",
+        "value": [
+          "footgun",
+          "gotcha",
+          "hacky",
+          "kludge",
+          "jank",
+          "janky",
+          "yak shaving",
+          "bikeshed",
+          "bikeshedding",
+          "dogfood",
+          "dogfooding",
+          "nuke",
+          "blow away",
+          "yeet",
+          "magic sauce",
+          "secret sauce",
+          "happy path",
+          "wonky",
+          "flaky-ish",
+          "footguns",
+          "gotchas",
+          "kludges",
+          "nukes",
+          "nuked",
+          "nuking",
+          "blows away",
+          "blew away",
+          "blown away",
+          "blowing away",
+          "yeeted",
+          "dogfooded",
+          "bikesheds"
+        ]
+      }
+    }
+  },
+  "orwell.compound-preposition": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x map adds with regard to, in regard to and with reference to (slopvac-sc49.6).",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "c5a84b40cfd653e228233eb144cb4e106c22665b9db34e712d7fd67a5e019800",
+        "value": {
+          "due to the fact that": "because",
+          "in spite of the fact that": "although",
+          "despite the fact that": "although",
+          "in the event that": "if",
+          "for the purpose of": "to",
+          "in order to": "to",
+          "prior to": "before",
+          "subsequent to": "after",
+          "at this point in time": "now",
+          "with respect to": "about",
+          "in view of": "because of",
+          "by dint of": "by",
+          "with regard to": "about",
+          "in regard to": "about",
+          "with reference to": "about"
+        }
+      }
+    }
+  },
+  "ai-tells-structure.vague-attribution-core": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern adds a quantified group noun (\"many developers say\"), claim, and a bare plural source that shows (\"studies show\") (slopvac-sc49.6).",
+    "source_pattern_sha256": "538a164eceb8baf5436d468b19087d05b37abe05e692eda0c7d710020e60c681",
+    "pattern": "\\b(?:(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists)|experts?|researchers?|analysts?|observers?|critics?|studies|surveys?|reports?|sources?|some|many|most)\\s+(?:agree|say|note|suggest|argue|believe|report|found|indicate|point out|warn|claim)\\b|(?<!\\bthe\\s)(?<!\\bthese\\s)(?<!\\bthose\\s)(?<!\\bour\\s)(?<!\\btheir\\s)(?<!\\bits\\s)(?<!\\bthis\\s)(?<!\\bthat\\s)\\b(?:(?:many|most|some|several|recent)\\s+)?(?:experts|researchers|analysts|critics|studies|surveys|reports|sources|(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists))\\s+(?:have\\s+)?(?:show|shown|claimed)\\b|\\b(?:industry|market|recent)\\s+(?:reports?|studies|research|analysis|data)\\s+(?:shows?|suggests?|indicates?|finds?)\\b|\\bit is (?:widely|generally|commonly) (?:known|believed|accepted|understood|reported)\\b"
   }
 }

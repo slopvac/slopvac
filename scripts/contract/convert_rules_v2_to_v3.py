@@ -465,7 +465,7 @@ OVERRIDE_RULE_FIELDS = frozenset(
 # The 3.x-only rule keys that the 2.x YAML never has: an override adds them, guarded by the
 # hash of an absent value.
 OVERRIDE_TEXT_FIELDS = frozenset({"message", "what", "why"})
-OVERRIDE_MATCH_FIELDS = frozenset({"substitutions"})
+OVERRIDE_MATCH_FIELDS = frozenset({"substitutions", "tokens", "match_all_caps"})
 
 
 def _value_sha256(value: object) -> str:

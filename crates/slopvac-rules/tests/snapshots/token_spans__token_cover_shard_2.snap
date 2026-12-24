@@ -2,7 +2,6 @@
 source: crates/slopvac-rules/tests/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
-928	core:ste-verbs.passive-voice	452..463	"was written"
 929	core:ste-verbs.passive-voice	149..157	"is given"
 930	core:ste-verbs.complex-tense	655..665	"is missing"
 930	core:ste-verbs.passive-voice	676..683	"be read"
