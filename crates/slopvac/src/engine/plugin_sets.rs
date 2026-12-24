@@ -138,8 +138,8 @@ pub(crate) struct PluginSets {
     /// Whether the run checked its `--category` and `--disable` names against every catalogue
     /// ([`Self::check_selection`]).
     selection_checked: bool,
-    /// The id of each plugin that a prepared config lists, whether or not its set loaded.
-    listed: BTreeSet<String>,
+    /// The id of each plugin that a config lists whose set failed to load.
+    failed: BTreeSet<String>,
 }
 
 /// How the catalogues of a run take each config's `[formats]` mappings.
@@ -193,7 +193,7 @@ impl PluginSets {
             upgrade: UpgradeHelp::default(),
             reserved: Vec::new(),
             selection_checked: false,
-            listed: BTreeSet::new(),
+            failed: BTreeSet::new(),
         }
     }
 
@@ -228,7 +228,7 @@ impl PluginSets {
             upgrade,
             reserved: crate::lint_settings::declared_contexts(),
             selection_checked: false,
-            listed: BTreeSet::new(),
+            failed: BTreeSet::new(),
         })
     }
 
@@ -263,15 +263,29 @@ impl PluginSets {
     }
 
     /// The catalogue of `config`: the core one for a config with no plugin and no `[formats]`,
-    /// else one of its own.
+    /// else one of its own. When it fails, the plugins that the config lists join
+    /// [`Self::failed`].
     fn build(
         &mut self,
         config: &LoadedConfig,
         shown: &dyn Fn(&Path) -> String,
     ) -> Result<usize, Failure> {
         let plugins = RunPlugins::of(Some(config))?;
-        self.listed
-            .extend(plugins.ids().iter().map(ToString::to_string));
+        let ids: Vec<String> = plugins.ids().iter().map(ToString::to_string).collect();
+        let built = self.build_from(config, plugins, shown);
+        if built.is_err() {
+            self.failed.extend(ids);
+        }
+        built
+    }
+
+    /// [`Self::build`] once the plugins of `config` are read.
+    fn build_from(
+        &mut self,
+        config: &LoadedConfig,
+        plugins: RunPlugins,
+        shown: &dyn Fn(&Path) -> String,
+    ) -> Result<usize, Failure> {
         let plugins = match self.formats {
             Formats::Ignored => plugins.without_formats(),
             Formats::Routed { offline } => plugins.offline(offline),
@@ -350,7 +364,7 @@ impl PluginSets {
 
     /// Check the `--category` and `--disable` names of `cli` against every catalogue of a
     /// data-plugin run, once its configs are prepared: each name must select in one of them, or
-    /// be qualified with a plugin that a config lists, whose set may have failed to load. It
+    /// be qualified with a plugin of a config whose set failed to load. It
     /// then selects nothing in a catalogue that lacks it. A run with one catalogue checks each
     /// name against it as it builds the settings.
     ///
@@ -362,7 +376,7 @@ impl PluginSets {
         }
         crate::lint_settings::check_selection(
             &self.catalogs().collect::<Vec<_>>(),
-            &self.listed,
+            &self.failed,
             cli,
         )?;
         self.selection_checked = true;

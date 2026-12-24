@@ -583,9 +583,50 @@ fn a_selector_of_one_plugin_set_leaves_the_inputs_of_another_linted() {
     assert_eq!(only.findings("b/y.md"), []);
 
     let unknown = tree.lint(".", &["--disable", "nosuch:c.r0", "a/x.md", "b/y.md"]);
-    assert_eq!(unknown.code, Some(2), "{}", unknown.text);
-    assert!(!unknown.has_doc("a/x.md") && !unknown.has_doc("b/y.md"));
-    assert!(unknown.stderr.contains("nosuch:c.r0"), "{}", unknown.stderr);
+    assert_selection_unknown(&unknown, "nosuch:c.r0");
+}
+
+/// Assert that `run` stopped with the usage error of the unknown selector `name`: exit 2, a
+/// report with no document and one `usage` notice whose message names `name`.
+fn assert_selection_unknown(run: &Run, name: &str) {
+    assert_eq!(run.code, Some(2), "{}", run.text);
+    assert_eq!(
+        run.report["documents"],
+        serde_json::json!([]),
+        "{}",
+        run.text
+    );
+    let message = format!("unknown category or rule {name:?}; see `slopvac rules`");
+    assert_eq!(
+        run.report["notices"],
+        serde_json::json!([{"code": "usage", "level": "warning", "message": message}]),
+        "{}",
+        run.text
+    );
+}
+
+/// The selector exception for a failed set covers only the plugins of that set: `a/`'s
+/// plugin `alpha` loaded and `c/`'s set failed, so `--disable alpha:c.typo` and
+/// `--category alpha:typo` are still unknown selectors.
+#[test]
+fn a_typo_qualified_with_a_loaded_plugin_is_an_unknown_selector() {
+    let tree = Tree::new();
+    tree.data_project("a", "alpha", "alphaword");
+    tree.project(
+        "c",
+        "",
+        &["beta"],
+        &[Plugin::new("beta", "betaword")],
+        false,
+    );
+    for dir in ["a", "c"] {
+        tree.write(&format!("{dir}/x.md"), DOC);
+    }
+
+    for flag in [["--disable", "alpha:c.typo"], ["--category", "alpha:typo"]] {
+        let run = tree.lint(".", &[flag[0], flag[1], "a/x.md", "c/x.md"]);
+        assert_selection_unknown(&run, flag[1]);
+    }
 }
 
 /// A selector of a plugin whose set failed to load is not unknown: `b/`'s plugin `beta` is

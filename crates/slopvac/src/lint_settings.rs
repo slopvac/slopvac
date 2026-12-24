@@ -1445,7 +1445,7 @@ fn selection_unknown(name: &str) -> CliError {
 
 /// Check each `--category` and `--disable` name of `cli` against `catalogs`, the catalogues
 /// of a run's plugin sets: each name must select in at least one of them, or be qualified
-/// with a plugin of `listed`, which a config lists though its set may not have loaded. A bare
+/// with a plugin of `failed`, which a config lists though its set did not load. A bare
 /// name that two plugins of one catalogue share is an error.
 ///
 /// # Errors
@@ -1453,13 +1453,13 @@ fn selection_unknown(name: &str) -> CliError {
 /// name.
 pub(crate) fn check_selection(
     catalogs: &[&Catalog],
-    listed: &std::collections::BTreeSet<String>,
+    failed: &std::collections::BTreeSet<String>,
     cli: &Overrides,
 ) -> Result<(), CliError> {
     for name in cli.disable.iter().chain(&cli.only_categories) {
         let mut found = name
             .split_once(':')
-            .is_some_and(|(plugin, _)| listed.contains(plugin));
+            .is_some_and(|(plugin, _)| failed.contains(plugin));
         for rules in catalogs {
             found |= select_one(rules, name)?.is_some();
         }
