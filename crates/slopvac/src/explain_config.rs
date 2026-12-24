@@ -75,7 +75,7 @@ impl Document {
 
 /// The resolved config of one input.
 #[derive(Debug, Serialize, JsonSchema)]
-#[schemars(transform = x_extensions)]
+#[schemars(transform = x_extensions, transform = optional_plugin_set)]
 pub struct ExplainInput {
     /// The input as a report names it: relative to the working directory, `<external>/<file
     /// name>` outside it, `<stdin>` for standard input.
@@ -101,6 +101,44 @@ pub struct ExplainInput {
     /// Whether the input's front matter and inline directives took part in resolution. False
     /// when `[frontmatter] enabled = false` turns both off.
     front_matter_resolved: bool,
+    /// The plugin set whose rules the input takes (config.md, section 1.3.5).
+    // Always printed, but optional in the schema: see `optional_plugin_set`.
+    plugin_set: ExplainPluginSet,
+}
+
+/// Drop `plugin_set` from the required keys of the [`ExplainInput`] schema. The field came
+/// after v3 was published, and a v3 schema change is additive only (policies.md), so a v3
+/// document without it stays valid; the binary still prints it on every input.
+fn optional_plugin_set(schema: &mut Schema) {
+    if let Some(required) = schema
+        .get_mut("required")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        required.retain(|key| key != "plugin_set");
+    }
+}
+
+/// The plugin set of an input: the config whose `[[plugins]]` list loaded, and each plugin of
+/// that list with the digest that its lock pins.
+#[derive(Debug, Default, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub struct ExplainPluginSet {
+    /// The config file whose `[[plugins]]` list the input takes, as the report shows a path;
+    /// `null` for the core set, which loads no plugin.
+    config: Option<ShownPath>,
+    /// Each plugin of the list, in list order.
+    plugins: Vec<ExplainPlugin>,
+}
+
+/// One plugin of a plugin set.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+pub struct ExplainPlugin {
+    /// The plugin id.
+    #[schemars(length(min = 1))]
+    id: String,
+    /// The content digest that the lock pins for it; empty when the lock has no entry for it.
+    digest: String,
 }
 
 impl ExplainInput {
@@ -158,7 +196,33 @@ impl ExplainInput {
             },
             configured_rules: configured,
             front_matter_resolved: false,
+            plugin_set: ExplainPluginSet::default(),
         }
+    }
+
+    /// The same record, taking its rules from the plugin set `set`, whose config file shows
+    /// relative to `cwd`.
+    #[must_use]
+    pub(crate) fn with_plugin_set(
+        mut self,
+        set: &crate::engine::plugin_sets::SetInfo,
+        cwd: &std::path::Path,
+    ) -> Self {
+        self.plugin_set = ExplainPluginSet {
+            config: set
+                .config
+                .as_deref()
+                .map(|file| ShownPath(crate::redact::shown_path(file, cwd))),
+            plugins: set
+                .plugins
+                .iter()
+                .map(|(id, digest)| ExplainPlugin {
+                    id: id.clone(),
+                    digest: digest.clone(),
+                })
+                .collect(),
+        };
+        self
     }
 
     /// The same record, saying whether the input's front matter and inline directives took

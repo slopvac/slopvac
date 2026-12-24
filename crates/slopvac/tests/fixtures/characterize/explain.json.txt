@@ -590,7 +590,11 @@ exit: Some(2)
           }
         }
       ],
-      "front_matter_resolved": true
+      "front_matter_resolved": true,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     },
     {
       "path": "ok.md",
@@ -1178,7 +1182,11 @@ exit: Some(2)
           }
         }
       ],
-      "front_matter_resolved": true
+      "front_matter_resolved": true,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     },
     {
       "path": "good.docx",
@@ -1766,7 +1774,11 @@ exit: Some(2)
           }
         }
       ],
-      "front_matter_resolved": true
+      "front_matter_resolved": true,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     },
     {
       "path": "dir/a.md",
@@ -2354,7 +2366,11 @@ exit: Some(2)
           }
         }
       ],
-      "front_matter_resolved": true
+      "front_matter_resolved": true,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     },
     {
       "path": "dir/b.md",
@@ -2942,7 +2958,11 @@ exit: Some(2)
           }
         }
       ],
-      "front_matter_resolved": true
+      "front_matter_resolved": true,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     },
     {
       "path": "walk/w.md",
@@ -3530,7 +3550,11 @@ exit: Some(2)
           }
         }
       ],
-      "front_matter_resolved": true
+      "front_matter_resolved": true,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     },
     {
       "path": "aa/aa.md",
@@ -4117,7 +4141,11 @@ exit: Some(2)
           }
         }
       ],
-      "front_matter_resolved": true
+      "front_matter_resolved": true,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     }
   ]
 }

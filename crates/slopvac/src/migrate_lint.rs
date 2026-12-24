@@ -132,11 +132,11 @@ impl Configure for MigrateConfigure {
         // before it reads the file, so such a link, a dangling one included, stops the
         // comparison as incomplete and names the link.
         let loaded = Self::loaded(config_dir, config, layers)?;
-        // A lint run loads the plugins that its root config lists (config.md, section 1.3.1),
-        // and the comparison loads none, so it cannot resolve genres, styles and rules as that
-        // run does. It stops as incomplete instead of reading the documents with the core packs
-        // alone. A nested config's list does not count, since lint reads plugins from the run
-        // root only.
+        // A lint run loads the plugins that its root config lists, and in a data-plugin run
+        // those that each input's own config lists (config.md, section 1.3.5). The comparison
+        // loads none, so it cannot resolve genres, styles and rules as that run does. It stops
+        // as incomplete instead of reading the documents with the core packs alone. The
+        // comparison checks the root config and each config that covers a document this way.
         let plugins = RunPlugins::of(Some(&loaded)).map_err(lint_error)?;
         if plugins.is_empty() {
             return Ok(());

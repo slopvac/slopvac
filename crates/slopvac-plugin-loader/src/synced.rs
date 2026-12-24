@@ -1127,6 +1127,46 @@ impl Packs {
         reserved: &[String],
         built_in: &[&RuleSet],
     ) -> Result<Self, SyncedError> {
+        Self::with_synced_charging(
+            requested,
+            lock,
+            project_root,
+            store,
+            trust,
+            policy,
+            revocations,
+            floors,
+            &mut Budget::new(limits),
+            reserved,
+            built_in,
+        )
+    }
+
+    /// Like [`Packs::with_synced_within`], charging `budget`, which a run shares between the
+    /// loads of its configs. Each load charges `budget` for each plugin it reads and compiles,
+    /// before it compiles that plugin, so the run's limits count every plugin of every load. A
+    /// plugin pattern whose JIT code no longer fits the run's JIT allowance compiles for the
+    /// interpreter. The embedded core is charged once, by the first load that charges `budget`.
+    ///
+    /// # Errors
+    /// As [`Packs::with_synced`], and a run budget that a load would cross.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a load takes its lock, root, store, trust, keys, revocations, floors, budget and built-in rules apart"
+    )]
+    pub fn with_synced_charging(
+        requested: &[PackId],
+        lock: &Lockfile,
+        project_root: &Path,
+        store: &Store,
+        trust: &dyn TrustQuery,
+        policy: &KeyPolicy,
+        revocations: &Revocations,
+        floors: &ProvenanceStore,
+        budget: &mut Budget,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+    ) -> Result<Self, SyncedError> {
         Self::assemble(
             requested,
             lock,
@@ -1136,7 +1176,7 @@ impl Packs {
             policy,
             revocations,
             floors,
-            limits,
+            budget,
             reserved,
             built_in,
             LoadFor::Run,
@@ -1180,10 +1220,10 @@ impl Packs {
             revocations,
             floors,
             // The prime command matches no text, so its patterns need no JIT code.
-            Limits {
+            &mut Budget::new(Limits {
                 run_jit_bytes: 0,
                 ..Limits::default()
-            },
+            }),
             reserved,
             &[],
             LoadFor::Prime,
@@ -1203,16 +1243,20 @@ impl Packs {
         policy: &KeyPolicy,
         revocations: &Revocations,
         floors: &ProvenanceStore,
-        limits: Limits,
+        budget: &mut Budget,
         reserved: &[String],
         built_in: &[&RuleSet],
         load_for: LoadFor,
     ) -> Result<Self, SyncedError> {
-        let mut budget = Budget::new(limits);
-        let mut packs = vec![LoadedPack::load_embedded_core(
-            &mut budget,
-            &CompileOptions::default(),
-        )?];
+        let limits = *budget.limits();
+        // A later load of the run reads the core again, under a budget of its own, so the run
+        // budget counts the core once.
+        let core = if budget.charge_core_once() {
+            LoadedPack::load_embedded_core(&mut Budget::new(limits), &CompileOptions::default())?
+        } else {
+            LoadedPack::load_embedded_core(budget, &CompileOptions::default())?
+        };
+        let mut packs = vec![core];
         packs.extend(load_inner(
             requested,
             lock,
@@ -1222,7 +1266,7 @@ impl Packs {
             policy,
             revocations,
             floors,
-            &mut budget,
+            budget,
             load_for,
             #[cfg(feature = "test-support")]
             None,

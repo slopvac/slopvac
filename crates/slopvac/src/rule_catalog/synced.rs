@@ -8,8 +8,8 @@ use std::sync::Arc;
 use slopvac_agents::prime::PluginNote;
 use slopvac_config::{LoadedConfig, UpgradeHelp};
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
-use slopvac_plugin_loader::{Packs, SyncedError, TrustQueryError};
-use slopvac_plugins::lock::read_project_lock;
+use slopvac_plugin_loader::{Budget, Packs, SyncedError, TrustQueryError};
+use slopvac_plugins::lock::{Lockfile, read_project_lock};
 use slopvac_plugins::provenance::ProvenanceError;
 use slopvac_plugins::sync::Store;
 use slopvac_plugins::trust::TrustEnv;
@@ -155,18 +155,85 @@ impl RunPlugins {
         built_in: &[&RuleSet],
         purpose: Purpose,
     ) -> Result<Synced, Refused> {
+        self.load_locked(reserved, built_in, purpose)
+            .map(|(synced, _)| synced)
+    }
+
+    /// As [`RunPlugins::load_typed`], with the lock the load checked against: `None` when no
+    /// plugin is listed, so no lock is read.
+    ///
+    /// # Errors
+    /// As [`RunPlugins::load_typed`].
+    pub(crate) fn load_locked(
+        &self,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+        purpose: Purpose,
+    ) -> Result<(Synced, Option<Lockfile>), Refused> {
         if self.ids.is_empty() {
-            // No plugin claims a format, so a mapping can name a built-in extractor only.
+            return Ok((self.synced_from(None, purpose)?, None));
+        }
+        let lock = self.lock()?;
+        let packs = self.packs(
+            &lock,
+            reserved,
+            built_in,
+            &mut Budget::new(purpose.limits()),
+        )?;
+        Ok((
+            self.synced_from(Some(Arc::new(packs)), purpose)?,
+            Some(lock),
+        ))
+    }
+
+    /// The lock under the root of these plugins, read once by the bounded lock reader.
+    ///
+    /// # Errors
+    /// `plugins-lock-unreadable` or `plugins-lock-invalid`, as the reader refuses it.
+    pub(crate) fn lock(&self) -> Result<Lockfile, CliError> {
+        read_project_lock(&self.root, false)
+            .map_err(|e| CliError::escaping(e.code(), &e.to_string()))
+    }
+
+    /// The checked load of the listed plugins under `lock`, the lock that [`Self::lock`] read,
+    /// as [`RunPlugins::load_typed`] loads them, charging `budget`, the rule-load budget that
+    /// the loads of one run share. The limits of `budget` hold the JIT allowance of the run's
+    /// purpose ([`Purpose::limits`]).
+    ///
+    /// # Errors
+    /// As [`RunPlugins::load_typed`], and `rules-budget-exceeded` when the load would cross a
+    /// limit of the run budget.
+    pub(crate) fn packs(
+        &self,
+        lock: &Lockfile,
+        reserved: &[String],
+        built_in: &[&RuleSet],
+        budget: &mut Budget,
+    ) -> Result<Packs, Refused> {
+        self.checked(lock, reserved, LoadFor::Run(built_in), budget)
+    }
+
+    /// What `packs`, the checked load of these plugins, adds to the built-in catalogue, with
+    /// the routes of these plugins' `[formats]` for `purpose`. With no load, no plugin claims
+    /// a format, so a mapping can name a built-in extractor only.
+    ///
+    /// # Errors
+    /// As [`RunPlugins::load_typed`], after the load.
+    pub(crate) fn synced_from(
+        &self,
+        packs: Option<Arc<Packs>>,
+        purpose: Purpose,
+    ) -> Result<Synced, Refused> {
+        let Some(packs) = packs else {
             super::formats::Routing::new(None, &self.formats, purpose)?;
             return Ok(Synced::default());
-        }
-        let packs = self.checked(reserved, LoadFor::Run(built_in, purpose))?;
+        };
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
         let terms = crate::lint_terms::plugin_terms(&self.ids, packs.packs(), &self.upgrade)?;
         let ignored = packs.ignored_settings();
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
-        let context = RunContext::of(Arc::new(packs), &self.ids, &self.formats, purpose)?;
+        let context = RunContext::of(packs, &self.ids, &self.formats, purpose)?;
         Ok(Synced {
             sets,
             not_applied,
@@ -174,6 +241,28 @@ impl RunPlugins {
             ignored,
             context: Some(context),
         })
+    }
+
+    /// The project root whose lock pins these plugins.
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The ids these plugins list, in config order.
+    pub(crate) fn ids(&self) -> &[PackId] {
+        &self.ids
+    }
+
+    /// Whether the config sets `[formats]`, `[hooks]` or `[hooks.options]`, which its routes
+    /// and option checks read.
+    pub(crate) fn maps_formats(&self) -> bool {
+        self.formats.config().is_some()
+    }
+
+    /// Whether the config names a code route: a `[hooks]` route or a `[formats]` mapping to a
+    /// plugin hook.
+    pub(crate) fn has_routes(&self) -> bool {
+        !self.formats.routes().is_empty()
     }
 
     /// The `prime` snippets of each listed plugin and of each plugin it requires, in dependency
@@ -189,16 +278,26 @@ impl RunPlugins {
             return Ok(Vec::new());
         }
         let packs = self
-            .checked(reserved, LoadFor::Prime)
+            .checked(
+                &self.lock()?,
+                reserved,
+                LoadFor::Prime,
+                &mut Budget::default(),
+            )
             .map_err(|r| *r.error)?;
         Ok(packs.prime_snippets().map(PluginNote::from).collect())
     }
 
-    /// The core pack and the listed plugins, through the checked load for `load_for`: the lock
-    /// pin, the provenance floor, the revocations and the trust answer each apply.
-    fn checked(&self, reserved: &[String], load_for: LoadFor<'_>) -> Result<Packs, Refused> {
-        let lock = read_project_lock(&self.root, false)
-            .map_err(|e| CliError::escaping(e.code(), &e.to_string()))?;
+    /// The core pack and the listed plugins under `lock`, through the checked load for
+    /// `load_for`: the lock pin, the provenance floor, the revocations and the trust answer each
+    /// apply.
+    fn checked(
+        &self,
+        lock: &Lockfile,
+        reserved: &[String],
+        load_for: LoadFor<'_>,
+        budget: &mut Budget,
+    ) -> Result<Packs, Refused> {
         #[cfg(not(test))]
         let env: &dyn crate::env::Env = &crate::env::SystemEnv;
         #[cfg(test)]
@@ -232,22 +331,22 @@ impl RunPlugins {
         // keys it on the same project root as the `plugins` commands.
         let floors = slopvac_plugins::provenance::ProvenanceStore::open(&dirs.state_dir);
         let loaded = match load_for {
-            LoadFor::Run(built_in, purpose) => Packs::with_synced_within(
+            LoadFor::Run(built_in) => Packs::with_synced_charging(
                 &self.ids,
-                &lock,
+                lock,
                 &self.root,
                 &store,
                 &trust,
                 &policy,
                 &revocations,
                 &floors,
-                purpose.limits(),
+                budget,
                 reserved,
                 built_in,
             ),
             LoadFor::Prime => Packs::with_synced_for_prime(
                 &self.ids,
-                &lock,
+                lock,
                 &self.root,
                 &store,
                 &trust,
@@ -288,9 +387,9 @@ impl RunPlugins {
 /// What a checked load reads the plugins for.
 #[derive(Debug, Clone, Copy)]
 enum LoadFor<'a> {
-    /// A run for a purpose, whose plugin rules may not take the local id of a rule in the
-    /// built-in sets.
-    Run(&'a [&'a RuleSet], Purpose),
+    /// A run, whose plugin rules may not take the local id of a rule in the built-in sets. The
+    /// run budget's limits decide the JIT allowance of the purpose.
+    Run(&'a [&'a RuleSet]),
     /// The prime command, which also reads each plugin's `prime` snippets.
     Prime,
 }

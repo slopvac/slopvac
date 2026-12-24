@@ -64,6 +64,10 @@ pub struct Overrides {
     /// The mode of the run: `--mode`, else the `mode` of the root config, else prose. One value
     /// for every file, so a nested config's `mode` is not read.
     pub mode: Option<slopvac_engine::Mode>,
+    /// Whether the run checked each `--category` and `--disable` name against every catalogue
+    /// of its plugin sets (`check_selection`). A name then selects nothing in a catalogue
+    /// that does not define it, rather than stopping the run.
+    pub selection_checked: bool,
 }
 
 /// Where the mode of a run came from.
@@ -482,6 +486,33 @@ pub(crate) fn config_files(config: &LoadedConfig) -> Vec<(String, bool)> {
 /// `styles` entry that does not ship.
 pub fn validate(config: &LoadedConfig, rules: &Catalog) -> Result<Vec<Notice>, CliError> {
     validate_located(config, rules).map_err(|located| located.error)
+}
+
+/// As [`validate`], for a config whose plugins the run does not load, against `core`, the
+/// core catalogue: only the `rules` and `categories` keys qualified with `core:` are checked,
+/// since a bare key or a key of another plugin may name what an unloaded plugin defines.
+/// Styles, plugin layers and the blocklist notice are not checked.
+///
+/// # Errors
+/// `config-unknown-category` for a `core:` category that the core does not define.
+pub(crate) fn validate_core_keys(
+    config: &LoadedConfig,
+    core: &Catalog,
+) -> Result<Vec<Notice>, CliError> {
+    let is_core = |setting: &&Setting| {
+        matches!(setting.path.as_slice(), [head, key, ..]
+            if (head == "rules" || head == "categories") && key.starts_with("core:"))
+    };
+    let mut notes = RuleNotes::default();
+    for file in &config.files {
+        let blocks = file.blocks.iter().map(|block| &block.settings);
+        for settings in std::iter::once(&file.settings).chain(blocks) {
+            let core_keys: Vec<Setting> = settings.iter().filter(is_core).cloned().collect();
+            check_names(&core_keys, core, &config.root, &mut notes)
+                .map_err(|located| located.error)?;
+        }
+    }
+    rule_notices(notes)
 }
 
 /// As [`validate`], with the place of a failure.
@@ -1405,23 +1436,65 @@ enum Selected {
 }
 
 /// What a `--category` or `--disable` name selects: a category, or a rule in either form.
-/// A qualified name keeps its plugin, and a bare name that two plugins share is an error.
-fn selected(rules: &Catalog, names: &[String]) -> Result<Vec<Selected>, CliError> {
+/// A qualified name keeps its plugin, and a bare name that two plugins share is an error. A
+/// name that `rules` does not define is an error unless `checked`: the run found it in another
+/// catalogue of its plugin sets ([`check_selection`]), so it selects nothing here.
+fn selected(rules: &Catalog, names: &[String], checked: bool) -> Result<Vec<Selected>, CliError> {
     let mut out = Vec::new();
     for name in names {
-        // A renamed rule id is read as the new one; `override_notices` reports it.
-        let name = slopvac_model::renamed_rule(name).map_or(name.as_str(), |new| new);
-        if let Some(category) = category_of(rules, name)? {
-            out.push(Selected::Category(category));
-        } else if let Some(id) = rule_id_of(rules, name)? {
-            out.push(Selected::Rule(id));
-        } else {
-            return Err(IoMessage::usage(&IoMessage::SelectionUnknown {
-                name: format!("{name:?}"),
-            }));
+        match select_one(rules, name)? {
+            Some(selected) => out.push(selected),
+            None if checked => {}
+            None => return Err(selection_unknown(name)),
         }
     }
     Ok(out)
+}
+
+/// What the `--category` or `--disable` name `name` selects in `rules`, `None` when it
+/// defines no such category or rule.
+fn select_one(rules: &Catalog, name: &str) -> Result<Option<Selected>, CliError> {
+    // A renamed rule id is read as the new one; `override_notices` reports it.
+    let name = slopvac_model::renamed_rule(name).map_or(name, |new| new);
+    if let Some(category) = category_of(rules, name)? {
+        return Ok(Some(Selected::Category(category)));
+    }
+    Ok(rule_id_of(rules, name)?.map(Selected::Rule))
+}
+
+/// The usage error of a `--category` or `--disable` name that selects nothing.
+fn selection_unknown(name: &str) -> CliError {
+    let name = slopvac_model::renamed_rule(name).map_or(name, |new| new);
+    IoMessage::usage(&IoMessage::SelectionUnknown {
+        name: format!("{name:?}"),
+    })
+}
+
+/// Check each `--category` and `--disable` name of `cli` against `catalogs`, the catalogues
+/// of a run's plugin sets: each name must select in at least one of them, or be qualified
+/// with a plugin of `failed`, which a config lists though its set did not load. A bare
+/// name that two plugins of one catalogue share is an error.
+///
+/// # Errors
+/// The usage error of the first name that no catalogue defines, or the ambiguity error of a
+/// name.
+pub(crate) fn check_selection(
+    catalogs: &[&Catalog],
+    failed: &std::collections::BTreeSet<String>,
+    cli: &Overrides,
+) -> Result<(), CliError> {
+    for name in cli.disable.iter().chain(&cli.only_categories) {
+        let mut found = name
+            .split_once(':')
+            .is_some_and(|(plugin, _)| failed.contains(plugin));
+        for rules in catalogs {
+            found |= select_one(rules, name)?.is_some();
+        }
+        if !found {
+            return Err(selection_unknown(name));
+        }
+    }
+    Ok(())
 }
 
 /// Whether the level came from a rule definition, a style or the genre chain, which the
@@ -1679,6 +1752,7 @@ fn turned_off_on_the_command_line(
     rules: &Catalog,
     disabled: &[Selected],
     only: &[Selected],
+    only_given: bool,
 ) -> HashSet<CategoryName> {
     let copies = || {
         rules.sets().iter().flat_map(|set| {
@@ -1702,7 +1776,7 @@ fn turned_off_on_the_command_line(
             let disabled_whole = disabled
                 .iter()
                 .any(|n| matches!(n, Selected::Category(c) if c == name));
-            disabled_whole || (!only.is_empty() && !kept.contains(name))
+            disabled_whole || (only_given && !kept.contains(name))
         })
         .collect()
 }
@@ -1826,9 +1900,13 @@ fn build_keyed(
     let mut origins = Vec::new();
 
     let shift = severity_shift(resolved);
-    let disabled = selected(rules, &cli.disable)?;
-    let only = selected(rules, &cli.only_categories)?;
-    let off_on_the_command_line = turned_off_on_the_command_line(rules, &disabled, &only);
+    let disabled = selected(rules, &cli.disable, cli.selection_checked)?;
+    let only = selected(rules, &cli.only_categories, cli.selection_checked)?;
+    // A `--category` list that names only what another catalogue of the run defines still
+    // limits this one: nothing here runs.
+    let only_given = !cli.only_categories.is_empty();
+    let off_on_the_command_line =
+        turned_off_on_the_command_line(rules, &disabled, &only, only_given);
     let categories = rules
         .sets()
         .iter()
@@ -1903,7 +1981,7 @@ fn build_keyed(
                     Selected::Rule(r) => r == id,
                 })
             };
-            if hit(&disabled) || (!only.is_empty() && !hit(&only)) {
+            if hit(&disabled) || (only_given && !hit(&only)) {
                 settings.rule_levels.insert(id.clone(), Level::Off);
             }
             let named_by_only = only

@@ -97,6 +97,10 @@
           "$ref": "#/$defs/ShownPath",
           "description": "The input as a report names it: relative to the working directory, `<external>/<file name>` outside it, `<stdin>` for standard input."
         },
+        "plugin_set": {
+          "$ref": "#/$defs/ExplainPluginSet",
+          "description": "The plugin set whose rules the input takes (config.md, section 1.3.5)."
+        },
         "profile": {
           "description": "The profile name.",
           "minLength": 1,
@@ -160,6 +164,61 @@
         "warning",
         "suggestion",
         "off"
+      ],
+      "type": "object"
+    },
+    "ExplainPlugin": {
+      "additionalProperties": false,
+      "description": "One plugin of a plugin set.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "digest": {
+          "description": "The content digest that the lock pins for it; empty when the lock has no entry for it.",
+          "type": "string"
+        },
+        "id": {
+          "description": "The plugin id.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "digest"
+      ],
+      "type": "object"
+    },
+    "ExplainPluginSet": {
+      "additionalProperties": false,
+      "description": "The plugin set of an input: the config whose `[[plugins]]` list loaded, and each plugin of that list with the digest that its lock pins.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "config": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShownPath"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The config file whose `[[plugins]]` list the input takes, as the report shows a path; `null` for the core set, which loads no plugin."
+        },
+        "plugins": {
+          "description": "Each plugin of the list, in list order.",
+          "items": {
+            "$ref": "#/$defs/ExplainPlugin"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "config",
+        "plugins"
       ],
       "type": "object"
     },

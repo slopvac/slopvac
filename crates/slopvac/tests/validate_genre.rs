@@ -267,7 +267,8 @@ fn an_unregistered_plugin_genre_is_refused() {
 }
 
 /// A genre error names the document as `<external>/<file>` when it sits outside the project,
-/// even when the path is written with `..` under the working directory (policies.md, 1.7).
+/// even when the path is written with `..` under the working directory (policies.md, 1.7). The
+/// document is under no config, so the run checks the document alone (config.md, section 1.3.5).
 #[test]
 fn an_external_document_is_named_external_in_the_genre_error() {
     let project = Project::new(EMPTY_CONFIG);
@@ -280,7 +281,7 @@ fn an_external_document_is_named_external_in_the_genre_error() {
         (
             1,
             "error[config-invalid-value]: <external>/a.md:4:3: `genre` names no registered genre\n\n\
-             checked 2 file(s): 1 problem(s)\n"
+             checked 1 file(s): 1 problem(s)\n"
         )
     );
 }
@@ -370,15 +371,17 @@ fn an_alias_into_a_nested_project_takes_the_nested_config_as_lint_does() {
         lint, 0,
         "lint ignores the front matter of the nested config"
     );
+    // The nested config and the document: the working directory's config governs neither.
     assert_eq!(
         (code, out.as_str()),
-        (0, "checked 3 file(s): 0 problem(s)\n")
+        (0, "checked 2 file(s): 0 problem(s)\n")
     );
 }
 
 /// The same plugin id failing from two different sources is two refusals: the nested config's
-/// linked `plugins/acme` and the root catalogue's unreadable `acme` are not one failure, though
-/// their text names only the id. The run is incomplete.
+/// linked `plugins/acme` and the root config's unreadable `acme`, each loaded for a document
+/// of its own config, are not one failure, though their text names only the id. The run is
+/// incomplete.
 #[cfg(unix)]
 #[test]
 fn the_same_plugin_id_failing_from_two_sources_is_refused_twice() {
@@ -396,8 +399,9 @@ fn the_same_plugin_id_failing_from_two_sources_is_refused_twice() {
     fs::create_dir_all(project.root().join("sub/plugins")).expect("plugins dir");
     std::os::unix::fs::symlink(&outside, project.root().join("sub/plugins/acme")).expect("symlink");
     project.write("sub/a.md", &front_matter("reference"));
+    project.write("a.md", &front_matter("reference"));
 
-    let (code, out) = project.validate(&["sub/a.md"]);
+    let (code, out) = project.validate(&["a.md", "sub/a.md"]);
     fs::set_permissions(&genre_file, fs::Permissions::from_mode(0o644)).expect("chmod back");
 
     assert_eq!(code, 2, "{out}");

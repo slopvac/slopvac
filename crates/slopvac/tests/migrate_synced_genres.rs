@@ -211,24 +211,25 @@ fn assert_stops_naming(sandbox: &Sandbox, listed: &str) {
     );
 }
 
-/// Lint takes its plugins from the run root, so a nested config's `[[plugins]]` list does not
-/// change the parent run, and the parent comparison completes.
+/// In a data-plugin run, lint loads the plugins that a nested config lists for the files under
+/// it (config.md, section 1.3.5), so a nested `[[plugins]]` list stops the comparison as the
+/// root's does, and the refusal names the nested file.
 #[test]
-fn a_nested_plugin_list_does_not_stop_the_parent_comparison() {
+fn a_nested_plugin_list_stops_the_comparison() {
     let sandbox = Sandbox::new();
     let project = sandbox.project();
     write(&project.join("slopvac.toml"), "schema_version = 3\n");
     write(&project.join("nested/slopvac.toml"), PLUGINS_ONLY);
     write(&project.join("nested/notes.md"), "# Notes\n\nPlain text.\n");
 
-    let out = sandbox.run(&["migrate", "."]);
-
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out));
+    assert_stops_naming(&sandbox, "nested/slopvac.toml");
 }
 
 /// The root config lists the plugin and a plugin-free nested config holds the `[[genres]]`
-/// block, so no document takes the root config. Lint still loads the root's plugin and
-/// refuses the bare genre, so the comparison stops on the root config.
+/// block, so no document takes the root config. In a data-plugin run the document takes its
+/// own config, which lists no plugin, so lint accepts the bare genre (config.md, section
+/// 1.3.5). The comparison still stops on the root config's list, which it checks for every
+/// comparison.
 #[test]
 fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config() {
     let sandbox = Sandbox::new();
@@ -239,12 +240,16 @@ fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config
     write(&project.join("sub/doc.md"), DOC);
 
     let lint = sandbox.run(&["lint", "--format", "json", "sub/doc.md"]);
-    assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
-    assert!(
-        text(&lint).contains("plugin-name-ambiguous"),
-        "{}",
-        text(&lint)
-    );
+    assert_eq!(lint.status.code(), Some(0), "{}", text(&lint));
+    let report: serde_json::Value = serde_json::from_slice(&lint.stdout).expect("a JSON report");
+    let docs: Vec<&str> = report["documents"]
+        .as_array()
+        .expect("a document list")
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    assert_eq!(docs, ["sub/doc.md"], "{report}");
+    assert_eq!(report["notices"], serde_json::json!([]), "{report}");
 
     assert_stops_naming(&sandbox, "slopvac.toml");
 }

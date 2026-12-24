@@ -80,7 +80,11 @@
             "column": 1
           }
         }
-      ]
+      ],
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     }
   ]
 }

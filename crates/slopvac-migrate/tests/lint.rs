@@ -444,7 +444,8 @@ impl slopvac_migrate::Configure for RootRecording {
 
 /// Every document has a nearer config than the root, so no document loads the root config.
 /// The lint still checks the root config once per side: the text on disk with no overlay,
-/// and the overlay's text when the overlay replaces it.
+/// and the overlay's text when the overlay replaces it. The side that reaches the documents
+/// also checks the nested config that covers them.
 #[test]
 fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
     let dir = tempfile::tempdir().unwrap();
@@ -476,9 +477,15 @@ fn the_lint_checks_the_root_config_when_every_document_has_a_nearer_config() {
         "{refused:?}"
     );
     assert!(accepted.is_ok(), "{accepted:?}");
+    // The root config on each side, then on the accepted side the nested config that covers
+    // the document, which a data-plugin run loads the plugins of.
     assert_eq!(
         *seen.lock().unwrap(),
-        [Some("refuse".to_owned()), Some("accept".to_owned())]
+        [
+            Some("refuse".to_owned()),
+            Some("accept".to_owned()),
+            Some("nested".to_owned())
+        ]
     );
 }
 

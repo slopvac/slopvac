@@ -81,7 +81,16 @@
           }
         }
       ],
-      "front_matter_resolved": false
+      "front_matter_resolved": false,
+      "plugin_set": {
+        "config": "slopvac.toml",
+        "plugins": [
+          {
+            "id": "acme",
+            "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        ]
+      }
     },
     {
       "path": "a.md",
@@ -144,7 +153,11 @@
           }
         }
       ],
-      "front_matter_resolved": false
+      "front_matter_resolved": false,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     }
   ]
 }

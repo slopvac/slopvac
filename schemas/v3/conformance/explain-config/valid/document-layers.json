@@ -74,7 +74,11 @@
           }
         }
       ],
-      "front_matter_resolved": true
+      "front_matter_resolved": true,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     }
   ]
 }

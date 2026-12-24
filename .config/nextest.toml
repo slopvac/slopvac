@@ -278,7 +278,8 @@ not test(/^perf_budget::/) & not (
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
     test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
-    test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction)
+    test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
+    test(=engine::plugin_sets::tests::two_sets_past_the_run_jit_allowance_still_lint)
   )) |
   (binary_id(slopvac-agents) & (
     test(=claims::align::tests::the_index_pairs_what_the_original_all_pairs_pass_paired) |
@@ -583,6 +584,11 @@ not test(/^perf_budget::/) & not (
     test(=the_home_ceiling_ends_the_per_document_config_lookup_of_migrate::case_1_above_home_is_ignored)
   )) |
   (binary_id(slopvac::migrate_lint_sides) & test(/^a_configless_migrate_comparison_reads_no_terms_file::/)) |
+  (binary_id(slopvac::migrate_synced_genres) & test(=migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config)) |
+  (binary_id(slopvac::per_file_plugins) & (
+    test(=a_selector_of_one_plugin_set_leaves_the_inputs_of_another_linted) |
+    test(=a_typo_qualified_with_a_loaded_plugin_is_an_unknown_selector)
+  )) |
   (binary_id(slopvac::migrate_blocklist) & (
     test(=a_later_off_category_over_an_earlier_vocabulary_rule_migrates_at_the_2x_level) |
     test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_08_inherited_rule_level_under_a_moved_path) |

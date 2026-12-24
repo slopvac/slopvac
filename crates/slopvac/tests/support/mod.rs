@@ -9,6 +9,7 @@ use serde_json::Value;
 pub(crate) mod archive;
 pub(crate) mod git;
 pub(crate) mod lsp;
+pub(crate) mod plugin_project;
 
 #[allow(
     dead_code,
