@@ -37,12 +37,12 @@ NEXTEST_REPORT = ROOT / "tests" / "docs" / "fixtures" / "nextest-junit.xml"
 
 def _junit(
     path: Path,
-    passed: Sequence[str] = (),
-    failed: Sequence[str] = (),
-    skipped: Sequence[str] = (),
+    passed: Sequence[host_gates.HostTest] = (),
+    failed: Sequence[host_gates.HostTest] = (),
+    skipped: Sequence[host_gates.HostTest] = (),
 ) -> Path:
-    def case(test: str, child: str = "") -> str:
-        classname, _, name = test.rpartition("::")
+    def case(test: host_gates.HostTest, child: str = "") -> str:
+        classname, name = test
         return f"<testcase classname={quoteattr(classname)} name={quoteattr(name)}>{child}</testcase>"
 
     cases = [case(t) for t in passed]
@@ -54,7 +54,7 @@ def _junit(
     return path
 
 
-def _all_tests() -> list[str]:
+def _all_tests() -> list[host_gates.HostTest]:
     return [t for tests in GATES.values() for t in tests]
 
 
@@ -145,15 +145,65 @@ def test_the_ci_filter_selects_exactly_the_gate_tests() -> None:
     expression = host_gates.nextest_filter(GATES)
     assert expression.count("test(=") == len(_all_tests())
     for test in _all_tests():
-        crate, binary, name = test.split("::", 2)
-        assert f"(binary_id({crate}::{binary}) & test(={name}))" in expression
+        assert f"(binary_id({test.binary}) & test(={test.name}))" in expression
 
 
-def _nextest_list(tests: set[str]) -> dict[str, set[str]]:
-    binaries = sorted({t.split("::", 2)[1] for t in tests})
-    argv = ["cargo", "nextest", "list", "-p", "slopvac", "--message-format", "json"]
-    for binary in binaries:
-        argv += ["--test", binary]
+def test_the_ci_filter_keeps_the_binary_id_and_the_test_name_apart(tmp_path: Path) -> None:
+    """A library unit test has a one-part binary id; a nested test name holds `::` itself."""
+    gates = tmp_path / "gates.toml"
+    gates.write_text(
+        '[gate.g.tests]\n"slopvac" = ["top", "config::tests::nested"]\n'
+        '"slopvac::it" = ["cli::nested::case"]\n"slopvac::bin/slopvac" = ["main_case"]\n',
+        encoding="utf-8",
+    )
+    loaded = host_gates.load_gates(gates)
+    assert loaded == {
+        "g": (
+            host_gates.HostTest("slopvac", "top"),
+            host_gates.HostTest("slopvac", "config::tests::nested"),
+            host_gates.HostTest("slopvac::it", "cli::nested::case"),
+            host_gates.HostTest("slopvac::bin/slopvac", "main_case"),
+        )
+    }
+    assert host_gates.nextest_filter(loaded).split(" | ") == [
+        "(binary_id(slopvac) & test(=config::tests::nested))",
+        "(binary_id(slopvac) & test(=top))",
+        "(binary_id(slopvac::bin/slopvac) & test(=main_case))",
+        "(binary_id(slopvac::it) & test(=cli::nested::case))",
+    ]
+    report = tmp_path / "r.xml"
+    _junit(report, passed=loaded["g"])
+    assert host_gates.open_gates(loaded, report) == {"g"}
+    _junit(report, passed=loaded["g"][1:])
+    assert host_gates.open_gates(loaded, report) == frozenset()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'tests = ["slopvac::it::case"]\n',
+        "[gate.g.tests]\n",
+        '[gate.g.tests]\n"slopvac::it" = []\n',
+        '[gate.g.tests]\n"slopvac::it" = "case"\n',
+        '[gate.g.tests]\n"slopvac::it" = [1]\n',
+    ],
+    ids=["flat-list", "no-binary", "empty-binary", "names-not-a-list", "name-not-a-string"],
+)
+def test_a_gate_that_does_not_name_tests_by_binary_is_rejected(tmp_path: Path, body: str) -> None:
+    gates = tmp_path / "gates.toml"
+    gates.write_text(body if body.startswith("[") else "[gate.g]\n" + body, encoding="utf-8")
+    with pytest.raises(SystemExit, match="gate g needs"):
+        host_gates.load_gates(gates)
+
+
+def _nextest_list(tests: set[host_gates.HostTest]) -> dict[str, set[str]]:
+    argv = ["cargo", "nextest", "list", "--message-format", "json"]
+    for crate in sorted({t.binary.split("::", 1)[0] for t in tests}):
+        argv += ["-p", crate]
+    for binary in sorted({t.binary for t in tests}):
+        _, _, target = binary.partition("::")
+        kind, _, name = target.rpartition("/")
+        argv += ["--lib"] if not target else [f"--{kind or 'test'}", name]
     done = subprocess.run(
         argv, cwd=ROOT, capture_output=True, text=True, check=True, timeout=900
     )
@@ -173,9 +223,7 @@ def test_each_gate_names_host_tests_that_nextest_lists() -> None:
     listed = _nextest_list({t for tests in GATES.values() for t in tests})
     for gate, tests in GATES.items():
         for test in tests:
-            crate, binary, name = test.split("::", 2)
-            binary = f"{crate}::{binary}"
-            assert name in listed.get(binary, set()), (gate, test)
+            assert test.name in listed.get(test.binary, set()), (gate, test)
 
 
 @pytest.mark.parametrize("sid", recipe_pages.SECTIONS)
