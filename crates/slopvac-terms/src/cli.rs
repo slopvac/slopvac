@@ -7,12 +7,14 @@ use std::io::Write;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
+use clap::builder::PossibleValuesParser;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
 use crate::edit::{TermsDoc, infer_ignore_case};
 use crate::import::{self, Source};
 use crate::messages::{TermsPhrase, TermsText};
+use crate::shape::KNOWN_KINDS;
 use crate::suggest::SuggestInput;
 use crate::{EntryProblem, TermEntry, TermSet, TermsError, TermsFile};
 
@@ -54,7 +56,12 @@ pub fn command() -> Command {
             Command::new("add")
                 .about(TermsPhrase::AddAbout.as_static())
                 .arg(Arg::new("term").required(true))
-                .arg(Arg::new("kind").long("kind").value_name("KIND"))
+                .arg(
+                    Arg::new("kind")
+                        .long("kind")
+                        .value_name("KIND")
+                        .value_parser(PossibleValuesParser::new(KNOWN_KINDS)),
+                )
                 .arg(
                     Arg::new("variant")
                         .long("variant")

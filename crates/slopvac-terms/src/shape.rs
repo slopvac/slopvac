@@ -108,6 +108,27 @@ pub const TERMS_SCHEMA_VERSION: u32 = slopvac_model::SchemaVersion::VALUE as u32
 /// and `is_kebab_label` checks it; a property test holds the two to one verdict.
 pub(crate) const KIND_PATTERN: &str = slopvac_model::SLUG;
 
+/// The kinds `terms add --kind` accepts: the values the terms schema names (`product`,
+/// `language`, `protocol`, `acronym`, `proper-noun`, `identifier`, `jargon`) and the kinds the
+/// built-in terms use. A terms file may still hold any kebab-case label.
+pub(crate) const KNOWN_KINDS: [&str; 15] = [
+    "acronym",
+    "database",
+    "format",
+    "framework",
+    "identifier",
+    "jargon",
+    "language",
+    "library",
+    "platform",
+    "product",
+    "proper-noun",
+    "protocol",
+    "runtime",
+    "tool",
+    "vendor",
+];
+
 /// The fewest characters of a term and of a variant, counted before any trimming. The schema
 /// states it as `minLength`, and the reader refuses a shorter one. A term must also have a
 /// character that is not white space, which [`TERM_PATTERN`] states.

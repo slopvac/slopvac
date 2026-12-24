@@ -436,10 +436,16 @@ fn add_with_an_invalid_kind_fails_and_leaves_the_file_unchanged() {
     let dir = scratch("add-bad-kind");
     terms(&dir, &["add", "Acme"]);
     let before = file(&dir);
-    let m = command()
-        .try_get_matches_from(["terms", "add", "Widget", "--kind", "Proper Noun"])
-        .unwrap();
-    let e = run(&m, &dir, &mut Vec::new()).unwrap_err().to_string();
+    let path = dir.join(".slopvac/terms.toml");
+    let mut doc = slopvac_terms::TermsDoc::open(&path).unwrap();
+    let entry = slopvac_terms::TermEntry {
+        term: "Widget".to_owned(),
+        variants: vec![],
+        kind: Some("Proper Noun".to_owned()),
+        ignore_case: false,
+        case_sensitive: false,
+    };
+    let e = doc.add(&entry).unwrap_err().to_string();
     assert!(e.contains("kebab-case"), "{e}");
     assert_eq!(file(&dir), before);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -636,4 +642,37 @@ fn cspell_error_after_a_multibyte_comment_reports_the_original_column() {
     };
     // `?` is on line 2 at byte column 21 of the original text.
     assert_eq!(at, Some((2, 21)));
+}
+
+#[test]
+fn add_refuses_an_unknown_kind_and_lists_the_valid_ones() {
+    let err = command()
+        .try_get_matches_from(["terms", "add", "Acme", "--kind", "bogus"])
+        .unwrap_err();
+    assert_eq!(err.kind(), clap::error::ErrorKind::InvalidValue);
+    assert_eq!(err.exit_code(), 2);
+    let valid = err
+        .context()
+        .find_map(|(k, v)| match (k, v) {
+            (clap::error::ContextKind::ValidValue, clap::error::ContextValue::Strings(s)) => {
+                Some(s.clone())
+            }
+            _ => None,
+        })
+        .expect("the error lists the valid kinds");
+    assert!(valid.contains(&"product".to_owned()), "{valid:?}");
+    assert!(!valid.contains(&"bogus".to_owned()), "{valid:?}");
+}
+
+#[test]
+fn add_accepts_every_kind_the_built_in_terms_use() {
+    let kinds: std::collections::BTreeSet<String> = slopvac_terms::TermsFile::builtin()
+        .terms
+        .into_iter()
+        .filter_map(|t| t.kind)
+        .collect();
+    for kind in kinds {
+        let m = command().try_get_matches_from(["terms", "add", "Acme", "--kind", &kind]);
+        assert!(m.is_ok(), "{kind}");
+    }
 }
