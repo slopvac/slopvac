@@ -433,7 +433,7 @@ pub(crate) fn render(
         }],
         version: "2.1.0",
     };
-    Ok(serde_json::to_string_pretty(&sarif)?)
+    Ok(serde_json::to_string_pretty(&sarif).map(slopvac_sanitize::json_document)?)
 }
 
 #[cfg(test)]
