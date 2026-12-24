@@ -1091,8 +1091,9 @@ mod tests {
         let labels = md_labels("acme:cat.plain");
         let at = |label: &str| labels.iter().position(|l| l == label);
         assert!(at("What").is_none() && at("Why").is_none(), "{labels:?}");
+        let order = [at("Message"), at("Fix"), at("Example 1, `bad`")];
         assert!(
-            at("Message") < at("Fix") && at("Fix") < at("Example 1, `bad`"),
+            order.iter().all(Option::is_some) && order.is_sorted(),
             "{labels:?}"
         );
     }
@@ -1109,6 +1110,9 @@ mod tests {
             at("Fix"),
         ];
         assert!(order.is_sorted() && order[4] != usize::MAX, "{labels:?}");
+        let out = explained("acme:cat.reasoned", "md");
+        assert_eq!(labelled(&out, "- What: "), ["Flags the word zzz\\."]);
+        assert_eq!(labelled(&out, "- Why: "), ["The word pads the sentence\\."]);
     }
 
     #[test]
