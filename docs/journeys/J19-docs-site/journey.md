@@ -55,7 +55,7 @@ F() { "$VENV/bin/python" "$J/fetch.py" "$@"; }
 
 ### S1 -- Land on the home page {#S1}
 
-- **Do:** fetch `https://slopvac.dev/`. Read its top-level heading and the ids of its second-level headings, and check that each fragment link of the main content names an element of the page and that the main content loads no image and no external resource.
+- **Do:** fetch `https://slopvac.dev/`. Read its top-level heading and the ids of its second-level headings. Check that each fragment link of the main content names an element of the page, and that the main content loads no image and no external resource.
 
 ```sh
 J="$JROOT/work/j19"; cd "$J"
@@ -330,7 +330,7 @@ EOF
 - SC3: The rule URL from `explain` (S4) answers 200 at `https://slopvac.dev/` with no redirect, and it is the page's canonical URL. The page agrees with `explain` on 3 of 3 fields: id, severity and kind.
 - SC4: The deploy probe passes all of its checks (S5).
 - SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
-- SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), pins 1 version in 2 of 2 install commands with a wheel on PyPI, and, for the candidate's own release, lists 1 family per category prefix and the candidate's rule total (S8).
+- SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and pins 1 version in 2 of 2 install commands with a wheel on PyPI. For the candidate's own release, it lists 1 family per category prefix and the candidate's rule total (S8).
 - SC8: 5 of 5 plugin and SDK pages answer 200, and the validation plugin page names every pack of the index (S9).
 - SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
 

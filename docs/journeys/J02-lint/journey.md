@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md,
 
 ## Goal
 
-A user lints prose and source comments with `slopvac lint` or with bare paths. Done means the JSON report lists the expected findings for each fixture, each option changes the selection, the gate or the output as its help text states, `--fix` changes only what it should, and the exit code matches the gate result.
+A user lints prose and source comments with `slopvac lint` or with bare paths. Done means the JSON report lists the expected findings for each fixture, and each option changes the selection, the gate or the output as its help text states. `--fix` changes only what it should, and the exit code matches the gate result.
 
 ## Preconditions
 
@@ -243,7 +243,7 @@ rc=0; "$SLOPVAC" lint clean-fix.md --fix > /dev/null || rc=$?; echo "clean fix e
 
 ### S14 -- Show categories with no findings {#S14}
 
-- **Do:** write a new clean file that no earlier step touches, lint it with and without `--verbose` in `text` and in `pretty`, record the four exit codes, and look for a category that has no finding.
+- **Do:** write a new clean file that no earlier step touches, and lint it with and without `--verbose` in `text` and in `pretty`. Record the four exit codes, and look for a category that has no finding.
 
 ```sh
 . "$JLIB"

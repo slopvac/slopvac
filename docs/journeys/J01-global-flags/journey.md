@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/contract/policies
 
 ## Goal
 
-A user runs any slopvac command with the global flags and the environment variables that every command reads. Done means each flag and variable changes color and network use as `slopvac --help` states, every subcommand accepts the global flags, and each run ends with the documented exit code: 0 pass, 1 a gate failed, 2 the run was incomplete or the invocation was invalid.
+A user runs any slopvac command with the global flags and the environment variables that every command reads. Done means each flag and variable changes color and network use as `slopvac --help` states, and every subcommand accepts the global flags. Each run also ends with the documented exit code: 0 pass, 1 a gate failed, 2 the run was incomplete or the invocation was invalid.
 
 ## Preconditions
 
@@ -98,7 +98,7 @@ cmp c0.txt c1.txt && echo "same bytes as text"
 sv_run "sometimes" rc.out "$SLOPVAC" lint slop.md --color sometimes; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** each of the three `--color` lines reads `exit=1`, because the file fails its gate, and the count line that follows is above 0 for `always` and `0` for `never` and `auto`, because standard output is a pipe. With `--color always` and no format, the status is `exit=1`, the count is `0`, and `same bytes as text` prints, so the format stays `text`. `--color sometimes` prints `sometimes exit=2` and the code `usage`.
+- **Expect:** each of the three `--color` lines reads `exit=1`, because the file fails its gate. The count line that follows is above 0 for `always`, and `0` for `never` and `auto`, because standard output is a pipe. With `--color always` and no format, the status is `exit=1`, the count is `0`, and `same bytes as text` prints, so the format stays `text`. `--color sometimes` prints `sometimes exit=2` and the code `usage`.
 - **Expect (negative):** `--color always` does not switch the default format from `text` to `pretty` on a pipe.
 - **Trace:** `docs/contract/policies.md` section 2.1 and section 2.2 (format choice).
 
@@ -234,7 +234,7 @@ sv_run "two shorthands" rc.out "$SLOPVAC" lint clean.md --json --github; "$VENV/
 sv_run "legacy config" rc.out "$SLOPVAC" lint clean.md --config legacy.toml; "$VENV/bin/python" "$JREP" codes rc.out | head -1
 ```
 
-- **Expect:** each run prints its `<label> exit=2` line, and the first code after it is `input-unreadable` for the missing file, `usage` for the unknown flag and for the two shorthands, and `config-legacy-version` for the legacy config.
+- **Expect:** each run prints its `<label> exit=2` line. The first code after it is `input-unreadable` for the missing file, `usage` for the unknown flag and for the two shorthands, and `config-legacy-version` for the legacy config.
 - **Expect (negative):** none of the four runs exits 1.
 - **Trace:** `slopvac --help` ("2 the run was incomplete or the invocation was invalid"), `docs/contract/config.md` section 5, `docs/contract/policies.md` section 2.2 (a second shorthand is a usage error).
 
@@ -269,7 +269,7 @@ sv_run "env" sv.out "$DENY" env SLOPVAC_OFFLINE=1 "$SLOPVAC" plugins search term
 
 ### S16 -- Run doctor online, with egress denied {#S16}
 
-- **Do:** ask `doctor` for its JSON report with every offline source and the update guard removed, under `"$DENY"`. This is the online baseline: offline mode is off and the update check is enabled, and no run can reach live release metadata.
+- **Do:** ask `doctor` for its JSON report with every offline source and the update guard removed, under `"$DENY"`. The run is the online baseline: offline mode is off and the update check is enabled, and no run can reach live release metadata.
 
 ```sh
 cd "$JROOT/work/j01"
@@ -360,7 +360,7 @@ sed "s/$ESC\[[0-9;]*m//g" p.always | grep -o 'core:[a-z.-]*' > ids.always; grep 
 cmp ids.always ids.never && wc -l < ids.never | tr -d ' '; echo "same findings"
 ```
 
-- **Expect:** `always exit=2`, `never exit=2` and `no-color exit=2`, then `stderr identical` and the count `0`: the refusal text carries no color on standard error, whatever the flag says. `pretty always exit=1` and `pretty never exit=1`; the counts are `p.always:` a number above `0` and `p.never:0`, and the rule ids of the two outputs are the same list of `4` ids, then `same findings`: the color changes the layout of the `pretty` form and not the findings it reports.
+- **Expect:** `always exit=2`, `never exit=2` and `no-color exit=2`, then `stderr identical` and the count `0`: the refusal text carries no color on standard error, whatever the flag says. `pretty always exit=1` and `pretty never exit=1`. The counts are `p.always:` a number above `0` and `p.never:0`, and the rule ids of the two outputs are the same list of `4` ids, then `same findings`. The color changes the layout of the `pretty` form and not the findings it reports.
 - **Expect (negative):** `--color never` and `--no-color` put no escape byte in standard output or standard error.
 - **Trace:** `docs/reference/cli.md` (`--color`, `--no-color`), `docs/contract/policies.md` sections 2.1 and 2.2. The documents name standard output and the terminal; that standard error carries no color for a refusal is an observation of the candidate that the step records (G8).
 
@@ -371,8 +371,8 @@ cmp ids.always ids.never && wc -l < ids.never | tr -d ' '; echo "same findings"
 - SC3: Step S10 gives 0 escape bytes for all ten machine formats.
 - SC4: Steps S11 to S14 end with exit code 0 once for lint, 1 once and 2 for the five incomplete or invalid runs, and `summary.passed` is `true` only for the exit 0 run.
 - SC5: Step S15 exits 2 with `offline-network-needed` for both sources of offline mode, and step S16 reports offline mode as off, both with egress denied.
-- SC6: Step S17 reports `offline.sources` as `["flag"]` for `--offline` in each position and `[]` for the control, gives 0 escape bytes for `--color never` and `--no-color` in each position against a control above 0, and gives exit 0 for all 36 command runs.
-- SC7: Step S18 lists each offline source that is set and none that is not, for 5 of 5 combinations, and both `plugins search` runs exit 2; step S19 gives 3 of 3 identical standard error outputs and a `pretty` output that reports the same 4 rule ids with and without color.
+- SC6: Step S17 reports `offline.sources` as `["flag"]` for `--offline` in each position and `[]` for the control. It gives 0 escape bytes for `--color never` and `--no-color` in each position against a control above 0, and exit 0 for all 36 command runs.
+- SC7: Step S18 lists each offline source that is set and none that is not, for 5 of 5 combinations, and both `plugins search` runs exit 2. Step S19 gives 3 of 3 identical standard error outputs and a `pretty` output that reports the same 4 rule ids with and without color.
 
 ## Known gaps
 

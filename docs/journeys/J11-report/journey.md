@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md,
 
 ## Goal
 
-A user or an agent previews an issue report for a slopvac problem and records whether agents may report problems. Done means the preview holds the fields of the issue form for its category, private text in a sample is replaced before it shows, nothing is posted, the body file holds the previewed body, and `report consent show` prints the recorded answer.
+A user or an agent previews an issue report for a slopvac problem and records whether agents may report problems. Done means the preview holds the fields of the issue form for its category, and private text in a sample is replaced before it shows. Nothing is posted, the body file holds the previewed body, and `report consent show` prints the recorded answer.
 
 ## Preconditions
 
@@ -200,7 +200,7 @@ print(q["rule-id"], q["input"].strip() == want, out.count(want))
 EOF
 ```
 
-- **Expect:** the run exits 0. The count of the raw token is `0` and the count of the home directory is `0`. The last line is `core:x.y True 1`: the decoded `input` parameter is the sample with the placeholders `<token>` and `<path>`, the form field `rule-id` carries the value that the step gave, and the preview body holds the scrubbed line once.
+- **Expect:** the run exits 0. The count of the raw token is `0` and the count of the home directory is `0`. The last line is `core:x.y True 1`. The decoded `input` parameter is the sample with the placeholders `<token>` and `<path>`, and the form field `rule-id` carries the value that the step gave. The preview body holds the scrubbed line once.
 - **Expect (negative):** neither the token nor the home directory appears in the preview, in the prefilled URL or in a warning. The step pins no warning text and no warning count.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`: the preview removes paths, user and host names and secrets as far as it can tell, and warns about text that may still hold a credential; `--include-text`), `docs/contract/policies.md` line 117 (the scrub), `crates/slopvac/src/report/scrub.rs`.
 
@@ -235,13 +235,13 @@ ls -A | grep -c 'body' || true
 test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 ```
 
-- **Expect:** before the runs, `stub exit=97` and `stub-unset exit=` with a status other than 97: the stub appended `selftest` to `$GH_RECORD` under `$JROOT` and refused to run with the variable unset, and the step then removed the record. `first exit=0`, and the output ends with the command `gh issue create -R github.com/slopvac/slopvac --title '[bug]: Crash' --body-file body.md`, each word quoted for a POSIX shell. The old text is gone: the count of lines that start with `old` is `0`. The file starts with `### Reporter`, the first field of `bug.yml`. `second exit=0`, with a body that differs in one field, and the command ends with `--title '[bug]: Crash two' --body-file body.md`. The next line is `body differs from the first`, which prints only when both runs exited 0 and the bytes of the file changed. The count of `It_crashed` in the file is `0` and the count of `It_hung` is `1`. The count of files with `body` in their name is `2`: `body.md` and the copy `body1.md` of the step, so the replace leaves no temporary file. The last line is `gh not called`.
+- **Expect:** before the runs, `stub exit=97` and `stub-unset exit=` with a status other than 97. The stub appended `selftest` to `$GH_RECORD` under `$JROOT` and refused to run with the variable unset, and the step then removed the record. `first exit=0`, and the output ends with the command `gh issue create -R github.com/slopvac/slopvac --title '[bug]: Crash' --body-file body.md`, each word quoted for a POSIX shell. The old text is gone: the count of lines that start with `old` is `0`. The file starts with `### Reporter`, the first field of `bug.yml`. `second exit=0`, with a body that differs in one field, and the command ends with `--title '[bug]: Crash two' --body-file body.md`. The next line is `body differs from the first`, which prints only when both runs exited 0 and the bytes of the file changed. The count of `It_crashed` in the file is `0` and the count of `It_hung` is `1`. The count of files with `body` in their name is `2`: `body.md` and the copy `body1.md` of the step, so the replace leaves no temporary file. The last line is `gh not called`.
 - **Expect (negative):** `--gh` without `--yes` runs no `gh` command and posts nothing: the stub records no call.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`: `--body-file` writes the previewed body to a file, and the write replaces the file in one step; `--gh` prints the exact `gh issue create` command for the body file), `docs/contract/policies.md` lines 118-119.
 
 ### S8 -- Refuse invalid reports {#S8}
 
-- **Do:** run reports with no title, a control character in the title, a document sample for a category that has none, a sample file that does not exist, an invalid option value, an unknown field, a body file that is a directory, the body file `-`, and `--gh` with no body file.
+- **Do:** run reports with no title, a control character in the title, a document sample for a category that has none, and a sample file that does not exist. Also run reports with an invalid option value, an unknown field, a body file that is a directory, the body file `-`, and `--gh` with no body file.
 
 ```sh
 . "$JLIB"
@@ -323,7 +323,7 @@ test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 
 ### S12 -- File with a recording gh: argv and the attended path {#S12}
 
-- **Do:** put a fixture `gh` in a directory of its own. It records each call and answers by a mode file: `auth status` succeeds or fails, `issue list` answers an empty list, a list that holds a duplicate or a failure, and `issue create` prints a URL. Run `report --gh --yes` with `PATH` set to that directory alone, in each mode. The runs leave the offline guard and the update guard unset, and set every proxy variable to a closed port: the fixture directory lies under the scratch directory, whose ancestors a user namespace shows as owned by `nobody`, so `"$DENY"` cannot be used here (G2).
+- **Do:** put a fixture `gh` in a directory of its own. It records each call and answers by a mode file: `auth status` succeeds or fails, `issue list` answers an empty list, a list that holds a duplicate or a failure, and `issue create` prints a URL. Run `report --gh --yes` with `PATH` set to that directory alone, in each mode. The runs leave the offline guard and the update guard unset, and set every proxy variable to a closed port. The fixture directory lies under the scratch directory, whose ancestors a user namespace shows as owned by `nobody`, so `"$DENY"` cannot be used here (G2).
 
 ```sh
 . "$JLIB"
@@ -352,7 +352,7 @@ sv_run "do not track" o.txt UN DO_NOT_TRACK=1 "$SLOPVAC" report bug --title "Cra
 
 ### S13 -- File unattended: the search and the gates {#S13}
 
-- **Do:** with the fixture of S12, record consent `on`, and run `report --gh --unattended` in each mode. Then, with a fresh record each time, run it with the consent off, in CI, with `DO_NOT_TRACK=0`, with `guidance.report = "off"`, with a field that the scrub leaves a possible credential in, and a second time after one run succeeded.
+- **Do:** with the fixture of S12, record consent `on`, and run `report --gh --unattended` in each mode. Then, with a fresh record each time, run it with the consent off, in CI, with `DO_NOT_TRACK=0` and with `guidance.report = "off"`. Also run it with a field that the scrub leaves a possible credential in, and a second time after one run succeeded.
 
 ```sh
 . "$JLIB"
@@ -388,7 +388,7 @@ grep -c 'abc123def456' o.txt || true
 ```
 
 - **Expect:** `consent off exit=2` with `error[report-consent-missing]` and no call. `ok exit=0`, the calls `auth status,issue list,issue create,`, and `1` slot: the unattended path searches for a duplicate before it creates, and takes one slot of the rate limit. `ok 3 exit=0` and `ok 4 exit=0`, then `3` slots, and `rate exit=2` with `error[report-rate-limited]`, no call and still `3` slots: at most three unattended filings fit in 24 hours, and the fourth files nothing. `duplicate exit=2` with `error[report-duplicate]`, the calls `auth status,issue list,` and `0` slots: an open issue with the same title stops the filing before a slot is taken. `search fails exit=2` with `error[report-search-failed]`, the calls `auth status,issue list,` and `0` slots: a failed search charges no slot and files nothing. `ci exit=2` with `error[report-ci-refused]`, `do not track exit=2` with `error[report-do-not-track]` (the value `0` counts), and `project off exit=2` with `error[report-project-off]`, each with no call. `private data exit=2` with `error[report-private-data]`, no call, `0` slots, and the count `0` for the raw run of letters and digits in the output.
-- **Expect (negative):** a refused gate starts no `gh`, and the refusals of the consent, CI and `DO_NOT_TRACK` read nothing but the build, the state and the environment, so the broken project config of a gate check does not hide them.
+- **Expect (negative):** a refused gate starts no `gh`. The refusals of the consent, CI and `DO_NOT_TRACK` read nothing but the build, the state and the environment, so the broken project config of a gate check does not hide them.
 - **Trace:** `docs/contract/policies.md` section 1.5 (the order of the checks of `--unattended`, the channel, the search, the private-data gate and the rate limit), `crates/slopvac/src/report/unattended.rs:63-84`, `crates/slopvac/src/report/gh.rs:259-282` (`search_args`).
 
 ### S14 -- Show that the isolated PATH is needed {#S14}
@@ -414,7 +414,7 @@ test -e "$UD/stub.record" && echo "stub called" || echo "stub not called"
 test -e "$TD/real.record" && echo "REAL GH CALLED" || echo "real gh not called"
 ```
 
-- **Expect:** the check line passes silently. `old form exit=0`, no error code, the line `old sentinel: gh not called` and the line `REAL GH CALLED`: slopvac skips the stub, which lies in an untrusted directory, and starts the real `gh` that follows it, and the sentinel of the stub stays absent, so a step that tests only that sentinel reports no call. `isolated exit=2` with `error[report-gh-missing]`, then `stub not called` and `real gh not called`: with `PATH` set to the stub directory alone, no trusted directory holds a `gh`.
+- **Expect:** the check line passes silently. `old form exit=0`, no error code, the line `old sentinel: gh not called` and the line `REAL GH CALLED`. Slopvac skips the stub, which lies in an untrusted directory, and starts the real `gh` that follows it. The sentinel of the stub stays absent, so a step that tests only that sentinel reports no call. `isolated exit=2` with `error[report-gh-missing]`, then `stub not called` and `real gh not called`: with `PATH` set to the stub directory alone, no trusted directory holds a `gh`.
 - **Expect (negative):** the isolated run starts no `gh` of any kind.
 - **Trace:** `crates/slopvac-fs/src/trusted_path.rs:97-106` (an untrusted directory is skipped and the search continues), `docs/contract/policies.md` line 120 (the lookup of `gh`).
 
@@ -425,12 +425,12 @@ test -e "$TD/real.record" && echo "REAL GH CALLED" || echo "real gh not called"
 - SC3: S6 leaves 0 raw tokens and 0 raw home paths in the preview.
 - SC4: S5 to S11 post nothing: the stub `gh` records no call (`$JROOT/gh.record` does not exist), and the stub opener records exactly 1 URL, from the online run of S10. S12 to S14 post nothing either: they start a recording fixture `gh` that never reaches GitHub.
 - SC5: S7 leaves `body.md` and the copy `body1.md` and no other file with `body` in its name, and S8 leaves 0 files from its refused calls.
-- SC6: S12 records exactly the 2 calls of an attended filing, S13 records 3 calls for an unattended filing and 0 calls for each of its 5 gate refusals, and S14 starts the real fixture `gh` in the old form and 0 `gh` in the isolated form.
+- SC6: S12 records exactly the 2 calls of an attended filing, and S13 records 3 calls for an unattended filing and 0 calls for each of its 5 gate refusals. S14 starts the real fixture `gh` in the old form and 0 `gh` in the isolated form.
 
 ## Known gaps
 
 - G1: `report --gh --yes` with the real `gh` is never run (S9). S12 and S13 cover the calls, the duplicate search, the gates and the rate limit against a fixture `gh`. `report-gh-failed` (a `gh issue create` that fails or runs over 60 seconds) is not covered. Unconfirmed.
-- G6: `"$DENY"` cannot run S12 to S14 on Linux: inside its user namespace every directory above the scratch directory is owned by `nobody`, so the trusted-directory check refuses every directory and `gh` is never found, whatever `PATH` holds. S12 to S14 run with a closed proxy port and the guards unset, which does not prove that slopvac opens no connection. On macOS, `sandbox-exec` keeps the owners, and the same steps can run under `"$DENY"`. Unconfirmed.
+- G6: `"$DENY"` cannot run S12 to S14 on Linux. Inside its user namespace every directory above the scratch directory is owned by `nobody`, so the trusted-directory check refuses every directory and `gh` is never found, whatever `PATH` holds. S12 to S14 run with a closed proxy port and the guards unset, which does not prove that slopvac opens no connection. On macOS, `sandbox-exec` keeps the owners, and the same steps can run under `"$DENY"`. Unconfirmed.
 - G2: The scrub is best effort. S6 covers one token and one home path. Other secret forms, host names and user names are not covered. Unconfirmed.
 - G3: The prefilled form URL is checked by its host, path, template, title, version and two fields (S5). Its length limits are open. Unconfirmed.
 - G4: `report` with a broken config (`docs/contract/config.md`: a config fact is marked as unavailable) is not covered. Unconfirmed.

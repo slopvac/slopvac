@@ -12,12 +12,12 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/release/candidate
 
 ## Goal
 
-A user installs a candidate by each supported route, adds shell completions and man pages, and tries to update. Done means each route installs a binary that prints the candidate version, the signed archives and wheels of the prerelease verify against the release key and match PyPI, every completion script and man page the CLI prints is well formed, and `slopvac self update` on a wheel install refuses with `self-update-unmanaged` and leaves the binary unchanged.
+A user installs a candidate by each supported route, adds shell completions and man pages, and tries to update. Done means each route installs a binary that prints the candidate version, and the signed archives and wheels of the prerelease verify against the release key and match PyPI. Every completion script and man page the CLI prints is well formed. `slopvac self update` on a wheel install refuses with `self-update-unmanaged` and leaves the binary unchanged.
 
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$SLOPVAC`, `$VENV` and `$SLOPVAC_RC` from that recipe, and the network for PyPI.
-- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, which holds `keys/slopvac-release.pub`. The block below keeps every tool directory, cache and Python install directory of uv and pip inside `$JROOT`, and unsets every inherited `PIP_*` variable before it sets the pip values (the recipe already unsets every `UV_*` variable), so that no route touches `~/.local`, `~/.cargo` or the real uv tool directory. `WANT` is the version line that the candidate prints: `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`. `render PAGE` renders a man page as text with `mandoc`, or with `groff -man` when `mandoc` is not installed. S4 and S4a need `minisign` on `PATH`.
+- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `REPO` holds the absolute path of the checkout under test, which holds `keys/slopvac-release.pub`. The block below keeps every tool directory, cache and Python install directory of uv and pip inside `$JROOT`, and unsets every inherited `PIP_*` variable before it sets the pip values (the recipe already unsets every `UV_*` variable). No route therefore touches `~/.local`, `~/.cargo` or the real uv tool directory. `WANT` is the version line that the candidate prints: `slopvac 3.0.0-rc.N`, with N from `SLOPVAC_RC`. `render PAGE` renders a man page as text with `mandoc`, or with `groff -man` when `mandoc` is not installed. S4 and S4a need `minisign` on `PATH`.
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -162,7 +162,7 @@ echo "S4 result: $s4"
 
 ### S4a -- Verify a signed wheel against PyPI {#S4a}
 
-- **Do:** download the Linux x86_64 wheel of the candidate and its `.minisig` file from the GitHub prerelease, verify the signature, and compare the SHA-256 of the wheel with the digest that the PyPI JSON API gives for the same file name. The step stops with `needs:` when `minisign` is missing.
+- **Do:** download the Linux x86_64 wheel of the candidate and its `.minisig` file from the GitHub prerelease, and verify the signature. Compare the SHA-256 of the wheel with the digest that the PyPI JSON API gives for the same file name. The step stops with `needs:` when `minisign` is missing.
 
 ```sh
 . "$JLIB"
@@ -348,7 +348,7 @@ rm -f "$XDG_CONFIG_HOME/slopvac/slopvac-receipt.json"
 - **Expect:** `offline exit=2` prints, then `error[offline-network-needed]`. `current exit=0` prints, then `slopvac 3.0.0-rc.N is up to date.` with the number of the candidate: the newest stable release on GitHub (`v2.18.1` when this campaign ran) is not newer than the candidate. `closed proxy exit=2` prints, then `error[update-check-failed]`. `bad cache exit=2` prints, then `error[self-update-failed]: environment variable SLOPVAC_CACHE_DIR is not valid UTF-8`. Then `binary unchanged` and `slopvac` for the one file of `bin` print.
 - **Expect (negative):** no run changes the installed binary: its SHA-256 is the same after all four, and no `slopvac.update.lock` or other file appears beside it.
 - **Trace:** `docs/release/distribution.md` (the codes of `self update`: `offline-network-needed`, `update-check-failed`, `self-update-failed`; a latest release that is not newer reports up to date and exits 0).
-- **Result in this campaign:** `update-prerelease-refused`, a successful update, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` and a failed download need a stable release: the lookup and the downloads are pinned to `github.com` and `api.github.com` over HTTPS (`crates/slopvac-update/src/fetch.rs`), and `3.0.0rc10` has no override of the release source. No stable 3.x release exists, and a candidate is never the latest release.
+- **Result in this campaign:** `update-prerelease-refused`, a successful update, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` and a failed download need a stable release. The lookup and the downloads are pinned to `github.com` and `api.github.com` over HTTPS (`crates/slopvac-update/src/fetch.rs`), and `3.0.0rc10` has no override of the release source. No stable 3.x release exists, and a candidate is never the latest release.
 
 ### S10 -- Install a stable release with the installer or Homebrew {#S10}
 
@@ -365,14 +365,14 @@ done
 case "$latest" in v3.*) echo "stable 3.x exists" ;; *) echo "needs: no stable 3.x release" ;; esac
 ```
 
-- **Expect:** on a campaign with a stable 3.x release, `latest v3.x.y` prints, the installer of the latest release and the Homebrew formula answer `200`, the prerelease of the candidate answers `404` for the installer (candidates get no installers and no formula), and `stable 3.x exists` prints. Before the first stable 3.x release all three answer `404` and `needs: no stable 3.x release` prints.
+- **Expect:** on a campaign with a stable 3.x release, `latest v3.x.y` prints, and the installer of the latest release and the Homebrew formula answer `200`. The prerelease of the candidate answers `404` for the installer (candidates get no installers and no formula), and `stable 3.x exists` prints. Before the first stable 3.x release all three answer `404` and `needs: no stable 3.x release` prints.
 - **Expect (negative):** the candidate's prerelease has no installer script and no formula, so no route of this journey installs a candidate with the installer or Homebrew.
 - **Trace:** `docs/release/distribution.md` ("Candidates get no Homebrew formula and no installers"; the installer and the tap serve stable releases), `docs/release/candidates.md`.
 - **Needs:** a stable 3.x release. Before 3.0.0 the line `needs: no stable 3.x release` prints, and the run records the reason kind `candidate`. The installer script and the Homebrew formula therefore have no run, and the installer route of `self update` (S9) has no successful run either.
 
 ### S11 -- Load the Elvish completion script {#S11}
 
-- **Do:** print the Elvish completion script, load it in Elvish 0.21 or later with the editor namespace bound to a local variable (Elvish defines `edit:` only on a terminal), and ask the completer for the arguments of `slopvac lint` and count the `--format` candidate.
+- **Do:** print the Elvish completion script, and load it in Elvish 0.21 or later with the editor namespace bound to a local variable (Elvish defines `edit:` only on a terminal). Ask the completer for the arguments of `slopvac lint`, and count the `--format` candidate.
 
 ```sh
 . "$JLIB"
@@ -395,7 +395,7 @@ head -2 "$OUT"
 grep -c -x -e '--format' "$OUT"
 ```
 
-- **Expect:** `completions elvish exit=0` prints, then `elvish exit=0` prints, then `$true`, `$true` and `1`: the script parses, registers the `slopvac` completer, and offers the options of `lint`, among them `--format` once.
+- **Expect:** `completions elvish exit=0` prints, then `elvish exit=0` prints, then `$true`, `$true` and `1`: the script parses, registers the `slopvac` completer, and completes the options of `lint`, among them `--format` once.
 - **Expect (negative):** the step does not print `edit namespace left`, and Elvish reports no compile error.
 - **Trace:** `docs/reference/cli.md` (`slopvac completions`: elvish).
 - **Result in this campaign:** runs with Elvish 0.21.0 from `dl.elv.sh` (SHA-256 checked) on `PATH`. A run on a host with no Elvish records the reason kind `environment`.
@@ -442,7 +442,7 @@ echo "more than the top page"
 ## Success criteria
 
 - SC1: S1, S2 and S3 each install the candidate and print its version line (3 routes, 3 version lines).
-- SC2: S5 prints 5 completion scripts with exit 0 that parse in 4 shells (bash, zsh, fish, PowerShell), and refuses 2 invalid calls with exit 2 and `usage`.
+- SC2: S5 prints 5 completion scripts with exit 0 that parse in 4 shells (Bash, Zsh, fish, PowerShell), and refuses 2 invalid calls with exit 2 and `usage`.
 - SC3: S6 prints 1 man page that renders, and S7 writes one page for each top-level command that `--help` lists and for each `plugins` subcommand that `plugins --help` lists.
 - SC4: S8 refuses 3 `self update` calls with exit 2 and `self-update-unmanaged`, and leaves 2 binaries unchanged.
 - SC5: S4 verifies 1 signed archive and its signed checksum against the published key and refuses 1 tampered copy, or fails with the HTTP status of the missing archive. S4a verifies 1 signed wheel whose SHA-256 equals the PyPI digest.
@@ -465,5 +465,5 @@ echo "more than the top page"
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 - **Δ2** 2026-12-22 · S2, S3, +S9, +S10, +S11, +S12 · behavior-change
-  S2 and S3 assert exit 0 and compare both versions with the candidate. S9 runs an installer-managed update through the codes that need no release, S10 probes the stable-only installer and tap, S11 loads the Elvish script, and S12 derives the man page inventory from the command tree.
+  S2 and S3 assert exit 0 and compare both versions with the candidate. S9 runs an installer-managed update through the codes that need no release, and S10 probes the stable-only installer and tap. S11 loads the Elvish script, and S12 derives the man page inventory from the command tree.
   Evidence: `docs/release/distribution.md` (the codes of `self update`), `docs/reference/cli.md` (`slopvac man`, `slopvac completions`) · by: journey-scribe (intent-gated)

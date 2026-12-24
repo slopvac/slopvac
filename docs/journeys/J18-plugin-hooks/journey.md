@@ -12,7 +12,7 @@ trace: [docs/contract/config.md#134-plugin-hooks, examples/validation-plugins/RE
 
 ## Goal
 
-A plugin author writes code plugins with the Rust, Python and TypeScript SDKs, which all run on one Rust driver, with a hook of each kind that slopvac 3.0 calls: tagger, extractor, scorer, reporter, fixer, recipe, review provider and binary extractor. A project owner adds each plugin by path, routes its hooks in `[hooks]`, `[review]` or `[formats]`, trusts it, and checks the routes with `doctor`, `plugins list` and `setup --list`. Then the owner uses each hook through the command that consumes it, and runs a Python plugin in the environment that slopvac manages. Done means these hold:
+A plugin author writes code plugins with the Rust, Python and TypeScript SDKs, which all run on one Rust driver. The plugins have a hook of each kind that slopvac 3.0 calls: tagger, extractor, scorer, reporter, fixer, recipe, review provider and binary extractor. A project owner adds each plugin by path, routes its hooks in `[hooks]`, `[review]` or `[formats]`, trusts it, and checks the routes with `doctor`, `plugins list` and `setup --list`. Then the owner uses each hook through the command that consumes it, and runs a Python plugin in the environment that slopvac manages. Done means these hold:
 
 - Each hook changes the report, the file or the plan as its Expect states, and an unrouted control shows that the hook caused the change.
 - The packs of the three SDKs give the same result on the same fixture, and each passes the conformance suite.
@@ -443,7 +443,7 @@ print(skipped, bad)
 PY
 ```
 
-- **Expect:** `32 [('py', 16), ('rs', 8), ('ts', 8)]`, `[('0', 32)]` and `{'py-drawio-labels': ['P7']} []`. The index lists 32 code packs: the 8 hook kinds in each of Rust and TypeScript, and 16 Python packs, which are the 8 `py-<kind>` packs and 8 more (`py-admonitions`, `py-po-extractor`, `py-counts-reporter`, `py-plain-words`, `py-reading-ease`, `py-numbers-review`, `py-ci-recipe`, `py-drawio-labels`). The data packs and the wire fixture `rs-provider-wire` are not SDK plugins and have no suite run. The harness exits 0 for each of the 32: P1 to P24 run. The step computes the expected status of all 24 case IDs for each pack from the hook kinds in its manifest, with the applicability table of `docs/contract/plugin-protocol.md` section 12.2 (`skipped` in `crates/slopvac-plugin/tests/conformance.rs:183-208`: a tagger, extractor or scorer pack skips P16 to P18 and P20 to P24, and the other kinds skip their own sets), plus the `referee_skip` of the index, which only `py-drawio-labels` sets (P7). Every applicable case must pass and every other case must skip. The `bad` list is empty. The suite runs under `"$DENY"`, so no plugin opens a connection. <!-- 3.0: PR #1646 (Rust and TypeScript packs), PR #1647 (the 16 Python packs, bead slopvac-8l4.23.169), PR #1648 (a TypeScript plugin loads and exits cleanly), PR #1641 and #1642 (the SDKs over one driver) -->
+- **Expect:** `32 [('py', 16), ('rs', 8), ('ts', 8)]`, `[('0', 32)]` and `{'py-drawio-labels': ['P7']} []`. The index lists 32 code packs: the 8 hook kinds in each of Rust and TypeScript, and 16 Python packs, which are the 8 `py-<kind>` packs and 8 more (`py-admonitions`, `py-po-extractor`, `py-counts-reporter`, `py-plain-words`, `py-reading-ease`, `py-numbers-review`, `py-ci-recipe`, `py-drawio-labels`). The data packs and the wire fixture `rs-provider-wire` are not SDK plugins and have no suite run. The harness exits 0 for each of the 32: P1 to P24 run. The step computes the expected status of all 24 case IDs for each pack from the hook kinds in its manifest. It uses the applicability table of `docs/contract/plugin-protocol.md` section 12.2 (`skipped` in `crates/slopvac-plugin/tests/conformance.rs:183-208`). A tagger, extractor or scorer pack skips P16 to P18 and P20 to P24, and the other kinds skip their own sets. The step adds the `referee_skip` of the index, which only `py-drawio-labels` sets (P7). Every applicable case must pass and every other case must skip. The `bad` list is empty. The suite runs under `"$DENY"`, so no plugin opens a connection. <!-- 3.0: PR #1646 (Rust and TypeScript packs), PR #1647 (the 16 Python packs, bead slopvac-8l4.23.169), PR #1648 (a TypeScript plugin loads and exits cleanly), PR #1641 and #1642 (the SDKs over one driver) -->
 - **Expect (negative):** the child exit 1 of P11 (exit without `shutdown`) and P13 (a body over `maxMessageBytes`) is not a failure: `docs/contract/plugin-protocol.md:707-709` requires exit status 1 from the plugin in P11 and P13 (P12's exit is at once). The suite starts the plugin, observes that exit and reports `pass` for P11 and P13, so the harness exit stays 0. A pack that exits 0 there fails the case and the harness exits 1. The step therefore reads the harness status apart from the P11 and P13 results, and it counts a nonzero harness status for any pack as the failure, not the child's exit 1.
 - **Trace:** `packages/slopvac-plugin/README.md` (Run the conformance suite: exit 0 means every applicable case passed, and `--format json` gives `results` and `ok`), `docs/contract/plugin-protocol.md` section 12.2 (P1 to P24; P11 and P13 at lines 707 to 709), `examples/validation-plugins/index.toml` (`type`, `fixture`, `referee_skip`), `examples/validation-plugins/README.md`.
 
@@ -464,7 +464,7 @@ for lang in rs ts py; do
 done
 ```
 
-- **Expect:** per language: `<id> unrouted exit=0` and `0`, `<id> routed exit=0` and `1`, a `contexts_seen` list that holds `"vp-tag"` and `[]` for `unchecked`, then `<id> refusal exit=2` and `1`: a tag span one byte past the text is refused with `internal-error`, and the run is incomplete. The TypeScript pack loads like the others. <!-- 3.0: bead slopvac-8l4.9.215.6 and PR #1648 (a Bun plugin loads under the manifest-only size cap and exits cleanly); PR #1647 for the Python pack -->
+- **Expect:** per language: `<id> unrouted exit=0` and `0`, `<id> routed exit=0` and `1`, a `contexts_seen` list that holds `"vp-tag"` and `[]` for `unchecked`, then `<id> refusal exit=2` and `1`. A tag span one byte past the text is refused with `internal-error`, and the run is incomplete. The TypeScript pack loads like the others. <!-- 3.0: bead slopvac-8l4.9.215.6 and PR #1648 (a Bun plugin loads under the manifest-only size cap and exits cleanly); PR #1647 for the Python pack -->
 - **Expect (negative):** no run reports `plugin-too-large`.
 - **Trace:** `examples/validation-plugins/fixtures/tagger/cases.json`, `docs/contract/config.md` section 1.3.4 (`taggers`), `docs/contract/policies.md` section 1.9 (the cap covers the manifest of a code plugin).
 
@@ -578,7 +578,7 @@ for lang in rs ts py; do
 done
 ```
 
-- **Expect:** per language, in order: `<id> plan exit=0`, `"plan"`, `"planned"` and `docs/VP.md absent`; `<id> diff exit=0`, `"VP-body\n"` and `docs/VP.md absent`; `<id> apply exit=0`, `"apply"`, `"committed"` and `docs/VP.md present`; `<id> check exit=0`, `"check"`, `"current"` and `docs/VP.md present`; `<id> remove exit=0`, `"remove"`, `"removed"` and `docs/VP.md absent`. `<id> vim exit=2`, `error[internal-error]`, `0` bytes on standard output and `nothing written`. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs) -->
+- **Expect:** per language, in order: `<id> plan exit=0`, `"plan"`, `"planned"` and `docs/VP.md absent`. Then `<id> diff exit=0`, `"VP-body\n"` and `docs/VP.md absent`, and `<id> apply exit=0`, `"apply"`, `"committed"` and `docs/VP.md present`. Then `<id> check exit=0`, `"check"`, `"current"` and `docs/VP.md present`, and `<id> remove exit=0`, `"remove"`, `"removed"` and `docs/VP.md absent`. `<id> vim exit=2`, `error[internal-error]`, `0` bytes on standard output and `nothing written`. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs) -->
 - **Expect (negative):** the plan, diff and check write nothing; the removal runs under `"$DENY"` and starts no plugin; a recipe path outside the project is refused before any write.
 - **Trace:** `examples/validation-plugins/fixtures/recipe/cases.json`, `docs/guides/agent-setup.md` (Set up a harness from a plugin recipe).
 
@@ -632,7 +632,7 @@ done
 
 ### S21 -- Load every slot of the validation data packs {#S21}
 
-- **Do:** add `data-full` and lint its two fixtures; switch to its strict style; read `prime` and the provides of `plugins list`. Then add each control pack in a new project. Add the dependency pair `data-dep` and `data-dep-host` in one project, trust both, and list only the host in the config: lint a file that the dependency's term matches, with the host alone and with both listed. Last, add the blocklist pack in a new project.
+- **Do:** add `data-full` and lint its two fixtures; switch to its strict style; read `prime` and the provides of `plugins list`. Then add each control pack in a new project. Add the dependency pair `data-dep` and `data-dep-host` in one project, trust both, and list only the host in the config. Lint a file that the dependency's term matches, with the host alone and with both listed. Last, add the blocklist pack in a new project.
 
 ```sh
 . "$JLIB"
@@ -771,9 +771,12 @@ read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PY
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
-- **Δ2** 2026-12-23 · S1, S12, S13, S14, S15, S16, S17, S18, +S19, +S20, +S21, +S22 · behavior-change
-  S12 to S18 run the validation plugins of the Rust, TypeScript and Python SDKs, each through the conformance suite and its fixture. New steps cover the provider and binary extractor hooks, the data packs and a Python plugin in a managed environment.
-  Evidence: PR #1641, #1642, #1646, #1649, bead slopvac-8l4.9.215.6, bead slopvac-8l4.9.216.23 · by: journey-scribe (intent-gated)
+- **Δ2** 2026-12-23 · S1, S12, S13, S14, S15, S16, S17, S18, +S19, +S20, +S21, +S22 ·
+  behavior-change S12 to S18 run the validation plugins of the Rust, TypeScript and Python SDKs.
+  Each runs through the conformance suite and its fixture. New steps cover the provider and
+  binary extractor hooks, the data packs and a Python plugin in a managed environment. Evidence:
+  PR #1641, #1642, #1646, #1649, bead slopvac-8l4.9.215.6, bead slopvac-8l4.9.216.23 · by:
+  journey-scribe (intent-gated)
 - **Δ3** 2026-12-24 · S1 to S22 · behavior-change
   The steps that expect a non-zero exit capture it with `jx`, which keeps JSON apart from stderr. S12 reads the 32 code packs from `examples/validation-plugins/index.toml`, including the 16 Python packs, and tells the harness exit 0 from the child exit 1 of P11 and P13. S21 runs the dependency pair.
   Evidence: PR #1613, #1646, #1647, #1648, `docs/contract/plugin-protocol.md:707-709` · by: journey-scribe (intent-gated)

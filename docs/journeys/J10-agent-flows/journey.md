@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md,
 
 ## Goal
 
-An agent reads slopvac guidance, installs project steering for its harness, and plans a review of a revision. Done means each command prints or writes the documented output for each topic, level, harness and review type, the JSON documents of `setup`, `review --dry-run` and `claims` hold the documented fields, each refusal exits 2 with its code, and no step calls a hosted model provider.
+An agent reads slopvac guidance, installs project steering for its harness, and plans a review of a revision. Done means each command prints or writes the documented output for each topic, level, harness and review type. The JSON documents of `setup`, `review --dry-run` and `claims` hold the documented fields, each refusal exits 2 with its code, and no step calls a hosted model provider.
 
 ## Preconditions
 
@@ -36,7 +36,7 @@ open("big-fact.md", "w").write(old.replace("module 5 and reports the count", "mo
 PY
 ```
 
-- P4: The review type and claims steps (S12, S13, S15) make no model call. S14 does not run: it needs a hosted model provider. S19 calls a scripted local provider. S18 runs `setup` under `"$DENY"` from the recipe, because a plugin recipe reads the plugin state. `setup`, `claims` and `review --dry-run` print JSON with `--format json` (`claims` and `review` by default), and the steps read it with `$VENV/bin/python`; `prime` and `onboard` print guidance text, which the steps check by exit code, headings, sizes and hashes, never by wording.
+- P4: The review type and claims steps (S12, S13, S15) make no model call. S14 does not run: it needs a hosted model provider. S19 calls a scripted local provider. S18 runs `setup` under `"$DENY"` from the recipe, because a plugin recipe reads the plugin state. `setup`, `claims` and `review --dry-run` print JSON with `--format json` (`claims` and `review` by default), and the steps read it with `$VENV/bin/python`. `prime` and `onboard` print guidance text, which the steps check by exit code, headings, sizes and hashes, never by wording.
 
 - P5: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
@@ -136,7 +136,7 @@ sv_run "disabled" o.txt "$SLOPVAC" prime report --config repoff.toml; wc -l < o.
 
 - **Expect:** `unset`, `on`, `prime-on`, `off` and `prime-off` each exit 0. The record reads `on` after `consent on`, still `on` after `prime report`, and `off` after `consent off`. `on changes the text`: the unattended steps show only on a release candidate with the consent on. `off reads as unset` prints only when both runs exited 0 and their bytes are equal. `disabled exit=0` with `1` line in place of the topic.
 - **Expect (negative):** `prime report` leaves the consent record as it was.
-- **Trace:** `docs/contract/policies.md` section 1.5 (`slopvac prime report` reads the record to choose its text and shows the unattended steps only on a release candidate with the consent on; a record that is unset or off gives the text for a user who has not opted in; `reporting.json` in the state directory, line 135), `docs/contract/config.md` (`guidance.report`).
+- **Trace:** `docs/contract/policies.md` section 1.5 and `docs/contract/config.md` (`guidance.report`). `slopvac prime report` reads the record to choose its text, and shows the unattended steps only on a release candidate with the consent on. A record that is unset or off gives the text for a user who has not opted in (`reporting.json` in the state directory, line 135).
 
 ### S6 -- List the harnesses {#S6}
 
@@ -383,7 +383,7 @@ sv_run "missing" o.txt "$SLOPVAC" claims missing.md --original old.md
 
 - **Expect:** `json exit=0` and `3 2 1 0`. The claim lines are `changed 3 [('number', '10')] [('number', '20')]`, `changed 3 [] []` for the eviction sentence, and `added 5 [] [('code', 'ttl'), ('number', '60')]`. `same exit=0` and `0 0`. `drop exit=0` and `1 1`. `text exit=0`. `noorig exit=2` with `error[usage]`, and `missing exit=2`.
 - **Expect (negative):** `claims` writes no file and makes no network call.
-- **Trace:** `docs/reference/cli.md` (`slopvac claims`: list the claims a revision changed, added or dropped; `--format` json or text; JSON is the default), `docs/contract/policies.md` line 437 (the claims report, schema `claims`).
+- **Trace:** `docs/reference/cli.md` (`slopvac claims`: list the claims a revision changed, added or dropped; `--format` `json` or `text`; JSON is the default), `docs/contract/policies.md` line 437 (the claims report, schema `claims`).
 
 ### S16 -- Read the onboarding text {#S16}
 
@@ -574,14 +574,14 @@ sv_run "plugin topic" q.txt "$SLOPVAC" prime write; grep -c 'Plugin marker line'
 - SC4: S7, S9 and S10 leave the text of the user outside the managed block byte for byte as it was.
 - SC5: S12 gives 3 of 3 automatic review types for the three revisions and keeps each of the 3 explicit types it is given. S13 gives 4 of 4 refusals with exit 2, and its plan with the same model on both sides exits 0 with a notice.
 - SC6: Only S14 calls a hosted model provider, once per release with an approved budget. S19 gives 6 of 6 runs with the documented result against a scripted local provider, and 0 runs reach a model host.
-- SC7: S17 gives 7 of 7 setup documents whose `exit` equals the exit code and whose file states match the Expect, and S18 gives 5 of 5 refusals with exit 2 and no file written.
+- SC7: S17 gives 7 of 7 setup documents whose `exit` equals the exit code and whose file states match the Expect. S18 gives 5 of 5 refusals with exit 2 and no file written.
 - SC8: S20 plans 0 files, refuses the workflow file without `--allow-path` with 0 files written, writes both with it and removes both. S21 gives the same bytes for no `[guidance]` table, `level = "standard"` and `--level default`, and the notes follow the built-in text under their own heading.
 
 ## Known gaps
 
 - G1: `review` without `--dry-run` against a hosted model is never run in a forecast run (S14). S19 covers the provider path with a scripted local provider, the `[review]` settings and the model notices. Unconfirmed.
 - G2: The text of the guidance is checked by headings, counts and sizes. The accuracy of each sentence against the behaviour of the binary is not covered. Unconfirmed.
-- G3: `setup` with a symlinked steering file or a read-only directory, and `init --harness` (J06), are not covered. `"$DENY"` cannot start a plugin on Linux: inside its user namespace every directory above the project is owned by `nobody`, and the host refuses to prepare the run directory of a plugin below directories that another user owns (`plugin-spawn-failed`, "another user can replace a directory above it"). S19 and S20 therefore run the spawn with the offline guard (S20) or with every proxy variable set to a closed port (S19), and both stay unconfirmed gaps in the sense of the README. Unconfirmed.
+- G3: `setup` with a symlinked steering file or a read-only directory, and `init --harness` (J06), are not covered. `"$DENY"` cannot start a plugin on Linux. Inside its user namespace every directory above the project is owned by `nobody`, and the host refuses to prepare the run directory of a plugin below directories that another user owns (`plugin-spawn-failed`, "another user can replace a directory above it"). S19 and S20 therefore run the spawn with the offline guard (S20) or with every proxy variable set to a closed port (S19), and both stay unconfirmed gaps in the sense of the README. Unconfirmed.
 - G4: The documents give no exit code for `claims` or `review` with a file that does not exist. S13 and S15 assert exit 2 only. Unconfirmed.
 - G6: The level names differ: the flag takes `minimal`, `default` and `full`, and `docs/contract/config.md` names the config value `standard`. S3 uses `full` and `minimal`, which both sides accept. Whether `default` and `standard` are one level is open. Unconfirmed.
 - G7: S12 runs `--type update` and `--type rewrite` on a small wording change only. The documents do not say when `--type update` is too light for a change, so a refusal of `update` is not covered. Unconfirmed.
@@ -595,7 +595,7 @@ sv_run "plugin topic" q.txt "$SLOPVAC" prime write; grep -c 'Plugin marker line'
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 - **Δ2** 2026-12-22 · S6, S8, S11, +S17, +S18 · behavior-change
-  `setup --format json` prints the `setup-output` document (mode, harnesses, and each file with its state), and `setup <plugin>:<harness>` runs a plugin recipe that `[hooks] recipes` lists, with `--apply`, `--allow-path` and `--diff`; those options are refused for a built-in harness, and an unknown harness name is `setup-usage`.
+  `setup --format json` prints the `setup-output` document (mode, harnesses, and each file with its state). `setup <plugin>:<harness>` runs a plugin recipe that `[hooks] recipes` lists, with `--apply`, `--allow-path` and `--diff`. Those options are refused for a built-in harness, and an unknown harness name is `setup-usage`.
   Evidence: PR #1611 (setup safety for plugin recipes), #1618 (setup apply, `--format json`), `docs/contract/policies.md` line 435, `docs/contract/config.md` section 1.3.4 · by: coder agent (intent-gated)
 - **Δ3** 2026-12-24 · S14 · behavior-change
   S14 runs a live-provider review from a new project when the run has the budget and a provider plugin. Each starts from a reset directory and asserts on the exit code and structured fields.

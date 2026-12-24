@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/contract/plugins.
 
 ## Goal
 
-A user adds data plugins and code plugins to a project, trusts them and lints with them, and a plugin author creates, tests and builds one. Done means the project config, the lock and the trust store hold the documented state after each subcommand that this journey runs; a data plugin loads only after the user trusts it; a changed plugin tree is refused; each refusal reports its documented code with exit 2 (exit 1 for a problem in a plugin file); and no step reaches the network.
+A user adds data plugins and code plugins to a project, trusts them and lints with them, and a plugin author creates, tests and builds one. Done means the project config, the lock and the trust store hold the documented state after each subcommand that this journey runs. A data plugin loads only after the user trusts it, and a changed plugin tree is refused. Each refusal reports its documented code with exit 2 (exit 1 for a problem in a plugin file), and no step reaches the network.
 
 ## Preconditions
 
@@ -26,8 +26,8 @@ J="$JROOT/work/j08"; rm -rf "$J"; mkdir -p "$J/p"; cd "$J/p"; git init -q
 printf 'schema_version = 3\n' > slopvac.toml
 ```
 
-- P4: No step runs `plugins publish` (S17). Apart from the network calls of S32 and S33 (P7), every step that runs `plugins add`, `plugins sync`, `plugins status`, `plugins trust`, `plugins untrust` or a `lint` that loads a plugin runs it as `"$DENY" "$SLOPVAC" ...`, so the result does not depend on the candidate's own offline guard. With `SLOPVAC_OFFLINE=1` these commands read the cached revocation list instead of fetching it (`crates/slopvac-plugins/src/sync/mod.rs:908-912`), and with no cache they print the notice `revocation-list-missing` and go on.
-- P5: Structured output: `plugins list`, `add`, `sync`, `search`, `outdated`, `update` and `publish` take `--format json`. The other subcommands print text only, so the steps read their exit code, the stable code in `error[<code>]`, and the files they write: the config and `.slopvac/plugins.lock` with `tomllib`, and the trust store `$XDG_STATE_HOME/slopvac/trust.json` with `json`. No step asserts on the wording of a message or a help text.
+- P4: No step runs `plugins publish` (S17). Apart from the network calls of S32 and S33 (P7), every step that runs `plugins add`, `plugins sync`, `plugins status`, `plugins trust`, `plugins untrust` or a `lint` that loads a plugin runs it as `"$DENY" "$SLOPVAC" ...`. The result therefore does not depend on the candidate's own offline guard. With `SLOPVAC_OFFLINE=1` these commands read the cached revocation list instead of fetching it (`crates/slopvac-plugins/src/sync/mod.rs:908-912`), and with no cache they print the notice `revocation-list-missing` and go on.
+- P5: Structured output: `plugins list`, `add`, `sync`, `search`, `outdated`, `update` and `publish` take `--format json`. The other subcommands print text only, so the steps read their exit code, the stable code in `error[<code>]`, and the files they write. They read the config and `.slopvac/plugins.lock` with `tomllib`, and the trust store `$XDG_STATE_HOME/slopvac/trust.json` with `json`. No step asserts on the wording of a message or a help text.
 - P6: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
 - P7: S32 to S35 need the network and `minisign`. They run the candidate with `SLOPVAC_OFFLINE` unset for the calls that fetch, against the signed default index `oci://ghcr.io/slopvac/plugin-index` and the revocation list that the release root signs. The run names a first-party plugin of that index in `J08_INDEX_PLUGIN` and, for S33, a published version of it older than the newest in `J08_OLD_VERSION`:
@@ -38,7 +38,7 @@ J08_OLD_VERSION=${J08_OLD_VERSION:-}
 command -v minisign > /dev/null
 ```
 
-- P8: S38 needs a signed fixture, `J08_REVOKED_FIXTURE`: a directory with `plugin/` (a data plugin of id `revoked-demo`, with a manifest and one category file) and `revocations.json`, the cache document (`schema_version`, `fetched_at`, `statement`, `minisig`) of a revocation list that the slopvac release root signed and whose `digests` name the `sha256` digest of that plugin's tree. The root secret key stays with the release workflow (`tests/test_revocation_list.py` builds the lists), so a run takes the fixture from release engineering and a run without it records S38 as `blocked` with an `environment` reason. No journey step signs a list, and none sets a release key: the candidate only trusts the key compiled into it.
+- P8: S38 needs a signed fixture, `J08_REVOKED_FIXTURE`. It is a directory with `plugin/` (a data plugin of id `revoked-demo`, with a manifest and one category file) and `revocations.json`. That file is the cache document (`schema_version`, `fetched_at`, `statement`, `minisig`) of a revocation list that the slopvac release root signed and whose `digests` name the `sha256` digest of that plugin's tree. The root secret key stays with the release workflow (`tests/test_revocation_list.py` builds the lists), so a run takes the fixture from release engineering and a run without it records S38 as `blocked` with an `environment` reason. No journey step signs a list, and none sets a release key: the candidate only trusts the key compiled into it.
 
 ## Steps
 
@@ -517,7 +517,7 @@ sv_run "gamma" o.txt "$DENY" "$SLOPVAC" plugins search terms; grep -o '^[a-z]*\[
 sv_run "gamma acme" f.json "$DENY" "$SLOPVAC" plugins search terms --index acme --format json; rows f.json
 ```
 
-- **Expect:** `all exit=0` and three rows: `acme terms-plus 1.2.0 acme True registry.acme.example`, `acme terms-plus 1.2.0 beta True registry.beta.example` and `beta terms-plus 2.0.0 beta False registry.beta.example`: the two `acme/terms-plus` entries differ in source and key, so the search shows each as its own result and marks both `conflicting`, and it never merges them. `acme exit=0` with the one row `acme terms-plus 1.2.0 acme False registry.acme.example`: with one index selected, the other listing is out of the result, so it is not conflicting. `beta exit=0` with two rows, both `False`. `alias exit=0` and `alias equals format json`. `none exit=0` with no row. `unknown exit=2` with `error[index-unknown]`. `gamma exit=2` and the line `notice[offline-network-needed]`: the search reads the cache of each index and `gamma` has none. `gamma acme exit=0` and the same one `acme` row as before.
+- **Expect:** `all exit=0` and three rows: `acme terms-plus 1.2.0 acme True registry.acme.example`, `acme terms-plus 1.2.0 beta True registry.beta.example` and `beta terms-plus 2.0.0 beta False registry.beta.example`. The two `acme/terms-plus` entries differ in source and key, so the search shows each as its own result, marks both `conflicting` and never merges them. `acme exit=0` with the one row `acme terms-plus 1.2.0 acme False registry.acme.example`: with one index selected, the other listing is out of the result, so it is not conflicting. `beta exit=0` with two rows, both `False`. `alias exit=0` and `alias equals format json`. `none exit=0` with no row. `unknown exit=2` with `error[index-unknown]`. `gamma exit=2` and the line `notice[offline-network-needed]`: the search reads the cache of each index and `gamma` has none. `gamma acme exit=0` and the same one `acme` row as before.
 - **Expect (negative):** the search opens no connection and writes no cache file, and the `gamma` run that has no cache for one index does not stop `--index acme` from reading the cache of `acme`. The step asserts no description or label text.
 - **Trace:** `docs/contract/plugin-index.md` sections 6 to 9 (`--index`, extra indexes, conflicting listings, offline reads of the cache, `index-unknown`, `offline-network-needed`), `crates/slopvac-plugins/src/index/cache.rs:46,164-175,531` (the cache record schema 2, one `<name>.json` per index, mode 0600 under a 0700 directory). The fixture writes the cache record by hand, because the 3.0 contract specifies the cache file's content and no command writes one without the network.
 
@@ -551,7 +551,7 @@ cmp .slopvac/plugins.lock lock.before && echo "lock unchanged"
 
 ### S31 -- Refuse a publish before the push {#S31}
 
-- **Do:** build a plugin, then run `plugins publish` with no build output, a missing signature file, a file that is not a signature, a destination that differs from the build, each of `--format json` and `--json`, and with one required option left out. Every run is under `"$DENY"`.
+- **Do:** build a plugin, then run `plugins publish` with no build output, a missing signature file, a file that is not a signature, and a destination that differs from the build. Also run it with each of `--format json` and `--json`, and with one required option left out. Every run is under `"$DENY"`.
 
 ```sh
 . "$JLIB"
@@ -614,13 +614,13 @@ rc=0; ON plugins add "$ID" --namespace acme --format json > o.json 2> o.err || r
 [ ! -e .slopvac/plugins.lock ] && ! grep -q plugins slopvac.toml && echo "config and lock untouched"
 ```
 
-- **Expect:** `search exit=0` and one listing `('slopvac', '<id>', ['slopvac'], 'ghcr.io')`: the signed default index lists the plugin. `add exit=0`, then `<id> ^<version> True`: `plugins add` without `--source` resolves the id through the index and locks the newest version, with a caret requirement. `1 True ['key_id', 'not_before']`: the config holds one entry for the id, and the lock records the `oci://ghcr.io/slopvac/...` source with its verified signature. `1 True`: the add recorded one provenance floor, on `ghcr.io`. `pinned exit=0` and `>=0.1`. `oci exit=0` and `same lock as by id`. `other namespace exit=2`, then `add plugins-add-not-listed False` and `config and lock untouched`. The refused add runs in a fresh project `d`: in `c` the id is already configured, and `plugins add` refuses a configured id with `config-invalid-value` before it resolves a namespace (`crates/slopvac-plugins/src/cli.rs:2193`), so a retry there would test the wrong refusal.
+- **Expect:** `search exit=0` and one listing `('slopvac', '<id>', ['slopvac'], 'ghcr.io')`: the signed default index lists the plugin. `add exit=0`, then `<id> ^<version> True`: `plugins add` without `--source` resolves the id through the index and locks the newest version, with a caret requirement. `1 True ['key_id', 'not_before']`: the config holds one entry for the id, and the lock records the `oci://ghcr.io/slopvac/...` source with its verified signature. `1 True`: the add recorded one provenance floor, on `ghcr.io`. `pinned exit=0` and `>=0.1`. `oci exit=0` and `same lock as by id`. `other namespace exit=2`, then `add plugins-add-not-listed False` and `config and lock untouched`. The refused add runs in a fresh project `d`, because in `c` the id is already configured. `plugins add` refuses a configured id with `config-invalid-value` before it resolves a namespace (`crates/slopvac-plugins/src/cli.rs:2193`), so a retry there would test the wrong refusal.
 - **Expect (negative):** no add writes a lock entry without a signature for an `oci://` source, and the refused add writes no lock and adds no `plugins` entry to the config of `d`.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins add` without `--source`, `plugins-add-not-listed` at lines 175 to 180), `docs/contract/plugin-index.md` sections 5 to 7 (the default index is signed), `docs/reference/cli.md` (`plugins add`: `--source`, `--version`, `--namespace`, `--index`).
 
 ### S33 -- Compare two versions with outdated and update {#S33}
 
-- **Do:** with the network on, lock the older version `J08_OLD_VERSION` of the plugin of S32, then run `outdated` and `update` in JSON. Run `outdated` again.
+- **Do:** with the network on, lock the version `J08_OLD_VERSION` of the plugin of S32, then run `outdated` and `update` in JSON. Run `outdated` again.
 
 ```sh
 . "$JLIB"
@@ -644,7 +644,7 @@ ON plugins outdated --format json > o.json 2> o.err; echo "outdated exit=$?"
 "$VENV/bin/python" -c 'import json,sys; r=json.load(open(sys.argv[1]))["result"]; print(r["plugins"], r["failed"])' o.json
 ```
 
-- **Expect:** `add exit=0` and `<old>`: the lock holds `J08_OLD_VERSION`, and the config then allows newer ones. `outdated exit=0` and `[('<id>', '<old>', True)] []`: the newer version is in range. `update exit=0`, then `True ['key_id', 'not_before']`: the lock moves to the newer version with its verified signature. `again exit=0`. `outdated exit=0` and `[] []`.
+- **Expect:** `add exit=0` and `<old>`: the lock holds `J08_OLD_VERSION`, and the config then allows newer ones. `outdated exit=0` and `[('<id>', '<old>', True)] []`: the later version is in range. `update exit=0`, then `True ['key_id', 'not_before']`: the lock moves to the later version with its verified signature. `again exit=0`. `outdated exit=0` and `[] []`.
 - **Expect (negative):** `outdated` changes neither the config nor the lock, and `update` does not drop the signature of the entry.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins outdated`, `plugins update`) and the JSON fields of `outdated` (`plugins`, `locked`, `update`, `failed`), `docs/reference/cli.md`.
 
@@ -680,7 +680,7 @@ sv_run "restored" o.txt "$DENY" "$SLOPVAC" plugins sync
 
 ### S35 -- Rotate a key on a registry host {#S35}
 
-- **Do:** after S32 cached the revocation list, make two minisign keys, pin the first for the namespace `rotns` on the registry host `example.com`, write a rotation statement to the second, and sign it with both. Rotate under `"$DENY"`, then rotate again with the same statement.
+- **Do:** after S32 cached the revocation list, make two minisign keys, and pin the first for the namespace `rotns` on the registry host `example.com`. Write a rotation statement to the second, and sign it with both. Rotate under `"$DENY"`, then rotate again with the same statement.
 
 ```sh
 . "$JLIB"
@@ -776,7 +776,7 @@ sv_run "lint" o.txt "$DENY" "$SLOPVAC" lint d.md --format plugin:hookdemo:rep; c
 
 ### S37 -- Read the JSON alias of each plugin command {#S37}
 
-- **Do:** under `"$DENY"`, run `plugins list`, `outdated`, `update`, `sync` and `add` with `--format json` and with `--json`, each pair in a project of its own, and compare the standard output of the two runs byte for byte.
+- **Do:** under `"$DENY"`, run `plugins list`, `outdated`, `update`, `sync` and `add` with `--format json` and with `--json`, each pair in a project of its own. Compare the standard output of the two runs byte for byte.
 
 ```sh
 . "$JLIB"
@@ -842,14 +842,14 @@ if [ -e cache.keep ]; then cp cache.keep "$CACHE"; else rm -f "$CACHE"; fi
 
 ## Success criteria
 
-- SC1: The refusals of S3, S14, S15, S16, S24 and S28 give the exit code and the code that each Expect names, and 0 files change in the trust store (S14, S15), the plugin directory (S3, S16), or the config and lock (S24).
+- SC1: The refusals of S3, S14, S15, S16, S24 and S28 give the exit code and the code that each Expect names. 0 files change in the trust store (S14, S15), the plugin directory (S3, S16), or the config and lock (S24).
 - SC2: After S13 the user's trust file holds exactly 2 pins, `('example.com', 'acme')` and `('ghcr.io', 'acme')`.
-- SC3: S21 to S23 show the trust gate of a data plugin: `lint` exits 2 with `plugin-untrusted` before trust and after untrust, and 0 with the plugin rule after `plugins trust` or with the hash in `SLOPVAC_TRUST`.
+- SC3: S21 to S23 show the trust gate of a data plugin. `lint` exits 2 with `plugin-untrusted` before trust and after untrust, and 0 with the plugin rule after `plugins trust` or with the hash in `SLOPVAC_TRUST`.
 - SC4: S16 gives two layouts with the same digest from the same inputs, and both builds exit 0.
 - SC5: No step pushes a plugin (S31 runs `plugins publish` only to its refusals), and no step but S32 and S33 reaches the network. Every other step that adds, syncs, trusts or lints with a plugin runs under `"$DENY"`, and S19 ends with exit 2 for `sync`, `search` and `update`.
 - SC6: S26 refuses a changed plugin tree in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
 - SC9: S38 refuses the revoked, trusted plugin in 2 of 2 commands (`sync`, `lint`) with `plugin-revoked`, from the cache alone and with the network denied.
-- SC8: S32 locks the plugin by id with a verified signature and 1 provenance floor, S33 moves the lock from the old to the newer version, S34 refuses the unsigned entry in 3 of 3 commands, and S35 moves 1 pin to the new key.
+- SC8: S32 locks the plugin by id with a verified signature and 1 provenance floor, and S33 moves the lock from the old to the later version. S34 refuses the unsigned entry in 3 of 3 commands, and S35 moves 1 pin to the new key.
 - SC7: S29 gives 3 listings for the 2 extra indexes with both `acme/terms-plus` entries marked `conflicting`, `--index` limits the result to one index, and `--json` equals `--format json` byte for byte. S30 and S31 exit 2 with the documented code for every refusal, and push nothing.
 
 ## Known gaps
@@ -879,12 +879,19 @@ if [ -e cache.keep ]; then cp cache.keep "$CACHE"; else rm -f "$CACHE"; fi
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
-- **Δ2** 2026-12-22 · +S21, +S22, +S23, +S28 · behavior-change
-  A data plugin needs trust before its files load: `lint` exits 2 with `plugin-untrusted`, `plugins trust` and `untrust` take data plugins, and `plugins sync` notes each untrusted one. `[hooks]` lists the code hooks that `lint` may call, and a hook route that no listed plugin declares, or a `--format plugin:<plugin>:<hook>` selector that `[hooks]` does not list, exits 2 before any spawn.
-  Evidence: PR #1608 (data-plugin trust, `[hooks]`), #1616 (reporter selector), #1621 (fixer hook), `docs/contract/plugins.md` section 8, `docs/contract/config.md` section 1.3.4 · by: coder agent (intent-gated)
-- **Δ3** 2026-12-23 · S32, S33, S34, S35 · behavior-change
-  The index add, the version update, the provenance floor and a successful rotation are steps of 3.0 behaviour against the signed default index and its revocation list, with the network on.
-  Evidence: `docs/contract/plugins.md` sections 7 and 8, `docs/contract/plugin-index.md` section 5 · by: journey-scribe (intent-gated)
+- **Δ2** 2026-12-22 · +S21, +S22, +S23, +S28 · behavior-change A data plugin needs trust before
+  its files load. `lint` exits 2 with `plugin-untrusted`, `plugins trust` and `untrust` take
+  data plugins, and `plugins sync` notes each untrusted one. `[hooks]` lists the code hooks that
+  `lint` may call, and a hook route that no listed plugin declares, or a `--format
+  plugin:<plugin>:<hook>` selector that `[hooks]` does not list, exits 2 before any spawn.
+  Evidence: PR #1608 (data-plugin trust, `[hooks]`), #1616 (reporter selector), #1621 (fixer
+  hook), `docs/contract/plugins.md` section 8, `docs/contract/config.md` section 1.3.4 · by:
+  coder agent (intent-gated)
+- **Δ3** 2026-12-23 · S32, S33, S34, S35 · behavior-change The index add, the version update,
+  the provenance floor and a successful rotation are steps of 3.0 behaviour. They run against
+  the signed default index and its revocation list, with the network on. Evidence:
+  `docs/contract/plugins.md` sections 7 and 8, `docs/contract/plugin-index.md` section 5 · by:
+  journey-scribe (intent-gated)
 - **Δ4** 2026-12-24 · S32, +S38 · behavior-change
   S32 tests the namespace refusal in a fresh project, because a configured id is refused before namespace resolution. S38 proves that a cached, release-signed revocation list overrides existing trust offline.
   Evidence: `docs/contract/plugins.md:175-180`, `docs/contract/policies.md:601` · by: journey-scribe (intent-gated)

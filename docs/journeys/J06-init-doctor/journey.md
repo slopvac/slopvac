@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/contract/doctor.m
 
 ## Goal
 
-A user creates a starter config and steering with `slopvac init`, then checks the install with `slopvac doctor`. Done means `init` writes the documented files and nothing else, the files match the harness paths that `setup --list --format json` reports, and `doctor --json` reports the state of the binary, the config, the plugins, the `[hooks]` routes and the update checks, with exit 0 for a healthy project and exit 2 otherwise.
+A user creates a starter config and steering with `slopvac init`, then checks the install with `slopvac doctor`. Done means `init` writes the documented files and nothing else, and the files match the harness paths that `setup --list --format json` reports. `doctor --json` reports the state of the binary, the config, the plugins, the `[hooks]` routes and the update checks, with exit 0 for a healthy project and exit 2 otherwise.
 
 ## Preconditions
 
@@ -276,9 +276,9 @@ rc=0; "$SLOPVAC" setup --list --format json > "$JROOT/list.json" || rc=$?; echo 
 for h in agents:p1 claude:p6 omp:p6 kiro:p7; do "$VENV/bin/python" -c 'import json,os,sys; n,p=sys.argv[1].split(":"); h=[x for x in json.load(open(sys.argv[2]))["harnesses"] if x["name"] == n][0]; print(n, h["source"], [os.path.isfile(os.path.join(p, f)) for f in h["files"] if "/agents/slopvac-reviewer" not in f])' "$h" "$JROOT/list.json" 2> /dev/null || echo "$h invalid-json"; done
 ```
 
-- **Expect:** `list exit=0` prints, then `3` and `"list"`. The four lines read `agents built-in [True, True]`, `claude built-in [True, True]`, `omp built-in [True, True]` and `kiro built-in [True, False]`: the steering file and the skill file of each harness are where `init` put them, and the `kiro` project of S7 has no skill because of `--no-skills`. The reviewer agent file that `setup --list` gives for `claude` is left out, because `init` writes no reviewer agent.
+- **Expect:** `list exit=0` prints, then `3` and `"list"`. The four lines read `agents built-in [True, True]`, `claude built-in [True, True]`, `omp built-in [True, True]` and `kiro built-in [True, False]`. The steering file and the skill file of each harness are where `init` put them, and the `kiro` project of S7 has no skill because of `--no-skills`. The reviewer agent file that `setup --list` gives for `claude` is left out, because `init` writes no reviewer agent.
 - **Expect (negative):** `setup --list` writes no file and needs no network.
-- **Trace:** `docs/reference/cli.md` (`setup --format`: text, or json for a machine report, schema_version 3), `README.md` (`init` sets up the same steering as `setup`). PR #1618 added the JSON report.
+- **Trace:** `docs/reference/cli.md` (`setup --format`: `text`, or `json` for a machine report, schema_version 3), `README.md` (`init` sets up the same steering as `setup`). PR #1618 added the JSON report.
 
 ### S15 -- Report [hooks] routes {#S15}
 
@@ -321,6 +321,7 @@ rc=0; "$SLOPVAC" doctor --json > d.json || rc=$?; echo "exit=$rc"
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 
-- **Δ2** 2026-12-22 · +S14, +S15 · behavior-change
-  `setup --list --format json` reports each harness and its files, and `doctor --json` lists each `[hooks]` route with its status in `routes` and fails the report for a route that nothing claims.
-  Evidence: PR #1618 (`90ee551f`), PR #1608 (`f721a090`), `docs/contract/doctor.md` section 2.4 · by: journey author (intent-gated)
+- **Δ2** 2026-12-22 · +S14, +S15 · behavior-change `setup --list --format json` reports each
+  harness and its files. `doctor --json` lists each `[hooks]` route with its status in `routes`
+  and fails the report for a route that nothing claims. Evidence: PR #1618 (`90ee551f`), PR
+  #1608 (`f721a090`), `docs/contract/doctor.md` section 2.4 · by: journey author (intent-gated)

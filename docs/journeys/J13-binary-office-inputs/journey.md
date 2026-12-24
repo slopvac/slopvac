@@ -12,12 +12,12 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/guides/binary-inp
 
 ## Goal
 
-A user lints office documents and PNG diagrams as [binary inputs](../../guides/binary-inputs.md) describes. Done means slopvac reads the documented parts of each format, reports each skipped part as an `extract-unsupported` notice, points each finding at its part, refuses a file whose bytes disagree with its name, and checks each `[formats]` entry of the config before it lints.
+A user lints office documents and PNG diagrams as [binary inputs](../../guides/binary-inputs.md) describes. Done means slopvac reads the documented parts of each format, reports each skipped part as an `extract-unsupported` notice and points each finding at its part. It refuses a file whose bytes disagree with its name, and checks each `[formats]` entry of the config before it lints.
 
 ## Preconditions
 
 - P1: The `cli-rc-wheel` environment of `docs/journeys/README.md` is set up for the candidate under test. The steps use `$VENV` and `$SLOPVAC` from that recipe.
-- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. It checks its own parser with `selftest`, and `report` exits 2 on a value of the wrong type, which the block below tests with a line that is a string. It writes the fixtures with the commands `office`, `invalid` and `diagrams`, and its `report` command prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`) of a `lint --json --out` file, sorted by locator, line, column and rule. Each text part of a fixture holds one short sentence with a word that the `core:prose-inflation.slop-lexicon` rule flags (`robust`, `seamless`, `delve` or `cutting-edge`), so a finding names the part that holds it. `docs FILE` prints one line per document of a `lint --json --out` file (`D path pass|fail`, from `gate.passed`, sorted by path), one line per run-level notice (`M code`) and the document count from `summary.documents`. The fixtures come from this block:
+- P2: `JLIB` and `JFIX` hold the absolute paths of `docs/journeys/lib/sv.sh` and `docs/journeys/lib/jfixtures.py` in the checkout under test. `sv.sh` defines `sv_run LABEL OUT CMD...`, which prints `LABEL exit=N` and never stops the `set -e` session. `jfixtures.py` uses only the Python standard library. It checks its own parser with `selftest`, and `report` exits 2 on a value of the wrong type, which the block below tests with a line that is a string. It writes the fixtures with the commands `office`, `invalid` and `diagrams`. Its `report` command reads a `lint --json --out` file and prints one line per unchecked entry (`U code kind line`), notice (`N code kind`) and finding (`F rule line:column locator matched`), sorted by locator, line, column and rule. Each text part of a fixture holds one short sentence with a word that the `core:prose-inflation.slop-lexicon` rule flags (`robust`, `seamless`, `delve` or `cutting-edge`), so a finding names the part that holds it. `docs FILE` prints one line per document of a `lint --json --out` file (`D path pass|fail`, from `gate.passed`, sorted by path), one line per run-level notice (`M code`) and the document count from `summary.documents`. The fixtures come from this block:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -98,7 +98,7 @@ show "$C/r.json"
 
 ### S4 -- Lint an Excel workbook {#S4}
 
-- **Do:** lint `sheet.xlsx`. The sheet `Data` holds a text cell `B4` (`robust`), a number in `C4`, a formula cell `D4` whose result text holds `seamless`, a comment on `B4` (`delve`), a data validation with a prompt (`cutting-edge`) and an error text (`seamless`), a header (`delve`) and a drawing shape (`seamless`). The hidden sheet `Hid` holds a cell with `robust`.
+- **Do:** lint `sheet.xlsx`. The sheet `Data` holds a text cell `B4` (`robust`), a number in `C4`, a formula cell `D4` whose result text holds `seamless`, and a comment on `B4` (`delve`). It also holds a data validation with a prompt (`cutting-edge`) and an error text (`seamless`), a header (`delve`) and a drawing shape (`seamless`). The hidden sheet `Hid` holds a cell with `robust`.
 
 ```sh
 . "$JLIB"
@@ -187,7 +187,7 @@ echo "no stdin report"
 
 ### S9 -- Refuse what slopvac does not read {#S9}
 
-- **Do:** lint, one by one, an EPUB, a ZIP with an EPUB `mimetype` named `.docx`, a PDF, a file with the OLE signature under `.docx` and under `.odt`, a text file named `.docx`, a workbook named `.docx` and a `.docx` cut off in the middle.
+- **Do:** lint, one by one, an EPUB, a ZIP with an EPUB `mimetype` named `.docx`, a PDF, and a file with the OLE signature under `.docx` and under `.odt`. Then lint a text file named `.docx`, a workbook named `.docx` and a `.docx` cut off in the middle.
 
 ```sh
 . "$JLIB"
@@ -268,13 +268,13 @@ cmp "$SN/2.txt" "$SN/3.txt"
 echo "fix pptx changed no file"
 ```
 
-- **Expect:** `origin exit=1` prints, then `11 findings with an origin and no fix`: every finding carries an `origin` with a locator, a segment id `s<N>` and a range whose start is not below zero or above its end, and none carries a `fix` or `suggestions` key. Then `lint changed no file` prints. `fix docx exit=1` prints, then `fix docx changed no file`. `fix pptx exit=1` prints, then `fix pptx changed no file`.
+- **Expect:** `origin exit=1` prints, then `11 findings with an origin and no fix`. Every finding carries an `origin` with a locator, a segment id `s<N>` and a range whose start is not below zero or above its end. None carries a `fix` or `suggestions` key. Then `lint changed no file` prints. `fix docx exit=1` prints, then `fix docx changed no file`. `fix pptx exit=1` prints, then `fix pptx changed no file`.
 - **Expect (negative):** each snapshot equals the one before it in every path and every hash, and the first snapshot is not empty.
 - **Trace:** `docs/guides/binary-inputs.md` (Where a finding points: a finding that has an origin carries no automatic fix), `docs/contract/positions.md` (Binary hosts take no Edit and no fix).
 
 ### S12 -- Map a format to a reader in `[formats]` {#S12}
 
-- **Do:** in a new project directory with a copy of `report.docx`, lint it under `docx = "core:office"` as a control. Then write the code plugin `ext`, whose `binary-extractor` hook reads `docx` and answers one fixed segment with the locator `ext:1` whatever the bytes hold. Add it with `plugins add`, map `docx` to `ext:office` and lint before and after `plugins trust ext`. The plugin script starts with `#!/usr/bin/env python3`, so a `python3` must be on the default path. Then map `docx` to a hook that does not read `docx` (`core:diagrams`), to a hook of a plugin that the config does not list (`acme:extract`), to a value without a plugin part (`office`), and map the unknown format id `epub`, and lint the copy after each change.
+- **Do:** in a new project directory with a copy of `report.docx`, lint it under `docx = "core:office"` as a control. Then write the code plugin `ext`, whose `binary-extractor` hook reads `docx` and answers one fixed segment with the locator `ext:1` whatever the bytes hold. Add it with `plugins add`, map `docx` to `ext:office` and lint before and after `plugins trust ext`. The plugin script starts with `#!/usr/bin/env python3`, so a `python3` must be on the default path. Then map `docx` to a hook that does not read `docx` (`core:diagrams`), to a hook of a plugin that the config does not list (`acme:extract`), and to a value without a plugin part (`office`). Also map the unknown format id `epub`, and lint the copy after each change.
 
 ```sh
 . "$JLIB"
@@ -321,7 +321,7 @@ done
 
 ### S13 -- Lint every macro-enabled, template and slide-show suffix {#S13}
 
-- **Do:** write one package per suffix that the format table lists and that S1 to S12 leave out: `.docm`, `.dotx`, `.dotm`, `.pptm`, `.ppsx`, `.ppsm`, `.potx`, `.potm`, `.xlsm`, `.xltx`, `.xltm`, `.otp` and `.ots`, and an `.ott` with the template mimetype. Each Open XML package is the plain fixture with only its main content type changed, and each OpenDocument template carries the `-template` mimetype. Lint the plain fixtures first, and compare the `slop-lexicon` findings and notices of each variant with those of its plain form.
+- **Do:** write one package per suffix that the format table lists and that S1 to S12 leave out. The suffixes are `.docm`, `.dotx`, `.dotm`, `.pptm`, `.ppsx`, `.ppsm`, `.potx`, `.potm`, `.xlsm`, `.xltx`, `.xltm`, `.otp` and `.ots`, and an `.ott` with the template mimetype. Each Open XML package is the plain fixture with only its main content type changed, and each OpenDocument template carries the `-template` mimetype. Lint the plain fixtures first, and compare the `slop-lexicon` findings and notices of each variant with those of its plain form.
 
 ```sh
 . "$JLIB"
@@ -343,13 +343,13 @@ for pair in docm:docx dotx:docx dotm:docx pptm:pptx ppsx:pptx ppsm:pptx potx:ppt
 done
 ```
 
-- **Expect:** each plain run prints `exit=1`. Each of the 14 variant runs prints `<suffix> exit=1` and then `<suffix> matches <plain>`, where `<plain>` is `docx` for the Word suffixes, `pptx` for the PowerPoint suffixes, `xlsx` for the Excel suffixes, `odp` for `otp`, `ods` for `ots` and `odt` for `ott`. `dotx` is the suffix that S10 refuses with a plain document, and it reads here because its package holds the template content type.
-- **Expect (negative):** no run prints `differs from`, and no variant prints a `U` line: a macro-enabled or template suffix is not refused when its package holds its own content type. slopvac does not read macro code, so no finding names a macro part.
+- **Expect:** each plain run prints `exit=1`. Each of the 14 variant runs prints `<suffix> exit=1` and then `<suffix> matches <plain>`. `<plain>` is `docx` for the Word suffixes, `pptx` for the PowerPoint suffixes and `xlsx` for the Excel suffixes, and `odp` for `otp`, `ods` for `ots` and `odt` for `ott`. `dotx` is the suffix that S10 refuses with a plain document, and it reads here because its package holds the template content type.
+- **Expect (negative):** no run prints `differs from`, and no variant prints a `U` line. A macro-enabled or template suffix is not refused when its package holds its own content type. Slopvac does not read macro code, so no finding names a macro part.
 - **Trace:** `docs/guides/binary-inputs.md` (Formats: variants), `docs/contract/plugin-protocol.md` (Format ids: the main content type of each variant).
 
 ### S14 -- Refuse a strict, an encrypted and an over-deep package {#S14}
 
-- **Do:** lint a Word package whose officeDocument relationship has the strict Open XML type, an OpenDocument text with an encrypted entry in its manifest, and a Word package whose body nests 300 elements, past the limit of 256 levels.
+- **Do:** lint a Word package whose officeDocument relationship has the strict Open XML type, and an OpenDocument text with an encrypted entry in its manifest. Then lint a Word package whose body nests 300 elements, past the limit of 256 levels.
 
 ```sh
 . "$JLIB"
@@ -391,7 +391,7 @@ done
 
 - **Expect:** each run prints `<name> exit=1`. Beyond the lines of its plain fixture (S1, S3, S4, S5), `box.docx` prints `F 1:12 word/document.xml#w:p[2] seamless`, so the text box is its own unit after the paragraph that anchors it. `parts.pptx` prints `F 1:21 ppt/comments/comment1.xml#p:cm[@idx=2] robust`, `F 1:15 ppt/comments/modernComment_1.xml#p188:cm[@id=1]/a:p[1] cutting-edge`, `F 1:14 ppt/comments/modernComment_1.xml#p188:cm[@id=1]/p188:reply[@id=2]/a:p[1] delve`, `F 1:16 ppt/handoutMasters/handoutMaster1.xml#p:sp[@id=3]/a:p[1] delve`, `F 1:13 ppt/slides/slide1.xml#p:graphicFrame[@id=7]/a:tbl/a:tr[1]/a:tc[1]/a:p[1] robust` and `F 1:14 ppt/slides/slide1.xml#p:sp[@id=21]/a:p[1] seamless`. `parts.xlsx` prints `F 1:15 xl/threadedComments/threadedComment1.xml#threadedComment[1] delve`, `F 1:21 xl/threadedComments/threadedComment1.xml#threadedComment[2] robust`, `F 1:14 xl/charts/chart1.xml#c:title/a:p[1] seamless` and `F 1:13 xl/charts/chart1.xml#c:catAx[1]/c:title/a:p[1] cutting-edge`, and its `N` lines are `N extract-unsupported xl/charts/chart1.xml` and `N extract-unsupported xl/worksheets/sheet2.xml`. `box.odt` prints `F 1:12 content.xml#text:p[3] seamless`. `decl.odp` prints `F 1:15 content.xml#presentation:footer-decl[1] seamless` and `F 1:15 content.xml#presentation:header-decl[1] robust`.
 - **Expect (negative):** the replies are findings of their own, so no reply text is merged into its parent comment. The chart part still gets its `extract-unsupported` notice, because the rest of a chart is not read.
-- **Trace:** `docs/guides/binary-inputs.md` (Parts that are linted: Word text boxes; PowerPoint comments with replies, handout masters, grouped shapes and table cells; Excel threaded comments and chart titles; OpenDocument text boxes and the header and footer declarations).
+- **Trace:** `docs/guides/binary-inputs.md`, section Parts that are linted. It lists Word text boxes, and PowerPoint comments with replies, handout masters, grouped shapes and table cells. It also lists Excel threaded comments and chart titles, and OpenDocument text boxes and the header and footer declarations.
 
 ### S16 -- Route a format that two readers claim {#S16}
 
@@ -505,7 +505,7 @@ grep -c -E '^(\+\+\+|---) ' "$C/r.out" || test "$?" -eq 1
 - SC3: S6 reports the source of the 4 PNG kinds with the right locator form, and S7 reports 4 PNG outcomes with their codes and exit codes (0, 2, 2, 2).
 - SC4: S9 refuses 8 files with exit 2, each with the code that the contract gives.
 - SC5: S11 shows 11 findings with an origin, and no path or hash differs after `--fix`.
-- SC6: S12 lints 1 document under the `core:office` entry, routes it to the trusted `ext:office` hook so that every finding carries the hook's locator, refuses it with `plugin-untrusted` before the trust, and refuses 4 `[formats]` entries with exit 2 and 0 documents linted.
+- SC6: S12 lints 1 document under the `core:office` entry, and routes it to the trusted `ext:office` hook so that every finding carries the hook's locator. It refuses the document with `plugin-untrusted` before the trust, and refuses 4 `[formats]` entries with exit 2 and 0 documents linted.
 - SC7: S13 reads 14 variant suffixes with the findings of their plain form and no refusal. S14 refuses 3 packages with `binary-input-declined`, `binary-encrypted` and `extract-budget`. S15 reads 5 more fixtures that hold the omitted parts. S16 gives 4 outcomes for one two-reader fixture (ambiguous, built-in, plugin, untrusted). S17 renders 12 report formats that each name the part and the rule.
 
 ## Known gaps
@@ -526,9 +526,11 @@ grep -c -E '^(\+\+\+|---) ' "$C/r.out" || test "$?" -eq 1
 - **Δ2** 2026-12-22 · S8, +S12 · behavior-change
   The CLI now routes a binary format to the reader that `[formats]` names, and refuses an entry that names no reader of the format with `config-format-unclaimed`. S8 reads the linted paths from the JSON report.
   Evidence: #1139 (route a format mapped in `[formats]` to its binary extractor, `crates/slopvac/src/rule_catalog/formats.rs`), `docs/contract/config.md` 1.3.3 · by: journey-scribe (intent-gated)
-- **Δ3** 2026-12-22 · +S13, +S14, +S15, +S16, +S17, +S18, +S19 · behavior-change
-  Adds the variant suffixes, the strict, encrypted and over-deep refusals, the omitted parts, routing between two readers, the 12 report formats, the reporter hook and `--fix --dry-run`.
-  Evidence: #1139, #1616, #1621, `docs/contract/plugin-protocol.md` (Format ids) · by: journey-scribe (intent-gated)
+- **Δ3** 2026-12-22 · +S13, +S14, +S15, +S16, +S17, +S18, +S19 · behavior-change Adds the
+  variant suffixes, the strict, encrypted and over-deep refusals, the omitted parts and routing
+  between two readers. Also adds the 12 report formats, the reporter hook and `--fix --dry-run`.
+  Evidence: #1139, #1616, #1621, `docs/contract/plugin-protocol.md` (Format ids) · by:
+  journey-scribe (intent-gated)
 - **Δ4** 2026-12-23 · S18, S19 · behavior-change
   A plugin reporter runs only when `[hooks] reporters` lists it, and `--fix --dry-run` previews a binary file without a diff or a write.
   Evidence: PR #1616, PR #1621, `docs/contract/config.md` section 1.3.4 · by: journey-scribe (intent-gated)
