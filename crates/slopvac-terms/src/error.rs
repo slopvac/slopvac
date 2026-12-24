@@ -296,8 +296,10 @@ fn entry_text(path: &str, number: Option<usize>, problem: EntryProblem) -> Strin
 
 impl TermsError {
     /// The refusal of a file its parser rejected at `at`, a one-based line and column. The
-    /// parser's message is dropped, because it can quote the file.
+    /// parser's message is dropped, because it can quote the file. A column of zero, which
+    /// `serde_json` reports at the end of input right after a newline, becomes column 1.
     pub(crate) fn invalid(path: &str, at: Option<(usize, usize)>) -> Self {
+        let at = at.map(|(line, column)| (line, column.max(1)));
         Self::Parse {
             path: path.to_owned(),
             message: TermsPhrase::ParseInvalid.as_static().to_owned(),

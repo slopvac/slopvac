@@ -929,3 +929,26 @@ fn debug_redacts_the_same_text_as_display() {
         }
     }
 }
+
+/// `serde_json` reports column 0 at the end of input right after a newline. Both public
+/// parsers show the one-based position instead.
+#[test]
+fn a_json_error_at_the_end_of_input_is_never_column_zero() {
+    let blocklist = Blocklist::parse("b", "json", "{\n").unwrap_err();
+    let cspell =
+        slopvac_terms::import::parse("c.json", slopvac_terms::import::Source::Cspell, "{\n")
+            .unwrap_err();
+    for e in [blocklist, cspell] {
+        assert!(
+            matches!(
+                e,
+                TermsError::Parse {
+                    at: Some((2, 1)),
+                    ..
+                }
+            ),
+            "{e:?}"
+        );
+        assert!(!e.to_string().contains("column 0"), "{e}");
+    }
+}

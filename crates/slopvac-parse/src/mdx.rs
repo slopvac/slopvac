@@ -24,6 +24,9 @@ struct Origin<'a> {
     source: &'a str,
     /// The byte offset in `source` at which the parsed text starts.
     start: usize,
+    /// Set for the second pass, which reads the masked body: its offsets are mapped back
+    /// through the removals.
+    masked: Option<&'a Masked>,
 }
 
 fn parse(text: &str, origin: Origin<'_>) -> Result<Node, ParseError> {
@@ -57,7 +60,10 @@ fn place(message: &markdown::message::Message, origin: Origin<'_>) -> String {
         markdown::message::Place::Position(position) => &position.start,
     });
     let located = point.and_then(|point| {
-        let offset = origin.start.checked_add(point.offset)?;
+        let offset = match origin.masked {
+            Some(masked) => masked.src_start(point.offset),
+            None => origin.start.checked_add(point.offset)?,
+        };
         let index = slopvac_model::SourceIndex::disk(origin.source);
         index.line_col(offset.min(origin.source.len())).ok()
     });
@@ -113,11 +119,16 @@ fn parse_mdx_inner(source: &str, body: Span) -> Result<Document, ParseError> {
     let origin = Origin {
         source,
         start: body.start(),
+        masked: None,
     };
     // The first pass reads the unmasked body to find out what is code.
     let regions = code_regions(&parse(text, origin)?);
     let masked = scan(text, body.start(), &regions, false);
-    let tree = parse(&masked.text, origin)?;
+    let second = Origin {
+        masked: Some(&masked),
+        ..origin
+    };
+    let tree = parse(&masked.text, second)?;
     let mut walker = Walker {
         source,
         masked: &masked,
@@ -166,10 +177,15 @@ fn mdx_syntax_spans_inner(source: &str, body: Span) -> Result<(Vec<Span>, usize)
     let origin = Origin {
         source,
         start: body.start(),
+        masked: None,
     };
     let regions = code_regions(&parse(text, origin)?);
     let masked = scan(text, body.start(), &regions, false);
-    let tree = parse(&masked.text, origin)?;
+    let second = Origin {
+        masked: Some(&masked),
+        ..origin
+    };
+    let tree = parse(&masked.text, second)?;
     let mut spans = Vec::new();
     let mut work = 0;
     collect_syntax(&tree, &masked, &mut spans, &mut work);

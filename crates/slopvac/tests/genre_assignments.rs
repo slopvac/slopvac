@@ -380,35 +380,49 @@ fn block_errors_show_only_the_schema_owned_key_path(#[case] body: &str, #[case] 
     }
 }
 
-/// A malformed `--assign` glob, absolute or not, is refused by position, never by its text.
+/// A malformed `--assign` option is refused with exit 2 by position, never by its text. The
+/// public code stays `genre-failed`: `genre-assign-glob-invalid` and
+/// `context-assign-missing-equals` are text IDs of the reason, not codes.
 #[test]
 fn a_malformed_assign_glob_is_refused_by_position_not_text() {
     let dir = tempfile::tempdir().expect("tempdir");
     std::fs::write(dir.path().join("a.md"), "# A\n").expect("write");
-    for glob in ["/SENTINEL-ABS/{bad", "SENTINEL-REL/{bad"] {
+    let run = |args: &[&str]| {
         let out = slopvac()
             .current_dir(dir.path())
-            .args(["genre", "a.md", "--assign", "ok/**=consumer"])
-            .args(["--assign", &format!("{glob}=consumer")])
+            .args(["genre", "a.md"])
+            .args(args)
             .output()
             .expect("runs");
-        let all = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
+    };
+    for glob in ["/SENTINEL-ABS/{bad", "SENTINEL-REL/{bad"] {
+        let (code, stdout, stderr) = run(&[
+            "--assign",
+            "ok/**=consumer",
+            "--assign",
+            &format!("{glob}=consumer"),
+        ]);
+        assert_eq!(
+            (code, stdout.as_str(), stderr.as_str()),
+            (
+                Some(2),
+                "",
+                "error[genre-failed]: --assign 2: the glob is not a valid pattern\n"
+            )
         );
-        assert!(!out.status.success(), "{all}");
-        assert!(all.contains("--assign 2"), "{all}");
-        assert!(!all.contains("SENTINEL"), "{all}");
     }
-    let out = slopvac()
-        .current_dir(dir.path())
-        .args(["genre", "a.md", "--assign", "/SENTINEL-ABS/no-equals"])
-        .output()
-        .expect("runs");
-    let all = String::from_utf8_lossy(&out.stderr).into_owned();
-    assert!(
-        all.contains("--assign 1") && !all.contains("SENTINEL"),
-        "{all}"
+    let (code, stdout, stderr) = run(&["--assign", "/SENTINEL-ABS/no-equals"]);
+    assert_eq!(
+        (code, stdout.as_str(), stderr.as_str()),
+        (
+            Some(2),
+            "",
+            "error[genre-failed]: `--assign` 1 needs GLOB=GENRE\n"
+        )
     );
 }

@@ -622,3 +622,18 @@ fn cspell_error_after_a_multiline_comment_reports_the_original_position() {
     // `?` is on line 5 at byte column 8 of the original text.
     assert_eq!(at, Some((5, 8)));
 }
+
+/// A comment of multibyte characters is blanked one byte at a time, so an error later on the
+/// same line keeps its byte column.
+#[test]
+fn cspell_error_after_a_multibyte_comment_reports_the_original_column() {
+    use slopvac_terms::import::{Source, parse};
+    let text = "{\n  /* ééé */ \"x\": ?\n}\n";
+    let slopvac_terms::TermsError::Parse { at, .. } =
+        parse("cspell.json", Source::Cspell, text).unwrap_err()
+    else {
+        panic!("expected a parse error");
+    };
+    // `?` is on line 2 at byte column 21 of the original text.
+    assert_eq!(at, Some((2, 21)));
+}

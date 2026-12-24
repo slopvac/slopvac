@@ -537,6 +537,7 @@ config-value-not-valid text
 config-value-out-of-range text
 config-version-newer text
 config-version-unsupported text
+context-assign-missing-equals text
 context-budget-exceeded error
 context-data-invalid text
 context-declared-genre-unknown text

@@ -755,3 +755,19 @@ fn a_literal_nul_in_an_mdx_string_expression_is_replaced() {
     let projection = doc.blocks[0].projection.as_ref().unwrap();
     assert_eq!(projection.text(), "a\u{FFFD}b");
 }
+
+/// The second pass reads the body with the admonition opener and its indentation removed.
+/// Its refusal must still point at the offending text in the file: markdown-rs refuses at the
+/// `/` of the stray closer, line 5, column 13 (the closer's `<` is column 12).
+#[test]
+fn a_second_pass_mdx_refusal_maps_through_the_removed_indentation() {
+    let front = "---\ntitle: x\n---\n";
+    let source = format!("{front}!!! note <Box>\n    inside </Box>\n");
+    let span = Span::new(front.len(), source.len()).unwrap();
+    let shown = parse_mdx(&source, span).unwrap_err().to_string();
+    assert!(shown.contains("line 5, column 13"), "{shown}");
+    let shown = slopvac_parse::mdx_syntax_spans(&source, span)
+        .unwrap_err()
+        .to_string();
+    assert!(shown.contains("line 5, column 13"), "{shown}");
+}

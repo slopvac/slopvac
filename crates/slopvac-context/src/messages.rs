@@ -111,6 +111,15 @@ pub(crate) enum ContextMessage {
     #[code("context-pattern-budget-stopped")]
     #[text("a pattern budget stopped the compile")]
     PatternBudgetStopped,
+    /// A `--assign` option has no `=`. The option's text is a path the user typed, so only its
+    /// position shows.
+    #[code("context-assign-missing-equals")]
+    #[text("`--assign` {position} needs GLOB=GENRE")]
+    AssignMissingEquals {
+        /// The one-based position of the `--assign` argument.
+        #[count]
+        position: usize,
+    },
 }
 
 /// Why the genre schema could not be generated.
