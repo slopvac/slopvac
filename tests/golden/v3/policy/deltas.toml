@@ -7026,6 +7026,10 @@ modes = ["parity", "preserve", "policy"]
 # Document and run values come from the 3.0 binary; the base-to-fix diff in these modes shows
 # only the F5, F9, F11 and F12 findings moving.
 
+# --- the dogfood rule fixes in parity and preserve (slopvac-8l4.24.58)
+# Document values come from the 3.0 binary; the base-to-fix diff in these modes shows
+# only the F9 and F12 findings moving.
+
 [[delta]]
 input = "rule-examples-prose-craft"
 profile = "strict"
@@ -7041,26 +7045,6 @@ document = { categories = { prose-craft = { findings = 32, gating_per_100_words 
   "ste-verbs at 1.36 severity-weighted findings per 100 words, budget 0.4",
   "ste-words at 1.02 severity-weighted findings per 100 words, budget 0.5",
 ] }, per_100_words = 14.626, prose = { findings = 42, errors = 9, warnings = 29, per_100_words = 14.286 }, total_findings = 43, warnings = 30 }
-
-[[delta]]
-input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
-profile = "strict"
-kind = "document"
-reason = "Counts, scores and gate after the owner-approved dogfood rule fix F11 (2026-12-23): the 3.0 binary drops or adds prose-inflation.vague-quantifier, a finding the 2.x reference has, and the document values follow the same finding delta."
-approved_by = "lead"
-modes = ["parity", "preserve"]
-document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.33, per_100_words = 0.33, score = 67.7 } }, errors = 13, gate = { passed = false, reasons = [
-  "13 error(s), limit 0",
-  "5.45 severity-weighted findings per 100 words, budget 1.5",
-  "score 8.6, minimum 85.0",
-  "ai-tells-content-shape at 0.33 severity-weighted findings per 100 words, budget 0.2",
-  "prose-craft at 0.82 severity-weighted findings per 100 words, budget 0.8",
-  "prose-inflation at 0.33 severity-weighted findings per 100 words, budget 0.3",
-  "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
-  "ste-descriptive at 0.66 severity-weighted findings per 100 words, budget 0.4",
-  "ste-nouns at 0.33 severity-weighted findings per 100 words, budget 0.3",
-  "ste-verbs at 1.32 severity-weighted findings per 100 words, budget 0.4",
-] }, per_100_words = 6.601, prose = { findings = 19, errors = 12, warnings = 7, per_100_words = 6.271 }, score = 8.6, total_findings = 20 }
 
 [[delta]]
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
@@ -7109,15 +7093,6 @@ document = { categories = { prose-craft = { findings = 30, per_100_words = 10.20
 ] }, per_100_words = 13.605, prose = { findings = 39, errors = 0, warnings = 25, per_100_words = 13.265 }, score = 47.0, suggestions = 14, total_findings = 40 }
 
 [[delta]]
-input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
-profile = "normal"
-kind = "document"
-reason = "Counts, scores and gate after the owner-approved dogfood rule fix F11 (2026-12-23): the 3.0 binary drops or adds prose-inflation.vague-quantifier, a finding the 2.x reference has, and the document values follow the same finding delta."
-approved_by = "lead"
-modes = ["parity", "preserve"]
-document = { categories = { prose-inflation = { findings = 1, per_100_words = 0.33, score = 99.2, suggestions = 1 } }, per_100_words = 6.601, prose = { findings = 19, errors = 0, warnings = 8, per_100_words = 6.271 }, score = 74.4, suggestions = 11, total_findings = 20 }
-
-[[delta]]
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "normal"
 kind = "document"
@@ -7145,6 +7120,37 @@ reason = "Counts, scores and gate after the owner-approved dogfood rule fix F9 (
 approved_by = "lead"
 modes = ["parity", "preserve"]
 document = { categories = { prose-discipline = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, per_100_words = 0.256, prose = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, score = 99.4, suggestions = 1, total_findings = 1 }
+
+[[delta]]
+input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate after the owner-approved dogfood rule fix F11 (2026-12-23): the 3.0 binary drops or adds prose-inflation.vague-quantifier, a finding the 2.x reference has, and the document values follow the same finding delta."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.33, per_100_words = 0.33, score = 67.7 } }, errors = 13, gate = { passed = false, reasons = [
+  "13 error(s), limit 0",
+  "5.45 severity-weighted findings per 100 words, budget 1.5",
+  "score 8.6, minimum 85.0",
+  "ai-tells-content-shape at 0.33 severity-weighted findings per 100 words, budget 0.2",
+  "prose-craft at 0.82 severity-weighted findings per 100 words, budget 0.8",
+  "prose-inflation at 0.33 severity-weighted findings per 100 words, budget 0.3",
+  "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
+  "ste-descriptive at 0.66 severity-weighted findings per 100 words, budget 0.4",
+  "ste-nouns at 0.33 severity-weighted findings per 100 words, budget 0.3",
+  "ste-verbs at 1.32 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 6.601, prose = { findings = 19, errors = 12, warnings = 7, per_100_words = 6.271 }, score = 8.6, total_findings = 20 }
+
+[[delta]]
+input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate after the owner-approved dogfood rule fix F11 (2026-12-23): the 3.0 binary drops or adds prose-inflation.vague-quantifier, a finding the 2.x reference has, and the document values follow the same finding delta."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { findings = 1, per_100_words = 0.33, score = 99.2, suggestions = 1 } }, per_100_words = 6.601, prose = { findings = 19, errors = 0, warnings = 8, per_100_words = 6.271 }, score = 74.4, suggestions = 11, total_findings = 20 }
+
+# --- derived by `golden.py derive`: rewritten on each run, review before commit
 
 [[delta]]
 input = "rule-examples-ai-residue"
@@ -7232,18 +7238,7 @@ kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 modes = ["parity", "preserve"]
-document = { categories = { spelling = { findings = 2, errors = 2, warnings = 0, suggestions = 0, per_100_words = 0.66, gating_per_100_words = 0.66, budget = 0.5, score = 62.5, over_budget = true }, ste-words = { errors = 1, findings = 1, gating_per_100_words = 0.33, over_budget = false, per_100_words = 0.33, score = 80.2 } }, gate = { passed = false, reasons = [
-  "13 error(s), limit 0",
-  "5.45 severity-weighted findings per 100 words, budget 1.5",
-  "score 8.6, minimum 85.0",
-  "ai-tells-content-shape at 0.33 severity-weighted findings per 100 words, budget 0.2",
-  "prose-craft at 0.82 severity-weighted findings per 100 words, budget 0.8",
-  "prose-inflation at 0.33 severity-weighted findings per 100 words, budget 0.3",
-  "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
-  "ste-descriptive at 0.66 severity-weighted findings per 100 words, budget 0.4",
-  "ste-nouns at 0.33 severity-weighted findings per 100 words, budget 0.3",
-  "ste-verbs at 1.32 severity-weighted findings per 100 words, budget 0.4",
-] } }
+document = { categories = { spelling = { findings = 2, errors = 2, warnings = 0, suggestions = 0, per_100_words = 0.66, gating_per_100_words = 0.66, budget = 0.5, score = 62.5, over_budget = true }, ste-words = { errors = 1, findings = 1, gating_per_100_words = 0.33, over_budget = false, per_100_words = 0.33, score = 80.2 } } }
 
 [[delta]]
 input = "rule-examples-ai-residue"
@@ -7768,7 +7763,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-craft"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fixes F7, F9 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -7901,7 +7896,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-inclusive"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F7 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -8162,7 +8157,7 @@ exit_code = 0
 input = "rule-examples-ste-practices"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F7 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -8461,7 +8456,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The dogfood rule fixes F5, F9 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -8497,13 +8492,13 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.442, prose = { findings = 10, errors = 3, warnings = 7, per_100_words = 0.276 }, score = 94.8, sentences = 311, suggestions = 0, total_findings = 16, warnings = 13 }
+] }, per_100_words = 0.442, prose = { findings = 10, errors = 3, warnings = 7, per_100_words = 0.276 }, score = 94.8, sentences = 312, suggestions = 0, total_findings = 16, warnings = 13 }
 
 [[delta]]
 input = "stacklok-after"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12). The dogfood rule fix F9 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -8539,7 +8534,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, spelling = { findings = 0, errors = 0, warnings = 0, suggestions = 0, per_100_words = 0.0, gating_per_100_words = -0.0, budget = 0.5, score = 100.0, over_budget = false }, ste-descriptive = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-practices = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-punctuation = { budget = 1.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.256, prose = { findings = 5, errors = 3, warnings = 2, per_100_words = 0.142 }, score = 96.6, sentences = 349, total_findings = 9, warnings = 6 }
+] }, per_100_words = 0.256, prose = { findings = 5, errors = 3, warnings = 2, per_100_words = 0.142 }, score = 96.6, sentences = 351, total_findings = 9, warnings = 6 }
 
 [[delta]]
 input = "issue-252"
@@ -8881,7 +8876,7 @@ profile = "strict"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-document = { categories = { ai-residue = { clear = [
+document = { categories = { ai-residue = { errors = 0, findings = 0, score = 100.0, clear = [
   "budget",
 ] }, ai-tells-agentic = { clear = [
   "budget",
@@ -8897,26 +8892,28 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, docs-discipline = { clear = [
   "budget",
-] }, orwell = { clear = [
+] }, orwell = { errors = 0, findings = 0, score = 100.0, clear = [
   "budget",
 ] }, prose-agency = { clear = [
   "budget",
-] }, prose-craft = { clear = [
+] }, prose-craft = { findings = 0, score = 100.0, warnings = 0, clear = [
   "budget",
-] }, prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, prose-format = { clear = [
+] }, prose-discipline = { errors = 0, findings = 0, score = 100.0 }, prose-format = { clear = [
   "budget",
 ] }, prose-inclusive = { clear = [
   "budget",
-] }, prose-inflation = { clear = [
+] }, prose-inflation = { errors = 0, findings = 0, score = 100.0, clear = [
   "budget",
 ] }, prose-promotion = { clear = [
   "budget",
 ] }, prose-scope = { clear = [
   "budget",
-] }, ste-descriptive = { budget = 1.0 }, ste-nouns = { budget = 0.5 }, ste-practices = { budget = 1.0, findings = 0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0 }, ste-punctuation = { budget = 1.0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0 }, ste-verbs = { budget = 0.5 } }, errors = 10, gate = { passed = false, reasons = [
-  "10 error(s), limit 0",
-  "score 0.0, minimum 85.0",
-] }, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 0.0 }, total_findings = 13 }
+] }, ste-descriptive = { budget = 1.0 }, ste-nouns = { budget = 0.5 }, ste-practices = { budget = 1.0, findings = 0, score = 100.0, warnings = 0 }, ste-procedural = { budget = 1.0 }, ste-punctuation = { budget = 1.0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0 }, ste-verbs = { budget = 0.5 } }, errors = 0, gate = { passed = false, reasons = [
+  "incomplete check: RST target(s) skipped: rst2html or rst2html.py not found on PATH (format-rst.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (no python3 or python with docutils on a trusted PATH entry; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/shims/python3 has no docutils; /bin/python3 has no docutils; /usr/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/shims/python has no docutils; /bin/python has no docutils; /usr/bin/python has no docutils). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.",
+] }, paragraphs = 0, prose = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, score = 100.0, sentences = 0, total_findings = 0, unchecked = [
+  "RST target(s) skipped: rst2html or rst2html.py not found on PATH (format-rst.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (no python3 or python with docutils on a trusted PATH entry; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/shims/python3 has no docutils; /bin/python3 has no docutils; /usr/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/shims/python has no docutils; /bin/python has no docutils; /usr/bin/python has no docutils). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.",
+], warnings = 0, words = 0 }
+exit_code = 2
 
 [[delta]]
 input = "format-python-comments"
@@ -9009,7 +9006,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F7 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 6, errors = 0, warnings = 6, per_100_words = 1.791 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -9097,7 +9094,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12). The dogfood rule fix F7 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -9141,7 +9138,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12). The dogfood rule fixes F7, F11 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -9314,7 +9311,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F9 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.769 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -9399,7 +9396,7 @@ exit_code = 0
 input = "corpus-reference.rust-lang-reference.src-identifiers-md.521af8"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F12 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.385 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -9441,7 +9438,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F11 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -9591,7 +9588,7 @@ run = { group = "prose:html", summary = { categories = { prose-discipline = { er
 input = "rule-examples-ai-residue"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The dogfood rule fixes F5, F7, F9, F11, F12 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-content-shape = { errors = 6, score = 98.7, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 9, findings = 68, per_100_words = 0.439, score = 98.6, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { score = 98.2 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, suggestions = 0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 94.4, warnings = 13 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { errors = 30, findings = 41, per_100_words = 0.265, score = 95.7, warnings = 11 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, warnings = 5 }, ste-descriptive = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-procedural = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 143, findings = 474, per_100_words = 3.058, prose = { findings = 330, errors = 118, warnings = 212, per_100_words = 2.129 }, score = 70.1, suggestions = 0, warnings = 331 } }
 
@@ -9609,7 +9606,7 @@ profile = "strict"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
-run = { group = "prose:rst", summary = { categories = { prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 } } }
+run = { group = "prose:rst", summary = { categories = { ai-residue = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, orwell = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, prose-craft = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, prose-discipline = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, prose-inflation = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 } }, errors = 0, findings = 0, per_100_words = 0.0, prose = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, score = 100.0, warnings = 0, words = 0 }, exit_code = 2 }
 
 [[delta]]
 input = "rule-examples-ai-residue"
@@ -10051,7 +10048,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-craft"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fixes F7, F9 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -10184,7 +10181,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-prose-inclusive"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F7 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -10443,7 +10440,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-practices"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F7 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -10734,7 +10731,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The dogfood rule fixes F5, F9 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -10770,14 +10767,14 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.442, prose = { findings = 10, errors = 3, warnings = 7, per_100_words = 0.276 }, score = 97.4, sentences = 311, suggestions = 0, total_findings = 16, warnings = 13 }
+] }, per_100_words = 0.442, prose = { findings = 10, errors = 3, warnings = 7, per_100_words = 0.276 }, score = 97.4, sentences = 312, suggestions = 0, total_findings = 16, warnings = 13 }
 exit_code = 1
 
 [[delta]]
 input = "stacklok-after"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12). The dogfood rule fix F9 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -10813,7 +10810,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, spelling = { findings = 0, errors = 0, warnings = 0, suggestions = 0, per_100_words = 0.0, gating_per_100_words = -0.0, budget = 1.5, score = 100.0, over_budget = false }, ste-descriptive = { budget = 1.5, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0, warnings = 0 } }, errors = 3, gate = { passed = false, reasons = [
   "3 error(s), limit 0",
-] }, per_100_words = 0.256, prose = { findings = 5, errors = 3, warnings = 2, per_100_words = 0.142 }, score = 98.3, sentences = 349, suggestions = 0, total_findings = 9, warnings = 6 }
+] }, per_100_words = 0.256, prose = { findings = 5, errors = 3, warnings = 2, per_100_words = 0.142 }, score = 98.3, sentences = 351, suggestions = 0, total_findings = 9, warnings = 6 }
 exit_code = 1
 
 [[delta]]
@@ -11151,7 +11148,7 @@ profile = "normal"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-document = { categories = { ai-residue = { clear = [
+document = { categories = { ai-residue = { errors = 0, findings = 0, score = 100.0, clear = [
   "budget",
 ] }, ai-tells-agentic = { clear = [
   "budget",
@@ -11167,26 +11164,28 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, docs-discipline = { clear = [
   "budget",
-] }, orwell = { clear = [
+] }, orwell = { errors = 0, findings = 0, score = 100.0, clear = [
   "budget",
 ] }, prose-agency = { clear = [
   "budget",
-] }, prose-craft = { score = 80.0, suggestions = 0, warnings = 2, clear = [
+] }, prose-craft = { findings = 0, score = 100.0, suggestions = 0, clear = [
   "budget",
-] }, prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, prose-format = { clear = [
+] }, prose-discipline = { errors = 0, findings = 0, score = 100.0 }, prose-format = { clear = [
   "budget",
 ] }, prose-inclusive = { clear = [
   "budget",
-] }, prose-inflation = { clear = [
+] }, prose-inflation = { errors = 0, findings = 0, score = 100.0, clear = [
   "budget",
 ] }, prose-promotion = { clear = [
   "budget",
 ] }, prose-scope = { clear = [
   "budget",
-] }, ste-descriptive = { budget = 1.5 }, ste-practices = { budget = 2.0, findings = 0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0 }, ste-verbs = { budget = 1.5 } }, errors = 10, gate = { passed = false, reasons = [
-  "10 error(s), limit 0",
-  "score 0.0, minimum 70.0",
-] }, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 0.0 }, suggestions = 0, total_findings = 13, warnings = 3 }
+] }, ste-descriptive = { budget = 1.5 }, ste-practices = { budget = 2.0, findings = 0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0 }, ste-verbs = { budget = 1.5 } }, errors = 0, gate = { passed = false, reasons = [
+  "incomplete check: RST target(s) skipped: rst2html or rst2html.py not found on PATH (format-rst.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (no python3 or python with docutils on a trusted PATH entry; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/shims/python3 has no docutils; /bin/python3 has no docutils; /usr/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/shims/python has no docutils; /bin/python has no docutils; /usr/bin/python has no docutils). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.",
+] }, paragraphs = 0, prose = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, score = 100.0, sentences = 0, suggestions = 0, total_findings = 0, unchecked = [
+  "RST target(s) skipped: rst2html or rst2html.py not found on PATH (format-rst.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (no python3 or python with docutils on a trusted PATH entry; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/shims/python3 has no docutils; /bin/python3 has no docutils; /usr/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/shims/python has no docutils; /bin/python has no docutils; /usr/bin/python has no docutils). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.",
+], words = 0 }
+exit_code = 2
 
 [[delta]]
 input = "format-python-comments"
@@ -11279,7 +11278,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F7 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 6, errors = 0, warnings = 6, per_100_words = 1.791 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -11365,7 +11364,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12). The dogfood rule fix F7 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -11409,7 +11408,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12). The dogfood rule fixes F7, F11 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -11574,7 +11573,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F9 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.769 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -11656,7 +11655,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-reference.rust-lang-reference.src-identifiers-md.521af8"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F12 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.385 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -11698,7 +11697,7 @@ exit_code = 0
 input = "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F11 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -11842,7 +11841,7 @@ run = { group = "prose:html", summary = { categories = { prose-craft = { score =
 input = "rule-examples-ai-residue"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The dogfood rule fixes F5, F7, F9, F11, F12 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-content-shape = { score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 9, findings = 68, per_100_words = 0.439, score = 98.6, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, warnings = 0 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, suggestions = 0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 96.0, warnings = 13 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { findings = 41, per_100_words = 0.265, score = 95.7, suggestions = 0, warnings = 11 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, suggestions = 0, warnings = 5 }, ste-descriptive = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-verbs = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, errors = 143, findings = 474, per_100_words = 3.058, prose = { findings = 330, errors = 118, warnings = 212, per_100_words = 2.129 }, score = 82.3, suggestions = 0, warnings = 331 } }
 
@@ -11860,7 +11859,7 @@ profile = "normal"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
-run = { group = "prose:rst", summary = { categories = { prose-craft = { score = 80.0, suggestions = 0, warnings = 2 }, prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 }, suggestions = 0, warnings = 3 } }
+run = { group = "prose:rst", summary = { categories = { ai-residue = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, orwell = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, prose-craft = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, prose-discipline = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, prose-inflation = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 0, findings = 0, per_100_words = 0.0, prose = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, score = 100.0, suggestions = 0, words = 0 }, exit_code = 2 }
 
 [[delta]]
 input = "rule-examples-ai-residue"
@@ -12193,7 +12192,7 @@ exit_code = 1
 input = "rule-examples-prose-craft"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fixes F7, F9 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.34 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -12292,7 +12291,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-prose-inclusive"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F7 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -12491,7 +12490,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-practices"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F7 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -12717,7 +12716,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The dogfood rule fixes F5, F9 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -12743,13 +12742,13 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
   "budget",
 ] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = [
   "budget",
-] } }, errors = 3, per_100_words = 0.442, prose = { findings = 10, errors = 3, warnings = 7, per_100_words = 0.276 }, score = 99.0, sentences = 311, suggestions = 0, total_findings = 16, warnings = 13 }
+] } }, errors = 3, per_100_words = 0.442, prose = { findings = 10, errors = 3, warnings = 7, per_100_words = 0.276 }, score = 99.0, sentences = 312, suggestions = 0, total_findings = 16, warnings = 13 }
 
 [[delta]]
 input = "stacklok-after"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The dogfood rule fix F9 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.114 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -12775,7 +12774,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
   "budget",
 ] }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, clear = [
   "budget",
-] } }, errors = 3, per_100_words = 0.256, prose = { findings = 5, errors = 3, warnings = 2, per_100_words = 0.142 }, score = 99.4, sentences = 349, suggestions = 0, total_findings = 9, warnings = 6 }
+] } }, errors = 3, per_100_words = 0.256, prose = { findings = 5, errors = 3, warnings = 2, per_100_words = 0.142 }, score = 99.4, sentences = 351, suggestions = 0, total_findings = 9, warnings = 6 }
 
 [[delta]]
 input = "issue-252"
@@ -13039,7 +13038,7 @@ profile = "relaxed"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
-document = { categories = { ai-residue = { clear = [
+document = { categories = { ai-residue = { errors = 0, findings = 0, score = 100.0, clear = [
   "budget",
 ] }, ai-tells-content-shape = { clear = [
   "budget",
@@ -13047,15 +13046,15 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ai-tells-structure = { clear = [
   "budget",
-] }, orwell = { errors = 3, score = 40.0, suggestions = 0, clear = [
+] }, orwell = { findings = 0, score = 100.0, suggestions = 0, clear = [
   "budget",
 ] }, prose-agency = { clear = [
   "budget",
-] }, prose-craft = { findings = 2, score = 80.0, warnings = 2 }, prose-discipline = { score = 90.0, suggestions = 0, warnings = 1 }, prose-format = { clear = [
+] }, prose-discipline = { findings = 0, score = 100.0, suggestions = 0 }, prose-format = { clear = [
   "budget",
 ] }, prose-inclusive = { clear = [
   "budget",
-] }, prose-inflation = { errors = 6, score = 0.0, suggestions = 0, warnings = 0, clear = [
+] }, prose-inflation = { findings = 0, score = 100.0, suggestions = 0, warnings = 0, clear = [
   "budget",
 ] }, prose-promotion = { clear = [
   "budget",
@@ -13063,7 +13062,12 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ste-sentences = { clear = [
   "budget",
-] } }, errors = 10, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 0.0 }, score = 0.0, suggestions = 0, total_findings = 13, warnings = 3 }
+] } }, errors = 0, gate = { passed = false, reasons = [
+  "incomplete check: RST target(s) skipped: rst2html or rst2html.py not found on PATH (format-rst.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (no python3 or python with docutils on a trusted PATH entry; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/shims/python3 has no docutils; /bin/python3 has no docutils; /usr/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/shims/python has no docutils; /bin/python has no docutils; /usr/bin/python has no docutils). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.",
+] }, paragraphs = 0, prose = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, score = 100.0, sentences = 0, suggestions = 0, total_findings = 0, unchecked = [
+  "RST target(s) skipped: rst2html or rst2html.py not found on PATH (format-rst.rst); install with `pip install docutils`. slopvac 3.0 reads RST through a Python interpreter that can import docutils 0.21 or later (no python3 or python with docutils on a trusted PATH entry; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python3 has no docutils; /home/sjors/.local/share/mise/shims/python3 has no docutils; /bin/python3 has no docutils; /usr/bin/python3 has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/installs/python/latest/bin/python has no docutils; /home/sjors/.local/share/mise/shims/python has no docutils; /bin/python has no docutils; /usr/bin/python has no docutils). Set SLOPVAC_RST_CONVERTER to an absolute interpreter path to choose one.",
+], warnings = 0, words = 0 }
+exit_code = 2
 
 [[delta]]
 input = "format-python-comments"
@@ -13137,7 +13141,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F7 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 6, errors = 0, warnings = 6, per_100_words = 1.791 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -13201,7 +13205,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The dogfood rule fix F7 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.24 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -13233,7 +13237,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The dogfood rule fixes F7, F11 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.33 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -13361,7 +13365,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F9 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.769 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -13425,7 +13429,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-reference.rust-lang-reference.src-identifiers-md.521af8"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F12 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.385 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -13457,7 +13461,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates and unchecked notes that the dogfood rule fix F11 move. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -13577,7 +13581,7 @@ run = { group = "prose:html", summary = { categories = { orwell = { errors = 3, 
 input = "rule-examples-ai-residue"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The dogfood rule fixes F5, F7, F9, F11, F12 also move it. Owner-approved dogfood rule fix, 2026-12-23 (lead ruling 2026-12-23)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 12, errors = 4, warnings = 8, per_100_words = 0.077 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-agentic = { findings = 3, per_100_words = 0.019, score = 99.4, warnings = 3 }, ai-tells-content-shape = { errors = 6, findings = 13, per_100_words = 0.084, score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { findings = 18, per_100_words = 0.116, score = 99.3, warnings = 18 }, ai-tells-formatting = { findings = 28, per_100_words = 0.181, score = 97.5, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, suggestions = 0, warnings = 4 }, ai-tells-structure = { errors = 9, findings = 68, per_100_words = 0.439, score = 98.6, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, findings = 16, per_100_words = 0.103, score = 97.7, suggestions = 0, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, suggestions = 0 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 98.1, suggestions = 0, warnings = 13 }, prose-format = { errors = 5, score = 98.9, suggestions = 0, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { errors = 30, findings = 41, per_100_words = 0.265, score = 95.7, suggestions = 0, warnings = 11 }, prose-promotion = { errors = 6, findings = 11, per_100_words = 0.071, warnings = 5 }, prose-scope = { errors = 9, findings = 14, per_100_words = 0.09, score = 98.2, warnings = 5 }, ste-safety = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 143, findings = 474, per_100_words = 3.058, prose = { findings = 330, errors = 118, warnings = 212, per_100_words = 2.129 }, score = 92.5, suggestions = 0, warnings = 331 } }
 
@@ -13595,4 +13599,4 @@ profile = "relaxed"
 kind = "document"
 reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
-run = { group = "prose:rst", summary = { categories = { orwell = { errors = 3, score = 40.0, suggestions = 0 }, prose-craft = { findings = 2, per_100_words = 4.878, score = 80.0, warnings = 2 }, prose-discipline = { score = 90.0, suggestions = 0, warnings = 1 }, prose-inflation = { errors = 6, score = 0.0, suggestions = 0, warnings = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 }, score = 0.0, suggestions = 0, warnings = 3 } }
+run = { group = "prose:rst", summary = { categories = { ai-residue = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, orwell = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, prose-discipline = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, prose-inflation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, errors = 0, findings = 0, passed = false, per_100_words = 0.0, prose = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, score = 100.0, suggestions = 0, warnings = 0, words = 0 }, exit_code = 2 }
