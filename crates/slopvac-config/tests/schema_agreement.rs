@@ -120,7 +120,16 @@ fn the_published_config_schema_states_the_built_in_exclude_list_as_the_default()
         .as_array()
         .expect("`exclude` has a default list");
     let globs: Vec<&str> = default.iter().filter_map(Value::as_str).collect();
-    assert_eq!(globs.len(), default.len());
-    assert!(globs.contains(&"**/node_modules/**"), "{globs:?}");
-    assert!(globs.contains(&"**/.git/**"), "{globs:?}");
+    assert_eq!(
+        globs,
+        [
+            "**/node_modules/**",
+            "**/apm_modules/**",
+            "**/.venv/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/CHANGELOG.md",
+            "**/.git/**",
+        ]
+    );
 }

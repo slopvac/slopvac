@@ -26,3 +26,13 @@ fn another_unknown_key_keeps_its_own_help() {
     assert_eq!(found[0].code, Code::UnknownKey);
     assert!(found[0].help.as_deref().unwrap().contains("did you mean"));
 }
+
+#[test]
+fn a_root_key_in_a_style_keeps_the_ordinary_unknown_key_help() {
+    let text = "schema_version = 3\nroot = true\n";
+    let found = slopvac_config::validate_style(&parse_toml(text).unwrap(), text);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].code, Code::UnknownKey);
+    let help = found[0].help.as_deref().unwrap_or_default();
+    assert!(!help.contains("`extends`"), "{help}");
+}

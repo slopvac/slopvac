@@ -981,6 +981,46 @@ fn an_excluded_file_is_never_read_so_bad_bytes_in_it_do_not_matter() {
         .stderr(predicate::str::is_empty());
 }
 
+/// A named input that `exclude` covers gets one `input-excluded` info notice that names the
+/// pattern. The same file found by a directory walk is dropped without one.
+#[test]
+fn a_named_excluded_file_gets_the_input_excluded_notice_and_a_walked_one_does_not() {
+    let config = "schema_version = 3\nexclude = [\"skipped.md\"]\n";
+    let (dir, path) = project("ok.md", CLEAN, Some(config));
+    fs::write(dir.path().join("skipped.md"), CLEAN).expect("write");
+    let notices = |target: &std::path::Path| -> Vec<Value> {
+        let out = slopvac()
+            .args(["lint", "--format", "json"])
+            .arg(target)
+            .output()
+            .expect("run");
+        let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
+        report["notices"]
+            .as_array()
+            .map(|all| {
+                all.iter()
+                    .filter(|n| n["code"] == "input-excluded")
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+
+    let named = notices(&dir.path().join("skipped.md"));
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert_eq!(named[0]["level"], "info", "{named:?}");
+    assert!(
+        named[0]["message"]
+            .as_str()
+            .expect("message")
+            .contains("skipped.md"),
+        "{named:?}"
+    );
+
+    assert_eq!(notices(dir.path()), Vec::<Value>::new());
+    assert!(path.exists());
+}
+
 #[test]
 fn a_local_file_named_like_a_renamed_external_identity_keeps_its_own_name_in_sarif() {
     let (a, _) = outside();
