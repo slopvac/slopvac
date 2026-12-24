@@ -1425,7 +1425,12 @@ mod tests {
     #[case::default_keeps_src(None, "src", false)]
     #[case::vendor_removed(Some(r#"["**/target/**"]"#), "vendor", false)]
     #[case::vendor_listed(Some(r#"["vendor/"]"#), "vendor", true)]
-    #[case::a_glob_that_covers_only_some_files(Some(r#"["[!.]*"]"#), "docs", false)]
+    #[case::a_glob_that_matches_the_directory_name_covers_all_of_it(
+        Some(r#"["[!.]*"]"#),
+        "docs",
+        true
+    )]
+    #[case::a_glob_that_covers_only_some_files(Some(r#"["**/*.md"]"#), "docs", false)]
     #[case::a_pattern_that_covers_the_directory_itself(Some(r#"["/build"]"#), "build", true)]
     #[case::reinclude_under_target(Some(r#"["**/target/**", "!target/keep/**"]"#), "target", false)]
     #[case::reinclude_under_target_deeper(
@@ -1452,6 +1457,78 @@ mod tests {
         fs::write(&path, format!("schema_version = 3\n{line}")).unwrap();
         let config = load(&path, &NoPresets).unwrap();
         assert_eq!(config.prunes_dir(Path::new(rel)), pruned);
+    }
+
+    /// Lists every file under `dir`, entering only the directories that `enter` admits.
+    fn files_under(dir: &Path, root: &Path, enter: &dyn Fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
+        let mut entries: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        entries.sort();
+        for path in entries {
+            let rel = path.strip_prefix(root).unwrap().to_path_buf();
+            if path.is_dir() {
+                if enter(&rel) {
+                    files_under(&path, root, enter, out);
+                }
+            } else {
+                out.push(rel);
+            }
+        }
+    }
+
+    /// Pruning must never change the file set: the walk that skips pruned directories and the
+    /// walk that enters everything and filters with `is_excluded` yield the same files.
+    #[rstest]
+    #[case::defaults(None)]
+    #[case::only_markdown(Some(r#"["**/*.md"]"#))]
+    #[case::dotless_names(Some(r#"["[!.]*"]"#))]
+    #[case::dir_names(Some(r#"["docs/", "target/"]"#))]
+    #[case::anchored(Some(r#"["/build", "vendor/**"]"#))]
+    #[case::reinclude_under_target(Some(r#"["**/target/**", "!target/keep/**"]"#))]
+    #[case::reinclude_any_depth(Some(r#"["**/target/**", "!keep.md"]"#))]
+    #[case::reinclude_a_glob(Some(r#"["docs/**", "!**/*.rs"]"#))]
+    #[case::reinclude_elsewhere(Some(r#"["**/target/**", "!docs/keep/**"]"#))]
+    #[case::everything_but_src(Some(r#"["*", "!src", "!src/**"]"#))]
+    fn the_pruned_walk_and_the_filtered_walk_yield_the_same_files(#[case] exclude: Option<&str>) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for file in [
+            "a.md",
+            "src/lib.rs",
+            "src/keep.md",
+            "docs/a.md",
+            "docs/b.rs",
+            "docs/sub/c.md",
+            "docs/keep/d.txt",
+            "target/x.rs",
+            "target/keep/y.rs",
+            "target/keep.md",
+            "target/other/z.rs",
+            "vendor/v.rs",
+            "vendor/deep/w.md",
+            "build/o.txt",
+            "node_modules/m.js",
+            "docs/node_modules/n.js",
+            ".hidden/h.md",
+        ] {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "x").unwrap();
+        }
+        let line = exclude.map_or_else(String::new, |e| format!("exclude = {e}\n"));
+        let toml = root.join("slopvac.toml");
+        fs::write(&toml, format!("schema_version = 3\n{line}")).unwrap();
+        let config = load(&toml, &NoPresets).unwrap();
+
+        let mut pruned = Vec::new();
+        files_under(root, root, &|rel| !config.prunes_dir(rel), &mut pruned);
+        pruned.retain(|rel| !config.is_excluded(rel));
+        let mut filtered = Vec::new();
+        files_under(root, root, &|_| true, &mut filtered);
+        filtered.retain(|rel| !config.is_excluded(rel));
+        assert_eq!(pruned, filtered);
     }
 
     #[test]

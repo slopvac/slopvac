@@ -101,7 +101,7 @@ fn defaults() -> &'static Gitignore {
 /// Whether `exclude` covers everything inside `rel` and no `!` pattern could re-include a path
 /// beneath it. Everything inside is covered when a pattern matches the directory itself, or a
 /// directory-wide pattern (`**/name/**`, `dir/**`) matches a probe child. A pattern that matches
-/// the probe alone (`[!.]*`) covers only some files, so it prunes nothing.
+/// the probe alone (`**/*.md`) covers only some files, so it prunes nothing.
 pub(crate) fn prunes(exclude: &Gitignore, reincludes: &[String], rel: &Path) -> bool {
     if reincludes.iter().any(|p| may_reinclude(p, rel)) {
         return false;
