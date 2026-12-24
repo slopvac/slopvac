@@ -5,5 +5,326 @@
     "pattern": "\\b(?:(?:make\\s+sure|makes\\s+sure|ensure[s]?)\\s+(?:the|this|these|a|an|your|our|it|you|we|they)\\b|(?:verify|verifies|confirm[s]?)\\s+(?:the|this|these|a|an|your|our)(?=(?:\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as)\\b)[\\w'-]+){0,2}?\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as|the|a|an|this|these|those|its|their|our|your|my|his|her|each|every|any|no|some|all|both|such|one|two|three|four|five|six|seven|eight|nine|ten|many|few|several|other|same|first|last|next|only|and|or|but|nor|in|on|at|from|of|for|with|to|into|by|under|over|about|across|against|between|during|through|via|without|within|like|per)\\b)[\\w'-]+\\s+(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s\\s*[.!?;:])|(?:mean[s]?|show[s]?|showed|recommend[s]?|verify|verifies|confirm[s]?|check[s]?|note[s]?|assume[s]?)\\s+(?:it(?!\\s+as\\b)(?='s\\b|\\s+(?:is|are|was|were|has|have|had|will|would|can|cannot|could|should|must|may|might|does|did|do|ran|began|went|took|made|got|came|built|broke|found|kept|wrote|sent|lost|failed|succeeded|passed|expired|crashed|finished|completed|started|stopped|landed|[a-z]+ed(?!\\s+(?:below|above|here|earlier|previously|by|next|in|on|at|from|of|for|with|to|into|under|over|as)\\b)|(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s(?=\\s+[\\w'-]+))\\b|\\s+(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s\\b)|(?:you|we|they)\\b(?!\\s+(?:the|a|an|this|that|these|those|your|our|their|my|its|how|what|where|why|when|which|who|to|for|with|about|in|on|at|out|up|down|again|here|there|now|first|around|through|back)\\b|\\s*[.!?;:,)]|\\s*$)|(?:this|these)(?=\\s+(?:is|are|was|were|has|have|had|will|would|can|cannot|could|should|must|may|might|does|did|do)\\b)|these(?=\\s+(?:hold|apply)(?:\\s*[.!?;:,)]|\\s*$|\\s+(?:when|if|for|to|in|on|at|only|too|here|unless|because|until|before|after|and|or|but)\\b))|(?:the|this|these|a|an|your|our)(?=(?:\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as)\\b)[\\w'-]+){0,3}?\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as|the|a|an|this|these|those|its|their|our|your|my|his|her|each|every|any|no|some|all|both|such|one|two|three|four|five|six|seven|eight|nine|ten|many|few|several|other|same|first|last|next|only|and|or|but|nor|in|on|at|from|of|for|with|to|into|by|under|over|about|across|against|between|during|through|via|without|within|like|per)\\b)[\\w'-]+\\s+(?:is|are|was|were|has|have|had|will|would|can|cannot|could|should|must|may|might|does|did|do|ran|began|went|took|made|got|came|built|broke|found|kept|wrote|sent|lost|failed|succeeded|passed|expired|crashed|finished|completed|started|stopped|landed|[a-z]+ed(?!\\s+(?:below|above|here|earlier|previously|by|next|in|on|at|from|of|for|with|to|into|under|over|as)\\b)|(?:advances|appears|applies|asks|begins|belongs|burns|comes|completes|connects|consists|continues|defaults|depends|drops|exists|exits|expires|fails|finishes|fires|flips|goes|grows|increments|inherits|jumps|listens|lives|loads|looks|moves|needs|occurs|opens|passes|points|recovers|refers|relies|remains|reopens|replies|resets|resolves|responds|restarts|returns|reverts|runs|seems|sends|sits|spills|splits|starts|stays|stops|succeeds|transitions|tries|waits|wants|works|writes|(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s(?!\\s+(?:in|on|at|from|of|for|with|to|into|by|under|over|about|after|as|before|across|during|via|through|without|within|against|between|like|per|than|again|also|too|only|and|or|but|instead|together|then|when|if|while)\\b))(?=\\s+[\\w'-]+)|(?:advances|appears|applies|asks|begins|belongs|burns|comes|completes|connects|consists|continues|defaults|depends|drops|exists|exits|expires|fails|finishes|fires|flips|goes|grows|increments|inherits|jumps|listens|lives|loads|looks|moves|needs|occurs|opens|passes|points|recovers|refers|relies|remains|reopens|replies|resets|resolves|responds|restarts|returns|reverts|runs|seems|sends|sits|spills|splits|starts|stays|stops|succeeds|transitions|tries|waits|wants|works|writes)(?=\\s*[.!?;:]))\\b|(?:\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as)\\b)[\\w'-]+){0,3}?\\s+(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s\\s+(?:pass|work|run|exist|match|fail|start|finish|succeed|build|load|apply|compile|stop|change|appear|return|lack|hold)\\b)))",
     "source_note_sha256": "ded49684acfc7a1a91b9f2278707beff30140cad8b99ec22dc6fbcb5c7b18285",
     "note": "A general recommendation, not a rule; the specification says so explicitly, which is why severity is suggestion and the relaxed tier excludes it. The false-positive shape is a direct object rather than a clause (\"check the logs\", \"means a PNG format\"). \"Make sure\" and \"ensure\" almost always take a clause, so they fire on any following determiner or subject pronoun. The other verbs, \"mean\" included, often take a direct object, so they fire only when a noun phrase and then a finite verb follow: an auxiliary, an -ed form, a common irregular past, an -s form that another word follows, or a common base verb after a plural noun (\"the tests pass\"). The noun phrase holds one to four words. Its last word is not a determiner, a number word, a coordinator or a preposition, so \"the embedded core\", \"the cache and exits\" and \"the checks a run makes\" are not a subject and a verb. No word of it is a relative pronoun or a subordinator such as \"as\", \"before\", \"if\", \"when\" or \"instead\", so \"show the user who owns the file\", \"check the size before it parses\" and \"show the escape instead of its effect\" stay clean. The function words \"its\", \"as\", \"this\", \"thus\", \"plus\", \"us\" and a few more end in \"s\" but are never the -s verb. After a determiner, an -s form that a preposition, \"again\", \"also\", \"only\", \"and\", \"or\", \"then\" or a subordinator follows is a plural object, not the verb (\"check the error messages in the output\", \"check the cached files again\"). A listed verb still counts as the verb there (\"check the service runs on port 80\", \"check the user needs to sign in\"). A verb joins the list only when at least four in five of its uses in that position are verbs. This is a heuristic cut, measured once over 6,846 uses in 14,096 local Markdown files that are not in this repository. A model labelled each use; the agent that wrote the change then read the noun-labelled uses of borderline verbs and up to 12 verb-labelled uses per verb. No person audited the labels. The list holds only verbs measured that way, so measure a new verb before adding it. \"Flows\", \"triggers\", \"redirects\", and \"crashes\" do not reach that share. Plural nouns such as \"logs\" and \"results\" are far below it. The list can be wrong in both directions, and the rule accepts both errors. A listed verb that names a plural thing still fires (\"check the workflow runs in CI\"). An unlisted verb followed by a preposition does not fire (\"check the URL redirects to the login page\"). An unlisted base verb after a plural noun does not fire either (\"means the credentials grant write access\"), nor does a clause whose subject is a list (\"means the config, the lock and the store hold\"). \"Lack\" and \"hold\" joined the base verbs after a plural noun (\"means the credentials lack write access\"), and \"these hold\" and \"these apply\" count as a clause when a clause end or a conjunction, preposition or subordinator follows, so \"the report shows these hold times\" stays clean. That rests on a smaller check than the one above: the agent that made the change read 45 of about 750 uses of \"lack\", \"hold\" or \"apply\" after a plural noun in other local Markdown, and 42 were verbs. \"These hold\" and \"these apply\" were not measured. On this repository's docs the change adds only the three clauses it was made for. After \"you\", \"we\", or \"they\", anything except a determiner, a preposition, a wh-word, or the end of the sentence counts as the verb. An -ed form followed by \"below\", \"above\", \"here\", \"earlier\", \"previously\", \"by\", \"next\", a preposition or \"as\" is a participle (\"the files listed below\", \"the page committed at the tag\"), not the verb; common outcome verbs such as \"failed\" and \"passed\" always count as the verb. \"It as\" is not a clause (\"show it as a table\"). After \"verify\" and \"confirm\", an -s form that ends the sentence counts as the verb (\"verify the service starts.\"). After the other verbs, a listed verb that ends the sentence counts too (\"a green light means the service runs.\"), as it did in 2.x; an unlisted -s form there does not (\"check the release notes.\"), and a listed verb used as a plural noun there is an accepted false positive. That also flags a compound plural object (\"verify the release notes.\"), an accepted false positive. After the other verbs a final -s form does not count, because there the shape is usually a plural object (\"check the release notes.\"). The allowlist keeps the remaining object-only phrases. Tested: every bad example matches and every good example does not."
+  },
+  "ai-tells-figurative.figurative-sits": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern leaves \"sits right after/at/...\" alone, where \"sit right\" is a position, not a figure.",
+    "source_pattern_sha256": "072f846a8a035e3f460b44b35aa2c9bfb563b73b0f7f8a9a192fe59eb8a5f606",
+    "pattern": "\\bsit(?:s|ting)? (?:squarely |firmly |neatly |cleanly |comfortably |uncomfortably |uneasily |awkwardly |snugly )?at the (?:intersection|center|centre|core|nexus|crux|crossroads|confluence|junction|foundation|edge|apex|boundary) of\\b|\\bsit(?:s|ting)? somewhere (?:between|in|along|on|near|toward|around|beyond)\\b|\\bsit(?:s|ting)? (?:squarely|firmly|neatly|cleanly|comfortably|uncomfortably|uneasily|awkwardly|snugly|precariously) (?:within|inside|in|at|on|alongside|atop|above|below|beneath|beside|between|with|next|among|amid|outside)\\b|\\bsit(?:s|ting)? (?:alongside|atop|astride)\\b|\\bsit(?:s|ting)? with\\b|\\bsit(?:s|ting)? (?:squarely |firmly |neatly |comfortably )?within\\b|\\bjust sit(?:s|ting)? there\\b|\\bsit(?:s|ting)? in isolation\\b|\\bsit(?:s|ting)? (?:idle|unused|untouched|unresolved|unaddressed|unfinished|dormant|neglected|stale|forgotten|abandoned)\\b|\\bsit(?:s|ting)? (?:right(?! (?:after|before|next|at|under|above|below|beside|behind|here|there|inside|outside|on|in|against|over|between)\\b)|well|poorly|badly|wrong)\\b|\\bsit(?:s|ting)? (?:heavy|heavily)\\b|\\bsit(?:s|ting)? (?:at odds|in tension|in conflict|in opposition) (?:with|to)\\b|\\bsit(?:s|ting)? in (?:limbo|purgatory|a holding pattern|the balance|a gr[ae]y area|no man's land)\\b|\\bsit(?:s|ting)? front and cent(?:er|re)\\b|\\bsit(?:s|ting)? on the fence\\b|\\bsit(?:s|ting)? (?:just |right |directly )?(?:above|below|beneath|underneath|on top of) the (?:\\w+ )?(?:layer|stack|tier|level|hierarchy|pipeline|chain)\\b|\\bsit(?:s|ting)? at the top of the (?:agenda|priority|priorities|to-?do|backlog|pile|queue)\\b"
+  },
+  "ai-tells-formatting.title-case-heading": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule counts a declared term as a proper noun.",
+    "fields": {
+      "exceptions": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "name": "declared-term",
+            "detector": "declared-term"
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.cataphoric-lead-in-core": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a count that a quantity word qualifies (\"at least three reasons\").",
+    "source_pattern_sha256": "94e0aeaff3ec2d80b286ceefedd6dbb2e6d03d7e7141ed9dfa08f9b1dde3a9a6",
+    "pattern": "\\b(?:there are |falls? into |breaks? down into |comes? down to |divides? into |consists? of |has )?(?<!at least )(?<!at most )(?<!more than )(?<!fewer than )(?<!less than )(?<!up to )(?<!than )(?<!then )(?<!only )(?<!about )(?<!exactly )(?<!costs )(?<!takes )(?<!needs )(?<!requires )(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b"
+  },
+  "ai-tells-structure.negative-inventory-core": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule skips the sections under a scope heading.",
+    "fields": {
+      "contexts": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": {
+          "skip": [
+            "out-of-scope"
+          ]
+        }
+      }
+    }
+  },
+  "ai-tells-structure.negative-guarantee-core": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule also skips a sentence tagged as an expectation.",
+    "fields": {
+      "contexts": {
+        "source_sha256": "f99b455e9738ea29d9ccb56fe842fc10590ddeb30aac71afb4de5a31d0737fbf",
+        "value": {
+          "skip": [
+            "requirement",
+            "expectation",
+            "enforced-invariant"
+          ]
+        }
+      }
+    }
+  },
+  "orwell.not-un": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips \"un\" words that are not a negated stem (\"not until\", \"not unique\").",
+    "source_pattern_sha256": "5695e49dc5c1ae0190cfca9702ee93648edd1c3489adf189e4a7675d0dccef33",
+    "pattern": "\\bnot\\s+un(?!der|til|less|ion|it|ique|iversal|ix|icode|iform|ified|ify)\\w+"
+  },
+  "prose-craft.link-text": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern flags link text made only of generic words.",
+    "source_pattern_sha256": "08c6c23ba9537962355b331998d82b583bda14f45eac95b5bec3f13f042b244c",
+    "pattern": "\\[[^\\]\\w]*(?:(?:see|click|read|learn|find out|go to|visit|check|the|this|our|more|here|link|page|docs?|documentation|website|site|about|on|for|out|to|document)\\b[^\\]\\w]*)+\\]\\("
+  },
+  "prose-craft.negative-requirement": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern keeps a clause boundary between the negation and its exception word.",
+    "source_pattern_sha256": "9913e28dcfce89b630f30588629ce1ad109b4030c43459d245c79cbb2a4aba21",
+    "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|never|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)(?:(?!\\b(?:and|but|or|so|then|while)\\s+(?:(?:it|they|we|you|he|she|there)\\b|(?:the|a|an|this|that|these|those|each|every|its|their|our|your|my|his|her|no|all|any|some)\\s+(?:\\w+\\s+){0,2}?(?:(?:is|are|was|were|will|would|can|could|may|might|must|should|shall|does|do|did|has|have)\\b|\\w*[a-rt-z]\\s+\\w*[a-rt-z]s\\b)))[^.!?;:,\\n]){1,60}\\b(?:without|unless|until you)\\b"
+  },
+  "prose-craft.politeness": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips \"thanks to\" and \"thank the\".",
+    "source_pattern_sha256": "17e8dd00ab50069050b269e4513c752c7ec0779c246f2fac20206e19613fedce",
+    "pattern": "(?<![\\w-])please\\b|(?<!that\\s)(?<!which\\s)\\bthank(?:s| you)\\b(?!\\s+(?:to|the)\\b)|\\bkindly\\s+(?=\\w)|\\b(?:sorry|we(?:'re| are) sorry|apologies)\\b|\\bunfortunately\\b|\\bfeel free to\\b"
+  },
+  "prose-craft.versions": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"higher\" and \"lower\" alone, since they compare numbers.",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "f713e10f30c8fe9f5c8359ce4c2a04eeab07526ca56eeea5b3738d475fecf3a4",
+        "value": {
+          "(?:and|or) newer": "and later",
+          "(?:and|or) older": "and earlier",
+          "newer versions?": "later version",
+          "older versions?": "earlier version"
+        }
+      }
+    },
+    "fields": {
+      "examples": {
+        "source_sha256": "0d36af7b4d28110ee95b5ec36f0d43a86e7c611cd0867291973fa4a2288dbf82",
+        "value": [
+          {
+            "bad": "Python 3.2 and newer",
+            "good": "Python 3.2 and later",
+            "note": "\"higher\" and \"lower\" compare two numbers (\"a lower version replaces nothing\"), so the rule leaves them alone."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.wordiness": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule rewrites \"whether or not\" only after a verb that takes a whether clause.",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "4f2fe83868d51c997a137210eaab0bfc9dd8fdc2c74a9e680aac4fbb92ebfff5",
+        "value": {
+          "a (?:large |small |good |fair )?(?:number|amount) of": "many",
+          "a (?:large )?majority of": "most",
+          "a myriad of": "myriad",
+          "a variety of": "several kinds of",
+          "along the lines of": "like",
+          "an adequate number of": "enough",
+          "an appreciable number of": "many",
+          "any and all": "all",
+          "are in agreement": "agree",
+          "as a matter of fact": "in fact",
+          "as a means (?:of|to)": "to",
+          "as a result of": "because of",
+          "as of yet": "yet",
+          "at a later date": "later",
+          "at all times": "always",
+          "at the present time": "now",
+          "at this (?:point in )?time": "now",
+          "by means of": "by",
+          "by virtue of the fact that": "because",
+          "by virtue of": "through",
+          "despite the fact that": "although",
+          "due to the fact that": "because",
+          "during the (?:course|period) of": "during",
+          "each and every": "every",
+          "for all intents and purposes": "effectively",
+          "for the purpose of": "to",
+          "for the reason that": "because",
+          "give consideration to": "consider",
+          "has the ability to": "can",
+          "have a tendency to": "tend to",
+          "in a manner of speaking": "effectively",
+          "in accordance with": "under",
+          "in advance of": "before",
+          "in all likelihood": "probably",
+          "in an effort to": "to",
+          "in close proximity to": "near",
+          "in conjunction with": "with",
+          "in excess of": "more than",
+          "in light of the fact that": "because",
+          "in order to": "to",
+          "in regard to": "about",
+          "in some instances": "sometimes",
+          "in spite of the fact that": "although",
+          "in terms of": "for",
+          "in the (?:course|process) of": "during",
+          "in the absence of": "without",
+          "in the case of": "for",
+          "in the event that": "if",
+          "in the final analysis": "finally",
+          "in the majority of instances": "usually",
+          "in the near future": "soon",
+          "in the neighborhood of": "about",
+          "in the vicinity of": "near",
+          "is able to": "can",
+          "is applicable to": "applies to",
+          "is authorized to": "may",
+          "is capable of": "can",
+          "is in a position to": "can",
+          "is unable to": "cannot",
+          "it is essential that": "must",
+          "it is necessary that": "must",
+          "null and void": "void",
+          "on a (?:daily|weekly|monthly|yearly) basis": "daily|weekly|monthly|yearly",
+          "on the grounds that": "because",
+          "owing to the fact that": "because",
+          "point in time": "time",
+          "prior to": "before",
+          "provided that": "if",
+          "pursuant to": "under",
+          "subsequent to": "after",
+          "take into consideration": "consider",
+          "the (?:manner|way) in which": "how",
+          "the majority of": "most",
+          "the question as to whether": "whether",
+          "this day and age": "now",
+          "under the provisions of": "under",
+          "until such time as": "until",
+          "various different": "different",
+          "with regard to": "about",
+          "with respect to": "about",
+          "with the exception of": "except for",
+          "with the result that": "so",
+          "accentuate(?:s|d)?": "stress",
+          "accomplish(?:es|ed)?": "do|carry out",
+          "acquiesce": "agree",
+          "additionally": "also",
+          "adversely impact": "hurt",
+          "ameliorate": "improve",
+          "ascertain(?:s|ed)?": "find out",
+          "attributable to": "caused by",
+          "cognizant of": "aware of",
+          "commence(?:s|d)?": "start",
+          "component part": "component",
+          "demonstrate(?:s|d)?": "show",
+          "disseminate(?:s|d)?": "send|share",
+          "endeavor to": "try to",
+          "expend": "spend",
+          "expedite(?:s|d)?": "speed up",
+          "facilitate(?:s|d)?": "help|ease",
+          "finaliz(?:e|es|ed)": "finish",
+          "incumbent upon": "up to",
+          "initiate(?:s|d)?": "start",
+          "necessitate(?:s|d)?": "need|require",
+          "promulgate": "publish",
+          "remuneration": "pay",
+          "strategiz(?:e|es|ed)": "plan",
+          "subsequently": "later",
+          "transpire(?:s|d)?": "happen",
+          "utilizations?": "use",
+          "utiliz(?:e|es|ed)": "use",
+          "utilizing": "using",
+          "(?<=decide |decides |decided |check |checks |checked |know |knows |ask |asks |asked |determine |determines |determined |wonder |wonders |wondered )whether or not": "whether"
+        }
+      }
+    }
+  },
+  "prose-craft.plural-abbreviation": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern tells a possessive from a plural by the word that follows.",
+    "source_pattern_sha256": "3216201f6115afc76ad3cdd9ffe12f7f6d847f683a147212da23a6d7e41dccbf",
+    "pattern": "(?:(?:(?<=\\b(?i:both)\\s)|(?<=\\b(?i:all)\\s)|(?<=\\b(?i:these)\\s)|(?<=\\b(?i:those)\\s)|(?<=\\b(?i:many)\\s)|(?<=\\b(?i:several)\\s)|(?<=\\b(?i:few)\\s)|(?<=\\b(?i:two)\\s)|(?<=\\b(?i:three)\\s)|(?<=\\b(?i:four)\\s)|(?<=\\b(?i:five)\\s)|(?<=\\b(?i:six)\\s)|(?<=\\b(?i:seven)\\s)|(?<=\\b(?i:eight)\\s)|(?<=\\b(?i:nine)\\s)|(?<=\\b(?i:ten)\\s)|(?<=\\b(?i:multiple)\\s)|(?<=\\b(?i:various)\\s))\\b[A-Z]{2,}'s(?!\\s+[a-z]*[a-rt-z]s\\b)|\\b[A-Z]{2,}'s(?!\\s+(?!(?:and|or|but|are|were|have|had|do|did|can|will|may|must|should|that|which|who|in|on|of|for|to|with|from|as|at|by|than)\\b)[A-Za-z`\\x00]))",
+    "source_note_sha256": "4cef87c546bffd44a43b2fdef952fea269da2612c3f76b640bfc0685d8089a0a",
+    "note": "PARTIAL CONVERSION. The Vale rule is `extends: sequence` with three tokens: `\\b[A-Z]{2,}`, `'s`, and a third that NEGATES on a following noun (`tag: NN|NNS|NNP|NNPS`), because a genuine possessive has one. Our schema has no POS-keyed sequence kind, and kind=vocabulary is a controlled-vocabulary lookup rather than a tag-sequence negation. The pattern stands in for the third token: a possessive has a noun after it, so the match stops when a word follows that is not a conjunction, a preposition or an auxiliary, and a plural determiner before the abbreviation (`both`, `all`, `these`, `two`, ...) makes it a plural unless a plural noun follows (a word that ends in one `s`), because then the determiner counts that noun (\"all NASA's missions\"). A plural determiner before a plural noun therefore reads as a possessive (\"both SDK's builds\" does not fire). A possessive before one of those words (\"the API's and the CLI's\") still fires, and a plural before a verb (\"SDK's use\") does not. The Vale `sequence` form stays live as the accurate implementation.",
+    "fields": {
+      "examples": {
+        "source_sha256": "5a9c58d72894b83ddada130fcae97fd1342c1cd3c9cbf2eccbd7e119130d5933",
+        "value": [
+          {
+            "bad": "three API's",
+            "good": "three APIs",
+            "note": "\"the API's rate limit\" and \"the SDK's native module\" are correct possessives and do not fire: a word that is not a conjunction, a preposition or an auxiliary after the `'s` reads as the noun it owns."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.phrasal-verb": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"unpack\" alone when it unpacks an archive or a file.",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "5aaef67a0aef76d30f882dbd067e276142b934328c4fba07effb1fb487bc739e",
+        "value": {
+          "\\bspin(?:s|ning)? up\\b": "start",
+          "\\bspun up\\b": "started",
+          "\\bspin(?:s|ning)? down\\b": "stop",
+          "\\bstand(?:s|ing)? up\\b": "deploy",
+          "\\bstood up\\b": "deployed",
+          "\\breach(?:es|ing)? out\\b": "ask",
+          "\\breached out\\b": "asked",
+          "\\bdive(?:s|d)? into\\b": "examine",
+          "\\bdiving into\\b": "examining",
+          "\\bdig(?:s|ging)? into\\b": "examine",
+          "\\bkick(?:s|ing)? off\\b": "start",
+          "\\bkicked off\\b": "started",
+          "\\bcircle back\\b": "return to this",
+          "\\bcircling back\\b": "returning to this",
+          "\\bdrill(?:s|ing)? down\\b": "examine in detail",
+          "\\bramp(?:s|ing)? up\\b": "increase",
+          "\\bramped up\\b": "increased",
+          "\\bsurface(?:s|d)? up\\b": "report",
+          "\\bbubble(?:s|d)? up\\b": "propagate",
+          "\\bloop(?:s|ing)? in\\b": "include",
+          "\\blooped in\\b": "included",
+          "\\btouch base\\b": "speak",
+          "\\bdouble(?:s|d)? down on\\b": "commit to",
+          "\\blean(?:s|ing)? into\\b": "prioritize",
+          "\\blevel(?:s|ling|ing)? up\\b": "improve",
+          "\\bwind(?:s|ing)? down\\b": "stop",
+          "\\bsun ?set(?:s|ting)?\\b": "withdraw",
+          "\\bunpack(?:s|ing)?\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain"
+        }
+      }
+    }
+  },
+  "prose-discipline.hedged-hedge": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips an actor-subject \"may\" and the stock \"may serve some\" shapes.",
+    "source_pattern_sha256": "7748025ea91934f6332987144eea318b35e37ede5548620afb40df0e50f220bc",
+    "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])"
+  },
+  "prose-inclusive.device-assumption": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"hover over\" alone when a finding or a position is the object.",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "6463af4eda179fab7707c7084a971c0dd893230115a349854473d4aef19274eb",
+        "value": {
+          "\\bclick(?:ing|ed)? (?:on |the |this )": "select, choose",
+          "\\btap(?:ping|ped)? (?:on |the |this )": "select, choose",
+          "\\bswipe (?:the |this )": "select, navigate to",
+          "\\bdouble[- ]click (?:on |the )": "select, open",
+          "\\bright[- ]click (?:on |the )": "open the context menu for",
+          "\\blong[- ]press\\b": "select and hold",
+          "\\bdrag and drop\\b": "move (name a keyboard path too)",
+          "\\bsee the\\b(?= (?:icon|button|badge|indicator))": "find the",
+          "\\bhover over\\b(?!\\s+(?:an?\\s+|the\\s+|each\\s+)?(?:finding|diagnostic|word|token|range|position|span|character|line|offset|match|`))": "point to, focus"
+        }
+      }
+    }
+  },
+  "prose-inclusive.exclusive": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule allows the presentation-software terms that use \"master\".",
+    "fields": {
+      "allowlist": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          "slide master",
+          "master page",
+          "notes master",
+          "handout master",
+          "Master title style"
+        ]
+      }
+    }
+  },
+  "prose-inflation.vague-quantifier": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a quantifier inside a conditional or after a preposition.",
+    "source_pattern_sha256": "f0f28e5546dae8c8a1734c99b88600d140a57e5ed91679cb3de9be46006fc811",
+    "pattern": "\\b(?=(?:several|various|numerous|myriad|countless|innumerable|plenty\\s+of|lots\\s+of|a\\s+(?:number|variety|handful|large|small|good|fair|lot))\\b)(?<!\\b(?:if|when|whenever|unless|once|while|whether|where)\\s(?:(?!\\b(?:and|but|or)\\s)[^.!?;:,\\n]){0,120})(?:(?<!\\bfor\\s)(?<!\\bacross\\s)(?<!\\bbetween\\s)(?<!\\bamong\\s)(?<!\\bwith\\s)(?<!\\bof\\s)(?<!\\bin\\s)(?<!\\bon\\s)(?<!\\bper\\s)(?<!\\bfrom\\s)(?<!\\bto\\s)(?<!\\bby\\s)(?<!\\bthan\\s)(?<!\\bover\\s)(?<!\\binto\\s)(?<!\\bthat\\s)(?<!\\bwhich\\s)(?<!\\bwho\\s)(?<!\\bif\\s)(?<!\\bwhen\\s)(?<!\\bwhere\\s)(?<!\\bwhenever\\s)(?<!\\bonce\\s)(?<!\\bunless\\s)(?<!\\bwhile\\s)(?<!\\bwhether\\s)(?:several|various)|numerous|myriad|a (?:number|variety|handful) of|a (?:large|small|good|fair) (?:number|amount) of|countless|innumerable|plenty of|lots of|a lot of)\\b|\\b(?:usually|typically|oftentimes|frequently|generally speaking|more often than not|in most cases|for the most part)\\b|\\b(?:huge|vast|tiny|massive|enormous)\\b"
   }
 }

@@ -233,97 +233,97 @@ FIX_OVERRIDES = {
 # fails the conversion, so an entry that drifts from its source is found at once.
 # Keyed by full rule id (category.rule): (stale source text, replacement).
 CITATION_NOTE_OVERRIDES = {
-    'ai-residue.chat-leakage': (
-        'E5 in the retired slop-lint.py. Enforced at every tier because the match is never a register question. No published Vale style covers it: checked tbhb/vale-ai-tells v1.25.0, where SycophancyMarkers is praise only and SelfReference is cross-references only. The .vale.ini keeps it at error for source files too. Go->Python regex conversion: the Vale source wrote the CJK bracket citation range as `\\x{3010}`, `\\x{2020}`, `\\x{3011}`; rewritten as `【`, `†`, `】` for the Python `regex` module.',
-        'E5 in the retired slop-lint.py. Enforced at every tier because the match is never a register question. No published Vale style covers it: checked tbhb/vale-ai-tells v1.25.0, where SycophancyMarkers is praise only and SelfReference is cross-references only. The retired 2.x .vale.ini keeps it at error for source files too. Go->Python regex conversion: the Vale source wrote the CJK bracket citation range as `\\x{3010}`, `\\x{2020}`, `\\x{3011}`; rewritten as `【`, `†`, `】` for the Python `regex` module.',
+    "ai-residue.chat-leakage": (
+        "E5 in the retired slop-lint.py. Enforced at every tier because the match is never a register question. No published Vale style covers it: checked tbhb/vale-ai-tells v1.25.0, where SycophancyMarkers is praise only and SelfReference is cross-references only. The .vale.ini keeps it at error for source files too. Go->Python regex conversion: the Vale source wrote the CJK bracket citation range as `\\x{3010}`, `\\x{2020}`, `\\x{3011}`; rewritten as `【`, `†`, `】` for the Python `regex` module.",
+        "E5 in the retired slop-lint.py. Enforced at every tier because the match is never a register question. No published Vale style covers it: checked tbhb/vale-ai-tells v1.25.0, where SycophancyMarkers is praise only and SelfReference is cross-references only. The retired 2.x .vale.ini keeps it at error for source files too. Go->Python regex conversion: the Vale source wrote the CJK bracket citation range as `\\x{3010}`, `\\x{2020}`, `\\x{3011}`; rewritten as `【`, `†`, `】` for the Python `regex` module.",
     ),
-    'ai-tells-formatting.inline-header-list': (
+    "ai-tells-formatting.inline-header-list": (
         'This is the mechanizable SHAPE half of two catalog entries: formatting.md\'s "Inline-header list" and structure.md\'s "Bold-lead-in bullet symmetry". The content half -- whether the bullets carry distinct substance -- is ai-tells-structure.tricolon-abuse-remainder, and the document-level framing judgement is ai-tells-register.over-formatting-reflex. Threshold 4 is INFERRED from the structure catalog\'s "x 6" illustration; calibrate.',
         'This is the mechanizable SHAPE half of two catalog entries: the retired formatting.md\'s "Inline-header list" and the retired structure.md\'s "Bold-lead-in bullet symmetry". The content half -- whether the bullets carry distinct substance -- is ai-tells-structure.tricolon-abuse-remainder, and the document-level framing judgement is ai-tells-register.over-formatting-reflex. Threshold 4 is INFERRED from the structure catalog\'s "x 6" illustration; calibrate.',
     ),
-    'ai-tells-register.sycophantic-meta-residue': (
+    "ai-tells-register.sycophantic-meta-residue": (
         "Enforced at every tier for the same reason ai-residue.chat-leakage is: it is session residue, never a register choice. Fully mechanizable as a token list, so no judgement partner; the catalog's own fix names the audit step, which is carried in `fix`. Overlaps upstream ai-tells.SycophancyMarkers, ai-tells.AffirmativeFormulas (kept at error even for source comments in .vale.ini), and ai-tells.ClosingPleasantries.",
         "Enforced at every tier for the same reason ai-residue.chat-leakage is: it is session residue, never a register choice. Fully mechanizable as a token list, so no judgement partner; the catalog's own fix names the audit step, which is carried in `fix`. Overlaps upstream ai-tells.SycophancyMarkers, ai-tells.AffirmativeFormulas (kept at error even for source comments in the retired 2.x .vale.ini), and ai-tells.ClosingPleasantries.",
     ),
-    'ai-tells-register.urgency-inflation-core': (
-        'Mechanizable core, enforced at every tier: .vale.ini already keeps upstream ai-tells.UrgencyInflation at error even for source comments, so this port inherits that disposition. Stakes asserted to substitute for consequence. Judgement remainder in ai-tells-register.urgency-inflation-remainder.',
-        'Mechanizable core, enforced at every tier: the retired 2.x .vale.ini already keeps upstream ai-tells.UrgencyInflation at error even for source comments, so this port inherits that disposition. Stakes asserted to substitute for consequence. Judgement remainder in ai-tells-register.urgency-inflation-remainder.',
+    "ai-tells-register.urgency-inflation-core": (
+        "Mechanizable core, enforced at every tier: .vale.ini already keeps upstream ai-tells.UrgencyInflation at error even for source comments, so this port inherits that disposition. Stakes asserted to substitute for consequence. Judgement remainder in ai-tells-register.urgency-inflation-remainder.",
+        "Mechanizable core, enforced at every tier: the retired 2.x .vale.ini already keeps upstream ai-tells.UrgencyInflation at error even for source comments, so this port inherits that disposition. Stakes asserted to substitute for consequence. Judgement remainder in ai-tells-register.urgency-inflation-remainder.",
     ),
-    'ai-tells-structure.staccato-negative-parallel-frames': (
-        'Mechanizable core. Upstream ai-tells.ParallelStaccato covers this and is DEMOTED to warning in .vale.ini because its own rule comments concede the pattern is over-broad; this port inherits that level. Judgement remainder in ai-tells-structure.staccato-negative-parallel-remainder.',
-        'Mechanizable core. Upstream ai-tells.ParallelStaccato covers this and is DEMOTED to warning in the retired 2.x .vale.ini because its own rule comments concede the pattern is over-broad; this port inherits that level. Judgement remainder in ai-tells-structure.staccato-negative-parallel-remainder.',
+    "ai-tells-structure.staccato-negative-parallel-frames": (
+        "Mechanizable core. Upstream ai-tells.ParallelStaccato covers this and is DEMOTED to warning in .vale.ini because its own rule comments concede the pattern is over-broad; this port inherits that level. Judgement remainder in ai-tells-structure.staccato-negative-parallel-remainder.",
+        "Mechanizable core. Upstream ai-tells.ParallelStaccato covers this and is DEMOTED to warning in the retired 2.x .vale.ini because its own rule comments concede the pattern is over-broad; this port inherits that level. Judgement remainder in ai-tells-structure.staccato-negative-parallel-remainder.",
     ),
-    'ai-tells-structure.staccato-negative-parallel-remainder': (
+    "ai-tells-structure.staccato-negative-parallel-remainder": (
         'Judgement remainder of ai-tells-structure.staccato-negative-parallel-frames. Also covers register.md\'s "Punchy-fragment cadence" bullet at the paragraph level.',
         'Judgement remainder of ai-tells-structure.staccato-negative-parallel-frames. Also covers the retired register.md\'s "Punchy-fragment cadence" bullet at the paragraph level.',
     ),
-    'ai-tells-structure.vague-attribution-core': (
-        'Mechanizable core, enforced at every tier: an unsourced appeal to authority is a factual defect in any register, and .vale.ini already keeps upstream ai-tells.VagueAttributions at error even for source comments. Judgement remainder in ai-tells-structure.vague-attribution-remainder. This is the one structure rule the source config already trusted enough to gate code comments on.',
-        'Mechanizable core, enforced at every tier: an unsourced appeal to authority is a factual defect in any register, and the retired 2.x .vale.ini already keeps upstream ai-tells.VagueAttributions at error even for source comments. Judgement remainder in ai-tells-structure.vague-attribution-remainder. This is the one structure rule the source config already trusted enough to gate code comments on.',
+    "ai-tells-structure.vague-attribution-core": (
+        "Mechanizable core, enforced at every tier: an unsourced appeal to authority is a factual defect in any register, and .vale.ini already keeps upstream ai-tells.VagueAttributions at error even for source comments. Judgement remainder in ai-tells-structure.vague-attribution-remainder. This is the one structure rule the source config already trusted enough to gate code comments on.",
+        "Mechanizable core, enforced at every tier: an unsourced appeal to authority is a factual defect in any register, and the retired 2.x .vale.ini already keeps upstream ai-tells.VagueAttributions at error even for source comments. Judgement remainder in ai-tells-structure.vague-attribution-remainder. This is the one structure rule the source config already trusted enough to gate code comments on.",
     ),
-    'docs-discipline.status-language': (
+    "docs-discipline.status-language": (
         "E1 in the retired slop-lint.py. The negative lookahead on `currently` exempts runtime-state description (currently running/active/...), which is legitimate present tense, not doc status. Relaxed is advisory rather than excluded because a false status claim is a factual defect, not a register preference. .vale.ini turns it off for the package's own normative source files, which quote the ban list they enforce. Go->Python: the lookahead `(?!...)` is RE2-safe and ports unchanged. `Draft` excludes a following lowercase `a`, `an`, `the`, or `your`, so the imperative verb in `draft a comment` is not status language. The exclusion is case-sensitive, so a `Draft` label that ends a line before a new sentence still matches. Noun uses such as `a draft`, `in draft`, and `a draft that ...` match.",
         "E1 in the retired slop-lint.py. The negative lookahead on `currently` exempts runtime-state description (currently running/active/...), which is legitimate present tense, not doc status. Relaxed is advisory rather than excluded because a false status claim is a factual defect, not a register preference. The retired 2.x .vale.ini turns it off for the package's own normative source files, which quote the ban list they enforce. Go->Python: the lookahead `(?!...)` is RE2-safe and ports unchanged. `Draft` excludes a following lowercase `a`, `an`, `the`, or `your`, so the imperative verb in `draft a comment` is not status language. The exclusion is case-sensitive, so a `Draft` label that ends a line before a new sentence still matches. Noun uses such as `a draft`, `in draft`, and `a draft that ...` match.",
     ),
-    'docs-discipline.internal-refs': (
-        'E3 in the retired slop-lint.py, and a CONSUMER-genre rule only, so excluded at relaxed. Scope is deliberately prose and not raw: the original scanned whole lines so a spec path inside a link target was caught, but measured on the source corpus that cost 5 false positives per README (`--no-constitution` in a command example, `.specify/` in a code span) against one real prose hit. Link targets are validated by lychee in CI. .vale.ini disables it for specs/, .specify/, ADR paths, CONTRIBUTING, constitution, and the two package READMEs that document the rule itself.',
-        'E3 in the retired slop-lint.py, and a CONSUMER-genre rule only, so excluded at relaxed. Scope is deliberately prose and not raw: the original scanned whole lines so a spec path inside a link target was caught, but measured on the source corpus that cost 5 false positives per README (`--no-constitution` in a command example, `.specify/` in a code span) against one real prose hit. Link targets are validated by lychee in CI. The retired 2.x .vale.ini disables it for specs/, .specify/, ADR paths, CONTRIBUTING, constitution, and the two package READMEs that document the rule itself.',
+    "docs-discipline.internal-refs": (
+        "E3 in the retired slop-lint.py, and a CONSUMER-genre rule only, so excluded at relaxed. Scope is deliberately prose and not raw: the original scanned whole lines so a spec path inside a link target was caught, but measured on the source corpus that cost 5 false positives per README (`--no-constitution` in a command example, `.specify/` in a code span) against one real prose hit. Link targets are validated by lychee in CI. .vale.ini disables it for specs/, .specify/, ADR paths, CONTRIBUTING, constitution, and the two package READMEs that document the rule itself.",
+        "E3 in the retired slop-lint.py, and a CONSUMER-genre rule only, so excluded at relaxed. Scope is deliberately prose and not raw: the original scanned whole lines so a spec path inside a link target was caught, but measured on the source corpus that cost 5 false positives per README (`--no-constitution` in a command example, `.specify/` in a code span) against one real prose hit. Link targets are validated by lychee in CI. The retired 2.x .vale.ini disables it for specs/, .specify/, ADR paths, CONTRIBUTING, constitution, and the two package READMEs that document the rule itself.",
     ),
-    'docs-discipline.history-internal-reference': (
+    "docs-discipline.history-internal-reference": (
         'Commit SHAs, PR and issue numbers, ticket ids and "we refactored" narrate how the code got here, which a reader of the released artifact cannot act on. Change communications exist to carry these references, so the rule is off there. The built-in genre definitions (crates/slopvac-context/src/builtin/genres.yaml) turn it off in change-comms, make it a suggestion in internal docs and keep it a warning in consumer and reference docs. The Python reference expresses only the profile tiers. The ticket-id alternative needs a prefix of three or more characters, so a document\'s own short ids such as the threat ids TM-12 do not match. It skips common standard prefixes (UTF, SHA, ISO, RFC, CVE and similar) and inline code, which the engine masks before matching.',
         'Commit SHAs, PR and issue numbers, ticket ids and "we refactored" narrate how the code got here, which a reader of the released artifact cannot act on. Change communications exist to carry these references, so the rule is off there. The built-in genre definitions (the per-genre files under crates/slopvac-context/src/builtin/genres/) turn it off in change-comms, make it a suggestion in internal docs and keep it a warning in consumer and reference docs. The Python reference expresses only the profile tiers. The ticket-id alternative needs a prefix of three or more characters, so a document\'s own short ids such as the threat ids TM-12 do not match. It skips common standard prefixes (UTF, SHA, ISO, RFC, CVE and similar) and inline code, which the engine masks before matching.',
     ),
-    'prose-agency.false-agency': (
+    "prose-agency.false-agency": (
         'Enforced at every tier: a deleted actor is a defect in any register. Subject-anchored, not verb-anchored -- "the data tells us" is the tell, "tells" alone is not -- which keeps "the loader resolves paths" clean. The `allows you to` band (allows/enables/permits/empowers + you/users/ developers/teams/clients) was removed in human labelling, 2026-10: all 15 human-reviewed hits were false positives, because "the cache allows you to", or even "this change enables teams to", names the subject that acts, so no actor is deleted. The same labelling restricted `becomes` to a following determiner ("becomes a fix"): "the feedback becomes clearer" is a state change, not an abstraction acting. Also the mechanised half of the register catalog\'s "False agency" entry; see ai-tells-register.false-agency-remainder for the judgement remainder. .vale.ini keeps it at error for source comments.',
         'Enforced at every tier: a deleted actor is a defect in any register. Subject-anchored, not verb-anchored -- "the data tells us" is the tell, "tells" alone is not -- which keeps "the loader resolves paths" clean. The `allows you to` band (allows/enables/permits/empowers + you/users/ developers/teams/clients) was removed in human labelling, 2026-10: all 15 human-reviewed hits were false positives, because "the cache allows you to", or even "this change enables teams to", names the subject that acts, so no actor is deleted. The same labelling restricted `becomes` to a following determiner ("becomes a fix"): "the feedback becomes clearer" is a state change, not an abstraction acting. Also the mechanised half of the register catalog\'s "False agency" entry; see ai-tells-register.false-agency-remainder for the judgement remainder. The retired 2.x .vale.ini keeps it at error for source comments.',
     ),
-    'prose-agency.agentless-passive': (
+    "prose-agency.agentless-passive": (
         'Only the two shapes where the deletion is the point: a dummy or abstract subject carrying the verb, and the stock agentless confessions. Passives that name their agent ("the record was created by the importer") and state descriptions ("the rule is disabled") stay clean. Measures the SENTENCE; prose-density.passive-density measures the DOCUMENT, and neither subsumes the other. .vale.ini keeps it at error for source comments. Narrowed in human labelling, 2026-10, which marked all three reviewed hits false positives: "that was agreed" (dropped from the dummy-subject band: "that" points at a named antecedent), the referential `to be` raising form ("it was determined to be too costly", where "it" is the option under review), and the audience prerequisite "it is assumed that the reader knows", a stock scope statement.',
         'Only the two shapes where the deletion is the point: a dummy or abstract subject carrying the verb, and the stock agentless confessions. Passives that name their agent ("the record was created by the importer") and state descriptions ("the rule is disabled") stay clean. Measures the SENTENCE; prose-density.passive-density measures the DOCUMENT, and neither subsumes the other. The retired 2.x .vale.ini keeps it at error for source comments. Narrowed in human labelling, 2026-10, which marked all three reviewed hits false positives: "that was agreed" (dropped from the dummy-subject band: "that" points at a named antecedent), the referential `to be` raising form ("it was determined to be too costly", where "it" is the option under review), and the audience prerequisite "it is assumed that the reader knows", a stock scope statement.',
     ),
-    'prose-agency.narrator-distance': (
+    "prose-agency.narrator-distance": (
         'The opener forms are anchored to line start, because these phrases are a tell only in that position: "what people tend to forget is documented in the runbook" mid-sentence is ordinary prose. `ignorecase` is absent from the Vale source, so ignore_case is false and the case alternations inside the pattern are load-bearing. Advisory rather than enforced at relaxed: a blog or an essay legitimately uses the lecturer opener. .vale.ini disables it for the package\'s own normative source files.',
         'The opener forms are anchored to line start, because these phrases are a tell only in that position: "what people tend to forget is documented in the runbook" mid-sentence is ordinary prose. `ignorecase` is absent from the Vale source, so ignore_case is false and the case alternations inside the pattern are load-bearing. Advisory rather than enforced at relaxed: a blog or an essay legitimately uses the lecturer opener. The retired 2.x .vale.ini disables it for the package\'s own normative source files.',
     ),
-    'prose-craft.misnomer': (
+    "prose-craft.misnomer": (
         'RAS syndrome. Split from Redundancy.yml because the cause differs and so does the diagnosis: a grammatical redundancy ("past history") is a slip in the sentence, a misnomer is a gap in what the writer knows the initialism expands to, so it tells you to check the surrounding text for more of the same. CRAFT AXIS despite a very low human base rate (0.1 hits per 10k words): a model that has seen the expansion is LESS likely to make this error than a human writing quickly, so as a generated-text signal it points the wrong way.',
         'RAS syndrome. Split from the retired Vale style Redundancy.yml because the cause differs and so does the diagnosis: a grammatical redundancy ("past history") is a slip in the sentence, a misnomer is a gap in what the writer knows the initialism expands to, so it tells you to check the surrounding text for more of the same. CRAFT AXIS despite a very low human base rate (0.1 hits per 10k words): a model that has seen the expansion is LESS likely to make this error than a human writing quickly, so as a generated-text signal it points the wrong way.',
     ),
-    'prose-format.no-unicode-dash': (
+    "prose-format.no-unicode-dash": (
         "Replaces the disabled ai-tells.EmDashUsage. The difference that makes it usable: it matches ONLY the real Unicode characters, not the literal `--` this house style writes (measured 6,743 uses of `--` against 2,124 real dashes, so the upstream rule fired ~40 times per document on the house convention and buried every other finding). `scope: raw` is required here: Vale's default scope skips code fences, indented code, and inline code, which is where a pasted Unicode dash does the most damage. Measured on a fixture carrying one dash in each position, the default scope found 1 of 4 and raw found all 4. Also measured for source comments: 172 hits, all real U+2014/U+2013 (206 Unicode dashes against 2,591 ASCII `--` across the same 55 files), which is why .vale.ini puts it in the source allowlist at error. Kept at error after the 2026-09-12 audit weighed a demotion: the character is the strongest single origin signal in the corpora (6.79 per 1,000 words in unguided model prose against 0.28 in pre-2022 human prose, a 24x ratio; 15x with the genre held to READMEs), and demoting it to warning let 11 more of 48 unguided model documents pass the `normal` gate while the human cost of the error was 6 dashes in 27k words. ai-tells-formatting.em-dash-density carries the per-document density signal. Advisory at relaxed: an issue comment may keep its dashes. Go->Python: Vale's `\\x{2014}` hex-brace form is rewritten as `—`.",
         "Replaces the disabled ai-tells.EmDashUsage. The difference that makes it usable: it matches ONLY the real Unicode characters, not the literal `--` this house style writes (measured 6,743 uses of `--` against 2,124 real dashes, so the upstream rule fired ~40 times per document on the house convention and buried every other finding). `scope: raw` is required here: Vale's default scope skips code fences, indented code, and inline code, which is where a pasted Unicode dash does the most damage. Measured on a fixture carrying one dash in each position, the default scope found 1 of 4 and raw found all 4. Also measured for source comments: 172 hits, all real U+2014/U+2013 (206 Unicode dashes against 2,591 ASCII `--` across the same 55 files), which is why the retired 2.x .vale.ini puts it in the source allowlist at error. Kept at error after the 2026-09-12 audit weighed a demotion: the character is the strongest single origin signal in the corpora (6.79 per 1,000 words in unguided model prose against 0.28 in pre-2022 human prose, a 24x ratio; 15x with the genre held to READMEs), and demoting it to warning let 11 more of 48 unguided model documents pass the `normal` gate while the human cost of the error was 6 dashes in 27k words. ai-tells-formatting.em-dash-density carries the per-document density signal. Advisory at relaxed: an issue comment may keep its dashes. Go->Python: Vale's `\\x{2014}` hex-brace form is rewritten as the literal U+2014 character.",
     ),
-    'prose-inflation.slop-lexicon': (
-        'E2 in the retired slop-lint.py. This is the maintained mechanical ban list, and it is why ai-tells.OverusedVocabulary ships disabled: that rule carries ~190 tokens of the retired 2023-mid-2024 era band plus a creative-writing tail and words with ordinary technical uses. Enforced at every tier and kept at error for source comments in .vale.ini -- a marketing adjective is a defect in any register.',
-        'E2 in the retired slop-lint.py. This is the maintained mechanical ban list, and it is why ai-tells.OverusedVocabulary ships disabled: that rule carries ~190 tokens of the retired 2023-mid-2024 era band plus a creative-writing tail and words with ordinary technical uses. Enforced at every tier and kept at error for source comments in the retired 2.x .vale.ini -- a marketing adjective is a defect in any register.',
+    "prose-inflation.slop-lexicon": (
+        "E2 in the retired slop-lint.py. This is the maintained mechanical ban list, and it is why ai-tells.OverusedVocabulary ships disabled: that rule carries ~190 tokens of the retired 2023-mid-2024 era band plus a creative-writing tail and words with ordinary technical uses. Enforced at every tier and kept at error for source comments in .vale.ini -- a marketing adjective is a defect in any register.",
+        "E2 in the retired slop-lint.py. This is the maintained mechanical ban list, and it is why ai-tells.OverusedVocabulary ships disabled: that rule carries ~190 tokens of the retired 2023-mid-2024 era band plus a creative-writing tail and words with ordinary technical uses. Enforced at every tier and kept at error for source comments in the retired 2.x .vale.ini -- a marketing adjective is a defect in any register.",
     ),
-    'prose-inflation.business-jargon': (
+    "prose-inflation.business-jargon": (
         "Three bands: meeting-register verbs, idioms whose literal reading is not the intended one, and verbed nouns plus vision vocabulary. The idiom band is a second defect on top of the register one: a reader who learned English elsewhere has to look it up. Harvested from neighbor's EnglishIdiom, proselint's CorporateSpeak, and Joblint's Visionary, minus entries already present and minus `greenfield`, which names a real project condition. Enforced at every tier and kept at error for source comments in .vale.ini.",
         "Three bands: meeting-register verbs, idioms whose literal reading is not the intended one, and verbed nouns plus vision vocabulary. The idiom band is a second defect on top of the register one: a reader who learned English elsewhere has to look it up. Harvested from neighbor's EnglishIdiom, proselint's CorporateSpeak, and Joblint's Visionary, minus entries already present and minus `greenfield`, which names a real project condition. Enforced at every tier and kept at error for source comments in the retired 2.x .vale.ini.",
     ),
-    'prose-inflation.vague-declarative': (
+    "prose-inflation.vague-declarative": (
         'The tell is an abstract plural subject plus a bare significance predicate. The closing `\\b` on each adjective keeps "the implications are documented in ADR-4" clean: a predicate that continues into a specific is not this tell. Kept at error for source comments in .vale.ini.',
         'The tell is an abstract plural subject plus a bare significance predicate. The closing `\\b` on each adjective keeps "the implications are documented in ADR-4" clean: a predicate that continues into a specific is not this tell. Kept at error for source comments in the retired 2.x .vale.ini.',
     ),
-    'prose-inflation.additive-hedge': (
+    "prose-inflation.additive-hedge": (
         'Both halves are claimed, and the negation exists only to inflate the second. Kept at error for source comments in .vale.ini. This is the mechanised form of the structure catalog\'s "Not-only-but-also" tell; the broader contrastive-inversion family is ai-tells-structure.contrastive-inversion.',
         'Both halves are claimed, and the negation exists only to inflate the second. Kept at error for source comments in the retired 2.x .vale.ini. This is the mechanised form of the structure catalog\'s "Not-only-but-also" tell; the broader contrastive-inversion family is ai-tells-structure.contrastive-inversion.',
     ),
-    'prose-scope.rejected-alternative': (
+    "prose-scope.rejected-alternative": (
         'Excluded at relaxed and disabled by glob for specs/, .specify/, ADR paths, and CONTRIBUTING/constitution in .vale.ini: an ADR or spec IS the place for this content, so the disposition inverts by genre rather than by trying to detect the genre from the prose. Anchored to constructions that announce a comparison against a road not taken, never to "instead" or "rather" alone -- those do ordinary work ("run this instead of the wrapper"). "in favour of" needs a `because` clause, because a changelog line ("dropped X in favour of Y") states the delta, which is that genre\'s whole job. Mechanised half of the content-shape catalog\'s "Over-writing" entry; the unnamed-alternative case is ai-tells-content-shape.unasked-for-rationale.',
         'Excluded at relaxed and disabled by glob for specs/, .specify/, ADR paths, and CONTRIBUTING/constitution in the retired 2.x .vale.ini: an ADR or spec IS the place for this content, so the disposition inverts by genre rather than by trying to detect the genre from the prose. Anchored to constructions that announce a comparison against a road not taken, never to "instead" or "rather" alone -- those do ordinary work ("run this instead of the wrapper"). "in favour of" needs a `because` clause, because a changelog line ("dropped X in favour of Y") states the delta, which is that genre\'s whole job. Mechanised half of the content-shape catalog\'s "Over-writing" entry; the unnamed-alternative case is ai-tells-content-shape.unasked-for-rationale.',
     ),
-    'ste-punctuation.colon-terminates-sentence-for-count': (
-        'The colon rule changes the sentence UNIT: the lead-in is measured against its own procedural cap; a runtime must select twenty or twenty-five from the text type of the lead-in, exactly as the two sentence-length rules do. Each list item is then counted as its own sentence against the same cap. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in docs/metrics.md phases 0-8 rather than in this catalogue.',
-        'The colon rule changes the sentence UNIT: the lead-in is measured against its own cap. The specification selects twenty or twenty-five words from the text type of the lead-in; this rule ships a fixed cap of twenty for the text before the colon. Each list item is then counted as its own sentence, and its cap follows the text type of that item, as for any sentence. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in the Word counting and Sentence boundaries sections of packages/slopvac-lint/docs/metrics.md rather than in this catalogue.',
+    "ste-punctuation.colon-terminates-sentence-for-count": (
+        "The colon rule changes the sentence UNIT: the lead-in is measured against its own procedural cap; a runtime must select twenty or twenty-five from the text type of the lead-in, exactly as the two sentence-length rules do. Each list item is then counted as its own sentence against the same cap. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in docs/metrics.md phases 0-8 rather than in this catalogue.",
+        "The colon rule changes the sentence UNIT: the lead-in is measured against its own cap. The specification selects twenty or twenty-five words from the text type of the lead-in; this rule ships a fixed cap of twenty for the text before the colon. Each list item is then counted as its own sentence, and its cap follows the text type of that item, as for any sentence. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in the Word counting and Sentence boundaries sections of packages/slopvac-lint/docs/metrics.md rather than in this catalogue.",
     ),
-    'ste-words.approved-word-substitution': (
+    "ste-words.approved-word-substitution": (
         "The pair set is ours. It seeds from the specification's own recurring-error table (a factual list of 39 word pairs) and adds software-documentation entries. Full pair set lives in seed-vocabulary.json; this rule file carries an illustrative subset so the YAML stays reviewable. Advisory at relaxed tier because a longer synonym is understood, only inconsistent.",
         "The pair set is ours. It seeds from the specification's own recurring-error table (a factual list of 39 word pairs) and adds software-documentation entries. The substitutions map of this rule holds the pair set. Advisory at relaxed tier because a longer synonym is understood, only inconsistent.",
     ),
-    'ste-words.domain-noun-category-membership': (
-        'The specification states its own category example lists are not exhaustive, so absence from a list proves nothing. Membership is therefore a judgement, and the category set itself is project configuration (see domain-categories.md).',
-        'The specification states its own category example lists are not exhaustive, so absence from a list proves nothing. Membership is therefore a judgement, and the category set itself is project configuration.',
+    "ste-words.domain-noun-category-membership": (
+        "The specification states its own category example lists are not exhaustive, so absence from a list proves nothing. Membership is therefore a judgement, and the category set itself is project configuration (see domain-categories.md).",
+        "The specification states its own category example lists are not exhaustive, so absence from a list proves nothing. Membership is therefore a judgement, and the category set itself is project configuration.",
     ),
 }
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
@@ -345,9 +345,7 @@ def scrub_removed_rules(text: str) -> str:
     """
     if not mentions_removed_rule(text):
         return text
-    kept = [
-        p for p in _SENTENCE_END.split(text.strip()) if not mentions_removed_rule(p)
-    ]
+    kept = [p for p in _SENTENCE_END.split(text.strip()) if not mentions_removed_rule(p)]
     if not kept:
         raise ConversionError(f"text names only a removed rule: {text!r}")
     return " ".join(kept)
@@ -435,26 +433,67 @@ def _sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
-    """Give ``rule`` its 3.x-only pattern and note; ``source`` is the raw 2.x rule.
+# The rule keys an override may set whole. `match` and `citation` have their own entries.
+OVERRIDE_RULE_FIELDS = frozenset({"contexts", "exceptions", "allowlist", "examples"})
+OVERRIDE_MATCH_FIELDS = frozenset({"substitutions"})
 
-    The frozen 2.x YAML is never edited, so a rule that 3.x matches differently carries
-    its pattern and note in ``v3_rule_overrides.json``. The entry names the SHA-256 of the
-    2.x text it replaces, and a source that drifts from it fails the conversion.
+
+def _value_sha256(value: object) -> str:
+    """SHA-256 of the canonical JSON of a converted value; an absent value hashes as null."""
+    return _sha256(json.dumps(value, sort_keys=True, ensure_ascii=False))
+
+
+def _guarded_value(key: str, name: str, entry: dict, current: dict) -> object:
+    """The replacement of one overridden field, once the converted source still matches."""
+    if _value_sha256(current.get(name)) != entry["source_sha256"]:
+        raise ConversionError(
+            f"{key}: the converted {name} no longer matches its 3.x override"
+        )
+    return entry["value"]
+
+
+def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
+    """Give ``rule`` its 3.x-only fields; ``source`` is the raw 2.x rule.
+
+    The frozen 2.x YAML is never edited, so a rule that 3.x ships differently carries the
+    difference in ``v3_rule_overrides.json``. Every entry names the SHA-256 of the 2.x text
+    or converted value it replaces, and a source that drifts from it fails the conversion.
+    An entry holds any of: ``pattern`` (guarded by ``source_pattern_sha256``), ``note``
+    (``source_note_sha256``), ``fields`` (whole top-level rule keys) and ``match_fields``
+    (keys of the match), the last two as ``{name: {source_sha256, value}}``.
     """
     key = f"{category_id}.{rule['id']}"
     override = RULE_OVERRIDES.get(key)
     if override is None:
         return rule
-    if _sha256(str(source.get("pattern"))) != override["source_pattern_sha256"]:
-        raise ConversionError(f"{key}: the 2.x pattern no longer matches its 3.x override")
-    if _sha256(str(source["provenance"].get("note"))) != override["source_note_sha256"]:
-        raise ConversionError(f"{key}: the 2.x note no longer matches its 3.x override")
-    return {
-        **rule,
-        "match": {**rule["match"], "pattern": override["pattern"]},
-        "citation": {**rule["citation"], "note": override["note"]},
-    }
+    out = dict(rule)
+    if "pattern" in override:
+        if _sha256(str(source.get("pattern"))) != override["source_pattern_sha256"]:
+            raise ConversionError(
+                f"{key}: the 2.x pattern no longer matches its 3.x override"
+            )
+        out["match"] = {**out["match"], "pattern": override["pattern"]}
+    if "note" in override:
+        if (
+            _sha256(str(source["provenance"].get("note")))
+            != override["source_note_sha256"]
+        ):
+            raise ConversionError(
+                f"{key}: the 2.x note no longer matches its 3.x override"
+            )
+        out["citation"] = {**out["citation"], "note": override["note"]}
+    for name, entry in override.get("match_fields", {}).items():
+        if name not in OVERRIDE_MATCH_FIELDS:
+            raise ConversionError(f"{key}: match field {name!r} cannot be overridden")
+        out["match"] = {
+            **out["match"],
+            name: _guarded_value(key, name, entry, out["match"]),
+        }
+    for name, entry in override.get("fields", {}).items():
+        if name not in OVERRIDE_RULE_FIELDS:
+            raise ConversionError(f"{key}: field {name!r} cannot be overridden")
+        out[name] = _guarded_value(key, name, entry, out)
+    return out
 
 
 def _apply_fix_override(category_id: str, source: dict, rule: dict) -> dict:
@@ -464,7 +503,9 @@ def _apply_fix_override(category_id: str, source: dict, rule: dict) -> dict:
     if override is None:
         return rule
     if source.get("fix") != override[0]:
-        raise ConversionError(f"{key}: the fix no longer matches the stale text of its override")
+        raise ConversionError(
+            f"{key}: the fix no longer matches the stale text of its override"
+        )
     return {**rule, "fix": override[1]}
 
 
@@ -486,7 +527,8 @@ def convert_category(category: dict) -> dict:
             category["id"],
             r,
             _apply_fix_override(
-                category["id"], r,
+                category["id"],
+                r,
                 _apply_citation_note_override(category["id"], r, convert_rule(r)),
             ),
         )
