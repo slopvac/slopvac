@@ -11,7 +11,7 @@
 //! a run charge one rule-load budget.
 
 use std::borrow::Cow;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -140,6 +140,8 @@ pub(crate) struct PluginSets {
     /// Whether the run checked its `--category` and `--disable` names against every catalogue
     /// ([`Self::check_selection`]).
     selection_checked: bool,
+    /// The id of each plugin that a prepared config lists, whether or not its set loaded.
+    listed: BTreeSet<String>,
 }
 
 /// Why a config's catalogue did not build: the error, and the id of the plugin whose store
@@ -184,6 +186,7 @@ impl PluginSets {
             reserved: Vec::new(),
             genres_only: false,
             selection_checked: false,
+            listed: BTreeSet::new(),
         }
     }
 
@@ -219,6 +222,7 @@ impl PluginSets {
             reserved: crate::lint_settings::declared_contexts(),
             genres_only: false,
             selection_checked: false,
+            listed: BTreeSet::new(),
         })
     }
 
@@ -260,6 +264,8 @@ impl PluginSets {
         shown: &dyn Fn(&Path) -> String,
     ) -> Result<usize, Failure> {
         let plugins = RunPlugins::of(Some(config))?;
+        self.listed
+            .extend(plugins.ids().iter().map(ToString::to_string));
         let plugins = if self.genres_only {
             plugins.without_formats()
         } else {
@@ -338,9 +344,10 @@ impl PluginSets {
     }
 
     /// Check the `--category` and `--disable` names of `cli` against every catalogue of a
-    /// data-plugin run, once its configs are prepared: each name must select in one of them,
-    /// and then selects nothing in a catalogue that lacks it. A run with one catalogue checks
-    /// each name against it as it builds the settings.
+    /// data-plugin run, once its configs are prepared: each name must select in one of them, or
+    /// be qualified with a plugin that a config lists, whose set may have failed to load. It
+    /// then selects nothing in a catalogue that lacks it. A run with one catalogue checks each
+    /// name against it as it builds the settings.
     ///
     /// # Errors
     /// As [`crate::lint_settings::check_selection`].
@@ -348,7 +355,11 @@ impl PluginSets {
         if self.single {
             return Ok(());
         }
-        crate::lint_settings::check_selection(&self.catalogs().collect::<Vec<_>>(), cli)?;
+        crate::lint_settings::check_selection(
+            &self.catalogs().collect::<Vec<_>>(),
+            &self.listed,
+            cli,
+        )?;
         self.selection_checked = true;
         Ok(())
     }

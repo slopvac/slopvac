@@ -587,3 +587,28 @@ fn a_selector_of_one_plugin_set_leaves_the_inputs_of_another_linted() {
     assert!(!unknown.has_doc("a/x.md") && !unknown.has_doc("b/y.md"));
     assert!(unknown.stderr.contains("nosuch:c.r0"), "{}", unknown.stderr);
 }
+
+/// A selector of a plugin whose set failed to load is not unknown: `b/`'s plugin `beta` is
+/// not trusted, so `--disable beta:c.r0` leaves `a/x.md` linted with its own plugin's finding,
+/// and `b/y.md` is refused with `plugin-untrusted` rather than the run with a usage error.
+#[test]
+fn a_selector_of_a_failed_set_leaves_the_other_inputs_linted() {
+    let tree = Tree::new();
+    tree.data_project("a", "alpha", "alphaword");
+    tree.project(
+        "b",
+        "",
+        &["beta"],
+        &[Plugin::new("beta", "betaword")],
+        false,
+    );
+    tree.write("a/x.md", DOC);
+    tree.write("b/y.md", DOC);
+
+    let run = tree.lint(".", &["--disable", "beta:c.r0", "a/x.md", "b/y.md"]);
+
+    assert_eq!(run.code, Some(2), "{}", run.text);
+    assert_eq!(found(&run, "a/x.md"), [pair("alpha:c.r0", "alpha 1.0.0")]);
+    assert!(!run.has_doc("b/y.md"), "{}", run.report);
+    assert_eq!(run.codes(), ["plugin-untrusted"], "{}", run.report);
+}
