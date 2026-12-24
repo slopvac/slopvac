@@ -1,78 +1,125 @@
 """The text of every shipped rule: `what`, `why` and the finding message hold no semicolon.
 
-Rule 32 of the house style bans semicolons. The rule data is the category files: the core
-plugin's and the validation plugins'. A message that held one when the check landed sits in
-`fixtures/semicolon-messages.txt` until the bulk rule-text PR rewrites it.
+Rule 32 of the house style bans semicolons. `scripts/ci/check_rule_text.py` holds the check,
+and the `rule-text` prek hook runs it at commit time and in CI. A message that held one when
+the check landed sits in `fixtures/semicolon-messages.txt` until the bulk rule-text PR
+rewrites it. The list only shrinks: it stays within `INITIAL` and within the list at the base.
 """
 
 from __future__ import annotations
 
-import json
+import hashlib
+import sys
+from functools import cache
 from pathlib import Path
-from typing import Any
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-CORE = ROOT / "crates" / "slopvac-plugin-loader" / "core" / "categories"
-PLUGINS = ROOT / "examples" / "validation-plugins"
-FROZEN = Path(__file__).resolve().parent / "fixtures" / "semicolon-messages.txt"
+sys.path.insert(0, str(ROOT / "scripts" / "ci"))
+
+import check_rule_text as gate  # noqa: E402
+
+# The sha256 of the 37 ids of `INITIAL`, sorted and joined by newlines, when the list landed.
+INITIAL_DIGEST = "6d50807db9ce0cbb9ac8f311c0ac3b38db6a90f3e51f4b92c675c50a11a38b0f"
 
 
-def _category_files() -> list[tuple[str, Path]]:
-    core = [("core", path) for path in sorted(CORE.glob("*.json"))]
-    plugins = [
-        (path.parents[1].name, path) for path in sorted(PLUGINS.glob("*/*/categories/*.json"))
-    ]
-    return core + plugins
+@cache
+def _corpus() -> tuple[gate.Rule, ...]:
+    return gate.rules(ROOT)
 
 
-def _rules() -> list[tuple[str, dict[str, Any]]]:
-    rules = []
-    for plugin, path in _category_files():
-        category = json.loads(path.read_text(encoding="utf-8"))
-        rules += [(f"{plugin}:{category['id']}.{r['id']}", r) for r in category["rules"]]
-    return rules
+@cache
+def _frozen() -> tuple[str, ...]:
+    return tuple(gate.frozen_ids((ROOT / gate.FROZEN).read_text(encoding="utf-8")))
 
 
-def _frozen() -> list[str]:
-    lines = FROZEN.read_text(encoding="utf-8").splitlines()
-    return [line for line in lines if line and not line.startswith("#")]
+def _planted(rule_id: str, message: str) -> gate.Rule:
+    return (rule_id, {"message": message, "match": {"kind": "tokens"}})
 
 
 def test_the_rule_data_is_found() -> None:
-    ids = [rule_id for rule_id, _ in _rules()]
+    ids = [rule_id for rule_id, _ in _corpus()]
     assert len(ids) > 200
     assert any(not i.startswith("core:") for i in ids)
 
 
+def test_the_shipped_rule_text_passes() -> None:
+    assert gate.problems(_corpus(), _frozen(), base=list(_frozen())) == []
+    assert gate.problems(_corpus(), _frozen(), base=None) == []
+
+
 @pytest.mark.parametrize("field", ["what", "why"])
-def test_no_what_or_why_holds_a_semicolon(field: str) -> None:
-    offenders = [rule_id for rule_id, rule in _rules() if ";" in rule.get(field, "")]
-    assert offenders == []
+def test_a_semicolon_in_what_or_why_fails(field: str) -> None:
+    corpus = (*_corpus(), ("core:x.planted", {"message": "m", field: "a; b"}))
+    assert gate.problems(corpus, _frozen(), None) == [
+        f"core:x.planted: `{field}` holds a semicolon"
+    ]
+
+
+def test_an_offender_outside_the_list_fails() -> None:
+    corpus = (*_corpus(), _planted("core:x.planted", "a; b"))
+    assert gate.problems(corpus, _frozen(), None) == [
+        "core:x.planted: the message holds a semicolon and is not listed"
+    ]
+
+
+def test_a_fixed_message_left_on_the_list_fails() -> None:
+    fixed = _frozen()[0]
+    corpus = tuple(r if r[0] != fixed else _planted(fixed, "fixed") for r in _corpus())
+    assert gate.problems(corpus, _frozen(), None) == [
+        f"{fixed}: listed, but the message no longer holds a semicolon"
+    ]
+
+
+def test_an_offender_added_with_its_id_fails() -> None:
+    corpus = (*_corpus(), _planted("core:x.planted", "a; b"))
+    frozen = sorted([*_frozen(), "core:x.planted"])
+    want = ["core:x.planted: added to the list, which only shrinks"]
+    assert gate.problems(corpus, frozen, base=list(_frozen())) == want
+    assert gate.problems(corpus, frozen, base=None) == want
+
+
+def test_an_id_swapped_for_another_at_the_same_count_fails() -> None:
+    fixed = _frozen()[0]
+    corpus = tuple(r if r[0] != fixed else _planted(fixed, "fixed") for r in _corpus())
+    corpus = (*corpus, _planted("core:x.planted", "a; b"))
+    frozen = sorted([*_frozen()[1:], "core:x.planted"])
+    assert len(frozen) == len(_frozen())
+    assert gate.problems(corpus, frozen, base=list(_frozen())) == [
+        "core:x.planted: added to the list, which only shrinks"
+    ]
+
+
+def test_an_id_the_base_dropped_cannot_come_back() -> None:
+    # The base fixed the first message. A later PR that breaks it again and relists it fails,
+    # though INITIAL still holds the id.
+    base = list(_frozen()[1:])
+    assert gate.problems(_corpus(), _frozen(), base=base) == [
+        f"{_frozen()[0]}: added to the list, which only shrinks"
+    ]
+
+
+def test_an_unsorted_list_fails() -> None:
+    frozen = [*_frozen()[1:], _frozen()[0]]
+    assert gate.problems(_corpus(), frozen, None) == ["the list is not sorted, or repeats an id"]
+
+
+def test_the_initial_list_is_pinned_at_37_ids() -> None:
+    joined = "\n".join(sorted(gate.INITIAL))
+    assert len(gate.INITIAL) == 37
+    assert hashlib.sha256(joined.encode()).hexdigest() == INITIAL_DIGEST
+
+
+def test_a_base_that_is_not_a_commit_is_an_error() -> None:
+    assert gate.main(["--base", "0" * 40]) == 2
 
 
 def test_no_judgement_rule_says_what_it_flags() -> None:
     # A judgement rule produces no finding, so its `what` says what the reviewer checks.
     offenders = [
         rule_id
-        for rule_id, rule in _rules()
+        for rule_id, rule in _corpus()
         if rule["match"]["kind"] == "judgement" and rule.get("what", "").startswith("Flags")
     ]
     assert offenders == []
-
-
-def test_no_finding_message_outside_the_frozen_list_holds_a_semicolon() -> None:
-    offenders = {rule_id for rule_id, rule in _rules() if ";" in rule["message"]}
-    assert sorted(offenders - set(_frozen())) == []
-
-
-def test_every_frozen_message_still_holds_a_semicolon() -> None:
-    # A fixed message leaves the list, so the list only shrinks.
-    offenders = {rule_id for rule_id, rule in _rules() if ";" in rule["message"]}
-    assert sorted(set(_frozen()) - offenders) == []
-
-
-def test_the_frozen_list_is_sorted_and_unique() -> None:
-    frozen = _frozen()
-    assert frozen == sorted(set(frozen))

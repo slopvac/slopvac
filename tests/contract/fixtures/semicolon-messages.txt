@@ -1,7 +1,9 @@
 # Rules whose shipped message holds a semicolon, which rule 32 bans. Frozen 2026-12-24 at 37
-# ids: tests/contract/test_rule_text.py fails on a message outside this list that has one, and
-# on a listed id whose message no longer does, so the list only shrinks. The bulk rule-text PR
-# of epic slopvac-sc49 rewrites these messages from the owner's decisions and empties it.
+# ids. scripts/ci/check_rule_text.py, which the rule-text prek hook and
+# tests/contract/test_rule_text.py run, fails on a message outside this list that has one, on a
+# listed id whose message no longer does, and on an id the list did not hold at the base or at
+# landing, so the list only shrinks. The bulk rule-text PR of epic slopvac-sc49 rewrites these
+# messages from the owner's decisions and empties it.
 core:ai-tells-content-shape.elegant-variation
 core:ai-tells-content-shape.one-point-dilution
 core:ai-tells-content-shape.over-writing-remainder

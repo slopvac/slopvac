@@ -121,6 +121,21 @@ repos:
         pass_filenames: false
         files: >-
           ^packages/slopvac-plugin-ts/(src/.*\.ts|api/.*\.d\.ts|tsconfig[^/]*\.json|package(-lock)?\.json)$
+      # The text of every shipped rule holds no semicolon, and the frozen list of old offenders
+      # only shrinks. A commit compares the list with HEAD; CI runs prek with --from-ref, which
+      # prek passes on as PRE_COMMIT_FROM_REF, so a pull request compares it with its base.
+      - id: rule-text
+        name: rule text
+        entry: python3 scripts/ci/check_rule_text.py
+        language: system
+        pass_filenames: false
+        files: |-
+          (?x)^(
+            crates/slopvac-plugin-loader/core/categories/.*\.json
+            |examples/validation-plugins/[^/]+/[^/]+/categories/.*\.json
+            |tests/contract/fixtures/semicolon-messages\.txt
+            |scripts/ci/check_rule_text\.py
+          )$
       - id: generated
         name: generated files
         entry: python3 scripts/generated.py --changed
