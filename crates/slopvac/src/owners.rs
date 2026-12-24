@@ -217,9 +217,14 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
 /// `slopvac terms`. A file newer than this build is refused with `upgrade` as the help.
 pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Result<u8, CliError> {
     let root = cwd();
-    slopvac_terms::cli::run_expanding(m, &root, out, &|path| terms_paths::expand(&root, path))
-        .map(exit_code)
-        .map_err(|e| terms_error(&e, upgrade))
+    let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
+    let walk = terms_paths::Walk::new(&root, discovery);
+    let result = slopvac_terms::cli::run_expanding(m, &root, out, &|path| walk.expand(path));
+    // A config that stopped the walk is reported as `lint` reports it.
+    if let Some(failure) = walk.failure() {
+        return Err(failure);
+    }
+    result.map(exit_code).map_err(|e| terms_error(&e, upgrade))
 }
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe

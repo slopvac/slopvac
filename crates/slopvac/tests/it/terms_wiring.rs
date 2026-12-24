@@ -471,7 +471,10 @@ fn terms_suggest_reads_a_walked_file_whose_name_is_not_utf8() {
     let raw = docs.join(std::ffi::OsStr::from_bytes(b"\xff.md"));
     fs::write(raw, "Ask Zephyrix about Zephyrix today.\n").expect("raw");
     let rows = suggest_rows(dir.path(), &["docs"]);
-    let zephyrix = rows.iter().find(|r| r.term == "Zephyrix").expect("Zephyrix");
+    let zephyrix = rows
+        .iter()
+        .find(|r| r.term == "Zephyrix")
+        .expect("Zephyrix");
     assert_eq!((zephyrix.count, zephyrix.files), (2, 1), "{rows:?}");
 }
 
@@ -484,7 +487,106 @@ fn terms_suggest_escapes_a_tab_in_a_walked_file_name() {
     fs::create_dir_all(&docs).expect("docs");
     fs::write(docs.join("a\tb.md"), "Quuxlabs and Quuxlabs agree.\n").expect("tab");
     let rows = suggest_rows(dir.path(), &["docs"]);
-    let quux = rows.iter().find(|r| r.term == "Quuxlabs").expect("Quuxlabs");
+    let quux = rows
+        .iter()
+        .find(|r| r.term == "Quuxlabs")
+        .expect("Quuxlabs");
     assert_eq!((quux.count, quux.files), (2, 1), "{rows:?}");
     assert!(quux.first.starts_with("docs/a\\u{9}b.md:"), "{rows:?}");
+}
+
+/// A project for the config tests: a ceiling at the root and `docs/guide.md`, which holds a
+/// term that every case suggests.
+fn nested_project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::create_dir_all(dir.path().join(".git")).expect("ceiling");
+    fs::create_dir_all(dir.path().join("docs/sub/private")).expect("dirs");
+    fs::write(
+        dir.path().join("docs/guide.md"),
+        "Ask Zephyrix about Zephyrix today.\n",
+    )
+    .expect("guide");
+    fs::write(
+        dir.path().join("docs/sub/private/notes.md"),
+        "Hiddenco and Hiddenco meet.\n",
+    )
+    .expect("notes");
+    dir
+}
+
+/// Each walked file follows its own nearest config, as in `lint`: a nested config's `exclude`
+/// drops a file that the config of the operand would keep.
+#[test]
+fn terms_suggest_skips_a_file_that_its_nested_config_excludes() {
+    let dir = nested_project();
+    fs::write(
+        dir.path().join("docs/sub/slopvac.toml"),
+        "schema_version = 3\nexclude = [\"private/**\"]\n",
+    )
+    .expect("config");
+    let rows = suggest_rows(dir.path(), &["docs"]);
+    let terms: Vec<&str> = rows.iter().map(|r| r.term.as_str()).collect();
+    assert_eq!(terms, ["Zephyrix"], "{rows:?}");
+    assert_eq!((rows[0].count, rows[0].files), (2, 1), "{rows:?}");
+}
+
+/// The code of the first `error[<code>]` line on `stderr`.
+fn error_code(stderr: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(stderr).ok()?;
+    let rest = text.lines().next()?.strip_prefix("error[")?;
+    Some(rest.split(']').next()?.to_owned())
+}
+
+/// A governing config that does not load stops the run with the code `lint` gives it, and no
+/// file under it is read.
+#[test]
+fn terms_suggest_reports_a_governing_config_that_does_not_load() {
+    let dir = nested_project();
+    fs::write(
+        dir.path().join("docs/sub/slopvac.toml"),
+        "schema_version = [\n",
+    )
+    .expect("bad");
+    let suggest = slopvac()
+        .current_dir(dir.path())
+        .args(["terms", "suggest", "docs"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert_eq!(suggest.stdout, b"");
+    let lint = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "docs/sub/private/notes.md"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let code = error_code(&suggest.stderr);
+    assert!(
+        code.is_some(),
+        "{:?}",
+        String::from_utf8_lossy(&suggest.stderr)
+    );
+    assert_eq!(code, error_code(&lint.stderr));
+}
+
+/// A config that does not load is no failure when the config above it excludes its files, as
+/// in `lint`.
+#[test]
+fn terms_suggest_skips_a_broken_config_that_the_enclosing_one_excludes() {
+    let dir = nested_project();
+    fs::write(
+        dir.path().join("docs/slopvac.toml"),
+        "schema_version = 3\nexclude = [\"sub/**\"]\n",
+    )
+    .expect("config");
+    fs::write(
+        dir.path().join("docs/sub/slopvac.toml"),
+        "schema_version = [\n",
+    )
+    .expect("bad");
+    let rows = suggest_rows(dir.path(), &["docs"]);
+    let terms: Vec<&str> = rows.iter().map(|r| r.term.as_str()).collect();
+    assert_eq!(terms, ["Zephyrix"], "{rows:?}");
 }

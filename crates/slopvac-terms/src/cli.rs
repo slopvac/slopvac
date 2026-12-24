@@ -489,7 +489,9 @@ fn cmd_import(
 /// # Errors
 /// File, parse and validation errors.
 pub fn run(matches: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<i32, TermsError> {
-    run_expanding(matches, cwd, out, &|path| Ok(vec![SuggestFile::given(path)]))
+    run_expanding(matches, cwd, out, &|path| {
+        Ok(vec![SuggestFile::given(path)])
+    })
 }
 
 /// One file that `terms suggest` reads.
