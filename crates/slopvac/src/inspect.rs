@@ -544,10 +544,12 @@ fn rule_block(rule: &LoadedRule, sev: &Levels) -> Vec<String> {
     // other rule keeps the fix right after its message.
     let reasoned = r.what.is_some() || r.why.is_some();
     if let Some(what) = &r.what {
-        lines.push(InspectMessage::MdWhat.then(&clean(what.as_str())));
+        let what = slopvac_sanitize::markdown_line(&clean(what.as_str()));
+        lines.push(InspectMessage::MdWhat.then(&what));
     }
     if let Some(why) = &r.why {
-        lines.push(InspectMessage::MdWhy.then(&clean(why.as_str())));
+        let why = slopvac_sanitize::markdown_line(&clean(why.as_str()));
+        lines.push(InspectMessage::MdWhy.then(&why));
     }
     let fix = r
         .fix
@@ -643,13 +645,16 @@ fn explain_in(
     emit(out, &text)
 }
 
-/// The `What:` and `Why:` lines of `explain`, each when the rule states it.
+/// The `What:` and `Why:` lines of `explain`, each when the rule states it. Plugin data
+/// supplies both, so each goes through [`slopvac_sanitize::line`].
 fn explain_reasons(out: &mut String, r: &slopvac_rules::Rule) {
     if let Some(what) = &r.what {
-        let _ = writeln!(out, "\n{}", InspectMessage::ExplainWhat.then(what.as_str()));
+        let what = slopvac_sanitize::line(what.as_str());
+        let _ = writeln!(out, "\n{}", InspectMessage::ExplainWhat.then(&what));
     }
     if let Some(why) = &r.why {
-        let _ = writeln!(out, "\n{}", InspectMessage::ExplainWhy.then(why.as_str()));
+        let why = slopvac_sanitize::line(why.as_str());
+        let _ = writeln!(out, "\n{}", InspectMessage::ExplainWhy.then(&why));
     }
 }
 
@@ -999,7 +1004,8 @@ mod tests {
     }
 
     /// A rule set of the plugin `acme`, which has no pages, with a category `cat` that holds
-    /// `plain`, a rule with no `what` or `why`, and `reasoned`, the same rule with both.
+    /// `plain`, a rule with no `what` or `why`, `reasoned`, the same rule with both, and
+    /// `bidi`, whose `what` and `why` each hold a bidi control.
     fn reasoned_catalog() -> Catalog {
         let rule = |id: &str, reasons: &str| {
             format!(
@@ -1011,11 +1017,15 @@ mod tests {
             )
         };
         let text = format!(
-            r#"{{"schema_version":3,"id":"cat","title":"T","description":"D","rules":[{},{}]}}"#,
+            r#"{{"schema_version":3,"id":"cat","title":"T","description":"D","rules":[{},{},{}]}}"#,
             rule("plain", ""),
             rule(
                 "reasoned",
                 r#""what":"Flags the word zzz.","why":"The word pads the sentence.","#
+            ),
+            rule(
+                "bidi",
+                r#""what":"Flags \u202e zzz.","why":"It pads \u2066 the sentence.","#
             )
         );
         let set = RuleSet::from_sources(
@@ -1112,5 +1122,32 @@ mod tests {
             plain.get("what").is_none() && plain.get("why").is_none(),
             "{plain}"
         );
+    }
+
+    /// The text after `label` on each line of `output` that starts with it.
+    fn labelled<'a>(output: &'a str, label: &str) -> Vec<&'a str> {
+        output
+            .lines()
+            .filter_map(|l| l.strip_prefix(label))
+            .collect()
+    }
+
+    #[test]
+    fn explain_text_escapes_a_control_in_what_and_why() {
+        let out = explained("acme:cat.bidi", "text");
+        assert_eq!(labelled(&out, "What: "), ["Flags \\u{202e} zzz."]);
+        assert_eq!(labelled(&out, "Why: "), ["It pads \\u{2066} the sentence."]);
+        assert!(!out.contains(['\u{202e}', '\u{2066}']), "{out:?}");
+    }
+
+    #[test]
+    fn explain_markdown_escapes_a_control_in_what_and_why() {
+        let out = explained("acme:cat.bidi", "md");
+        assert_eq!(labelled(&out, "- What: "), ["Flags \\\\u\\{202e\\} zzz\\."]);
+        assert_eq!(
+            labelled(&out, "- Why: "),
+            ["It pads \\\\u\\{2066\\} the sentence\\."]
+        );
+        assert!(!out.contains(['\u{202e}', '\u{2066}']), "{out:?}");
     }
 }

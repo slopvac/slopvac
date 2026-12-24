@@ -512,15 +512,18 @@ fn ships_as(rule: &LoadedRule, ships_off: bool) -> String {
     }
 }
 
-/// The What, Why and Fix items of `r`, each when the rule states it.
+/// The What, Why and Fix items of `r`, each when the rule states it. What and Why go
+/// through [`slopvac_sanitize::line`], which escapes a control or bidi character and leaves
+/// the Markdown of the bundled text as written.
 fn guidance(r: &slopvac_rules::Rule) -> impl Iterator<Item = String> {
+    let escaped = |t: &NonEmptyString| slopvac_sanitize::line(&clean(t.as_str()));
     [
-        ("What", r.what.as_ref().map(NonEmptyString::as_str)),
-        ("Why", r.why.as_ref().map(NonEmptyString::as_str)),
-        ("Fix", r.fix.as_deref()),
+        ("What", r.what.as_ref().map(escaped)),
+        ("Why", r.why.as_ref().map(escaped)),
+        ("Fix", r.fix.as_deref().map(clean)),
     ]
     .into_iter()
-    .filter_map(|(label, text)| text.map(|t| format!("- **{label}.** {}", clean(t))))
+    .filter_map(|(label, text)| text.map(|t| format!("- **{label}.** {t}")))
 }
 
 /// The section of `rule`.
@@ -686,5 +689,27 @@ mod tests {
             render(&fixture()),
             include_str!("../tests/fixtures/reference/fixture.md")
         );
+    }
+
+    #[test]
+    fn a_control_in_what_or_why_is_escaped_and_markdown_is_kept() {
+        let cat = r#"{"schema_version":3,"id":"cat","title":"Cat","description":"d","rules":[
+            {"id":"bidi","name":"Bidi","message":"m","severity":"warning","scope":"sentence",
+             "match":{"kind":"tokens","tokens":["zzz"]},
+             "what":"Flags \u202e `zzz`.","why":"It pads \u2066 the sentence.",
+             "ai_signal":"none","ai_signal_source":"unmeasured","citation":{"source":"s"}}]}"#;
+        let set = RuleSet::from_sources(
+            &PackId::new("t").expect("a plugin id"),
+            [(PathBuf::from("cat.json"), cat.to_owned())],
+            &CompileOptions::default(),
+        )
+        .expect("the fixture loads");
+        let doc = render(&Catalog::from_sets(vec![set]));
+        let items = |label: &str| -> Vec<&str> {
+            doc.lines().filter_map(|l| l.strip_prefix(label)).collect()
+        };
+        assert_eq!(items("- **What.** "), ["Flags \\u{202e} `zzz`."]);
+        assert_eq!(items("- **Why.** "), ["It pads \\u{2066} the sentence."]);
+        assert!(!doc.contains(['\u{202e}', '\u{2066}']), "{doc:?}");
     }
 }
