@@ -362,6 +362,13 @@ step: S5
 journey_version: 1
 commit: dc1da624a1de9e1f42cc7967017f84b28c241f58
 run: 2026-12-22T19-49Z
+triage: product-question
+severity: P2
+-->
+
+status: fixed
+
+**Resolution.** The cause was the wrapper: `unshare --map-root-user` shows root-owned directories as owned by `nobody`, so the trusted-directory check refused every path. The wrapper of `docs/journeys/README.md` now denies IP egress without a user namespace (bead `slopvac-8l4.23.201`). J11 S12 to S14 rerun under it match the unsandboxed result. J18 S5 is not yet rerun under it.
 
 ## JV-0020 -- `lint` does not read `.slopvac/terms.toml` unless `terms.files` names it
 

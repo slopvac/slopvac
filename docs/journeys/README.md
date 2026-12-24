@@ -88,7 +88,15 @@ MARK="$MARK_DIR/ran"
 INNER=': > "$0"; exec "$@"'
 case "$(uname -s)" in
   Darwin) sandbox-exec -p '(version 1)(allow default)(deny network*)' sh -c "$INNER" "$MARK" "$@" ;;
-  Linux) unshare --map-root-user --net sh -c "$INNER" "$MARK" "$@" ;;
+  Linux)
+    if [ "$(id -u)" = 0 ]; then
+      unshare --net sh -c "$INNER" "$MARK" "$@"
+    else
+      SETENV=$(env | sed -n 's/^\([A-Za-z][A-Za-z0-9_]*\)=.*/--setenv=\1/p' | sort -u)
+      # shellcheck disable=SC2086 # SETENV holds one option per word, none with a space.
+      systemd-run --user --pipe --wait --quiet --collect --same-dir \
+        -p RestrictAddressFamilies=AF_UNIX $SETENV -- sh -c "$INNER" "$MARK" "$@"
+    fi ;;
   *) echo "deny: no egress denial for this host" >&2; exit 125 ;;
 esac
 STATUS=$?
@@ -100,7 +108,7 @@ export DENY="$JROOT/bin/deny"
 cat > "$JROOT/bin/probe.py" <<'EOF'
 import socket, subprocess, sys
 CHILD = (
-    "import socket, sys\nprint('ran')\n"
+    "import os, socket, sys\nprint('ran', os.stat('/').st_uid)\n"
     "try:\n socket.create_connection(('127.0.0.1', int(sys.argv[1])), 2).close()\n"
     "except OSError:\n print('refused')\n"
     "else:\n print('connected')\n"
@@ -115,7 +123,11 @@ with socket.socket() as server:
     port = server.getsockname()[1]
     open_result = run([], port)
     denied_result = run(sys.argv[1:], port)
-sys.exit(0 if open_result == ["ran", "connected"] and denied_result == ["ran", "refused"] else 1)
+ok = (len(open_result) == 3 and len(denied_result) == 3
+      and open_result[0] == denied_result[0] == "ran"
+      and open_result[1] == denied_result[1]
+      and open_result[2:] == ["connected"] and denied_result[2:] == ["refused"])
+sys.exit(0 if ok else 1)
 EOF
 if ! "$VENV/bin/python" "$JROOT/bin/probe.py" "$DENY"; then
   echo "egress denial not proven" >&2; exit 125
@@ -135,8 +147,8 @@ shasum -a 256 "$SLOPVAC"
 - slopvac finds its cache, configuration, plugin store and trust store through `XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME` and `XDG_STATE_HOME` (`crates/slopvac-fs/src/dirs.rs`). `SLOPVAC_CACHE_DIR` takes priority over `XDG_CACHE_HOME`, so the launch unsets it. The launch also unsets `SLOPVAC_TRUST`, the CI variable that names the code plugin hashes to trust.
 - `unset CI` keeps the run from inheriting the variable. A set `CI` makes a correct candidate skip the opener (`crates/slopvac/src/output.rs:176`), so a step that expects the opener call would fail for a reason that is not a candidate defect.
 - The recipe writes a stub opener, `open`, and a copy named `xdg-open`, into `$JROOT/bin`, puts that directory first on `PATH` and points `BROWSER` at the stub. The stub appends its first argument to the file that `OPEN_RECORD` names, `$JROOT/open.record`, and exits 0, so every `--open` call in every journey starts no browser. `TMPDIR` points at `$JROOT/tmp`, so a report that slopvac writes for `--open` stays in scratch. The directory `$JROOT/bin` has no `slopvac`, so the `command -v` check above still holds.
-- The recipe writes `$JROOT/bin/deny` and exports it as `DENY`. It runs its command with IP network egress (TCP and UDP) denied. It does not deny host Unix sockets: a pathname Unix socket stays reachable under `--net`. The denial comes from `sandbox-exec` with `(deny network*)` on macOS, and `unshare --map-root-user --net` on Linux, where the command also runs in an empty network namespace without loopback and as a mapped root user. On any other host it exits 125. It also exits 125 when the sandbox cannot be set up, for example when user namespaces are disabled. The wrapper makes one sandbox invocation. Inside the sandbox, `sh -c` first creates a marker file and then runs the payload with `exec`. When the marker never appeared, the sandbox failed before it ran the payload, and the wrapper exits 125. Otherwise the wrapper exits with the payload's own status, so a payload that exits 1 gives 1. The launch then runs `probe.py`, which listens on a loopback port and starts a probe once without and once with `"$DENY"`. The probe prints `ran`, then `connected` or `refused`. The launch continues only when the unwrapped probe printed `ran connected` and the wrapped one printed `ran refused`. Any other result, such as a probe that never ran, a pass-through wrapper or a Python startup error, stops the launch with exit 125. The denial starts after the install, because the install needs PyPI. A step that relies on it runs `"$DENY" "$SLOPVAC" ...`. Such a step does not depend on the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) and its result can be confirmed. A step that runs the candidate without `"$DENY"` and relies only on that guard stays an unconfirmed Known gap. If the guard regressed, such a step would reach a live service.
-- On Linux, `"$DENY"` runs its command in a user namespace in which every directory owned by the real root (`/`, `/local`, `/home`) shows as owned by `nobody`. A check that every directory above a path belongs to root or the current user then fails for each path. Two commands depend on that check: the start of a code plugin (`plugin-spawn-failed`, "another user can replace a directory above it") and the lookup of `gh` by `report --gh` (`report-gh-missing` for every `PATH`). A step that starts a plugin or looks up `gh` cannot run under `"$DENY"` on Linux. It runs with the guards unset and every proxy variable set to a closed port, and its Known gaps say that the run does not confirm the offline guard. On macOS, `sandbox-exec` keeps the owners, and the same step can run under `"$DENY"`. The host that runs the campaign may also set `DO_NOT_TRACK`, which refuses `report --gh --unattended`: a step that needs it unset unsets it for its own run.
+- The recipe writes `$JROOT/bin/deny` and exports it as `DENY`. It runs its command with IP network egress (TCP and UDP) denied. It does not deny host Unix sockets: a pathname Unix socket stays reachable under `--net`. The denial comes from `sandbox-exec` with `(deny network*)` on macOS, and on Linux `systemd-run --user` with `RestrictAddressFamilies=AF_UNIX` (a seccomp filter that makes `socket()` fail for IPv4, IPv6 and netlink) for an unprivileged user, or `unshare --net` when the host user is root. Neither creates a user namespace, so the command keeps its real user and every directory keeps its real owner. The systemd form forwards each exported variable by name with `--setenv`, keeps the working directory with `--same-dir` and passes standard input and output through `--pipe`. On any other host it exits 125. It also exits 125 when the sandbox cannot be set up, for example when the user has no `systemd --user` manager (no `XDG_RUNTIME_DIR`). The wrapper makes one sandbox invocation. Inside the sandbox, `sh -c` first creates a marker file and then runs the payload with `exec`. When the marker never appeared, the sandbox failed before it ran the payload, and the wrapper exits 125. Otherwise the wrapper exits with the payload's own status, so a payload that exits 1 gives 1. The launch then runs `probe.py`, which listens on a loopback port and starts a probe once without and once with `"$DENY"`. The probe prints `ran`, the owner uid of `/`, then `connected` or `refused`. The launch continues only when the unwrapped probe printed `ran <uid> connected` and the wrapped one printed `ran <same uid> refused`, so a sandbox that changes the owner of a directory stops the launch. Any other result, such as a probe that never ran, a pass-through wrapper or a Python startup error, stops the launch with exit 125. The denial starts after the install, because the install needs PyPI. A step that relies on it runs `"$DENY" "$SLOPVAC" ...`. Such a step does not depend on the candidate's own offline guard (`--offline`, `SLOPVAC_OFFLINE`) and its result can be confirmed. A step that runs the candidate without `"$DENY"` and relies only on that guard stays an unconfirmed Known gap. If the guard regressed, such a step would reach a live service.
+- Under `"$DENY"` a directory keeps its real owner on every host. Before `unshare --map-root-user --net` was replaced (bead `slopvac-8l4.23.201`, finding JV-0014), every directory owned by the real root (`/`, `/local`, `/home`) showed as owned by `nobody` on Linux. The check that every directory above a path belongs to root or the current user then failed for each path, which broke the start of a code plugin (`plugin-spawn-failed`) and the lookup of `gh` by `report --gh` (`report-gh-missing`). Both now run under `"$DENY"`, so a step that starts a plugin or looks up `gh` confirms the offline guard. The host that runs the campaign may set `DO_NOT_TRACK`, which refuses `report --gh --unattended`: a step that needs it unset unsets it for its own run.
 - `SLOPVAC_NO_UPDATE_CHECK=1` turns off the update notice (`crates/slopvac-update/src/notice.rs`), so a newer release on PyPI does not change the output of a run.
 - A journey that needs the network says so in its Preconditions and runs `unset SLOPVAC_OFFLINE`. Every other journey sets `SLOPVAC_OFFLINE=1` and `SLOPVAC_NO_UPDATE_CHECK=1`, which are guards of the candidate itself. A step guarded only by one of them and not run under `"$DENY"` stays an unconfirmed Known gap. [Network journeys](#network-journeys) lists them.
 - Fixtures: input files live under `$JROOT/work`. In a shared journey (see [Step state](#step-state)), fixtures come from the preconditions, from earlier steps or from the same step. In an independent journey, each step creates its own. A journey that needs a git repository runs `git init` there.
