@@ -2389,10 +2389,9 @@ jobs:
   # `ci-gate / verdict`, and carries the newest real run's verdict for the head, with the
   # title re-checked. Never rename it to `ci-gate / verdict`: a skipped job of that name would
   # count as a pass. It alone gets `actions: read` and `pull-requests: read`.
-  # The carry matches the head SHA, not the base revision. A base-ref edit runs for real (above),
-  # but a base branch that advances without an edit carries the older run's verdict: that
-  # cannot be seen in the event payload, so it is a known limit (the merge queue tests the
-  # merged result anyway).
+  # The carry does not compare the base revision: a retarget runs for real (above), and a base
+  # branch that only advances re-runs nothing, so the real run's verdict stays on the head SHA
+  # and the merge queue tests the combined tree.
   ci-gate-carry:
     name: ci-gate
     if: >-
