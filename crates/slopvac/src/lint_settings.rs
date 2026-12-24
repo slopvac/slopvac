@@ -65,7 +65,7 @@ pub struct Overrides {
     /// for every file, so a nested config's `mode` is not read.
     pub mode: Option<slopvac_engine::Mode>,
     /// Whether the run checked each `--category` and `--disable` name against every catalogue
-    /// of its plugin sets ([`check_selection`]). A name then selects nothing in a catalogue
+    /// of its plugin sets (`check_selection`). A name then selects nothing in a catalogue
     /// that does not define it, rather than stopping the run.
     pub selection_checked: bool,
 }
