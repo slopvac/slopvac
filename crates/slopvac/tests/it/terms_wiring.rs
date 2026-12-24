@@ -383,3 +383,38 @@ fn the_language_server_reports_a_project_term_and_honours_terms_allow() {
     let quiet = lsp_output(dir2.path(), MISCASED);
     assert!(!quiet.contains("core:terms.casing"), "{quiet}");
 }
+
+/// `terms suggest` takes a directory and walks it as `lint` does: prose files, no
+/// `node_modules`, no source files.
+#[test]
+fn terms_suggest_walks_a_directory_like_lint() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(docs.join("node_modules")).expect("dirs");
+    fs::write(docs.join("a.md"), "Ask Zephyrix about Zephyrix today.\n").expect("a");
+    fs::write(
+        docs.join("b.txt"),
+        "Zephyrix and Quuxlabs agree. Quuxlabs ships.\n",
+    )
+    .expect("b");
+    fs::write(
+        docs.join("node_modules/c.md"),
+        "Vendored Vendoria. Vendoria.\n",
+    )
+    .expect("c");
+    fs::write(docs.join("d.rs"), "// Sourceco and Sourceco\n").expect("d");
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["terms", "suggest", "docs"])
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    let text = String::from_utf8(out).expect("utf8");
+    let suggested: Vec<&str> = text.lines().filter_map(|l| l.split('\t').next()).collect();
+    assert!(suggested.contains(&"Zephyrix"), "{suggested:?}");
+    assert!(suggested.contains(&"Quuxlabs"), "{suggested:?}");
+    assert!(!suggested.contains(&"Vendoria"), "{suggested:?}");
+    assert!(!suggested.contains(&"Sourceco"), "{suggested:?}");
+}

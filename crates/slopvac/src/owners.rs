@@ -24,6 +24,7 @@ use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
 
 mod messages;
+mod terms_paths;
 use messages::OwnersMessage;
 pub use messages::message_entries;
 
@@ -215,7 +216,8 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
 
 /// `slopvac terms`. A file newer than this build is refused with `upgrade` as the help.
 pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Result<u8, CliError> {
-    slopvac_terms::cli::run(m, &cwd(), out)
+    let root = cwd();
+    slopvac_terms::cli::run_expanding(m, &root, out, &|path| terms_paths::expand(&root, path))
         .map(exit_code)
         .map_err(|e| terms_error(&e, upgrade))
 }

@@ -365,6 +365,7 @@ fn cmd_suggest(
     cwd: &Path,
     paths: &[PathBuf],
     out: &mut dyn Write,
+    expand: Expand<'_>,
 ) -> Result<i32, TermsError> {
     let project = load_project(paths, cwd)?;
     let known: std::collections::BTreeSet<String> = TermsFile::builtin()
@@ -375,9 +376,11 @@ fn cmd_suggest(
         .map(|s| s.to_lowercase())
         .collect();
     let mut texts = Vec::new();
-    for p in m.get_many::<String>("paths").expect("required") {
-        let text = read_input(cwd, p, slopvac_fs::MAX_DOCUMENT_BYTES)?;
-        texts.push((p.clone(), text));
+    for given in m.get_many::<String>("paths").expect("required") {
+        for p in expand(given)? {
+            let text = read_input(cwd, &p, slopvac_fs::MAX_DOCUMENT_BYTES)?;
+            texts.push((p, text));
+        }
     }
     let inputs: Vec<_> = texts
         .iter()
@@ -481,6 +484,23 @@ fn cmd_import(
 /// # Errors
 /// File, parse and validation errors.
 pub fn run(matches: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<i32, TermsError> {
+    run_expanding(matches, cwd, out, &|path| Ok(vec![path.to_owned()]))
+}
+
+/// How `terms suggest` turns one `PATHS` operand into the files to read. [`run`] reads each
+/// operand as one file; the CLI passes the walk that `lint` uses, so a directory works.
+pub type Expand<'a> = &'a dyn Fn(&str) -> Result<Vec<String>, TermsError>;
+
+/// Like [`run`], with `expand` choosing the files of each `terms suggest` operand.
+///
+/// # Errors
+/// As [`run`], and whatever `expand` returns.
+pub fn run_expanding(
+    matches: &ArgMatches,
+    cwd: &Path,
+    out: &mut dyn Write,
+    expand: Expand<'_>,
+) -> Result<i32, TermsError> {
     let Some((name, m)) = matches.subcommand() else {
         return Ok(2);
     };
@@ -492,7 +512,7 @@ pub fn run(matches: &ArgMatches, cwd: &Path, out: &mut dyn Write) -> Result<i32,
         "remove" => cmd_remove(m, cwd, &paths, out),
         "check" => cmd_check(m, cwd, &paths, out),
         "import" => cmd_import(m, cwd, &paths, out),
-        "suggest" => cmd_suggest(m, cwd, &paths, out),
+        "suggest" => cmd_suggest(m, cwd, &paths, out, expand),
         _ => Ok(2),
     }
 }
