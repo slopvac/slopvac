@@ -354,6 +354,9 @@ docs-site:
   - 'scripts/docs/**'
   - 'scripts/ci/check_site_links.sh'
   - 'tests/docs/**'
+  # The theme test runs in the Playwright image that this pin and a11y.yml name.
+  - 'tests/a11y/package.json'
+  - 'tests/a11y/package-lock.json'
   # tests/docs/test_journey_step_state.py reads every journey file.
   - 'docs/journeys/J*/journey.md'
   # The generator tests run in this job and use the locked dev environment.

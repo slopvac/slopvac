@@ -38,6 +38,7 @@ export default defineConfig({
       // The landing page's palette, fonts, header links and footer (src/styles/tokens.css).
       customCss: ['./src/styles/fonts.css', './src/styles/tokens.css', './src/styles/docs.css'],
       components: {
+        ThemeProvider: './src/components/ThemeProvider.astro',
         SocialIcons: './src/components/SocialIcons.astro',
         Footer: './src/components/Footer.astro',
       },

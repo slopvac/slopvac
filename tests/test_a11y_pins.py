@@ -21,9 +21,13 @@ IMAGE = re.compile(
 )
 
 
+def _job_image(workflow: str, job: str) -> str:
+    doc = yaml.safe_load((WORKFLOWS / workflow).read_text(encoding="utf-8"))
+    return doc["jobs"][job]["container"]["image"]
+
+
 def _image() -> str:
-    doc = yaml.safe_load((WORKFLOWS / "a11y.yml").read_text(encoding="utf-8"))
-    return doc["jobs"]["a11y"]["container"]["image"]
+    return _job_image("a11y.yml", "a11y")
 
 
 def test_the_image_is_the_playwright_image_pinned_by_digest():
@@ -52,3 +56,7 @@ def _calls(workflow: str, job: str) -> str:
 def test_the_pull_request_and_the_release_gate_both_call_the_a11y_workflow():
     assert _calls("test.yml", "a11y") == "./.github/workflows/a11y.yml"
     assert _calls("release-gate.yml", "a11y") == "./.github/workflows/a11y.yml"
+
+
+def test_the_docs_theme_job_uses_the_same_image():
+    assert _job_image("docs-site.yml", "theme") == _image()

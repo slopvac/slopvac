@@ -1790,6 +1790,7 @@ REQUIRED_SUITES = {
     ("docs-site.yml", "build", "Test the generator"),
     ("docs-site.yml", "build", "Run the host tests that gate the recipe guide"),
     ("docs-site.yml", "build", "Run the docs scenarios"),
+    ("docs-site.yml", "theme", "Test the default theme in a browser"),
 }
 
 

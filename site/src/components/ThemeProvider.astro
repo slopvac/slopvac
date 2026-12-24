@@ -1,0 +1,66 @@
+---
+// Overrides Starlight's ThemeProvider so that a first visit is light. Starlight's own
+// provider falls back to the OS setting.
+//
+// The theme switcher (Starlight's ThemeSelect, left in place) stores "light" or "dark" for
+// an explicit choice and the empty string for "Auto". It also reads the key and writes it
+// back as soon as it upgrades, so a missing key reads as Auto and the switcher writes ""
+// for it, before any choice. A page that only fixed up its own head script would therefore
+// be undone by the switcher, and a browser that denies storage would make the switcher throw.
+//
+// So this script does two things, in the head and before the body to avoid a flash:
+//   1. It wraps `window.localStorage` in one helper that the provider and the switcher
+//      both use. A write that storage refuses is kept in memory and wins over storage on
+//      later reads; a read that throws reads as missing. Nothing throws.
+//   2. It stores "light" when the key is missing. That makes the first visit light on this
+//      page and in the switcher. The empty string still follows the OS.
+// The landing page is a light page with no switcher, so it agrees.
+---
+<script is:inline>
+	(() => {
+		const key = 'starlight-theme';
+		let real = null;
+		try {
+			real = window.localStorage;
+		} catch {
+			// Reading the property can throw when storage is denied.
+		}
+		const memory = new Map();
+		const safe = {
+			getItem(name) {
+				if (memory.has(name)) return memory.get(name);
+				try {
+					return real ? real.getItem(name) : null;
+				} catch {
+					return null;
+				}
+			},
+			setItem(name, value) {
+				try {
+					if (!real) throw new Error('no storage');
+					real.setItem(name, value);
+					memory.delete(name);
+				} catch {
+					memory.set(name, String(value));
+				}
+			},
+			removeItem(name) {
+				memory.delete(name);
+				try {
+					if (real) real.removeItem(name);
+				} catch {
+					// Nothing to remove from.
+				}
+			},
+		};
+		Object.defineProperty(window, 'localStorage', { value: safe, configurable: true });
+
+		let stored = safe.getItem(key);
+		if (stored === null) {
+			stored = 'light';
+			safe.setItem(key, stored);
+		}
+		const theme = stored || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script>
