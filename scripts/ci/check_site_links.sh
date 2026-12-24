@@ -10,6 +10,11 @@
 # Fragments are checked too (`--include-fragments=anchor-only`), against the ids the
 # built pages hold, so a link to a heading that Astro slugged differently fails.
 #
+# A directory link with a fragment (`/v3/guides/quick-start/#step-1`) needs
+# `--index-files index.html`: lychee drops the slash, and without the option it treats the
+# directory as the target and cannot find the fragment. The option also makes a directory
+# link valid only when the directory holds an index.html.
+#
 # The page list comes from find and reaches lychee as an array, so no shell ever expands
 # a glob that lychee's own glob handling would treat differently. The script fails when
 # enumeration fails or finds no page below v3/, so the check cannot pass on nothing.
@@ -35,6 +40,7 @@ fi
 mkdir -p "$(dirname "$LINK_OUT")"
 status=0
 lychee --config .lychee.toml --offline --no-progress --include-fragments=anchor-only \
+  --index-files index.html \
   --root-dir "$LINK_ROOT" --output "$LINK_OUT" \
   "$LINK_SITE/index.html" "${pages[@]}" || status=$?
 if [[ "$status" != 0 ]]; then
