@@ -180,7 +180,10 @@ impl RunPlugins {
             built_in,
             &mut Budget::new(purpose.limits()),
         )?;
-        Ok((self.synced_from(Some(Arc::new(packs)), purpose)?, Some(lock)))
+        Ok((
+            self.synced_from(Some(Arc::new(packs)), purpose)?,
+            Some(lock),
+        ))
     }
 
     /// The lock under the root of these plugins, read once by the bounded lock reader.

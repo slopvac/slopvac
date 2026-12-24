@@ -293,7 +293,7 @@ fn a_config_past_the_plugin_sets_limit_is_refused() {
             lock: String::new(),
         };
         sets.loads
-            .insert(key, Err(super::plugin_sets_exceeded("other")));
+            .insert(key, Err(super::plugin_sets_exceeded("other").into()));
     }
 
     tree.run(|| {
