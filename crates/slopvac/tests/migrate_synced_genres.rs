@@ -227,8 +227,10 @@ fn a_nested_plugin_list_does_not_stop_the_parent_comparison() {
 }
 
 /// The root config lists the plugin and a plugin-free nested config holds the `[[genres]]`
-/// block, so no document takes the root config. Lint still loads the root's plugin and
-/// refuses the bare genre, so the comparison stops on the root config.
+/// block, so no document takes the root config. In a data-plugin run the document takes its
+/// own config, which lists no plugin, so lint accepts the bare genre (config.md, section
+/// 1.3.5). The comparison still stops on the root config's list, which it checks for every
+/// comparison.
 #[test]
 fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config() {
     let sandbox = Sandbox::new();
@@ -239,9 +241,9 @@ fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config
     write(&project.join("sub/doc.md"), DOC);
 
     let lint = sandbox.run(&["lint", "--format", "json", "sub/doc.md"]);
-    assert_eq!(lint.status.code(), Some(2), "{}", text(&lint));
+    assert_ne!(lint.status.code(), Some(2), "{}", text(&lint));
     assert!(
-        text(&lint).contains("plugin-name-ambiguous"),
+        !text(&lint).contains("plugin-name-ambiguous"),
         "{}",
         text(&lint)
     );

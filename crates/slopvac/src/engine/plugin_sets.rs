@@ -1,0 +1,304 @@
+//! The plugin sets of a lint run (per-file config design, section 3.3).
+//!
+//! A run whose configs name no code route and that selects no plugin reporter is a data-plugin
+//! run: each input takes `[[plugins]]` from its own effective config and the lock under the root
+//! of its nearest config (config.md, section 1.3.5). Any other run takes every plugin from the
+//! root config, as one catalogue.
+//!
+//! Three caches keep a success under one key from answering for another: the core catalogue,
+//! which holds neither config data nor a failure; the checked load of each [`SetKey`], with its
+//! failure; and the catalogue of each [`ConfigKey`], with that config's own failure. The loads of
+//! a run charge one rule-load budget.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use slopvac_config::{LoadedConfig, UpgradeHelp};
+use slopvac_plugin_loader::{Budget, Limits, Packs};
+
+use super::messages::EngineMessage;
+use crate::errors::CliError;
+use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
+
+/// The most configs whose plugins one run loads. The inputs of a later config are incomplete
+/// with `config-budget-exceeded` and `data.budget = "plugin-sets"`.
+pub(crate) const MAX_PLUGIN_SETS: usize = 32;
+
+/// One verified load under one launch context: the canonical config root, and a digest of the
+/// lock bytes under it. Two inputs share a set only when their nearest config is one file.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct SetKey {
+    root: PathBuf,
+    lock: String,
+}
+
+impl SetKey {
+    /// The key of the plugins that `plugins` lists, under the lock that is now at its root.
+    fn of(plugins: &RunPlugins) -> Self {
+        let root = std::fs::canonicalize(plugins.root()).unwrap_or_else(|_| plugins.root().into());
+        let bytes = std::fs::read(root.join(".slopvac/plugins.lock")).unwrap_or_default();
+        Self {
+            lock: slopvac_plugins::oci::Digest::of(&bytes).to_string(),
+            root,
+        }
+    }
+}
+
+/// One config: the path of its nearest config file, or the core defaults of an input under no
+/// config. Its routing and validation belong to it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) enum ConfigKey {
+    /// The core defaults.
+    Core,
+    /// The nearest config file.
+    File(PathBuf),
+}
+
+impl ConfigKey {
+    /// The key of `config`, `Core` for none.
+    pub(crate) fn of(config: Option<&LoadedConfig>) -> Self {
+        config.map_or(Self::Core, |c| Self::File(config_file(c)))
+    }
+}
+
+/// The nearest config file of `config`: the first file its load read.
+pub(crate) fn config_file(config: &LoadedConfig) -> PathBuf {
+    config
+        .dependencies()
+        .first()
+        .cloned()
+        .unwrap_or_else(|| config.root.join("slopvac.toml"))
+}
+
+/// What `--explain-config` shows of the plugin set of a catalogue: the config file whose
+/// plugins it loaded, and each listed plugin with the digest that the lock pins.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SetInfo {
+    /// The config file whose `[[plugins]]` the catalogue loaded; `None` for the core set.
+    pub(crate) config: Option<PathBuf>,
+    /// `(id, digest)` of each listed plugin, in list order.
+    pub(crate) plugins: Vec<(String, String)>,
+}
+
+impl SetInfo {
+    /// The set of `plugins`, which `config` lists; the core set when it lists none.
+    pub(crate) fn of(config: Option<&LoadedConfig>, plugins: &RunPlugins) -> Self {
+        let Some(config) = config.filter(|_| !plugins.is_empty()) else {
+            return Self::default();
+        };
+        let lock = slopvac_plugins::lock::read_project_lock(plugins.root(), false).ok();
+        let pairs = plugins
+            .ids()
+            .iter()
+            .map(|id| {
+                let lock_id = slopvac_plugin_loader::to_lock_id(id);
+                let digest = lock
+                    .as_ref()
+                    .zip(lock_id.ok())
+                    .and_then(|(lock, id)| lock.get(&id).map(|p| p.digest.to_string()))
+                    .unwrap_or_default();
+                (id.to_string(), digest)
+            })
+            .collect();
+        Self {
+            config: Some(config_file(config)),
+            plugins: pairs,
+        }
+    }
+}
+
+/// The catalogues of one run.
+pub(crate) struct PluginSets {
+    /// Each distinct catalogue with its set, in the order of first use. The first is the core
+    /// catalogue of a data-plugin run, or the one catalogue of any other run.
+    catalogs: Vec<(Arc<Catalog>, SetInfo)>,
+    /// Whether every input takes the first catalogue.
+    single: bool,
+    /// The catalogue of each config, as an index into `catalogs`, or the failure of its load.
+    configs: BTreeMap<ConfigKey, Result<usize, CliError>>,
+    /// The checked load of each set, with its failure kept.
+    loads: BTreeMap<SetKey, Result<Arc<Packs>, CliError>>,
+    /// The rule-load budget that every load of the run charges.
+    budget: Budget,
+    purpose: Purpose,
+    offline: bool,
+    upgrade: UpgradeHelp,
+    reserved: Vec<String>,
+}
+
+impl PluginSets {
+    /// The sets of a run in which every input takes `catalog`, the catalogue of the root
+    /// config, whose set is `info`.
+    pub(crate) fn single(catalog: Catalog, info: SetInfo) -> Self {
+        Self {
+            catalogs: vec![(Arc::new(catalog), info)],
+            single: true,
+            configs: BTreeMap::new(),
+            loads: BTreeMap::new(),
+            budget: Budget::default(),
+            purpose: Purpose::Match,
+            offline: false,
+            upgrade: UpgradeHelp::default(),
+            reserved: Vec::new(),
+        }
+    }
+
+    /// The sets of a data-plugin run for `purpose`, whose loads charge one budget under the
+    /// limits of `purpose`. `offline` and `upgrade` are the run's.
+    ///
+    /// # Errors
+    /// As [`Catalog::load_for`].
+    pub(crate) fn per_config(
+        purpose: Purpose,
+        offline: bool,
+        upgrade: UpgradeHelp,
+    ) -> Result<Self, CliError> {
+        Self::per_config_within(purpose, purpose.limits(), offline, upgrade)
+    }
+
+    /// [`Self::per_config`] under `limits`, which a test makes small.
+    pub(crate) fn per_config_within(
+        purpose: Purpose,
+        limits: Limits,
+        offline: bool,
+        upgrade: UpgradeHelp,
+    ) -> Result<Self, CliError> {
+        Ok(Self {
+            catalogs: vec![(Arc::new(Catalog::load_for(purpose)?), SetInfo::default())],
+            single: false,
+            configs: BTreeMap::new(),
+            loads: BTreeMap::new(),
+            budget: Budget::new(limits),
+            purpose,
+            offline,
+            upgrade,
+            reserved: crate::lint_settings::declared_contexts(),
+        })
+    }
+
+    /// Build the catalogue of `config` unless the run has it. A config is built once, in the
+    /// order the run first meets it; `shown` names a config file in a refusal.
+    pub(crate) fn prepare(&mut self, config: Option<&LoadedConfig>, shown: &dyn Fn(&Path) -> String) {
+        if self.single {
+            return;
+        }
+        let key = ConfigKey::of(config);
+        if self.configs.contains_key(&key) {
+            return;
+        }
+        let built = config.map_or(Ok(0), |config| self.build(config, shown));
+        self.configs.insert(key, built);
+    }
+
+    /// The catalogue of `config`: the core one for a config with no plugin and no `[formats]`,
+    /// else one of its own.
+    fn build(&mut self, config: &LoadedConfig, shown: &dyn Fn(&Path) -> String) -> Result<usize, CliError> {
+        let plugins = RunPlugins::of(Some(config))?
+            .offline(self.offline)
+            .with_upgrade(self.upgrade.clone());
+        if plugins.is_empty() && !plugins.maps_formats() {
+            return Ok(0);
+        }
+        let core = Arc::clone(&self.catalogs[0].0);
+        let packs = if plugins.is_empty() {
+            None
+        } else {
+            Some(self.load(&plugins, &core, &shown(&config_file(config)))?)
+        };
+        let synced = plugins
+            .synced_from(packs, self.purpose)
+            .map_err(|r| *r.error)?;
+        let catalog = core.share_core().with_synced(synced);
+        self.catalogs
+            .push((Arc::new(catalog), SetInfo::of(Some(config), &plugins)));
+        Ok(self.catalogs.len() - 1)
+    }
+
+    /// The checked load of `plugins`, once for each set. A set past [`MAX_PLUGIN_SETS`] is
+    /// refused, naming `shown`, its config file.
+    fn load(
+        &mut self,
+        plugins: &RunPlugins,
+        core: &Catalog,
+        shown: &str,
+    ) -> Result<Arc<Packs>, CliError> {
+        let key = SetKey::of(plugins);
+        if !self.loads.contains_key(&key) && self.loads.len() >= MAX_PLUGIN_SETS {
+            return Err(plugin_sets_exceeded(shown));
+        }
+        let budget = &mut self.budget;
+        let reserved = &self.reserved;
+        self.loads
+            .entry(key)
+            .or_insert_with(|| {
+                plugins
+                    .packs(reserved, &core.built_in(), budget)
+                    .map(Arc::new)
+                    .map_err(|r| *r.error)
+            })
+            .clone()
+    }
+
+    /// The index and the catalogue of `config`, or the failure of its load.
+    ///
+    /// # Errors
+    /// The failure of the config's catalogue, under its own code.
+    pub(crate) fn of(&self, config: Option<&LoadedConfig>) -> Result<(usize, &Catalog), CliError> {
+        if self.single {
+            return Ok((0, &self.catalogs[0].0));
+        }
+        match self.configs.get(&ConfigKey::of(config)) {
+            Some(Ok(index)) => Ok((*index, &self.catalogs[*index].0)),
+            Some(Err(error)) => Err(error.clone()),
+            // Every config of the run is prepared before it is read, so this is a defect; the
+            // input is refused rather than linted under another config's rules.
+            None => Err(CliError::from(
+                crate::rule_catalog::messages::RuleCatalogError::RulesUnavailable {
+                    detail: "no catalogue was built for the config".to_owned(),
+                },
+            )),
+        }
+    }
+
+    /// The catalogue at `index`.
+    pub(crate) fn get(&self, index: usize) -> &Catalog {
+        &self.catalogs[index].0
+    }
+
+    /// The set of the catalogue at `index`.
+    pub(crate) fn info(&self, index: usize) -> &SetInfo {
+        &self.catalogs[index].1
+    }
+
+    /// The first catalogue: the core one of a data-plugin run, or the root config's.
+    pub(crate) fn first(&self) -> &Catalog {
+        &self.catalogs[0].0
+    }
+
+    /// Every distinct catalogue, in the order of first use.
+    pub(crate) fn catalogs(&self) -> impl Iterator<Item = &Catalog> {
+        self.catalogs.iter().map(|(catalog, _)| catalog.as_ref())
+    }
+}
+
+/// The refusal of a config past [`MAX_PLUGIN_SETS`], naming its config file `shown`.
+fn plugin_sets_exceeded(shown: &str) -> CliError {
+    let message = EngineMessage::PluginSetsExceeded {
+        path: shown.to_owned(),
+        limit: MAX_PLUGIN_SETS,
+    };
+    CliError::new(
+        "config-budget-exceeded",
+        slopvac_sanitize::line(&slopvac_messages::render(&message)),
+    )
+    .with_data(slopvac_model::NoticeData::config_budget_exceeded(
+        "plugin-sets",
+        MAX_PLUGIN_SETS as u64,
+        shown,
+    ))
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is a failed test")]
+mod tests;

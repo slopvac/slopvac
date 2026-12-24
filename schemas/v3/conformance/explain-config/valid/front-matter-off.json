@@ -49,7 +49,11 @@
         }
       },
       "configured_rules": [],
-      "front_matter_resolved": false
+      "front_matter_resolved": false,
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     }
   ]
 }

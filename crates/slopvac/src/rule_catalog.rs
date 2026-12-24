@@ -27,7 +27,7 @@ mod synced;
 #[cfg(test)]
 pub(crate) use synced::rotate_pin;
 #[cfg(test)]
-pub(crate) use synced::test_trust;
+pub(crate) use synced::{test_seam, test_trust};
 
 pub(crate) use formats::ConfigRoutes;
 use messages::RuleCatalogError;
@@ -39,7 +39,7 @@ pub(crate) use not_applied::{
     MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
     notice as content_notice,
 };
-pub(crate) use synced::{Refused, RunPlugins};
+pub(crate) use synced::{Refused, RunPlugins, Synced};
 
 /// What a command does with the rules. It decides how the core patterns compile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -64,7 +64,7 @@ impl Purpose {
 
     /// The plugin load limits of this purpose. Only [`Purpose::Match`] gives plugin patterns a
     /// JIT budget; a JIT budget of zero compiles them for the interpreter.
-    fn limits(self) -> Limits {
+    pub(crate) fn limits(self) -> Limits {
         let mut limits = Limits::default();
         if self == Self::Describe {
             limits.run_jit_bytes = 0;
@@ -138,13 +138,14 @@ fn spelling_set(
 const MAX_BUILT_SPELLINGS: usize = 16;
 
 /// Where the catalogue holds the spelling rule, which choice it was built for, and the sets
-/// built for the other choices of the run, at most [`MAX_BUILT_SPELLINGS`] of them.
-#[derive(Debug)]
+/// built for the other choices of the run, at most [`MAX_BUILT_SPELLINGS`] of them. The
+/// catalogues of one run's configs share the built sets, so the bound holds for the run.
+#[derive(Debug, Clone)]
 struct SpellingSlot {
     at: usize,
     choice: Spelling,
     purpose: Purpose,
-    built: Mutex<Bounded<Spelling, Arc<RuleSet>>>,
+    built: Arc<Mutex<Bounded<Spelling, Arc<RuleSet>>>>,
 }
 
 /// Every rule set a run knows: the core rules, the term-casing rules, the experimental
@@ -338,7 +339,7 @@ impl Catalog {
                 at: sets.len() - 1,
                 choice,
                 purpose,
-                built: Mutex::new(Bounded::new(MAX_BUILT_SPELLINGS)),
+                built: Arc::new(Mutex::new(Bounded::new(MAX_BUILT_SPELLINGS))),
             })
         });
         Ok(Self {
@@ -378,14 +379,35 @@ impl Catalog {
         reserved: &[String],
         purpose: Purpose,
     ) -> Result<Self, Refused> {
-        let mut catalog = Self::load_for(purpose)?;
+        let catalog = Self::load_for(purpose)?;
         let synced = plugins.load_typed(reserved, &catalog.built_in(), purpose)?;
-        catalog.sets.extend(synced.sets);
-        catalog.content_not_applied = synced.not_applied;
-        catalog.plugin_terms = synced.terms;
-        catalog.settings_ignored = synced.ignored;
-        catalog.context = synced.context;
-        Ok(catalog)
+        Ok(catalog.with_synced(synced))
+    }
+
+    /// This catalogue with the rules, terms, genres, taggers and routes of `synced` added.
+    pub(crate) fn with_synced(mut self, synced: Synced) -> Self {
+        self.sets.extend(synced.sets);
+        self.content_not_applied = synced.not_applied;
+        self.plugin_terms = synced.terms;
+        self.settings_ignored = synced.ignored;
+        self.context = synced.context;
+        self
+    }
+
+    /// A catalogue of the built-in rules of this one, which holds no plugin: the same rule
+    /// sets, behind the same `Arc`s, and the same cache of built spelling sets. The catalogues
+    /// of a run's configs each start from one, so the run builds the core rules once.
+    pub(crate) fn share_core(&self) -> Self {
+        debug_assert!(self.context.is_none(), "the core catalogue holds no plugin");
+        Self {
+            sets: self.sets.clone(),
+            content_not_applied: Vec::new(),
+            plugin_terms: crate::lint_terms::PluginTerms::default(),
+            settings_ignored: Vec::new(),
+            context: None,
+            spelling: self.spelling.clone(),
+            off_by_default: self.off_by_default.clone(),
+        }
     }
 
     /// The rule sets of this catalogue, the core first. In a catalogue from

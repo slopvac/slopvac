@@ -97,6 +97,19 @@ pub(crate) enum EngineMessage {
         /// The directory, as shown.
         path: String,
     },
+    /// A config past the run's limit of configs whose plugins load. The error carries the code
+    /// `config-budget-exceeded` with `data.budget = "plugin-sets"`.
+    #[code("cli-plugin-sets-exceeded")]
+    #[text(
+        "{path}: not checked, the run loads the plugins of at most {limit} configs and this config is past that limit"
+    )]
+    PluginSetsExceeded {
+        /// The config file, as shown.
+        path: String,
+        /// The limit of configs whose plugins load.
+        #[count]
+        limit: usize,
+    },
     /// What is wrong with the `slopvac:` block of a document: the place and the key path.
     #[code("cli-block-error")]
     #[text("{shown}:{line}:{column}: {pointer}")]

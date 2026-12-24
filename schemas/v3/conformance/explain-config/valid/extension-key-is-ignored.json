@@ -82,7 +82,11 @@
         }
       ],
       "front_matter_resolved": false,
-      "x-note": "ignored"
+      "x-note": "ignored",
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     }
   ],
   "x-run": "1"

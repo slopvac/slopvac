@@ -41,7 +41,9 @@ use crate::stdin::StdinPlan;
 use crate::summary::summarize;
 
 mod messages;
+pub(crate) mod plugin_sets;
 use messages::{EngineMessage, InputPhrase};
+use plugin_sets::{PluginSets, SetInfo, config_file};
 pub use messages::{message_entries, phrase_entries};
 
 /// What the CLI asks the engine to lint.
@@ -256,6 +258,17 @@ impl Run {
         }
     }
 
+    /// Record a config whose catalogue did not build, such as a plugin load that failed: an
+    /// exit-2 error and a report notice, once for each code and config file. The inputs under
+    /// it are not linted, and the inputs of other configs are.
+    fn catalogue_failed(&mut self, error: &CliError, config: Option<&LoadedConfig>, root: &Path) {
+        let file = config.map_or_default(config_file);
+        if self.failed_configs.insert((error.code, file)) {
+            self.notices.push(failure_notice(error, root));
+            self.incomplete.push(error.clone());
+        }
+    }
+
     /// Record an input that was not checked: an exit-2 error and a report notice.
     ///
     /// `message` is raw text that may hold a hostile file name. The report formats escape it
@@ -322,15 +335,22 @@ impl Run {
     /// Report each listed synced plugin whose files of some kinds the run does not apply: a
     /// warning notice at the root of the report, and an exit-2 error while such content makes
     /// the run incomplete.
-    fn content_not_applied(&mut self, rules: &Catalog) {
-        for data in rules.content_not_applied() {
+    /// A plugin that two configs of the run list is reported once.
+    fn content_not_applied(&mut self, sets: &PluginSets) {
+        for data in not_applied_once(sets) {
             if crate::rule_catalog::MAKES_RUN_INCOMPLETE {
                 self.incomplete
-                    .push(crate::rule_catalog::content_error(data));
+                    .push(crate::rule_catalog::content_error(&data));
             }
-            self.notices.push(crate::rule_catalog::content_notice(data));
+            self.notices.push(crate::rule_catalog::content_notice(&data));
         }
-        self.notices.extend(rules.settings_ignored());
+        let mut ignored = Vec::new();
+        for notice in sets.catalogs().flat_map(Catalog::settings_ignored) {
+            if !ignored.contains(&notice) {
+                ignored.push(notice);
+            }
+        }
+        self.notices.extend(ignored);
     }
 
     /// Record a named input that the config's `exclude` covers. A named file of a hook-mapped
@@ -670,16 +690,16 @@ impl Linter for EngineLinter {
         // a link cannot move a fix elsewhere.
         let root = request.fix.then(|| Root::open(&request.root));
         match prepare(request, &mut run, Purpose::Match) {
-            Ok((rules, items)) => {
+            Ok((sets, items)) => {
                 if let Some(refusal) = run.refusal {
                     return RunOutcome {
                         refusal: Some(refusal),
                         ..RunOutcome::default()
                     };
                 }
-                run.content_not_applied(&rules);
-                let mut outcome = lint_items(request, root.as_ref(), items, &rules, run);
-                outcome.reporter = rules.reporter();
+                run.content_not_applied(&sets);
+                let mut outcome = lint_items(request, root.as_ref(), items, &sets, run);
+                outcome.reporter = sets.first().reporter();
                 outcome
             }
             Err(err) => failed(request, run, &err),
@@ -690,7 +710,7 @@ impl Linter for EngineLinter {
         let mut run = Run::default();
         // The explanation resolves settings and matches no rule against the text, so its
         // rules skip the JIT.
-        let (catalog, items) = match prepare(request, &mut run, Purpose::Describe) {
+        let (sets, items) = match prepare(request, &mut run, Purpose::Describe) {
             Ok(prepared) => prepared,
             Err(err) => {
                 let refusal = failed(request, run, &err);
@@ -701,11 +721,11 @@ impl Linter for EngineLinter {
                 };
             }
         };
-        let reads = preparse(request, &items, &catalog);
+        let reads = preparse(request, &items, &sets);
         reads.skip_unreadable(&items, &mut run);
         let explainer = Explainer {
             request,
-            catalog: &catalog,
+            sets: &sets,
             none: LoadedConfig::without_files(request.root.clone()),
         };
         let mut text = String::new();
@@ -717,12 +737,13 @@ impl Linter for EngineLinter {
             let detected = reads.detected[index].clone();
             explainer.explain_input(item, detected, (&mut text, &mut inputs), &mut run);
         }
-        content_lines(&catalog, &mut text);
+        let content_not_applied = not_applied_once(&sets);
+        content_lines(&content_not_applied, &mut text);
         ExplainOutcome {
             text,
             inputs,
             incomplete: run.incomplete,
-            content_not_applied: catalog.content_not_applied().to_vec(),
+            content_not_applied,
             refusal: None,
         }
     }
@@ -731,7 +752,7 @@ impl Linter for EngineLinter {
 /// What `--explain-config` explains each input with.
 struct Explainer<'a> {
     request: &'a LintRequest,
-    catalog: &'a Catalog,
+    sets: &'a PluginSets,
     /// The config of an input that no config covers.
     none: LoadedConfig,
 }
@@ -746,7 +767,10 @@ impl Explainer<'_> {
         (text, inputs): (&mut String, &mut Vec<crate::explain_config::ExplainInput>),
         run: &mut Run,
     ) {
-        let catalog = self.catalog;
+        let Ok((index, catalog)) = self.sets.of(item.config.as_ref().map(|(c, _)| c.as_ref()))
+        else {
+            return;
+        };
         let (config, rel) = match &item.config {
             Some((config, rel)) => (config.as_ref(), rel.clone()),
             None => (&self.none, PathBuf::from(&item.shown)),
@@ -807,16 +831,29 @@ impl Explainer<'_> {
                 )
                 .with_front_matter_resolved(front_matter_resolved(
                     item.config.as_ref().map(|(c, _)| &**c),
-                )),
+                ))
+                .with_plugin_set(self.sets.info(index), &self.request.root),
             ),
             Err(err) => run.incomplete.push(err),
         }
     }
 }
 
+/// Each listed plugin whose files of some kinds the run does not apply, once, in the order of
+/// the run's catalogues and of each config's list.
+fn not_applied_once(sets: &PluginSets) -> Vec<slopvac_model::PluginContentNotAppliedNoticeData> {
+    let mut out: Vec<slopvac_model::PluginContentNotAppliedNoticeData> = Vec::new();
+    for data in sets.catalogs().flat_map(Catalog::content_not_applied) {
+        if !out.contains(data) {
+            out.push(data.clone());
+        }
+    }
+    out
+}
+
 /// One line per plugin, after the inputs, with the text of the lint notice.
-fn content_lines(catalog: &Catalog, text: &mut String) {
-    for data in catalog.content_not_applied() {
+fn content_lines(not_applied: &[slopvac_model::PluginContentNotAppliedNoticeData], text: &mut String) {
+    for data in not_applied {
         if !text.is_empty() {
             text.push('\n');
         }
@@ -842,7 +879,32 @@ fn prepare(
     request: &LintRequest,
     run: &mut Run,
     purpose: Purpose,
-) -> Result<(Catalog, Vec<Item>), CliError> {
+) -> Result<(PluginSets, Vec<Item>), CliError> {
+    let configs = configs_of(request)?;
+    // The root config: the `--config` file, or the nearest config of the project root
+    // (config.md, section 2.2).
+    let root_config = configs
+        .of(&request.root)
+        .map_err(|err| config_error(&err, &request.root))?;
+    let plugins = RunPlugins::of(root_config.as_deref())?
+        .offline(request.offline)
+        .with_reporter(request.reporter.clone())
+        .with_upgrade(request.upgrade.clone());
+    let (sets, targets) = plugin_sets(request, &configs, root_config.as_deref(), &plugins, purpose)?;
+    if purpose == Purpose::Match {
+        run.refusal = out_names_input(request, &targets);
+        if run.refusal.is_some() {
+            return Ok((sets, Vec::new()));
+        }
+    }
+    let notices = validate_configs(request, &targets, &configs, &sets, run)?;
+    run.notices.extend(notices);
+    let items = collect(request, &targets, &configs, &sets, run)?;
+    Ok((sets, items))
+}
+
+/// The config lookup of a run: the `--config` file, or discovery.
+fn configs_of(request: &LintRequest) -> Result<Configs<'static>, CliError> {
     let mut configs = Configs {
         discovery: Discovery::new(lint_settings::presets()).with_upgrade(request.upgrade.clone()),
         explicit: None,
@@ -858,27 +920,87 @@ fn prepare(
             .map_err(|err| config_error(&err, &request.root))?;
         configs.explicit = Some(config);
     }
-    // One plugin set per run, from the root config: the `--config` file, or the nearest config
-    // of the project root (config.md, section 1.3.1).
-    let root_config = configs
-        .of(&request.root)
-        .map_err(|err| config_error(&err, &request.root))?;
-    let plugins = RunPlugins::of(root_config.as_deref())?
-        .offline(request.offline)
-        .with_reporter(request.reporter.clone())
-        .with_upgrade(request.upgrade.clone());
-    let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
-    let targets = discover_targets(request, &rules);
-    if purpose == Purpose::Match {
-        run.refusal = out_names_input(request, &targets);
-        if run.refusal.is_some() {
-            return Ok((rules, Vec::new()));
+    Ok(configs)
+}
+
+/// What each target reaches, and the catalogues of the run (config.md, section 1.3.5). A run
+/// whose root config names a code route, or which selects a plugin reporter, or in which any
+/// reached config names a code route, takes every plugin, hook and format from the root config
+/// `root`, whose plugins are `plugins`. Any other run is a data-plugin run: each input takes the
+/// plugins of its own config, and inputs with one nearest config share one load.
+///
+/// # Errors
+/// The failure of the root config's catalogue, in a run that takes it for every input; and
+/// the failure of the core catalogue.
+fn plugin_sets(
+    request: &LintRequest,
+    configs: &Configs<'_>,
+    root: Option<&LoadedConfig>,
+    plugins: &RunPlugins,
+    purpose: Purpose,
+) -> Result<(PluginSets, Vec<Result<TargetFiles, DiscoverError>>), CliError> {
+    let root_sets = || -> Result<PluginSets, CliError> {
+        let rules = Catalog::load_with(plugins, &lint_settings::declared_contexts(), purpose)?;
+        Ok(PluginSets::single(rules, SetInfo::of(root, plugins)))
+    };
+    if plugins.has_routes() || request.reporter.is_some() {
+        let sets = root_sets()?;
+        let targets = discover_targets(request, &sets.first().extractor_suffixes());
+        return Ok((sets, targets));
+    }
+    // Only a `[hooks]` route maps a suffix to an extractor, and the root config names none.
+    let targets = discover_targets(request, &[]);
+    let reached = reached_configs(request, &targets, configs);
+    if reached.iter().any(|config| names_code_route(config)) {
+        return Ok((root_sets()?, targets));
+    }
+    let mut sets = PluginSets::per_config(purpose, request.offline, request.upgrade.clone())?;
+    let shown = |path: &Path| redact::shown_path(path, &request.root);
+    sets.prepare(None, &shown);
+    for config in &reached {
+        sets.prepare(Some(config), &shown);
+    }
+    Ok((sets, targets))
+}
+
+/// Whether `config` names a `[hooks]` route or a `[formats]` mapping to a plugin hook.
+fn names_code_route(config: &LoadedConfig) -> bool {
+    RunPlugins::of(Some(config)).is_ok_and(|plugins| plugins.has_routes())
+}
+
+/// Each config that loads and that an input or a validated directory of the run reaches, once,
+/// in the order of its first contributor: standard input, then the files of each target in
+/// order, skipping a file that its config excludes, then the validated directories.
+fn reached_configs(
+    request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
+    configs: &Configs<'_>,
+) -> Vec<Arc<LoadedConfig>> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    let mut add = |config: Arc<LoadedConfig>| {
+        if seen.insert(config_file(&config)) {
+            out.push(config);
+        }
+    };
+    if request.stdin.is_some()
+        && let Ok(Some((config, _))) = config_for_file(configs, &request.root, Path::new("-"))
+    {
+        add(config);
+    }
+    for (_, resolved) in targets.iter().flatten().flat_map(|found| &found.files) {
+        if let Ok(Some((config, rel))) = config_for_file(configs, &request.root, &resolved.path)
+            && !config.is_excluded(&rel)
+        {
+            add(config);
         }
     }
-    let notices = validate_configs(request, &targets, &configs, &rules, run)?;
-    run.notices.extend(notices);
-    let items = collect(request, &targets, &configs, &rules, run)?;
-    Ok((rules, items))
+    for dir in config_dirs(request, targets).into_keys() {
+        if let Ok(Some(config)) = configs.of(&dir) {
+            add(config);
+        }
+    }
+    out
 }
 
 /// The metadata of `path`, or `None` when no file is there. Only a missing path counts as
@@ -965,9 +1087,8 @@ struct TargetFiles {
 /// For each target of `request`, in order: one discovery, and one resolution of each file.
 fn discover_targets(
     request: &LintRequest,
-    rules: &Catalog,
+    mapped: &[String],
 ) -> Vec<Result<TargetFiles, DiscoverError>> {
-    let mapped = rules.extractor_suffixes();
     let selection = if request.code_comments {
         Selection::CodeComments
     } else {
@@ -982,7 +1103,7 @@ fn discover_targets(
                 Options::default()
                     .with_selection(selection)
                     .with_binary(true)
-                    .with_extracted(mapped.clone()),
+                    .with_extracted(mapped.to_vec()),
             )?;
             Ok(TargetFiles {
                 files: found
@@ -1006,7 +1127,7 @@ fn validate_configs(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
-    rules: &Catalog,
+    sets: &PluginSets,
     run: &mut Run,
 ) -> Result<Vec<Notice>, CliError> {
     let mut seen = HashSet::new();
@@ -1022,11 +1143,18 @@ fn validate_configs(
                 continue;
             }
         };
-        if let Some(config) = found
-            && seen.insert(config.root.clone())
-        {
-            notices.extend(validate_one(&config, rules)?);
-            notices.extend(style_conflicts_once(&config, rules, &mut pairs));
+        let Some(config) = found.filter(|config| seen.insert(config.root.clone())) else {
+            continue;
+        };
+        // Each config is checked against its own catalogue. A catalogue that did not build
+        // is reported here for a named directory, and with the first input under it otherwise.
+        match sets.of(Some(&config)) {
+            Ok((_, rules)) => {
+                notices.extend(validate_one(&config, rules)?);
+                notices.extend(style_conflicts_once(&config, rules, &mut pairs));
+            }
+            Err(err) if named => run.catalogue_failed(&err, Some(&config), &request.root),
+            Err(_) => {}
         }
     }
     Ok(notices)
@@ -1154,14 +1282,14 @@ fn collect(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
-    rules: &Catalog,
+    sets: &PluginSets,
     run: &mut Run,
 ) -> Result<Vec<Item>, CliError> {
     let mut items = Vec::new();
     if let Some(bytes) = &request.stdin {
-        collect_stdin(request, bytes, configs, run, &mut items)?;
+        collect_stdin(request, bytes, (configs, sets), run, &mut items)?;
     }
-    collect_targets(request, targets, configs, rules, run, &mut items);
+    collect_targets(request, targets, configs, sets, run, &mut items);
     unique_identities(&mut items);
     Ok(items)
 }
@@ -1224,7 +1352,7 @@ fn discover_message(err: &DiscoverError, root: &Path) -> String {
 fn collect_stdin(
     request: &LintRequest,
     bytes: &[u8],
-    configs: &Configs<'_>,
+    (configs, sets): (&Configs<'_>, &PluginSets),
     run: &mut Run,
     items: &mut Vec<Item>,
 ) -> Result<(), CliError> {
@@ -1234,16 +1362,24 @@ fn collect_stdin(
         None => Ok(Kind::Markdown),
     };
     match (kind, String::from_utf8(bytes.to_vec())) {
-        (Ok(kind), Ok(text)) => items.push(Item {
-            shown: shown.to_owned(),
-            text,
-            kind,
-            config: config_for(configs, &request.root, Path::new(shown))?,
-            dir: None,
-            path: None,
-            container: None,
-            extracted: None,
-        }),
+        (Ok(kind), Ok(text)) => {
+            let config = config_for(configs, &request.root, Path::new(shown))?;
+            let loaded = config.as_ref().map(|(c, _)| c.as_ref());
+            if let Err(err) = sets.of(loaded) {
+                run.catalogue_failed(&err, loaded, &request.root);
+                return Ok(());
+            }
+            items.push(Item {
+                shown: shown.to_owned(),
+                text,
+                kind,
+                config,
+                dir: None,
+                path: None,
+                container: None,
+                extracted: None,
+            });
+        }
         (Err(why), _) => run.skip_unsupported(shown, why),
         (_, Err(_)) => run.skip_not_utf8(shown),
     }
@@ -1385,7 +1521,7 @@ type ItemConfig = Option<(Arc<LoadedConfig>, PathBuf)>;
 struct Collector<'a> {
     request: &'a LintRequest,
     configs: &'a Configs<'a>,
-    rules: &'a Catalog,
+    sets: &'a PluginSets,
     shower: redact::PathShower,
 }
 
@@ -1394,14 +1530,14 @@ fn collect_targets(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
     configs: &Configs<'_>,
-    rules: &Catalog,
+    sets: &PluginSets,
     run: &mut Run,
     items: &mut Vec<Item>,
 ) {
     let collector = Collector {
         request,
         configs,
-        rules,
+        sets,
         shower: redact::PathShower::new(&request.root),
     };
     let mut merged = merge_listings(targets);
@@ -1483,10 +1619,20 @@ impl Collector<'_> {
         if !crate::diff_scope::in_scope(self.request, &canonical) {
             return None;
         }
+        // An input whose config's catalogue did not build is not read: the failure is
+        // reported once for the config, and the inputs of other configs go on.
+        let loaded = config.as_ref().map(|(c, _)| c.as_ref());
+        let rules = match self.sets.of(loaded) {
+            Ok((_, rules)) => rules,
+            Err(err) => {
+                run.catalogue_failed(&err, loaded, &self.request.root);
+                return None;
+            }
+        };
         if file.kind == FileKind::Binary {
             return binary_item(file, shown, config, canonical, run);
         }
-        text_item(self.rules, file, shown, config, canonical, run)
+        text_item(rules, file, shown, config, canonical, run)
     }
 }
 
@@ -1848,7 +1994,10 @@ pub(crate) fn rel_text(rel: &Path) -> String {
 }
 
 /// Settings, term inputs and spelling choice, and the indexes of the items that share them.
-type Groups = BTreeMap<String, (slopvac_engine::Settings, TermInputs, Spelling, Vec<usize>)>;
+/// The settings groups of a run, by settings key and then by the index of their catalogue in
+/// the run's [`PluginSets`]: a run with one catalogue walks the groups in settings-key order.
+type Groups =
+    BTreeMap<(String, usize), (slopvac_engine::Settings, TermInputs, Spelling, Vec<usize>)>;
 
 /// The engine settings of the file at `rel`, relative to the root of `config`, and the
 /// resolved config they came from. `slopvac lint` and the before and after sides of
@@ -1996,7 +2145,7 @@ impl Reads {
 /// before any genre layer, which decide neither the genres nor the parse. The run parses each
 /// text document once, here, and the engines of the groups take these reads. The lint reads
 /// each binary container from disk again and asks its probe to extract it again.
-fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
+fn preparse(request: &LintRequest, items: &[Item], sets: &PluginSets) -> Reads {
     #[cfg(test)]
     around_probe::run(around_probe::Point::Before);
     let none = LoadedConfig::without_files(request.root.clone());
@@ -2014,11 +2163,14 @@ fn preparse(request: &LintRequest, items: &[Item], rules: &Catalog) -> Reads {
     }
     for indexes in by_config.into_values() {
         let first = &items[indexes[0]];
+        let Ok((_, rules)) = sets.of(first.config.as_ref().map(|(c, _)| c.as_ref())) else {
+            continue;
+        };
         let (config, rel) = match &first.config {
             Some((config, rel)) => (config.as_ref(), rel.clone()),
             None => (&none, PathBuf::from(&first.shown)),
         };
-        // The probe shares the run's one catalogue, as the engines of the groups do.
+        // The probe shares the catalogue of its config, as the engines of the groups do.
         let probe = probe_settings(rules, config, &rel, &request.overrides)
             .ok()
             .and_then(|settings| {
@@ -2149,17 +2301,20 @@ fn binary_input<'a>(
 fn group_by_settings(
     request: &LintRequest,
     items: &[Item],
-    rules: &Catalog,
+    sets: &PluginSets,
     run: &mut Run,
 ) -> Result<(Groups, Reads), CliError> {
     let mut groups = Groups::new();
     let none = LoadedConfig::without_files(request.root.clone());
-    let reads = preparse(request, items, rules);
+    let reads = preparse(request, items, sets);
     reads.skip_unreadable(items, run);
     for (index, item) in items.iter().enumerate() {
         if reads.unreadable(index) {
             continue;
         }
+        let Ok((catalog, rules)) = sets.of(item.config.as_ref().map(|(c, _)| c.as_ref())) else {
+            continue;
+        };
         let (config, rel) = match &item.config {
             Some((config, rel)) => (config.as_ref(), rel.clone()),
             None => (&none, PathBuf::from(&item.shown)),
@@ -2187,7 +2342,7 @@ fn group_by_settings(
         let (settings, terms, spelling, key) =
             settings_for_resolved(rules, config, resolved, &request.overrides, &layers)?;
         groups
-            .entry(key)
+            .entry((key, catalog))
             .or_insert_with(|| (settings, terms, spelling, Vec::new()))
             .3
             .push(index);
@@ -2451,7 +2606,7 @@ fn lint_items(
     request: &LintRequest,
     root: Option<&std::io::Result<Root>>,
     mut items: Vec<Item>,
-    rules: &Catalog,
+    sets: &PluginSets,
     mut run: Run,
 ) -> RunOutcome {
     let changed = crate::diff_scope::ItemRanges::narrow(
@@ -2460,7 +2615,7 @@ fn lint_items(
         |item| (item.path.as_deref(), item.shown.as_str()),
         |code, shown, message| run.skip(code, shown, message),
     );
-    let (groups, mut parsed) = match group_by_settings(request, &items, rules, &mut run) {
+    let (groups, mut parsed) = match group_by_settings(request, &items, sets, &mut run) {
         Ok(found) => found,
         Err(err) => return failed(request, run, &err),
     };
@@ -2473,20 +2628,20 @@ fn lint_items(
     let pass = LintPass {
         request,
         root,
-        rules,
         changed: &changed,
         parsed: &parsed,
     };
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
     // The term spellings that exempt nothing, joined over the groups for one run notice.
     let mut refused_terms = std::collections::BTreeSet::new();
-    for (settings, terms, spelling, indexes) in groups.into_values() {
-        let engine = match pass.engine_of_group(&items, settings, terms, &spelling) {
+    for ((_, catalog), (settings, terms, spelling, indexes)) in groups {
+        let rules = sets.get(catalog);
+        let engine = match pass.engine_of_group(rules, &items, settings, terms, &spelling) {
             Ok(engine) => engine,
             Err(err) => return failed(request, run, &err),
         };
         refused_terms.extend(engine.refused_terms().iter().cloned());
-        pass.lint_set(&engine, indexes, &mut items, &mut documents, &mut run);
+        pass.lint_set(rules, &engine, indexes, &mut items, &mut documents, &mut run);
     }
     run.notices
         .extend(slopvac_engine::Engine::term_exemption_notice(
@@ -2501,7 +2656,6 @@ struct LintPass<'a> {
     request: &'a LintRequest,
     /// The root handle of a `--fix` run.
     root: Option<&'a std::io::Result<Root>>,
-    rules: &'a Catalog,
     changed: &'a crate::diff_scope::ItemRanges,
     parsed: &'a Reads,
 }
@@ -2512,15 +2666,14 @@ impl LintPass<'_> {
     /// the genres and taggers of its plugins.
     fn engine_of_group(
         &self,
+        rules: &Catalog,
         items: &[Item],
         settings: slopvac_engine::Settings,
         terms: TermInputs,
         spelling: &Spelling,
     ) -> Result<Engine, CliError> {
         let terms = terms.with_upgrade(self.request.upgrade.clone());
-        let engine = self
-            .rules
-            .engine_for(spelling, settings, &terms, &self.request.root)?;
+        let engine = rules.engine_for(spelling, settings, &terms, &self.request.root)?;
         Ok(engine.with_project_roots(project_roots(self.request, items)))
     }
 
@@ -2528,6 +2681,7 @@ impl LintPass<'_> {
     /// `engine`, each into its slot of `documents`.
     fn lint_set(
         &self,
+        rules: &Catalog,
         engine: &Engine,
         indexes: Vec<usize>,
         items: &mut [Item],
@@ -2539,7 +2693,7 @@ impl LintPass<'_> {
             .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
             .collect();
         let (indexes, relatives) = match self.root {
-            Some(root) => self.fix_step(root, engine, (&indexes, &relatives), items, run),
+            Some(root) => self.fix_step(root, (rules, engine), (&indexes, &relatives), items, run),
             None => (indexes, relatives),
         };
         let items: &[Item] = items;
@@ -2569,7 +2723,7 @@ impl LintPass<'_> {
     fn fix_step(
         &self,
         root: &std::io::Result<Root>,
-        engine: &Engine,
+        (rules, engine): (&Catalog, &Engine),
         (indexes, relatives): (&[usize], &[Option<String>]),
         items: &mut [Item],
         run: &mut Run,
@@ -2580,10 +2734,7 @@ impl LintPass<'_> {
             .iter()
             .map(|&i| declared_genre(&read_block(&items[i])))
             .collect();
-        let fixers = self
-            .rules
-            .context()
-            .map(crate::rule_catalog::RunContext::fixers);
+        let fixers = rules.context().map(crate::rule_catalog::RunContext::fixers);
         let context = FixContext {
             dry_run: self.request.dry_run,
             base: &self.request.root,

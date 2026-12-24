@@ -82,7 +82,11 @@
         }
       ],
       "front_matter_resolved": false,
-      "document_text": "Text."
+      "document_text": "Text.",
+      "plugin_set": {
+        "config": null,
+        "plugins": []
+      }
     }
   ]
 }

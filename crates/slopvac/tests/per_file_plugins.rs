@@ -1,0 +1,284 @@
+//! Per-file data plugins (config.md, section 1.3.5): in a run whose configs name no code route,
+//! each input takes `[[plugins]]` from its own nearest config and that config's lock, and a
+//! load that fails stops only the inputs of its config. Each case asserts on `--format json`.
+//!
+//! PR-justified: each case runs the installed binary over a tree of projects, which is the
+//! contract under test; a PR that changes plugin loading must catch a regression before merge.
+#![cfg(unix)]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+mod support;
+
+use serde_json::Value;
+use support::plugin_project::{Plugin, Run, Tree};
+
+/// A document with the words of every plugin of these tests.
+const DOC: &str = "# Title\n\nWe saw alphaword, betaword, betaone and betatwo here.\n";
+
+/// The plugin finding of `run` for `path`, as `(rule id, message)`.
+fn found(run: &Run, path: &str) -> Vec<(String, String)> {
+    run.plugin_findings(path)
+}
+
+fn pair(rule: &str, message: &str) -> (String, String) {
+    (rule.to_owned(), message.to_owned())
+}
+
+/// Two projects in one repository, each listing its own plugin: each file takes the rules of
+/// its own config, from the repository root and from outside it.
+#[test]
+fn nested_plugins_give_each_file_its_own_rules() {
+    let tree = Tree::new();
+    tree.write("repo/.git/HEAD", "");
+    tree.data_project("repo/a", "alpha", "alphaword");
+    tree.data_project("repo/b", "beta", "betaword");
+    tree.write("repo/a/x.md", DOC);
+    tree.write("repo/b/y.md", DOC);
+    fs_dir(&tree, "out");
+
+    for (cwd, a, b) in [
+        ("repo", "a/x.md", "b/y.md"),
+        ("out", "../repo/a/x.md", "../repo/b/y.md"),
+    ] {
+        let run = tree.lint(cwd, &[a, b]);
+        // A plugin finding is a warning, which leaves the gate passed.
+        assert_eq!(run.code, Some(0), "{}: {}", cwd, run.report);
+        let shown = |p: &str| run.report["documents"].as_array().unwrap().iter().any(|d| d["path"] == p);
+        let (a_shown, b_shown) = if shown(a) { (a, b) } else {
+            ("<external>/x.md", "<external>/y.md")
+        };
+        assert_eq!(found(&run, a_shown), [pair("alpha:c.r0", "alpha 1.0.0")], "{cwd}");
+        assert_eq!(found(&run, b_shown), [pair("beta:c.r0", "beta 1.0.0")], "{cwd}");
+    }
+}
+
+fn fs_dir(tree: &Tree, rel: &str) {
+    std::fs::create_dir_all(tree.path(rel)).unwrap();
+}
+
+/// A config whose plugin load fails makes only its own inputs incomplete: `b/`'s plugin is not
+/// trusted, so `b/y.md` is refused with `plugin-untrusted` once, and `a/x.md` still gets its
+/// plugin's finding, in both operand orders.
+#[test]
+fn a_failed_set_leaves_the_inputs_of_other_configs_linted() {
+    let tree = Tree::new();
+    tree.data_project("a", "alpha", "alphaword");
+    tree.project("b", "", &["beta"], &[Plugin::new("beta", "betaword")], false);
+    tree.write("a/x.md", DOC);
+    tree.write("b/y.md", DOC);
+    tree.write("b/z.md", DOC);
+
+    for operands in [["a/x.md", "b/y.md", "b/z.md"], ["b/y.md", "b/z.md", "a/x.md"]] {
+        let run = tree.lint(".", &operands);
+        assert_eq!(run.code, Some(2), "{}", run.report);
+        assert_eq!(found(&run, "a/x.md"), [pair("alpha:c.r0", "alpha 1.0.0")]);
+        assert!(!run.has_doc("b/y.md") && !run.has_doc("b/z.md"), "{}", run.report);
+        let untrusted = run.codes().iter().filter(|c| *c == "plugin-untrusted").count();
+        assert_eq!(untrusted, 1, "one failure for the config: {}", run.report);
+    }
+}
+
+/// `a/` and `b/` pin one top plugin `alpha` 1.0.0, which requires `beta`: `beta` 1.0.0 in `a/`
+/// and 2.0.0 in `b/`. Each file gets the finding of its own closure, in both operand orders.
+#[test]
+fn a_shared_top_plugin_with_different_requirements_uses_each_closure() {
+    let tree = Tree::new();
+    for (project, version, word) in [("a", "1.0.0", "betaone"), ("b", "2.0.0", "betatwo")] {
+        let alpha = Plugin {
+            requires: &["beta"],
+            ..Plugin::new("alpha", "alphaword")
+        };
+        let beta = Plugin {
+            version,
+            ..Plugin::new("beta", word)
+        };
+        tree.project(project, "", &["alpha"], &[alpha, beta], true);
+        tree.write(&format!("{project}/doc.md"), DOC);
+    }
+
+    for operands in [["a/doc.md", "b/doc.md"], ["b/doc.md", "a/doc.md"]] {
+        let run = tree.lint(".", &operands);
+        assert_eq!(run.code, Some(0), "{}", run.report);
+        assert_eq!(
+            found(&run, "a/doc.md"),
+            [pair("alpha:c.r0", "alpha 1.0.0"), pair("beta:c.r0", "beta 1.0.0")]
+        );
+        assert_eq!(
+            found(&run, "b/doc.md"),
+            [pair("alpha:c.r0", "alpha 1.0.0"), pair("beta:c.r0", "beta 2.0.0")]
+        );
+    }
+}
+
+/// `b/`'s lock entry is below the provenance floor that a verified sync recorded for it, and
+/// `a/` loads the same plugin cleanly. `b/`'s input is refused with `lock-provenance-downgrade`
+/// in both operand orders, and `a/`'s input lints.
+#[test]
+fn a_provenance_refusal_in_one_config_survives_a_clean_load_in_another() {
+    let tree = Tree::new();
+    for project in ["a", "b"] {
+        tree.data_project(project, "beta", "betaword");
+        tree.write(&format!("{project}/doc.md"), DOC);
+    }
+    // The floor of a signed OCI entry for `beta` in `b/`; its lock now names a path source.
+    let floor = serde_json::json!({
+        "schema_version": 1,
+        "floors": [{
+            "project": tree.canonical("b").display().to_string(),
+            "id": "beta",
+            "source_kind": "oci",
+            "registry": "registry.example",
+            "namespace": "acme",
+            "key_id": "RWQ0000000000000",
+        }],
+    });
+    tree.write("home/state/slopvac/provenance.json", &floor.to_string());
+
+    for operands in [["a/doc.md", "b/doc.md"], ["b/doc.md", "a/doc.md"]] {
+        let run = tree.lint(".", &operands);
+        assert_eq!(run.code, Some(2), "{}", run.report);
+        assert_eq!(found(&run, "a/doc.md"), [pair("beta:c.r0", "beta 1.0.0")]);
+        assert!(!run.has_doc("b/doc.md"), "{}", run.report);
+        assert!(
+            run.codes().contains(&"lock-provenance-downgrade".to_owned()),
+            "{}",
+            run.report
+        );
+    }
+}
+
+/// Compatibility assertion: each config's warnings come in the lexical order of its
+/// directory, whatever the operand order, as before per-file plugins.
+#[test]
+fn config_warnings_keep_their_directory_order() {
+    let tree = Tree::new();
+    tree.write("a/slopvac.toml", "schema_version = 3\n[rules]\n\"core:nope.a\" = \"off\"\n");
+    tree.write("b/slopvac.toml", "schema_version = 3\n[rules]\n\"core:nope.b\" = \"off\"\n");
+    tree.write("a/y.md", "# Title\n");
+    tree.write("b/x.md", "# Title\n");
+
+    let run = tree.lint(".", &["b/x.md", "a/y.md"]);
+
+    let unknown: Vec<String> = run.report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["code"] == "config-unknown-rule")
+        .map(|n| n["data"]["rule"].as_str().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(unknown, ["core:nope.a", "core:nope.b"], "{}", run.report);
+}
+
+/// Slice-3 boundary: every config of the tree is hook-free, so a nested config's data plugin
+/// applies to its file when the run starts at the root, whose own config lists another plugin.
+#[test]
+fn slice3_a_nested_data_plugin_applies_in_a_data_plugin_run() {
+    let tree = Tree::new();
+    tree.data_project(".", "alpha", "alphaword");
+    tree.data_project("c", "beta", "betaword");
+    tree.write("c/x.md", DOC);
+    tree.write("doc.md", DOC);
+
+    let run = tree.lint(".", &["c/x.md", "doc.md"]);
+
+    assert_eq!(run.code, Some(0), "{}", run.report);
+    assert_eq!(found(&run, "c/x.md"), [pair("beta:c.r0", "beta 1.0.0")]);
+    assert_eq!(found(&run, "doc.md"), [pair("alpha:c.r0", "alpha 1.0.0")]);
+}
+
+/// Slice-3 boundary: `lint` keeps its strict preflight, so a config in the working directory
+/// that does not parse stops the run, though it governs no input.
+#[test]
+fn slice3_a_broken_cwd_config_still_stops_lint() {
+    let tree = Tree::new();
+    tree.write("cwd/slopvac.toml", "schema_version = 3\nbogus = [\n");
+    tree.data_project("p", "beta", "betaword");
+    tree.write("p/doc.md", DOC);
+
+    let run = tree.lint("cwd", &["../p/doc.md"]);
+
+    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert!(!run.has_doc("<external>/doc.md"), "{}", run.report);
+}
+
+/// `--explain-config` names the plugin set of each input: the config whose list loaded, with
+/// each plugin and the digest its lock pins, and `null` for an input under no config.
+#[test]
+fn explain_config_names_the_plugin_set_of_each_input() {
+    let tree = Tree::new();
+    tree.data_project("a", "alpha", "alphaword");
+    tree.write("b/slopvac.toml", "schema_version = 3\n");
+    tree.write("a/x.md", DOC);
+    tree.write("b/y.md", DOC);
+    tree.write("c/.git/HEAD", "");
+    tree.write("c/z.md", DOC);
+    let lock = std::fs::read_to_string(tree.path("a/.slopvac/plugins.lock")).unwrap();
+    let digest = lock
+        .lines()
+        .find_map(|l| l.strip_prefix("digest = \""))
+        .unwrap()
+        .trim_end_matches('"')
+        .to_owned();
+
+    let run = tree.run(
+        ".",
+        &["lint", "--explain-config", "--format", "json", "a/x.md", "b/y.md", "c/z.md"],
+    );
+
+    assert_eq!(run.code, Some(0), "{}", run.text);
+    let sets: Vec<Value> = run.report["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["plugin_set"].clone())
+        .collect();
+    assert_eq!(
+        sets,
+        [
+            serde_json::json!({"config": "a/slopvac.toml", "plugins": [{"id": "alpha", "digest": digest}]}),
+            serde_json::json!({"config": null, "plugins": []}),
+            serde_json::json!({"config": null, "plugins": []}),
+        ]
+    );
+}
+
+/// Slice-3 boundary, a compatibility assertion: `review` reads `[review]` from the config of
+/// the working directory, not from the config of the revised file.
+#[test]
+fn slice3_review_reads_the_working_directory_config() {
+    let tree = Tree::new();
+    tree.write(
+        "cwd/slopvac.toml",
+        "schema_version = 3\n\n[review]\nauthor_model = \"claude-sonnet-5-5\"\n",
+    );
+    tree.write("p/slopvac.toml", "schema_version = 3\n");
+    tree.write("p/old.md", "# Cache\n\nThe cache holds 10 entries. It evicts the oldest entry first.\n");
+    tree.write(
+        "p/new.md",
+        "# Cache\n\nThe cache holds 20 entries. It evicts the least recently used entry first.\n",
+    );
+
+    let run = tree.run(
+        "cwd",
+        &[
+            "review",
+            "../p/new.md",
+            "--original",
+            "../p/old.md",
+            "--dry-run",
+            "--reviewer-model",
+            "claude-sonnet-5-5",
+        ],
+    );
+
+    assert_eq!(run.code, Some(0), "{}", run.text);
+    assert!(
+        run.codes().contains(&"review-model-same".to_owned()),
+        "{}",
+        run.report
+    );
+}
