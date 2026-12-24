@@ -519,7 +519,7 @@ Check the negated half of an appositive contrast
 - **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `requirement`
-- **Fix.** State what the thing is or does, and delete the negated half. When that half records a limit the reader needs, write the limit as its own positive sentence, such as "It reads only JSON."
+- **Fix.** Rewrite the sentence the way that fits it; these show the range, so don't copy one shape. State A precisely enough that B is implied ("The parser reads JSON."). Fold the limit into A as a scope ("reads only the frontmatter") or a hand-off ("reads the frontmatter and leaves the body to the extractor"). Name the mechanism that holds the boundary ("the schema rejects YAML input"). When the negated half adds nothing the reader needs, delete it.
 - **Suppressible with.** `negated-antecedent`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (measured)
 
@@ -587,7 +587,7 @@ State what a component does, not what it never does
 - **Ships as.** warning
 - **Scope.** paragraph
 - **Contexts.** skip `requirement`, `expectation`, `enforced-invariant`
-- **Fix.** State what the component does. Where the limit matters, state it as a positive condition ("does X only when Y") and name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.
+- **Fix.** Say what the component does, the way that fits the sentence; these show the range, so don't copy one shape. Describe the action precisely ("The importer appends rows."). Fold the limit into a condition ("retries only a request that returned 503"). Name what enforces it, such as a hook, test, gate, lock or permission ("its database role holds no DELETE grant"). Where the limit does not matter, delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.
 - **Suppressible with.** `quotation`, `normative-keyword`, `enforced-invariant`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (measured)
 
