@@ -1370,7 +1370,9 @@ fn busy_start(level: tracing::Level) -> Vec<String> {
     spec.args = vec![];
     let capture = log_capture::Capture::default();
     let err = tracing::subscriber::with_default(AtMost(level, capture.clone()), || {
-        Plugin::start(&spec, &cfg(), &Allow).map(|_| ()).unwrap_err()
+        Plugin::start(&spec, &cfg(), &Allow)
+            .map(|_| ())
+            .unwrap_err()
     });
     let mut shown: Vec<String> = capture
         .events()

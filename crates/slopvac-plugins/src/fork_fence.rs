@@ -93,7 +93,9 @@ fn exclusive(deadline: Option<Instant>) -> Option<Spawning> {
             h = FREED.wait(h).unwrap_or_else(PoisonError::into_inner);
             continue;
         };
-        let Some(left) = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())
+        let Some(left) = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|d| !d.is_zero())
         else {
             free = false;
             break;
