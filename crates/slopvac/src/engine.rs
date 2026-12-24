@@ -983,7 +983,9 @@ fn names_code_route(config: &LoadedConfig) -> bool {
 /// the order of its first contributor: standard input, then the files of each target in order,
 /// skipping a file that its config excludes or that the diff scope leaves out, then each named
 /// directory (see `config_dirs`). The directory of a discovered file contributes through that
-/// file only, so a config whose files the diff scope leaves out loads no plugin.
+/// file only, so a config whose files the diff scope leaves out loads no plugin. Under a diff
+/// scope a named directory contributes nothing either: a config counts only through the
+/// inputs that the scope keeps (config.md, section 1.3.5).
 fn reached_configs(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
@@ -1008,6 +1010,9 @@ fn reached_configs(
         {
             add(config);
         }
+    }
+    if request.diff_scope.is_some() {
+        return out;
     }
     for (dir, named) in config_dirs(request, targets) {
         if named && let Ok(Some(config)) = configs.of(&dir) {

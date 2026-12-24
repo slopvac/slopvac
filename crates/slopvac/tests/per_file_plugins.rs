@@ -477,11 +477,10 @@ fn git(tree: &Tree, dir: &str, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-/// A diff-scoped run reaches the config of a changed input only: `u/`, whose only file is
-/// unchanged, names a `[hooks]` route, and `c/x.md`, the changed file, still takes the data
-/// plugin of its own config. `u/` adds no notice and no document.
-#[test]
-fn a_diff_scoped_run_takes_no_config_from_an_unchanged_subtree() {
+/// A repository with a committed tree and one change: `c/` lists the data plugin `beta`, and
+/// `c/x.md` gains a `betaword` line, line 5. `u/` names a `[hooks]` route; `u/y.md` is
+/// committed unchanged when `with_file`, and `u/` holds only its config otherwise.
+fn diff_tree(with_file: bool) -> Tree {
     let tree = Tree::new();
     tree.write("home/gitconfig", "");
     tree.data_project("repo/c", "beta", "betaword");
@@ -490,7 +489,9 @@ fn a_diff_scoped_run_takes_no_config_from_an_unchanged_subtree() {
         "repo/u/slopvac.toml",
         "schema_version = 3\n\n[[hooks.scorers]]\nhook = \"acme:quality\"\n",
     );
-    tree.write("repo/u/y.md", DOC);
+    if with_file {
+        tree.write("repo/u/y.md", DOC);
+    }
     git(&tree, "repo", &["init", "-q"]);
     git(&tree, "repo", &["add", "."]);
     git(
@@ -513,11 +514,18 @@ fn a_diff_scoped_run_takes_no_config_from_an_unchanged_subtree() {
         "repo/c/x.md",
         "# Title\n\nPlain words here.\n\nA betaword line.\n",
     );
+    tree
+}
 
+/// Assert that `slopvac lint --format json --diff-working-tree <targets>` in `repo/` of
+/// `tree` exits 0 with one document, `c/x.md`, whose plugin finding is `beta:c.r0` on line 5,
+/// and no notice.
+fn assert_diff_lints_only_the_change(tree: &Tree, targets: &[&str]) {
     let mut command = tree.slopvac("repo");
     support::git::remove_git_variables(&mut command, std::env::vars_os().map(|(name, _)| name));
     let out = command
-        .args(["lint", "--format", "json", ".", "--diff-working-tree"])
+        .args(["lint", "--format", "json", "--diff-working-tree"])
+        .args(targets)
         .output()
         .unwrap();
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
@@ -543,13 +551,25 @@ fn a_diff_scoped_run_takes_no_config_from_an_unchanged_subtree() {
         .filter(|(rule, _)| !rule.starts_with("core:"))
         .collect();
     assert_eq!(findings, [("beta:c.r0", 5)], "{report}");
-    let notices: Vec<&str> = report["notices"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|n| n["code"].as_str())
-        .collect();
-    assert!(notices.is_empty(), "{report}");
+    assert_eq!(report["notices"], serde_json::json!([]), "{report}");
+}
+
+/// A diff-scoped run reaches the config of a changed input only: `u/`, whose only file is
+/// unchanged, names a `[hooks]` route, and `c/x.md`, the changed file, still takes the data
+/// plugin of its own config. `u/` adds no notice and no document.
+#[test]
+fn a_diff_scoped_run_takes_no_config_from_an_unchanged_subtree() {
+    let tree = diff_tree(true);
+    assert_diff_lints_only_the_change(&tree, &["."]);
+}
+
+/// Naming a directory does not admit its config under diff scope: `u/` holds only a config
+/// that names a `[hooks]` route, and no changed input reaches it, so the run stays a
+/// data-plugin run and `c/x.md` takes the plugin of its own config.
+#[test]
+fn a_diff_scoped_run_takes_no_config_from_a_named_empty_directory() {
+    let tree = diff_tree(false);
+    assert_diff_lints_only_the_change(&tree, &["c/x.md", "u"]);
 }
 
 /// `--disable` and `--category` select across the run's plugin sets: a qualified name that
