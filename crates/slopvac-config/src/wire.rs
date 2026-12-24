@@ -695,7 +695,10 @@ pub(crate) struct ConfigDocument {
     extends: Option<Vec<NonEmptyString>>,
     /// Ordered style presets. The last listed wins.
     styles: Option<Vec<Ref>>,
-    /// Files never linted. A list replaces the default list; it does not add to it.
+    /// Files never linted, added to the built-in list that the default shows. A `!` pattern
+    /// re-includes a path the built-in list covers, such as `!node_modules/**` or `!vendor/`,
+    /// as in gitignore. A higher layer's list replaces a lower layer's list, and the built-in
+    /// list always comes first.
     #[schemars(extend("default" = DEFAULT_EXCLUDE))]
     exclude: Option<Vec<Glob>>,
     /// Data plugins and code plugins the project uses, in one list. Each id appears once, and

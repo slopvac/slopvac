@@ -283,9 +283,9 @@ fn a_configured_walk_never_enters_the_default_excluded_directories() {
 }
 
 #[test]
-fn a_config_that_drops_a_directory_from_exclude_walks_it() {
+fn a_config_that_re_includes_a_directory_walks_it() {
     let dir = project_with(
-        "schema_version = 3\nexclude = [\"**/target/**\"]\n",
+        "schema_version = 3\nexclude = [\"!/vendor/\"]\n",
         &["vendor/y.md", "target/x.md"],
     );
     assert_eq!(linted(dir.path()), set(&["vendor/y.md"]), "lint");

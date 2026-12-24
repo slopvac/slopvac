@@ -150,9 +150,9 @@ and its documents use the nested repository's own config or the core defaults. T
 the outer project does not reach them.
 
 A directory walk does not enter `node_modules`, `target` or another directory of the default
-`exclude` list while the config that governs the walk there still lists that entry. A config or
-repository inside such a directory is not reached. Setting `exclude` replaces the default list,
-so list the default entries you keep; the walk enters the directories of the others.
+`exclude` list. A config or repository inside such a directory is not reached. Setting `exclude`
+extends the default list, so `exclude = ["drafts/**"]` still leaves those directories out. A `!`
+pattern re-includes one, as in gitignore: `exclude = ["!vendor/"]` lints `vendor`.
 
 ### Genre profiles
 

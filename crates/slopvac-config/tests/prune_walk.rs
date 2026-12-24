@@ -1,5 +1,5 @@
 //! The pruned walk leaves out exactly the default directories that the config governing each
-//! one's parent still lists, and nothing else. For generated `exclude` lists and generated
+//! one's parent does not re-include, and nothing else. A user `exclude` extends the default list. For generated `exclude` lists and generated
 //! trees of nested configs, nested repositories and broken configs, the production walk (the
 //! walker with [`WalkPruner`]) checks what the whole walk checks, minus the files below such a
 //! directory, which an independent oracle names from the generated configs.
@@ -49,6 +49,8 @@ const PATTERNS: &[&str] = &[
     "!drafts/keep/**",
     "!target/keep/**",
     "!keep.md",
+    "!vendor/",
+    "!node_modules/**",
     "a/**",
     "**/*.md",
 ];
@@ -58,7 +60,7 @@ const PATTERNS: &[&str] = &[
 enum Extra {
     Nothing,
     Repository,
-    /// A config that excludes nothing.
+    /// A config that sets `exclude = []`, which keeps the built-in list alone.
     OpenConfig,
     /// A config that keeps the built-in list.
     DefaultConfig,
@@ -198,8 +200,8 @@ fn reaches(list: &[String], rel: &Path) -> bool {
         .map(|c| c.as_os_str().to_string_lossy().into_owned())
         .collect();
     list.iter().any(|p| match p.as_str() {
-        "!keep.md" => true,
-        "!drafts/keep/**" | "!target/keep/**" => {
+        "!keep.md" | "!vendor/" => true,
+        "!drafts/keep/**" | "!target/keep/**" | "!node_modules/**" => {
             let prefix: Vec<&str> = p[1..].trim_end_matches("/**").split('/').collect();
             prefix.iter().zip(&rel).all(|(a, b)| a == b)
         }
@@ -208,20 +210,20 @@ fn reaches(list: &[String], rel: &Path) -> bool {
 }
 
 /// The oracle: whether the walk may leave out `dir`. Its name is a default one, and the config
-/// that governs its parent (the nearest going up, ending at a repository) lists the entry and no
-/// `!` pattern reaching below it. With no config, the built-in list governs.
+/// that governs its parent (the nearest going up, ending at a repository) has no `!` pattern
+/// reaching below it: its list extends the built-in one. With no config, the built-in list
+/// governs.
 fn prunable(root: &Path, dir: &Path, configs: &HashMap<PathBuf, Option<Vec<String>>>) -> bool {
     let name = dir.file_name().unwrap().to_string_lossy().into_owned();
     if !DEFAULT_NAMES.contains(&name.as_str()) {
         return false;
     }
-    let entry = format!("**/{name}/**");
     let mut cur = dir.parent().unwrap();
     loop {
         if let Some(list) = configs.get(cur) {
-            return list.as_ref().is_some_and(|list| {
-                list.contains(&entry) && !reaches(list, dir.strip_prefix(cur).unwrap())
-            });
+            return list
+                .as_ref()
+                .is_some_and(|list| !reaches(list, dir.strip_prefix(cur).unwrap()));
         }
         if cur.join(".git").exists() || cur == root {
             // The root always holds a config, so only a repository ends the search here.
@@ -255,7 +257,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(96))]
 
     #[test]
-    fn the_pruned_walk_leaves_out_only_the_listed_default_directories(
+    fn the_pruned_walk_leaves_out_only_the_unreached_default_directories(
         patterns in prop::sample::subsequence(PATTERNS.to_vec(), 0..=4),
         tree in tree(),
     ) {

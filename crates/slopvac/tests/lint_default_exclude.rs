@@ -70,19 +70,81 @@ fn a_run_with_no_config_skips_the_former_hard_coded_directories(#[case] name: &s
     assert_eq!(found, ["keep.md"], "{name}");
 }
 
+/// A user `exclude` extends the default list: `drafts/**` adds to it, and the default
+/// directories stay out.
 #[test]
-fn a_config_that_leaves_vendor_out_of_exclude_lints_it() {
+fn a_user_exclude_extends_the_default_list() {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(
         dir.path().join("slopvac.toml"),
-        "schema_version = 3\nexclude = [\"**/node_modules/**\"]\n",
+        "schema_version = 3\nexclude = [\"drafts/**\"]\n",
+    )
+    .expect("config");
+    write(dir.path(), "keep.md");
+    write(dir.path(), "drafts/wip.md");
+    write(dir.path(), "vendor/lib.md");
+    write(dir.path(), "node_modules/dep.md");
+    write(dir.path(), "target/out.md");
+    let found = linted(&report(dir.path(), &["."]));
+    assert_eq!(found, ["keep.md"]);
+}
+
+/// A `!` pattern re-includes a default directory, as in gitignore, and leaves the others out.
+#[rstest]
+#[case::the_directory("!vendor/")]
+#[case::every_file("!vendor/**")]
+fn a_bang_pattern_re_includes_a_default_directory(#[case] pattern: &str) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        format!("schema_version = 3\nexclude = [\"{pattern}\"]\n"),
     )
     .expect("config");
     write(dir.path(), "keep.md");
     write(dir.path(), "vendor/lib.md");
     write(dir.path(), "node_modules/dep.md");
     let found = linted(&report(dir.path(), &["."]));
-    assert_eq!(found, ["keep.md", "vendor/lib.md"]);
+    assert_eq!(found, ["keep.md", "vendor/lib.md"], "{pattern}");
+}
+
+/// `--explain-config` shows the effective `exclude`: the default list, then the user's patterns.
+#[test]
+fn explain_config_shows_the_defaults_and_the_user_patterns() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\nexclude = [\"drafts/**\"]\n",
+    )
+    .expect("config");
+    write(dir.path(), "keep.md");
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "--format", "json", "keep.md"])
+        .output()
+        .expect("run");
+    let text = String::from_utf8_lossy(&out.stdout);
+    let merged = format!(
+        "[{},\"drafts/**\"]",
+        [
+            "**/node_modules/**",
+            "**/apm_modules/**",
+            "**/.venv/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/venv/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
+            "**/CHANGELOG.md",
+            "**/.git/**",
+        ]
+        .map(|p| format!("\"{p}\""))
+        .join(",")
+    );
+    let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+    assert!(compact.contains(&merged), "want {merged} in {text}");
 }
 
 #[test]

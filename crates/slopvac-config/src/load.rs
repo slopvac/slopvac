@@ -221,24 +221,24 @@ impl LoadedConfig {
     }
 
     /// The `exclude` pattern, as the config states it, that puts `rel` outside the lint run, or
-    /// `None` when none does. A path outside the root is never excluded.
+    /// `None` when none does. A path outside the root is never excluded. A default directory
+    /// entry is reported as the list shows it, `**/<name>/**`.
     #[must_use]
     pub fn excluded_by(&self, rel: &Path) -> Option<String> {
         if !is_under_root(rel) {
             return None;
         }
         match self.exclude.matched_path_or_any_parents(rel, false) {
-            ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
+            ignore::Match::Ignore(glob) => Some(crate::prune::shown_pattern(glob)),
             _ => None,
         }
     }
 
-    /// Whether a walk leaves out the directory `rel`, a path relative to the project root, that
-    /// the default entry `entry` (`**/<name>/**`) names: the effective `exclude` still lists
-    /// `entry` and no `!` pattern could match beneath `rel`. See [`crate::prune`] for the rule.
-    pub(crate) fn prunes_default_dir(&self, entry: &str, rel: &Path) -> bool {
+    /// Whether a walk leaves out the default directory `rel`, a path relative to the project
+    /// root: no `!` pattern of the effective `exclude` could match beneath it. The effective
+    /// list always holds the default entries. See [`crate::prune`] for the rule.
+    pub(crate) fn prunes_default_dir(&self, rel: &Path) -> bool {
         is_under_root(rel)
-            && self.patterns.iter().any(|p| p == entry)
             && !self
                 .patterns
                 .iter()
@@ -252,7 +252,7 @@ impl LoadedConfig {
     fn prunes_dir(&self, rel: &Path) -> bool {
         rel.file_name()
             .and_then(|n| crate::prune::default_entry(&n.to_string_lossy()))
-            .is_some_and(|entry| self.prunes_default_dir(entry, rel))
+            .is_some_and(|_| self.prunes_default_dir(rel))
     }
 
     /// Whether `rel`, a path relative to the project root, is outside the lint run. A path
@@ -470,31 +470,21 @@ fn load_from(
 }
 
 fn build_exclude(files: &[Applied], root: &Path) -> (Gitignore, Vec<String>) {
-    let patterns = files
+    // A user `exclude` extends the default list: the highest layer that sets one gives the
+    // patterns that follow the defaults.
+    let user = files
         .iter()
         .flat_map(|a| a.file.settings.iter())
         .rfind(|s| s.path == ["exclude"])
-        .map_or_else(
-            || {
-                crate::resolve::core_defaults()
-                    .into_iter()
-                    .find(|s| s.path == ["exclude"])
-                    .map(|s| s.value)
-            },
-            |s| Some(s.value.clone()),
-        );
+        .map(|s| s.value.clone());
+    let patterns = crate::prune::with_defaults(user.as_ref());
     let mut builder = GitignoreBuilder::new(root);
     let mut listed = Vec::new();
-    for p in patterns
-        .iter()
-        .filter_map(Json::as_array)
-        .flatten()
-        .filter_map(Json::as_str)
-    {
+    for (i, p) in patterns.iter().filter_map(Json::as_str).enumerate() {
         listed.push(crate::prune::normalized(p).to_owned());
         // Patterns were validated as non-empty strings; a glob the matcher cannot compile is skipped
         // here and reported against its block or file by `compile`.
-        let _ = builder.add_line(None, p);
+        let _ = crate::prune::add_pattern(&mut builder, i, p);
     }
     (
         builder.build().unwrap_or_else(|_| Gitignore::empty()),
@@ -1354,6 +1344,32 @@ mod tests {
         assert!(!path.exists());
     }
 
+    /// A user `exclude` extends the default list, and a report names a default entry as the
+    /// list shows it. `!vendor/` brings back the files under `vendor`.
+    #[test]
+    fn a_user_exclude_extends_the_default_list_and_names_a_default_as_listed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slopvac.toml");
+        fs::write(
+            &path,
+            "schema_version = 3\nexclude = [\"drafts/**\", \"!vendor/\"]\n",
+        )
+        .unwrap();
+        let config = load(&path, &NoPresets).unwrap();
+        assert_eq!(
+            config
+                .excluded_by(Path::new("a/node_modules/b/c.md"))
+                .as_deref(),
+            Some("**/node_modules/**")
+        );
+        assert_eq!(
+            config.excluded_by(Path::new("drafts/a.md")).as_deref(),
+            Some("drafts/**")
+        );
+        assert_eq!(config.excluded_by(Path::new("vendor/lib/a.md")), None);
+        assert!(config.is_excluded(Path::new("CHANGELOG.md")));
+    }
+
     #[test]
     fn a_file_sharing_no_prefix_with_the_root_shows_as_external() {
         // Absolute paths on Unix always share `/`, so relative paths stand in for another drive.
@@ -1432,22 +1448,29 @@ mod tests {
         assert!(!config.is_excluded(Path::new(rel)));
     }
 
-    /// The rule of [`crate::prune`]: only a default directory entry prunes, while the effective
-    /// `exclude` lists it as written and no `!` pattern could match beneath the directory. A
+    /// The rule of [`crate::prune`]: every default directory prunes, since a user `exclude`
+    /// extends the default list, unless a `!` pattern could match beneath the directory. A
     /// pattern the user adds never prunes, even when it covers the whole directory.
     #[rstest]
     #[case::default_target(None, "target", true)]
     #[case::default_nested_node_modules(None, "docs/node_modules", true)]
     #[case::default_keeps_src(None, "src", false)]
     #[case::the_changelog_entry_names_a_file(None, "CHANGELOG.md", false)]
-    #[case::vendor_removed(Some(r#"["**/target/**"]"#), "vendor", false)]
-    #[case::the_kept_entry(Some(r#"["**/target/**"]"#), "target", true)]
-    #[case::an_empty_list(Some("[]"), "target", false)]
-    #[case::a_user_pattern_for_a_default_name(Some(r#"["vendor/"]"#), "vendor", false)]
-    #[case::a_user_glob_for_a_default_name(Some(r#"["**/target"]"#), "target", false)]
+    #[case::a_user_list_keeps_vendor(Some(r#"["**/target/**"]"#), "vendor", true)]
+    #[case::the_restated_entry(Some(r#"["**/target/**"]"#), "target", true)]
+    #[case::an_empty_list(Some("[]"), "target", true)]
+    #[case::a_user_pattern_for_a_default_name(Some(r#"["vendor/"]"#), "vendor", true)]
+    #[case::a_user_glob_for_a_default_name(Some(r#"["**/target"]"#), "target", true)]
     #[case::a_user_pattern_covering_all(Some(r#"["[!.]*"]"#), "docs", false)]
-    #[case::a_user_pattern_covering_a_directory(Some(r#"["/build"]"#), "build", false)]
+    #[case::a_user_pattern_covering_a_directory(Some(r#"["/build"]"#), "build", true)]
     #[case::the_entry_with_trailing_whitespace(Some(r#"["**/target/** "]"#), "target", true)]
+    #[case::reinclude_the_directory(Some(r#"["!vendor/"]"#), "vendor", false)]
+    #[case::reinclude_every_file(Some(r#"["!node_modules/**"]"#), "node_modules", false)]
+    #[case::an_anchored_reinclude_leaves_a_nested_one(
+        Some(r#"["!node_modules/**"]"#),
+        "docs/node_modules",
+        true
+    )]
     #[case::reinclude_under_target(Some(r#"["**/target/**", "!target/keep/**"]"#), "target", false)]
     #[case::reinclude_leaves_another_target_pruned(
         Some(r#"["**/target/**", "!target/keep/**"]"#),
@@ -1457,7 +1480,7 @@ mod tests {
     #[case::reinclude_at_any_depth(Some(r#"["**/target/**", "!keep.md"]"#), "target", false)]
     #[case::reinclude_by_glob(Some(r#"["**/target/**", "!**/keep/**"]"#), "target", false)]
     #[case::reinclude_elsewhere(Some(r#"["**/target/**", "!docs/keep/**"]"#), "target", true)]
-    fn a_default_directory_is_pruned_while_its_entry_is_listed_and_unreached(
+    fn a_default_directory_is_pruned_unless_a_reinclude_reaches_it(
         #[case] exclude: Option<&str>,
         #[case] rel: &str,
         #[case] pruned: bool,

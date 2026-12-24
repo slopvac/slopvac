@@ -268,20 +268,59 @@ fn a_config_inside_a_default_directory_is_not_reached(#[case] outer: Option<&str
     both_read(&root, ".", &["a.md"]);
 }
 
-/// A config that drops a default entry from its `exclude`, empties it, or adds a `!` pattern
-/// that reaches below the directory makes the walk enter it.
+/// A config that sets its own `exclude` extends the default list, so the walk still leaves out
+/// every default directory: neither command opens a directory at or below `node_modules` or
+/// `target`.
 #[rstest]
-#[case::the_entry_removed(
-    "exclude = [\"**/target/**\"]",
-    &["node_modules/pkg/a.md", "node_modules/keep/b.md"]
-)]
-#[case::an_empty_list("exclude = []", &["node_modules/pkg/a.md", "node_modules/keep/b.md"])]
+#[case::a_user_pattern("exclude = [\"drafts/**\"]")]
+#[case::an_empty_list("exclude = []")]
+fn a_user_exclude_keeps_the_default_directories_closed(#[case] exclude: &str) {
+    let (_dir, root) = repo();
+    config(
+        &root,
+        "slopvac.toml",
+        &format!("schema_version = 3\n{exclude}\n"),
+    );
+    write_bad(&root, "a.md");
+    write_bad(&root, "drafts/d.md");
+    let defaults = ["node_modules", "target"];
+    for d in defaults {
+        write_bad(&root, &format!("{d}/pkg/x.md"));
+    }
+    for (command, opened) in opened(&root) {
+        let inside = opened_below(&root, &opened, &defaults);
+        eprintln!(
+            "{exclude}: {command} opened {} directories, {} at or below the default ones",
+            opened.len(),
+            inside.len()
+        );
+        assert_eq!(inside, Vec::<String>::new(), "{command} opened {opened:?}");
+        assert!(!opened.is_empty(), "{command} opened nothing");
+    }
+    let expected: &[&str] = if exclude.contains("drafts") {
+        &["a.md"]
+    } else {
+        &["a.md", "drafts/d.md"]
+    };
+    both_read(&root, ".", expected);
+}
+
+/// A `!` pattern that reaches below a default directory makes the walk enter it, as in
+/// gitignore. An anchored pattern leaves the other default directories closed. An unanchored
+/// one, such as `!node_modules/`, could match a `node_modules` below `target`, so the walk
+/// enters `target` too, and reads only what the matcher keeps.
+#[rstest]
+#[case::every_file("exclude = [\"!node_modules/**\"]", true, &["node_modules/keep/b.md", "node_modules/pkg/a.md"])]
+#[case::the_directory("exclude = [\"!node_modules/\"]", false, &["node_modules/keep/b.md", "node_modules/pkg/a.md"])]
+#[case::the_anchored_directory("exclude = [\"!/node_modules/\"]", true, &["node_modules/keep/b.md", "node_modules/pkg/a.md"])]
 #[case::a_reaching_reinclude(
     "exclude = [\"**/node_modules/**\", \"!node_modules/keep/**\"]",
+    true,
     &["node_modules/keep/b.md"]
 )]
 fn a_config_that_lets_go_of_a_default_directory_walks_it(
     #[case] exclude: &str,
+    #[case] target_closed: bool,
     #[case] expected: &[&str],
 ) {
     let (_dir, root) = repo();
@@ -292,10 +331,17 @@ fn a_config_that_lets_go_of_a_default_directory_walks_it(
     );
     write_bad(&root, "node_modules/pkg/a.md");
     write_bad(&root, "node_modules/keep/b.md");
+    write_bad(&root, "target/pkg/c.md");
     for (command, opened) in opened(&root) {
         let inside = opened_below(&root, &opened, &["node_modules"]);
         assert!(
             inside.iter().any(|d| d == "node_modules"),
+            "{command} opened {opened:?}"
+        );
+        let target = opened_below(&root, &opened, &["target"]);
+        assert_eq!(
+            target.is_empty(),
+            target_closed,
             "{command} opened {opened:?}"
         );
     }

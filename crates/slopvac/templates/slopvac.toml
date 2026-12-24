@@ -15,7 +15,7 @@ schema_version = 3
 # Ordered style presets.
 # styles = []
 
-# Files never linted.
+# Files never linted, added to the built-in list that the default shows.
 # exclude = [
 #   "**/node_modules/**",
 #   "**/apm_modules/**",

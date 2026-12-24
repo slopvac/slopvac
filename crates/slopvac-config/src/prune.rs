@@ -1,19 +1,21 @@
 //! The directories a walk leaves out instead of entering: the built-in default directories of
-//! `exclude` (`node_modules`, `target` and the rest), while the config that governs the walk
-//! where it meets one still lists that entry.
+//! `exclude` (`node_modules`, `target` and the rest), unless the config that governs the walk
+//! where it meets one re-includes it.
 //!
-//! The rule keeps the walk that 2.x and the hard-coded skip list gave, and makes the list a
-//! setting:
+//! A user `exclude` extends the default list: the effective list is the default entries, then
+//! the patterns of the highest layer that sets `exclude`. The rule keeps the walk that 2.x and
+//! the hard-coded skip list gave, and makes the list a setting:
 //!
 //! 1. Only a default directory entry, `**/<name>/**`, prunes. The walk leaves out a directory
-//!    called `<name>` when the effective `exclude` of the config that governs its parent still
-//!    lists that entry as written, and no `!` pattern of that list could match a path beneath it.
-//!    When no config governs, the built-in list applies and the directory is left out. The walk
-//!    never opens such a directory, so a `slopvac.toml` or `.git` inside it is not reached.
+//!    called `<name>` when no `!` pattern of the effective `exclude` of the config that governs
+//!    its parent could match a path beneath it. When no config governs, the built-in list
+//!    applies and the directory is left out. The walk never opens such a directory, so a
+//!    `slopvac.toml` or `.git` inside it is not reached.
 //! 2. A pattern the user adds never prunes: the walk enters the directory, and each file meets
 //!    the `exclude` of its own nearest config, so a child config can re-include its files.
-//! 3. A config that drops the entry from its `exclude`, sets `exclude = []`, or adds a `!`
-//!    pattern that could reach beneath the directory makes the walk enter it.
+//! 3. A `!` pattern that could reach beneath the directory, such as `!node_modules/**` or
+//!    `!vendor/`, makes the walk enter it. A default directory entry matches the directory
+//!    itself, so `!vendor/` brings back the files under `vendor`, as in gitignore.
 //! 4. A config that fails to load, or a 2.x config, prunes nothing. The run reports it.
 //!
 //! The version-control directories are not part of this rule: [`slopvac_fs::walk_admits`]
@@ -24,8 +26,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use ignore::gitignore::{GitignoreBuilder, Glob};
+
 use crate::load::LoadedConfig;
 use crate::schema::DEFAULT_EXCLUDE;
+
+/// The source that marks a default entry in the matcher, so a report shows it as listed.
+const DEFAULT_SOURCE: &str = "<default exclude>";
 
 /// What governs the files of one directory: the config they find, as
 /// [`Discovery::nearest`](crate::Discovery::nearest) finds it, or the `--config` file.
@@ -117,19 +124,64 @@ impl WalkPruner {
 /// is the one decision both `lint` and `validate` make; see the module documentation.
 #[must_use]
 pub fn prunes(governing: &Governing, dir: &Path) -> bool {
-    let Some(entry) = dir
+    if dir
         .file_name()
         .and_then(|name| default_entry(&name.to_string_lossy()))
-    else {
+        .is_none()
+    {
         return false;
-    };
+    }
     match governing {
         Governing::Defaults => true,
         Governing::Unknown => false,
         Governing::Config(config) => fs::canonicalize(dir)
             .ok()
             .and_then(|real| real.strip_prefix(&config.root).ok().map(Path::to_path_buf))
-            .is_some_and(|rel| config.prunes_default_dir(entry, &rel)),
+            .is_some_and(|rel| config.prunes_default_dir(&rel)),
+    }
+}
+
+/// The effective `exclude`: the default entries, then the `user` list when a layer sets one.
+/// A user `exclude` extends the default list; it never replaces it.
+#[must_use]
+pub(crate) fn with_defaults(user: Option<&serde_json::Value>) -> Vec<serde_json::Value> {
+    DEFAULT_EXCLUDE
+        .iter()
+        .map(|p| serde_json::Value::from(*p))
+        .chain(
+            user.and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+                .cloned(),
+        )
+        .collect()
+}
+
+/// Add the pattern at `index` of the effective list to `builder`. A default directory entry,
+/// `**/<name>/**`, is added as `**/<name>/`: it matches the directory, so a `!` pattern that
+/// names the directory, such as `!vendor/`, brings its files back, as in gitignore.
+pub(crate) fn add_pattern(
+    builder: &mut GitignoreBuilder,
+    index: usize,
+    pattern: &str,
+) -> Result<(), ignore::Error> {
+    let dir = (index < DEFAULT_EXCLUDE.len())
+        .then(|| pattern.strip_suffix("**").filter(|d| d.ends_with('/')))
+        .flatten();
+    match dir {
+        Some(dir) => builder.add_line(Some(PathBuf::from(DEFAULT_SOURCE)), dir),
+        None => builder.add_line(None, pattern),
+    }
+    .map(|_| ())
+}
+
+/// The pattern that `glob` came from, as the effective list shows it.
+pub(crate) fn shown_pattern(glob: &Glob) -> String {
+    let original = glob.original();
+    if glob.from() == Some(Path::new(DEFAULT_SOURCE)) {
+        format!("{original}**")
+    } else {
+        original.to_owned()
     }
 }
 

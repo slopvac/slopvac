@@ -200,6 +200,9 @@ impl Resolved {
         ) && setting.value == json!(BUDGET_NONE);
         let value = if clears_budget {
             Json::Null
+        } else if setting.path == ["exclude"] && setting.source.layer != ConfigLayer::Core {
+            // A user `exclude` extends the default list, so the entry shows the effective list.
+            Json::Array(crate::prune::with_defaults(Some(&setting.value)))
         } else {
             setting.value
         };

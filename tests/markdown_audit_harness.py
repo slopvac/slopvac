@@ -23,7 +23,8 @@ HOSTILE_NAME = "::error::pwned::add-mask::x"
 
 PIN = "sha256:" + "ab12" * 16
 # An authored document that the root config excludes, as the repository config excludes
-# `packages/slopvac-lint/**`. The all-files and authored scans clear `exclude` and list it.
+# `packages/slopvac-lint/**`. The all-files and authored scans re-include every path with
+# `exclude = ["!*"]` and list it.
 EXCLUDED = "docs/excluded.md"
 
 _STUB_SLOPVAC = f"""#!{sys.executable}
