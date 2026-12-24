@@ -25,8 +25,9 @@ const CONFIG_NAME: &str = "slopvac.toml";
 
 /// What 2.x ran on a document that no config covered: the `normal` profile. The before side
 /// reads such a document under this config, since 3.0 core defaults are not what 2.x did.
-const LEGACY_DEFAULT: &str =
-    "schema_version = 3\nprofile = \"normal\"\nstyles = [\"core:legacy-normal\"]\n";
+/// The empty `terms.files` list replaces the default `.slopvac/terms.toml`, which a document
+/// under no config does not read (config.md, section 2, rule 4): the file is not this config's.
+const LEGACY_DEFAULT: &str = "schema_version = 3\nprofile = \"normal\"\nstyles = [\"core:legacy-normal\"]\n\n[terms]\nfiles = []\n";
 
 /// What a loaded config resolves for one document.
 #[derive(Debug)]

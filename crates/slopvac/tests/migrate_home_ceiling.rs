@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 use rstest::rstest;
 use slopvac_cli::MigrateConfigure;
 use slopvac_cli::rule_catalog;
-use slopvac_migrate::{EngineLinter, Limits, Linter, Options, Phase, RenameTable, plan_in_home};
+use slopvac_migrate::{
+    EngineLinter, Limits, Linter, Options, Phase, RenameTable, plan, plan_in_home,
+};
 use snapbox::cmd::{Command, cargo_bin};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
@@ -23,12 +25,18 @@ const CHILD: &str = "SLOPVAC_TEST_MIGRATE_CEILING_ROOT";
 const EXCLUDE_HOME: &str = "schema_version = 3\nexclude = [\"home/**\"]\n";
 const EXCLUDE_PROJECT: &str = "schema_version = 3\nexclude = [\"project/**\"]\n";
 
-/// The tree `<t>/home/project/doc.md`, with one `SLOP` finding and no config of its own, and
-/// the canonical home directory `<t>/home`.
+/// The tree `<t>/home/project/doc.md`, with one `SLOP` finding and no config of its own, a
+/// malformed `<t>/home/.slopvac/terms.toml`, and the canonical home directory `<t>/home`.
 fn tree(t: &Path) -> Result<PathBuf> {
     let home = t.join("home");
     fs::create_dir_all(home.join("project"))?;
     fs::write(home.join("project/doc.md"), DOC)?;
+    // No config covers the document in the first case, so no side may parse this file.
+    fs::create_dir_all(home.join(".slopvac"))?;
+    fs::write(
+        home.join(".slopvac/terms.toml"),
+        "this is [not valid toml\n",
+    )?;
     Ok(fs::canonicalize(home)?)
 }
 
@@ -51,6 +59,22 @@ fn slop(linter: &EngineLinter, root: &Path, phase: Phase) -> Result<usize> {
         .sum())
 }
 
+/// Whether the plan of `root` reads `doc.md`.
+fn reads_doc(planned: &slopvac_migrate::Plan) -> bool {
+    planned
+        .documents
+        .iter()
+        .any(|d| d.file_name().is_some_and(|n| n == "doc.md"))
+}
+
+/// The `SLOP` count on each side of the comparison of `root`.
+fn sides(linter: &EngineLinter, root: &Path) -> Result<(usize, usize)> {
+    Ok((
+        slop(linter, root, Phase::Before)?,
+        slop(linter, root, Phase::After)?,
+    ))
+}
+
 /// What the planner and both comparison sides do with `doc.md` under `home`: whether the
 /// plan reads it, and the `SLOP` count on each side.
 fn observe(root: &Path, home: Option<PathBuf>) -> Result<(bool, usize, usize)> {
@@ -62,16 +86,8 @@ fn observe(root: &Path, home: Option<PathBuf>) -> Result<(bool, usize, usize)> {
         Limits::default(),
         home.as_deref(),
     )?;
-    let read = planned
-        .documents
-        .iter()
-        .any(|d| d.file_name().is_some_and(|n| n == "doc.md"));
-    let linter = linter()?.with_home(home);
-    Ok((
-        read,
-        slop(&linter, root, Phase::Before)?,
-        slop(&linter, root, Phase::After)?,
-    ))
+    let (before, after) = sides(&linter()?.with_home(home), root)?;
+    Ok((reads_doc(&planned), before, after))
 }
 
 /// A config above the home directory does not hide a document below it, in the plan and on
@@ -96,15 +112,27 @@ fn the_home_ceiling_ends_the_per_document_config_lookup_of_migrate(
     Ok(())
 }
 
-/// The planner and both comparison sides, for the project `root`, under the process `HOME`.
+/// The planner and both comparison sides, for the project `root`, through the default entry
+/// points that `slopvac migrate` uses: `plan` and the linters as built, with no injected
+/// `HOME`, which both take from the process.
 #[expect(
     clippy::print_stdout,
     reason = "the parent test reads this line to prove the child ran the case"
 )]
 fn child(root: &Path) -> Result {
     println!("ceiling child ran");
-    let (read, before, after) = observe(root, slopvac_config::discover::home_ceiling())?;
-    assert_eq!((read, before, after), (true, 1, 1), "plan, before, after");
+    let planned = plan(root, &RenameTable::bundled(), Options::default(), "")?;
+    assert!(reads_doc(&planned), "the plan reads doc.md");
+    assert_eq!(sides(&linter()?, root)?, (1, 1), "before, after");
+    let deferred = EngineLinter::deferred(
+        Box::new(|| {
+            rule_catalog::core(rule_catalog::Purpose::Match)
+                .map(|set| vec![set])
+                .map_err(|e| slopvac_migrate::Error::Lint(e.message))
+        }),
+        Box::new(MigrateConfigure::load()?),
+    );
+    assert_eq!(sides(&deferred, root)?, (1, 1), "deferred before, after");
     Ok(())
 }
 

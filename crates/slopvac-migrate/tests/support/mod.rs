@@ -13,8 +13,7 @@ pub(crate) struct NoConfig;
 
 /// The 2.x default that the before side reads a document under no config with, as
 /// `slopvac_migrate::lint` defines it. If the two drift, every before-side load fails.
-const LEGACY_DEFAULT: &str =
-    "schema_version = 3\nprofile = \"normal\"\nstyles = [\"core:legacy-normal\"]\n";
+const LEGACY_DEFAULT: &str = "schema_version = 3\nprofile = \"normal\"\nstyles = [\"core:legacy-normal\"]\n\n[terms]\nfiles = []\n";
 
 impl Configure for NoConfig {
     fn check_root(
