@@ -2,7 +2,7 @@
 
 Tests for the fixer (design r3 section 4 and its contract text), written from the contract text alone. Run them with `cargo nextest run -p slopvac --test 'hooks_s4_*'`. `a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing` is an absence case.
 
-Assumptions: a fix is the set of edits that name one finding index; `rules` take report-form ids (`core:<category>.<rule>`); a skipped fix is observed through the bytes on disk, because the contract names no report field for it.
+Assumptions: a fix is the set of edits that name one finding index, and `rules` take report-form ids (`core:<category>.<rule>`). A skipped fix is observed through the bytes on disk, because the contract names no report field for it.
 
 ## Not black-box testable
 

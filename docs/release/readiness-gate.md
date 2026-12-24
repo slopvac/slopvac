@@ -16,7 +16,7 @@ python3 scripts/release_gate.py --candidate TAG --tag TAG2         # TAG2 is rc/
 | --- | --- |
 | 0 | Every item passed. |
 | 1 | At least one item failed. |
-| 2 | A tool such as `bd`, `cargo`, or `cargo-nextest` is missing, or the tracker output is empty or malformed, so an item could not run. This is never a pass. Without `--candidate`, the `release-validation` item is incomplete, so a full run with no other failure exits 2 (see [Recorded approvals](#recorded-approvals)). |
+| 2 | A tool such as `bd`, `cargo`, or `cargo-nextest` is missing, or the tracker output is empty or malformed, so an item could not run. Exit 2 is never a pass. Without `--candidate`, the `release-validation` item is incomplete, so a full run with no other failure exits 2 (see [Recorded approvals](#recorded-approvals)). |
 
 ## Command items in the release jobs
 
@@ -59,7 +59,7 @@ Full mode stays the promotion check. Before a candidate is promoted to stable, t
 | Installed binary budgets | `perf-installed-binary` |
 | Landing page from the core plugin and a real landing-scenario run | `landing-real` |
 | Every mandatory suite is configured | `release-gate.toml` lists all twelve commands, each equal to its trusted argv (see [Pinned runners](#pinned-runners)). |
-| Recorded approvals | One passing record for each approval in the evidence file (see below). |
+| Recorded approvals | One passing record for each approval in the evidence file (see [Recorded approvals](#recorded-approvals)). |
 
 The tracker queries need `bd list --json` to print a JSON array whose records carry `id`, `status`, and `labels`. Empty output, a non-array, or a record without those keys makes the item incomplete (exit 2), never a pass.
 
@@ -82,7 +82,7 @@ Each item runs one trusted command. The `run` array of its entry in `scripts/rel
 | `migration-e2e` | the same nextest form, with `test(/^migration_e2e::/)` | Runs the tests in `crates/slopvac/tests/migration_e2e.rs`. |
 | `perf-budgets` | the same nextest form, with `test(/^perf_budget::/)` | Runs the tests in `mod perf_budget` of `crates/slopvac/tests/perf_budget.rs` one at a time. Nextest builds a debug binary for them. Each test compares two runs of that binary and sets no absolute number. See [Performance budget tests](#performance-budget-tests). |
 | `perf-installed-binary` | `python3 scripts/perf/binary_bench.py run --binary target/release/slopvac --budgets scripts/perf/binary-budgets.toml --enforce` | Measures the release binary that the job builds. It fails when a value is over its budget, or when a scenario's command exits with a code that the scenario does not accept, because that scenario then has no measurement. It also fails when a measured scenario or the binary size has no entry in the budgets file, or when a value with a budget is missing from the result. A missing binary exits 2, which the gate reports as failed. A measuring program that cannot be built or started exits 3, which the gate reports as incomplete. |
-| `landing-real` | `python3 -m pytest -q -m landing_real tests/docs/test_landing.py` | Runs the three `landing_real` tests of `tests/docs/test_landing.py`. They share one module-scoped page that is built from the checkout's rule listing, the generated facts and one real replay of the `landing` scenario. They assert that the page's sentence and its rewrite are the scenario's text with exit codes 1 and 0, that the tune section opens with the catalog's rule and category counts and the hero lede names the facts' language count, and that the install line is `uv tool install slopvac`, rendered in the page's `install` element with its copy button. A plain `pytest` run leaves these tests out (`addopts` in `pyproject.toml`). The release-gate workflow runs this item on a release call and on a pull request that changes one of the files in the workflow's `paths` list, such as `scripts/release-gate.toml`. Other pull requests skip it. The site build on any pull request generates the page and stops when the run differs from its fixture. |
+| `landing-real` | `python3 -m pytest -q -m landing_real tests/docs/test_landing.py` | Runs the three `landing_real` tests of `tests/docs/test_landing.py`. They share one module-scoped page that is built from the checkout's rule listing, the generated facts and one real replay of the `landing` scenario. They assert that the page's sentence and its rewrite are the scenario's text with exit codes 1 and 0. They assert that the tune section opens with the catalog's rule and category counts, and that the hero lede names the facts' language count. They also assert that the install line is `uv tool install slopvac`, rendered in the page's `install` element with its copy button. A plain `pytest` run leaves these tests out (`addopts` in `pyproject.toml`). The release-gate workflow runs this item on a release call and on a pull request that changes one of the files in the workflow's `paths` list, such as `scripts/release-gate.toml`. Other pull requests skip it. The site build on any pull request generates the page and stops when the run differs from its fixture. |
 
 `compat_matrix.py` writes each preserve row's Test cell from both tags. A row with neither reads `pending`. `docs/contract/compat/pending.toml` lists the pending rows, each with its owner bead. A repository test keeps the list equal to the matrix.
 
@@ -206,7 +206,7 @@ The Rust suite items select tests by module path prefix. An epic that owns a sui
 - `golden::` for golden corpus tests.
 - `accuracy::` for the precision and recall ratchet.
 - `compat::preserve` for compatibility matrix rows with the `preserve` disposition.
-- `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table and fails when a row has no marked test and is not on its ungated list, when an ungated row carries a marker, when a marker names an ID that the table lacks, or when a marked test sits outside the module.
+- `conformance::` for the tests described in `docs/contract/*.md`. Put them in a `mod conformance { ... }` block in the test file, which gives the test the path prefix. A test that covers a row of the policies.md section 4 table carries the doc line `/// Conformance: <ID>`, with several IDs separated by commas when one test serves several rows. `tests/contract/test_policies_section4_rows.py` reads the row IDs from the table. It fails when a row has no marked test and is not on its ungated list, or when an ungated row carries a marker. It also fails when a marker names an ID that the table lacks, or when a marked test sits outside the module.
 - `migration_e2e::` for migration end-to-end tests on fixture repositories.
 - `perf_budget::` for budget measurements. These tests run the installed CLI.
 

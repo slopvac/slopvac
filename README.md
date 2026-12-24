@@ -282,7 +282,7 @@ and release your own plugins.
 3.0 has no 2.x compatibility mode. It rejects a 2.x config with exit 2 and points to
 `slopvac migrate`. Removed flags, options, and hooks fail with an error.
 
-Work in three steps. Run the `uvx` lines until 3.0.0, then drop the pin.
+Work through the following steps. Run the `uvx` lines until 3.0.0, then drop the pin.
 
 ```sh
 # 1. Read the guide

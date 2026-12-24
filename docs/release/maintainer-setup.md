@@ -77,7 +77,7 @@ A reusable workflow cannot receive an environment secret from its caller, so `re
 
 Two rulesets cover `refs/tags/rc/v*`. The first is a creation-only ruleset named `tags: rc/v* created by admins or the release app`: active, with the `creation` rule, and the repository admin role and the release App as bypass actors, so only they can create a candidate tag. Immutability comes from the `tags: release tags immutable` ruleset, which has the update, deletion and non-fast-forward rules, no bypass, and also covers `v*` and `plugin-*`. Give the creation ruleset no update rule: a bypass on update would let the App move a tag. Release-please creates the tag with the App token when the candidate release PR merges, and an admin can push one by hand as a fallback.
 
-No workflow checks the `rc/v*` creation ruleset, its name or its bypass list. The shared `tags: release tags immutable` ruleset is different: it is pinned, so any edit to it, even one made for candidate tags, needs a re-pin (see [pin the tag rulesets](#pin-the-tag-rulesets)), or the next stable release fails its ruleset check. `scripts/release_ruleset.py` accepts release `vX.Y.Z` tags and plugin tags, and it does not accept `rc/v*` candidate tags. The stable gate does not rely on it: it needs a passed `publish-pypi.yml` push run for the candidate tag at its current commit, so a moved tag has no passed run until its run passes. The immutability ruleset keeps the tag that testers installed from fixed.
+No workflow checks the `rc/v*` creation ruleset, its name or its bypass list. The shared `tags: release tags immutable` ruleset is different: it is pinned, so any edit to it, even one made for candidate tags, needs a re-pin (see [pin the tag rulesets](#pin-the-tag-rulesets)), or the next stable release fails its ruleset check. `scripts/release_ruleset.py` accepts release `vX.Y.Z` tags and plugin tags, and it does not accept `rc/v*` candidate tags. The stable gate does not rely on it. The gate needs a passed `publish-pypi.yml` push run for the candidate tag at its current commit, so a moved tag has no passed run until its run passes. The immutability ruleset keeps the tag that testers installed from fixed.
 
 ## Pin the tag rulesets
 
@@ -150,7 +150,7 @@ A publisher-key rotation statement (signed by the old and new key) applies to pi
 5. Promote the next key in one pull request: move the key text from `NEXT_RELEASE_KEY_FILE` into `keys/slopvac-release.pub` and set the constant back to `None`. After it merges and before the release workflow runs, replace `MINISIGN_SECRET_KEY` with the new secret in each of the three signing environments. The release workflow checks each signature against `keys/slopvac-release.pub`, so the secret and that file must change together. The release is signed with the new key. Clients on the rotation release accept it through their next key, and it embeds only the new key.
 6. Publish a new revocation list with the new key.
 
-A release-key rotation changes trust for binaries and the revocation list, not plugins. The plugins key, described in [the next section](#plugins-signing-key), is separate and stays in place.
+A release-key rotation changes trust for binaries and the revocation list, not plugins. The plugins key, described in [Plugins signing key](#plugins-signing-key), is separate and stays in place.
 
 #### After a key compromise
 
@@ -242,11 +242,13 @@ The workflow has two jobs:
 - `build-sign` runs in the `revocations` environment with `contents: read`. It is the only job that reads `MINISIGN_SECRET_KEY`. It runs `scripts/revocation_list.py build`, which writes the canonical list, signs it in prehashed mode and checks the result against the committed public key.
 - `push` has `packages: write` and no secret. It checks the signature again, pushes the two files with a pinned `oras` and then pulls the result back to check it.
 
-The `revocations` environment is separate from `release` on purpose. This scheduled job only ever needs `main`, so the environment deploys from `main` alone, with no admin bypass. The `release` environment allows `main` and `v*` tags, and `candidate-signing` allows `rc/v*` tags only. With a separate environment, a tag can never reach the key through this workflow. The job also has an `if` guard for `main`, as an extra layer, and so does `push`. The workflow has no `pull_request` trigger. Before `push` replaces the list, it resolves the published manifest and pulls the list. It refuses to continue unless the new `issued` time is strictly later, so a retried older run cannot roll clients back. Only a clear "manifest not found" counts as nothing published, and a scheduled run treats even that as a failure. Any other error, such as an authentication or network error, a server error or a layer that cannot be fetched, also fails the run.
+The `revocations` environment is separate from `release` on purpose. This scheduled job only ever needs `main`, so the environment deploys from `main` alone, with no admin bypass. The `release` environment allows `main` and `v*` tags, and `candidate-signing` allows `rc/v*` tags only. With a separate environment, a tag can never reach the key through this workflow. The job also has an `if` guard for `main`, as an extra layer, and so does `push`.
+
+The workflow has no `pull_request` trigger. Before `push` replaces the list, it resolves the published manifest and pulls the list. It refuses to continue unless the new `issued` time is strictly later, so a retried older run cannot roll clients back. Only a clear "manifest not found" counts as nothing published, and a scheduled run treats even that as a failure. Any other error, such as an authentication or network error, a server error or a layer that cannot be fetched, also fails the run.
 
 ### First run
 
-1. Run the `Revocation list` workflow by hand on `main` (`workflow_dispatch`) with `first_publication` set to true, and approve the `revocations` environment if it asks. This is the only kind of run that may find nothing published, and the only one that may replace a published list that fails verification (see below). It fails if the published list verifies. Leave the option off for every later manual run.
+1. Run the `Revocation list` workflow by hand on `main` (`workflow_dispatch`) with `first_publication` set to true, and approve the `revocations` environment if it asks. Such a run is the only kind that may find nothing published, and the only one that may replace a published list that fails verification (see [Recovery and key rotation](#recovery-and-key-rotation)). It fails if the published list verifies. Leave the option off for every later manual run.
 2. Open the new `slopvac-revocations` package under the `slopvac` organisation's packages. Packages in an organisation start private. Change its visibility to public, and link it to the `slopvac/slopvac` repository so the workflow keeps write access. While it is private, users cannot pull the list anonymously and every online sync fails.
 3. Check the result without a login: `oras manifest fetch ghcr.io/slopvac/slopvac-revocations:latest` must show the artifact type `application/vnd.slopvac.revocations.v1` and two layers, the list and then its signature.
 
@@ -256,11 +258,11 @@ Rerun the workflow, without `first_publication`, whenever the list has lapsed. A
 
 The `OCI client live test` workflow (`oci-live.yml`) checks the OCI client against a real registry. It pushes scratch artifacts to `ghcr.io/slopvac/oci-client-ci`, pulls them back by tag and by digest, reads the referrers through the tag-schema fallback that GHCR needs, lists the tags and pulls once without credentials. The package holds test artifacts only. It serves no user, and nothing trusts it.
 
-- **Who pushes:** only this workflow, from a nightly run on `main` and from a manual run. A push to `main`, a pull request, a fork or a tag never pushes. The workflow has no `push` or `pull_request` trigger and each job checks for `main`.
-- **Tags:** each run pushes under `ci-<run id>-<attempt>-<name>`, plus the `sha256-<hex>` tag that the referrers fallback reads. Nothing uses `latest`, so runs never share a tag.
-- **Token:** the `live` and `cleanup` jobs use the workflow's `GITHUB_TOKEN` with `packages: write`, because GHCR does not accept App installation tokens. The departure is recorded in [engineering standards](../engineering.md#approved-departures).
-- **Cleanup:** each scheduled run deletes every version older than 14 days, through the Packages REST API and `scripts/ci/oci_live_cleanup.py`. It skips any version tagged by its own run. Deleting a version from a workflow is a public preview at GitHub, and it needs the repository to hold the admin role on the package. A package that this workflow published gives the repository that role.
-- **Visibility:** the first push creates the package as private. Only an organisation owner can make it public, and the anonymous pull test needs that.
+- Only this workflow pushes, from a nightly run on `main` and from a manual run. A push to `main`, a pull request, a fork or a tag never pushes. The workflow has no `push` or `pull_request` trigger and each job checks for `main`.
+- Each run pushes under `ci-<run id>-<attempt>-<name>`, plus the `sha256-<hex>` tag that the referrers fallback reads. Nothing uses `latest`, so runs never share a tag.
+- The `live` and `cleanup` jobs use the workflow's `GITHUB_TOKEN` with `packages: write`, because GHCR does not accept App installation tokens. The departure is recorded in [engineering standards](../engineering.md#approved-departures).
+- Each scheduled run deletes every version older than 14 days, through the Packages REST API and `scripts/ci/oci_live_cleanup.py`. It skips any version tagged by its own run. Deleting a version from a workflow is a public preview at GitHub, and it needs the repository to hold the admin role on the package. A package that this workflow published gives the repository that role.
+- The first push creates the package as private. Only an organisation owner can make it public, and the anonymous pull test needs that.
 
 ### First run of the live test
 

@@ -35,7 +35,7 @@ The hook has no pinned tool version. The `rev` selects the hook definition, and 
 
 The style alone leaves the `normal` thresholds (density 3.0, minimum score 70). `slopvac migrate --preserve-behavior` writes both keys from the profile in your 2.x config, which is `normal` when the config sets none.
 
-A profile and a style apply to the whole run, so to gate only reference material, keep a second config file with both keys and pass it to the `slopvac` hook with `args` and `files`:
+A profile and a style apply to the whole run. To gate only reference material, keep a second config file with both keys and pass it to the `slopvac` hook with `args` and `files`:
 
 ```toml
 schema_version = 3

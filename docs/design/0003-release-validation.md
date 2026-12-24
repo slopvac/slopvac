@@ -71,7 +71,7 @@ The manifest has twin slots for 5 genres only (`PROSE_GENRES` in `evals/build_de
 
 On 2026-12-11, `evals/models.json` listed Bedrock models of two families, `anthropic` and `openai`. The third slot family was `google`, and Bedrock offers no Gemini model. The plan renames the third slot family to a Bedrock-hosted open-weights family whose vendor is in `FAMILY_PATTERNS` (`evals/labelling.py`). The lead ruled the order `meta`, `mistral`, `deepseek`, `qwen`: the first family that the account can invoke wins. A probe on 2026-12-11 sent one `Reply with OK.` call through `python -m evals.opencode_model` with the `agent-bedrock` profile in `us-east-1`:
 
-- `meta`: opencode 2.4.1 lists no Llama model for `amazon-bedrock`. `amazon-bedrock/us.meta.llama4-maverick-17b-instruct-v1:0` returned "Model unavailable".
+- `meta`: OpenCode 2.4.1 lists no Llama model for `amazon-bedrock`. `amazon-bedrock/us.meta.llama4-maverick-17b-instruct-v1:0` returned "Model unavailable".
 - `mistral`: `amazon-bedrock/mistral.mistral-large-3-675b-instruct` answered `OK`, with 411 input and 2 output tokens. `model_family` maps it to `mistral`.
 
 So the third family is `mistral`, with Mistral Large 3 as its frontier model. The rename goes into the `twins/v2` draw. The model goes into `evals/models.json`, and `evals/prices.json` lists it at $0.50 per million input tokens and $1.50 per million output tokens. The same model is the tie-break judge in [Labels](#labels).
