@@ -415,6 +415,32 @@ fn text_output_has_no_raw_terminal_controls(#[case] hostile: &str) {
     assert!(rendered.contains("\\u{"), "escaped visibly: {rendered:?}");
 }
 
+/// Plugin-origin text reaches every JSON-document format as `\uXXXX` escapes, the same ones
+/// the JSON report uses, and reads back exactly.
+#[rstest::rstest]
+#[case::json(Format::Json)]
+#[case::sarif(Format::Sarif)]
+fn json_formats_escape_bidi_and_control_text_the_same_way(#[case] format: Format) {
+    let hostile = "a\u{202e}b\u{2066}c\u{200f}d\u{7}e\u{85}f\u{9b}g";
+    let report = report_for(Some((0, 1)), [1, 1, 1, 2], hostile);
+    let rendered = out(format, &report, "a");
+    for c in hostile.chars().filter(|c| !c.is_ascii_alphabetic()) {
+        assert!(
+            !rendered.contains(c),
+            "{:?} survived in {}",
+            c,
+            format.name()
+        );
+    }
+    assert!(rendered.contains("\\u202e"), "{rendered}");
+    let parsed: Value = serde_json::from_str(&rendered).unwrap();
+    let pointer = match format {
+        Format::Sarif => "/runs/0/results/0/message/text",
+        _ => "/documents/0/findings/0/message",
+    };
+    assert_eq!(parsed.pointer(pointer), Some(&json!(hostile)), "{rendered}");
+}
+
 /// A finding path and a notice path reach rdjsonl as `\u202e` escapes and read back exactly.
 #[test]
 fn rdjsonl_escapes_bidi_controls_in_finding_and_notice_paths() {
