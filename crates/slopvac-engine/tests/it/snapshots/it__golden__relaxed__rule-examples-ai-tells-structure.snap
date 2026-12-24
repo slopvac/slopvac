@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -105,6 +105,20 @@ expression: project(&doc)
     },
     {
       "column": 1,
+      "end_column": 28,
+      "end_line": 45,
+      "fix": null,
+      "line": 45,
+      "matched_text": "Not because it is fast, but",
+      "rule_id": "core:ai-tells-structure.contrastive-inversion-frames",
+      "severity": "suggestion",
+      "span": {
+        "end": 1213,
+        "start": 1186
+      }
+    },
+    {
+      "column": 1,
       "end_column": 36,
       "end_line": 45,
       "fix": null,
@@ -157,6 +171,20 @@ expression: project(&doc)
       "span": {
         "end": 1581,
         "start": 1538
+      }
+    },
+    {
+      "column": 12,
+      "end_column": 40,
+      "end_line": 61,
+      "fix": null,
+      "line": 61,
+      "matched_text": "Not a feature. A design flaw",
+      "rule_id": "core:ai-tells-structure.contrastive-inversion-frames",
+      "severity": "suggestion",
+      "span": {
+        "end": 1664,
+        "start": 1636
       }
     },
     {
@@ -582,10 +610,10 @@ expression: project(&doc)
     "reason_count": 0
   },
   "paragraphs": 90,
-  "score": 87.7,
+  "score": 87.1,
   "sentences": 111,
-  "suggestions": 38,
-  "total_findings": 41,
+  "suggestions": 40,
+  "total_findings": 43,
   "warnings": 3,
   "words": 818
 }

@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -259,17 +259,31 @@ expression: project(&doc)
         "end": 1543,
         "start": 1521
       }
+    },
+    {
+      "column": 14,
+      "end_column": 17,
+      "end_line": 35,
+      "fix": null,
+      "line": 35,
+      "matched_text": "ADR",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "warning",
+      "span": {
+        "end": 1601,
+        "start": 1598
+      }
     }
   ],
   "gate": {
     "passed": false,
-    "reason_count": 4
+    "reason_count": 6
   },
   "paragraphs": 3,
-  "score": 57.4,
+  "score": 54.7,
   "sentences": 27,
   "suggestions": 11,
-  "total_findings": 17,
-  "warnings": 2,
+  "total_findings": 18,
+  "warnings": 3,
   "words": 181
 }
