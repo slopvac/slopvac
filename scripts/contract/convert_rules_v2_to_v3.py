@@ -223,6 +223,31 @@ CATEGORY_DESCRIPTION_OVERRIDES = {
 # stale text below is replaced at conversion, and any other fix fails the conversion, so an
 # entry that drifts from its source is found at once. Keyed by full rule id: (stale, new).
 FIX_OVERRIDES = {
+    "ai-tells-structure.contrastive-appositive": (
+        "Delete the negated half unless it records a limit the reader needs.",
+        "Rewrite the sentence the way that fits it; these show the range, so don't"
+        " copy one shape. Make the exclusion clear in A where that states the"
+        ' boundary accurately ("The parser accepts only JSON."). Fold the limit into A'
+        ' as a scope ("reads only the'
+        ' frontmatter") or a hand-off ("reads the frontmatter and leaves the body to'
+        ' the extractor"). Name the mechanism that holds the boundary ("the schema'
+        ' rejects YAML input"). When the negated half adds nothing the reader needs,'
+        " delete it.",
+    ),
+    "ai-tells-structure.negative-guarantee-core": (
+        "State what the component does. Where the limit matters, name what enforces"
+        " it (a hook, test, gate, lock, or permission); otherwise delete the sentence."
+        " In agent guidance, write the limit as a directive. Review modal and passive"
+        " guarantees with prose-discipline.negative-guarantee-remainder.",
+        "Say what the component does, the way that fits the sentence; these show the"
+        " range, so don't copy one shape. Describe the action precisely (\"The"
+        ' importer appends rows."). Fold the limit into a condition ("retries only a'
+        ' request that returned 503"). Name what enforces it, such as a hook, test,'
+        ' gate, lock or permission ("its database role holds no DELETE grant"). Where'
+        " the limit does not matter, delete the sentence. In agent guidance, write the"
+        " limit as a directive. Review modal and passive guarantees with"
+        " prose-discipline.negative-guarantee-remainder.",
+    ),
     "prose-agency.unattributed-recommendation": (
         "Name the recommender, or drop the frame and give the instruction.",
         "Name the recommender, or drop the frame and say what to do.",
@@ -434,7 +459,9 @@ def _sha256(text: str) -> str:
 
 
 # The rule keys an override may set whole. `match` and `citation` have their own entries.
-OVERRIDE_RULE_FIELDS = frozenset({"contexts", "exceptions", "allowlist", "examples"})
+OVERRIDE_RULE_FIELDS = frozenset(
+    {"contexts", "exceptions", "allowlist", "examples", "message"}
+)
 OVERRIDE_MATCH_FIELDS = frozenset({"substitutions"})
 
 
@@ -449,7 +476,12 @@ def _guarded_value(key: str, name: str, entry: dict, current: dict) -> object:
         raise ConversionError(
             f"{key}: the converted {name} no longer matches its 3.x override"
         )
-    return entry["value"]
+    value = entry["value"]
+    if name == "message" and not (isinstance(value, str) and value.strip()):
+        raise ConversionError(
+            f"{key}: the 3.x message override is null or empty; the converter requires nonblank text"
+        )
+    return value
 
 
 def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
@@ -597,19 +629,21 @@ def main(argv: list[str] | None = None) -> int:
 
     categories = load_categories(args.rules_dir)
     categories = [*categories, *added_in_3(categories)]
-    args.out_dir.mkdir(parents=True, exist_ok=True)
     tiers: dict[str, dict[str, str]] = {}
+    converted_all: list[dict] = []
     for category in categories:
         try:
-            converted = convert_category(category)  # validates the id used below
+            converted_all.append(convert_category(category))
         except ConversionError as exc:
             print(f"error: {category.get('id')}: {exc}", file=sys.stderr)
             return 1
+        tiers.update(extract_tiers(category))
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    for converted in converted_all:
         path = args.out_dir / f"{converted['id']}.json"
         path.write_text(
             json.dumps(converted, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-        tiers.update(extract_tiers(category))
     if args.tiers_out:
         args.tiers_out.write_text(
             json.dumps(tiers, indent=2, sort_keys=True) + "\n", encoding="utf-8"

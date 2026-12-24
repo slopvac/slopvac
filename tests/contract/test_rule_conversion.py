@@ -377,6 +377,24 @@ def test_category_id_is_validated_before_any_path_is_built(
     assert [p for p in tmp_path.rglob("*.json")] == []
 
 
+def test_an_invalid_category_after_a_valid_one_writes_nothing(tmp_path: Path) -> None:
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir()
+    (rules_dir / "a.yml").write_text(
+        "id: good\ntitle: t\ndescription: d\nrules: []\n", encoding="utf-8"
+    )
+    (rules_dir / "b.yml").write_text(
+        "id: Bad\ntitle: t\ndescription: d\nrules: []\n", encoding="utf-8"
+    )
+    out = tmp_path / "out"
+    tiers = tmp_path / "tiers.json"
+    assert (
+        convert.main([str(out), "--rules-dir", str(rules_dir), "--tiers-out", str(tiers)])
+        == 1
+    )
+    assert list(tmp_path.rglob("*.json")) == []
+
+
 def test_tiers_are_extracted_for_the_profile_mapping() -> None:
     category = {
         "id": "c",
@@ -632,6 +650,35 @@ def test_a_drifted_converted_value_rejects_a_field_override(
         monkeypatch, **{group: {name: {"source_sha256": "0" * 64, "value": []}}}
     )
     with pytest.raises(convert.ConversionError, match="no longer matches"):
+        convert.apply_rule_override("cat", source, rule)
+
+
+def test_a_fields_override_replaces_the_finding_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source, rule = _synthetic_override(
+        monkeypatch,
+        fields={
+            "message": {
+                "source_sha256": convert._value_sha256("m"),
+                "value": "m2: {match} -- why it fired",
+            }
+        },
+    )
+    out = convert.apply_rule_override("cat", source, rule)
+    assert out["message"] == "m2: {match} -- why it fired"
+    assert out["match"] == rule["match"]
+
+
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_a_field_override_rejects_a_null_or_empty_message(
+    monkeypatch: pytest.MonkeyPatch, value: object
+) -> None:
+    source, rule = _synthetic_override(
+        monkeypatch,
+        fields={"message": {"source_sha256": convert._value_sha256("m"), "value": value}},
+    )
+    with pytest.raises(convert.ConversionError, match="requires nonblank"):
         convert.apply_rule_override("cat", source, rule)
 
 
