@@ -6,8 +6,8 @@ name: pr-title
 # commit subject on main, and release-please reads those subjects (CONTRIBUTING.md, "Commits and pull requests").
 # A retitle (`edited`) also restarts test.yml, whose required `ci-gate / verdict` folds the same
 # check in: that is the title enforcement. This workflow is advisory: the main ruleset does not
-# require `pr-title / check`. Known gap until ci-workflows v3.10.1 (grp-tmu.90): a title edited
-# while a carry runs can carry a stale pass. A follow-up PR pins v3.10.1. In the merge queue the
+# require `pr-title / check`. A title edited while a carry runs cannot carry a stale pass: since
+# ci-workflows v3.10.1 the carry re-checks the live title before a carried pass. In the merge queue the
 # shared block passes at once, so the queue entry publishes the context too.
 on:
   pull_request:
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   pr-title:
-    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
     permissions: {}
     with:
       # The history uses comma-separated scopes, such as `fix(lsp,config)`: any scope without
