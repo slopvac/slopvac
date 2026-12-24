@@ -36,8 +36,8 @@ The pin matters because, until 3.0.0 ships, the stable release on PyPI is still 
 `uv tool install slopvac` without a version therefore installs 2.18.1, not the 3.0 tool that the
 documentation describes.
 
-Pick a channel from the table. uv is the default, and it is the only channel that installs 3.0
-today.
+Pick a channel from the table. uv is the default, and until 3.0.0 ships it is the only channel that
+installs 3.0.
 
 | Channel | Command |
 | --- | --- |
@@ -53,7 +53,7 @@ WSL: inside a WSL distribution, install the Linux build through one of these cha
 
 - The shell installer works from 3.0.0. Until then, use the pinned wheel.
 - Homebrew on Linux works from the 3.0.0 release.
-- `uvx --from 'slopvac==3.0.0rc9' slopvac` works today.
+- `uvx --from 'slopvac==3.0.0rc9' slopvac` works with the pinned candidate.
 
 Native Windows, outside WSL, is a 3.x feature and is not supported yet.
 
