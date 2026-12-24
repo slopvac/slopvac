@@ -643,13 +643,13 @@ def test_only_the_testpaths_of_pyproject_are_read(tmp_path):
 
 
 def _tree_with_tags(tmp_path: Path) -> None:
-    mark = '@pytest.mark.compat("action:input:annotate")'
+    mark = '@pytest.mark.compat("action:input:min-score")'
     _write(
         tmp_path,
         {
             "pyproject.toml": _PYPROJECT,
             "crates/demo/tests/preserve.rs": _preserve("/// Compat: opt:lint:--category\n#[test]\nfn one() {}"),
-            "tests/test_action.py": f"import pytest\n\n{mark}\ndef test_annotate():\n    pass\n",
+            "tests/test_action.py": f"import pytest\n\n{mark}\ndef test_min_score():\n    pass\n",
         },
     )
 
@@ -658,7 +658,7 @@ def test_build_reads_the_rust_and_python_tags_of_a_tree(tmp_path):
     _tree_with_tags(tmp_path)
     built = {r["id"]: r["test"] for r in compat.build(root=tmp_path)}
     assert built["opt:lint:--category"] == ["crates/demo/tests/preserve.rs::compat::preserve::one"]
-    assert built["action:input:annotate"] == ["tests/test_action.py::test_annotate"]
+    assert built["action:input:min-score"] == ["tests/test_action.py::test_min_score"]
     assert built["opt:lint:--format"] == "pending"
 
 

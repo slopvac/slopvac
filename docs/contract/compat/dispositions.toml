@@ -82,21 +82,21 @@
 "opt:reference:--check" = { disposition = "preserve", owner = "slopvac-8l4.12.10", note = "Stays." }
 "opt:reference:--rules-dir" = { disposition = "remove", owner = "slopvac-8l4.9.1", note = "Errors at 3.0, exit 2. Delete the flag by hand: `slopvac migrate` does not rewrite command lines or scripts. Add the rules directory as a `plugins` entry in `slopvac.toml`." }
 "action:input:paths" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
-"action:input:profile" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set the `profile` or `styles` key in `slopvac.toml` instead." }
+"action:input:profile" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set the `profile` or `styles` key in `slopvac.toml` instead." }
 "action:input:config" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:input:changed-files-only" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:input:min-score" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:input:max-per-100-words" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:input:fail-on-findings" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
-"action:input:annotate" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays; reviewdog is the new default." }
+"action:input:annotate" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Use `reporter` (`annotations` or `none`) instead." }
 "action:input:sarif" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:input:sarif-file" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
-"action:input:upload-sarif" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
-"action:input:vale" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0." }
-"action:input:vale-version" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0." }
+"action:input:upload-sarif" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set `sarif: false` to skip the SARIF write and upload. The 3.0 Action has no write-only mode." }
+"action:input:vale" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted." }
+"action:input:vale-version" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted." }
 "action:input:version" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Pins the binary version." }
-"action:input:source" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Installs from a path or URL with the binary installer." }
-"action:input:rules-dir" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Add the rules directory as a `plugins` entry in `slopvac.toml`." }
+"action:input:source" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Build the binary in an earlier step and pass it as `binary`, or pin a released one with `version`." }
+"action:input:rules-dir" = { disposition = "remove", owner = "slopvac-8l4.13.6", note = "Errors at 3.0, exit 2. Any value fails the step except the reserved sentinel `<removed in 3.0>`, the input's default, which counts as omitted. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Add the rules directory as a `plugins` entry in `slopvac.toml`." }
 "action:output:score" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:output:findings" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }
 "action:output:errors" = { disposition = "preserve", owner = "slopvac-8l4.13.6", note = "Stays." }

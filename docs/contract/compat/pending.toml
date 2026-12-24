@@ -6,10 +6,6 @@
 # entry here. Keep the entries sorted by id.
 
 [[row]]
-id = "action:input:annotate"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
 id = "action:input:changed-files-only"
 owner = "slopvac-8l4.13.6"
 
@@ -39,14 +35,6 @@ owner = "slopvac-8l4.13.6"
 
 [[row]]
 id = "action:input:sarif-file"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:source"
-owner = "slopvac-8l4.13.6"
-
-[[row]]
-id = "action:input:upload-sarif"
 owner = "slopvac-8l4.13.6"
 
 [[row]]

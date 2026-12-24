@@ -52,6 +52,86 @@ def test_cargo_binstall_comes_from_the_digest_checked_script():
     assert (ROOT / "scripts" / "install_cargo_binstall.sh").is_file()
 
 
+# wheels.yml caches uv only when its caller passes no version. publish-pypi.yml (the candidate
+# CLI path) passes one; publish-plugin-sdk.yml passes `package: plugin-sdk` and no version.
+CANDIDATE_CLI_CACHE = "${{ inputs.version == '' }}"
+
+
+def test_the_candidate_cli_build_caches_uv_only_when_called_without_a_version():
+    wheels = load("wheels.yml")
+    (step,) = [
+        s
+        for s in wheels["jobs"]["build"]["steps"]
+        if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")
+    ]
+    assert step["with"]["enable-cache"] == CANDIDATE_CLI_CACHE
+    call = load("publish-pypi.yml")["jobs"]["wheels"]
+    assert call["uses"] == "./.github/workflows/wheels.yml"
+    assert call["with"].get("version"), "the candidate caller must pass its version"
+
+
+def test_the_sdk_publishing_path_never_enables_the_uv_cache():
+    call = load("publish-plugin-sdk.yml")["jobs"]["wheels"]
+    assert call["uses"] == "./.github/workflows/wheels.yml"
+    assert call["with"]["package"] == "plugin-sdk"
+    assert "version" not in call["with"], (
+        "a versioned call would need the cache expression"
+    )
+    wheels_jobs = {w: s for w, s in steps_using("astral-sh/setup-uv")}
+    sdk = {
+        w: s
+        for w, s in wheels_jobs.items()
+        if w.startswith(("wheels.yml:plugin-sdk", "publish-plugin-sdk.yml:"))
+    }
+    assert {w.split(":")[1] for w in sdk if w.startswith("wheels.yml")} == {
+        "plugin-sdk",
+        "plugin-sdk-sdist",
+    }
+    for where, step in sdk.items():
+        assert step["with"].get("enable-cache") in (False, "false"), where
+
+
+def test_the_candidate_publishing_jobs_never_enable_the_uv_cache():
+    steps = [
+        (w, s)
+        for w, s in steps_using("astral-sh/setup-uv")
+        if w.startswith("publish-pypi.yml:")
+    ]
+    assert steps
+    for where, step in steps:
+        assert step["with"].get("enable-cache") in (False, "false"), where
+
+
+def _run_steps():
+    for path in WORKFLOW_FILES:
+        for job_id, job in (load(path.name).get("jobs") or {}).items():
+            for step in job.get("steps") or []:
+                if "run" in step:
+                    yield f"{path.name}:{job_id}:{step.get('name', '')}", step["run"]
+
+
+@pytest.mark.parametrize("tool", ["cargo-dist", "cargo-auditable"])
+def test_no_workflow_installs_a_release_build_tool_without_a_digest(tool):
+    # `cargo binstall` fetches an unpinned or version-only build with no sha256 check.
+    bad = [
+        where
+        for where, run in _run_steps()
+        if re.search(rf"cargo\s+binstall\b[^\n]*\b{tool}\b", run)
+    ]
+    assert bad == []
+
+
+def test_the_archives_job_installs_both_tools_before_it_builds():
+    runs = [
+        str(step.get("run", ""))
+        for step in load("publish-pypi.yml")["jobs"]["archives"]["steps"]
+    ]
+    (build,) = [i for i, run in enumerate(runs) if re.search(r"(^|\s)dist build\b", run)]
+    for script in ("install_cargo_dist.sh", "install_cargo_auditable.sh"):
+        (installed,) = [i for i, run in enumerate(runs) if f"scripts/{script}" in run]
+        assert installed < build, script
+
+
 def curl_commands(text: str) -> list[list[str]]:
     """The argument tokens of every `curl` invocation in `text`.
 

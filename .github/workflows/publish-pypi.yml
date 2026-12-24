@@ -237,14 +237,11 @@ jobs:
           # A publishing workflow must not restore caches another run could write.
           enable-cache: false
 
-      - name: Install cargo-binstall
-        run: bash scripts/install_cargo_binstall.sh
-        env:
-          BINSTALL_DISABLE_TELEMETRY: "true"
+      - name: Install dist
+        run: bash scripts/install_cargo_dist.sh
 
-      - name: Install cargo-dist and cargo-auditable
-        shell: bash
-        run: cargo binstall cargo-dist@0.34.0 cargo-auditable --no-confirm
+      - name: Install cargo-auditable
+        run: bash scripts/install_cargo_auditable.sh
 
       - name: Set the candidate version
         shell: bash

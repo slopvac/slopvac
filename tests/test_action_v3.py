@@ -1736,7 +1736,12 @@ def _removed_inputs():
 def _refuse(**inputs):
     """Run the refusal step's script with the given inputs set, as the runner would."""
     step = _step(REFUSE_STEP)
-    env = {k: "" for k in step["env"]}
+    declared = yaml.safe_load(ACTION.read_text(encoding="utf-8"))["inputs"]
+    # An omitted input reaches the step as its declared default.
+    env = {}
+    for var, marker in step["env"].items():
+        name = marker.removeprefix("${{ inputs.").removesuffix(" }}")
+        env[var] = declared[name]["default"]
     for name, value in inputs.items():
         marker = "${{ inputs." + name.replace("_", "-") + " }}"
         (var,) = [k for k, v in step["env"].items() if v == marker]
@@ -1761,16 +1766,43 @@ def test_the_refusal_step_runs_before_anything_installs():
     assert _steps()[0]["name"] == REFUSE_STEP
 
 
+# The replacement each removed input's message names. Other removed inputs have none.
+REPLACEMENT = {
+    "annotate": "'reporter'",
+    "upload-sarif": "'sarif: false'",
+    "source": "'binary'",
+}
+
+
 @pytest.mark.parametrize("name", _removed_inputs())
 def test_a_removed_input_fails_with_exit_2_and_guidance(name):
     done = _refuse(**{name.replace("-", "_"): "x"})
     assert done.returncode == 2
     assert f"the input '{name}' was removed in 3.0" in done.stdout
     assert "docs/migrate-2-to-3.md#6-removed-in-30" in done.stdout
+    if name in REPLACEMENT:
+        assert REPLACEMENT[name] in done.stdout
 
 
 def test_no_removed_input_set_passes_the_refusal_step():
     assert _refuse().returncode == 0
+
+
+@pytest.mark.parametrize("name", _removed_inputs())
+@pytest.mark.parametrize("value", ["", "false", "true", " "], ids=["empty", "false", "true", "blank"])
+def test_a_removed_input_set_to_any_value_is_refused(name, value):
+    """An explicit empty value or a literal `false` is a use of the input, not an omission."""
+    done = _refuse(**{name.replace("-", "_"): value})
+    assert done.returncode == 2
+    assert f"the input '{name}' was removed in 3.0" in done.stdout
+
+
+@pytest.mark.parametrize("name", _removed_inputs())
+def test_a_removed_input_set_to_the_reserved_sentinel_counts_as_omitted(name):
+    """`<removed in 3.0>` is reserved: it is the default, so setting it equals omitting it."""
+    done = _refuse(**{name.replace("-", "_"): "<removed in 3.0>"})
+    assert done.returncode == 0
+    assert done.stdout == ""
 
 
 @pytest.mark.parametrize(

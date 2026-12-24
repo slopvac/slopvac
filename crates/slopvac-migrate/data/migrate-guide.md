@@ -105,7 +105,8 @@ These 2.x surfaces fail with exit 2. Update scripts, CI and hooks by hand.
 | `--comments` | Use `--mode code-comments`. |
 | `compile` and its options (`--outdir`, `--profile`, `--config`, `--rules-dir`, `--no-validate`, `--format`) | Delete the call. Vale styles are removed. |
 | `cache` and its options (`--prune`, `--all`) | Delete the call. The Vale cache is removed. |
-| Action inputs `profile`, `vale`, `vale-version` and `rules-dir` | Delete the input. Set the style preset and plugins in `slopvac.toml`. |
+| Action inputs `profile`, `vale`, `vale-version` and `rules-dir` | Delete the input. Any value fails the step, including an empty one or `false`; only the reserved value `<removed in 3.0>`, the inputs' default, passes as if omitted. Set the style preset and plugins in `slopvac.toml`. |
+| Action inputs `annotate`, `upload-sarif` and `source` | Delete the input and the step fails with exit 2 until you do; any value fails it, including an empty one or `false`, except the reserved value `<removed in 3.0>`, which passes as if omitted. Use `reporter` for `annotate`. Use `sarif: false` to skip the SARIF write and upload; 3.0 has no write-only mode. Build the binary in an earlier step and pass it as `binary`, or pin a release with `version`, for `source`. |
 | Hook id `slopvac-no-vale` | Delete the hook. |
 | Hook id `slopvac-strict` | Use the `slopvac` hook with `profile = "strict"` and `styles = ["core:legacy-strict"]` in `slopvac.toml`. |
 
