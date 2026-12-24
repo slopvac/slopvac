@@ -522,7 +522,7 @@ jobs:
       - plan
       - host
     environment: release-app
-    runs-on: "ubuntu-22.04"
+    runs-on: "ubuntu-latest"
     if: ${{ !fromJson(needs.plan.outputs.val).announcement_is_prerelease || fromJson(needs.plan.outputs.val).publish_prereleases }}
     steps:
       # So we have access to the signed formula and the archive checksums.

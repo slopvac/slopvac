@@ -880,6 +880,16 @@ def test_the_homebrew_job_never_pushes_to_the_tap_or_mints_its_own_token(workflo
     assert "env" not in job
 
 
+# The runner the pinned action documents (actions/publish-homebrew/README.md at v3.9.0).
+# Its scripts/ciwf-run needs Python 3.11+ with PyYAML, or uv or mise: ubuntu-latest ships
+# python3-yaml on Python 3.12, while ubuntu-22.04 has Python 3.10 and neither fallback.
+PUBLISH_HOMEBREW_RUNNER = "ubuntu-latest"
+
+
+def test_the_homebrew_job_runs_on_the_runner_the_action_documents(workflow):
+    assert workflow["jobs"]["publish-homebrew-formula"]["runs-on"] == PUBLISH_HOMEBREW_RUNNER
+
+
 def test_the_homebrew_job_holds_no_write_permission_on_this_repository(workflow):
     job = workflow["jobs"]["publish-homebrew-formula"]
     assert workflow["permissions"] == {"contents": "read"}

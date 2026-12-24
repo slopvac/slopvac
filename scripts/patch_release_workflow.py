@@ -604,7 +604,7 @@ _TAP_JOB_NEW = (
     needs:
       - plan
       - host
-    runs-on: "ubuntu-22.04"
+    runs-on: "ubuntu-latest"
 """
     + "%s"
     + """\
