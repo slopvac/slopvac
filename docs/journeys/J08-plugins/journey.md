@@ -1,9 +1,9 @@
 ---
 id: J08
 title: Add, trust and publish plugins
-version: 5
+version: 6
 status: draft
-last_reviewed: 2026-12-13
+last_reviewed: 2026-12-25
 actors: [cli-user, plugin-author]
 surfaces: [plugins]
 interfaces: [cli-rc-wheel]
@@ -757,7 +757,7 @@ while True:
         break
     method = msg.get("method")
     if method == "initialize":
-        send({"jsonrpc": "2.0", "id": msg["id"], "result": {"protocolVersion": 1, "pluginInfo": "hookdemo", "capabilities": caps, "limits": limits}})
+        send({"jsonrpc": "2.0", "id": msg["id"], "result": {"protocolVersion": 1, "pluginInfo": {"name": "hookdemo", "version": "0.1.0"}, "capabilities": caps, "limits": limits}})
     elif method == "reporter/render":
         send({"jsonrpc": "2.0", "id": msg["id"], "result": {"output": "hookdemo-report\n", "media_type": "text/plain"}})
     elif method == "shutdown":
@@ -842,6 +842,30 @@ if [ -e cache.keep ]; then cp cache.keep "$CACHE"; else rm -f "$CACHE"; fi
 - **Expect (negative):** a revoked plugin is not usable because it is trusted, and neither command fetches the list: both run under `"$DENY"`. A list that does not verify gives `revocation-cache-invalid` instead (`docs/contract/policies.md`), so the `plugin-revoked` exit proves that the signature of the fixture verified against the compiled release key.
 - **Trace:** `docs/contract/policies.md:601` (`plugin-revoked`: `plugins sync` and the synced-plugin load refuse a locked artifact that the cached list names, "also when its hash is trusted"), `docs/contract/policies.md` section 1.7 and the `revocation-cache-invalid` row (the cache is read offline, never refreshed), `docs/contract/threat-model.md` R3, `crates/slopvac/tests/it/synced_signature.rs:585-640` (the same refusal at the library level). A list that the release root signs is the only one the candidate accepts, so P8 supplies it.
 
+### S39 -- Give each config its own data plugin set {#S39}
+
+- **Do:** put a data plugin in a nested config only, trust it, and lint a document under each config alone and then both in one run.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j08"; cd "$J"; rm -rf pc; mkdir pc; cd pc; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+mkdir sub other; printf 'Utilize the tool.\n' > sub/u.md; cp sub/u.md other/u.md
+"$SLOPVAC" plugins new demo-data --dir sub/plug/demo-data > /dev/null
+printf 'schema_version = 3\n' > sub/slopvac.toml
+(cd sub && sv_run "add" ../o.txt "$DENY" "$SLOPVAC" plugins add demo-data --source plug/demo-data && sv_run "trust" ../o.txt "$DENY" "$SLOPVAC" plugins trust demo-data)
+ls sub/.slopvac/plugins.lock > /dev/null && test ! -e .slopvac && echo "lock under sub only"
+for d in sub other; do
+  rc=0; "$DENY" "$SLOPVAC" lint $d/u.md --format json > l.json 2> l.err || rc=$?
+  "$VENV/bin/python" -c 'import json,sys; d=json.load(open("l.json")); print(sys.argv[1], sys.argv[2], sorted({f["rule_id"] for x in d["documents"] for f in x["findings"] if f["plugin"] == "demo-data"}))' $d $rc
+done
+rc=0; "$DENY" "$SLOPVAC" lint sub/u.md other/u.md --format json > l.json 2> l.err || rc=$?
+"$VENV/bin/python" -c 'import json,sys; d=json.load(open("l.json")); print("both", sys.argv[1], [(x["path"], len([f for f in x["findings"] if f["plugin"] == "demo-data"])) for x in d["documents"]])' $rc
+```
+
+- **Expect:** `add exit=0`, `trust exit=0` and `lock under sub only`: the lock sits under the nested config and the root has none. Then `sub 0 ['demo-data:words.utilize']`: a document under the nested config takes the plugin of that config. `other 0 []`: a document under the root config, which lists no plugin, gets no finding of it. `both 0 [('sub/u.md', 1), ('other/u.md', 0)]`: one run over both documents applies the plugin to the first only.
+- **Expect (negative):** the plugin of the nested config does not apply to a document outside that config, and no run reaches the network.
+- **Trace:** `docs/contract/config.md` section 1.3.5 (a data-plugin run: each input takes `[[plugins]]` from its own effective config and the lock under the root of its nearest config; inputs with one nearest config share one load). Behaviour of 3.0 after #1712 (per-file config slice 3).
+
 ## Success criteria
 
 - SC1: The refusals of S3, S14, S15, S16, S24 and S28 give the exit code and the code that each Expect names. 0 files change in the trust store (S14, S15), the plugin directory (S3, S16), or the config and lock (S24).
@@ -851,6 +875,7 @@ if [ -e cache.keep ]; then cp cache.keep "$CACHE"; else rm -f "$CACHE"; fi
 - SC5: No step pushes a plugin (S31 runs `plugins publish` only to its refusals), and no step but S32 and S33 reaches the network. Every other step that adds, syncs, trusts or lints with a plugin runs under `"$DENY"`, and S19 ends with exit 2 for `sync`, `search` and `update`.
 - SC6: S26 refuses a changed plugin tree in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
 - SC9: S38 refuses the revoked, trusted plugin in 2 of 2 commands (`sync`, `lint`) with `plugin-revoked`, from the cache alone and with the network denied.
+- SC10: S39 applies a data plugin of a nested config to the documents under that config and to no other document, in 1 run over both and in 2 separate runs.
 - SC8: S32 locks the plugin by id with a verified signature and 1 provenance floor, and S33 moves the lock from the old to the later version. S34 refuses the unsigned entry in 3 of 3 commands, and S35 moves 1 pin to the new key.
 - SC7: S29 gives 3 listings for the 2 extra indexes with both `acme/terms-plus` entries marked `conflicting`, `--index` limits the result to one index, and `--json` equals `--format json` byte for byte. S30 and S31 exit 2 with the documented code for every refusal, and push nothing.
 
@@ -900,3 +925,6 @@ if [ -e cache.keep ]; then cp cache.keep "$CACHE"; else rm -f "$CACHE"; fi
 - **Δ4** 2026-12-24 · S32, +S38 · behavior-change
   S32 tests the namespace refusal in a fresh project, because a configured id is refused before namespace resolution. S38 proves that a cached, release-signed revocation list overrides existing trust offline.
   Evidence: `docs/contract/plugins.md:175-180`, `docs/contract/policies.md:601` · by: journey-scribe (intent-gated)
+- **Δ5** 2026-12-25 · +S39, S36 · behavior-change
+  S39 covers the plugin sets of #1712, one data plugin set for each config. S36 now answers `initialize` with the object form of `pluginInfo` (`name` and `version`) that the schema requires.
+  Evidence: `docs/contract/config.md` section 1.3.5, `schemas/v3/plugin-protocol.schema.json` · by: journey-scribe (intent-gated)

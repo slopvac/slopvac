@@ -503,7 +503,7 @@ sv_run "no provider" o.txt RV --reviewer-model m1; code
 
 ### S20 -- Plan, apply and remove a plugin recipe {#S20}
 
-- **Do:** build a scripted recipe plugin that plans two files, `notes/recipe.md` and `.github/workflows/slop.yml`. Trust it and list `rcp:rec` under `[hooks] recipes`. Plan with `--diff --root`, apply, apply again with `--allow-path` for the workflow file, and remove with the journal.
+- **Do:** build a scripted recipe plugin that plans two files, `notes/recipe.md` and `.github/workflows/slop.yml`. Trust it and list `rcp:rec` under `[hooks] recipes`. Plan with `--diff --root`, with and without `--allow-path` for the workflow file, apply, apply again with `--allow-path`, and remove with the journal, without and with the flag.
 
 ```sh
 . "$JLIB"
@@ -522,13 +522,15 @@ printf '\n[hooks]\nrecipes = ["rcp:rec"]\n' >> slopvac.toml
 code() { grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1; }
 files() { find . -type f -not -path './.git/*' -not -path './plug/*' -not -path './.slopvac/*' -not -name o.txt -not -name slopvac.toml | sort | tr '\n' ' '; echo; }
 SU() { env HTTPS_PROXY=http://127.0.0.1:9 "$SLOPVAC" --offline setup "$@"; }
-sv_run "plan" o.txt SU rcp:agents --diff --root .; files
+sv_run "plan" o.txt SU rcp:agents --diff --root .; code; files
+sv_run "plan allowed" o.txt SU rcp:agents --diff --root . --allow-path .github/workflows/slop.yml; code; files
 sv_run "apply" o.txt SU rcp:agents --apply --root .; code; files
 sv_run "allow" o.txt SU rcp:agents --apply --root . --allow-path .github/workflows/slop.yml; code; files
 sv_run "remove" o.txt SU rcp:agents --remove --root .; code; files
+sv_run "remove allowed" o.txt SU rcp:agents --remove --root . --allow-path .github/workflows/slop.yml; code; files
 ```
 
-- **Expect:** `validate exit=0`, `add exit=0` and `trust exit=0`. `plan exit=0`, and the file list is empty: the plan writes nothing, and its text shows the content of both files. `apply exit=2` with `error[recipe-path-needs-allow]`, and an empty file list: a plan that holds a file the path policy holds back writes none of its files. `allow exit=0` and the list `./.github/workflows/slop.yml ./notes/recipe.md`. `remove exit=0` and an empty list: the journal names the files the recipe wrote, and removal deletes exactly those.
+- **Expect:** `validate exit=0`, `add exit=0` and `trust exit=0`. `plan exit=2` with `error[recipe-path-needs-allow]`, and an empty file list: the path policy runs when the plan is checked, so a plan that holds a file the policy holds back is refused before anything is shown. `plan allowed exit=0`, no error code and an empty file list: with the flag the plan writes nothing. `apply exit=2` with `error[recipe-path-needs-allow]`, and an empty file list. `allow exit=0` and the list `./.github/workflows/slop.yml ./notes/recipe.md`. `remove exit=2` with `error[recipe-path-needs-allow]`: removing a file on an `--allow-path` row needs the same flag again, and the list keeps `./.github/workflows/slop.yml`. `remove allowed exit=0` and an empty list: the journal names the files the recipe wrote, and removal deletes exactly those.
 - **Expect (negative):** the `apply` without `--allow-path` leaves no `notes/recipe.md`: the refusal comes before the first write.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--apply`, `--diff`, `--allow-path`, `--remove`, `--root`), `docs/contract/plugin-protocol.md` section 11 (the setup journal and `recipe-path-needs-allow`, `recipe-remove-unowned`), `docs/reference/error-codes.json` (`recipe-path-needs-allow`). Behaviour of 3.0 after #1611 and #1618.
 

@@ -368,7 +368,19 @@ severity: P2
 
 status: fixed
 
-**Resolution.** The cause was the wrapper: `unshare --map-root-user` shows root-owned directories as owned by `nobody`, so the trusted-directory check refused every path. The wrapper of `docs/journeys/README.md` now denies IP egress without a user namespace (bead `slopvac-8l4.23.201`). J11 S12 to S14 rerun under it match the unsandboxed result. J18 S5 is not yet rerun under it.
+**Resolution.** The cause was the wrapper: `unshare --map-root-user` shows root-owned directories as owned by `nobody`, so the trusted-directory check refused every path. The wrapper of `docs/journeys/README.md` now denies IP egress without a user namespace (bead `slopvac-8l4.23.201`). J11 S12 to S14 rerun under it match the unsandboxed result. The sweep before rc.11 reran, against a build of `origin/main` at `8fb4516e2`, the `"$DENY"` steps of J06 (S13), J08 (S19 to S31, S36, S37), J09 (S11 to S13, S18), J10 (S18) and J18 (S5, with the Python SDK built from the checkout). Each starts its plugin or finds `gh` as without the wrapper. J10 S19 and S20 start their plugin without `"$DENY"`: S19 sets every proxy variable to a closed port and S20 passes `--offline`. That is a substitute guard, and it does not establish sandbox containment (`docs/contract/config.md:115`). J10 S21 runs `prime` without `"$DENY"`. None of the three ran under the wrapper (`not run`: the steps have no `"$DENY"` before the call).
+
+unconfirmed: found in the authoring check against a debug build of `origin/main`, not in a candidate run, because the candidate `3.0.0rc10` has no `[hooks]`.
+
+**Summary.** With `hk` locked, trusted and routed, `"$DENY" "$SLOPVAC" lint t.md --format json` exits 2 and lists two `plugin-spawn-failed` entries under `unchecked`, whose messages name `hk:mark` and `hk:words`, and the plugin's start marker gets no line. The same command without `"$DENY"` passes, and `"$DENY" hk/plugin.py` starts the plugin. `"$DENY"` on Linux is `unshare --map-root-user --net`. The report gives no detail, so the cause is not known. The setup the launcher of `crates/slopvac-plugins/src/launch.rs` runs before it starts the plugin is one place to look; no test confirmed it, and the behaviour outside this setup is not known.
+
+**Repro.** J18 P3 and S1 to S4, then S5 with `"$DENY"` before `"$SLOPVAC"`.
+
+**Expected vs observed.** Expected: the tagger runs, `contexts_seen` holds `code` and the exit is 1, from the core findings. Observed: exit 2, two `plugin-spawn-failed` entries in `unchecked`, no plugin process.
+
+**Evidence.** The authoring evidence of `docs/journeys/J18-plugin-hooks/runs/2026-12-22T19-49Z.md`.
+
+**Triage rationale.** No contract says whether a plugin must start inside a user namespace without network. A maintainer decides whether this is a defect of the launcher or a supported limit, and whether the error should name the cause.
 
 ## JV-0020 -- `lint` does not read `.slopvac/terms.toml` unless `terms.files` names it
 
@@ -383,19 +395,19 @@ severity: P2
 flag: product-decision
 -->
 
-status: open
+status: fixed
 
-unconfirmed: found in the authoring check against a debug build of `origin/main`, not in a candidate run, because the candidate `3.0.0rc10` has no `[hooks]`.
+**Resolution.** #1644 makes `lint` read `.slopvac/terms.toml` by default. J07 S13 rerun against `origin/main` at `8fb4516e2` prints `default exit=0` and `[('core:terms.casing', 1, 22)]`.
 
-**Summary.** With `hk` locked, trusted and routed, `"$DENY" "$SLOPVAC" lint t.md --format json` exits 2 and lists two `plugin-spawn-failed` entries under `unchecked`, whose messages name `hk:mark` and `hk:words`, and the plugin's start marker gets no line. The same command without `"$DENY"` passes, and `"$DENY" hk/plugin.py` starts the plugin. `"$DENY"` on Linux is `unshare --map-root-user --net`. The report gives no detail, so the cause is not known. The setup the launcher of `crates/slopvac-plugins/src/launch.rs` runs before it starts the plugin is one place to look; no test confirmed it, and the behaviour outside this setup is not known.
+**Summary.** `slopvac terms check` reads `.slopvac/terms.toml` by default, and `slopvac lint` does not. With the term `Zorblax` only in `.slopvac/terms.toml`, `terms check z.md` reports `zorblax -> Zorblax` and exits 1, and `lint z.md --category terms --format json` reports no finding. With `[terms] files = [".slopvac/terms.toml"]` in `slopvac.toml`, `lint` reports `core:terms.casing` at the same position. The same holds on a local build of origin/main `dc1da624`. J07/S6 did not show it, because its terms are also built in.
 
-**Repro.** J18 P3 and S1 to S4, then S5 with `"$DENY"` before `"$SLOPVAC"`.
+**Repro.** Replay step J07/S13 of the journey against `slopvac==3.0.0rc10`.
 
-**Expected vs observed.** Expected: the tagger runs, `contexts_seen` holds `code` and the exit is 1, from the core findings. Observed: exit 2, two `plugin-spawn-failed` entries in `unchecked`, no plugin process.
+**Expected vs observed.** Expected: `default exit=0` and `[('core:terms.casing', 1, 22)]`. Observed: `default exit=0` and `[]`.
 
-**Evidence.** The authoring evidence of `docs/journeys/J18-plugin-hooks/runs/2026-12-22T19-49Z.md`.
+**Evidence.** `docs/journeys/J07-terms/runs/2026-12-22T19-40Z.md`, section S13. `crates/slopvac/src/lint_terms.rs:136-175`: `inputs` reads only the paths of `terms.files` and `terms.blocklists`; no code outside `crates/slopvac-terms` names `.slopvac/terms.toml`.
 
-**Triage rationale.** No contract says whether a plugin must start inside a user namespace without network. A maintainer decides whether this is a defect of the launcher or a supported limit, and whether the error should name the cause.
+**Triage rationale.** `docs/contract/plugins.md` section 6 (line 119: "The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge") and `README.md:130` ("Terms live in `.slopvac/terms.toml` ... A term sets the spelling that the casing rule checks") say that `lint` reads the project file. The code reads it only through `terms.files`, and no change record says which is intended. A maintainer decides whether `lint` reads the default file or the documents name `terms.files`.
 
 ## JV-0015 -- The README that the site links pins an older candidate than the one it describes
 
@@ -421,16 +433,6 @@ status: open
 
 **Triage rationale.** Intent evidence: `docs/guides/quick-start.md` sends the reader to the README for installation, and the README's install table names a pinned candidate until 3.0.0. Nothing states that the pin may lag the tag, so the stale pin is a suspected regression of the release step that bumps it.
 
-**Summary.** `slopvac terms check` reads `.slopvac/terms.toml` by default, and `slopvac lint` does not. With the term `Zorblax` only in `.slopvac/terms.toml`, `terms check z.md` reports `zorblax -> Zorblax` and exits 1, and `lint z.md --category terms --format json` reports no finding. With `[terms] files = [".slopvac/terms.toml"]` in `slopvac.toml`, `lint` reports `core:terms.casing` at the same position. The same holds on a local build of origin/main `dc1da624`. J07/S6 did not show it, because its terms are also built in.
-
-**Repro.** Replay step J07/S13 of the journey against `slopvac==3.0.0rc10`.
-
-**Expected vs observed.** Expected: `default exit=0` and `[('core:terms.casing', 1, 22)]`. Observed: `default exit=0` and `[]`.
-
-**Evidence.** `docs/journeys/J07-terms/runs/2026-12-22T19-40Z.md`, section S13. `crates/slopvac/src/lint_terms.rs:136-175`: `inputs` reads only the paths of `terms.files` and `terms.blocklists`; no code outside `crates/slopvac-terms` names `.slopvac/terms.toml`.
-
-**Triage rationale.** `docs/contract/plugins.md` section 6 (line 119: "The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge") and `README.md:130` ("Terms live in `.slopvac/terms.toml` ... A term sets the spelling that the casing rule checks") say that `lint` reads the project file. The code reads it only through `terms.files`, and no change record says which is intended. A maintainer decides whether `lint` reads the default file or the documents name `terms.files`.
-
 ## JV-0021 -- A language server document over the 64 MiB cap ends the session instead of giving `document-too-large`
 
 <!-- journey-finding
@@ -444,7 +446,9 @@ severity: P3
 flag: product-decision
 -->
 
-status: open
+status: fixed
+
+**Resolution.** #1644 raises the frame cap above the document cap, so the notice can fire. J09 S16 rerun against `origin/main` at `8fb4516e2` prints `big exit=0`, `diagnostics big.md count=1 codes=document-too-large` and `server-exit=0`.
 
 **Summary.** `docs/contract/policies.md` line 220 says that the language server drops a document over 64 MiB and publishes the notice `document-too-large` instead of findings. A `didOpen` with a document of 64 MiB and one byte makes the server stop: with `eof` after the open it exits 2 with `error[lsp-io-failed]: language server input or output failed: invalid data`, and with `shutdown` the client waits 30 s for a reply and gives up (exit 3).
 

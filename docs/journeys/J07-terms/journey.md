@@ -292,7 +292,7 @@ printf 'schema_version = 3\n\n[terms]\nfiles = []\n' > slopvac.toml
 rc=0; "$SLOPVAC" lint z.md --category terms --format json > e.json 2> e.err || rc=$?; echo "empty exit=$rc"; ids e.json
 ```
 
-- **Expect:** `check exit=1` with the position `1:22`. `default exit=0` and `[('core:terms.casing', 1, 22)]`: one warning keeps the run above the score gate, so the exit stays 0. The project file `.slopvac/terms.toml` merges with the terms of plugins and styles (`docs/contract/plugins.md` section 6, line 119), and `README.md:130` says that terms live there and set the spelling that the casing rule checks. `named exit=0` with the same list. `other exit=0` and `[]`: a `terms.files` list replaces the default file. `empty exit=0` and `[]`: `files = []` reads no terms file. <!-- 3.0: bead slopvac-8l4.9.214.15 (terms default), PR #1644 -->
+- **Expect:** `check exit=1` with the position `1:22`. `default exit=0` and `[('core:terms.casing', 1, 22)]`: one warning keeps the run above the score gate, so the exit stays 0. The project file `.slopvac/terms.toml` merges with the terms of plugins and styles (`docs/contract/plugins.md` section 6, line 119), and `README.md:130` says that terms live there and set the spelling that the casing rule checks. `named exit=0` with the same list. `other exit=0` and `[]`: a `terms.files` list replaces the default file. `empty exit=0` and `[]`: `files = []` reads no terms file.
 - **Expect (negative):** `lint` does not need a `terms.files` entry to read `.slopvac/terms.toml`, so the default run is not clean.
 - **Trace:** `docs/contract/plugins.md` section 6, `README.md` (terms), PR #1644 (lint reads `.slopvac/terms.toml` when `terms.files` is not set; a list replaces it). Finding JV-0020.
 

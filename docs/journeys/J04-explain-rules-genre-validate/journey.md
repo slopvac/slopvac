@@ -355,7 +355,7 @@ cd "$JROOT/work/j04"
 "$SLOPVAC" rules --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r), sum(x["url"].startswith("https://slopvac.dev/v3/rules/") for x in r))'
 ```
 
-- **Expect:** the ids are `"https://slopvac.dev/schemas/v3/config.schema.json"` and `"https://slopvac.dev/schemas/v3/frontmatter.schema.json"`, and the config schema has a `hooks` property, `{"$ref":"#/$defs/Hooks"}`. The rule page is `"https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"`. The last line is `243 243`: every rule page is on `slopvac.dev`. <!-- 3.0: PR #1644 (every build profile embeds the docs base of docs/site.toml) -->
+- **Expect:** the ids are `"https://slopvac.dev/schemas/v3/config.schema.json"` and `"https://slopvac.dev/schemas/v3/frontmatter.schema.json"`, and the config schema has a `hooks` property, `{"$ref":"#/$defs/Hooks"}`. The rule page is `"https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"`. The last line is `243 243`: every rule page is on `slopvac.dev`.
 - **Expect (negative):** no id and no rule page names the retired `slopvac.github.io` host.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`[hooks]`). PR #1624 moved the site and the schema ids to `slopvac.dev`, and PR #1644 reads the docs base from `docs/site.toml` in every build profile.
 
