@@ -96,7 +96,9 @@ jobs:
       id-token: write
     with:
       # The tool list of mise.toml: `rust` is the toolchain that rust-toolchain.toml pins (1.100.1).
-      setup: '{"tools":"rust","install":"none"}'
+      # `cache-key` keeps this job's rust-cache apart from the exec job's: both run as the job
+      # `simulation`, build with another profile, and main saves one cache per key.
+      setup: '{"tools":"rust","install":"none","cache-key":"benches"}'
       # The block installs cargo-codspeed 6.2.0, the version of codspeed-divan-compat in Cargo.lock.
       cargo-codspeed: 6.2.0
       # Simulation alone on a pull request (`pr-mode` replaces `mode` there); Memory runs on a push
@@ -128,7 +130,7 @@ jobs:
       contents: read
       id-token: write
     with:
-      setup: '{"tools":"rust","install":"none"}'
+      setup: '{"tools":"rust","install":"none","cache-key":"exec"}'
       # Simulation alone on a pull request (`pr-mode` replaces `mode` there); Memory runs on a push
       # to main, the nightly run, a release candidate and a dispatch.
       mode: simulation,memory

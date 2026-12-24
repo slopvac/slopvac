@@ -27,6 +27,10 @@ that no workspace crate owns, or an unknown event selects everything: this scrip
 less than it can prove safe. Every `exec` entry runs the `slopvac` binary, so a change to any
 crate that binary builds on selects all of them; only a change to a fixture narrows the choice.
 
+Two kinds of file in a crate directory reach no benchmark build of another crate: `tests/`
+compiles only under `cargo test`, and `benches/` only into the benchmark binary of that crate.
+A change there selects nothing, or only the family that owns the benchmark file.
+
 Inputs, from the environment:
   EVENT_NAME   the GitHub event; only `pull_request` is ever narrowed
   BASE_REV     the pull request's base: `HEAD^1`, the first parent of the merge commit
@@ -159,8 +163,15 @@ def affected(
     reads: Iterable[str],
     graph: Mapping[str, set[str]],
     directories: Mapping[str, str],
+    bench_crate: str | None = None,
 ) -> bool:
-    """Whether a diff can move something that depends on `crates` and reads `reads`."""
+    """Whether a diff can move something that depends on `crates` and reads `reads`.
+
+    A file under a crate's `tests/` compiles only under `cargo test`, and a file under its
+    `benches/` only into that crate's own benchmark binary, named by `bench_crate`. Neither
+    reaches the other builds, so they do not count for a crate that merely depends on the one
+    that holds them.
+    """
     if paths is None or touches(paths, GLOBAL_PATHS):
         return True
     # A path under `crates/` that no workspace crate owns, such as a deleted crate, has an
@@ -170,7 +181,10 @@ def affected(
         return True
     members = set().union(*(closure(c, graph) for c in crates))
     embedded = [p for m in sorted(members) for p in EMBEDDED_INPUTS.get(m, ())]
-    return touches(paths, [directories[m] for m in members]) or touches(paths, [*embedded, *reads])
+    unbuilt = [directories[m] + "tests/" for m in directories]
+    unbuilt += [directories[m] + "benches/" for m in directories if m != bench_crate]
+    built = [p for p in paths if not p.startswith(tuple(unbuilt))]
+    return touches(built, [directories[m] for m in members]) or touches(paths, [*embedded, *reads])
 
 
 def plan(event: str, paths: Sequence[str] | None, root: Path = ROOT) -> dict[str, object]:
@@ -185,7 +199,9 @@ def plan(event: str, paths: Sequence[str] | None, root: Path = ROOT) -> dict[str
             "exec_entries": [e.name for e in EXEC_ENTRIES],
             "exec_build": EXEC_BUILD,
         }
-    chosen = [f for f in FAMILIES if affected(paths, (f.crate,), f.reads, graph, directories)]
+    chosen = [
+        f for f in FAMILIES if affected(paths, (f.crate,), f.reads, graph, directories, f.crate)
+    ]
     entries = [
         e.name for e in EXEC_ENTRIES if affected(paths, (EXEC_BINARY,), e.reads, graph, directories)
     ]
