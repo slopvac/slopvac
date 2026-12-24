@@ -12,8 +12,9 @@ wire with the case's `expect`:
   entry of a batch), the numeric `code` and the `slopvac_code`. A success names the `value`.
   A batch hook's `expect` is one outcome for every document, or a list with one outcome per
   document. Each SDK compares the whole ordered list of entries, ids included, so a dropped,
-  reordered or misattributed entry fails. `by_document` gives a document of the batch its own
-  `reply` or `raise`, which is how a case has one document fail beside one that succeeds.
+  reordered or misattributed entry fails. `by_document` sets a separate `reply`
+  or `raise` for one document of the batch, so a case can have one document fail beside one
+  that succeeds.
 - `offline: true` runs the case on a session that the host initialized offline. `cancel: true`
   has the host send `$/cancelRequest` right behind the request, and the handler holds the
   request until its context reports the cancel (bounded at 10 s), so the driver answers
