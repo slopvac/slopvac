@@ -14,8 +14,8 @@ not from the binary's current output.
 from __future__ import annotations
 
 import copy
-import re
 import os
+import re
 import subprocess
 from pathlib import Path
 
