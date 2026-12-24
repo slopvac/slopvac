@@ -333,6 +333,27 @@ impl Run {
         self.notices.extend(rules.settings_ignored());
     }
 
+    /// Record a named input that the config's `exclude` covers. A named file of a hook-mapped
+    /// kind is skipped with its reason (hook wiring design, section 2); any other gets an info
+    /// notice that names the pattern. A walked file is dropped silently.
+    fn named_excluded(&mut self, shown: &str, extracted: bool, config: &LoadedConfig, rel: &Path) {
+        if extracted {
+            self.skip_unsupported(shown, &slopvac_engine::discover::excluded_reason());
+            return;
+        }
+        let Some(pattern) = config.excluded_by(rel) else {
+            return;
+        };
+        let text = EngineMessage::InputExcluded {
+            shown: shown.to_owned(),
+            pattern,
+        };
+        if let Ok(message) = NoticeMessage::try_from_catalog(&text) {
+            self.notices
+                .push(Notice::from_catalog(NoticeLevel::Info, message).with_path(shown));
+        }
+    }
+
     /// Record an input that no reader handles.
     fn skip_unsupported(&mut self, shown: &str, reason: &str) {
         let unsupported = EngineMessage::InputUnsupported {
@@ -839,7 +860,7 @@ fn prepare(
         .with_reporter(request.reporter.clone())
         .with_upgrade(request.upgrade.clone());
     let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
-    let targets = discover_targets(request, &rules);
+    let targets = discover_targets(request, &rules, &configs);
     if purpose == Purpose::Match {
         run.refusal = out_names_input(request, &targets);
         if run.refusal.is_some() {
@@ -937,6 +958,7 @@ struct TargetFiles {
 fn discover_targets(
     request: &LintRequest,
     rules: &Catalog,
+    configs: &Configs<'_>,
 ) -> Vec<Result<TargetFiles, DiscoverError>> {
     let mapped = rules.extractor_suffixes();
     let selection = if request.code_comments {
@@ -953,7 +975,8 @@ fn discover_targets(
                 Options::default()
                     .with_selection(selection)
                     .with_binary(true)
-                    .with_extracted(mapped.clone()),
+                    .with_extracted(mapped.clone())
+                    .with_prune_defaults(walk_is_config_less(request, configs, target)),
             )?;
             Ok(TargetFiles {
                 files: found
@@ -968,6 +991,14 @@ fn discover_targets(
             })
         })
         .collect()
+}
+
+/// Whether `target` is a directory that no config governs. Its walk prunes the directories of
+/// the built-in `exclude` list, which only a config can replace. A config that fails to load is
+/// not config-less: the run reports that failure and the walk stays whole.
+fn walk_is_config_less(request: &LintRequest, configs: &Configs<'_>, target: &Path) -> bool {
+    let dir = request.root.join(target);
+    dir.is_dir() && matches!(configs.of(&dir), Ok(None))
 }
 
 /// Check every config the run reaches against the catalogue, even when no input is left to
@@ -1461,8 +1492,8 @@ impl Collector<'_> {
     }
 }
 
-/// Whether the config of `file` excludes it. A named file that `exclude` covers is skipped
-/// with its reason (hook wiring design, section 2). A walked one is dropped silently.
+/// Whether the config of `file` excludes it. A named file that `exclude` covers is recorded
+/// by [`Run::named_excluded`]. A walked one is dropped silently.
 fn excluded(
     config: Option<&(Arc<LoadedConfig>, PathBuf)>,
     file: &DiscoveredFile,
@@ -1475,8 +1506,8 @@ fn excluded(
     if !loaded.is_excluded(rel) {
         return false;
     }
-    if file.kind == FileKind::Extracted && file.named {
-        run.skip_unsupported(shown, &slopvac_engine::discover::excluded_reason());
+    if file.named {
+        run.named_excluded(shown, file.kind == FileKind::Extracted, loaded, rel);
     }
     true
 }

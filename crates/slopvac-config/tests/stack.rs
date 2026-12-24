@@ -429,6 +429,10 @@ fn the_resolved_default_exclude_list_is_pinned_as_literals() {
             "**/.venv/**",
             "**/dist/**",
             "**/build/**",
+            "**/venv/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
             "**/CHANGELOG.md",
             "**/.git/**",
         ]))

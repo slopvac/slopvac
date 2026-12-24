@@ -14,15 +14,12 @@ fn write(root: &Path, rel: &str) {
     fs::write(path, "Text.\n").unwrap();
 }
 
-/// A project whose config has no excludes, so only the walk's own pruning drops a file.
+/// A project whose config keeps the default `exclude`, which leaves out the dependency and build
+/// directories: `lint` drops those files by the config and `validate` prunes them in its walk.
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn project(files: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(
-        dir.path().join("slopvac.toml"),
-        "schema_version = 3\nexclude = []\n",
-    )
-    .unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
     for f in files {
         write(dir.path(), f);
     }

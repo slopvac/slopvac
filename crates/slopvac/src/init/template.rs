@@ -136,7 +136,9 @@ impl Ctx<'_> {
                 }
                 let _ = writeln!(out, "{mark}]");
             }
-            _ => out.push_str(&format!("{line}\n")),
+            _ => {
+                let _ = writeln!(out, "{line}");
+            }
         }
     }
 

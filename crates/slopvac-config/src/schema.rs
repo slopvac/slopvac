@@ -457,6 +457,10 @@ pub(crate) const DEFAULT_EXCLUDE: &[&str] = &[
     "**/.venv/**",
     "**/dist/**",
     "**/build/**",
+    "**/venv/**",
+    "**/vendor/**",
+    "**/target/**",
+    "**/__pycache__/**",
     "**/CHANGELOG.md",
     "**/.git/**",
 ];

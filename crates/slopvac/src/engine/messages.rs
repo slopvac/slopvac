@@ -31,6 +31,15 @@ pub(crate) enum EngineMessage {
         /// Why no reader takes it: the discovery's reason or [`InputPhrase::NoParser`].
         reason: String,
     },
+    /// An input that the command line names, and that the config's `exclude` covers.
+    #[code("input-excluded")]
+    #[text("{shown}: not checked, the config's `exclude` pattern `{pattern}` covers it")]
+    InputExcluded {
+        /// The input, as shown in the report.
+        shown: String,
+        /// The pattern of `exclude`, as the config states it.
+        pattern: String,
+    },
     /// Part of the check of a document did not run. The heading of the error. The notice message
     /// follows it, after a space the call site writes.
     #[code("check-incomplete")]

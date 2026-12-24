@@ -315,7 +315,14 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
                 .standard_filters(false)
                 .hidden(false)
                 .follow_links(false)
-                .filter_entry(|e| walk_admits(e.depth(), e.file_type(), e.file_name()))
+                .filter_entry({
+                    let root = p.clone();
+                    move |e| {
+                        walk_admits(e.depth(), e.file_type(), e.file_name())
+                            && !(e.file_type().is_some_and(|t| t.is_dir())
+                                && crate::prune::prunes_by_default(&root, e.path()))
+                    }
+                })
                 .build()
             {
                 match entry {

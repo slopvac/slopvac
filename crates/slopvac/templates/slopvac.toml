@@ -22,6 +22,10 @@ schema_version = 3
 #   "**/.venv/**",
 #   "**/dist/**",
 #   "**/build/**",
+#   "**/venv/**",
+#   "**/vendor/**",
+#   "**/target/**",
+#   "**/__pycache__/**",
 #   "**/CHANGELOG.md",
 #   "**/.git/**",
 # ]

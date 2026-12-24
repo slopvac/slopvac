@@ -85,8 +85,27 @@ fn walk_skips_build_vendor_and_dependency_directories() {
     write(dir.path(), "build/generated.py", "");
     write(dir.path(), "node_modules/pkg/index.js", "");
     write(dir.path(), "image.bin", "");
-    let got = rel(dir.path(), &run(dir.path(), Selection::CodeComments));
+    let opts = Options {
+        selection: Selection::CodeComments,
+        prune_defaults: true,
+        ..Options::default()
+    };
+    let found = discover(&[dir.path().to_str().unwrap()], opts).unwrap();
+    let got = rel(
+        dir.path(),
+        &found.files.into_iter().map(|f| f.path).collect::<Vec<_>>(),
+    );
     assert_eq!(got, ["src/main.py"]);
+}
+
+#[test]
+fn walk_without_the_default_pruning_enters_dependency_directories_but_not_vcs_ones() {
+    let dir = TempDir::new().unwrap();
+    write(dir.path(), "src/main.py", "");
+    write(dir.path(), "vendor/third.py", "");
+    write(dir.path(), ".git/hook.py", "");
+    let got = rel(dir.path(), &run(dir.path(), Selection::CodeComments));
+    assert_eq!(got, ["src/main.py", "vendor/third.py"]);
 }
 
 #[test]

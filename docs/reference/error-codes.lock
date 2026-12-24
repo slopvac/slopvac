@@ -862,6 +862,7 @@ index-revocations-unavailable notice
 index-rollback notice
 index-signature-invalid notice
 index-unknown error
+input-excluded text
 input-not-utf8 error
 input-unreadable error
 input-unsupported error

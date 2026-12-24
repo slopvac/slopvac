@@ -7,7 +7,7 @@
 //!
 //! Rules carried over from the 2.x reference (`_expand_paths` in `pipeline.py`):
 //!
-//! - Directory walks skip [`SKIP_DIRS`] below the target, hidden directories are
+//! - Directory walks skip the version-control directories in [`SKIP_DIRS`] below the target, hidden directories are
 //!   walked, and symlinks met during a walk are never followed or listed.
 //! - A symlink named *as a target* is accepted (2.x #253): only symlinks found by
 //!   walking are rejected.
@@ -84,6 +84,11 @@ pub struct Options {
     /// the built-in kinds, which a mapped key never shares a suffix with. A code-comments
     /// selection ignores it.
     pub extracted: Vec<String>,
+    /// Prune the directories that the built-in `exclude` list covers during a directory walk.
+    /// Off by default. A caller sets it for a walk that no config governs, so such a walk
+    /// never enters `node_modules` or `build`. A walk under a config does not set it: the
+    /// config's own `exclude` replaces the list and filters the files after the walk.
+    pub prune_defaults: bool,
 }
 
 impl Options {
@@ -119,6 +124,13 @@ impl Options {
     #[must_use]
     pub fn with_extracted(mut self, suffixes: Vec<String>) -> Self {
         self.extracted = suffixes;
+        self
+    }
+
+    /// The same options with the default `exclude` directories pruned from a walk or not.
+    #[must_use]
+    pub const fn with_prune_defaults(mut self, prune: bool) -> Self {
+        self.prune_defaults = prune;
         self
     }
 
@@ -357,8 +369,12 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         .hidden(false)
         .follow_links(false);
     configure_gitignore(&mut builder, root, options.use_gitignore);
-    builder.filter_entry(|entry| {
+    let (walk_root, prune) = (root.to_path_buf(), options.prune_defaults);
+    builder.filter_entry(move |entry| {
         slopvac_fs::walk_admits(entry.depth(), entry.file_type(), entry.file_name())
+            && !(prune
+                && entry.file_type().is_some_and(|t| t.is_dir())
+                && slopvac_config::prunes_by_default(&walk_root, entry.path()))
     });
     let mut files: Vec<PathBuf> = Vec::new();
     for entry in builder.build() {
