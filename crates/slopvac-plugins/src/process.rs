@@ -1058,7 +1058,7 @@ mod unix {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        super::leader::lead(&mut command).spawn().ok()
+        crate::fork_fence::spawn(super::leader::lead(&mut command)).ok()
     }
 
     /// Collect the output of a helper from [`spawn_bounded`] by `deadline`,

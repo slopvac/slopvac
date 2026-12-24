@@ -1251,11 +1251,7 @@ fn run(
         .map_err(PyEnvError::io(PyenvPhrase::CreatingOutputFile.as_static()))?;
     let err = File::create(&err_path)
         .map_err(PyEnvError::io(PyenvPhrase::CreatingOutputFile.as_static()))?;
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(out)
-        .stderr(err)
-        .spawn()
+    let mut child = crate::fork_fence::spawn(cmd.stdin(Stdio::null()).stdout(out).stderr(err))
         .map_err(|e| PyEnvError::Step {
             step: step.to_owned(),
             status: PyenvPhrase::DidNotStart.as_static().into(),

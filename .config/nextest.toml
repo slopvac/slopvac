@@ -454,6 +454,7 @@ not test(/^perf_budget::/) & not (
     test(=pyenv::unix_only::tm50_a_new_pth_file_refuses_the_spawn)
   )) |
   (binary_id(slopvac-plugins::it) & test(=revoke::k20_rendezvous_stalled_after_both_fifos_connect_times_out)) |
+  (binary_id(slopvac-plugins::it) & test(=runner_start::stress::plugins_started_at_once_reach_initialize_in_every_round)) |
   (binary_id(slopvac-plugins::it) & (
     test(=sync::python::status_verifies_a_built_environment_with_the_full_check) |
     test(=sync::python::sync_passes_uv_the_pep_440_form_of_a_semver_requirement) |
