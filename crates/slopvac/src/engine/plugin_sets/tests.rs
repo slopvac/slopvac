@@ -217,16 +217,28 @@ fn two_under_cap_rule_sets_cross_the_run_rule_limit() {
 }
 
 /// The JIT allowance is the run's: `b`'s pattern takes the JIT when `b` loads alone, and runs
-/// on the interpreter when `a` used the allowance first. Both sets still load.
+/// on the interpreter when `a` used the allowance first. Both sets still load. A host whose
+/// PCRE2 has no JIT, as a direct compile shows, has no allowance to share; on any other host
+/// `b` alone must run on the JIT.
 #[test]
 fn two_sets_past_the_run_jit_allowance_still_lint() {
     let mut tree = Tree::new();
     tree.project("a", "alpha", &["alpha(?:word|term)s?"]);
     tree.project("b", "beta", &["beta(?:word|term)s?"]);
+    let host_jit = slopvac_pcre2::Regex::new(
+        "beta(?:word|term)s?",
+        slopvac_pcre2::Options::new().jit(true),
+    )
+    .unwrap()
+    .is_jit();
     let alone = prepared(&tree, Limits::default(), &["b"]);
     let (_, b_alone) = alone.of(Some(&tree.config("b"))).unwrap();
-    if plugin_jit(b_alone, "beta") != [true] {
-        // A target without a JIT has no allowance to share.
+    assert_eq!(
+        plugin_jit(b_alone, "beta"),
+        [host_jit],
+        "b alone takes the JIT exactly when the host has one"
+    );
+    if !host_jit {
         return;
     }
     let size = b_alone
