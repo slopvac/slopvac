@@ -226,8 +226,14 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
     let root = cwd();
     let discovery = Discovery::new(crate::lint_settings::presets());
     let extra: Vec<Assigned> = slopvac_context::assignments(m)
-        .and_then(|blocks| blocks.into_iter().map(Assigned::new).collect())
-        .map_err(|e| genre_error(m, e))?;
+        .map_err(|e| genre_error(m, e))
+        .and_then(|blocks| {
+            blocks
+                .into_iter()
+                .enumerate()
+                .map(|(index, block)| Assigned::new(index + 1, block))
+                .collect::<Result<Vec<_>, _>>()
+        })?;
     // One plugin set for the run, from the nearest config of the working directory, as `lint`
     // takes it.
     let root_config = discovery
@@ -309,15 +315,17 @@ struct Assigned {
 }
 
 impl Assigned {
-    fn new(block: slopvac_context::GenreAssignment) -> Result<Self, slopvac_context::Error> {
-        let files = slopvac_config::FilesMatcher::new(&block.files, Path::new("")).map_err(
-            |e| match e {
-                slopvac_config::FilesError::Pattern { pattern, source } => {
-                    slopvac_context::Error::Glob { pattern, source }
-                }
-                slopvac_config::FilesError::Set(source) => slopvac_context::Error::GlobSet(source),
-            },
-        )?;
+    /// Compile block `position` (one-based). A pattern that does not compile is refused by its
+    /// position and a fixed reason: the glob is a document path and is never echoed.
+    fn new(position: usize, block: slopvac_context::GenreAssignment) -> Result<Self, CliError> {
+        let files =
+            slopvac_config::FilesMatcher::new(&block.files, Path::new("")).map_err(|_| {
+                owned(&OwnersMessage::GenreFailed {
+                    detail: slopvac_messages::render(&OwnersMessage::AssignGlobInvalid {
+                        position,
+                    }),
+                })
+            })?;
         Ok(Self {
             files,
             genre: block.genre,

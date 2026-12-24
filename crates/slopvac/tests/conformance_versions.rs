@@ -313,7 +313,17 @@ mod conformance {
                 error.starts_with(&format!("{}]", refusal.code)),
                 "{refusal:?}: {shown}"
             );
-            assert!(error.contains("schema_version = 4"), "{refusal:?}: {shown}");
+            // A terms file's refusal names the field, never the value it holds.
+            let wanted = if refusal.code == "terms-invalid" {
+                "`schema_version` that is newer"
+            } else {
+                "schema_version = 4"
+            };
+            assert!(error.contains(wanted), "{refusal:?}: {shown}");
+            assert!(
+                refusal.code != "terms-invalid" || !error.contains("= 4"),
+                "{refusal:?}: {shown}"
+            );
             assert!(
                 error.contains("this build reads version 3"),
                 "{refusal:?}: {shown}"

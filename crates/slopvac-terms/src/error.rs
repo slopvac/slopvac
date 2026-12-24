@@ -67,7 +67,7 @@ pub enum ParseProblem {
 /// `Display` names the file, the place and the kind of problem, never a term, a key or other
 /// text the file holds, so the error can reach an error chain or a log (policies section 1.7).
 /// Some fields stay raw for a caller that matches on them; `Display` never shows those.
-#[derive(Debug, Error, PartialEq, Eq)]
+#[derive(Error, PartialEq, Eq)]
 pub enum TermsError {
     /// The file could not be read.
     #[error("{}", io_text(.path, .message))]
@@ -138,6 +138,57 @@ pub enum TermsError {
         /// The kind of problem, free of the entry's text.
         problem: EntryProblem,
     },
+}
+
+/// `Debug` redacts as `Display` does: it names the variant and the fixed fields, and never a raw
+/// key, an entry message, a parser message or a `schema_version` value.
+impl std::fmt::Debug for TermsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io { path, .. } => f
+                .debug_struct("Io")
+                .field("path", path)
+                .finish_non_exhaustive(),
+            Self::TooLarge { code, path, cap } => f
+                .debug_struct("TooLarge")
+                .field("code", code)
+                .field("path", path)
+                .field("cap", cap)
+                .finish(),
+            Self::Parse {
+                path, at, problem, ..
+            } => f
+                .debug_struct("Parse")
+                .field("path", path)
+                .field("at", at)
+                .field("problem", problem)
+                .finish_non_exhaustive(),
+            Self::MissingSchemaVersion { path } => f
+                .debug_struct("MissingSchemaVersion")
+                .field("path", path)
+                .finish(),
+            Self::SchemaVersion { path, .. } => f
+                .debug_struct("SchemaVersion")
+                .field("path", path)
+                .finish_non_exhaustive(),
+            Self::UnknownKey { path, parent, .. } => f
+                .debug_struct("UnknownKey")
+                .field("path", path)
+                .field("parent", parent)
+                .finish_non_exhaustive(),
+            Self::Entry {
+                path,
+                number,
+                problem,
+                ..
+            } => f
+                .debug_struct("Entry")
+                .field("path", path)
+                .field("number", number)
+                .field("problem", problem)
+                .finish_non_exhaustive(),
+        }
+    }
 }
 
 fn io_text(path: &str, message: &str) -> String {

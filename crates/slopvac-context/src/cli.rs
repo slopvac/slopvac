@@ -62,10 +62,12 @@ pub fn assignments(matches: &ArgMatches) -> Result<Vec<GenreAssignment>, Error> 
         .get_many::<String>("assign")
         .into_iter()
         .flatten()
-        .map(|raw| {
-            let (glob, genre) = raw
-                .split_once('=')
-                .ok_or_else(|| Error::Parse(format!("`--assign {raw}` needs GLOB=GENRE")))?;
+        .enumerate()
+        .map(|(index, raw)| {
+            // The refusal names the position, never the text: a typed path is a document path.
+            let (glob, genre) = raw.split_once('=').ok_or_else(|| {
+                Error::Parse(format!("`--assign {}` needs GLOB=GENRE", index + 1))
+            })?;
             Ok(GenreAssignment {
                 files: vec![glob.to_string()],
                 genre: genre.to_string(),

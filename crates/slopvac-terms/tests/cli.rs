@@ -607,3 +607,18 @@ fn check_treats_indented_code_blocks_as_code() {
     assert_eq!((code, out.as_str()), (1, "doc.md:6:8: Github -> GitHub\n"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A multiline comment keeps its line breaks, so a parse error after it reports the original
+/// line and column.
+#[test]
+fn cspell_error_after_a_multiline_comment_reports_the_original_position() {
+    use slopvac_terms::import::{Source, parse};
+    let text = "{\n  /* one\n     two\n     three */ \"words\": [\"a\"],\n  \"x\": ?\n}\n";
+    let slopvac_terms::TermsError::Parse { at, .. } =
+        parse("cspell.json", Source::Cspell, text).unwrap_err()
+    else {
+        panic!("expected a parse error");
+    };
+    // `?` is on line 5 at byte column 8 of the original text.
+    assert_eq!(at, Some((5, 8)));
+}

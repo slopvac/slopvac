@@ -69,10 +69,10 @@ pub(crate) enum TermsMessage {
         #[display_path]
         path: String,
     },
-    /// A file declares a `schema_version` that is not 3. The value shows as JSON text.
+    /// A file declares a `schema_version` that is not 3. The value is the file's own text, so it is not shown.
     #[code("terms-error-schema-version")]
     #[text(
-        "{path}: schema_version {found} is not supported, expected the integer 3. Run `slopvac migrate` to move an older file to 3.0"
+        "{path}: `schema_version` is not supported, expected the integer 3. Run `slopvac migrate` to move an older file to 3.0"
     )]
     SchemaVersion {
         #[display_path]
@@ -82,7 +82,7 @@ pub(crate) enum TermsMessage {
     /// A file declares a `schema_version` newer than this build reads.
     #[code("terms-error-schema-version-newer")]
     #[text(
-        "{path}: schema_version {found} is newer than this slopvac reads; this build reads {supported}"
+        "{path}: `schema_version` is newer than this slopvac reads; this build reads {supported}"
     )]
     SchemaVersionNewer {
         #[display_path]

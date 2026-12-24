@@ -869,3 +869,63 @@ mod refusal_location {
         assert_unquoted(&e);
     }
 }
+
+/// A sentinel that stands for document text: no rendering of an error may hold it.
+const SENTINEL: &str = "SENTINEL-DOC-TEXT";
+
+#[test]
+fn a_blocklist_schema_version_value_is_never_shown() {
+    for (format, text) in [
+        (
+            "toml",
+            format!("schema_version = \"{SENTINEL}\"\nentries = []\n"),
+        ),
+        (
+            "json",
+            format!(r#"{{"schema_version":"{SENTINEL}","entries":[]}}"#),
+        ),
+    ] {
+        let e = Blocklist::parse("b", format, &text).unwrap_err();
+        assert!(
+            matches!(e, TermsError::SchemaVersion { .. }),
+            "{format}: {e}"
+        );
+        let shown = e.to_string();
+        assert!(shown.contains("`schema_version`"), "{shown}");
+        assert!(shown.contains("expected the integer 3"), "{shown}");
+        assert!(!shown.contains(SENTINEL), "{shown}");
+        assert!(!format!("{e:?}").contains(SENTINEL), "{e:?}");
+    }
+    // A number above the supported one is also reported by field and range only.
+    let newer =
+        Blocklist::parse("b.toml", "toml", "schema_version = 987654\nentries = []\n").unwrap_err();
+    assert!(!newer.to_string().contains("987654"), "{newer}");
+    assert!(!format!("{newer:?}").contains("987654"), "{newer:?}");
+}
+
+#[test]
+fn debug_redacts_the_same_text_as_display() {
+    let raw = format!("{SENTINEL}-raw");
+    let errors = [
+        TermsError::SchemaVersion {
+            path: "p".into(),
+            found: raw.clone(),
+        },
+        TermsError::UnknownKey {
+            path: "p".into(),
+            key: raw.clone(),
+            parent: Some("terms[3]".into()),
+        },
+        TermsError::Entry {
+            path: "p".into(),
+            message: raw,
+            number: Some(2),
+            problem: EntryProblem::Other,
+        },
+    ];
+    for e in errors {
+        for shown in [format!("{e}"), format!("{e:?}"), format!("{e:#?}")] {
+            assert!(!shown.contains(SENTINEL), "{shown}");
+        }
+    }
+}

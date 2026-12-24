@@ -237,12 +237,12 @@ const SUMMARY_ONE_FAIL: &str =
 #[case::schema_version(
     &[("v.toml", "schema_version = 2\n")],
     &["terms", "list", "--files", "v.toml"],
-    "error[terms-schema-version]: v.toml: schema_version 2 is not supported, expected the integer 3. Run `slopvac migrate` to move an older file to 3.0\n"
+    "error[terms-schema-version]: v.toml: `schema_version` is not supported, expected the integer 3. Run `slopvac migrate` to move an older file to 3.0\n"
 )]
 #[case::newer_schema_version(
     &[("v.toml", "schema_version = 9\n")],
     &["terms", "list", "--files", "v.toml"],
-    "error[terms-schema-version]: v.toml: schema_version 9 is newer than this slopvac reads; this build reads 3\nhelp: download the latest slopvac release from https://github.com/slopvac/slopvac/releases\n"
+    "error[terms-schema-version]: v.toml: `schema_version` is newer than this slopvac reads; this build reads 3\nhelp: download the latest slopvac release from https://github.com/slopvac/slopvac/releases\n"
 )]
 #[case::unknown_key(
     &[("k.toml", "schema_version = 3\nfoo = 1\n")],

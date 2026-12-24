@@ -851,6 +851,7 @@ fix-refused text
 fix-symlink error
 fix-unsafe-directory error
 fix-unsupported-platform error
+genre-assign-glob-invalid text
 genre-failed error
 hook-not-allowed error
 hook-reporter-failed text
