@@ -11,7 +11,7 @@ use crate::common;
 
 use crate::child_writer;
 
-use std::sync::Barrier;
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use rstest::rstest;
 use slopvac_plugins::extract::{ExecSource, tree_hash_as};
@@ -24,6 +24,9 @@ use slopvac_plugins::{Dirs, PluginSpec, Runner};
 
 const NOW: &str = "2026-11-22T00:00:00Z";
 
+/// The code of a start that the gate released because another start's setup failed.
+const SIBLING_FAILED: &str = "another start's setup failed";
+
 /// The code that `Runner::start` reports for a plugin whose `initialize` answers `numeric`.
 fn start_code(numeric: i64, label: &str) -> String {
     start_failure(numeric, label, None).0
@@ -31,8 +34,10 @@ fn start_code(numeric: i64, label: &str) -> String {
 
 /// The code and the message of the failure that `Runner::start` reports for a plugin whose
 /// `initialize` answers `numeric`. With `ready`, the start waits there once the plugin's tree
-/// is written, so the starts of a round all run at once.
-fn start_failure(numeric: i64, label: &str, ready: Option<&Barrier>) -> (String, String) {
+/// is written, so the starts of a round all run at once. A start that the gate opened on a
+/// failed setup elsewhere starts nothing and returns [`SIBLING_FAILED`] as its code.
+fn start_failure(numeric: i64, label: &str, ready: Option<&Gate>) -> (String, String) {
+    let arrival = ready.map(Gate::arrival);
     let base = tempfile::tempdir().unwrap();
     let root = base.path().join("tree");
     let state = base.path().join("state");
@@ -82,8 +87,8 @@ fn start_failure(numeric: i64, label: &str, ready: Option<&Barrier>) -> (String,
     );
     let runner = Runner::new(dirs, Network::Offline, &policy, &revocations, NOW)
         .with_trusted_env(TrustEnv::new(hash.as_str()));
-    if let Some(ready) = ready {
-        ready.wait();
+    if arrival.is_some_and(|a| !a.wait()) {
+        return (SIBLING_FAILED.to_owned(), String::new());
     }
     let err = runner
         .start(&vp, spec, &common::cfg())
@@ -92,10 +97,96 @@ fn start_failure(numeric: i64, label: &str, ready: Option<&Barrier>) -> (String,
     (err.code().to_owned(), err.to_string())
 }
 
+/// A start gate for a fixed number of starts. It opens once every start has arrived, or as
+/// soon as one start's setup fails before it arrives, so a failed setup cannot leave the other
+/// starts waiting.
+struct Gate {
+    starts: usize,
+    /// The starts arrived so far, and whether one failed before it arrived.
+    state: Mutex<(usize, bool)>,
+    opened: Condvar,
+}
+
+/// One start's place at a [`Gate`]. Dropping it without [`Arrival::wait`], as a panic in the
+/// setup does, opens the gate as failed.
+struct Arrival<'a>(Option<&'a Gate>);
+
+impl Gate {
+    fn new(starts: usize) -> Self {
+        Self {
+            starts,
+            state: Mutex::new((0, false)),
+            opened: Condvar::new(),
+        }
+    }
+
+    /// Take a place before the setup that can fail.
+    fn arrival(&self) -> Arrival<'_> {
+        Arrival(Some(self))
+    }
+
+    fn state(&self) -> MutexGuard<'_, (usize, bool)> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl Arrival<'_> {
+    /// Arrive and wait until the gate opens. Returns whether every start arrived.
+    fn wait(mut self) -> bool {
+        let gate = self.0.take().expect("an arrival waits once");
+        let mut state = gate.state();
+        state.0 += 1;
+        gate.opened.notify_all();
+        let state = gate
+            .opened
+            .wait_while(state, |&mut (arrived, failed)| {
+                arrived < gate.starts && !failed
+            })
+            .unwrap_or_else(PoisonError::into_inner);
+        !state.1
+    }
+}
+
+impl Drop for Arrival<'_> {
+    fn drop(&mut self) {
+        if let Some(gate) = self.0 {
+            gate.state().1 = true;
+            gate.opened.notify_all();
+        }
+    }
+}
+
+mod gate {
+    use super::Gate;
+
+    #[test]
+    fn the_gate_opens_once_every_start_has_arrived() {
+        let gate = Gate::new(3);
+        let opened: Vec<bool> = std::thread::scope(|s| {
+            let starts: Vec<_> = (0..3).map(|_| s.spawn(|| gate.arrival().wait())).collect();
+            starts.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        assert_eq!(opened, [true; 3]);
+    }
+
+    /// A start whose setup fails drops its arrival unused, which opens the gate for the others
+    /// as failed, so the round reports the failure instead of hanging.
+    #[test]
+    fn a_start_that_fails_before_the_gate_releases_the_others() {
+        let gate = Gate::new(3);
+        let opened: Vec<bool> = std::thread::scope(|s| {
+            let starts: Vec<_> = (0..2).map(|_| s.spawn(|| gate.arrival().wait())).collect();
+            drop(gate.arrival());
+            starts.into_iter().map(|t| t.join().unwrap()).collect()
+        });
+        assert_eq!(opened, [false; 2]);
+    }
+}
+
 /// The nightly stress form of the run copy's start: every start writes its run copy while the
 /// other threads spawn their plugins.
 mod stress {
-    use std::sync::Barrier;
+    use super::Gate;
 
     /// Plugins started at once per round, one per thread.
     const THREADS: usize = 8;
@@ -106,9 +197,10 @@ mod stress {
     /// Start [`THREADS`] plugins at once, each from its own run copy, and return the failures
     /// that did not come from the plugin's `initialize` answer. A copy that a sibling's fork
     /// still held open for writing fails its `exec` with `ETXTBSY` and shows here. Each tree is
-    /// written before the barrier, so no fork of the test itself runs during the starts.
+    /// written before the gate, so no fork of the test itself runs during the starts. A setup
+    /// that panics opens the gate for the others, and its panic fails the test at the join.
     fn concurrent_misses() -> Vec<(String, String)> {
-        let ready = Barrier::new(THREADS);
+        let ready = Gate::new(THREADS);
         std::thread::scope(|s| {
             let starts: Vec<_> = (0..THREADS)
                 .map(|_| s.spawn(|| super::start_failure(-32008, "declined", Some(&ready))))
