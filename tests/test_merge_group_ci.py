@@ -46,7 +46,7 @@ def load(name: str) -> dict:
 
 _TOKEN = re.compile(
     r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<num>-?\d+(?:\.\d+)?)"
-    r"|(?P<op>\|\||&&|==|!=|!|\(|\))|(?P<name>[A-Za-z_][\w.-]*))"
+    r"|(?P<op>\|\||&&|==|!=|!|\(|\)|,)|(?P<call>startsWith)\(|(?P<name>[A-Za-z_][\w.-]*))"
 )
 
 
@@ -110,6 +110,12 @@ class _Parser:
 
     def primary(self):
         kind, text = self.take()
+        if kind == "call":
+            left = self.or_()
+            assert self.take()[1] == ","
+            right = self.or_()
+            assert self.take()[1] == ")"
+            return str(left or "").casefold().startswith(str(right or "").casefold())
         if text == "(":
             value = self.or_()
             assert self.take()[1] == ")"
@@ -298,10 +304,6 @@ def test_every_pull_request_run_keeps_the_group_of_its_pull_request(action):
     template = load("test.yml")["concurrency"]["group"]
     event = {"action": action, "pull_request": {"number": 7}}
     assert render(template, flat({**PULL_REQUEST, "event": event})) == "ci-pr-7"
-
-
-def test_a_label_starts_no_ci_run():
-    assert "labeled" not in load("test.yml")["on"]["pull_request"]["types"]
 
 
 # A false expression yields the boolean false, which Actions renders as 'false'.
@@ -588,6 +590,10 @@ def test_no_job_condition_excludes_merge_group_by_ref_or_pull_request_only(workf
     for name, job in load(workflow)["jobs"].items():
         condition = str(job.get("if", ""))
         assert "refs/heads/main" not in condition, name
+        # The metadata predicate (a body edit or a label) is pull_request only by design; the
+        # root-job tests below show `changes` and `ci-gate` still run in the queue.
+        if workflow == "test.yml" and name in ("changes", "ci-gate", "ci-gate-carry"):
+            continue
         if "'pull_request'" in condition:
             assert "'merge_group'" in condition, name
 
@@ -662,24 +668,19 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         "validation-plugins.yml",
         "wheels.yml",
     }
-    # test.yml also runs when a label is added, so the `ci:heavy` label starts the
-    # heavy tier.
+    # test.yml also listens for `edited`, `labeled` and `unlabeled`: a body edit or a label other
+    # than `ci:heavy` and `no-hand-json-growth` is carried by `ci-gate-carry` (tests/test_ci_routing.py), the rest runs for real.
     for name, workflow in workflows.items():
-        assert workflow["on"]["pull_request"]["types"] == [
+        expected = [
             "opened",
             "synchronize",
             "reopened",
             "ready_for_review",
             "converted_to_draft",
-        ], name
-
-
-def test_test_yml_never_runs_on_a_retitle():
-    # A title or body edit would rerun the whole CI. pr-title.yml alone listens for `edited`.
-    for name, workflow in pull_request_workflows().items():
-        assert "edited" not in workflow["on"]["pull_request"]["types"], name
-    assert "edited" not in load("test.yml")["on"]["pull_request"]["types"]
-    assert "edited" in load("pr-title.yml")["on"]["pull_request"]["types"]
+        ]
+        if name == "test.yml":
+            expected = ["opened", "edited", *expected[1:], "labeled", "unlabeled"]
+        assert workflow["on"]["pull_request"]["types"] == expected, name
 
 
 def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
@@ -732,11 +733,6 @@ def test_the_title_check_reruns_on_a_retitle_and_reports_in_the_queue():
     # would land on the head; a cancelled check is rerun instead (bead slopvac-8l4.23.177.20).
     assert evaluate(cancels, ctx(PULL_REQUEST)) == "true"
     assert evaluate(cancels, ctx(MERGE_GROUP)) == "false"
-
-
-def test_ci_gate_leaves_the_title_check_to_pr_title_yml():
-    gate = load("test.yml")["jobs"]["ci-gate"]["with"]
-    assert not [key for key in gate if key.startswith("pr-title")]
 
 
 def test_the_heavy_verdict_is_folded_into_ci_gate():
@@ -793,6 +789,10 @@ ROOT_JOBS = [
 # Root jobs that run off a pull request only (the schedule, a dispatch, a release), so no pull request runs them.
 SCHEDULED_ROOT_JOBS = [("ts-sdk.yml", "referee")]
 
+# The metadata-only twin of ci-gate: it runs on a body edit or a label, a draft included, and
+# never in the queue (tests/test_ci_routing.py covers its predicate).
+METADATA_ROOT_JOBS = [("test.yml", "ci-gate-carry")]
+
 # Root jobs that run on a push, a tag and a dispatch but never on a pull request.
 OFF_PULL_REQUEST_ROOT_JOBS = [("wheels.yml", "plugin-sdk-sdist")]
 
@@ -804,7 +804,8 @@ def test_every_job_that_needs_nothing_is_listed_as_a_root():
         for job, spec in workflow["jobs"].items()
         if "needs" not in spec
     ]
-    assert sorted(roots) == sorted(ROOT_JOBS + SCHEDULED_ROOT_JOBS + OFF_PULL_REQUEST_ROOT_JOBS)
+    assert sorted(roots) == sorted(ROOT_JOBS + SCHEDULED_ROOT_JOBS + OFF_PULL_REQUEST_ROOT_JOBS + METADATA_ROOT_JOBS
+    )
 
 
 @pytest.mark.parametrize(
@@ -841,7 +842,7 @@ def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
     assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
-# The shared ci-gate (ci-workflows v3.8.0, ci-gate.yml) reads a draft from this expression.
+# The shared ci-gate (ci-workflows v3.10.1, ci-gate.yml) reads a draft from this expression.
 GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
@@ -1216,7 +1217,7 @@ def test_the_other_path_filtered_workflows_list_paths():
 # --- the TypeScript SDK workflow reports one required check ---------------------
 
 CHANGED_FILES = (
-    "sjors-agentic/ci-workflows/actions/changed-files@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf"
+    "sjors-agentic/ci-workflows/actions/changed-files@e88509901a94a20ed66b45d4e8c72f76304d3209"
 )
 
 

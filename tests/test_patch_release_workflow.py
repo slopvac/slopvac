@@ -837,7 +837,7 @@ def _homebrew_steps(workflow) -> list[dict]:
 
 PUBLISH_HOMEBREW = (
     "sjors-agentic/ci-workflows/actions/publish-homebrew@"
-    "bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4"
+    "e88509901a94a20ed66b45d4e8c72f76304d3209"
 )
 # The inputs publish-homebrew documents at that tag (actions/publish-homebrew/README.md).
 PUBLISH_HOMEBREW_INPUTS = {
@@ -866,7 +866,7 @@ def test_the_homebrew_job_opens_a_tap_pull_request_through_publish_homebrew(work
         "app-client-id": "${{ vars.RELEASE_APP_CLIENT_ID }}",
         "app-private-key": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
     }
-    assert "# v3.9.0" in WORKFLOW.read_text(encoding="utf-8").split(PUBLISH_HOMEBREW)[1].split("\n")[0]
+    assert "# v3.10.1" in WORKFLOW.read_text(encoding="utf-8").split(PUBLISH_HOMEBREW)[1].split("\n")[0]
 
 
 def test_the_homebrew_job_never_pushes_to_the_tap_or_mints_its_own_token(workflow):
@@ -880,7 +880,7 @@ def test_the_homebrew_job_never_pushes_to_the_tap_or_mints_its_own_token(workflo
     assert "env" not in job
 
 
-# The runner the pinned action documents, read from its README at v3.9.0 (a verbatim
+# The runner the pinned action documents, read from its README at v3.9.0, unchanged at v3.10.1 (a verbatim
 # excerpt in a fixture; no network). Its scripts/ciwf-run needs Python 3.11+ with PyYAML,
 # or uv or mise: ubuntu-latest ships python3-yaml on Python 3.12, while ubuntu-22.04 has
 # Python 3.10 and neither fallback.

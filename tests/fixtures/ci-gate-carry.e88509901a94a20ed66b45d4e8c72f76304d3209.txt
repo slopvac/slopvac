@@ -1,0 +1,59 @@
+# Excerpt of .github/workflows/ci-gate-carry.yml at sjors-agentic/ci-workflows e88509901a94a20ed66b45d4e8c72f76304d3209 (v3.10.1): lines 27-38 (inputs) and 131-157 (not_metadata_only), then 769-784 (is_release_pr), copied verbatim, indentation removed from the code.
+# tests/test_ci_routing.py runs the code below as the pinned carry's event validator and fails when this SHA differs from the one pinned in test.yml. Refresh all three when the pin moves.
+## inputs
+heavy-label:
+  description: plan.yml's heavy-label. A PR labeled with it runs CI for real, so a carry on that event fails.
+  type: string
+  default: ci:heavy
+bot-login:
+  description: plan.yml's bot-login. A release PR runs CI for real, so a carry on it fails. Callers pass vars.RELEASE_APP_BOT_LOGIN.
+  type: string
+  default: ""
+release-pr-head-ref:
+  description: plan.yml's release-pr-head-ref, the glob of a release PR's head branch.
+  type: string
+  default: release-please--*
+## validator
+from ciwf.globs import glob_match
+DEFAULT_RELEASE_HEAD_REF = "release-please--*"
+def is_release_pr(pr: dict[str, Any], bot_login: str, head_ref: str, *, notice: str = "") -> bool:
+ """A release-please PR: its branch matches head_ref (the families file's release-pr.head-ref; blank
+    means the default), and its author is bot_login (design §17.2: the author is more exact than the
+    branch name). Both values are trimmed. With bot_login blank no PR counts, and `notice` is printed."""
+ if not pr:
+  return False
+ if not glob_match(head_ref.strip() or DEFAULT_RELEASE_HEAD_REF, (pr.get("head") or {}).get("ref", "")):
+  return False
+ login = bot_login.strip()
+ if not login:
+  if notice:
+   gha.annotate("notice", notice)
+  return False
+ return (pr.get("user") or {}).get("login", "") == login
+def not_metadata_only(event_name: str, payload: dict[str, Any], *, bot_login: str, release_pr_head_ref: str,
+                      heavy_label: str) -> str:  # fmt: skip
+ """Why this event is not metadata-only, or "" when it is. Metadata-only is the caller template's
+    predicate: a pull_request `edited` with no title or base change, or `labeled` with a label other than
+    the heavy label, on a PR that is not a release PR. Any other event must run CI for real."""
+ if event_name != "pull_request":
+  return f"the event is {event_name or 'unknown'}, not pull_request"
+ action = payload.get("action")
+ pr = payload.get("pull_request")
+ if not isinstance(pr, dict):
+  return "the pull_request payload has no pull_request object"
+ if is_release_pr(pr, bot_login, release_pr_head_ref):
+  return "this is a release PR, which always runs CI in full"
+ if action == "edited":
+  changes = payload.get("changes") or {}
+  changed = [k for k in ("title", "base") if k in changes]
+  if changed:
+   return f"the edit changes the {' and '.join(changed)}"
+  return ""
+ if action == "labeled":
+  label = (payload.get("label") or {}).get("name") or ""
+  if not isinstance(label, str) or not label.strip():
+   return "the labeled event names no label"
+  if heavy_label and label == heavy_label:
+   return f"the label is {heavy_label}, which starts the heavy tier"
+  return ""
+ return f"the action is {action or 'unknown'}, not edited or labeled"

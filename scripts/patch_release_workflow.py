@@ -597,7 +597,7 @@ _TAP_JOB_DIST_SHA256 = "49b8113b287c1a1dfaf637af83bae8b8e8319c9e74d6d03d2afd556d
 _TAP_IF = re.compile(r"^    if: .*\n", re.MULTILINE)
 _PUBLISH_HOMEBREW = (
     "sjors-agentic/ci-workflows/actions/publish-homebrew"
-    "@bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4 # v3.9.0"
+    "@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1"
 )
 _TAP_JOB_NEW = (
     """\

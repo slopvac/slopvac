@@ -11,6 +11,7 @@ Three layers are exercised by behaviour, not by text:
 from __future__ import annotations
 
 import fnmatch
+import functools
 import importlib.util
 import json
 import os
@@ -29,7 +30,7 @@ import yaml
 
 from tests.ci_plan_runner import run_plan, run_plan_outputs, unnarrowed_mode
 from tests.workflow_expr import evaluate as evaluate_expr
-from tests.workflow_expr import run_jobs
+from tests.workflow_expr import render, run_jobs
 from tests.workflow_expr import value as expression_value
 
 pytest_plugins = ["real_binary"]  # the real-binary fixtures
@@ -77,7 +78,7 @@ def test_every_path_class_is_a_changes_output_and_vice_versa():
 def test_gate_needs_every_job():
     # ci-gate needs the planner and every gated job. `rust-os-macos` is report-only in the
     # merge queue (temporary, 2026-12-23), so the gate does not need it.
-    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate", "rust-os-macos"}
+    assert set(GATE_NEEDS) == set(JOBS) - {"ci-gate", "ci-gate-carry", "rust-os-macos"}
 
 
 # --- path classes -----------------------------------------------------------
@@ -1442,6 +1443,9 @@ def test_ci_gate_reads_the_plan_of_the_changes_job():
         "stages": "${{ needs.changes.outputs.stages }}",
         # The verdict job folds the heavy tier's verdict (BaseLoader: strings).
         "heavy-gate": "true",
+        # The title is checked in the gate; ci-gate-carry re-checks it on a body edit.
+        "pr-title": "true",
+        "pr-title-scope-pattern": r"[^()\s]+",
     }
     assert GATE["permissions"] == {}
 
@@ -1619,10 +1623,6 @@ def test_the_heavy_job_calls_heavy_yml_when_the_plan_says_so():
     assert evaluate_expr(job["if"], context, status="failure") is False
 
 
-def test_a_label_starts_no_run():
-    assert "labeled" not in TEST["on"]["pull_request"]["types"]
-
-
 def test_the_scans_leave_the_schedule_to_nightly_yml():
     # test.yml has no schedule: its queue entries and dispatches run the scans (a push does not),
     # and the nightly scans live in nightly.yml alone.
@@ -1655,7 +1655,7 @@ def test_the_nightly_scanners_are_one_static_checks_call():
 
 
 def test_the_secret_history_scan_is_a_part_of_static_checks_not_a_job_of_its_own():
-    # ci-workflows v3.8.0 runs the secrets scan first in static-checks, so a timeout in the
+    # ci-workflows v3.10.1 runs the secrets scan first in static-checks, so a timeout in the
     # supply-chain or security part no longer hides it. The separate job is gone.
     assert "secrets-scan" not in JOBS
     assert JOBS["static-checks"]["with"]["secrets-scan"] == "true"
@@ -3546,7 +3546,7 @@ SLOW_KEYS = frozenset(
         "heavy",
     }
 )
-CI_WORKFLOWS_V3_8_0 = "63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf"
+CI_WORKFLOWS_V3_10_1 = "e88509901a94a20ed66b45d4e8c72f76304d3209"
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
 
 
@@ -3652,7 +3652,7 @@ def test_ci_gate_needs_every_plan_key_and_the_planner():
 
 
 def test_ci_gate_is_the_shared_workflow_at_the_v3_5_1_pin_and_reads_the_stages():
-    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_8_0
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_10_1
     assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
     assert "stage" not in GATE["with"]
     assert "stage-gate" not in GATE["with"]
@@ -3663,7 +3663,7 @@ def test_every_ci_workflows_call_in_test_yml_uses_the_v3_5_1_pin():
         n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
     }
     assert calls
-    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_8_0}
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_10_1}
 
 
 @pytest.mark.parametrize("job", sorted(FAST_KEYS))
@@ -4077,3 +4077,264 @@ def test_the_release_workflow_check_needs_no_secret_and_holds_only_read_permissi
     ):
         step = job_step("fast-checks", name)
         assert "secrets." not in str(step)
+
+
+# --- ci-gate-carry: metadata-only events carry the verdict (ci-workflows docs/ci-gate-carry.md) ---
+
+CARRY = JOBS["ci-gate-carry"]
+PR = {
+    "github.event_name": "pull_request",
+    "github.head_ref": "feature/x",
+    "github.repository": "slopvac/slopvac",
+    "github.event.pull_request.head.repo.full_name": "slopvac/slopvac",
+}
+FORK = {"github.event.pull_request.head.repo.full_name": "someone/slopvac"}
+# The pull_request events the doc lists, and whether each is metadata-only (carried).
+CARRY_EVENTS = {
+    "body edit": ({"github.event.action": "edited"}, True),
+    "label": (
+        {"github.event.action": "labeled", "github.event.label.name": "documentation"},
+        True,
+    ),
+    # The pinned carry fails every `unlabeled` event, so a removed label runs for real.
+    "label removed": (
+        {"github.event.action": "unlabeled", "github.event.label.name": "documentation"},
+        False,
+    ),
+    "ci:heavy label added": (
+        {"github.event.action": "labeled", "github.event.label.name": "ci:heavy"},
+        False,
+    ),
+    "no-hand-json-growth added": (
+        {"github.event.action": "labeled", "github.event.label.name": "no-hand-json-growth"},
+        False,
+    ),
+    "no-hand-json-growth removed": (
+        {"github.event.action": "unlabeled", "github.event.label.name": "no-hand-json-growth"},
+        False,
+    ),
+    "ci:heavy label removed": (
+        {"github.event.action": "unlabeled", "github.event.label.name": "ci:heavy"},
+        False,
+    ),
+    "similar label": (
+        {"github.event.action": "labeled", "github.event.label.name": "no-hand-json-growth-2"},
+        True,
+    ),
+    "reopened": ({"github.event.action": "reopened"}, False),
+    "ready_for_review": ({"github.event.action": "ready_for_review"}, False),
+    "converted_to_draft": ({"github.event.action": "converted_to_draft"}, False),
+    "release PR label": (
+        {
+            "github.event.action": "labeled",
+            "github.event.label.name": "documentation",
+            "github.head_ref": "release-please--branches--main",
+        },
+        False,
+    ),
+    "title edit": (
+        {"github.event.action": "edited", "github.event.changes.title": {"from": "old"}},
+        False,
+    ),
+    "base edit": (
+        {"github.event.action": "edited", "github.event.changes.base": {"ref": {}}},
+        False,
+    ),
+    "synchronize": ({"github.event.action": "synchronize"}, False),
+    "opened": ({"github.event.action": "opened"}, False),
+    "ci:heavy label": (
+        {"github.event.action": "labeled", "github.event.label.name": "ci:heavy"},
+        False,
+    ),
+    "draft body edit": (
+        {"github.event.action": "edited", "github.event.pull_request.draft": True},
+        True,
+    ),
+    "release PR body edit": (
+        {"github.event.action": "edited", "github.head_ref": "release-please--branches--main"},
+        False,
+    ),
+    # A fork PR runs for real: the pinned carry cannot find a fork's run (callee_rejects).
+    "fork body edit": ({"github.event.action": "edited", **FORK}, False),
+    "fork label": (
+        {"github.event.action": "labeled", "github.event.label.name": "documentation", **FORK},
+        False,
+    ),
+}
+
+
+def carry_context(extra: dict) -> dict:
+    return {**PR, **extra}
+
+
+CARRY_FIXTURE = ROOT / "tests" / "fixtures" / "ci-gate-carry.e88509901a94a20ed66b45d4e8c72f76304d3209.txt"
+
+
+@functools.cache
+def carry_fixture() -> dict:
+    """The pinned carry's input defaults and event validator, from the offline excerpt in
+    `CARRY_FIXTURE` (ci-workflows ci-gate-carry.yml): the SHA in its header, the `inputs` block and
+    the code of `not_metadata_only` and `is_release_pr`."""
+    text = CARRY_FIXTURE.read_text(encoding="utf-8")
+    header = text.splitlines()[0]
+    (inputs_text, code) = re.split(r"^## validator\n", text.split("## inputs\n", 1)[1], flags=re.MULTILINE)
+    scope = {"Any": object, "glob_match": lambda pattern, name: fnmatch.fnmatchcase(name, pattern)}
+    body = [line for line in code.splitlines() if not line.startswith("from ciwf.")]  # glob_match is in scope
+    exec("from __future__ import annotations\n" + "\n".join(body), scope)
+    inputs = yaml.safe_load(inputs_text)
+    sha = re.findall(r"\b[0-9a-f]{40}\b", header)
+    return {"sha": sha[0] if sha else "", "inputs": inputs, "check": scope["not_metadata_only"]}
+
+
+def carry_effective_inputs() -> dict:
+    """What the called workflow sees: each input default, overridden by what the caller passes in
+    `with`. A caller value that is an expression (the bot login var) is unknown here and reads blank."""
+    inputs = {name: spec.get("default", "") for name, spec in carry_fixture()["inputs"].items()}
+    for name, value in CARRY.get("with", {}).items():
+        inputs[name] = "" if "${{" in str(value) else value
+    return inputs
+
+
+def callee_rejects(context: dict) -> str:
+    """Why the pinned carry fails this event, or "" when it carries it. Runs the vendored
+    `not_metadata_only` (ci-workflows ci-gate-carry.yml at e88509901, lines 131-157) on the payload
+    the context describes, with the effective inputs: it keys the PRESENCE of `changes.title` and
+    `changes.base`, and a `labeled` event named `heavy-label` (default `ci:heavy`) fails. Its lookup
+    (`candidates` and `look`, lines 170-209) lists runs in GITHUB_REPOSITORY and filters them by
+    head_repository, and fails a run that names no PR, which a fork PR's run does not, so a fork
+    PR cannot carry."""
+    if context.get("github.event.pull_request.head.repo.full_name") != context.get("github.repository"):
+        return "the lookup finds no run of a fork PR that names the PR"
+    effective = carry_effective_inputs()
+    payload = {
+        "action": context.get("github.event.action"),
+        "pull_request": {"head": {"ref": context.get("github.head_ref", "")}},
+        "changes": {k: v for k in ("title", "base") if (v := context.get(f"github.event.changes.{k}")) is not None},
+    }
+    if "github.event.label.name" in context:
+        payload["label"] = {"name": context["github.event.label.name"]}
+    return carry_fixture()["check"](
+        context.get("github.event_name", ""),
+        payload,
+        bot_login=effective["bot-login"],
+        release_pr_head_ref=effective["release-pr-head-ref"],
+        heavy_label=effective["heavy-label"],
+    )
+
+
+def carry_event_sweep() -> list[dict]:
+    """Every pull_request event test.yml subscribes to, crossed with the labels and edits that
+    decide the route. GitHub names a label on every `labeled` and `unlabeled` event."""
+    labels = ["documentation", "ci:heavy", "no-hand-json-growth"]
+    changes = [
+        {},
+        {"github.event.changes.title": {"from": "old"}},
+        {"github.event.changes.base": {"ref": {}}},
+        {"github.event.changes.title": {}},
+    ]
+    return [
+        {**PR, "github.event.action": action, "github.event.label.name": label, **change, **head}
+        for action in TEST["on"]["pull_request"]["types"]
+        for label in labels
+        for change in changes
+        for head in [{}, FORK]
+    ]
+
+
+def test_the_carry_fixture_is_the_sha_test_yml_pins():
+    # A new pin forces a refresh of the fixture: its excerpt is the pinned workflow or it is stale.
+    pin = CARRY["uses"].rsplit("@", 1)[1]
+    assert (CARRY["uses"].split("@")[0], carry_fixture()["sha"]) == (
+        "sjors-agentic/ci-workflows/.github/workflows/ci-gate-carry.yml",
+        pin,
+    )
+    assert len(pin) == 40
+
+
+def test_the_callee_default_makes_a_ci_heavy_label_addition_fail_the_carry():
+    # The caller omits `heavy-label`, so the callee default applies.
+    assert "heavy-label" not in CARRY.get("with", {})
+    assert carry_effective_inputs()["heavy-label"] == "ci:heavy"
+    heavy = {**PR, "github.event.action": "labeled", "github.event.label.name": "ci:heavy"}
+    assert callee_rejects(heavy) == "the label is ci:heavy, which starts the heavy tier"
+    # The control: the validator copy rejects it directly, whatever the caller's `if` does.
+    assert callee_rejects({**heavy, "github.event.label.name": "documentation"}) == ""
+
+
+def test_the_callee_keys_the_presence_of_a_title_or_base_change_not_its_truth():
+    empty_title = {**PR, "github.event.action": "edited", "github.event.changes.title": {}}
+    assert callee_rejects(empty_title) == "the edit changes the title"
+    assert not evaluate_expr(CARRY["if"], empty_title, status="success")
+
+
+def test_no_event_that_reaches_the_carry_is_one_the_pinned_carry_fails():
+    # Selecting the carry job does not prove it can carry: the called workflow re-validates
+    # the event and fails the required check on one it does not accept.
+    sweep = carry_event_sweep()
+    assert {"edited", "labeled", "unlabeled"} <= {c["github.event.action"] for c in sweep}
+    assert any(callee_rejects(c).startswith("the lookup") for c in sweep)
+    carried = [c for c in sweep if evaluate_expr(CARRY["if"], c, status="success")]
+    assert carried, "the sweep must reach the carry at least once"
+    assert [(c, callee_rejects(c)) for c in carried if callee_rejects(c)] == []
+
+
+@pytest.mark.parametrize("case", CARRY_EVENTS)
+def test_exactly_one_of_the_two_gate_jobs_runs_per_pull_request_event(case):
+    extra, carried = CARRY_EVENTS[case]
+    context = carry_context(extra)
+    real = evaluate_expr(GATE["if"], context, status="success")
+    carry = evaluate_expr(CARRY["if"], context, status="success")
+    assert (real, carry) == (not carried, carried)
+
+
+@pytest.mark.parametrize("case", CARRY_EVENTS)
+def test_a_metadata_event_skips_every_job_but_the_carry(case):
+    extra, carried = CARRY_EVENTS[case]
+    jobs = {
+        name: {**job, **({"if": BRACKET.sub(r".\1", job["if"])} if "if" in job else {})}
+        for name, job in JOBS.items()
+    }
+    ran = run_jobs(jobs, carry_context(extra), {})
+    assert ("ci-gate-carry" in ran) is carried
+    assert ("ci-gate" in ran) is not carried
+    assert ("changes" in ran) is not carried
+    if carried:
+        assert ran == {"ci-gate-carry"}
+
+
+@pytest.mark.parametrize("event", ["merge_group", "workflow_dispatch"])
+def test_the_carry_never_runs_off_a_pull_request(event):
+    assert not evaluate_expr(CARRY["if"], {"github.event_name": event})
+    assert evaluate_expr(GATE["if"], {"github.event_name": event}, status="success")
+
+
+def test_both_gate_jobs_report_as_ci_gate():
+    # The merge queue requires `ci-gate / verdict`: the called workflow's `verdict` job under
+    # the caller job name. The real job has no `name`, so it reports under its id.
+    assert CARRY["name"] == "ci-gate"
+    assert JOBS["ci-gate"].get("name", "ci-gate") == "ci-gate"
+    assert CARRY["uses"] == SHARED + "ci-gate-carry.yml@" + CI_WORKFLOWS_V3_10_1
+
+
+def test_the_carry_job_holds_exactly_actions_and_pull_requests_read():
+    assert CARRY["permissions"] == {"actions": "read", "pull-requests": "read"}
+    assert GATE["permissions"] == {}
+
+
+def test_the_gate_jobs_check_the_title_with_the_same_inputs():
+    assert GATE["with"]["pr-title"] == CARRY["with"]["pr-title"] == "true"
+    assert {k: v for k, v in GATE["with"].items() if k.startswith("pr-title")} == CARRY["with"]
+
+
+def test_a_carry_event_gets_a_concurrency_group_of_its_own_run_that_is_never_cancelled():
+    group = TEST["concurrency"]["group"]
+    cancel = TEST["concurrency"]["cancel-in-progress"]
+    body_edit = {**PR, "github.event.action": "edited", "github.event.pull_request.number": 7}
+    first = render(group, {**body_edit, "github.run_id": 11})
+    second = render(group, {**body_edit, "github.run_id": 12})
+    assert first == "ci-pr-7-carry-11" and second == "ci-pr-7-carry-12"
+    assert render(cancel, body_edit) == "false"
+    # A code run keeps the pull request's group, and a newer push cancels the older run.
+    push = {**body_edit, "github.event.action": "synchronize", "github.run_id": 13}
+    assert render(group, push) == "ci-pr-7"
+    assert render(cancel, push) == "true"

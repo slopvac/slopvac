@@ -548,7 +548,7 @@ jobs:
       # The action mints a token for the tap alone (contents and pull requests: write)
       # and opens the pull request. This job holds no write permission here.
       - name: Open the formula pull request on the tap
-        uses: sjors-agentic/ci-workflows/actions/publish-homebrew@bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4 # v3.9.0
+        uses: sjors-agentic/ci-workflows/actions/publish-homebrew@e88509901a94a20ed66b45d4e8c72f76304d3209 # v3.10.1
         with:
           tap: slopvac/homebrew-tap
           kind: formula
