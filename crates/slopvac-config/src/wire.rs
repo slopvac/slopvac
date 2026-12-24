@@ -687,7 +687,9 @@ pub(crate) struct Review {
 )]
 pub(crate) struct ConfigDocument {
     schema_version: SchemaVersion,
-    /// Input surface.
+    /// Input surface of the run: `prose` reads prose documents and `code-comments` reads the
+    /// comments of source files. Read once per run from the root config, and `--mode` on the
+    /// command line wins. A nested config's `mode` is ignored.
     #[schemars(extend("default" = DEFAULT_MODE))]
     mode: Option<ModeName>,
     /// Config files merged below this one, lowest first. A path relative to this file or

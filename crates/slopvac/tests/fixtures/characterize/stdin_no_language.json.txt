@@ -2,4 +2,4 @@ args: lint --format json --stdin --mode code-comments
 exit: Some(2)
 --- stdout
 --- stderr
-error[usage]: --language is required with --stdin --mode code-comments.
+error[usage]: --language is required with --stdin in code-comments mode, set by --mode.

@@ -338,6 +338,7 @@ cli-stdin-document-too-large text
 cli-stdin-fix-unsupported text
 cli-stdin-language-invalid text
 cli-stdin-language-required text
+cli-stdin-language-unknown text
 cli-stdin-not-readable text
 cli-stdin-not-utf8 text
 cli-stdin-option-unsupported text

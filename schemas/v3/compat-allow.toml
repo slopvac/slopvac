@@ -4043,3 +4043,10 @@ pointer = "/properties"
 kind = "constraint-changed"
 reason = "The only change under /properties is the exclude default annotation above; every property keeps its type, items and enum."
 approved_by = "release lead (8l4.24.53)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/properties"
+kind = "constraint-changed"
+reason = "The only change under /properties is the description of `mode`; every property keeps its type, items and enum."
+approved_by = "release lead (8l4.24.81)"

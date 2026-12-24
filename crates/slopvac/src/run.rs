@@ -302,6 +302,8 @@ struct Resolved {
     diff_scope: Option<crate::diff_scope::Scope>,
     /// The help of a refusal for a file newer than this build.
     upgrade: UpgradeHelp,
+    /// The mode of the run: `--mode`, else the `mode` of the root config, else prose.
+    mode: lint_settings::RunMode,
 }
 
 /// The changed-line scope of a `lint` invocation that asks for one, resolved from `cwd`.
@@ -322,7 +324,7 @@ fn early_diff_scope(
         return Ok(None);
     }
     if m.get_flag("stdin") {
-        stdin::plan(m)?;
+        stdin::check(m)?;
     }
     crate::diff_scope::resolve(m, cwd)
 }
@@ -1254,7 +1256,7 @@ fn early_refusals(
         && removed_option_given(matches)
     {
         if m.get_flag("stdin") {
-            stdin::plan(m)?;
+            stdin::check(m)?;
         }
         out_check = Some(lint_out_check(matches, cwd));
     }
@@ -1433,7 +1435,7 @@ fn lint(
     // not load, so no report replaces an input that the command line names. Options that
     // `--stdin` refuses are a usage error, and the run reports that first.
     if m.get_flag("stdin") {
-        stdin::plan(m)?;
+        stdin::check(m)?;
     }
     // The preview options are checked here too, so a preview never writes a report: neither
     // the refused report of a config that does not load nor an `--out` collision's.
@@ -1454,6 +1456,7 @@ fn lint(
             offline: globals.offline,
             diff_scope: context.diff_scope.clone(),
             upgrade: context.preflight.upgrade().clone(),
+            mode: run_mode(m, strict_config(context.preflight).as_deref()),
         },
         &mut std::io::stdin().lock(),
         &EngineLinter,
@@ -1461,6 +1464,20 @@ fn lint(
         out,
         err_out,
     )
+}
+
+/// The mode of a `lint` run: `--mode`, else the `mode` of the root config, else prose. Read once,
+/// so discovery, standard input and the rules all see the same mode.
+fn run_mode(m: &ArgMatches, root: Option<&slopvac_config::LoadedConfig>) -> lint_settings::RunMode {
+    lint_settings::RunMode::new(flag_mode(m), root)
+}
+
+/// The mode that `--mode` names, if the flag is given.
+pub(crate) fn flag_mode(m: &ArgMatches) -> Option<slopvac_engine::Mode> {
+    m.get_one::<String>("mode").map(|name| match name.as_str() {
+        "code-comments" => slopvac_engine::Mode::CodeComments,
+        _ => slopvac_engine::Mode::Prose,
+    })
 }
 
 /// Report a run that could not start, in the form `lint` reports a config it cannot load:
@@ -1613,12 +1630,13 @@ pub(crate) fn out_refused(
 /// The plan and the bytes of standard input, when the run reads it.
 fn stdin_input(
     m: &ArgMatches,
+    mode: &lint_settings::RunMode,
     stdin_source: &mut dyn std::io::Read,
 ) -> Result<(Option<stdin::StdinPlan>, Option<Vec<u8>>), CliError> {
     if !m.get_flag("stdin") {
         return Ok((None, None));
     }
-    let plan = stdin::plan(m)?;
+    let plan = stdin::plan(m, mode.mode, mode.origin)?;
     tracing::debug!(language = plan.language, mode = plan.mode, "stdin plan");
     // Logged before the read, so a stdin that is not UTF-8 still names its document.
     tracing::trace!(document = crate::redact::STDIN_NAME, "lint input");
@@ -1640,7 +1658,7 @@ fn lint_request(
         stdin,
         stdin_plan,
         config: m.get_one::<PathBuf>("config").cloned(),
-        code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
+        code_comments: resolved.mode.mode == slopvac_engine::Mode::CodeComments,
         fix: m.get_flag("fix"),
         dry_run: m.get_flag("dry-run"),
         out: m.get_one::<PathBuf>("out").cloned(),
@@ -1655,6 +1673,7 @@ fn lint_request(
                 .get_many::<String>("disable")
                 .map_or_default(|v| v.cloned().collect()),
             locale: m.get_one::<String>("locale").cloned(),
+            mode: Some(resolved.mode.mode),
         },
         binary_clock: Some(console.env.clock()),
         diff_scope: resolved.diff_scope,
@@ -1707,7 +1726,7 @@ fn lint_with(
     reject_removed(m, cli::removed_names("lint"))?;
     reject_explain_config_options(m)?;
     reject_dry_run_options(m, console.env)?;
-    let (plan, stdin) = stdin_input(m, stdin_source)?;
+    let (plan, stdin) = stdin_input(m, &resolved.mode, stdin_source)?;
     let targets: Vec<PathBuf> = m
         .get_many::<PathBuf>("targets")
         .map_or_default(|v| v.cloned().collect());
@@ -1716,9 +1735,11 @@ fn lint_with(
     }
     let root = std::env::current_dir().unwrap_or_default();
     log_inputs(&targets, stdin.is_some(), &root);
+    let run_mode = resolved.mode.clone();
     let request = lint_request(m, resolved, console, (root, targets), (plan, stdin));
     if m.get_flag("explain-config") {
-        return deliver_explained(m, linter.explain_config(&request), console, out, err_out);
+        let explained = run_mode.explaining(|| linter.explain_config(&request));
+        return deliver_explained(m, explained, console, out, err_out);
     }
     let mut outcome = linter.lint(&request);
     if let Some(refusal) = outcome.refusal {
@@ -1914,6 +1935,7 @@ mod tests {
                 offline: crate::resolve_globals(m, env).offline,
                 diff_scope: None,
                 upgrade: UpgradeHelp::default(),
+                mode: lint_settings::RunMode::new(flag_mode(m), None),
             },
             &mut &*input,
             &recorder,
