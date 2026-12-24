@@ -364,12 +364,16 @@ def _it_tree(tmp_path, main: str, files: dict[str, str]) -> None:
 
 
 def test_a_module_an_explicit_target_declares_counts_and_an_undeclared_sibling_does_not(tmp_path):
-    _it_tree(tmp_path, "mod a;\nmod b;\n", {"a.rs": _NESTED, "b/mod.rs": _NESTED, "c.rs": _NESTED})
+    main = "mod a;\nmod b;\nmacro_rules! later {\n    () => {\nmod c;\n    };\n}\nmacro_rules! paren (\n() => (\nmod d;\n)\n);\n"
+    files = {"a.rs": _NESTED, "b/mod.rs": _NESTED, "c.rs": _NESTED, "d.rs": _NESTED, "e.rs": _NESTED}
+    _it_tree(tmp_path, main, files)
     found = {m.path.relative_to(tmp_path).as_posix(): (m.counts, m.why) for m in rust_markers.markers(tmp_path, COMPAT)}
     assert found == {
         "crates/demo/tests/it/a.rs": (True, ""),
         "crates/demo/tests/it/b/mod.rs": (True, ""),
         "crates/demo/tests/it/c.rs": (False, _SUBDIR),
+        "crates/demo/tests/it/d.rs": (False, _SUBDIR),
+        "crates/demo/tests/it/e.rs": (False, _SUBDIR),
     }
 
 

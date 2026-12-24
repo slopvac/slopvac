@@ -467,9 +467,16 @@ def _targets(manifest: Path) -> tuple[dict[Path, bool], bool]:
     return roots, data.get("package", {}).get("autotests") is not False
 
 
+def _nested(code: str, offset: int) -> bool:
+    """Whether `offset` in the blanked code sits inside any `{`, `(` or `[`, such as a macro body."""
+    head = code[:offset]
+    return sum(head.count(c) for c in "{([") > sum(head.count(c) for c in "})]")
+
+
 def declared_modules(root_file: Path) -> set[Path]:
     """The files of the modules a test target root declares at its top level, resolved.
 
+    A declaration inside any delimiter, such as an uninvoked `macro_rules!` body, is left out.
     A declaration with a `#[path]` or a cfg that the reader cannot show admits Linux is left out,
     so a tag in its file does not count.
     """
@@ -482,6 +489,8 @@ def declared_modules(root_file: Path) -> set[Path]:
         if not decl:
             continue
         offset = src.item_offset(j)
+        if _nested(src.code, offset):
+            continue
         own = src.outer_attrs(offset)
         if any(_PATH_ATTR.match(a.code) for a in own):
             continue
