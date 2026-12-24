@@ -652,6 +652,18 @@ def test_a_fields_override_replaces_the_finding_message(
     assert out["match"] == rule["match"]
 
 
+@pytest.mark.parametrize("value", [None, "", "  "])
+def test_a_field_override_rejects_a_null_or_empty_message(
+    monkeypatch: pytest.MonkeyPatch, value: object
+) -> None:
+    source, rule = _synthetic_override(
+        monkeypatch,
+        fields={"message": {"source_sha256": convert._value_sha256("m"), "value": value}},
+    )
+    with pytest.raises(convert.ConversionError, match="null or empty"):
+        convert.apply_rule_override("cat", source, rule)
+
+
 def test_a_field_override_cannot_set_an_undeclared_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

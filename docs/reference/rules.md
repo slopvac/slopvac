@@ -519,7 +519,7 @@ Check the negated half of an appositive contrast
 - **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `requirement`
-- **Fix.** Rewrite the sentence the way that fits it; these show the range, so don't copy one shape. State A precisely enough that B is implied ("The parser reads JSON."). Fold the limit into A as a scope ("reads only the frontmatter") or a hand-off ("reads the frontmatter and leaves the body to the extractor"). Name the mechanism that holds the boundary ("the schema rejects YAML input"). When the negated half adds nothing the reader needs, delete it.
+- **Fix.** Rewrite the sentence the way that fits it; these show the range, so don't copy one shape. Make the exclusion clear in A where that states the boundary accurately ("The parser accepts only JSON."). Fold the limit into A as a scope ("reads only the frontmatter") or a hand-off ("reads the frontmatter and leaves the body to the extractor"). Name the mechanism that holds the boundary ("the schema rejects YAML input"). When the negated half adds nothing the reader needs, delete it.
 - **Suppressible with.** `negated-antecedent`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (measured)
 

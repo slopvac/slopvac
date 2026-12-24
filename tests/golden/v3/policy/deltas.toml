@@ -3536,7 +3536,7 @@ profile = "relaxed"
 kind = "added"
 reason = "The 3.0 default style enables `ai-tells-structure.contrastive-appositive`; the 2.x relaxed profile had it off (legacy-relaxed: `ai-tells-structure.contrastive-appositive` = \"off\"), so 2.x reported none of these findings. Its message follows the 3.x rule text by lead ruling 2026-12-24 (owner): the finding says why the rule fired."
 approved_by = "lead"
-finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 9, column = 1, end_line = 9, end_column = 40, span = { start = 199, end = 238 }, matched_text = "The Harness Measures, It Does Not Judge", message = "appositive contrast: The Harness Measures, It Does Not Judge -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A", ai_signal = "weak" }
+finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 9, column = 1, end_line = 9, end_column = 40, span = { start = 199, end = 238 }, matched_text = "The Harness Measures, It Does Not Judge", message = "appositive contrast: The Harness Measures, It Does Not Judge -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition", ai_signal = "weak" }
 clear = ["replacement"]
 
 [[delta]]
@@ -3545,7 +3545,7 @@ profile = "relaxed"
 kind = "added"
 reason = "The 3.0 default style enables `ai-tells-structure.contrastive-appositive`; the 2.x relaxed profile had it off (legacy-relaxed: `ai-tells-structure.contrastive-appositive` = \"off\"), so 2.x reported none of these findings. Its message follows the 3.x rule text by lead ruling 2026-12-24 (owner): the finding says why the rule fired."
 approved_by = "lead"
-finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 13, column = 1, end_line = 13, end_column = 45, span = { start = 263, end = 307 }, matched_text = "The parser reads JSON; it does not read YAML", message = "appositive contrast: The parser reads JSON; it does not read YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A", ai_signal = "weak" }
+finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 13, column = 1, end_line = 13, end_column = 45, span = { start = 263, end = 307 }, matched_text = "The parser reads JSON; it does not read YAML", message = "appositive contrast: The parser reads JSON; it does not read YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition", ai_signal = "weak" }
 clear = ["replacement"]
 
 [[delta]]
@@ -3554,7 +3554,7 @@ profile = "relaxed"
 kind = "added"
 reason = "The 3.0 default style enables `ai-tells-structure.contrastive-appositive`; the 2.x relaxed profile had it off (legacy-relaxed: `ai-tells-structure.contrastive-appositive` = \"off\"), so 2.x reported none of these findings. Its message follows the 3.x rule text by lead ruling 2026-12-24 (owner): the finding says why the rule fired."
 approved_by = "lead"
-finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 17, column = 1, end_line = 17, end_column = 50, span = { start = 334, end = 383 }, matched_text = "The client supports HTTP; it does not support FTP", message = "appositive contrast: The client supports HTTP; it does not support FTP -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A", ai_signal = "weak" }
+finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 17, column = 1, end_line = 17, end_column = 50, span = { start = 334, end = 383 }, matched_text = "The client supports HTTP; it does not support FTP", message = "appositive contrast: The client supports HTTP; it does not support FTP -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition", ai_signal = "weak" }
 clear = ["replacement"]
 
 [[delta]]
@@ -3563,7 +3563,7 @@ profile = "relaxed"
 kind = "added"
 reason = "The 3.0 default style enables `ai-tells-structure.contrastive-appositive`; the 2.x relaxed profile had it off (legacy-relaxed: `ai-tells-structure.contrastive-appositive` = \"off\"), so 2.x reported none of these findings. Its message follows the 3.x rule text by lead ruling 2026-12-24 (owner): the finding says why the rule fired."
 approved_by = "lead"
-finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 21, column = 1, end_line = 21, end_column = 70, span = { start = 413, end = 482 }, matched_text = "The control acknowledges the run; it does not confirm that it started", message = "appositive contrast: The control acknowledges the run; it does not confirm that it started -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A", ai_signal = "weak" }
+finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 21, column = 1, end_line = 21, end_column = 70, span = { start = 413, end = 482 }, matched_text = "The control acknowledges the run; it does not confirm that it started", message = "appositive contrast: The control acknowledges the run; it does not confirm that it started -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition", ai_signal = "weak" }
 clear = ["replacement"]
 
 [[delta]]
@@ -3572,7 +3572,7 @@ profile = "relaxed"
 kind = "added"
 reason = "The 3.0 default style enables `ai-tells-structure.contrastive-appositive`; the 2.x relaxed profile had it off (legacy-relaxed: `ai-tells-structure.contrastive-appositive` = \"off\"), so 2.x reported none of these findings. Its message follows the 3.x rule text by lead ruling 2026-12-24 (owner): the finding says why the rule fired."
 approved_by = "lead"
-finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 17, column = 1, end_line = 17, end_column = 37, span = { start = 430, end = 466 }, matched_text = "The scripts are its tools, not yours", message = "appositive contrast: The scripts are its tools, not yours -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A", ai_signal = "weak" }
+finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 17, column = 1, end_line = 17, end_column = 37, span = { start = 430, end = 466 }, matched_text = "The scripts are its tools, not yours", message = "appositive contrast: The scripts are its tools, not yours -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition", ai_signal = "weak" }
 clear = ["replacement"]
 
 [[delta]]
@@ -3581,7 +3581,7 @@ profile = "relaxed"
 kind = "added"
 reason = "The 3.0 default style enables `ai-tells-structure.contrastive-appositive`; the 2.x relaxed profile had it off (legacy-relaxed: `ai-tells-structure.contrastive-appositive` = \"off\"), so 2.x reported none of these findings. Its message follows the 3.x rule text by lead ruling 2026-12-24 (owner): the finding says why the rule fired."
 approved_by = "lead"
-finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 31, column = 1, end_line = 31, end_column = 32, span = { start = 743, end = 774 }, matched_text = "The parser reads JSON, not YAML", message = "appositive contrast: The parser reads JSON, not YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A", ai_signal = "weak" }
+finding = { rule_id = "core:ai-tells-structure.contrastive-appositive", category = "ai-tells-structure", severity = "warning", line = 31, column = 1, end_line = 31, end_column = 32, span = { start = 743, end = 774 }, matched_text = "The parser reads JSON, not YAML", message = "appositive contrast: The parser reads JSON, not YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition", ai_signal = "weak" }
 clear = ["replacement"]
 
 [[delta]]
@@ -13602,7 +13602,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: This configuration change makes no claim -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: This configuration change makes no claim -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-register"
@@ -13614,7 +13614,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: This configuration change makes no claim -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: This configuration change makes no claim -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-register"
@@ -13626,7 +13626,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: This configuration change makes no claim -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: This configuration change makes no claim -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13638,7 +13638,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The Harness Measures, It Does Not Judge -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The Harness Measures, It Does Not Judge -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13650,7 +13650,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The parser reads JSON; it does not read YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The parser reads JSON; it does not read YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13662,7 +13662,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The client supports HTTP; it does not support FTP -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The client supports HTTP; it does not support FTP -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13674,7 +13674,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The control acknowledges the run; it does not confirm that it started -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The control acknowledges the run; it does not confirm that it started -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13686,7 +13686,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The deploy helper itself never creates -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The deploy helper itself never creates -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13698,7 +13698,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: They never stop -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: They never stop -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13710,7 +13710,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The release agent never merges -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The release agent never merges -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13722,7 +13722,7 @@ column = 48
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: It runs no deploy -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: It runs no deploy -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13734,7 +13734,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: it never deletes -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: it never deletes -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13746,7 +13746,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The client never retries -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The client never retries -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13758,7 +13758,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The agent never edits -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The agent never edits -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13770,7 +13770,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Outside a run the plugin spawns no process -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Outside a run the plugin spawns no process -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13782,7 +13782,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The deploy helper itself never creates -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The deploy helper itself never creates -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13794,7 +13794,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: They never stop -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: They never stop -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13806,7 +13806,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The release agent never merges -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The release agent never merges -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13818,7 +13818,7 @@ column = 48
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: It runs no deploy -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: It runs no deploy -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13830,7 +13830,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: it never deletes -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: it never deletes -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13842,7 +13842,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The client never retries -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The client never retries -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13854,7 +13854,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The agent never edits -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The agent never edits -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13866,7 +13866,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Outside a run the plugin spawns no process -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Outside a run the plugin spawns no process -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13878,7 +13878,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The Harness Measures, It Does Not Judge -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The Harness Measures, It Does Not Judge -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13890,7 +13890,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The parser reads JSON; it does not read YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The parser reads JSON; it does not read YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13902,7 +13902,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The client supports HTTP; it does not support FTP -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The client supports HTTP; it does not support FTP -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13914,7 +13914,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The control acknowledges the run; it does not confirm that it started -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The control acknowledges the run; it does not confirm that it started -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13926,7 +13926,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The deploy helper itself never creates -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The deploy helper itself never creates -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13938,7 +13938,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: They never stop -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: They never stop -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13950,7 +13950,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The release agent never merges -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The release agent never merges -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13962,7 +13962,7 @@ column = 48
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: It runs no deploy -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: It runs no deploy -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13974,7 +13974,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: it never deletes -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: it never deletes -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13986,7 +13986,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The client never retries -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The client never retries -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -13998,7 +13998,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The agent never edits -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: The agent never edits -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -14010,7 +14010,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Outside a run the plugin spawns no process -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Outside a run the plugin spawns no process -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-prose-craft"
@@ -14022,7 +14022,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Repos with release-please never hand-edit -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Repos with release-please never hand-edit -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-prose-craft"
@@ -14034,7 +14034,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Repos with release-please never hand-edit -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Repos with release-please never hand-edit -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-prose-craft"
@@ -14046,7 +14046,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Repos with release-please never hand-edit -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Repos with release-please never hand-edit -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "rule-examples-prose-scope"
@@ -14058,7 +14058,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The scripts are its tools, not yours -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The scripts are its tools, not yours -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-prose-scope"
@@ -14070,7 +14070,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The parser reads JSON, not YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The parser reads JSON, not YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-prose-scope"
@@ -14082,7 +14082,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The scripts are its tools, not yours -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The scripts are its tools, not yours -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "rule-examples-prose-scope"
@@ -14094,7 +14094,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "appositive contrast: The parser reads JSON, not YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; state A precisely enough to imply B, or fold the limit into A" }
+set = { message = "appositive contrast: The parser reads JSON, not YAML -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A (\"accepts only JSON\"), or fold the limit into A as a scope or condition" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14106,7 +14106,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A mode change never stops -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14118,7 +14118,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: An allow-always decision never overrides -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: An allow-always decision never overrides -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14130,7 +14130,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Agreement later in the chat never starts -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Agreement later in the chat never starts -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14142,7 +14142,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A permission mode never grants -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A permission mode never grants -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14154,7 +14154,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A mode change never stops -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14166,7 +14166,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: An allow-always decision never overrides -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: An allow-always decision never overrides -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14178,7 +14178,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Agreement later in the chat never starts -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Agreement later in the chat never starts -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14190,7 +14190,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A permission mode never grants -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A permission mode never grants -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14202,7 +14202,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A mode change never stops -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14214,7 +14214,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: An allow-always decision never overrides -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: An allow-always decision never overrides -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14226,7 +14226,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Agreement later in the chat never starts -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Agreement later in the chat never starts -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-after"
@@ -14238,7 +14238,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A permission mode never grants -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A permission mode never grants -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14250,7 +14250,7 @@ column = 52
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: a permission mode never grants -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: a permission mode never grants -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14262,7 +14262,7 @@ column = 20
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A mode change never stops -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14274,7 +14274,7 @@ column = 5
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode never grants -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A mode never grants -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14286,7 +14286,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Later chat assent never starts -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Later chat assent never starts -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14298,7 +14298,7 @@ column = 52
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: a permission mode never grants -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: a permission mode never grants -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14310,7 +14310,7 @@ column = 20
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A mode change never stops -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14322,7 +14322,7 @@ column = 5
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode never grants -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A mode never grants -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14334,7 +14334,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Later chat assent never starts -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Later chat assent never starts -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14346,7 +14346,7 @@ column = 52
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: a permission mode never grants -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: a permission mode never grants -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14358,7 +14358,7 @@ column = 20
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A mode change never stops -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14370,7 +14370,7 @@ column = 5
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode never grants -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: A mode never grants -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
 
 [[delta]]
 input = "stacklok-before"
@@ -14382,4 +14382,4 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Later chat assent never starts -- describing a component by an action it never takes is an unbacked promise that reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it" }
+set = { message = "negative guarantee: Later chat assent never starts -- the sentence leads with an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
