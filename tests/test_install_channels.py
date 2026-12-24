@@ -207,18 +207,24 @@ class StepFailed(Exception):
     pass
 
 
-def formula_at_publish(tmp_path: Path, job_steps: list[dict], formula: bytes) -> bytes:
+def stage_dist(tmp_path: Path, formula: bytes | None) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    if formula is not None:
+        (dist / "slopvac.rb").write_bytes(formula)
+    (dist / f"{ARCHIVE}.sha256").write_text(f"{'ab' * 32}  {ARCHIVE}\n")
+
+
+def formula_at_publish(tmp_path: Path, job_steps: list[dict], formula: bytes | None) -> bytes:
     """Run the tap job up to publish-homebrew; return the formula bytes that step reads.
 
     The fixture puts the signed formula and an archive checksum where the artifact
     download puts them, then runs every `run` step in order. publish-homebrew is the
     render boundary: its `formula-file` is read there. Any other action could change
-    the formula, so it fails the run.
+    the formula, so it fails the run. A formula of None leaves the file out, as a
+    download that did not carry it would.
     """
-    dist = tmp_path / "dist"
-    dist.mkdir()
-    (dist / "slopvac.rb").write_bytes(formula)
-    (dist / f"{ARCHIVE}.sha256").write_text(f"{'ab' * 32}  {ARCHIVE}\n")
+    stage_dist(tmp_path, formula)
     for step in job_steps:
         uses = step.get("uses", "")
         if uses.startswith(DOWNLOAD_ARTIFACT):
@@ -266,6 +272,115 @@ def test_a_formula_with_carriage_returns_is_refused_before_publish_homebrew(tmp_
     crlf = SIGNED_FORMULA.replace(b"\n", b"\r\n")
     with pytest.raises(StepFailed, match="Refuse a formula publish-homebrew would rewrite"):
         formula_at_publish(tmp_path, _tap_steps(), crlf)
+
+
+def test_a_missing_formula_stops_the_tap_job_before_publish_homebrew(tmp_path):
+    with pytest.raises(StepFailed, match="Refuse a formula publish-homebrew would rewrite"):
+        formula_at_publish(tmp_path, _tap_steps(), None)
+
+
+# The pinned action itself. Its checkout is not vendored: point CIWF_ACTIONS_CHECKOUT at a
+# clone of sjors-agentic/ci-workflows at the pinned commit, which these tests verify. The
+# composite's render step runs in dry-run, which needs no token and no network.
+CHECKOUT_ENV = "CIWF_ACTIONS_CHECKOUT"
+RENDER_STEP = "publish-homebrew / render"
+TAG = "v3.0.0"
+
+
+def pinned_checkout(publish: dict) -> Path:
+    raw = os.environ.get(CHECKOUT_ENV)
+    if not raw:
+        pytest.skip(f"{CHECKOUT_ENV} is not set; the pinned action is not checked out")
+    root = Path(raw)
+    head = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert head == publish["uses"].rsplit("@", 1)[1], "the checkout is not the pinned commit"
+    return root
+
+
+def stage_for_action(tmp_path: Path, formula: bytes | None) -> None:
+    """The files the job's earlier steps leave for the action."""
+    stage_dist(tmp_path, formula)
+    (tmp_path / "dist" / "SHA256SUMS").write_text(f"{'ab' * 32}  {ARCHIVE}\n")
+
+
+def run_pinned_render(tmp_path: Path, publish: dict, checkout: Path):
+    """Run the pinned action's `render` step as a dry-run on a hosted Linux runner."""
+    action_dir = checkout / PUBLISH_HOMEBREW.split("@")[0].split("ci-workflows/", 1)[1]
+    action = yaml.safe_load((action_dir / "action.yml").read_text(encoding="utf-8"))
+    (step,) = [s for s in action["runs"]["steps"] if s["name"] == RENDER_STEP]
+    context: dict[str, object] = {
+        f"inputs.{name}": spec.get("default", "") for name, spec in action["inputs"].items()
+    }
+    given = {
+        name: render(str(value), {"needs.plan.outputs.tag": TAG})
+        for name, value in publish["with"].items()
+    }
+    context.update({f"inputs.{name}": value for name, value in given.items()})
+    context["inputs.dry-run"] = "true"
+    context.update(
+        {
+            "runner.environment": "github-hosted",
+            "runner.os": "Linux",
+            "github.action_path": str(action_dir),
+        }
+    )
+    out = tmp_path / "rendered"
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": os.environ.get("HOME", str(tmp_path)),
+        "CIWF_OUT_DIR": str(out),
+        "GITHUB_OUTPUT": str(tmp_path / "github-output"),
+        **{key: render(value, context) for key, value in step["env"].items()},
+    }
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done, out / "Formula" / f"{given['name']}.rb"
+
+
+def test_the_pinned_action_renders_the_signed_formula_bytes(tmp_path):
+    publish = _tap_steps()[_publish_index(_tap_steps())]
+    checkout = pinned_checkout(publish)
+    formula_at_publish(tmp_path, _tap_steps(), SIGNED_FORMULA)
+    done, rendered = run_pinned_render(tmp_path, publish, checkout)
+    assert done.returncode == 0, done.stderr
+    assert rendered.read_bytes() == SIGNED_FORMULA
+
+
+def test_the_pinned_action_rewrites_a_formula_with_carriage_returns(tmp_path):
+    """The control for the refusal step: the action would publish other bytes."""
+    publish = _tap_steps()[_publish_index(_tap_steps())]
+    checkout = pinned_checkout(publish)
+    crlf = SIGNED_FORMULA.replace(b"\n", b"\r\n")
+    stage_for_action(tmp_path, crlf)
+    done, rendered = run_pinned_render(tmp_path, publish, checkout)
+    assert done.returncode == 0, done.stderr
+    assert rendered.read_bytes() == SIGNED_FORMULA != crlf
+
+
+@pytest.mark.parametrize(
+    ("formula", "reason"),
+    [(None, "cannot read formula-file"), (b"", "has no url line")],
+    ids=["missing", "empty"],
+)
+def test_the_pinned_action_refuses_a_missing_or_empty_formula_before_publication(
+    tmp_path, formula, reason
+):
+    publish = _tap_steps()[_publish_index(_tap_steps())]
+    checkout = pinned_checkout(publish)
+    stage_for_action(tmp_path, formula)
+    done, rendered = run_pinned_render(tmp_path, publish, checkout)
+    assert done.returncode != 0
+    assert reason in done.stdout
+    assert not rendered.exists()
+    assert not (tmp_path / "github-output").exists(), "a failed render must set no outputs"
 
 
 def test_the_formula_check_catches_a_script_that_rewrites_the_formula(tmp_path):
