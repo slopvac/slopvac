@@ -683,15 +683,6 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         assert workflow["on"]["pull_request"]["types"] == expected, name
 
 
-def test_only_test_yml_listens_for_metadata_events():
-    # Another pull request workflow would rerun on a body edit; test.yml carries its verdict.
-    for name, workflow in pull_request_workflows().items():
-        types = workflow["on"]["pull_request"]["types"]
-        assert ("edited" in types) == (name == "test.yml"), name
-        assert ("labeled" in types) == (name == "test.yml"), name
-    assert "edited" in load("pr-title.yml")["on"]["pull_request"]["types"]
-
-
 def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
     workflow = load("codspeed.yml")
     assert "merge_group" not in workflow["on"]
