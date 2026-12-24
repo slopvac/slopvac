@@ -131,12 +131,10 @@ pub(crate) struct PluginSets {
     /// The rule-load budget that every load of the run charges.
     budget: Budget,
     purpose: Purpose,
-    offline: bool,
+    /// How a config's `[formats]` mappings reach its catalogue.
+    formats: Formats,
     upgrade: UpgradeHelp,
     reserved: Vec<String>,
-    /// Whether the catalogues hold the genres of each config only, with no `[formats]` route,
-    /// as `slopvac validate` checks a document's genre.
-    genres_only: bool,
     /// Whether the run checked its `--category` and `--disable` names against every catalogue
     /// ([`Self::check_selection`]).
     selection_checked: bool,
@@ -144,18 +142,28 @@ pub(crate) struct PluginSets {
     listed: BTreeSet<String>,
 }
 
+/// How the catalogues of a run take each config's `[formats]` mappings.
+#[derive(Debug, Clone, Copy)]
+enum Formats {
+    /// As routes, offline or not as the run is.
+    Routed { offline: bool },
+    /// Not at all: the catalogues hold the genres of each config, as `slopvac validate` checks
+    /// a document's genre.
+    Ignored,
+}
+
 /// Why a config's catalogue did not build: the error, and the id of the plugin whose store
 /// could not be read when that is the cause.
 #[derive(Debug, Clone)]
 struct Failure {
-    error: CliError,
+    error: Box<CliError>,
     unreadable: Option<String>,
 }
 
 impl From<CliError> for Failure {
     fn from(error: CliError) -> Self {
         Self {
-            error,
+            error: Box::new(error),
             unreadable: None,
         }
     }
@@ -164,7 +172,7 @@ impl From<CliError> for Failure {
 impl From<Refused> for Failure {
     fn from(refused: Refused) -> Self {
         Self {
-            error: *refused.error,
+            error: refused.error,
             unreadable: refused.unreadable,
         }
     }
@@ -181,10 +189,9 @@ impl PluginSets {
             loads: BTreeMap::new(),
             budget: Budget::default(),
             purpose: Purpose::Match,
-            offline: false,
+            formats: Formats::Routed { offline: false },
             upgrade: UpgradeHelp::default(),
             reserved: Vec::new(),
-            genres_only: false,
             selection_checked: false,
             listed: BTreeSet::new(),
         }
@@ -217,10 +224,9 @@ impl PluginSets {
             loads: BTreeMap::new(),
             budget: Budget::new(limits),
             purpose,
-            offline,
+            formats: Formats::Routed { offline },
             upgrade,
             reserved: crate::lint_settings::declared_contexts(),
-            genres_only: false,
             selection_checked: false,
             listed: BTreeSet::new(),
         })
@@ -234,7 +240,7 @@ impl PluginSets {
     /// As [`Catalog::load_for`].
     pub(crate) fn for_genres(upgrade: UpgradeHelp) -> Result<Self, CliError> {
         let mut sets = Self::per_config(Purpose::Describe, false, upgrade)?;
-        sets.genres_only = true;
+        sets.formats = Formats::Ignored;
         Ok(sets)
     }
 
@@ -266,10 +272,9 @@ impl PluginSets {
         let plugins = RunPlugins::of(Some(config))?;
         self.listed
             .extend(plugins.ids().iter().map(ToString::to_string));
-        let plugins = if self.genres_only {
-            plugins.without_formats()
-        } else {
-            plugins.offline(self.offline)
+        let plugins = match self.formats {
+            Formats::Ignored => plugins.without_formats(),
+            Formats::Routed { offline } => plugins.offline(offline),
         }
         .with_upgrade(self.upgrade.clone());
         if plugins.is_empty() && !plugins.maps_formats() {
@@ -332,7 +337,7 @@ impl PluginSets {
         }
         match self.configs.get(&ConfigKey::of(config)) {
             Some(Ok(index)) => Ok((*index, &self.catalogs[*index].0)),
-            Some(Err(failure)) => Err(failure.error.clone()),
+            Some(Err(failure)) => Err((*failure.error).clone()),
             // Every config of the run is prepared before it is read, so this is a defect; the
             // input is refused rather than linted under another config's rules.
             None => Err(CliError::from(
