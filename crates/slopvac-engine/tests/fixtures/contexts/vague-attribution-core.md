@@ -4,6 +4,9 @@
 <!-- matches: Studies show -->
 Studies show that tests catch regressions.
 
+<!-- silent: fp, the reports were named in the sentences before (docs/contract/config.md:261) -->
+A config key, a front-matter entry, an `slopvac-allow` directive, a flag and `explain` report the info notice `config-renamed-rule`. `explain` writes it to stderr. Reports show the new id.
+
 <!-- fires: tp, a two-word subject -->
 <!-- matches: Many developers say -->
 Many developers say the cache is slow.

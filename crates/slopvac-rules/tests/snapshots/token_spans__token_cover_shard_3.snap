@@ -2,7 +2,6 @@
 source: crates/slopvac-rules/tests/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
-956	core:ai-tells-structure.vague-attribution-core	2005..2017	"Reports show"
 956	core:ste-punctuation.semicolon-used	1034..1035	";"
 956	core:ste-punctuation.semicolon-used	2350..2351	";"
 956	core:ste-verbs.passive-voice	207..218	"are ignored"
