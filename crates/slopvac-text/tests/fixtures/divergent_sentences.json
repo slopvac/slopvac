@@ -1,0 +1,178 @@
+[
+  {
+    "sentences": [
+      {
+        "end": 43,
+        "start": 0,
+        "text": "- **Language:** Rust, in a Cargo workspace.",
+        "text_type": "descriptive",
+        "word_count": 6
+      },
+      {
+        "end": 163,
+        "start": 44,
+        "text": "The Python 2.x code is the reference implementation until the golden suite passes.\n- **Concurrency:** no async runtime.",
+        "text_type": "descriptive",
+        "word_count": 18
+      },
+      {
+        "end": 187,
+        "start": 164,
+        "text": "rayon handles CPU work.",
+        "text_type": "descriptive",
+        "word_count": 4
+      },
+      {
+        "end": 226,
+        "start": 188,
+        "text": "Dedicated threads handle waiting work.",
+        "text_type": "descriptive",
+        "word_count": 5
+      },
+      {
+        "end": 306,
+        "start": 227,
+        "text": "crossbeam-channel connects them, and `select!` with deadlines handles timeouts.",
+        "text_type": "descriptive",
+        "word_count": 9
+      },
+      {
+        "end": 404,
+        "start": 307,
+        "text": "ureq handles HTTP.\n- **Engine:** slopvac matches every rule itself, and Vale is removed entirely.",
+        "text_type": "descriptive",
+        "word_count": 14
+      },
+      {
+        "end": 476,
+        "start": 405,
+        "text": "The README keeps an \"Inspired by Vale\" section that thanks the project.",
+        "text_type": "descriptive",
+        "word_count": 10
+      }
+    ],
+    "text": "- **Language:** Rust, in a Cargo workspace. The Python 2.x code is the reference implementation until the golden suite passes.\n- **Concurrency:** no async runtime. rayon handles CPU work. Dedicated threads handle waiting work. crossbeam-channel connects them, and `select!` with deadlines handles timeouts. ureq handles HTTP.\n- **Engine:** slopvac matches every rule itself, and Vale is removed entirely. The README keeps an \"Inspired by Vale\" section that thanks the project."
+  },
+  {
+    "sentences": [
+      {
+        "end": 94,
+        "start": 0,
+        "text": "- **Data plugins** hold rules, styles, genres, terms, declarative taggers, and prime snippets.",
+        "text_type": "descriptive",
+        "word_count": 12
+      },
+      {
+        "end": 116,
+        "start": 95,
+        "text": "They contain no code.",
+        "text_type": "descriptive",
+        "word_count": 4
+      },
+      {
+        "end": 223,
+        "start": 117,
+        "text": "A `slopvac-plugin.toml` manifest declares `slopvac_api`.\n- **Code plugins** speak JSON-RPC 2.0 over stdio.",
+        "text_type": "descriptive",
+        "word_count": 12
+      },
+      {
+        "end": 244,
+        "start": 224,
+        "text": "Framing follows LSP.",
+        "text_type": "descriptive",
+        "word_count": 3
+      },
+      {
+        "end": 295,
+        "start": 245,
+        "text": "The `initialize` handshake exchanges capabilities.",
+        "text_type": "descriptive",
+        "word_count": 5
+      },
+      {
+        "end": 596,
+        "start": 296,
+        "text": "A Python SDK ships with them, and a conformance suite tests them.\n  - Hook points: taggers, extractors, reporters, harness recipes, fixers, scorers, and model providers.\n  - Python plugins run in their own environment.\n- **Distribution:** OCI artifacts on GHCR or any registry is the primary channel.",
+        "text_type": "descriptive",
+        "word_count": 41
+      },
+      {
+        "end": 811,
+        "start": 597,
+        "text": "Release archives, local folders, and git pinned to a commit also work.\n- **Lockfile:** `.slopvac/plugins.lock` records the version, source, and digest.\n- **Signatures:** minisign signatures ship as manifest layers.",
+        "text_type": "procedural",
+        "word_count": 27
+      },
+      {
+        "end": 926,
+        "start": 812,
+        "text": "Publisher keys are listed in the index.\n- **Trust:**\n  - The plugin host refuses to load an untrusted code plugin.",
+        "text_type": "descriptive",
+        "word_count": 18
+      },
+      {
+        "end": 1042,
+        "start": 927,
+        "text": "slopvac lists each one with the command that trusts it.\n  - `slopvac plugins trust` records trust per content hash.",
+        "text_type": "descriptive",
+        "word_count": 16
+      },
+      {
+        "end": 1348,
+        "start": 1043,
+        "text": "Trust is an explicit command, not a prompt.\n  - Agents and CI never trust on the user's behalf.\n- **Commands:** `plugins sync`, `outdated`, `update`, `status`, `trust`, and `search`, which reads an index that a job rebuilds automatically. `plugins new`, `validate`, `test`, and `publish` complete the set.",
+        "text_type": "descriptive",
+        "word_count": 40
+      }
+    ],
+    "text": "- **Data plugins** hold rules, styles, genres, terms, declarative taggers, and prime snippets. They contain no code. A `slopvac-plugin.toml` manifest declares `slopvac_api`.\n- **Code plugins** speak JSON-RPC 2.0 over stdio. Framing follows LSP. The `initialize` handshake exchanges capabilities. A Python SDK ships with them, and a conformance suite tests them.\n  - Hook points: taggers, extractors, reporters, harness recipes, fixers, scorers, and model providers.\n  - Python plugins run in their own environment.\n- **Distribution:** OCI artifacts on GHCR or any registry is the primary channel. Release archives, local folders, and git pinned to a commit also work.\n- **Lockfile:** `.slopvac/plugins.lock` records the version, source, and digest.\n- **Signatures:** minisign signatures ship as manifest layers. Publisher keys are listed in the index.\n- **Trust:**\n  - The plugin host refuses to load an untrusted code plugin. slopvac lists each one with the command that trusts it.\n  - `slopvac plugins trust` records trust per content hash. Trust is an explicit command, not a prompt.\n  - Agents and CI never trust on the user's behalf.\n- **Commands:** `plugins sync`, `outdated`, `update`, `status`, `trust`, and `search`, which reads an index that a job rebuilds automatically. `plugins new`, `validate`, `test`, and `publish` complete the set."
+  },
+  {
+    "sentences": [
+      {
+        "end": 51,
+        "start": 0,
+        "text": "- **prime:**\n  - The base topic is about 250 words.",
+        "text_type": "descriptive",
+        "word_count": 8
+      },
+      {
+        "end": 374,
+        "start": 52,
+        "text": "It has one line per command and an index of topics.\n  - Each topic is a terse checklist with its own index.\n  - slopvac renders each topic from a Markdown file, against the config, at the detail that `[guidance] level` selects.\n  - `.slopvac/PRIME.md` overrides a topic.\n- **Setup:** `setup <harness>` supports `opencode`.",
+        "text_type": "descriptive",
+        "word_count": 46
+      },
+      {
+        "end": 465,
+        "start": 375,
+        "text": "The flags select the block, the skill, and the reviewer agent, and set the reviewer model.",
+        "text_type": "descriptive",
+        "word_count": 16
+      },
+      {
+        "end": 666,
+        "start": 466,
+        "text": "Skills follow the Agent Skills specification.\n- **Review:**\n  - Types are `mechanical`, `update`, and `rewrite`.\n  - Fact checking covers changed claims only, with a scope that scales with the change.",
+        "text_type": "descriptive",
+        "word_count": 25
+      },
+      {
+        "end": 947,
+        "start": 667,
+        "text": "slopvac asks the user to confirm the scope when it would be exceeded.\n  - Fact preservation uses lexical alignment and a literal diff.\n  - The reviewer must use a different model from the author.\n- **Model guidance:** prime and the docs list model recommendations per review type.",
+        "text_type": "descriptive",
+        "word_count": 44
+      },
+      {
+        "end": 983,
+        "start": 948,
+        "text": "The eval results generate the list.",
+        "text_type": "descriptive",
+        "word_count": 6
+      }
+    ],
+    "text": "- **prime:**\n  - The base topic is about 250 words. It has one line per command and an index of topics.\n  - Each topic is a terse checklist with its own index.\n  - slopvac renders each topic from a Markdown file, against the config, at the detail that `[guidance] level` selects.\n  - `.slopvac/PRIME.md` overrides a topic.\n- **Setup:** `setup <harness>` supports `opencode`. The flags select the block, the skill, and the reviewer agent, and set the reviewer model. Skills follow the Agent Skills specification.\n- **Review:**\n  - Types are `mechanical`, `update`, and `rewrite`.\n  - Fact checking covers changed claims only, with a scope that scales with the change. slopvac asks the user to confirm the scope when it would be exceeded.\n  - Fact preservation uses lexical alignment and a literal diff.\n  - The reviewer must use a different model from the author.\n- **Model guidance:** prime and the docs list model recommendations per review type. The eval results generate the list."
+  }
+]

@@ -11,7 +11,7 @@
 )]
 
 use serde_json::Value;
-use slopvac_text::{TextType, classify_text_type, count_words, split_sentences};
+use slopvac_text::{Sentence, TextType, classify_text_type, count_words, split_sentences};
 
 fn cases() -> Vec<Value> {
     serde_json::from_str::<Value>(include_str!("fixtures/reference.json"))
@@ -50,46 +50,114 @@ fn text_types_match_the_python_reference() {
 }
 
 /// Reference cases the Rust splitter splits differently on purpose (fixtures/divergences.md,
-/// "Sentence start before a lowercase name"). [`a_lowercase_name_opens_a_sentence`] pins them.
-const LOWERCASE_NAME_CASES: &[&str] = &[
-    "Status: approved direction, 2026-11-14.",
-    "- **Language:** Rust, in a Cargo workspace.",
-    "- **Data plugins** hold rules, styles, genres, terms,",
-    "- **prime:**\n  - The base topic is about 250 words",
-    "- **Compatibility:** a generated matrix of every 2",
-];
+/// "Sentence start before a lowercase name"): each fixture text with its full Rust records,
+/// reviewed by hand. Every other reference case must match Python exactly.
+fn divergent_cases() -> Vec<Value> {
+    serde_json::from_str::<Value>(include_str!("fixtures/divergent_sentences.json"))
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn assert_records(text: &str, got: &[Sentence], want: &[Value]) {
+    assert_eq!(
+        got.len(),
+        want.len(),
+        "sentence count for {text:?}: {got:?}"
+    );
+    for (g, w) in got.iter().zip(want) {
+        assert_eq!(g.text, w["text"].as_str().unwrap(), "{text:?}");
+        assert_eq!(g.start, w["start"].as_u64().unwrap() as usize, "{text:?}");
+        assert_eq!(g.end, w["end"].as_u64().unwrap() as usize, "{text:?}");
+        assert_eq!(
+            g.word_count,
+            w["word_count"].as_u64().unwrap() as usize,
+            "{text:?}"
+        );
+        assert_eq!(
+            g.text_type,
+            kind(w["text_type"].as_str().unwrap()),
+            "{text:?}"
+        );
+        assert_eq!(&text[g.start..g.end], g.text);
+    }
+}
 
 #[test]
 fn sentences_match_the_python_reference() {
+    let divergent = divergent_cases();
+    let mut used = vec![0; divergent.len()];
     for c in cases() {
         let text = c["text"].as_str().unwrap();
-        if LOWERCASE_NAME_CASES.iter().any(|p| text.starts_with(p)) {
-            continue;
-        }
         let got = split_sentences(text).unwrap();
-        let want = c["sentences"].as_array().unwrap();
-        assert_eq!(
-            got.len(),
-            want.len(),
-            "sentence count for {text:?}: {got:?}"
-        );
-        for (g, w) in got.iter().zip(want) {
-            assert_eq!(g.text, w["text"].as_str().unwrap(), "{text:?}");
-            assert_eq!(g.start, w["start"].as_u64().unwrap() as usize, "{text:?}");
-            assert_eq!(g.end, w["end"].as_u64().unwrap() as usize, "{text:?}");
-            assert_eq!(
-                g.word_count,
-                w["word_count"].as_u64().unwrap() as usize,
-                "{text:?}"
-            );
-            assert_eq!(
-                g.text_type,
-                kind(w["text_type"].as_str().unwrap()),
-                "{text:?}"
-            );
-            assert_eq!(&text[g.start..g.end], g.text);
-        }
+        let want = match divergent.iter().position(|d| d["text"] == text) {
+            Some(i) => {
+                used[i] += 1;
+                // The divergence must be real: Python's records differ from the Rust ones.
+                assert_ne!(divergent[i]["sentences"], c["sentences"], "{text:?}");
+                &divergent[i]["sentences"]
+            }
+            None => &c["sentences"],
+        };
+        assert_records(text, &got, want.as_array().unwrap());
     }
+    assert_eq!(
+        used,
+        vec![1; divergent.len()],
+        "each divergent case names one fixture"
+    );
+}
+
+/// The `- **Language:**` fixture: a period after an ordinary word ends the sentence before
+/// a lowercase crate name that a verb follows, so `rayon`, `crossbeam-channel` and `ureq`
+/// each open a sentence. Python keeps each joined to the sentence before it.
+#[test]
+fn a_lowercase_crate_name_opens_a_sentence() {
+    let text = cases()
+        .into_iter()
+        .map(|c| c["text"].as_str().unwrap().to_owned())
+        .find(|t| t.starts_with("- **Language:** Rust, in a Cargo workspace."))
+        .unwrap();
+    let got: Vec<(usize, usize, usize, &str)> = split_sentences(&text)
+        .unwrap()
+        .iter()
+        .map(|s| (s.start, s.end, s.word_count, &text[s.start..s.end]))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (0, 43, 6, "- **Language:** Rust, in a Cargo workspace."),
+            (
+                44,
+                163,
+                18,
+                "The Python 2.x code is the reference implementation until the golden suite \
+                 passes.\n- **Concurrency:** no async runtime."
+            ),
+            (164, 187, 4, "rayon handles CPU work."),
+            (188, 226, 5, "Dedicated threads handle waiting work."),
+            (
+                227,
+                306,
+                9,
+                "crossbeam-channel connects them, and `select!` with deadlines handles timeouts."
+            ),
+            (
+                307,
+                404,
+                14,
+                "ureq handles HTTP.\n- **Engine:** slopvac matches every rule itself, and Vale \
+                 is removed entirely."
+            ),
+            (
+                405,
+                476,
+                10,
+                "The README keeps an \"Inspired by Vale\" section that thanks the project."
+            ),
+        ]
+    );
 }
 
 /// Intended divergence from the Python reference (tests/fixtures/divergences.md): the
@@ -134,24 +202,11 @@ fn sentence_opener_uppercase_follows_unicode_16_like_python() {
     assert_eq!(got.len(), 1);
 }
 
-/// Intended divergence from the Python reference (slopvac-8l4.24.83): a period after an
-/// ordinary lowercase word ends the sentence when a lowercase name follows, and so does a
-/// period before a numbered alternative such as `(2) A`. Python keeps both joined.
+/// The lowercase counterpart: U+A7CF is a small letter only from Unicode 17, so it opens no
+/// sentence after a plain period, even before a verb. The lowercase-name opener reads ASCII
+/// case only, which no Unicode release changes; Rust's own `char::is_lowercase` would split.
 #[test]
-fn a_lowercase_name_opens_a_sentence() {
-    let mut seen = 0;
-    for case in cases() {
-        let text = case["text"].as_str().unwrap();
-        if !LOWERCASE_NAME_CASES.iter().any(|p| text.starts_with(p)) {
-            continue;
-        }
-        seen += 1;
-        let got = split_sentences(text).unwrap();
-        assert!(
-            got.len() > case["sentences"].as_array().unwrap().len(),
-            "{text:?}"
-        );
-        assert!(got.iter().all(|s| text[s.start..s.end] == s.text));
-    }
-    assert_eq!(seen, LOWERCASE_NAME_CASES.len());
+fn sentence_opener_lowercase_follows_unicode_16_like_python() {
+    let got = split_sentences("Check the file. \u{A7CF} reads more prose.").unwrap();
+    assert_eq!(got.len(), 1);
 }
