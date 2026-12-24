@@ -36,7 +36,8 @@ pub fn steering_block(kind: BlockKind) -> String {
         BlockKind::Standard => {
             "Before writing or reviewing prose, run `slopvac prime` and follow the current\n\
              CLI guidance. Use `slopvac rules` and `slopvac explain <rule_id>` for rule\n\
-             details and named exceptions.\n\
+             details and named exceptions. Read why a rule fired with `slopvac explain`\n\
+             before you rewrite or suppress.\n\
              \n\
              Treat lint exit 2 as incomplete.\n"
         }

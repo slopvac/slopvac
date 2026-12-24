@@ -7,7 +7,7 @@ Before you write or edit prose that readers act on, follow this guide.
 2. Write from the documentation contract below.
 3. Check each present-tense claim against code or a source.
 4. Lint: `slopvac lint <file>... --format json`. Fix errors first.
-5. Triage the rest with `slopvac explain <rule_id>`.
+5. For each finding, read why it fired: `slopvac explain <rule_id>` prints the reason, fix, examples and named exceptions. Rewrite to remove the cause, not to dodge the pattern. Suppress only with a named exception that output lists.
 6. Read the judgement rules that lint cannot check:
    `slopvac rules --kind judgement --format md`.
 7. Exit {{ exit_findings }} means a gate failed. Exit {{ exit_incomplete }} means the run is incomplete.
