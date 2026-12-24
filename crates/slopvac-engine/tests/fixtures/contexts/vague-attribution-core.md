@@ -4,6 +4,22 @@
 <!-- matches: Studies show -->
 Studies show that tests catch regressions.
 
+<!-- fires: tp, a modifier and a bare plural source after a clause comma -->
+<!-- matches: recent studies have shown -->
+However, recent studies have shown a drop.
+
+<!-- silent: fp, a possessive before the modifier names the authors (PR #1720 review) -->
+Our recent studies have shown that cache misses doubled.
+
+<!-- silent: fp, a determiner and a number before the source -->
+These two surveys have shown a drop.
+
+<!-- silent: fp, a determiner and an adjective before the source -->
+The latest surveys show a drop.
+
+<!-- silent: fp, an adverb and a possessive before the source -->
+Even our own experts have claimed it.
+
 <!-- silent: fp, the reports were named in the sentences before (docs/contract/config.md:261) -->
 A config key, a front-matter entry, an `slopvac-allow` directive, a flag and `explain` report the info notice `config-renamed-rule`. `explain` writes it to stderr. Reports show the new id.
 
