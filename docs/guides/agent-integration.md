@@ -5,30 +5,32 @@ order: 30
 
 # Integrate with an agent
 
-An agent that writes prose asks slopvac for guidance before it writes and for a review plan when it hands the work over. Two commands do this. Their exit and notice codes tell the agent what to do next.
+An agent that writes prose can use slopvac at two points: before it writes, to get the current guidance, and when it hands the work over, to get a review plan. Each point has its own command, and the codes those commands return tell the agent what to do next.
 
 ## Before writing
 
-Run `slopvac prime write` before writing. It prints the guidance for the installed version, so the text never goes stale. The built-in guidance of the installed version is:
+Before the agent writes, it runs `slopvac prime write`. The command prints the guidance of the installed version, so the agent never works from a copy that has gone stale. The built-in guidance of the installed version reads:
 
 <!-- embed: prime/write -->
 
-The other topics are:
+`prime` has other topics as well, listed here:
 
 <!-- embed: prime-topics -->
 
 ## At hand-off
 
-Run `slopvac prime review` once when the text is done. It tells the agent how to review the revision:
+When the text is done, the agent runs `slopvac prime review` once. The command tells the agent how to review the revision before it hands the work over:
 
 <!-- embed: prime/review -->
 
 ## Plan a review
 
-`slopvac review <revised> --original <old>` plans the review of a revision. With `--dry-run` it prints the plan and the exact payload and calls no provider. A real review sends the document text to the provider that the config names, so check the provider first. [Choose a review model](choosing-review-models.md) covers the choice. The plan is JSON that follows `schemas/v3/review-plan.schema.json`.
+`slopvac review <revised> --original <old>` plans the review of a revision against its original. Add `--dry-run` to print the plan and the exact payload without calling any provider, which lets you check what would be sent. A real review sends the document text to the provider that the config names, so check that provider before you run one. [Choose a review model](choosing-review-models.md) explains how to choose it. The plan is JSON, and it follows `schemas/v3/review-plan.schema.json`.
+
+The recorded run below plans the review of a short revision with `--dry-run`, and then prints the write guidance with `prime write`:
 
 <!-- embed: scenario/agent-integration -->
 
 ## Branch on codes
 
-Lint and the other commands carry machine codes in their JSON reports. A script reads the exit code first: 0 passes, 1 means a gate failed and 2 means the run was incomplete. For exit 2 it reads `notices[].code`, such as `input-unreadable`. The full list is on the [list of error codes](../reference/error-codes.md).
+The next step of an agent should follow machine codes, which stay stable when the wording of a message changes. Lint and the other commands put these codes in their JSON reports. A script reads the exit code first. Exit 0 means the run passed, exit 1 means that a gate failed and the text needs work, and exit 2 means that the run was incomplete. On exit 2 the script reads `notices[].code` to learn why, for example `input-unreadable` for a file that could not be read. The [list of error codes](../reference/error-codes.md) names every code.
