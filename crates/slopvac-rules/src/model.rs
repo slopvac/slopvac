@@ -1425,8 +1425,9 @@ struct RuleFields {
     /// checks only that it is not empty. The semicolon ban covers this repository's rule data.
     #[serde(default, deserialize_with = "present")]
     what: Option<NonEmptyString>,
-    /// One or two sentences on what the flagged text costs the reader. `slopvac explain` and
-    /// each finding of the rule show it, and so does the page of a core rule. The loader
+    /// One or two sentences on what the flagged text costs the reader. `slopvac explain` shows
+    /// it, each finding of the rule carries it in the JSON report, and so does the page of a
+    /// core rule. The loader
     /// checks only that it is not empty. The semicolon ban covers this repository's rule data.
     #[serde(default, deserialize_with = "present")]
     why: Option<NonEmptyString>,
