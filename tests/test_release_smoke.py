@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from tests.workflow_expr import evaluate, render
 from tests.workflow_expr import value as expression_value
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -188,11 +190,132 @@ def test_it_follows_the_release_workflow_on_success_for_tag_pushes_only():
     assert "workflow_run.event == 'push'" in condition
 
 
-def test_install_routes_wait_for_dist_builds_and_brew_for_the_latest_release():
+def test_install_routes_wait_for_dist_builds():
     jobs = _workflow()["jobs"]
-    for name in ("archive", "shell-installer", "homebrew"):
+    for name in ("archive", "shell-installer"):
         assert "needs.resolve.outputs.dist == 'true'" in jobs[name]["if"], name
-    assert "needs.resolve.outputs.latest == 'true'" in jobs["homebrew"]["if"]
+
+
+def _brew_steps(workflow: dict) -> list[tuple[str, dict]]:
+    return [
+        (name, step)
+        for name, job in workflow["jobs"].items()
+        for step in job.get("steps", [])
+        if re.search(r"\bbrew\b", step.get("run", ""))
+    ]
+
+
+# The release ends with the tap pull request open, not merged, so release completion must
+# not check the tap: it would see the previous version.
+def test_release_completion_runs_no_homebrew_check():
+    assert _brew_steps(_workflow()) == []
+
+
+def _homebrew_workflow() -> dict:
+    return _load("release-smoke-homebrew.yml")
+
+
+def test_the_homebrew_check_starts_only_by_dispatch_with_a_tag():
+    triggers = _homebrew_workflow()[True]
+    assert set(triggers) == {"workflow_dispatch"}
+    assert triggers["workflow_dispatch"]["inputs"]["tag"]["required"] is True
+
+
+def test_the_homebrew_check_installs_the_dispatched_tag_once_for_the_latest_stable_release():
+    workflow = _homebrew_workflow()
+    assert workflow["permissions"] == {"contents": "read"}
+    jobs = workflow["jobs"]
+    assert jobs["resolve"]["steps"][1]["env"]["RELEASE_TAG"] == "${{ inputs.tag }}"
+    job = jobs["homebrew"]
+    assert job["needs"] == "resolve"
+    assert job["if"] == (
+        "needs.resolve.outputs.dist == 'true' && needs.resolve.outputs.latest == 'true'"
+    )
+    assert job["env"] == {"TAG": "${{ needs.resolve.outputs.tag }}"}
+    ((_, step),) = _brew_steps(workflow)
+    assert step["run"].splitlines() == [
+        "set -euo pipefail",
+        "brew update",
+        "brew install slopvac/tap/slopvac",
+        'python3 scripts/release_smoke.py expect-version "$TAG" "$(slopvac --version)"',
+    ]
+    for each in jobs.values():
+        for s in each.get("steps", []):
+            assert "${{" not in s.get("run", ""), s
+
+
+def _runbook_dispatches(text: str) -> list[tuple[str, dict[str, str]]]:
+    """Every `gh workflow run <file> -f key=value` command in the fenced blocks of `text`."""
+    found = []
+    for block in re.findall(r"^\s*```sh\n(.*?)^\s*```", text, flags=re.S | re.M):
+        for line in block.splitlines():
+            words = shlex.split(line)
+            if words[:3] != ["gh", "workflow", "run"]:
+                continue
+            fields = dict(w.split("=", 1) for w in words[4:] if "=" in w)
+            assert words[4::2] == ["-f"] * len(fields), line
+            found.append((words[3], fields))
+    return found
+
+
+def test_the_runbook_dispatches_the_homebrew_check_by_its_file_and_input():
+    text = (ROOT / "docs" / "release" / "candidates.md").read_text(encoding="utf-8")
+    ((name, fields),) = _runbook_dispatches(text)
+    assert name == "release-smoke-homebrew.yml"
+    assert (ROOT / ".github" / "workflows" / name).is_file()
+    inputs = _load(name)[True]["workflow_dispatch"]["inputs"]
+    required = {key for key, spec in inputs.items() if spec.get("required")}
+    assert required <= set(fields) <= set(inputs)
+    assert fields["tag"] == "vX.Y.Z"
+
+
+def _resolve_outputs(tmp_path: Path, tag: str, latest_release: str) -> dict[str, str]:
+    """Run the resolve job's tag step with `gh` stubbed to report `latest_release`.
+
+    Returns the job outputs as a downstream job reads them: each declared output
+    expression is evaluated against what the step wrote to $GITHUB_OUTPUT.
+    """
+    resolve = _homebrew_workflow()["jobs"]["resolve"]
+    (step,) = [s for s in resolve["steps"] if s.get("id") == "tag"]
+    stub = tmp_path / "bin" / "gh"
+    stub.parent.mkdir()
+    stub.write_text('#!/bin/sh\necho "$STUB_LATEST"\n', encoding="utf-8")
+    stub.chmod(0o755)
+    github_output = tmp_path / "github-output"
+    github_output.touch()
+    env = {
+        "PATH": f"{stub.parent}:/usr/bin:/bin",
+        "GITHUB_OUTPUT": str(github_output),
+        "STUB_LATEST": latest_release,
+        **{k: render(v, {"inputs.tag": tag, "github.repository": "o/r", "github.token": "t"})
+           for k, v in step["env"].items()},
+    }
+    done = subprocess.run(
+        ["bash", "-c", step["run"]], cwd=ROOT, env=env, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    written = dict(line.split("=", 1) for line in github_output.read_text().splitlines())
+    return {
+        name: render(expr, {f"steps.tag.outputs.{k}": v for k, v in written.items()})
+        for name, expr in resolve["outputs"].items()
+    }
+
+
+def _homebrew_job_runs(outputs: dict[str, str]) -> bool:
+    context = {f"needs.resolve.outputs.{k}": v for k, v in outputs.items()}
+    return evaluate(_homebrew_workflow()["jobs"]["homebrew"]["if"], context)
+
+
+def test_the_resolver_hands_the_homebrew_job_the_latest_stable_tag(tmp_path):
+    outputs = _resolve_outputs(tmp_path, "v3.0.0", "v3.0.0")
+    assert outputs == {"tag": "v3.0.0", "dist": "true", "latest": "true"}
+    assert _homebrew_job_runs(outputs)
+
+
+def test_the_resolver_skips_homebrew_for_a_tag_that_is_not_the_latest_release(tmp_path):
+    outputs = _resolve_outputs(tmp_path, "v3.0.0", "v3.1.0")
+    assert outputs == {"tag": "v3.0.0", "dist": "true", "latest": "false"}
+    assert not _homebrew_job_runs(outputs)
 
 
 def test_every_installer_run_uses_the_bytes_whose_signature_was_verified():

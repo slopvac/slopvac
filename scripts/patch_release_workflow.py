@@ -30,8 +30,8 @@ so that is command injection. This script rewrites the generated text:
   runs dist; the host job only verifies the signatures before it uploads them;
 * before it signs, the `sign` job checks that the installer embeds the sha256 of every
   archive it can select, x86-64 musl included, and fails the release otherwise;
-* the Homebrew job pushes with a token minted from the release App, not a stored secret,
-  runs no brew command, and gives the token to the push step alone;
+* the Homebrew job opens a pull request on the tap through ci-workflows publish-homebrew,
+  which mints a tap-scoped App token itself; nothing pushes to the tap's main;
 * the `sign` job runs in the `release` environment, where the signing key lives;
 * every job and workflow-level block of the result is pinned by sha256 in
   `scripts/release_workflow_pins.json`, so any change needs a reviewed pin update;
@@ -387,8 +387,7 @@ def harden(text: str) -> str:
     text = _replace_once(text, _SBOM_OLD, _SBOM_NEW, "SBOM output reference")
     text = _verify_tag_before_publishing(text)
     text = _publish_without_dist(text)
-    text = _mint_tap_token(text)
-    text = _isolate_tap_push(text)
+    text = _publish_tap_through_pull_request(text)
     text = _route_by_major_version(text)
     text = _add_release_gate(text)
     text = _use_release_app_environment(text)
@@ -527,35 +526,7 @@ _RELEASE_TOKEN_STEP = """\
           permission-contents: write
 """
 
-# cargo-dist reads a long-lived HOMEBREW_TAP_TOKEN secret to push the formula. Mint a
-# short-lived installation token from the release App instead, scoped to the tap.
-_TAP_TOKEN_OLD = "          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n"
-_TAP_TOKEN_NEW = "          token: ${{ steps.tap-token.outputs.token }}\n"
-_TAP_MINT_STEP = """\
-      # `client-id`, not `app-id`, and the same App credentials as release-please.yml.
-      - name: Mint the Homebrew tap token
-        id: tap-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: slopvac
-          repositories: homebrew-tap
-          permission-contents: write
-"""
-
-
 _TAP_JOB = "  publish-homebrew-formula:\n"
-# The one checkout of the tap, inside the Homebrew job; the token line is its last input.
-_TAP_CHECKOUT = re.compile(
-    r"      - uses: actions/checkout@\S+ # \S+\n"
-    r"        with:\n"
-    r"(?:          [^\n]*\n)*?"
-    r"          repository: \"slopvac/homebrew-tap\"\n"
-    r"(?:          [^\n]*\n)*?" + re.escape(_TAP_TOKEN_OLD)
-)
-
-
 _HOST_DIST_SETUP = re.compile(
     r"      - name: Install cached dist\n.*?(?=" + re.escape(_VERIFY_STEP) + r")", re.S
 )
@@ -612,12 +583,73 @@ def _publish_without_dist(text: str) -> str:
     return "".join(chunks)
 
 
-def _mint_tap_token(text: str) -> str:
-    """Replace the HOMEBREW_TAP_TOKEN secret with a token minted from the release App.
+# dist's Homebrew job pushes the formula straight to the tap's main with a stored or
+# minted write token, so no tap check can gate it. The job is replaced whole by one that
+# calls ci-workflows publish-homebrew, which mints a tap-scoped App token itself and opens
+# a `ciwf/<name>-<version>` pull request. The job keeps dist's name, `needs` and `if`, so
+# `announce` and the signature gate see the same job. The formula is the signed one from
+# the artifacts, published as is; the action checks its version, URLs and digests against
+# SHA256SUMS, which the job builds from dist's per-archive `.sha256` files. The action
+# rewrites line ends, so the job refuses a formula with a carriage return before it.
+_TAP_TOKEN_OLD = "          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n"
+_TAP_REPOSITORY = '          repository: "slopvac/homebrew-tap"\n'
+_TAP_JOB_DIST_SHA256 = "49b8113b287c1a1dfaf637af83bae8b8e8319c9e74d6d03d2afd556d933e2cee"
+_TAP_IF = re.compile(r"^    if: .*\n", re.MULTILINE)
+_PUBLISH_HOMEBREW = (
+    "sjors-agentic/ci-workflows/actions/publish-homebrew"
+    "@bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4 # v3.9.0"
+)
+_TAP_JOB_NEW = (
+    """\
+  publish-homebrew-formula:
+    needs:
+      - plan
+      - host
+    runs-on: "ubuntu-latest"
+"""
+    + "%s"
+    + """\
+    steps:
+      # So we have access to the signed formula and the archive checksums.
+      - name: Fetch homebrew formulae
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: artifacts-*
+          path: dist/
+          merge-multiple: true
+      - name: Collect the archive checksums
+        run: cat dist/*.tar.gz.sha256 > dist/SHA256SUMS
+      # publish-homebrew reads the formula as text and writes it with LF line ends, so a
+      # carriage return would change the signed bytes on the way to the tap. grep exits 1
+      # only when it read the file and found none; a match or a read error stops here.
+      - name: Refuse a formula publish-homebrew would rewrite
+        run: |
+          status=0
+          LC_ALL=C grep -q $'\\r' dist/slopvac.rb || status=$?
+          if [[ "$status" -ne 1 ]]; then
+            echo "::error::dist/slopvac.rb holds a carriage return or cannot be read; publish-homebrew would not publish its signed bytes"
+            exit 1
+          fi
+      # The action mints a token for the tap alone (contents and pull requests: write)
+      # and opens the pull request. This job holds no write permission here.
+      - name: Open the formula pull request on the tap
+        uses: """
+    + _PUBLISH_HOMEBREW
+    + """
+        with:
+          tap: slopvac/homebrew-tap
+          kind: formula
+          name: slopvac
+          formula-file: dist/slopvac.rb
+          tag: ${{ needs.plan.outputs.tag }}
+          app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+"""
+)
 
-    The rewrite is confined to the Homebrew job and needs exactly one tap checkout
-    there, so a reordered or renamed template fails here instead of moving the step.
-    """
+
+def _publish_tap_through_pull_request(text: str) -> str:
+    """Swap dist's tap push for a publish-homebrew pull request; see the note above."""
     chunks = _split_jobs(text)
     jobs = [i for i, chunk in enumerate(chunks) if chunk.startswith(_TAP_JOB)]
     if len(jobs) != 1:
@@ -625,87 +657,24 @@ def _mint_tap_token(text: str) -> str:
             f"expected exactly one Homebrew publish job, found {len(jobs)}"
         )
     job = chunks[jobs[0]]
-    matches = list(_TAP_CHECKOUT.finditer(job))
-    if len(matches) != 1 or job.count(_TAP_TOKEN_OLD) != 1:
+    for anchor in (_TAP_TOKEN_OLD, _TAP_REPOSITORY):
+        if job.count(anchor) != 1:
+            raise ValueError(
+                f"expected exactly one Homebrew tap checkout anchor, found {job.count(anchor)}"
+            )
+    # The job is replaced whole, so any other change to dist's job must fail here, not
+    # vanish: a step added to the template would otherwise be dropped without a word.
+    if hashlib.sha256(job.encode()).hexdigest() != _TAP_JOB_DIST_SHA256:
         raise ValueError(
-            f"expected exactly one Homebrew tap checkout, found {len(matches)}"
+            "dist's Homebrew job changed; review it, then update _TAP_JOB_DIST_SHA256"
         )
-    start = matches[0].start()
-    job = job.replace(_TAP_TOKEN_OLD, _TAP_TOKEN_NEW)
-    chunks[jobs[0]] = job[:start] + _TAP_MINT_STEP + job[start:]
+    conditions = _TAP_IF.findall(job)
+    if len(conditions) != 1:
+        raise ValueError(f"expected exactly one Homebrew job condition, found {len(conditions)}")
+    tail = job[len(job.rstrip("\n")) :]
+    chunks[jobs[0]] = (_TAP_JOB_NEW % conditions[0]).rstrip("\n") + tail
     if "HOMEBREW_TAP_TOKEN" in "".join(chunks):
         raise ValueError("a HOMEBREW_TAP_TOKEN reference remains after the rewrite")
-    return "".join(chunks)
-
-
-# dist's Homebrew job runs `brew update` and `brew style --fix` after it checked out the
-# tap with the write token persisted in .git/config. `brew update` fetches unpinned
-# upstream code and the next command runs it, so that code could read the token. The
-# style pass only reformats a formula that dist generated, so it goes. The job now
-# validates the file names, commits without credentials and hands the token to the push
-# step alone.
-_TAP_PERSIST_OLD = '          persist-credentials: true\n          repository: "slopvac/homebrew-tap"\n'
-_TAP_PERSIST_NEW = '          persist-credentials: false\n          repository: "slopvac/homebrew-tap"\n'
-_TAP_COMMIT_OLD = """\
-          for release in $(echo "$PLAN" | jq --compact-output '.releases[] | select([.artifacts[] | endswith(".rb")] | any)'); do
-            filename=$(echo "$release" | jq '.artifacts[] | select(endswith(".rb"))' --raw-output)
-            name=$(echo "$filename" | sed "s/\\.rb$//")
-            version=$(echo "$release" | jq .app_version --raw-output)
-
-            export PATH="/home/linuxbrew/.linuxbrew/bin:$PATH"
-            brew update
-            # We avoid reformatting user-provided data such as the app description and homepage.
-            brew style --except-cops FormulaAudit/Homepage,FormulaAudit/Desc,FormulaAuditStrict --fix "Formula/${filename}" || true
-
-            git add "Formula/${filename}"
-            git commit -m "${name} ${version}"
-          done
-          git push
-"""
-_TAP_COMMIT_NEW = """\
-          set -euo pipefail
-          for release in $(echo "$PLAN" | jq --compact-output '.releases[] | select([.artifacts[] | endswith(".rb")] | any)'); do
-            filename=$(echo "$release" | jq '.artifacts[] | select(endswith(".rb"))' --raw-output)
-            name=$(echo "$filename" | sed "s/\\.rb$//")
-            version=$(echo "$release" | jq .app_version --raw-output)
-
-            [[ "$filename" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\\.rb$ ]] || { echo "unexpected formula file name: $filename" >&2; exit 1; }
-            [[ -s "Formula/${filename}" ]] || { echo "missing or empty formula: $filename" >&2; exit 1; }
-
-            git add "Formula/${filename}"
-            git commit -m "${name} ${version}"
-          done
-      # The one step that sees the token. It runs no fetched code, only git.
-      - name: Push the formula files
-        env:
-          TAP_TOKEN: ${{ steps.tap-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          # The header goes to git through its environment, never its argument list, which
-          # any process on the runner can read. printf is a shell builtin, so the token
-          # is not in a command line there either.
-          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 | tr -d '\\n')"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0
-          git push origin HEAD
-"""
-
-
-def _isolate_tap_push(text: str) -> str:
-    """Keep fetched code out of the job that holds the tap token; see the note above."""
-    chunks = _split_jobs(text)
-    jobs = [i for i, chunk in enumerate(chunks) if chunk.startswith(_TAP_JOB)]
-    if len(jobs) != 1:
-        raise ValueError(
-            f"expected exactly one Homebrew publish job, found {len(jobs)}"
-        )
-    job = chunks[jobs[0]]
-    job = _replace_once(
-        job, _TAP_PERSIST_OLD, _TAP_PERSIST_NEW, "tap credential persistence"
-    )
-    job = _replace_once(job, _TAP_COMMIT_OLD, _TAP_COMMIT_NEW, "formula commit script")
-    chunks[jobs[0]] = job
     return "".join(chunks)
 
 

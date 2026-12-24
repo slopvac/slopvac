@@ -522,69 +522,41 @@ jobs:
       - plan
       - host
     environment: release-app
-    runs-on: "ubuntu-22.04"
-    env:
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      PLAN: ${{ needs.plan.outputs.val }}
-      GITHUB_USER: "axo bot"
-      GITHUB_EMAIL: "admin+bot@axo.dev"
+    runs-on: "ubuntu-latest"
     if: ${{ !fromJson(needs.plan.outputs.val).announcement_is_prerelease || fromJson(needs.plan.outputs.val).publish_prereleases }}
     steps:
-      # `client-id`, not `app-id`, and the same App credentials as release-please.yml.
-      - name: Mint the Homebrew tap token
-        id: tap-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-          owner: slopvac
-          repositories: homebrew-tap
-          permission-contents: write
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-          repository: "slopvac/homebrew-tap"
-          token: ${{ steps.tap-token.outputs.token }}
-      # So we have access to the formula
+      # So we have access to the signed formula and the archive checksums.
       - name: Fetch homebrew formulae
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: artifacts-*
-          path: Formula/
+          path: dist/
           merge-multiple: true
-      # This is extra complex because you can make your Formula name not match your app name
-      # so we need to find releases with a *.rb file, and publish with that filename.
-      - name: Commit formula files
+      - name: Collect the archive checksums
+        run: cat dist/*.tar.gz.sha256 > dist/SHA256SUMS
+      # publish-homebrew reads the formula as text and writes it with LF line ends, so a
+      # carriage return would change the signed bytes on the way to the tap. grep exits 1
+      # only when it read the file and found none; a match or a read error stops here.
+      - name: Refuse a formula publish-homebrew would rewrite
         run: |
-          git config --global user.name "${GITHUB_USER}"
-          git config --global user.email "${GITHUB_EMAIL}"
-
-          set -euo pipefail
-          for release in $(echo "$PLAN" | jq --compact-output '.releases[] | select([.artifacts[] | endswith(".rb")] | any)'); do
-            filename=$(echo "$release" | jq '.artifacts[] | select(endswith(".rb"))' --raw-output)
-            name=$(echo "$filename" | sed "s/\.rb$//")
-            version=$(echo "$release" | jq .app_version --raw-output)
-
-            [[ "$filename" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*\.rb$ ]] || { echo "unexpected formula file name: $filename" >&2; exit 1; }
-            [[ -s "Formula/${filename}" ]] || { echo "missing or empty formula: $filename" >&2; exit 1; }
-
-            git add "Formula/${filename}"
-            git commit -m "${name} ${version}"
-          done
-      # The one step that sees the token. It runs no fetched code, only git.
-      - name: Push the formula files
-        env:
-          TAP_TOKEN: ${{ steps.tap-token.outputs.token }}
-        run: |
-          set -euo pipefail
-          # The header goes to git through its environment, never its argument list, which
-          # any process on the runner can read. printf is a shell builtin, so the token
-          # is not in a command line there either.
-          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TAP_TOKEN" | base64 | tr -d '\n')"
-          export GIT_CONFIG_COUNT=1
-          export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
-          export GIT_CONFIG_VALUE_0
-          git push origin HEAD
+          status=0
+          LC_ALL=C grep -q $'\r' dist/slopvac.rb || status=$?
+          if [[ "$status" -ne 1 ]]; then
+            echo "::error::dist/slopvac.rb holds a carriage return or cannot be read; publish-homebrew would not publish its signed bytes"
+            exit 1
+          fi
+      # The action mints a token for the tap alone (contents and pull requests: write)
+      # and opens the pull request. This job holds no write permission here.
+      - name: Open the formula pull request on the tap
+        uses: sjors-agentic/ci-workflows/actions/publish-homebrew@bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4 # v3.9.0
+        with:
+          tap: slopvac/homebrew-tap
+          kind: formula
+          name: slopvac
+          formula-file: dist/slopvac.rb
+          tag: ${{ needs.plan.outputs.tag }}
+          app-client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   announce:
     needs:

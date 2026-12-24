@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -30,7 +29,6 @@ GENERATED = ROOT / "tests" / "fixtures" / "release.generated.yml"
 PYPI = ROOT / ".github" / "workflows" / "publish-pypi.yml"
 ACTION = ROOT / "action.yml"
 DIST = ROOT / "dist-workspace.toml"
-JQ = shutil.which("jq")
 
 
 def load(path: Path) -> dict:
@@ -191,143 +189,221 @@ def test_the_gate_check_catches_a_verification_that_cannot_block(change):
         verification_gates_the_tap(release)
 
 
-# --- K17: the tap commits the signed formula bytes ------------------------------------
+# --- K17: the tap receives the signed formula bytes -----------------------------------
 
+PUBLISH_HOMEBREW = "sjors-agentic/ci-workflows/actions/publish-homebrew@"
+DOWNLOAD_ARTIFACT = "actions/download-artifact@"
+ARCHIVE = "slopvac-x86_64-unknown-linux-gnu.tar.gz"
 SIGNED_FORMULA = (
     b'class Slopvac < Formula\n  desc "Prose linter"\n'
     b'  version "3.0.0"\n'
-    b'  url "https://github.com/slopvac/slopvac/releases/download/v3.0.0/a.tar.xz"\n'
+    b'  url "https://github.com/slopvac/slopvac/releases/download/v3.0.0/' + ARCHIVE.encode() + b'"\n'
     b'  sha256 "' + b"ab" * 32 + b'"\n'
     b'  def install\n    bin.install "slopvac"\n  end\nend\n'
 )
-# Steps the tap fixture replaces: it mints no token, and it stands in for the
-# checkout and the artifact download. Any other action could change the formula.
-TAP_ACTIONS = (
-    "actions/create-github-app-token@",
-    "actions/checkout@",
-    "actions/download-artifact@",
-)
-# What `brew style --fix` does to a formula, without Homebrew.
-FAKE_BREW = """#!/usr/bin/env bash
-if [[ "$1" == style && " $* " == *" --fix "* ]]; then
-  printf '# restyled\\n' >> "${@: -1}"
-fi
-"""
 
 
-def git(*args: str, cwd: Path) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
+class StepFailed(Exception):
+    pass
 
 
-def published_formula(tmp_path: Path, job: dict) -> bytes | None:
-    """Run the tap job against a local tap remote; return the formula it pushed.
+def stage_dist(tmp_path: Path, formula: bytes | None) -> None:
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    if formula is not None:
+        (dist / "slopvac.rb").write_bytes(formula)
+    (dist / f"{ARCHIVE}.sha256").write_text(f"{'ab' * 32}  {ARCHIVE}\n")
 
-    The fixture places the signed formula where the artifact download puts it, then
-    runs every `run` step of the job in order, with a `brew` on PATH that rewrites
-    the formula as `brew style --fix` does.
+
+def formula_at_publish(tmp_path: Path, job_steps: list[dict], formula: bytes | None) -> bytes:
+    """Run the tap job up to publish-homebrew; return the formula bytes that step reads.
+
+    The fixture puts the signed formula and an archive checksum where the artifact
+    download puts them, then runs every `run` step in order. publish-homebrew is the
+    render boundary: its `formula-file` is read there. Any other action could change
+    the formula, so it fails the run. A formula of None leaves the file out, as a
+    download that did not carry it would.
     """
-    if JQ is None:
-        pytest.skip("jq is not installed")
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / ".gitconfig").write_text("[commit]\n\tgpgsign = false\n")
-    env = {
-        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
-        "HOME": str(home),
-        "GIT_CONFIG_NOSYSTEM": "1",
-    }
-    (tmp_path / "bin").mkdir()
-    brew = tmp_path / "bin" / "brew"
-    brew.write_text(FAKE_BREW)
-    brew.chmod(0o755)
-
-    seed = tmp_path / "seed"
-    seed.mkdir()
-    for args in (
-        ("init", "-q", "-b", "main"),
-        (
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "seed",
-        ),
-    ):
-        assert git(*args, cwd=seed).returncode == 0
-    remote, tap = tmp_path / "remote.git", tmp_path / "tap"
-    assert (
-        git("clone", "-q", "--bare", str(seed), str(remote), cwd=tmp_path).returncode == 0
-    )
-    assert git("clone", "-q", str(remote), str(tap), cwd=tmp_path).returncode == 0
-    (tap / "Formula").mkdir()
-    (tap / "Formula" / "slopvac.rb").write_bytes(SIGNED_FORMULA)
-
-    plan = json.dumps(
-        {
-            "announcement_is_prerelease": False,
-            "releases": [
-                {"app_version": "3.0.0", "artifacts": ["slopvac.rb", "slopvac.rb.sig"]}
-            ],
-        }
-    )
-    context = {"needs.plan.outputs.val": plan, "steps.tap-token.outputs.token": "t"}
-    job_env = {k: render(str(v), context) for k, v in job.get("env", {}).items()}
-    for step in steps(job):
-        if "uses" in step:
-            assert step["uses"].startswith(TAP_ACTIONS), (
-                f"an unexpected action may change the formula: {step['uses']}"
-            )
+    stage_dist(tmp_path, formula)
+    for step in job_steps:
+        uses = step.get("uses", "")
+        if uses.startswith(DOWNLOAD_ARTIFACT):
             continue
-        step_env = {k: render(str(v), context) for k, v in step.get("env", {}).items()}
+        if uses.startswith(PUBLISH_HOMEBREW):
+            return (tmp_path / step["with"]["formula-file"]).read_bytes()
+        assert not uses, f"an unexpected action may change the formula: {uses}"
         done = subprocess.run(
-            ["bash", "-e", "-c", render(step["run"], context)],
-            cwd=tap,
-            env={**env, **job_env, **step_env},
+            ["bash", "-e", "-c", step["run"]],
+            cwd=tmp_path,
+            env={"PATH": os.environ["PATH"], **step.get("env", {})},
             capture_output=True,
             check=False,
         )
-        assert done.returncode == 0, (step.get("name"), done.stderr.decode())
-    shown = git("show", "main:Formula/slopvac.rb", cwd=remote)
-    return shown.stdout if shown.returncode == 0 else None
+        if done.returncode != 0:
+            raise StepFailed(step.get("name", ""))
+    raise AssertionError("the job has no publish-homebrew step")
+
+
+def _tap_steps() -> list[dict]:
+    return copy.deepcopy(steps(load(RELEASE)["jobs"][TAP_JOB]))
+
+
+def _publish_index(job_steps: list[dict]) -> int:
+    return next(
+        i for i, s in enumerate(job_steps) if s.get("uses", "").startswith(PUBLISH_HOMEBREW)
+    )
 
 
 def test_the_tap_receives_the_signed_formula_bytes(tmp_path):
-    """K17: the formula the tap job pushes has the bytes the release signed."""
-    job = load(RELEASE)["jobs"]["publish-homebrew-formula"]
+    """K17: publish-homebrew reads the formula with the bytes the release signed."""
+    job = load(RELEASE)["jobs"][TAP_JOB]
     assert downloads(job) == [
-        {"pattern": "artifacts-*", "path": "Formula/", "merge-multiple": True}
+        {"pattern": "artifacts-*", "path": "dist/", "merge-multiple": True}
     ]
-    assert published_formula(tmp_path, job) == SIGNED_FORMULA
+    publish = _tap_steps()[_publish_index(_tap_steps())]
+    assert publish["with"]["kind"] == "formula"
+    assert "template" not in publish["with"]
+    assert formula_at_publish(tmp_path, _tap_steps(), SIGNED_FORMULA) == SIGNED_FORMULA
+    assert (tmp_path / "dist" / "SHA256SUMS").read_text() == f"{'ab' * 32}  {ARCHIVE}\n"
 
 
-def test_the_formula_check_catches_the_rewrite_in_the_generated_workflow(tmp_path):
-    """cargo-dist's own job runs `brew style --fix` on the formula after signing."""
-    job = load(GENERATED)["jobs"]["publish-homebrew-formula"]
-    pushed = published_formula(tmp_path, job)
-    assert pushed is not None and pushed != SIGNED_FORMULA
+def test_a_formula_with_carriage_returns_is_refused_before_publish_homebrew(tmp_path):
+    """publish-homebrew reads the formula as text and writes LF, so CRLF would change it."""
+    crlf = SIGNED_FORMULA.replace(b"\n", b"\r\n")
+    with pytest.raises(StepFailed, match="Refuse a formula publish-homebrew would rewrite"):
+        formula_at_publish(tmp_path, _tap_steps(), crlf)
+
+
+def test_a_missing_formula_stops_the_tap_job_before_publish_homebrew(tmp_path):
+    with pytest.raises(StepFailed, match="Refuse a formula publish-homebrew would rewrite"):
+        formula_at_publish(tmp_path, _tap_steps(), None)
+
+
+# The pinned action itself. Its checkout is not vendored: point CIWF_ACTIONS_CHECKOUT at a
+# clone of sjors-agentic/ci-workflows at the pinned commit, which these tests verify. The
+# composite's render step runs in dry-run, which needs no token and no network.
+CHECKOUT_ENV = "CIWF_ACTIONS_CHECKOUT"
+RENDER_STEP = "publish-homebrew / render"
+TAG = "v3.0.0"
+
+
+def pinned_checkout(publish: dict) -> Path:
+    raw = os.environ.get(CHECKOUT_ENV)
+    if not raw:
+        pytest.skip(f"{CHECKOUT_ENV} is not set; the pinned action is not checked out")
+    root = Path(raw)
+    head = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+    assert head == publish["uses"].rsplit("@", 1)[1], "the checkout is not the pinned commit"
+    return root
+
+
+def stage_for_action(tmp_path: Path, formula: bytes | None) -> None:
+    """The files the job's earlier steps leave for the action."""
+    stage_dist(tmp_path, formula)
+    (tmp_path / "dist" / "SHA256SUMS").write_text(f"{'ab' * 32}  {ARCHIVE}\n")
+
+
+def run_pinned_render(tmp_path: Path, publish: dict, checkout: Path):
+    """Run the pinned action's `render` step as a dry-run on a hosted Linux runner."""
+    action_dir = checkout / PUBLISH_HOMEBREW.split("@")[0].split("ci-workflows/", 1)[1]
+    action = yaml.safe_load((action_dir / "action.yml").read_text(encoding="utf-8"))
+    (step,) = [s for s in action["runs"]["steps"] if s["name"] == RENDER_STEP]
+    context: dict[str, object] = {
+        f"inputs.{name}": spec.get("default", "") for name, spec in action["inputs"].items()
+    }
+    given = {
+        name: render(str(value), {"needs.plan.outputs.tag": TAG})
+        for name, value in publish["with"].items()
+    }
+    context.update({f"inputs.{name}": value for name, value in given.items()})
+    context["inputs.dry-run"] = "true"
+    context.update(
+        {
+            "runner.environment": "github-hosted",
+            "runner.os": "Linux",
+            "github.action_path": str(action_dir),
+        }
+    )
+    out = tmp_path / "rendered"
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": os.environ.get("HOME", str(tmp_path)),
+        "CIWF_OUT_DIR": str(out),
+        "GITHUB_OUTPUT": str(tmp_path / "github-output"),
+        **{key: render(value, context) for key, value in step["env"].items()},
+    }
+    done = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done, out / "Formula" / f"{given['name']}.rb"
+
+
+def test_the_pinned_action_renders_the_signed_formula_bytes(tmp_path):
+    publish = _tap_steps()[_publish_index(_tap_steps())]
+    checkout = pinned_checkout(publish)
+    formula_at_publish(tmp_path, _tap_steps(), SIGNED_FORMULA)
+    done, rendered = run_pinned_render(tmp_path, publish, checkout)
+    assert done.returncode == 0, done.stderr
+    assert rendered.read_bytes() == SIGNED_FORMULA
+
+
+def test_the_pinned_action_rewrites_a_formula_with_carriage_returns(tmp_path):
+    """The control for the refusal step: the action would publish other bytes."""
+    publish = _tap_steps()[_publish_index(_tap_steps())]
+    checkout = pinned_checkout(publish)
+    crlf = SIGNED_FORMULA.replace(b"\n", b"\r\n")
+    stage_for_action(tmp_path, crlf)
+    done, rendered = run_pinned_render(tmp_path, publish, checkout)
+    assert done.returncode == 0, done.stderr
+    assert rendered.read_bytes() == SIGNED_FORMULA != crlf
+
+
+@pytest.mark.parametrize(
+    ("formula", "reason"),
+    [(None, "cannot read formula-file"), (b"", "has no url line")],
+    ids=["missing", "empty"],
+)
+def test_the_pinned_action_refuses_a_missing_or_empty_formula_before_publication(
+    tmp_path, formula, reason
+):
+    publish = _tap_steps()[_publish_index(_tap_steps())]
+    checkout = pinned_checkout(publish)
+    stage_for_action(tmp_path, formula)
+    done, rendered = run_pinned_render(tmp_path, publish, checkout)
+    assert done.returncode != 0
+    assert reason in done.stdout
+    assert not rendered.exists()
+    assert not (tmp_path / "github-output").exists(), "a failed render must set no outputs"
 
 
 def test_the_formula_check_catches_a_script_that_rewrites_the_formula(tmp_path):
-    """A rewrite through a script, not a known command, changes the pushed bytes too."""
-    job = copy.deepcopy(load(RELEASE)["jobs"]["publish-homebrew-formula"])
-    commit = next(
-        i for i, s in enumerate(steps(job)) if s.get("name") == "Commit formula files"
-    )
-    steps(job).insert(
-        commit,
+    """A rewrite through a path variable, not a known command, changes the bytes."""
+    job_steps = _tap_steps()
+    job_steps.insert(
+        _publish_index(job_steps),
         {
             "name": "Tidy",
-            "run": f'{sys.executable} -c "import pathlib; '
-            "p = pathlib.Path('Formula/slopvac.rb'); "
+            "env": {"FORMULA": "dist/slopvac.rb"},
+            "run": f'{sys.executable} -c "import os, pathlib; '
+            "p = pathlib.Path(os.environ['FORMULA']); "
             "p.write_bytes(p.read_bytes().replace(b'  ', b'\\t'))\"",
         },
     )
-    pushed = published_formula(tmp_path, job)
-    assert pushed is not None and pushed != SIGNED_FORMULA
+    assert formula_at_publish(tmp_path, job_steps, SIGNED_FORMULA) != SIGNED_FORMULA
+
+
+def test_the_formula_check_rejects_an_action_between_download_and_publish(tmp_path):
+    job_steps = _tap_steps()
+    job_steps.insert(_publish_index(job_steps), {"uses": "example/tidy@v1"})
+    with pytest.raises(AssertionError, match="unexpected action"):
+        formula_at_publish(tmp_path, job_steps, SIGNED_FORMULA)
 
 
 # --- K18: the PyPI wheels are signed, and a failed signature blocks the upload -------

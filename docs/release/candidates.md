@@ -112,6 +112,18 @@ To promote `X.Y.Z`:
 
    Then squash-merge the release PR. Release-please tags the merge commit `vX.Y.Z`. Its tree equals the candidate's tree, so the provenance gate accepts it.
 
+8. After the `vX.Y.Z` release publishes, test the Homebrew install before you announce the release. The Homebrew job of `release.yml` ends by opening the `ciwf/slopvac-X.Y.Z` pull request on the tap, and the tap serves the new version only once that pull request merges:
+   1. Land the tap pull request with `delivery_land`, for a release the owner cut.
+   2. Dispatch the smoke test with the tag, and replace `vX.Y.Z` with the stable tag:
+
+      ```sh
+      gh workflow run release-smoke-homebrew.yml -f tag=vX.Y.Z
+      ```
+
+   3. Wait for that run to pass. Do not announce the release before it does. The workflow skips a tag that is not the latest stable release, and a skip is not a pass.
+
+   A candidate does not need this step. The `publish-homebrew-formula` job runs for a prerelease only when the plan output `publish_prereleases` is true, and `dist-workspace.toml` does not set `publish-prereleases`, so an `rc/` tag opens no tap pull request. When someone sets it and a candidate opens one, do not land that pull request: it would serve the candidate to `brew install slopvac/tap/slopvac`. Close it.
+
 When release-please updates the release PR or `main` moves before step 7, the trees no longer match. Repeat from step 4 with the next candidate number.
 
 To cut candidates of a later version such as `3.1.0`, restore the candidate keys, remove `README.md` from `extra-files` again, restore the candidate-mode tests that step 1 changed, and give one commit a `Release-As: 3.1.0-rc.1` footer. Without the footer, release-please proposes `3.1.0-rc` with no number.

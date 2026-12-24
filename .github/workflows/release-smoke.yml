@@ -1,10 +1,11 @@
 name: Release smoke test
 
 # Installs a published release the way users do and checks `slopvac --version`
-# against the tag: from the archive (with its published sha256), from the shell
-# installer, and, for stable tags, from the Homebrew tap. The shell installer job
-# also checks the signed installer: it installs the published archives and refuses
-# modified ones.
+# against the tag: from the archive (with its published sha256) and from the shell
+# installer. The shell installer job also checks the signed installer: it installs
+# the published archives and refuses modified ones. The Homebrew tap is checked by
+# release-smoke-homebrew.yml once the tap pull request merges, because the release
+# ends with that pull request open.
 #
 # It can only run once a GitHub release exists. Triggers:
 #   * workflow_run after "Release" succeeds on a tag push. The release.yml host
@@ -12,8 +13,7 @@ name: Release smoke test
 #     and a `release: published` trigger could start before the assets exist, so
 #     there is deliberately no `release` trigger;
 #   * workflow_dispatch with a tag, to re-test any release.
-# Tags before major 3 are not built by dist, so they are skipped. Homebrew is
-# checked only for the latest stable release, because the tap serves only that.
+# Tags before major 3 are not built by dist, so they are skipped.
 # The tag is untrusted input. It reaches shell steps only through the
 # environment, and scripts/release_smoke.py validates it first.
 
@@ -50,9 +50,7 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       version: ${{ steps.tag.outputs.version }}
-      stable: ${{ steps.tag.outputs.stable }}
       dist: ${{ steps.tag.outputs.dist }}
-      latest: ${{ steps.tag.outputs.latest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -74,15 +72,9 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.tag.outputs.tag }}
           DIST: ${{ steps.tag.outputs.dist }}
-          STABLE: ${{ steps.tag.outputs.stable }}
-          LATEST: ${{ steps.tag.outputs.latest }}
         run: |
           if [[ "$DIST" != "true" ]]; then
             echo "Skipping every install route: $RELEASE_TAG is before major 3 and dist did not build it."
-          elif [[ "$STABLE" != "true" ]]; then
-            echo "Skipping Homebrew: $RELEASE_TAG is a prerelease."
-          elif [[ "$LATEST" != "true" ]]; then
-            echo "Skipping Homebrew: $RELEASE_TAG is not the latest release, and the tap serves only the latest."
           fi
 
   archive:
@@ -219,38 +211,3 @@ jobs:
         run: |
           python3 scripts/release_smoke.py check-installer \
             assets/slopvac-installer.sh assets "$TAG" --work "$RUNNER_TEMP/installer-check"
-
-  homebrew:
-    name: Homebrew on ${{ matrix.os }}
-    needs: resolve
-    # Prerelease tags never reach the tap, and it serves only the latest release.
-    if: needs.resolve.outputs.dist == 'true' && needs.resolve.outputs.latest == 'true'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15]
-    env:
-      TAG: ${{ needs.resolve.outputs.tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # The tap is updated by the last job of the release, so the formula can lag
-      # a few minutes behind the GitHub release.
-      - name: Install with brew
-        run: |
-          set -euo pipefail
-          for attempt in 1 2 3 4 5 6; do
-            brew update
-            brew uninstall --force slopvac
-            brew install slopvac/tap/slopvac
-            if python3 scripts/release_smoke.py expect-version "$TAG" "$(slopvac --version)"; then
-              exit 0
-            fi
-            echo "attempt $attempt: tap does not serve $TAG yet" >&2
-            sleep 120
-          done
-          exit 1
