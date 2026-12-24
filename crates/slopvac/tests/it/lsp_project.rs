@@ -1,11 +1,5 @@
 //! `slopvac lsp` with a real project config: per-document `[[overrides]]` and `[[genres]]`
 //! settings, and a reload when a config file is saved or changes on disk.
-#![allow(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "TEMPORARY (slopvac-8l4.12.138): the shared support modules call expect() and panic on a broken fixture"
-)]
 
 use std::fs;
 use std::path::Path;
