@@ -668,8 +668,8 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
         "validation-plugins.yml",
         "wheels.yml",
     }
-    # test.yml also listens for `edited` and `labeled`: a body edit or a label other than
-    # `ci:heavy` is carried by `ci-gate-carry` (tests/test_ci_routing.py), the rest runs for real.
+    # test.yml also listens for `edited`, `labeled` and `unlabeled`: a body edit or a label other
+    # than `ci:heavy` and `no-hand-json-growth` is carried by `ci-gate-carry` (tests/test_ci_routing.py), the rest runs for real.
     for name, workflow in workflows.items():
         expected = [
             "opened",
@@ -679,7 +679,7 @@ def test_every_pull_request_workflow_runs_when_a_draft_is_marked_ready():
             "converted_to_draft",
         ]
         if name == "test.yml":
-            expected = ["opened", "edited", *expected[1:], "labeled"]
+            expected = ["opened", "edited", *expected[1:], "labeled", "unlabeled"]
         assert workflow["on"]["pull_request"]["types"] == expected, name
 
 

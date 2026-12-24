@@ -4089,6 +4089,37 @@ CARRY_EVENTS = {
         {"github.event.action": "labeled", "github.event.label.name": "documentation"},
         True,
     ),
+    "label removed": (
+        {"github.event.action": "unlabeled", "github.event.label.name": "documentation"},
+        True,
+    ),
+    "no-hand-json-growth added": (
+        {"github.event.action": "labeled", "github.event.label.name": "no-hand-json-growth"},
+        False,
+    ),
+    "no-hand-json-growth removed": (
+        {"github.event.action": "unlabeled", "github.event.label.name": "no-hand-json-growth"},
+        False,
+    ),
+    "ci:heavy label removed": (
+        {"github.event.action": "unlabeled", "github.event.label.name": "ci:heavy"},
+        False,
+    ),
+    "similar label": (
+        {"github.event.action": "labeled", "github.event.label.name": "no-hand-json-growth-2"},
+        True,
+    ),
+    "reopened": ({"github.event.action": "reopened"}, False),
+    "ready_for_review": ({"github.event.action": "ready_for_review"}, False),
+    "converted_to_draft": ({"github.event.action": "converted_to_draft"}, False),
+    "release PR label": (
+        {
+            "github.event.action": "labeled",
+            "github.event.label.name": "documentation",
+            "github.head_ref": "release-please--branches--main",
+        },
+        False,
+    ),
     "title edit": (
         {"github.event.action": "edited", "github.event.changes.title": {"from": "old"}},
         False,
