@@ -49,10 +49,23 @@ fn text_types_match_the_python_reference() {
     }
 }
 
+/// Reference cases the Rust splitter splits differently on purpose (fixtures/divergences.md,
+/// "Sentence start before a lowercase name"). [`a_lowercase_name_opens_a_sentence`] pins them.
+const LOWERCASE_NAME_CASES: &[&str] = &[
+    "Status: approved direction, 2026-11-14.",
+    "- **Language:** Rust, in a Cargo workspace.",
+    "- **Data plugins** hold rules, styles, genres, terms,",
+    "- **prime:**\n  - The base topic is about 250 words",
+    "- **Compatibility:** a generated matrix of every 2",
+];
+
 #[test]
 fn sentences_match_the_python_reference() {
     for c in cases() {
         let text = c["text"].as_str().unwrap();
+        if LOWERCASE_NAME_CASES.iter().any(|p| text.starts_with(p)) {
+            continue;
+        }
         let got = split_sentences(text).unwrap();
         let want = c["sentences"].as_array().unwrap();
         assert_eq!(
@@ -119,4 +132,26 @@ fn spacing_marks_are_word_characters_like_python() {
 fn sentence_opener_uppercase_follows_unicode_16_like_python() {
     let got = split_sentences("Check it. \u{A7CE} more prose follows.").unwrap();
     assert_eq!(got.len(), 1);
+}
+
+/// Intended divergence from the Python reference (slopvac-8l4.24.83): a period after an
+/// ordinary lowercase word ends the sentence when a lowercase name follows, and so does a
+/// period before a numbered alternative such as `(2) A`. Python keeps both joined.
+#[test]
+fn a_lowercase_name_opens_a_sentence() {
+    let mut seen = 0;
+    for case in cases() {
+        let text = case["text"].as_str().unwrap();
+        if !LOWERCASE_NAME_CASES.iter().any(|p| text.starts_with(p)) {
+            continue;
+        }
+        seen += 1;
+        let got = split_sentences(text).unwrap();
+        assert!(
+            got.len() > case["sentences"].as_array().unwrap().len(),
+            "{text:?}"
+        );
+        assert!(got.iter().all(|s| text[s.start..s.end] == s.text));
+    }
+    assert_eq!(seen, LOWERCASE_NAME_CASES.len());
 }

@@ -204,16 +204,84 @@ fn terminal_cut(
     Ok(match next.chars().next() {
         None => Some(end),
         Some(c) if is_upper(c) || is_digit(c) => Some(end),
-        Some(SENTINEL)
-            if scan.code_span_opens
-                && text[end..].chars().next().is_some_and(regex_space)
-                && left.up_to(text, index, work)?
-                && words_before_terminal(next, work)? =>
-        {
-            Some(end)
-        }
+        Some(SENTINEL) if code_span_opens_here(text, end, index, scan, left, work)? => Some(end),
+        Some(c) if opens_after_plain_period(c, next, &text[..index]) => Some(end),
         Some(_) => None,
     })
+}
+
+/// Whether a masked code span after the mark at `index` opens a sentence: it follows regex
+/// white space, and word-like text lies on both sides.
+fn code_span_opens_here(
+    text: &str,
+    end: usize,
+    index: usize,
+    scan: &Scan,
+    left: &mut LeftWords,
+    work: &mut Work,
+) -> Result<bool, TextError> {
+    Ok(scan.code_span_opens
+        && text[end..].chars().next().is_some_and(regex_space)
+        && left.up_to(text, index, work)?
+        && words_before_terminal(py_lstrip(&text[end..]), work)?)
+}
+
+/// Whether the text after a period opens a sentence although it starts with neither a capital
+/// nor a digit: a numbered alternative, or a lowercase name after an ordinary word.
+fn opens_after_plain_period(first: char, next: &str, before: &str) -> bool {
+    match first {
+        '(' => numbered_alternative(next),
+        c => c.is_lowercase() && is_plain_word_end(before),
+    }
+}
+
+/// Whether `next` opens a numbered alternative, `(2) A ...`: a short number in parentheses
+/// and then a capitalised word. The capital keeps `Fig. (2) shows` style references whole.
+fn numbered_alternative(next: &str) -> bool {
+    let Some(rest) = next.strip_prefix('(') else {
+        return false;
+    };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let Some(after) = rest[digits..].strip_prefix(')') else {
+        return false;
+    };
+    (1..=2).contains(&digits)
+        && after.starts_with(' ')
+        && after.trim_start().chars().next().is_some_and(is_upper)
+}
+
+/// Abbreviations that end in a period and are followed by a lowercase word.
+const LOWERCASE_ABBREVIATIONS: &[&str] = &[
+    "etc", "vs", "cf", "approx", "resp", "incl", "esp", "ca", "viz", "inc", "ltd", "dept", "est",
+    "min", "max", "misc", "ver", "vol", "pp", "ed", "eds", "al", "fig", "figs", "sec", "secs",
+    "ch", "no", "nos", "ex", "tel", "ext",
+];
+
+/// Whether the text before a sentence-final period ends in an ordinary lowercase word of at
+/// least three letters that is no abbreviation. Such a period ends the sentence even when a
+/// lowercase word follows, which is how a sentence that opens with a name or identifier
+/// (`slopvac`, `glibc`, `docutils`) reads. A shorter word, a capitalised one, a number or a
+/// listed abbreviation keeps the sentence whole.
+fn is_plain_word_end(before: &str) -> bool {
+    let (word, boundary) = last_word(before);
+    boundary
+        && word.chars().count() >= 3
+        && word.chars().all(char::is_lowercase)
+        && !LOWERCASE_ABBREVIATIONS.contains(&word)
+}
+
+/// The alphabetic word that ends `before`, and whether it starts at a word boundary.
+fn last_word(before: &str) -> (&str, bool) {
+    let start = before
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| c.is_alphabetic())
+        .last()
+        .map_or(before.len(), |(i, _)| i);
+    let boundary = before[..start].chars().next_back().is_none_or(|c| {
+        c.is_whitespace() || matches!(c, '(' | '"' | '\'' | '\u{201c}' | '\u{2018}' | '*' | '_')
+    });
+    (&before[start..], boundary)
 }
 
 /// Whether `text` holds word-like text before its first `.`, `!` or `?`. The scan stops at
@@ -650,6 +718,43 @@ mod tests {
             .into_iter()
             .map(|s| s.text)
             .collect()
+    }
+
+    #[rstest::rstest]
+    #[case::numbered_alternative(
+        "The tool could print the path. (2) A scrubbed error names the file.",
+        &["The tool could print the path.", "(2) A scrubbed error names the file."],
+    )]
+    #[case::name_after_a_period(
+        "The check needs no registry host. slopvac reports a damaged store.",
+        &["The check needs no registry host.", "slopvac reports a damaged store."],
+    )]
+    #[case::identifier_with_apostrophe(
+        "That is all the contract accepts. glibc's execvp also runs it.",
+        &["That is all the contract accepts.", "glibc's execvp also runs it."],
+    )]
+    #[case::docutils(
+        "The parser reads the file. docutils builds the tree.",
+        &["The parser reads the file.", "docutils builds the tree."],
+    )]
+    #[case::dotted_name(
+        "The editor saves the file. draw.io opens it again.",
+        &["The editor saves the file.", "draw.io opens it again."],
+    )]
+    #[case::e_g("Use a tool, e.g. foo, for it.", &["Use a tool, e.g. foo, for it."])]
+    #[case::i_e("Use one tool, i.e. x, for it.", &["Use one tool, i.e. x, for it."])]
+    #[case::etc("It has cats, dogs, etc. and birds.", &["It has cats, dogs, etc. and birds."])]
+    #[case::version("Upgrade to v3.0.0 rc builds today.", &["Upgrade to v3.0.0 rc builds today."])]
+    #[case::figure_reference("See Fig. (2) shows the layout.", &["See Fig. (2) shows the layout."])]
+    #[case::ellipsis("It waits... then it goes on.", &["It waits... then it goes on."])]
+    #[case::url("Read https://example.com/a.b for it.", &["Read https://example.com/a.b for it."])]
+    #[case::file_name("Open draw.io files in the editor.", &["Open draw.io files in the editor."])]
+    #[case::short_word("It is on. and so on.", &["It is on. and so on."])]
+    fn sentence_boundaries_before_a_name_or_a_numbered_alternative(
+        #[case] text: &str,
+        #[case] want: &[&str],
+    ) {
+        assert_eq!(texts(text), want);
     }
 
     #[test]
