@@ -689,7 +689,9 @@ jobs:
       # Vale. The binary comes from the cache that the `warm-cache` job of markdown-audit.yml
       # writes on main; a change to Rust, a schema or a contract file misses it and builds. The
       # audit runs on the `docs` class and the prose gate on `lint` and `docs`, so the `docs`
-      # class restores the binary for both.
+      # class restores the binary for both. It lives under the runner's temp directory, not
+      # target/: the `generated` class runs rust-cache after this restore, and rust-cache
+      # rewrites target/, which deleted a binary restored there (run 51649934902).
       - name: "docs: restore the trusted-main debug binary"
         id: binary
         if: >-
@@ -697,7 +699,7 @@ jobs:
           needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/debug/slopvac
+          path: ${{ runner.temp }}/slopvac-bin/slopvac
           key: >-
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
@@ -720,12 +722,16 @@ jobs:
           add-job-id-key: "false"
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
+      # A miss builds into target/ and copies the binary to the path a hit restores to, so
+      # the steps below read one path.
       - name: "docs: build the slopvac binary"
         id: build
         if: >-
           ${{ !cancelled() && steps.binary.outcome == 'success' &&
           steps.binary.outputs.cache-hit != 'true' && steps.rust.outcome == 'success' }}
-        run: cargo build --locked -p slopvac
+        run: |
+          cargo build --locked -p slopvac
+          install -D -m 0755 target/debug/slopvac "$RUNNER_TEMP/slopvac-bin/slopvac"
 
       # A pull request lints the documents it changed. The queue, a dispatch and a change to
       # routing or lint config lint the whole tree (scripts/ci/docs_scope.py).
@@ -761,6 +767,7 @@ jobs:
           SLOPVAC_NO_UPDATE_CHECK: "1"
           SLOPVAC_OFFLINE: "1"
           PROSE_SCOPE_FILE: ${{ runner.temp }}/prose-scope.json
+          SLOPVAC_BIN: ${{ runner.temp }}/slopvac-bin/slopvac
         run: |
           set -uo pipefail
           # The trust hash of plugins/terms (policies.md section 1.6), from the one file that
@@ -783,14 +790,14 @@ jobs:
           fi
           status=0
           if [ "${#targets[@]}" -gt 0 ]; then
-            target/debug/slopvac lint "${targets[@]}" || status=$?
+            "$SLOPVAC_BIN" lint "${targets[@]}" || status=$?
           fi
           # The starter config is gated in code-comments mode. A mode applies to a whole
           # run, so it is a second invocation. The step keeps the higher exit code.
           docs_status=$status
           status=0
           if [ "$template" = true ]; then
-            target/debug/slopvac lint --mode code-comments \
+            "$SLOPVAC_BIN" lint --mode code-comments \
               crates/slopvac/templates/slopvac.toml || status=$?
           fi
           if [ "$docs_status" -gt "$status" ]; then
@@ -809,7 +816,7 @@ jobs:
           (steps.binary.outputs.cache-hit == 'true' || steps.build.outcome == 'success') }}
         uses: ./.github/actions/markdown-audit
         with:
-          slopvac-bin: ${{ github.workspace }}/target/debug/slopvac
+          slopvac-bin: ${{ runner.temp }}/slopvac-bin/slopvac
 
       # --- generated -----------------------------------------------------------------------
       # Every committed generated file has one check: regenerate it in place, then fail on a git

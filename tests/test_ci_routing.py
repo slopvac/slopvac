@@ -867,7 +867,7 @@ def test_a_starter_config_only_change_reaches_the_prose_gate():
     (prose,) = [
         s
         for s in JOBS["fast-checks"]["steps"]
-        if "target/debug/slopvac lint" in s.get("run", "")
+        if "\"$SLOPVAC_BIN\" lint" in s.get("run", "")
     ]
     ready = {
         "steps.scope.outcome": "success",
@@ -878,6 +878,74 @@ def test_a_starter_config_only_change_reaches_the_prose_gate():
     assert (
         evaluate_expr(prose["if"], {**ready, "steps.scope.outcome": "skipped"}) is False
     )
+
+
+# The path the prose gate and the audit read the restored binary from, and the one the
+# main-branch writer saves. It is outside target/, which rust-cache rewrites.
+PROSE_BIN = "${{ runner.temp }}/slopvac-bin/slopvac"
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        # The files of PR #1714, whose prose gate exited 127 (run 51649934902).
+        [
+            ".github/workflows/codspeed.yml",
+            "docs/testing-rust.md",
+            "scripts/ci/codspeed_plan.py",
+            "tests/test_codspeed_plan.py",
+        ],
+        ["scripts/ci/rust_test_filter.py", "docs/testing-rust.md"],
+    ],
+    ids=["pr-1714", "ci-script-and-doc"],
+)
+def test_rust_cache_after_the_restore_cannot_remove_the_prose_binary(paths):
+    outputs = classes_of(paths)
+    assert {"docs", "generated"} <= outputs
+    steps = JOBS["fast-checks"]["steps"]
+    names = [s.get("name") for s in steps]
+    restore = names.index("docs: restore the trusted-main debug binary")
+    (cache,) = [
+        i
+        for i, s in enumerate(steps)
+        if s.get("name") == "Cache cargo artifacts" and "rust-cache@" in s.get("uses", "")
+    ]
+    hit = {**steps_passed("fast-checks"), "steps.binary.outputs.cache-hit": "true"}
+    # On a cache hit both run, rust-cache second: the order that deleted the binary.
+    assert evaluate(steps[restore]["if"], outputs, extra=hit) is True
+    assert evaluate(steps[cache]["if"], outputs, extra=hit) is True
+    assert restore < cache
+    assert steps[restore]["with"]["path"] == PROSE_BIN
+    # No step that runs after rust-cache reads the binary from target/.
+    later = [s for s in steps[cache + 1 :] if evaluate(s.get("if", "true"), outputs, extra=hit)]
+    assert not [s["name"] for s in later if "target/debug/slopvac" in json.dumps(s)]
+    gate = job_step("fast-checks", "prose: gate this repo's own docs")
+    audit = job_step("fast-checks", "markdown audit: audit tracked Markdown")
+    assert gate in later and audit in later
+    assert gate["env"]["SLOPVAC_BIN"] == PROSE_BIN
+    assert gate["run"].count('"$SLOPVAC_BIN" lint') == 2
+    assert audit["with"]["slopvac-bin"] == PROSE_BIN
+    # A miss builds into target/ and copies the binary to the same path.
+    build = job_step("fast-checks", "docs: build the slopvac binary")
+    assert build["run"].rstrip().endswith('target/debug/slopvac "$RUNNER_TEMP/slopvac-bin/slopvac"')
+
+
+def test_the_main_writer_saves_the_binary_at_the_path_the_prose_gate_restores():
+    jobs = load("markdown-audit.yml")["jobs"]
+    for job, uses in [
+        ("warm-cache", "actions/cache/restore@"),
+        ("warm-cache", "actions/cache/save@"),
+        ("inventory-and-audit", "actions/cache/restore@"),
+    ]:
+        (step,) = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith(uses)]
+        assert step["with"]["path"] == PROSE_BIN, (job, uses)
+    for job in ("warm-cache", "inventory-and-audit"):
+        (build,) = [s for s in jobs[job]["steps"] if s.get("name") == "Build the slopvac binary"]
+        assert build["run"].rstrip().endswith(
+            'target/debug/slopvac "$RUNNER_TEMP/slopvac-bin/slopvac"'
+        )
+    (audit,) = [s for s in jobs["inventory-and-audit"]["steps"] if "slopvac-bin" in s.get("with", {})]
+    assert audit["with"]["slopvac-bin"] == PROSE_BIN
 
 
 @pytest.mark.parametrize("path", ["docs/new-guide.md", "docs/design/x.md", "README.md"])

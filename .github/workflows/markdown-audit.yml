@@ -46,7 +46,7 @@ jobs:
         id: binary
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/debug/slopvac
+          path: ${{ runner.temp }}/slopvac-bin/slopvac
           key: >-
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
@@ -61,14 +61,18 @@ jobs:
           shared-key: docs-debug
           add-job-id-key: "false"
           save-if: "true"
+      # The cached binary lives outside target/, where rust-cache cannot remove it
+      # (test.yml's `fast-checks` runs rust-cache after it restores the binary).
       - name: Build the slopvac binary
         if: ${{ steps.binary.outputs.cache-hit != 'true' }}
-        run: cargo build --locked -p slopvac
+        run: |
+          cargo build --locked -p slopvac
+          install -D -m 0755 target/debug/slopvac "$RUNNER_TEMP/slopvac-bin/slopvac"
       - name: Save the binary
         if: ${{ steps.binary.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/debug/slopvac
+          path: ${{ runner.temp }}/slopvac-bin/slopvac
           key: >-
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
@@ -98,7 +102,7 @@ jobs:
         id: binary
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: target/debug/slopvac
+          path: ${{ runner.temp }}/slopvac-bin/slopvac
           key: >-
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
@@ -113,10 +117,14 @@ jobs:
           shared-key: docs-debug
           add-job-id-key: "false"
           save-if: "false"
+      # The cached binary lives outside target/, where rust-cache cannot remove it
+      # (test.yml's `fast-checks` runs rust-cache after it restores the binary).
       - name: Build the slopvac binary
         if: ${{ steps.binary.outputs.cache-hit != 'true' }}
-        run: cargo build --locked -p slopvac
+        run: |
+          cargo build --locked -p slopvac
+          install -D -m 0755 target/debug/slopvac "$RUNNER_TEMP/slopvac-bin/slopvac"
       - name: Audit tracked Markdown
         uses: ./.github/actions/markdown-audit
         with:
-          slopvac-bin: ${{ github.workspace }}/target/debug/slopvac
+          slopvac-bin: ${{ runner.temp }}/slopvac-bin/slopvac

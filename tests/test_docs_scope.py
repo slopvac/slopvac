@@ -153,7 +153,7 @@ PIN = "sha256:" + "ab12" * 16
 def _gate_run(tmp_path: Path, scope: dict | None, pin: str | None = PIN) -> subprocess.CompletedProcess:
     """Run the prose gate step against a stub that logs its arguments and its trust pin."""
     (step,) = [s for s in _fast_steps() if s.get("name") == GATE]
-    stub = tmp_path / "target" / "debug" / "slopvac"
+    stub = tmp_path / "slopvac-bin" / "slopvac"
     stub.parent.mkdir(parents=True)
     stub.write_text(
         '#!/bin/sh\nprintf "%s\\n" "$*" >> calls.log\n'
@@ -166,7 +166,7 @@ def _gate_run(tmp_path: Path, scope: dict | None, pin: str | None = PIN) -> subp
     if pin is not None:
         (tmp_path / ".slopvac").mkdir()
         (tmp_path / ".slopvac" / "ci-trust.txt").write_text(pin, encoding="utf-8")
-    env = {**os.environ}
+    env = {**os.environ, "SLOPVAC_BIN": str(stub)}
     env.pop("SLOPVAC_TRUST", None)
     if scope is not None:
         scope_file = tmp_path / "scope.json"
