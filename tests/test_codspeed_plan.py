@@ -9,6 +9,7 @@ the workspace's Cargo.toml files, so a new edge between crates moves a case here
 from __future__ import annotations
 
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -203,6 +204,51 @@ def test_a_deleted_benchmark_input_selects_its_family():
     assert packages(plan["command"]) == ["slopvac-engine"]
 
 
+@pytest.mark.parametrize(
+    "path",
+    [
+        "crates/slopvac-engine/tests/it/main.rs",
+        "crates/slopvac-agents/tests/claims.rs",
+        "crates/slopvac/tests/it/lint.rs",
+        "crates/slopvac-model/tests/fixtures/x.json",
+    ],
+)
+def test_an_integration_test_file_selects_no_benchmark_job(path):
+    # Integration tests and their fixtures compile only under `cargo test`: `cargo codspeed
+    # build` and `cargo build -p slopvac` never read them, and every `include_str!` or
+    # `#[path]` into a `tests/` directory sits behind `#[cfg(test)]`.
+    plan = pr(path)
+    assert (plan["benches"], plan["exec"]) == (False, False)
+    assert plan["build"] == plan["command"] == plan["exec_build"] == ""
+
+
+@pytest.mark.parametrize(
+    ("path", "crate"),
+    [
+        ("crates/slopvac-engine/benches/lint.rs", "slopvac-engine"),
+        ("crates/slopvac-agents/benches/claims.rs", "slopvac-agents"),
+    ],
+)
+def test_a_benchmark_source_selects_only_its_own_family_and_no_exec_job(path, crate):
+    # The claims bench builds on the engine library, not on the engine's bench binary, and the
+    # shipped binary contains no benchmark.
+    plan = pr(path)
+    assert packages(plan["build"]) == packages(plan["command"]) == [crate]
+    assert (plan["exec"], plan["exec_entries"]) == (False, [])
+
+
+def test_the_walltime_benchmark_selects_nothing_on_a_pull_request():
+    # No family builds it and a pull request never runs walltime.
+    plan = pr("crates/slopvac/benches/plugin_host.rs")
+    assert (plan["benches"], plan["exec"]) == (False, False)
+
+
+def test_a_source_file_beside_a_tests_directory_still_selects_its_crate():
+    plan = pr("crates/slopvac-engine/src/discover/tests.rs")
+    assert packages(plan["command"]) == ["slopvac-engine", "slopvac-agents"]
+    assert plan["exec_entries"] == ALL_ENTRIES
+
+
 def test_a_pull_request_builds_simulation_only_and_the_baseline_adds_memory():
     assert " -m memory" not in pr("Cargo.lock")["build"]
     assert "-m simulation" in pr("Cargo.lock")["build"]
@@ -294,3 +340,13 @@ def test_the_benchmark_jobs_take_their_commands_from_the_plan():
     assert JOBS["exec"]["with"]["build"] == expression % "exec-build"
     assert "needs.plan.outputs.benches == 'true'" in JOBS["benches"]["if"]
     assert "needs.plan.outputs.exec == 'true'" in JOBS["exec"]["if"]
+
+
+def test_each_benchmark_job_keeps_its_own_rust_cache():
+    # Both jobs run as the job `simulation` of the shared block, so without a `cache-key` they
+    # share one rust-cache key. The jobs build with different profiles (`bench` and `codspeed`),
+    # and main saves only one of them: the other restores no dependencies and recompiles all of
+    # them on every pull request (run 51640027014: 267 crates in the benches job, 29 in exec).
+    keys = {json.loads(JOBS[job]["with"]["setup"]).get("cache-key") for job in ("benches", "exec")}
+    assert len(keys) == 2
+    assert None not in keys
