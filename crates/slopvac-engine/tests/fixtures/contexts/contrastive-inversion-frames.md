@@ -11,6 +11,14 @@ Not a linter, but a review partner.
 <!-- matches: Not speed, determinism -->
 Not speed, determinism.
 
+<!-- silent: fp, a status cell and an independent outcome, not a contrast (docs/contract/plugin-protocol.md:656) -->
+| Case | Trigger | Outcome |
+| - | - | - |
+| H5 | Plugin returns a version outside the host range. | Not loaded, both ranges printed. (V4) |
+
+<!-- silent: fp, a lone participle and an independent outcome in prose -->
+Not loaded, both ranges printed.
+
 <!-- fires: tp, a leading negation split into two fragments that make one claim -->
 <!-- matches: Not a linter. A review partner -->
 Not a linter. A review partner.
