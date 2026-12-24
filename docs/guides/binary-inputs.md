@@ -26,7 +26,7 @@ A file that does not match its suffix is not linted. Slopvac reports `binary-for
 - A ZIP package whose `mimetype` is `application/epub+zip` is an EPUB under any suffix in the table. Slopvac reports `input-unsupported`, not a mismatch.
 - An OLE compound file under an Office Open XML suffix is treated as encrypted, from its signature alone. Slopvac does not check whether the file has a password. It reports `binary-encrypted` and exits 2. The same bytes under an OpenDocument suffix are a mismatch.
 
-The table lists every suffix that slopvac reads, grouped by the reader that handles it:
+The table lists every binary suffix that slopvac reads, grouped by the reader that handles it:
 
 | Reader family | Suffixes | Reader |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ The macro-enabled variants (`m` as the last letter) and the template variants ar
 
 ## Parts that are linted
 
-A document holds more than its body text, so slopvac reads every part that holds prose, such as comments, notes and headers. Each paragraph with text is one unit of text, and a finding says which unit holds it. A text cell of an OpenDocument spreadsheet is one unit even when it holds more than one paragraph, because slopvac joins the paragraphs with line breaks. The lists below name the parts that slopvac reads in each format.
+A document holds more than its body text, so slopvac also reads some of the other parts that hold prose, such as comments, notes and headers. It reads only the parts that the lists below name for each format, and it skips others, such as a hidden sheet, with an `extract-unsupported` notice. So a clean report covers the listed parts, not the whole file. Each paragraph with text is one unit of text, and a finding says which unit holds it. A text cell of an OpenDocument spreadsheet is one unit even when it holds more than one paragraph, because slopvac joins the paragraphs with line breaks.
 
 ### Word (`.docx`, `.docm`, `.dotx`, `.dotm`)
 

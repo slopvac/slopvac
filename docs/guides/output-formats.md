@@ -9,7 +9,7 @@ order: 40
 
 ## Pick a format
 
-You select a format with `--format <name>`. Each machine format also has a shorthand flag, such as `--json` for `--format json`, so a script can stay short. The following table comes from the command line itself, so it always lists the formats of the version you read about:
+You select a format with `--format <name>`. Each machine format also has a shorthand flag, such as `--json` for `--format json`, so a script can stay short. The following table comes from the command line itself, so it lists the formats of the version that the documentation was built from:
 
 <!-- embed: format-table -->
 

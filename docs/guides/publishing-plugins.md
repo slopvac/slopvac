@@ -56,7 +56,7 @@ The commands depend on these rules:
 
 Before `publish` uses the network, it checks the signature, the statement and the cached revocation list, and it then pushes only the bytes it checked. It reads registry credentials from your Docker config or a credential helper. A refusal with `registry-write-denied` means that those credentials lack write access, for example a GitHub token without the `write:packages` scope. An offline run (`--offline`, `SLOPVAC_OFFLINE=1` or `[network] offline = true`) runs the checks and then stops with `offline-network-needed`, so you can check a release without pushing it.
 
-`publish` never overwrites a version. When a tag already names a different artifact, the publish stops with `plugin-version-exists`, and you publish a new version instead. OCI has no create-only tag, so two publishes of the same version that run at the same time can both succeed.
+`publish` checks the tag before it uploads anything. When the tag already names a different artifact, the publish stops with `plugin-version-exists`, and you publish a new version instead. OCI has no create-only tag, so this check is best effort: two publishes of the same version that run at the same time can both find the tag absent, and both succeed. The registry then keeps the later artifact under that tag.
 
 ## What consumers see
 

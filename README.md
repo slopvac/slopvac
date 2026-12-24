@@ -36,7 +36,7 @@ The pin matters because, until 3.0.0 ships, the stable release on PyPI is still 
 `uv tool install slopvac` without a version therefore installs 2.18.1, not the 3.0 tool that the
 documentation describes.
 
-Pick a channel from the table. uv is the default, and until 3.0.0 ships it is the only channel that
+Pick a channel from the table. uv is the default, and until 3.0.0 ships it is the only channel in the table that
 installs 3.0.
 
 | Channel | Command |

@@ -18,7 +18,7 @@ Pick the row that matches where your pull requests come from:
 | Forks | Two, linked by `workflow_run` | The same review, posted from the default branch. |
 | Anyone, without write access | One, `reporter: annotations` | Annotations on the changed lines. |
 
-In every setup, the job passes or fails on the exit code of `slopvac lint`. A reporter failure only adds a warning, so a review that cannot be posted never hides a failing gate.
+In every setup, the reporters do not decide the job result. The job fails on exit 1 of `slopvac lint` unless you set `fail-on-findings: false`, and it fails on exit 2 either way. A reporter failure only adds a warning, so a review that cannot be posted does not turn a failing job into a passing one.
 
 ## One workflow
 

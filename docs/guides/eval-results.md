@@ -28,7 +28,7 @@ The differential eval writes its report to the file that `--out` names, and it t
 - A skipped document that is not in the cache counts as an undocumented skip, so a run on a partial cache exits 2. On this checkout, `evals.fetch` could download only 13 of 1,505 documents, and the differential run on the debug binary exited 2 with 605 inputs checked, 952 skipped and 126 errors.
 - The run takes more than 10 minutes.
 
-Every score is a rate with an interval, because the corpus is a sample. For seeded recall and for false positives on controls, the resampling draws root parents, because a document and its variants are correlated. A rate with a wide interval is a rough check, not a ranking.
+A score is a rate with an interval, because the corpus is a sample. For seeded recall and for false positives on controls, the resampling draws root parents, because a document and its variants are correlated. A rate with a wide interval is a rough check, not a ranking.
 
 ## Results that exist
 
@@ -65,7 +65,7 @@ Until more results exist, these points help you choose:
   python -m evals models cost models-result.json
   ```
 
-  In `models.json`, each model has a `family`, a `tier` and a `command` that reads the prompt on stdin. `plan` needs the corpus cache from [What the evals measure](#what-the-evals-measure), and it exits 2 with a fetch hint when documents are missing. It prints `total_calls`, which is 1,560 for the committed `evals/models.json` after `evals.fetch` and `build_derived`. `run` refuses to start until `--confirm-calls` equals `total_calls`, so you confirm the number of calls you pay for. `--max-invocations` is required too: it is a hard cap on spawned model commands, retries included, across resumes. It caps invocations, not dollars.
+  In `models.json`, each model has a `family`, a `tier` and a `command` that reads the prompt on stdin. `plan` needs the corpus cache from [What the evals measure](#what-the-evals-measure), and it exits 2 with a fetch hint when documents are missing. It prints `total_calls`, which is 1,560 for the committed `evals/models.json` after `evals.fetch` and `build_derived`. `run` refuses to start until `--confirm-calls` equals `total_calls`, so you approve the size of the plan. The flag does not count what the run spends: a call in the plan that fails can be retried, so the number of model commands that run, and the cost, can be higher. `--max-invocations` is required too: it is a hard cap on spawned model commands, retries included, across resumes. It caps invocations, not dollars.
 - `models rescore` scores an earlier run again from its archived journal with the current scorers, and asks no model, so it spends nothing on a provider. See "Rescoring an archived run" in `evals/README.md`.
 - `models cost` takes a results file or a `.journal.jsonl` file, and prints the tokens and an estimated cost from `evals/prices.json`. The estimate is marked incomplete when usage or a price is missing. The command rejects the output of `eval-run`, which is a different kind of file.
 
@@ -73,4 +73,4 @@ Until more results exist, these points help you choose:
 
 When a run is ready to publish, `python -m evals models recommend models-result.json --out crates/slopvac-agents/data/model-evals.json --publish` writes its rows. `--rescored DATE` records the rescore date, and `--separated TYPE:HIGHER>LOWER` records the gaps that a paired resample separates. The rate of each row counts only the candidates that every reviewer of its review type reviewed. A row whose reviewers share no candidate is marked `comparable: false` and is not ranked.
 
-Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test models`. A test fails when the committed file differs from the output of the generator, so the page and the data cannot drift apart.
+Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test models`. A test fails when the committed file differs from the output of the generator, so a page that drifts from the data fails the test suite.

@@ -65,7 +65,7 @@ To see what the fixes would change before they touch any file, add `--dry-run`. 
 
 ### Make the command packable
 
-`plugins build` packs only the files of the plugin, so the command it runs must be one of them. It refuses a code plugin whose `command` is not a file of the plugin, and it fails with `plugin-input-missing`. The fence-tagger example passes because `command = "plugin.py"` names its executable script. Pick one of these runtimes:
+`plugins build` packs only the files of the plugin, so the plugin's `command` must be one of them. It refuses a code plugin whose `command` is not a file of the plugin, and it fails with `plugin-input-missing`. The fence-tagger example passes because `command = "plugin.py"` names its executable script. Pick one of these runtimes:
 
 - With `runtime = "native"`, the default, `command` names an executable file in the plugin, such as a script with a shebang line. Set the execute bit yourself (`chmod +x`) before you test a directory or git source locally, because sync preserves the file's mode for those sources and does not change it. Only archive and OCI installs set the bit automatically. The host must provide the interpreter.
 - With `runtime = "python"`, set `python` to an interpreter version such as `3.12`, name the script in `command`, and ship a `pylock.toml` with its wheels. Sync builds the environment from them. This path follows the contract, but this guide did not run it.

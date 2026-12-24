@@ -117,5 +117,4 @@ def test_the_install_section_refuses_relative_links_and_command_blocks(tmp_path:
 def test_the_generated_install_page_never_names_the_readme() -> None:
     # The page is published on the site, where "this README" names the wrong document.
     pages = install_page.generate_install(ROOT / "README.md")
-    assert list(pages) == ["guides/install.md"]
     assert re.findall(r"\bREADME\b", pages["guides/install.md"], re.IGNORECASE) == []

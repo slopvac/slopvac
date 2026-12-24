@@ -5,7 +5,7 @@ order: 40
 
 # Lint in CI
 
-Running slopvac in CI checks every pull request with the same settings, so prose that fails the gate cannot merge unnoticed. The GitHub Action installs slopvac, lints the files you choose and reports the findings on the pull request. The job passes or fails on the exit code of `slopvac lint`, whatever the reporters do, so a reporter that cannot post never turns a failing run into a pass. The full reference for the Action is [github-action.md](../ci/github-action.md).
+Running slopvac in CI checks each pull request that the workflow runs on with the same settings. The GitHub Action installs slopvac, lints the files you choose and reports the findings on the pull request. The job result comes from the exit code of `slopvac lint` and the `fail-on-findings` input, and not from the reporters: a reporter that cannot post only adds a warning. Exit 1 fails the job unless you set `fail-on-findings: false`, and exit 2 fails it either way (see [Exit codes](#exit-codes)). A failing job blocks a merge only when you make it a required status check in your branch protection, which this example does not set up. The full reference for the Action is [github-action.md](../ci/github-action.md).
 
 ## A minimal workflow
 
