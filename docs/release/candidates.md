@@ -60,6 +60,14 @@ To publish from a dispatch, turn `dry-run` off and start the run on the candidat
 
 The provenance gate (`check_stable` in `scripts/release_provenance.py`) accepts a stable tag when a passed candidate has the same tree, or a tree that differs only in the version that release-please promotes. The gate conditions below list the accepted differences. The steps below cut the final candidate from the tree of the stable release PR, so its tree equals the stable tag's tree.
 
+To promote `3.0.0`, first land the warning for unpinned 2.x Actions. Old Action tags cannot warn their users, and a 2.x root Action with an empty `version` and `source` can resolve to 3.0.0. A `BREAKING CHANGE:` footer puts the warning under breaking changes in the 3.0.0 release notes only. Land it after the last candidate and before step 1, because the merge of step 1 makes release-please open the 3.0.0 release PR. From a clean checkout of `main`:
+
+```sh
+git commit --allow-empty -m 'chore: warn unpinned 2.x Actions about 3.0.0' -m "$(cat docs/release/3.0.0-unpinned-action-footer.txt)"
+```
+
+A pull request needs a diff, so a maintainer who may bypass the pull request rule pushes this commit to `main`. When that is not allowed, paste the text of the file into the squash commit message of step 1 instead, after the `Release-As` footer: the footer then lands in the same range. The file holds the warning of the root-Action list in `crates/slopvac-migrate/data/migrate-guide.md`, and `tests/test_release_notes_footer.py` fails when the guide's facts and the file differ. The file is one paragraph that starts with `BREAKING CHANGE: `, the shape that `conventional-commits-parser` reads as one note. A line of the form `Token: value` inside it would start a second footer.
+
 To promote `X.Y.Z`:
 
 1. Change the root package in `release-please-config.json` in a pull request, and merge it:
