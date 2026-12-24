@@ -4081,7 +4081,13 @@ def test_the_release_workflow_check_needs_no_secret_and_holds_only_read_permissi
 # --- ci-gate-carry: metadata-only events carry the verdict (ci-workflows docs/ci-gate-carry.md) ---
 
 CARRY = JOBS["ci-gate-carry"]
-PR = {"github.event_name": "pull_request", "github.head_ref": "feature/x"}
+PR = {
+    "github.event_name": "pull_request",
+    "github.head_ref": "feature/x",
+    "github.repository": "slopvac/slopvac",
+    "github.event.pull_request.head.repo.full_name": "slopvac/slopvac",
+}
+FORK = {"github.event.pull_request.head.repo.full_name": "someone/slopvac"}
 # The pull_request events the doc lists, and whether each is metadata-only (carried).
 CARRY_EVENTS = {
     "body edit": ({"github.event.action": "edited"}, True),
@@ -4147,6 +4153,12 @@ CARRY_EVENTS = {
         {"github.event.action": "edited", "github.head_ref": "release-please--branches--main"},
         False,
     ),
+    # A fork PR runs for real: the pinned carry cannot find a fork's run (callee_rejects).
+    "fork body edit": ({"github.event.action": "edited", **FORK}, False),
+    "fork label": (
+        {"github.event.action": "labeled", "github.event.label.name": "documentation", **FORK},
+        False,
+    ),
 }
 
 
@@ -4158,8 +4170,12 @@ def callee_rejects(context: dict) -> str:
     """Why the pinned carry fails this event, or "" when it carries it. A port of `not_metadata_only`
     in ci-workflows .github/workflows/ci-gate-carry.yml at CI_WORKFLOWS_V3_10_0 (lines 129-155): it
     accepts an `edited` with no title or base change and a `labeled` that names a label other than
-    the `heavy-label` input, and fails every other action, `unlabeled` among them."""
+    the `heavy-label` input, and fails every other action, `unlabeled` among them. Its lookup
+    (`candidates` and `look`, lines 168-207) lists runs in the head repository and fails a run
+    that names no PR, which a fork PR's run does not, so a fork PR cannot carry."""
     heavy = CARRY["with"].get("heavy-label", "")
+    if context.get("github.event.pull_request.head.repo.full_name") != context.get("github.repository"):
+        return "the lookup finds no run of a fork PR that names the PR"
     action = context.get("github.event.action")
     if action == "edited":
         changed = [k for k in ("title", "base") if context.get(f"github.event.changes.{k}")]
@@ -4178,10 +4194,11 @@ def carry_event_sweep() -> list[dict]:
     labels = ["documentation", "ci:heavy", "no-hand-json-growth"]
     changes = [{}, {"github.event.changes.title": {"from": "old"}}, {"github.event.changes.base": {"ref": {}}}]
     return [
-        {**PR, "github.event.action": action, "github.event.label.name": label, **change}
+        {**PR, "github.event.action": action, "github.event.label.name": label, **change, **head}
         for action in TEST["on"]["pull_request"]["types"]
         for label in labels
         for change in changes
+        for head in [{}, FORK]
     ]
 
 
@@ -4190,6 +4207,7 @@ def test_no_event_that_reaches_the_carry_is_one_the_pinned_carry_fails():
     # the event and fails the required check on one it does not accept.
     sweep = carry_event_sweep()
     assert {"edited", "labeled", "unlabeled"} <= {c["github.event.action"] for c in sweep}
+    assert any(callee_rejects(c).startswith("the lookup") for c in sweep)
     carried = [c for c in sweep if evaluate_expr(CARRY["if"], c, status="success")]
     assert carried, "the sweep must reach the carry at least once"
     assert [(c, callee_rejects(c)) for c in carried if callee_rejects(c)] == []

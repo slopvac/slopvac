@@ -31,6 +31,8 @@ on:
   # `ci-gate-carry` reports `ci-gate / verdict` from the newest real run of the head.
   # A title or base edit, either of those two labels and every removed label run for real:
   # the pinned carry fails an `unlabeled` event (ci-workflows ci-gate-carry.yml, not_metadata_only).
+  # A fork PR runs for real too: the carry looks up runs in the head repository and fails a run
+  # that names no PR, which is what a fork's run is.
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
@@ -82,7 +84,8 @@ concurrency:
     ${{ github.event_name == 'pull_request' &&
     format('ci-pr-{0}{1}', github.event.pull_request.number, (
     github.event_name == 'pull_request' &&
-    !startsWith(github.head_ref, 'release-please--') && (
+    !startsWith(github.head_ref, 'release-please--') &&
+    github.event.pull_request.head.repo.full_name == github.repository && (
     (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
     (github.event.action == 'labeled'
       && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth')))
@@ -90,7 +93,8 @@ concurrency:
     format('ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' && !(
     github.event_name == 'pull_request' &&
-    !startsWith(github.head_ref, 'release-please--') && (
+    !startsWith(github.head_ref, 'release-please--') &&
+    github.event.pull_request.head.repo.full_name == github.repository && (
     (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
     (github.event.action == 'labeled'
       && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth'))) }}
@@ -102,7 +106,8 @@ jobs:
     if: >-
       github.event.pull_request.draft != true && !(
       github.event_name == 'pull_request' &&
-      !startsWith(github.head_ref, 'release-please--') && (
+      !startsWith(github.head_ref, 'release-please--') &&
+      github.event.pull_request.head.repo.full_name == github.repository && (
       (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
       (github.event.action == 'labeled'
         && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth')))
@@ -2364,7 +2369,8 @@ jobs:
     if: >-
       ${{ always() && github.event_name != 'push' && !(
       github.event_name == 'pull_request' &&
-      !startsWith(github.head_ref, 'release-please--') && (
+      !startsWith(github.head_ref, 'release-please--') &&
+      github.event.pull_request.head.repo.full_name == github.repository && (
       (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
       (github.event.action == 'labeled'
         && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth'))) }}
@@ -2397,7 +2403,8 @@ jobs:
     name: ci-gate
     if: >-
       ${{ github.event_name == 'pull_request' &&
-      !startsWith(github.head_ref, 'release-please--') && (
+      !startsWith(github.head_ref, 'release-please--') &&
+      github.event.pull_request.head.repo.full_name == github.repository && (
       (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
       (github.event.action == 'labeled'
         && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth')) }}
