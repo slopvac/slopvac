@@ -1,0 +1,34 @@
+args: lint --format markdown g1a.md s1/ g2/b.md empty/ g1c.md
+exit: Some(2)
+--- stdout
+# slopvac report
+
+**FAIL**: 3 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0.
+
+## Notices
+
+- warning `config-parse`: not valid TOML: unclosed table, expected \`\]\`  --\> empty/slopvac.toml:2:7
+- warning `config-parse`: not valid TOML: unclosed table, expected \`\]\`  --\> s1/slopvac.toml:2:7
+- warning `config-unknown-key`: g1a.md:4:3: /slopvac
+- warning `config-unknown-key`: g1c.md:4:3: /slopvac
+- warning `config-unknown-key`: g2/b.md:4:3: /slopvac
+
+## g1a.md PASS
+
+Score 100.0, 3 words, 0 findings.
+
+## g2/b.md PASS
+
+Score 100.0, 3 words, 0 findings.
+
+## g1c.md PASS
+
+Score 100.0, 3 words, 0 findings.
+--- stderr
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> empty/slopvac.toml:2:7
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> s1/slopvac.toml:2:7
+error[config-unknown-key]: g1a.md:4:3: /slopvac
+error[config-unknown-key]: g1c.md:4:3: /slopvac
+error[config-unknown-key]: g2/b.md:4:3: /slopvac

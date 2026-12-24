@@ -672,89 +672,23 @@ impl Linter for EngineLinter {
                 };
             }
         };
-        let none = LoadedConfig::without_files(request.root.clone());
         let reads = preparse(request, &items, &catalog);
         reads.skip_unreadable(&items, &mut run);
+        let explainer = Explainer {
+            request,
+            catalog: &catalog,
+            none: LoadedConfig::without_files(request.root.clone()),
+        };
         let mut text = String::new();
         let mut inputs = Vec::new();
         for (index, item) in items.iter().enumerate() {
             if reads.unreadable(index) {
                 continue;
             }
-            let (config, rel) = match &item.config {
-                Some((config, rel)) => (config.as_ref(), rel.clone()),
-                None => (&none, PathBuf::from(&item.shown)),
-            };
-            // The same document inputs as the lint of the file takes, and the same errors in
-            // them: a block that a lint run refuses makes the explanation incomplete.
-            let mut blocks = read_block(item);
-            for e in block_errors(&item.shown, &item.text, &blocks) {
-                run.incomplete.push(CliError::new(e.code, e.escaped));
-            }
-            // A front matter block that names a category or rule that lint refuses is refused
-            // here too, and contributes nothing; the input keeps its record. The unknown-rule
-            // notices have no place in the explanation.
-            if let Err(err) = lint_settings::validate_front_matter(&blocks, &catalog, &request.root)
-            {
-                run.incomplete.push(err);
-                blocks.front_matter = slopvac_config::frontmatter::Read::default();
-            }
-            let layers = DocumentLayers::from_blocks(&blocks)
-                .with_detected_genre(reads.detected[index].clone());
-            let resolved = lint_settings::resolve(config, &rel, &layers, catalog.presets());
-            // A genre that lint refuses gets the same refusal here, and no record.
-            if let Err(err) = lint_settings::check_genre(&resolved, &catalog) {
-                run.incomplete.push(err);
-                continue;
-            }
-            let explained = crate::explain_label::ShownSettings::new(
-                lint_settings::explain(&resolved, &catalog),
-                config,
-            );
-            let root = redact::shown_path(&config.root, &request.root);
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(&slopvac_sanitize::line(&item.shown));
-            text.push('\n');
-            text.push_str(&slopvac_config::render_explain(
-                config,
-                explained.as_slice(),
-                &root,
-            ));
-            // The levels come from the function lint builds its settings with.
-            match lint_settings::build_with_origins(
-                &catalog,
-                &resolved,
-                layers.detected_genre(),
-                lint_settings::config_sources(&lint_settings::config_files(config)),
-                &Overrides::default(),
-            ) {
-                Ok((settings, origins)) => inputs.push(
-                    crate::explain_config::ExplainInput::new(
-                        &item.shown,
-                        &root,
-                        config,
-                        &settings,
-                        &explained,
-                        &origins,
-                        &catalog,
-                    )
-                    .with_front_matter_resolved(front_matter_resolved(
-                        item.config.as_ref().map(|(c, _)| &**c),
-                    )),
-                ),
-                Err(err) => run.incomplete.push(err),
-            }
+            let detected = reads.detected[index].clone();
+            explainer.explain_input(item, detected, (&mut text, &mut inputs), &mut run);
         }
-        // One line per plugin, after the inputs, with the text of the lint notice.
-        for data in catalog.content_not_applied() {
-            if !text.is_empty() {
-                text.push('\n');
-            }
-            text.push_str(&crate::rule_catalog::content_message(data));
-            text.push('\n');
-        }
+        content_lines(&catalog, &mut text);
         ExplainOutcome {
             text,
             inputs,
@@ -762,6 +696,103 @@ impl Linter for EngineLinter {
             content_not_applied: catalog.content_not_applied().to_vec(),
             refusal: None,
         }
+    }
+}
+
+/// What `--explain-config` explains each input with.
+struct Explainer<'a> {
+    request: &'a LintRequest,
+    catalog: &'a Catalog,
+    /// The config of an input that no config covers.
+    none: LoadedConfig,
+}
+
+impl Explainer<'_> {
+    /// Append the text and the record of `item`, whose genre the probe detected as
+    /// `detected`, or record in `run` why the input has none.
+    fn explain_input(
+        &self,
+        item: &Item,
+        detected: Option<slopvac_model::GenreResult>,
+        (text, inputs): (&mut String, &mut Vec<crate::explain_config::ExplainInput>),
+        run: &mut Run,
+    ) {
+        let catalog = self.catalog;
+        let (config, rel) = match &item.config {
+            Some((config, rel)) => (config.as_ref(), rel.clone()),
+            None => (&self.none, PathBuf::from(&item.shown)),
+        };
+        // The same document inputs as the lint of the file takes, and the same errors in
+        // them: a block that a lint run refuses makes the explanation incomplete.
+        let mut blocks = read_block(item);
+        for e in block_errors(&item.shown, &item.text, &blocks) {
+            run.incomplete.push(CliError::new(e.code, e.escaped));
+        }
+        // A front matter block that names a category or rule that lint refuses is refused
+        // here too, and contributes nothing; the input keeps its record. The unknown-rule
+        // notices have no place in the explanation.
+        if let Err(err) = lint_settings::validate_front_matter(&blocks, catalog, &self.request.root)
+        {
+            run.incomplete.push(err);
+            blocks.front_matter = slopvac_config::frontmatter::Read::default();
+        }
+        let layers = DocumentLayers::from_blocks(&blocks).with_detected_genre(detected);
+        let resolved = lint_settings::resolve(config, &rel, &layers, catalog.presets());
+        // A genre that lint refuses gets the same refusal here, and no record.
+        if let Err(err) = lint_settings::check_genre(&resolved, catalog) {
+            run.incomplete.push(err);
+            return;
+        }
+        let explained = crate::explain_label::ShownSettings::new(
+            lint_settings::explain(&resolved, catalog),
+            config,
+        );
+        let root = redact::shown_path(&config.root, &self.request.root);
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&slopvac_sanitize::line(&item.shown));
+        text.push('\n');
+        text.push_str(&slopvac_config::render_explain(
+            config,
+            explained.as_slice(),
+            &root,
+        ));
+        // The levels come from the function lint builds its settings with.
+        match lint_settings::build_with_origins(
+            catalog,
+            &resolved,
+            layers.detected_genre(),
+            lint_settings::config_sources(&lint_settings::config_files(config)),
+            &Overrides::default(),
+        ) {
+            Ok((settings, origins)) => inputs.push(
+                crate::explain_config::ExplainInput::new(
+                    &item.shown,
+                    &root,
+                    config,
+                    &settings,
+                    &explained,
+                    &origins,
+                    catalog,
+                )
+                .with_front_matter_resolved(front_matter_resolved(
+                    item.config.as_ref().map(|(c, _)| &**c),
+                )),
+            ),
+            Err(err) => run.incomplete.push(err),
+        }
+    }
+}
+
+/// One line per plugin, after the inputs, with the text of the lint notice.
+fn content_lines(catalog: &Catalog, text: &mut String) {
+    for data in catalog.content_not_applied() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&crate::rule_catalog::content_message(data));
+        text.push('\n');
     }
 }
 
@@ -949,10 +980,38 @@ fn validate_configs(
     rules: &Catalog,
     run: &mut Run,
 ) -> Result<Vec<Notice>, CliError> {
-    // Each directory, and whether the run names it: a target directory, the parent of a target
-    // file, standard input or the root. A config that fails to load in a named directory is
-    // reported at once. The directory of a discovered file is not named, so its failure waits
-    // for the file, where an enclosing exclusion can drop it (see `collect_targets`).
+    let mut seen = HashSet::new();
+    let mut pairs = HashSet::new();
+    let mut notices = Vec::new();
+    for (dir, named) in config_dirs(request, targets) {
+        let found = match configs.of(&dir) {
+            Ok(found) => found,
+            Err(err) => {
+                if named {
+                    run.config_failed(&err, &request.root);
+                }
+                continue;
+            }
+        };
+        if let Some(config) = found
+            && seen.insert(config.root.clone())
+        {
+            notices.extend(validate_one(&config, rules)?);
+            notices.extend(style_conflicts_once(&config, rules, &mut pairs));
+        }
+    }
+    Ok(notices)
+}
+
+/// Each directory whose config the run checks, in path order, and whether the run names it:
+/// a target directory, the parent of a target file, standard input or the root. A config
+/// that fails to load in a named directory is reported at once. The directory of a
+/// discovered file is not named, so its failure waits for the file, where an enclosing
+/// exclusion can drop it (see `collect_targets`).
+fn config_dirs(
+    request: &LintRequest,
+    targets: &[Result<TargetFiles, DiscoverError>],
+) -> BTreeMap<PathBuf, bool> {
     let mut dirs: BTreeMap<PathBuf, bool> = BTreeMap::new();
     let mut add = |dir: PathBuf, named: bool| {
         *dirs.entry(dir).or_insert(false) |= named;
@@ -981,37 +1040,30 @@ fn validate_configs(
     if dirs.is_empty() {
         dirs.insert(request.root.clone(), true);
     }
-    let mut seen = HashSet::new();
-    let mut pairs = HashSet::new();
-    let mut notices = Vec::new();
-    for (dir, named) in dirs {
-        let found = match configs.of(&dir) {
-            Ok(found) => found,
-            Err(err) => {
-                if named {
-                    run.config_failed(&err, &request.root);
-                }
-                continue;
-            }
-        };
-        if let Some(config) = found
-            && seen.insert(config.root.clone())
-        {
-            notices.extend(
-                lint_settings::validate(&config, rules)?
-                    .into_iter()
-                    .filter(|notice| notice.code.as_str() != "style-conflict"),
-            );
-            // Configs that list one ordered pair of styles report it once, whatever the
-            // spelling of the names.
-            for conflict in lint_settings::style_conflicts(&config, rules) {
-                if pairs.insert(conflict.ids.clone()) {
-                    notices.push(conflict.notice());
-                }
-            }
-        }
-    }
-    Ok(notices)
+    dirs
+}
+
+/// The notices of `config` against the catalogue, without its style conflicts, which
+/// [`style_conflicts_once`] reports.
+fn validate_one(config: &LoadedConfig, rules: &Catalog) -> Result<Vec<Notice>, CliError> {
+    Ok(lint_settings::validate(config, rules)?
+        .into_iter()
+        .filter(|notice| notice.code.as_str() != "style-conflict")
+        .collect())
+}
+
+/// The style-conflict notices of `config` whose ordered pair of styles no earlier config
+/// listed, whatever the spelling of the names. `pairs` holds the pairs reported so far.
+fn style_conflicts_once(
+    config: &LoadedConfig,
+    rules: &Catalog,
+    pairs: &mut HashSet<(String, String)>,
+) -> Vec<Notice> {
+    lint_settings::style_conflicts(config, rules)
+        .into_iter()
+        .filter(|conflict| pairs.insert(conflict.ids.clone()))
+        .map(|conflict| conflict.notice())
+        .collect()
 }
 
 /// The notice that marks a refused run: the error's code, text and data. The text quotes no
@@ -1297,6 +1349,18 @@ mod live_held {
     }
 }
 
+/// The config of an input and its path relative to the config root, when a config applies.
+type ItemConfig = Option<(Arc<LoadedConfig>, PathBuf)>;
+
+/// What collection reads each discovered file with.
+struct Collector<'a> {
+    request: &'a LintRequest,
+    configs: &'a Configs<'a>,
+    rules: &'a Catalog,
+    shower: redact::PathShower,
+}
+
+/// Collect the items of every target, in target order, each file once.
 fn collect_targets(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
@@ -1305,9 +1369,23 @@ fn collect_targets(
     run: &mut Run,
     items: &mut Vec<Item>,
 ) {
-    let shower = redact::PathShower::new(&request.root);
-    // Every listing of one file merges before any file is read, so the kind and the name that
-    // format detection reads do not depend on which target listed the file first.
+    let collector = Collector {
+        request,
+        configs,
+        rules,
+        shower: redact::PathShower::new(&request.root),
+    };
+    let mut merged = merge_listings(targets);
+    for (target, found) in request.targets.iter().zip(targets) {
+        collector.collect_target(target, found, &mut merged, run, items);
+    }
+}
+
+/// Every listing of one file merged, before any file is read, so the kind and the name that
+/// format detection reads do not depend on which target listed the file first.
+fn merge_listings(
+    targets: &[Result<TargetFiles, DiscoverError>],
+) -> HashMap<PathBuf, DiscoveredFile> {
     let mut merged: HashMap<PathBuf, DiscoveredFile> = HashMap::new();
     for (file, resolved) in targets.iter().flatten().flat_map(|found| &found.files) {
         match merged.entry(resolved.path.clone()) {
@@ -1317,104 +1395,161 @@ fn collect_targets(
             }
         }
     }
-    for (target, found) in request.targets.iter().zip(targets) {
-        let shown_target = redact::shown_path(target, &request.root);
+    merged
+}
+
+impl Collector<'_> {
+    /// Collect the items of one target: its discovery failure, its skipped files, then each
+    /// file that no earlier target listed.
+    fn collect_target(
+        &self,
+        target: &Path,
+        found: &Result<TargetFiles, DiscoverError>,
+        merged: &mut HashMap<PathBuf, DiscoveredFile>,
+        run: &mut Run,
+        items: &mut Vec<Item>,
+    ) {
+        let root = &self.request.root;
         let found = match found {
             Ok(found) => found,
             Err(err) => {
-                run.skip_unreadable(&shown_target, discover_message(err, &request.root));
-                continue;
+                let shown_target = redact::shown_path(target, root);
+                run.skip_unreadable(&shown_target, discover_message(err, root));
+                return;
             }
         };
         #[cfg(test)]
         after_discovery::run();
         for skipped in &found.skipped {
-            let shown = redact::shown_path(&skipped.path, &request.root);
+            let shown = redact::shown_path(&skipped.path, root);
             run.skip_unsupported(&shown, &skipped.reason);
         }
         for (_, resolved) in &found.files {
-            let canonical = resolved.path.clone();
             // The first listing of a file reads the merged one; a later listing finds it taken.
-            let Some(file) = merged.remove(&canonical) else {
+            let Some(file) = merged.remove(&resolved.path) else {
                 continue;
             };
-            let shown = shower.shown(&file.path, resolved.canonical.as_deref());
-            let Ok(config) = config_or_skip(configs, request, &canonical, run) else {
-                continue;
-            };
-            // Exclusions apply first, whether the config was found or named with `--config`,
-            // so an excluded file is never read, parsed or reported.
-            if let Some((loaded, rel)) = &config
-                && loaded.is_excluded(rel)
-            {
-                // A named file that `exclude` covers is skipped with its reason
-                // (hook wiring design, section 2). A walked one is dropped silently.
-                if file.kind == FileKind::Extracted && file.named {
-                    run.skip_unsupported(&shown, &slopvac_engine::discover::excluded_reason());
-                }
-                continue;
+            if let Some(item) = self.item_of_file(&file, resolved, run) {
+                items.push(item);
             }
-            if !crate::diff_scope::in_scope(request, &canonical) {
-                continue;
-            }
-            if file.kind == FileKind::Binary {
-                // The probe and the lint each read the file again when they need it. This
-                // check records a read failure here, in discovery order.
-                if !check_document(&canonical, &shown, run) {
-                    continue;
-                }
-                items.push(Item {
-                    shown,
-                    text: String::new(),
-                    // Unused: `Engine::lint_binary` detects the format from the name and bytes.
-                    kind: Kind::Markdown,
-                    config,
-                    dir: canonical.parent().map(Path::to_path_buf),
-                    path: Some(canonical),
-                    container: Some(Container {
-                        name: file_name(&file.path),
-                        named: file.named,
-                        slot: Slot {
-                            notices: run.notices.len(),
-                            incomplete: run.incomplete.len(),
-                        },
-                    }),
-                    extracted: None,
-                });
-                continue;
-            }
-            let extracted = (file.kind == FileKind::Extracted)
-                .then(|| rules.extractor_for(&file_name(&file.path)).cloned())
-                .flatten();
-            if file.kind == FileKind::Extracted && extracted.is_none() {
-                continue;
-            }
-            let kind = match kind_of_path(&file.kind, &file.path) {
-                Ok(kind) => kind,
-                Err(why) => {
-                    run.skip_unsupported(&shown, why);
-                    continue;
-                }
-            };
-            let Some(bytes) = read_document(&canonical, &shown, run) else {
-                continue;
-            };
-            let Ok(text) = String::from_utf8(bytes) else {
-                run.skip_not_utf8(&shown);
-                continue;
-            };
-            items.push(Item {
-                shown,
-                text,
-                kind,
-                config,
-                dir: canonical.parent().map(Path::to_path_buf),
-                path: Some(canonical),
-                container: None,
-                extracted,
-            });
         }
     }
+
+    /// The item of `file`, or `None` when its config fails, a config excludes it, the diff
+    /// scope leaves it out, or it cannot be read.
+    fn item_of_file(
+        &self,
+        file: &DiscoveredFile,
+        resolved: &Resolved,
+        run: &mut Run,
+    ) -> Option<Item> {
+        let canonical = resolved.path.clone();
+        let shown = self.shower.shown(&file.path, resolved.canonical.as_deref());
+        let config = config_or_skip(self.configs, self.request, &canonical, run).ok()?;
+        // Exclusions apply first, whether the config was found or named with `--config`,
+        // so an excluded file is never read, parsed or reported.
+        if excluded(config.as_ref(), file, &shown, run) {
+            return None;
+        }
+        if !crate::diff_scope::in_scope(self.request, &canonical) {
+            return None;
+        }
+        if file.kind == FileKind::Binary {
+            return binary_item(file, shown, config, canonical, run);
+        }
+        text_item(self.rules, file, shown, config, canonical, run)
+    }
+}
+
+/// Whether the config of `file` excludes it. A named file that `exclude` covers is skipped
+/// with its reason (hook wiring design, section 2). A walked one is dropped silently.
+fn excluded(
+    config: Option<&(Arc<LoadedConfig>, PathBuf)>,
+    file: &DiscoveredFile,
+    shown: &str,
+    run: &mut Run,
+) -> bool {
+    let Some((loaded, rel)) = config else {
+        return false;
+    };
+    if !loaded.is_excluded(rel) {
+        return false;
+    }
+    if file.kind == FileKind::Extracted && file.named {
+        run.skip_unsupported(shown, &slopvac_engine::discover::excluded_reason());
+    }
+    true
+}
+
+/// The item of the binary container `file`, without its bytes. The probe and the lint each
+/// read the file again when they need it. This check records a read failure here, in
+/// discovery order.
+fn binary_item(
+    file: &DiscoveredFile,
+    shown: String,
+    config: ItemConfig,
+    canonical: PathBuf,
+    run: &mut Run,
+) -> Option<Item> {
+    if !check_document(&canonical, &shown, run) {
+        return None;
+    }
+    Some(Item {
+        shown,
+        text: String::new(),
+        // Unused: `Engine::lint_binary` detects the format from the name and bytes.
+        kind: Kind::Markdown,
+        config,
+        dir: canonical.parent().map(Path::to_path_buf),
+        path: Some(canonical),
+        container: Some(Container {
+            name: file_name(&file.path),
+            named: file.named,
+            slot: Slot {
+                notices: run.notices.len(),
+                incomplete: run.incomplete.len(),
+            },
+        }),
+        extracted: None,
+    })
+}
+
+/// The item of the text file `file`, read as UTF-8. A file of a mapped suffix takes its
+/// extractor route, and one that no route claims is dropped before its bytes are read.
+fn text_item(
+    rules: &Catalog,
+    file: &DiscoveredFile,
+    shown: String,
+    config: ItemConfig,
+    canonical: PathBuf,
+    run: &mut Run,
+) -> Option<Item> {
+    let extracted = match file.kind {
+        FileKind::Extracted => Some(rules.extractor_for(&file_name(&file.path))?.clone()),
+        _ => None,
+    };
+    let kind = match kind_of_path(&file.kind, &file.path) {
+        Ok(kind) => kind,
+        Err(why) => {
+            run.skip_unsupported(&shown, why);
+            return None;
+        }
+    };
+    let bytes = read_document(&canonical, &shown, run)?;
+    let Ok(text) = String::from_utf8(bytes) else {
+        run.skip_not_utf8(&shown);
+        return None;
+    };
+    Some(Item {
+        shown,
+        text,
+        kind,
+        config,
+        dir: canonical.parent().map(Path::to_path_buf),
+        path: Some(canonical),
+        container: None,
+        extracted,
+    })
 }
 
 /// The file a document resolves to. The shown path, the config and the read all take it
@@ -2307,92 +2442,23 @@ fn lint_items(
     if root.is_some() {
         parsed.preparsed.fill_with(|| None);
     }
+    let pass = LintPass {
+        request,
+        root,
+        rules,
+        changed: &changed,
+        parsed: &parsed,
+    };
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
     // The term spellings that exempt nothing, joined over the groups for one run notice.
     let mut refused_terms = std::collections::BTreeSet::new();
     for (settings, terms, spelling, indexes) in groups.into_values() {
-        // Every group's engine shares the run's one catalogue, with the spelling rule of the
-        // group's locale and `terms.allow` words, and the genres and taggers of its plugins.
-        let terms = terms.with_upgrade(request.upgrade.clone());
-        let engine = match rules.engine_for(&spelling, settings, &terms, &request.root) {
-            Ok(engine) => engine.with_project_roots(project_roots(request, &items)),
+        let engine = match pass.engine_of_group(&items, settings, terms, &spelling) {
+            Ok(engine) => engine,
             Err(err) => return failed(request, run, &err),
         };
         refused_terms.extend(engine.refused_terms().iter().cloned());
-        let relatives: Vec<Option<String>> = indexes
-            .iter()
-            .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
-            .collect();
-        let (indexes, relatives) = if let Some(root) = root {
-            // The fix needs the genre each file declares before it is fixed. The report
-            // below reads the front matter again from the text that is left.
-            let declared: Vec<Option<String>> = indexes
-                .iter()
-                .map(|&i| declared_genre(&read_block(&items[i])))
-                .collect();
-            let fixers = rules.context().map(crate::rule_catalog::RunContext::fixers);
-            let context = FixContext {
-                dry_run: request.dry_run,
-                base: &request.root,
-                fixers: fixers.as_deref(),
-                root,
-                engine: &engine,
-                relatives: &relatives,
-                declared: &declared,
-                changed: &changed,
-            };
-            let keep = fix_group(&context, &indexes, &mut items, &mut run);
-            (retain(&indexes, &keep), retain(&relatives, &keep))
-        } else {
-            (indexes, relatives)
-        };
-        let reads: Vec<DocumentBlocks> = indexes.iter().map(|&i| read_block(&items[i])).collect();
-        for (&i, read) in indexes.iter().zip(&reads) {
-            run.front_matter_errors(&items[i], read);
-        }
-        let declared: Vec<Option<String>> =
-            reads.iter().map(DocumentBlocks::declared_genre).collect();
-        let mut texts = Vec::with_capacity(indexes.len());
-        let mut inputs: Vec<Input<'_>> = Vec::with_capacity(indexes.len());
-        for (&i, (rel, genre)) in indexes.iter().zip(relatives.iter().zip(&declared)) {
-            let item = &items[i];
-            if item.container.is_some() {
-                let clock = request.binary_clock;
-                documents[i] = lint_container(
-                    &engine,
-                    (&items, i),
-                    &parsed,
-                    rel.as_deref(),
-                    clock,
-                    &mut run,
-                );
-                continue;
-            }
-            if let Some(route) = &item.extracted {
-                let ranges = changed.scoped(i, Input::new("", "")).changed_lines;
-                documents[i] =
-                    lint_extracted_item(&engine, item, route, (rel.as_deref(), ranges), &mut run);
-                continue;
-            }
-            let input = changed.scoped(i, input_of(item, rel.as_deref(), genre.as_deref()));
-            inputs.push(match &parsed.preparsed[i] {
-                Some(pre) => input.with_preparsed(pre),
-                None => input,
-            });
-            texts.push(i);
-        }
-        for (&index, result) in texts.iter().zip(engine.lint_all_with_notices(&inputs)) {
-            match result {
-                Ok((document, notices)) => {
-                    // Extraction notices of unsupported content: shown, never a failure.
-                    run.notices.extend(notices);
-                    documents[index] = Some(document);
-                }
-                Err(err) => {
-                    run.skip_engine_error(&items[index].shown, &err);
-                }
-            }
-        }
+        pass.lint_set(&engine, indexes, &mut items, &mut documents, &mut run);
     }
     run.notices
         .extend(slopvac_engine::Engine::term_exemption_notice(
@@ -2400,6 +2466,182 @@ fn lint_items(
         ));
 
     outcome_of(documents, items, request, run)
+}
+
+/// What the lint of every settings group reads.
+struct LintPass<'a> {
+    request: &'a LintRequest,
+    /// The root handle of a `--fix` run.
+    root: Option<&'a std::io::Result<Root>>,
+    rules: &'a Catalog,
+    changed: &'a crate::diff_scope::ItemRanges,
+    parsed: &'a Reads,
+}
+
+impl LintPass<'_> {
+    /// The engine of one settings group. Every group's engine shares the run's one
+    /// catalogue, with the spelling rule of the group's locale and `terms.allow` words, and
+    /// the genres and taggers of its plugins.
+    fn engine_of_group(
+        &self,
+        items: &[Item],
+        settings: slopvac_engine::Settings,
+        terms: TermInputs,
+        spelling: &Spelling,
+    ) -> Result<Engine, CliError> {
+        let terms = terms.with_upgrade(self.request.upgrade.clone());
+        let engine = self
+            .rules
+            .engine_for(spelling, settings, &terms, &self.request.root)?;
+        Ok(engine.with_project_roots(project_roots(self.request, items)))
+    }
+
+    /// Fix, when the run fixes, and lint the items `indexes` of one settings group with
+    /// `engine`, each into its slot of `documents`.
+    fn lint_set(
+        &self,
+        engine: &Engine,
+        indexes: Vec<usize>,
+        items: &mut [Item],
+        documents: &mut [Option<Document>],
+        run: &mut Run,
+    ) {
+        let relatives: Vec<Option<String>> = indexes
+            .iter()
+            .map(|&i| items[i].config.as_ref().map(|(_, rel)| rel_text(rel)))
+            .collect();
+        let (indexes, relatives) = match self.root {
+            Some(root) => self.fix_step(root, engine, (&indexes, &relatives), items, run),
+            None => (indexes, relatives),
+        };
+        let items: &[Item] = items;
+        let reads: Vec<DocumentBlocks> = indexes.iter().map(|&i| read_block(&items[i])).collect();
+        for (&i, read) in indexes.iter().zip(&reads) {
+            run.front_matter_errors(&items[i], read);
+        }
+        let declared: Vec<Option<String>> =
+            reads.iter().map(DocumentBlocks::declared_genre).collect();
+        let set = GroupSet {
+            indexes: &indexes,
+            relatives: &relatives,
+            declared: &declared,
+        };
+        let (texts, inputs) = self.group_inputs(engine, items, &set, documents, run);
+        record_results(
+            &texts,
+            engine.lint_all_with_notices(&inputs),
+            items,
+            documents,
+            run,
+        );
+    }
+
+    /// Fix the items `indexes` of one group, and keep those whose fix left them to lint,
+    /// with their relative paths.
+    fn fix_step(
+        &self,
+        root: &std::io::Result<Root>,
+        engine: &Engine,
+        (indexes, relatives): (&[usize], &[Option<String>]),
+        items: &mut [Item],
+        run: &mut Run,
+    ) -> (Vec<usize>, Vec<Option<String>>) {
+        // The fix needs the genre each file declares before it is fixed. The report below
+        // reads the front matter again from the text that is left.
+        let declared: Vec<Option<String>> = indexes
+            .iter()
+            .map(|&i| declared_genre(&read_block(&items[i])))
+            .collect();
+        let fixers = self
+            .rules
+            .context()
+            .map(crate::rule_catalog::RunContext::fixers);
+        let context = FixContext {
+            dry_run: self.request.dry_run,
+            base: &self.request.root,
+            fixers: fixers.as_deref(),
+            root,
+            engine,
+            relatives,
+            declared: &declared,
+            changed: self.changed,
+        };
+        let keep = fix_group(&context, indexes, items, run);
+        (retain(indexes, &keep), retain(relatives, &keep))
+    }
+
+    /// Lint each binary container and each extracted file of a group into `documents`, and
+    /// return the text items left, with the engine input of each.
+    fn group_inputs<'a>(
+        &'a self,
+        engine: &Engine,
+        items: &'a [Item],
+        set: &GroupSet<'a>,
+        documents: &mut [Option<Document>],
+        run: &mut Run,
+    ) -> (Vec<usize>, Vec<Input<'a>>) {
+        let mut texts = Vec::with_capacity(set.indexes.len());
+        let mut inputs: Vec<Input<'a>> = Vec::with_capacity(set.indexes.len());
+        for (&i, (rel, genre)) in set
+            .indexes
+            .iter()
+            .zip(set.relatives.iter().zip(set.declared))
+        {
+            let item = &items[i];
+            if item.container.is_some() {
+                let clock = self.request.binary_clock;
+                documents[i] =
+                    lint_container(engine, (items, i), self.parsed, rel.as_deref(), clock, run);
+                continue;
+            }
+            if let Some(route) = &item.extracted {
+                let ranges = self.changed.scoped(i, Input::new("", "")).changed_lines;
+                documents[i] =
+                    lint_extracted_item(engine, item, route, (rel.as_deref(), ranges), run);
+                continue;
+            }
+            let input = self
+                .changed
+                .scoped(i, input_of(item, rel.as_deref(), genre.as_deref()));
+            inputs.push(match &self.parsed.preparsed[i] {
+                Some(pre) => input.with_preparsed(pre),
+                None => input,
+            });
+            texts.push(i);
+        }
+        (texts, inputs)
+    }
+}
+
+/// The items of one settings group that are left to lint, with the relative path and the
+/// declared genre of each.
+struct GroupSet<'a> {
+    indexes: &'a [usize],
+    relatives: &'a [Option<String>],
+    declared: &'a [Option<String>],
+}
+
+/// Put the result of linting the text item `texts[n]` into its slot of `documents`, or
+/// record its failure.
+fn record_results(
+    texts: &[usize],
+    results: Vec<Result<(Document, Vec<Notice>), EngineError>>,
+    items: &[Item],
+    documents: &mut [Option<Document>],
+    run: &mut Run,
+) {
+    for (&index, result) in texts.iter().zip(results) {
+        match result {
+            Ok((document, notices)) => {
+                // Extraction notices of unsupported content: shown, never a failure.
+                run.notices.extend(notices);
+                documents[index] = Some(document);
+            }
+            Err(err) => {
+                run.skip_engine_error(&items[index].shown, &err);
+            }
+        }
+    }
 }
 
 /// The outcome of a run that linted `items` into `documents`, one slot per item.

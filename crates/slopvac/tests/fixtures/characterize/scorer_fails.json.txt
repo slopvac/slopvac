@@ -1,0 +1,2050 @@
+args: lint --format json a.md g2/b.md c.md g2/d.md
+exit: Some(2)
+--- stdout
+{
+  "schema_version": 3,
+  "slopvac_version": "[VERSION]",
+  "summary": {
+    "documents": 4,
+    "words": 16,
+    "findings": 0,
+    "errors": 0,
+    "warnings": 0,
+    "suggestions": 0,
+    "per_100_words": 0.0,
+    "score": 100.0,
+    "passed": false,
+    "categories": [
+      {
+        "category": "acme:c",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ai-residue",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ai-tells-agentic",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ai-tells-content-shape",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ai-tells-figurative",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ai-tells-formatting",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ai-tells-register",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ai-tells-structure",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "diagram",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "docs-discipline",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "orwell",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "prose-agency",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "prose-craft",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "prose-discipline",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "prose-format",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "prose-inclusive",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "prose-inflation",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "prose-promotion",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "prose-scope",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "spelling",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ste-descriptive",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ste-nouns",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ste-practices",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ste-procedural",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ste-punctuation",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ste-safety",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ste-sentences",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ste-verbs",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "ste-words",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      },
+      {
+        "category": "terms",
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "suggestions": 0,
+        "per_100_words": 0.0,
+        "score": 100.0
+      }
+    ],
+    "ai_register": {
+      "strong": {
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "per_100_words": 0.0
+      },
+      "weak": {
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "per_100_words": 0.0
+      }
+    },
+    "prose": {
+      "findings": 0,
+      "errors": 0,
+      "warnings": 0,
+      "per_100_words": 0.0
+    }
+  },
+  "documents": [
+    {
+      "path": "a.md",
+      "profile": "normal",
+      "genre": {
+        "id": "consumer",
+        "source": "default",
+        "reasons": [
+          {
+            "signal": "default",
+            "detail": "no genre reached its threshold; using `consumer`"
+          }
+        ]
+      },
+      "contexts_seen": [],
+      "config_sources": [
+        {
+          "layer": "core"
+        },
+        {
+          "layer": "project",
+          "file": "slopvac.toml"
+        }
+      ],
+      "words": 4,
+      "sentences": 1,
+      "paragraphs": 1,
+      "findings": [],
+      "categories": [
+        {
+          "category": "acme:c",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-residue",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-agentic",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-content-shape",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-figurative",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-formatting",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-register",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-structure",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "diagram",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "docs-discipline",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "orwell",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-agency",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-craft",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-discipline",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 0.8,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-format",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inclusive",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inflation",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-promotion",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-scope",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "spelling",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-descriptive",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-nouns",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-practices",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-procedural",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-punctuation",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-safety",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 0.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-sentences",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-verbs",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-words",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "terms",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        }
+      ],
+      "total_findings": 0,
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "gate": {
+        "passed": true,
+        "reasons": []
+      },
+      "unchecked": [],
+      "ai_register": {
+        "strong": {
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "per_100_words": 0.0
+        },
+        "weak": {
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "per_100_words": 0.0
+        }
+      },
+      "prose": {
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "per_100_words": 0.0
+      },
+      "plugin_scores": [
+        {
+          "hook": "acme:s",
+          "score": 1.0,
+          "status": "scored"
+        }
+      ]
+    },
+    {
+      "path": "g2/b.md",
+      "profile": "normal",
+      "genre": {
+        "id": "consumer",
+        "source": "default",
+        "reasons": [
+          {
+            "signal": "default",
+            "detail": "no genre reached its threshold; using `consumer`"
+          }
+        ]
+      },
+      "contexts_seen": [],
+      "config_sources": [
+        {
+          "layer": "core"
+        },
+        {
+          "layer": "project",
+          "file": "slopvac.toml"
+        }
+      ],
+      "words": 4,
+      "sentences": 1,
+      "paragraphs": 1,
+      "findings": [],
+      "categories": [
+        {
+          "category": "acme:c",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-residue",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-agentic",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-content-shape",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-figurative",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-formatting",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-register",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-structure",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "diagram",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "docs-discipline",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "orwell",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-agency",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-craft",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-discipline",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 0.8,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-format",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inclusive",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inflation",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-promotion",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-scope",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "spelling",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-descriptive",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-nouns",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-practices",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-procedural",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-punctuation",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-safety",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 0.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-sentences",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-verbs",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-words",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "terms",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        }
+      ],
+      "total_findings": 0,
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "gate": {
+        "passed": false,
+        "reasons": [
+          "incomplete check: the plugin hook `acme:s` failed, so the document was not fully checked"
+        ]
+      },
+      "unchecked": [
+        {
+          "code": "plugin-exited",
+          "level": "warning",
+          "message": "the plugin hook `acme:s` failed, so the document was not fully checked"
+        }
+      ],
+      "ai_register": {
+        "strong": {
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "per_100_words": 0.0
+        },
+        "weak": {
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "per_100_words": 0.0
+        }
+      },
+      "prose": {
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "per_100_words": 0.0
+      },
+      "plugin_scores": [
+        {
+          "hook": "acme:s",
+          "status": "failed"
+        }
+      ]
+    },
+    {
+      "path": "c.md",
+      "profile": "normal",
+      "genre": {
+        "id": "consumer",
+        "source": "default",
+        "reasons": [
+          {
+            "signal": "default",
+            "detail": "no genre reached its threshold; using `consumer`"
+          }
+        ]
+      },
+      "contexts_seen": [],
+      "config_sources": [
+        {
+          "layer": "core"
+        },
+        {
+          "layer": "project",
+          "file": "slopvac.toml"
+        }
+      ],
+      "words": 4,
+      "sentences": 1,
+      "paragraphs": 1,
+      "findings": [],
+      "categories": [
+        {
+          "category": "acme:c",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-residue",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-agentic",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-content-shape",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-figurative",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-formatting",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-register",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-structure",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "diagram",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "docs-discipline",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "orwell",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-agency",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-craft",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-discipline",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 0.8,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-format",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inclusive",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inflation",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-promotion",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-scope",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "spelling",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-descriptive",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-nouns",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-practices",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-procedural",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-punctuation",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-safety",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 0.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-sentences",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-verbs",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-words",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "terms",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        }
+      ],
+      "total_findings": 0,
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "gate": {
+        "passed": false,
+        "reasons": [
+          "incomplete check: the plugin hook `acme:s` failed, so the document was not fully checked"
+        ]
+      },
+      "unchecked": [
+        {
+          "code": "plugin-exited",
+          "level": "warning",
+          "message": "the plugin hook `acme:s` failed, so the document was not fully checked"
+        }
+      ],
+      "ai_register": {
+        "strong": {
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "per_100_words": 0.0
+        },
+        "weak": {
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "per_100_words": 0.0
+        }
+      },
+      "prose": {
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "per_100_words": 0.0
+      },
+      "plugin_scores": [
+        {
+          "hook": "acme:s",
+          "status": "failed"
+        }
+      ]
+    },
+    {
+      "path": "g2/d.md",
+      "profile": "normal",
+      "genre": {
+        "id": "consumer",
+        "source": "default",
+        "reasons": [
+          {
+            "signal": "default",
+            "detail": "no genre reached its threshold; using `consumer`"
+          }
+        ]
+      },
+      "contexts_seen": [],
+      "config_sources": [
+        {
+          "layer": "core"
+        },
+        {
+          "layer": "project",
+          "file": "slopvac.toml"
+        }
+      ],
+      "words": 4,
+      "sentences": 1,
+      "paragraphs": 1,
+      "findings": [],
+      "categories": [
+        {
+          "category": "acme:c",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-residue",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-agentic",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-content-shape",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-figurative",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-formatting",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-register",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ai-tells-structure",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "diagram",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "docs-discipline",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "orwell",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-agency",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-craft",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-discipline",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 0.8,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-format",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inclusive",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-inflation",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-promotion",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "prose-scope",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "spelling",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-descriptive",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-nouns",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-practices",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-procedural",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-punctuation",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-safety",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 0.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-sentences",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 2.0,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-verbs",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "ste-words",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": 1.5,
+          "score": 100.0,
+          "over_budget": false
+        },
+        {
+          "category": "terms",
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "suggestions": 0,
+          "per_100_words": 0.0,
+          "gating_per_100_words": 0.0,
+          "budget": null,
+          "score": 100.0,
+          "over_budget": false
+        }
+      ],
+      "total_findings": 0,
+      "errors": 0,
+      "warnings": 0,
+      "suggestions": 0,
+      "per_100_words": 0.0,
+      "score": 100.0,
+      "gate": {
+        "passed": false,
+        "reasons": [
+          "incomplete check: the plugin hook `acme:s` failed, so the document was not fully checked"
+        ]
+      },
+      "unchecked": [
+        {
+          "code": "plugin-exited",
+          "level": "warning",
+          "message": "the plugin hook `acme:s` failed, so the document was not fully checked"
+        }
+      ],
+      "ai_register": {
+        "strong": {
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "per_100_words": 0.0
+        },
+        "weak": {
+          "findings": 0,
+          "errors": 0,
+          "warnings": 0,
+          "per_100_words": 0.0
+        }
+      },
+      "prose": {
+        "findings": 0,
+        "errors": 0,
+        "warnings": 0,
+        "per_100_words": 0.0
+      },
+      "plugin_scores": [
+        {
+          "hook": "acme:s",
+          "status": "failed"
+        }
+      ]
+    }
+  ],
+  "notices": []
+}
+--- stderr
+error[check-incomplete]: g2/b.md: plugin-exited: the plugin hook `acme:s` failed, so the document was not fully checked
+error[check-incomplete]: c.md: plugin-exited: the plugin hook `acme:s` failed, so the document was not fully checked
+error[check-incomplete]: g2/d.md: plugin-exited: the plugin hook `acme:s` failed, so the document was not fully checked

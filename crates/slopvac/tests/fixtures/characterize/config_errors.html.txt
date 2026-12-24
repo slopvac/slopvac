@@ -1,0 +1,54 @@
+args: lint --format html g1a.md s1/ g2/b.md empty/ g1c.md
+exit: Some(2)
+--- stdout
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>slopvac report: FAIL</title>
+<style>:root{color-scheme:light dark;--bg:#fff;--fg:#1a1a1a;--panel:#f3f3f3;--muted:#4d4d4d;--pass:#0b5d1e;--fail:#a40000;--focus:#0050c8}@media (prefers-color-scheme:dark){:root{--bg:#121212;--fg:#ececec;--panel:#1e1e1e;--muted:#b8b8b8;--pass:#7bd88f;--fail:#ff9d9d;--focus:#8ab4ff}}body{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;margin:0 auto;max-width:60rem;padding:1rem}.panel{background:var(--panel);border:1px solid var(--muted);padding:.5rem 1rem;margin:1rem 0}.pass{color:var(--pass)}.fail{color:var(--fail)}.muted{color:var(--muted)}table{border-collapse:collapse;width:100%}th,td{border:1px solid var(--muted);padding:.25rem .5rem;text-align:left}a:focus,summary:focus{outline:3px solid var(--focus);outline-offset:2px}.skip{position:absolute;left:-999px}.skip:focus{position:static}@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>
+</head>
+<body>
+<a class="skip" href="#findings">Skip to findings</a>
+<main>
+<h1>slopvac report</h1>
+<p class="fail"><strong>FAIL</strong> &mdash; 3 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0. slopvac [VERSION].</p>
+<section class="panel"><h2>Notices</h2>
+<ul>
+<li>warning <code>config-parse</code>: not valid TOML: unclosed table, expected `]`
+ --&gt; empty/slopvac.toml:2:7</li>
+<li>warning <code>config-parse</code>: not valid TOML: unclosed table, expected `]`
+ --&gt; s1/slopvac.toml:2:7</li>
+<li>warning <code>config-unknown-key</code>: g1a.md:4:3: /slopvac</li>
+<li>warning <code>config-unknown-key</code>: g1c.md:4:3: /slopvac</li>
+<li>warning <code>config-unknown-key</code>: g2/b.md:4:3: /slopvac</li>
+</ul></section>
+<section class="panel" id="findings"><h2>Documents</h2>
+<table><caption>Result for each document</caption>
+<thead><tr><th scope="col">Document</th><th scope="col">Verdict</th><th scope="col">Score</th><th scope="col">Findings</th></tr></thead>
+<tbody>
+<tr><th scope="row">g1a.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">g2/b.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">g1c.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+</tbody></table></section>
+<details class="panel"><summary>g1a.md &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+<details class="panel"><summary>g2/b.md &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+<details class="panel"><summary>g1c.md &mdash; PASS</summary>
+<p class="muted">No findings.</p>
+</details>
+</main>
+</body>
+</html>
+--- stderr
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> empty/slopvac.toml:2:7
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> s1/slopvac.toml:2:7
+error[config-unknown-key]: g1a.md:4:3: /slopvac
+error[config-unknown-key]: g1c.md:4:3: /slopvac
+error[config-unknown-key]: g2/b.md:4:3: /slopvac

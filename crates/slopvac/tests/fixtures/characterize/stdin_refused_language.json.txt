@@ -1,0 +1,5 @@
+args: lint --format json --stdin --language python
+exit: Some(2)
+--- stdout
+--- stderr
+error[usage]: --language "python" is not valid for mode prose. Valid values: html, markdown, mdx, rst, text.

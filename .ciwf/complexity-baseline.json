@@ -245,10 +245,6 @@
     "crates/slopvac-text/src/tokens.rs::split_words": 19,
     "crates/slopvac-text/tools/generate_unicode.py::render": 19,
     "crates/slopvac-update/src/install.rs::dist_info_records": 27,
-    "crates/slopvac/src/engine.rs::collect_targets": 40,
-    "crates/slopvac/src/engine.rs::explain_config": 19,
-    "crates/slopvac/src/engine.rs::lint_items": 26,
-    "crates/slopvac/src/engine.rs::validate_configs": 27,
     "crates/slopvac/src/init/mod.rs::run": 22,
     "crates/slopvac/src/inspect.rs::explain_text": 20,
     "crates/slopvac/src/lint_settings.rs::build_keyed": 26,
@@ -264,7 +260,6 @@
     "crates/slopvac/src/report/scrub.rs::is_path_like": 16,
     "crates/slopvac/src/report/scrub.rs::redact_prefixed": 19,
     "crates/slopvac/src/rule_catalog/formats.rs::with_preflight": 22,
-    "crates/slopvac/src/run.rs::lint_with": 24,
     "crates/slopvac/src/run.rs::parse_args": 16,
     "crates/slopvac/src/run.rs::run_io": 19,
     "crates/slopvac/src/setup_recipe.rs::finish": 22,
@@ -464,13 +459,6 @@
       "functions": [
         "crates/slopvac-plugin/src/hooks.rs::check_relative_path",
         "crates/slopvac-plugin/src/schema.rs::absent_not_null"
-      ]
-    },
-    {
-      "reason": "raised by #1679; simplify in slopvac-8l4.23.177.53",
-      "functions": [
-        "crates/slopvac/src/engine.rs::collect_targets",
-        "crates/slopvac/src/engine.rs::validate_configs"
       ]
     },
     {

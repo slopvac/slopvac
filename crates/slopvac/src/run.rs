@@ -1610,44 +1610,35 @@ pub(crate) fn out_refused(
     Err(error)
 }
 
-fn lint_with(
+/// The plan and the bytes of standard input, when the run reads it.
+fn stdin_input(
+    m: &ArgMatches,
+    stdin_source: &mut dyn std::io::Read,
+) -> Result<(Option<stdin::StdinPlan>, Option<Vec<u8>>), CliError> {
+    if !m.get_flag("stdin") {
+        return Ok((None, None));
+    }
+    let plan = stdin::plan(m)?;
+    tracing::debug!(language = plan.language, mode = plan.mode, "stdin plan");
+    // Logged before the read, so a stdin that is not UTF-8 still names its document.
+    tracing::trace!(document = crate::redact::STDIN_NAME, "lint input");
+    let bytes = stdin::read(stdin_source)?;
+    Ok((Some(plan), Some(bytes)))
+}
+
+/// The lint request of `m` for the run in `root` over `targets`, with standard input.
+fn lint_request(
     m: &ArgMatches,
     resolved: Resolved,
-    stdin_source: &mut dyn std::io::Read,
-    linter: &dyn Linter,
     console: output::Console<'_>,
-    out: &mut dyn std::io::Write,
-    err_out: &mut dyn std::io::Write,
-) -> Result<u8, CliError> {
-    reject_removed(m, cli::removed_names("lint"))?;
-    reject_explain_config_options(m)?;
-    reject_dry_run_options(m, console.env)?;
-    let stdin = if m.get_flag("stdin") {
-        let plan = stdin::plan(m)?;
-        tracing::debug!(language = plan.language, mode = plan.mode, "stdin plan");
-        // Logged before the read, so a stdin that is not UTF-8 still names its document.
-        tracing::trace!(document = crate::redact::STDIN_NAME, "lint input");
-        Some((plan, stdin::read(stdin_source)?))
-    } else {
-        None
-    };
-    let (plan, stdin) = match stdin {
-        Some((plan, bytes)) => (Some(plan), Some(bytes)),
-        None => (None, None),
-    };
-    let targets: Vec<PathBuf> = m
-        .get_many::<PathBuf>("targets")
-        .map_or_default(|v| v.cloned().collect());
-    if stdin.is_none() && targets.is_empty() {
-        return Err(IoMessage::no_input());
-    }
-    let root = std::env::current_dir().unwrap_or_default();
-    log_inputs(&targets, stdin.is_some(), &root);
-    let request = LintRequest {
+    (root, targets): (PathBuf, Vec<PathBuf>),
+    (stdin_plan, stdin): (Option<stdin::StdinPlan>, Option<Vec<u8>>),
+) -> LintRequest {
+    LintRequest {
         root,
         targets,
         stdin,
-        stdin_plan: plan,
+        stdin_plan,
         config: m.get_one::<PathBuf>("config").cloned(),
         code_comments: m.get_one::<String>("mode").map(String::as_str) == Some("code-comments"),
         fix: m.get_flag("fix"),
@@ -1669,31 +1660,65 @@ fn lint_with(
         diff_scope: resolved.diff_scope,
         upgrade: resolved.upgrade,
         reporter: output::plugin_format(m),
-    };
+    }
+}
+
+/// Print what `--explain-config` gave, and return its exit code.
+fn deliver_explained(
+    m: &ArgMatches,
+    explained: crate::engine::ExplainOutcome,
+    console: output::Console<'_>,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    for err in &explained.incomplete {
+        let _ = writeln!(err_out, "{err}");
+    }
+    if output::explicit_format(m) == Some(Format::Json) {
+        // A run that could not start prints what `lint --format json` prints.
+        if let Some(refusal) = &explained.refusal {
+            output::deliver(m, refusal, console, out, err_out)?;
+        } else {
+            let document = crate::explain_config::Document::new(explained.inputs)
+                .with_content_not_applied(explained.content_not_applied)
+                .render()
+                .map_err(|err| IoMessage::render_failed(err.to_string()))?;
+            write_stdout(out, document.as_bytes())?;
+        }
+    } else {
+        write_stdout(out, explained.text.as_bytes())?;
+    }
+    Ok(if explained.incomplete.is_empty() {
+        exit::PASS
+    } else {
+        exit::INCOMPLETE
+    })
+}
+
+fn lint_with(
+    m: &ArgMatches,
+    resolved: Resolved,
+    stdin_source: &mut dyn std::io::Read,
+    linter: &dyn Linter,
+    console: output::Console<'_>,
+    out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
+) -> Result<u8, CliError> {
+    reject_removed(m, cli::removed_names("lint"))?;
+    reject_explain_config_options(m)?;
+    reject_dry_run_options(m, console.env)?;
+    let (plan, stdin) = stdin_input(m, stdin_source)?;
+    let targets: Vec<PathBuf> = m
+        .get_many::<PathBuf>("targets")
+        .map_or_default(|v| v.cloned().collect());
+    if stdin.is_none() && targets.is_empty() {
+        return Err(IoMessage::no_input());
+    }
+    let root = std::env::current_dir().unwrap_or_default();
+    log_inputs(&targets, stdin.is_some(), &root);
+    let request = lint_request(m, resolved, console, (root, targets), (plan, stdin));
     if m.get_flag("explain-config") {
-        let explained = linter.explain_config(&request);
-        for err in &explained.incomplete {
-            let _ = writeln!(err_out, "{err}");
-        }
-        if output::explicit_format(m) == Some(Format::Json) {
-            // A run that could not start prints what `lint --format json` prints.
-            if let Some(refusal) = &explained.refusal {
-                output::deliver(m, refusal, console, out, err_out)?;
-            } else {
-                let document = crate::explain_config::Document::new(explained.inputs)
-                    .with_content_not_applied(explained.content_not_applied)
-                    .render()
-                    .map_err(|err| IoMessage::render_failed(err.to_string()))?;
-                write_stdout(out, document.as_bytes())?;
-            }
-        } else {
-            write_stdout(out, explained.text.as_bytes())?;
-        }
-        return Ok(if explained.incomplete.is_empty() {
-            exit::PASS
-        } else {
-            exit::INCOMPLETE
-        });
+        return deliver_explained(m, linter.explain_config(&request), console, out, err_out);
     }
     let mut outcome = linter.lint(&request);
     if let Some(refusal) = outcome.refusal {

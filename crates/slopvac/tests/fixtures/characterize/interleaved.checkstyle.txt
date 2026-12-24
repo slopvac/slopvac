@@ -1,0 +1,60 @@
+args: lint --format checkstyle zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
+exit: Some(2)
+--- stdout
+<?xml version="1.0" encoding="UTF-8"?>
+<checkstyle version="8.0">
+  <file name="zz/zz.md">
+  </file>
+  <file name="ok.md">
+    <error line="1" column="1" severity="warning" message="first-person plural: We  -- name the artifact instead of the vendor" source="core:prose-craft.first-person-plural"/>
+    <error line="1" column="4" severity="warning" message="future tense: will  -- describe what it does now" source="core:prose-craft.future-tense"/>
+    <error line="1" column="9" severity="warning" message="wordy: use &#39;use&#39; instead of &#39;utilize&#39;" source="core:prose-craft.wordiness"/>
+    <error line="1" column="33" severity="warning" message="Use &quot;to&quot; rather than &quot;in order to&quot;." source="core:orwell.compound-preposition"/>
+    <error line="1" column="33" severity="warning" message="wordy: use &#39;to&#39; instead of &#39;in order to&#39;" source="core:prose-craft.wordiness"/>
+    <error line="1" column="45" severity="error" message="slop lexicon: leverage -- delete it or replace it with a measurable claim" source="core:prose-inflation.slop-lexicon"/>
+  </file>
+  <file name="good.docx">
+  </file>
+  <file name="dir/a.md">
+    <error line="1" column="13" severity="warning" message="Use &quot;to&quot; rather than &quot;in order to&quot;." source="core:orwell.compound-preposition"/>
+    <error line="1" column="13" severity="warning" message="wordy: use &#39;to&#39; instead of &#39;in order to&#39;" source="core:prose-craft.wordiness"/>
+    <error line="1" column="25" severity="error" message="slop lexicon: leverage -- delete it or replace it with a measurable claim" source="core:prose-inflation.slop-lexicon"/>
+  </file>
+  <file name="dir/b.md">
+  </file>
+  <file name="walk/w.md">
+  </file>
+  <file name="aa/aa.md">
+  </file>
+  <file name="slopvac.toml">
+    <error severity="warning" message="project slopvac.toml:3:1: unknown rule &quot;no-such-rule-aa&quot;; use a rule id from `slopvac rules`" source="config-unknown-rule"/>
+  </file>
+  <file name="slopvac.toml">
+    <error severity="warning" message="project slopvac.toml:3:1: unknown rule &quot;no-such-rule-zz&quot;; use a rule id from `slopvac rules`" source="config-unknown-rule"/>
+  </file>
+  <file name="n.xyz">
+    <error severity="warning" message="n.xyz: not a file kind this run lints" source="input-unsupported"/>
+  </file>
+  <file name="locked.docx">
+    <error severity="warning" message="locked.docx: cannot read" source="input-unreadable"/>
+  </file>
+  <file name="missing">
+    <error severity="warning" message="missing: not found" source="input-unreadable"/>
+  </file>
+  <file name="locked.md">
+    <error severity="warning" message="locked.md: cannot read" source="input-unreadable"/>
+  </file>
+  <file name="missing.md">
+    <error severity="warning" message="missing.md: not found" source="input-unreadable"/>
+  </file>
+  <file name="u.md">
+    <error severity="warning" message="u.md:4:3: `genre` names no registered genre" source="config-invalid-value"/>
+  </file>
+</checkstyle>
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[input-unreadable]: locked.docx: cannot read
+error[input-unreadable]: missing: not found
+error[input-unreadable]: locked.md: cannot read
+error[input-unreadable]: missing.md: not found
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre

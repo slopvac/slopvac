@@ -1,0 +1,73 @@
+args: lint --format markdown zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
+exit: Some(2)
+--- stdout
+# slopvac report
+
+**FAIL**: 7 documents, 9 findings (2 errors, 7 warnings, 0 suggestions), score 68.2.
+
+## Notices
+
+- warning `config-unknown-rule`: project slopvac.toml:3:1: unknown rule "no-such-rule-aa"; use a rule id from \`slopvac rules\`
+- warning `config-unknown-rule`: project slopvac.toml:3:1: unknown rule "no-such-rule-zz"; use a rule id from \`slopvac rules\`
+- warning `input-unsupported`: n.xyz: not a file kind this run lints
+- warning `input-unreadable`: locked.docx: cannot read
+- warning `input-unreadable`: missing: not found
+- warning `input-unreadable`: locked.md: cannot read
+- warning `input-unreadable`: missing.md: not found
+- warning `config-invalid-value`: u.md:4:3: \`genre\` names no registered genre
+
+## zz/zz.md PASS
+
+Score 100.0, 3 words, 0 findings.
+
+## ok.md FAIL
+
+Score 30.0, 11 words, 6 findings.
+
+- 1 error(s), limit 0
+- score 30.0, minimum 70.0
+
+| Location | Severity | Rule | Message |
+| --- | --- | --- | --- |
+| 1:1 | warning | core:prose-craft.first-person-plural | first-person plural: We  -- name the artifact instead of the vendor |
+| 1:4 | warning | core:prose-craft.future-tense | future tense: will  -- describe what it does now |
+| 1:9 | warning | core:prose-craft.wordiness | wordy: use 'use' instead of 'utilize' |
+| 1:33 | warning | core:orwell.compound-preposition | Use "to" rather than "in order to". |
+| 1:33 | warning | core:prose-craft.wordiness | wordy: use 'to' instead of 'in order to' |
+| 1:45 | error | core:prose-inflation.slop-lexicon | slop lexicon: leverage -- delete it or replace it with a measurable claim |
+
+## good.docx PASS
+
+Score 100.0, 4 words, 0 findings.
+
+## dir/a.md FAIL
+
+Score 60.0, 7 words, 3 findings.
+
+- 1 error(s), limit 0
+- score 60.0, minimum 70.0
+
+| Location | Severity | Rule | Message |
+| --- | --- | --- | --- |
+| 1:13 | warning | core:orwell.compound-preposition | Use "to" rather than "in order to". |
+| 1:13 | warning | core:prose-craft.wordiness | wordy: use 'to' instead of 'in order to' |
+| 1:25 | error | core:prose-inflation.slop-lexicon | slop lexicon: leverage -- delete it or replace it with a measurable claim |
+
+## dir/b.md PASS
+
+Score 100.0, 3 words, 0 findings.
+
+## walk/w.md PASS
+
+Score 100.0, 2 words, 0 findings.
+
+## aa/aa.md PASS
+
+Score 100.0, 3 words, 0 findings.
+--- stderr
+error[input-unsupported]: n.xyz: not a file kind this run lints
+error[input-unreadable]: locked.docx: cannot read
+error[input-unreadable]: missing: not found
+error[input-unreadable]: locked.md: cannot read
+error[input-unreadable]: missing.md: not found
+error[config-invalid-value]: u.md:4:3: `genre` names no registered genre

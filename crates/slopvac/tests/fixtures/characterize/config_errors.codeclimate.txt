@@ -1,0 +1,98 @@
+args: lint --format codeclimate g1a.md s1/ g2/b.md empty/ g1c.md
+exit: Some(2)
+--- stdout
+[
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "config-parse",
+    "description": "not valid TOML: unclosed table, expected `]`  --> empty/slopvac.toml:2:7",
+    "fingerprint": "1cc456a0eaf306ff",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "empty/slopvac.toml"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "config-parse",
+    "description": "not valid TOML: unclosed table, expected `]`  --> s1/slopvac.toml:2:7",
+    "fingerprint": "0602b87ce61290f7",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "s1/slopvac.toml"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "config-unknown-key",
+    "description": "g1a.md:4:3: /slopvac",
+    "fingerprint": "ab92d1a97f6ded02",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "g1a.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "config-unknown-key",
+    "description": "g1c.md:4:3: /slopvac",
+    "fingerprint": "cd40fae50c3fdd3e",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "g1c.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "config-unknown-key",
+    "description": "g2/b.md:4:3: /slopvac",
+    "fingerprint": "30fa6428ee1db84a",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "g2/b.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  }
+]
+--- stderr
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> empty/slopvac.toml:2:7
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> s1/slopvac.toml:2:7
+error[config-unknown-key]: g1a.md:4:3: /slopvac
+error[config-unknown-key]: g1c.md:4:3: /slopvac
+error[config-unknown-key]: g2/b.md:4:3: /slopvac

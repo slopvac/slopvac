@@ -1,0 +1,6 @@
+args: lint --format text --stdin --language markdown
+exit: Some(0)
+--- stdout
+<stdin>: PASS score 100.0
+1 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0: PASS
+--- stderr
