@@ -201,19 +201,126 @@ fn terminal_cut(
     // piece ends at the mark, and a step number such as `a.` is only one when `\s` follows
     // it, which U+001C to U+001F do not satisfy, so the count would lose a word there.
     let next = py_lstrip(&text[end..]);
+    // The two openers below take a full stop that ends plain text, never one that closes a
+    // quoted or protected span such as `"done."`.
+    let plain_period =
+        text.as_bytes()[index] == b'.' && protected_end.is_none() && end == index + 1;
     Ok(match next.chars().next() {
         None => Some(end),
         Some(c) if is_upper(c) || is_digit(c) => Some(end),
-        Some(SENTINEL)
-            if scan.code_span_opens
-                && text[end..].chars().next().is_some_and(regex_space)
-                && left.up_to(text, index, work)?
-                && words_before_terminal(next, work)? =>
-        {
-            Some(end)
-        }
+        Some(SENTINEL) if code_span_opens_here(text, end, index, scan, left, work)? => Some(end),
+        Some(_) if plain_period && opens_after_plain_period(next, &text[..index]) => Some(end),
         Some(_) => None,
     })
+}
+
+/// Whether a masked code span after the mark at `index` opens a sentence: it follows regex
+/// white space, and word-like text lies on both sides.
+fn code_span_opens_here(
+    text: &str,
+    end: usize,
+    index: usize,
+    scan: &Scan,
+    left: &mut LeftWords,
+    work: &mut Work,
+) -> Result<bool, TextError> {
+    Ok(scan.code_span_opens
+        && text[end..].chars().next().is_some_and(regex_space)
+        && left.up_to(text, index, work)?
+        && words_before_terminal(py_lstrip(&text[end..]), work)?)
+}
+
+/// Whether the text after a plain period opens a sentence although it starts with neither a
+/// capital nor a digit: a numbered alternative, or a lowercase name that a verb follows.
+fn opens_after_plain_period(next: &str, before: &str) -> bool {
+    if next.starts_with('(') {
+        return numbered_alternative(next);
+    }
+    is_plain_word_end(before) && opens_a_clause(next)
+}
+
+/// Whether `next` opens a numbered alternative, `(2) A ...`: one or two digits in
+/// parentheses, so `(1)` to `(99)`, then white space and a capitalised word. The capital
+/// keeps `Fig. (2) shows` style references whole.
+fn numbered_alternative(next: &str) -> bool {
+    let Some(rest) = next.strip_prefix('(') else {
+        return false;
+    };
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+    let Some(after) = rest[digits..].strip_prefix(')') else {
+        return false;
+    };
+    (1..=2).contains(&digits)
+        && !rest.starts_with('0')
+        && after.chars().next().is_some_and(py_isspace)
+        && py_lstrip(after).chars().next().is_some_and(is_upper)
+}
+
+/// Abbreviations that end in a period and are followed by a lowercase word.
+const LOWERCASE_ABBREVIATIONS: &[&str] = &[
+    "etc", "vs", "cf", "avg", "excl", "eq", "op", "cit", "ibid", "approx", "resp", "incl", "esp",
+    "ca", "viz", "inc", "ltd", "dept", "est", "min", "max", "misc", "ver", "vol", "pp", "ed",
+    "eds", "al", "fig", "figs", "sec", "secs", "ch", "no", "nos", "ex", "tel", "ext", "ref",
+    "refs",
+];
+
+/// Auxiliaries and modals that read as the finite verb of a clause.
+const CLAUSE_AUXILIARIES: &[&str] = &[
+    "is", "are", "was", "were", "has", "have", "had", "do", "does", "did", "can", "could", "will",
+    "would", "shall", "should", "may", "might", "must",
+];
+
+/// Whether the text before a period ends in an ordinary lowercase ASCII word of at least
+/// three letters that is no listed abbreviation. A shorter word, a capitalised one, a number
+/// or a listed abbreviation keeps the sentence whole.
+fn is_plain_word_end(before: &str) -> bool {
+    let start = before
+        .trim_end_matches(|c: char| c.is_ascii_lowercase())
+        .len();
+    let word = &before[start..];
+    word.len() >= 3
+        && before[..start].chars().next_back().is_none_or(|c| {
+            py_isspace(c) || matches!(c, '(' | '"' | '\'' | '\u{201c}' | '\u{2018}' | '*' | '_')
+        })
+        && !LOWERCASE_ABBREVIATIONS.contains(&word)
+}
+
+/// Whether `next` opens a clause with a lowercase name as its subject: a whole lowercase ASCII
+/// token (`slopvac`, `draw.io`, `crossbeam-channel`), white space, then a word that reads as
+/// a finite verb. An abbreviation is followed by the rest of its phrase (`ref. below`,
+/// `approx. ten`), which this verb test rejects. The test is lexical: an auxiliary or modal,
+/// or a word that ends in `-s` as a third-person verb does (not `-ss`, `-us` or `-is`). A
+/// plural noun has the same ending, so a compound subject such as `draw.io files have` passes
+/// too.
+fn opens_a_clause(next: &str) -> bool {
+    let token_len = next
+        .find(|c: char| {
+            !(c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_'))
+        })
+        .unwrap_or(next.len());
+    let (token, rest) = next.split_at(token_len);
+    token.starts_with(|c: char| c.is_ascii_lowercase())
+        && !token.ends_with(['.', '-'])
+        && rest.chars().next().is_some_and(py_isspace)
+        && reads_as_finite_verb(py_lstrip(rest))
+}
+
+/// Whether `text` starts with a whole lowercase ASCII word that reads as a finite verb.
+fn reads_as_finite_verb(text: &str) -> bool {
+    let len = text
+        .find(|c: char| !c.is_ascii_lowercase())
+        .unwrap_or(text.len());
+    let (word, rest) = text.split_at(len);
+    let mut tail = rest.chars();
+    let whole = tail.next().is_none_or(|c| {
+        py_isspace(c) || (c.is_ascii_punctuation() && !matches!(c, '-' | '_' | '\''))
+    }) && !(rest.starts_with('.')
+        && tail.next().is_some_and(|c| !py_isspace(c) && !is_closer(c)));
+    whole
+        && (CLAUSE_AUXILIARIES.contains(&word)
+            || (word.len() >= 3
+                && word.ends_with('s')
+                && !["ss", "us", "is"].iter().any(|end| word.ends_with(end))))
 }
 
 /// Whether `text` holds word-like text before its first `.`, `!` or `?`. The scan stops at
@@ -650,6 +757,143 @@ mod tests {
             .into_iter()
             .map(|s| s.text)
             .collect()
+    }
+
+    #[rstest::rstest]
+    #[case::numbered_alternative(
+        "The tool could print the path. (2) A scrubbed error names the file.",
+        &["The tool could print the path.", "(2) A scrubbed error names the file."],
+    )]
+    #[case::numbered_alternative_after_a_tab(
+        "Use the file. (2)\tPrint it.",
+        &["Use the file.", "(2)\tPrint it."],
+    )]
+    #[case::numbered_alternative_with_two_digits(
+        "Use the file. (10) Print it.",
+        &["Use the file.", "(10) Print it."],
+    )]
+    #[case::numbered_zero("Use the file. (0) Print it.", &["Use the file. (0) Print it."])]
+    #[case::numbered_leading_zero("Use the file. (01) Print it.", &["Use the file. (01) Print it."])]
+    #[case::numbered_one("Use the file. (1) Print it.", &["Use the file.", "(1) Print it."])]
+    #[case::numbered_ninety_nine("Use the file. (99) Print it.", &["Use the file.", "(99) Print it."])]
+    #[case::quote_closer_after_the_period(
+        "The \"Build complete\nand ready.\" label marks the end.",
+        &["The \"Build complete\nand ready.\" label marks the end."],
+    )]
+    #[case::bracket_closer_after_the_period(
+        "The (Build complete\nand ready.) label marks the end.",
+        &["The (Build complete\nand ready.) label marks the end."],
+    )]
+    #[case::avg("The avg. worker runs for five minutes.", &["The avg. worker runs for five minutes."])]
+    #[case::excl("See excl. page has the figure.", &["See excl. page has the figure."])]
+    #[case::eq("See eq. page has the figure.", &["See eq. page has the figure."])]
+    #[case::op("See op. page has the figure.", &["See op. page has the figure."])]
+    #[case::cit("See cit. page has the figure.", &["See cit. page has the figure."])]
+    #[case::ibid("See ibid. page has the figure.", &["See ibid. page has the figure."])]
+    #[case::min("See min. page has the figure.", &["See min. page has the figure."])]
+    #[case::max("See max. page has the figure.", &["See max. page has the figure."])]
+    #[case::sec("See sec. page has the figure.", &["See sec. page has the figure."])]
+    #[case::est("See est. page has the figure.", &["See est. page has the figure."])]
+    #[case::dept("See dept. page has the figure.", &["See dept. page has the figure."])]
+    #[case::misc("See misc. page has the figure.", &["See misc. page has the figure."])]
+    #[case::fig("See fig. page has the figure.", &["See fig. page has the figure."])]
+    #[case::vol("See vol. page has the figure.", &["See vol. page has the figure."])]
+    #[case::ch("See ch. page has the figure.", &["See ch. page has the figure."])]
+    #[case::pp("See pp. page has the figure.", &["See pp. page has the figure."])]
+    #[case::ed("See ed. page has the figure.", &["See ed. page has the figure."])]
+    #[case::identifier_dot_in_the_verb(
+        "The spec. for crates.io covers this behavior.",
+        &["The spec. for crates.io covers this behavior."],
+    )]
+    #[case::installer("Use an installer. uv works.", &["Use an installer.", "uv works."])]
+    #[case::numbered_three_digits("Use the file. (100) Print it.", &["Use the file. (100) Print it."])]
+    #[case::numbered_after_a_question(
+        "Is it the path? (2) A scrubbed error names the file.",
+        &["Is it the path? (2) A scrubbed error names the file."],
+    )]
+    #[case::numbered_after_an_exclamation(
+        "Stop the job! (2) A scrubbed error names the file.",
+        &["Stop the job! (2) A scrubbed error names the file."],
+    )]
+    #[case::name_after_a_period(
+        "The check needs no registry host. slopvac reports a damaged store.",
+        &["The check needs no registry host.", "slopvac reports a damaged store."],
+    )]
+    #[case::name_and_an_auxiliary(
+        "The build needs one installer. uv is that installer.",
+        &["The build needs one installer.", "uv is that installer."],
+    )]
+    #[case::docutils(
+        "The parser reads the file. docutils builds the tree.",
+        &["The parser reads the file.", "docutils builds the tree."],
+    )]
+    #[case::dotted_name(
+        "The editor saves the file. draw.io opens it again.",
+        &["The editor saves the file.", "draw.io opens it again."],
+    )]
+    #[case::dotted_name_and_a_plural_subject(
+        "It adds limits and reasons. draw.io files have no prose.",
+        &["It adds limits and reasons.", "draw.io files have no prose."],
+    )]
+    #[case::hyphenated_name(
+        "Dedicated threads handle waiting work. crossbeam-channel connects them.",
+        &["Dedicated threads handle waiting work.", "crossbeam-channel connects them."],
+    )]
+    #[case::possessive_name(
+        "That is all the contract accepts. glibc's execvp also runs it.",
+        &["That is all the contract accepts. glibc's execvp also runs it."],
+    )]
+    #[case::mixed_case_name(
+        "It runs on one host. macOS lacks it.",
+        &["It runs on one host. macOS lacks it."],
+    )]
+    #[case::name_and_a_comma(
+        "It covers the rows. stdin, the flags and the hooks have a bead.",
+        &["It covers the rows. stdin, the flags and the hooks have a bead."],
+    )]
+    #[case::ref_below("See ref. below before you proceed.", &["See ref. below before you proceed."])]
+    #[case::ref_before_a_verb("See ref. details are pending.", &["See ref. details are pending."])]
+    #[case::unlisted_abbreviation(
+        "Read the doc. below before you proceed.",
+        &["Read the doc. below before you proceed."],
+    )]
+    #[case::quoted_period(
+        "Use the \"done.\" label when the job finishes.",
+        &["Use the \"done.\" label when the job finishes."],
+    )]
+    #[case::quoted_period_before_a_verb(
+        "The \"done.\" label marks the end.",
+        &["The \"done.\" label marks the end."],
+    )]
+    #[case::approx("It takes approx. ten minutes to run.", &["It takes approx. ten minutes to run."])]
+    #[case::incl("The price incl. tax is shown.", &["The price incl. tax is shown."])]
+    #[case::resp(
+        "Set the flags to on and off resp. before the run.",
+        &["Set the flags to on and off resp. before the run."],
+    )]
+    #[case::ca("The site dates from ca. the third century.", &["The site dates from ca. the third century."])]
+    // A digit opens a sentence in the reference too ("read No. 5 carefully").
+    #[case::no_and_a_number("See item no. 5 in the list.", &["See item no.", "5 in the list."])]
+    #[case::non_ascii_opener(
+        "Check the file. \u{A7CF} reads the rest.",
+        &["Check the file. \u{A7CF} reads the rest."],
+    )]
+    #[case::e_g("Use a tool, e.g. foo, for it.", &["Use a tool, e.g. foo, for it."])]
+    #[case::i_e("Use one tool, i.e. x, for it.", &["Use one tool, i.e. x, for it."])]
+    #[case::etc("It has cats, dogs, etc. and birds.", &["It has cats, dogs, etc. and birds."])]
+    #[case::etc_before_a_verb("It has cats, dogs, etc. birds are fine.", &["It has cats, dogs, etc. birds are fine."])]
+    #[case::version("Upgrade to v3.0.0 rc builds today.", &["Upgrade to v3.0.0 rc builds today."])]
+    #[case::figure_reference("See Fig. (2) shows the layout.", &["See Fig. (2) shows the layout."])]
+    #[case::ellipsis("It waits... then it goes on.", &["It waits... then it goes on."])]
+    #[case::url("Read https://example.com/a.b for it.", &["Read https://example.com/a.b for it."])]
+    #[case::file_name("Open draw.io files in the editor.", &["Open draw.io files in the editor."])]
+    #[case::short_word("It is on. uv is it.", &["It is on. uv is it."])]
+    #[case::capitalised_word("It is Rust. uv is it.", &["It is Rust. uv is it."])]
+    fn sentence_boundaries_before_a_name_or_a_numbered_alternative(
+        #[case] text: &str,
+        #[case] want: &[&str],
+    ) {
+        assert_eq!(texts(text), want);
     }
 
     #[test]
