@@ -90,6 +90,7 @@ jobs:
       rust: ${{ steps.filter.outputs.rust }}
       fuzz-locks: ${{ steps.filter.outputs.fuzz-locks }}
       generated: ${{ steps.filter.outputs.generated }}
+      release-workflow: ${{ steps.filter.outputs.release-workflow }}
       diagram-adapter: ${{ steps.filter.outputs.diagram-adapter }}
       a11y: ${{ steps.filter.outputs.a11y }}
       docs-site: ${{ steps.filter.outputs.docs-site }}
@@ -833,6 +834,27 @@ jobs:
           steps.rust.outcome == 'success' && steps.uv.outcome == 'success' &&
           steps.ts-generator.outcome == 'success' }}
         run: python3 scripts/generated.py
+
+      # release.yml is dist's output run through scripts/patch_release_workflow.py. A hand
+      # edit, or a patcher change that was not applied to the committed file, shows as a diff
+      # once the generator has rewritten it. The installer checks dist's sha256; the job holds
+      # contents: read and no secret.
+      - name: "release-workflow: install dist"
+        id: dist
+        if: >-
+          ${{ !cancelled() && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['release-workflow'] == 'true') &&
+          steps.checkout.outcome == 'success' && steps.rust.outcome == 'success' &&
+          steps.uv.outcome == 'success' }}
+        run: bash scripts/install_cargo_dist.sh
+
+      - name: "release-workflow: regenerate and compare"
+        if: ${{ !cancelled() && steps.dist.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          bash scripts/dist_generate.sh
+          git diff --exit-code -- .github/workflows/release.yml scripts/release_workflow_pins.json \
+            dist-workspace.toml
 
       # Type-check the generated TypeScript: protocol.ts (through the package's tsconfig, strict)
       # and every declaration file of api/ (tsconfig.api.json). The generated check above

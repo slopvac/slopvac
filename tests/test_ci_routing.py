@@ -533,6 +533,7 @@ PARTS = {
     ("fast-checks", "markdownlint"): ("lint", "docs"),
     ("fast-checks", "markdown audit: audit tracked Markdown"): ("docs",),
     ("fast-checks", "generated: regenerate and compare"): ("generated",),
+    ("fast-checks", "release-workflow: install dist"): ("release-workflow",),
     ("rust-build-checks", "musl: build"): ("rust",),
     ("rust-build-checks", "macOS: check"): ("rust",),
     ("pytest", "Run the sdk pytest lane"): ("test-sdk",),
@@ -597,6 +598,7 @@ def test_each_part_runs_exactly_when_its_classes_are_routed(job, name):
         "docs",
         "lint",
         "generated",
+        "release-workflow",
         "diagram-adapter",
         "test-sdk",
         "test-contracts",
@@ -3722,3 +3724,42 @@ def test_a_go_tables_generator_change_runs_its_complexity_step():
     outputs = classes_of(["crates/slopvac-pos/tools/unicode_tables.go"])
     assert "lint" in outputs
     assert "complexity" in outputs
+
+
+# The inputs of scripts/dist_generate.sh: dist's config and manifests, the patcher with its
+# pins and callee workflows, and the installer that fetches dist at its pin.
+RELEASE_WORKFLOW_INPUTS = {
+    ".github/workflows/release.yml",
+    ".github/workflows/release-provenance.yml",
+    "dist-workspace.toml",
+    "Cargo.toml",
+    "Cargo.lock",
+    "scripts/dist_generate.sh",
+    "scripts/patch_release_workflow.py",
+    "scripts/release_workflow_pins.json",
+    "scripts/install_cargo_dist.sh",
+}
+
+
+def test_the_release_workflow_class_lists_every_generator_input():
+    paths = yaml.safe_load((ROOT / ".github" / "ci-paths.yml").read_text())
+    assert RELEASE_WORKFLOW_INPUTS <= set(paths["release-workflow"])
+
+
+def test_the_release_workflow_check_regenerates_and_fails_on_a_diff():
+    install = job_step("fast-checks", "release-workflow: install dist")
+    compare = job_step("fast-checks", "release-workflow: regenerate and compare")
+    assert install["run"] == "bash scripts/install_cargo_dist.sh"
+    lines = [line.split() for line in compare["run"].splitlines()]
+    assert ["bash", "scripts/dist_generate.sh"] in lines
+    (diff,) = [line for line in lines if line[:3] == ["git", "diff", "--exit-code"]]
+    assert {".github/workflows/release.yml", "scripts/release_workflow_pins.json"} <= set(diff)
+
+
+def test_the_release_workflow_check_needs_no_secret_and_holds_only_read_permissions():
+    workflow = load("test.yml")
+    assert set(workflow["permissions"].values()) == {"read"}
+    assert "permissions" not in workflow["jobs"]["fast-checks"]
+    for name in ("release-workflow: install dist", "release-workflow: regenerate and compare"):
+        step = job_step("fast-checks", name)
+        assert "secrets." not in str(step)
