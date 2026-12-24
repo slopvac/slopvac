@@ -92,6 +92,10 @@ impl slopvac_plugins::Inventory for InstalledPlugins<'_> {
             .map_err(|e| failure(e.code(), &e))
     }
 
+    fn compat_styles(&self) -> Vec<String> {
+        crate::lint_settings::compat_style_names()
+    }
+
     fn provides(
         &self,
         locked: &LockedPack,

@@ -311,6 +311,10 @@ pub(crate) enum CliText {
     #[code("plugins-list-core")]
     #[text("core {version}: built in")]
     ListCore { version: String },
+    /// The compat styles of the core in `list`.
+    #[code("plugins-list-core-compat")]
+    #[text("core compat styles: {styles}")]
+    ListCoreCompat { styles: String },
     /// A plugin that the config names and the lock does not.
     #[code("plugins-list-not-locked")]
     #[text("{id}: named in the config, not locked; run `slopvac plugins update`")]

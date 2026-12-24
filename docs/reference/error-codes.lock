@@ -2703,3 +2703,4 @@ vocabulary-no-blocklist notice
 vocabulary-no-taggable-entries notice
 vocabulary-sweep-shared notice
 config-key-root-help text
+plugins-list-core-compat text

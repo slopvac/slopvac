@@ -279,6 +279,33 @@ mod conformance {
         );
     }
 
+    /// `plugins list --format json` names the compat styles of the core. They are styles that
+    /// `styles` accepts and that no file of the core pack holds, so `provides.styles` omits them.
+    #[test]
+    fn list_json_names_the_compat_styles_of_the_core() {
+        let sandbox = Sandbox::new();
+        let (exit, stdout, stderr) =
+            ran(sandbox
+                .slopvac()
+                .args(["--offline", "plugins", "list", "--format", "json"]));
+        assert_eq!(exit, Some(0), "{stderr}");
+        let doc = plugins_output::document(&stdout);
+        let core = &doc["result"]["core"];
+        assert_eq!(
+            core["compat_styles"],
+            serde_json::json!([
+                "core:legacy-strict",
+                "core:legacy-normal",
+                "core:legacy-relaxed",
+                "core:legacy-strict-vocabulary",
+                "core:legacy-normal-vocabulary",
+                "core:legacy-relaxed-vocabulary"
+            ])
+        );
+        let styles = core["provides"]["styles"].as_array().unwrap();
+        assert!(styles.iter().all(|s| !s.as_str().unwrap().contains("legacy")));
+    }
+
     /// An empty inventory and an inventory that could not be produced differ in the document: a
     /// plugin that provides nothing has `provides` with empty lists and no failure, and one whose
     /// glob the loader refuses has no `provides` and a `provides_failure` with a registry code.
