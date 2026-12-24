@@ -35,6 +35,17 @@ repos:
         language: system
         types: [yaml]
         files: ^\.github/workflows/[^/]+\.yml$
+      # The offline routing assertions for the two `ci-gate / verdict` jobs: a test.yml change
+      # that sends an event to a carry the pinned callee fails is caught before the push. They read
+      # parsed YAML only, so the hook runs pytest through uvx with the uv.lock pins and no build.
+      - id: ci-gate-routing
+        name: ci-gate carry routing
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider
+          tests/test_ci_routing.py -k "carry or gate_jobs or metadata"
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/test\.yml|tests/(test_ci_routing|workflow_expr)\.py)$
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all --check
