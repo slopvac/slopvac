@@ -11,9 +11,11 @@ change that adds an offender and its id together, or that swaps one id for anoth
 list must also stay within the list at a base ref, and within `INITIAL`, the 37 ids it held
 when it landed.
 
-The base is `--base REF`, else prek's `PRE_COMMIT_FROM_REF` (CI runs prek with
-`--from-ref`), else `HEAD`, which a local commit compares with. A base without the list
-compares with `INITIAL`. A base that is not a commit in this checkout fails.
+The base is `--base REF`, else `RULE_TEXT_BASE`, else prek's `PRE_COMMIT_FROM_REF`, else
+`HEAD`, which a local commit compares with. CI sets `RULE_TEXT_BASE` to the pull request base
+or the merge queue base, because the queue runs prek over all files and sets no
+`PRE_COMMIT_FROM_REF`. A set `RULE_TEXT_BASE` is used as given, so an empty one fails. A base
+without the list compares with `INITIAL`. A base that is not a commit in this checkout fails.
 
 Exit 0 when the data passes, 1 when it fails, 2 when git fails.
 """
@@ -156,7 +158,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check the text of every shipped rule.")
     _ = parser.add_argument("--base", help="compare the list with the list at this ref")
     args = parser.parse_args(argv)
-    ref = args.base or os.environ.get("PRE_COMMIT_FROM_REF") or "HEAD"
+    ref = args.base
+    if ref is None:
+        ref = os.environ.get("RULE_TEXT_BASE")
+    if ref is None:
+        ref = os.environ.get("PRE_COMMIT_FROM_REF") or "HEAD"
     try:
         base = base_list(ROOT, ref)
     except (RuntimeError, OSError) as err:
