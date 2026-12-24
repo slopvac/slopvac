@@ -1348,6 +1348,71 @@ fn tm10_the_stderr_of_a_clean_run_is_logged_when_debug_logging_is_on() {
     );
 }
 
+/// The start of a plugin whose file this process keeps open for writing, under a subscriber
+/// at `level`. The launcher finds the file busy at every try. Returns the logged events and the
+/// start error, as text.
+#[cfg(unix)]
+fn busy_start(level: tracing::Level) -> Vec<String> {
+    let dir = scratch("busy-start");
+    let program = dir.join("plugin");
+    std::fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
+    let _open = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&program)
+        .unwrap();
+    let mut spec = spec("ok");
+    spec.program = program;
+    spec.args = vec![];
+    let capture = log_capture::Capture::default();
+    let err = tracing::subscriber::with_default(AtMost(level, capture.clone()), || {
+        Plugin::start(&spec, &cfg(), &Allow).map(|_| ()).unwrap_err()
+    });
+    let mut shown: Vec<String> = capture
+        .events()
+        .into_iter()
+        .map(|(level, fields)| format!("{level} {fields:?}"))
+        .collect();
+    shown.push(err.to_string());
+    shown
+}
+
+/// Each try the launcher repeats is in the debug log, through the plugin's standard error.
+#[cfg(unix)]
+#[test]
+fn a_busy_plugin_file_is_logged_at_each_retry_when_debug_logging_is_on() {
+    let shown = busy_start(tracing::Level::DEBUG);
+    for wait in [10, 20, 40, 80, 160] {
+        let note = format!("trying again in {wait} ms");
+        assert!(
+            shown
+                .iter()
+                .any(|t| t.starts_with("DEBUG") && t.contains(&note)),
+            "no `{note}`: {shown:?}"
+        );
+    }
+}
+
+/// Without debug logging the launcher writes no retry note, so none reaches the start error.
+#[cfg(unix)]
+#[test]
+fn a_busy_plugin_file_is_retried_silently_without_debug_logging() {
+    let shown = busy_start(tracing::Level::INFO);
+    assert!(
+        shown.iter().all(|t| !t.contains("trying again")),
+        "a retry note leaked: {shown:?}"
+    );
+    // The start still failed on the busy file.
+    assert!(
+        shown.last().is_some_and(|e| e.contains("busy")),
+        "{shown:?}"
+    );
+}
+
 #[test]
 fn h1_the_body_limit_is_exact_before_and_after_initialize() {
     // (mode, negotiated maxMessageBytes, passes)

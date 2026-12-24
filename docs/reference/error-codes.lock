@@ -1637,6 +1637,7 @@ plugins-launch-not-installed text
 plugins-launch-refuse-tracing text
 plugins-launch-run-failed text
 plugins-launch-set-limit text
+plugins-launch-start-busy text
 plugins-launch-subreaper text
 plugins-launch-unix-only text
 plugins-launch-usage text

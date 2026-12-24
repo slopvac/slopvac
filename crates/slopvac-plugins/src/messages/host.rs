@@ -705,6 +705,28 @@ pub(crate) enum HostText {
         /// The OS error.
         error: String,
     },
+    /// The launcher's debug note that the plugin file is busy, so it starts the plugin again.
+    /// The host passes the launcher the flag that turns it on only while it logs the plugin's
+    /// standard error.
+    #[code("plugins-launch-start-busy")]
+    #[text(
+        "slopvac plugin launcher: the plugin file is busy; trying again in {wait_ms} ms (try {attempt} of {attempts})"
+    )]
+    #[cfg_attr(
+        not(unix),
+        allow(dead_code, reason = "only the Unix launcher retries a busy file")
+    )]
+    StartBusy {
+        /// The try that found the file busy, from 1.
+        #[count]
+        attempt: u64,
+        /// How many tries the launcher makes.
+        #[count]
+        attempts: u64,
+        /// The wait before the next try, in milliseconds.
+        #[count]
+        wait_ms: u64,
+    },
     /// The launcher cannot list its open descriptors, so it cannot confirm
     /// that the plugin inherits none above 2.
     #[code("plugins-launch-list-descriptors")]

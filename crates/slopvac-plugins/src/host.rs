@@ -2281,6 +2281,8 @@ fn plugin_command(
             limits,
             cfg.launcher_sweep,
             None,
+            // The launcher's notes reach the user only through this log of its stderr.
+            tracing::enabled!(target: STDERR_LOG_TARGET, tracing::Level::DEBUG),
             launch.program(),
             &spec.args,
             env,

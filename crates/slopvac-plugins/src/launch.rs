@@ -59,6 +59,8 @@ use crate::messages::host::{self as messages, HostPhrase, HostText};
 
 /// The first argument that selects launcher mode.
 pub const FLAG: &str = "--slopvac-plugin-launcher";
+/// The argument before `--` that turns on the launcher's debug notes.
+const DEBUG: &str = "debug";
 /// Prefix of the variables that carry the plugin's environment.
 #[cfg(unix)]
 const ENV_PREFIX: &str = "SLOPVAC_PLUGIN_ENV_";
@@ -134,6 +136,8 @@ struct Plan {
     sweep: Duration,
     /// The name the program starts under, when it is not its file name.
     arg0: Option<OsString>,
+    /// Whether to note each busy try on standard error, which the host logs at debug level.
+    debug: bool,
     program: PathBuf,
     args: Vec<OsString>,
 }
@@ -143,12 +147,18 @@ struct Plan {
 /// On Linux the launcher gets `sweep` to clear what the plugin leaves behind.
 /// With `name` the launcher starts `program` under that name, so a tool that
 /// picks its behaviour from its name (a version-manager shim) sees its own.
+/// With `debug` it notes on standard error each try that finds the program busy.
 #[cfg(unix)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each argument is one field of the launcher invocation"
+)]
 pub(crate) fn command<'a>(
     launcher: &Path,
     limits: Limits,
     sweep: Duration,
     name: Option<&str>,
+    debug: bool,
     program: &Path,
     args: &[String],
     env: impl IntoIterator<Item = (&'a str, &'a str)>,
@@ -162,6 +172,9 @@ pub(crate) fn command<'a>(
         .arg(format!("sweep={}", sweep.as_millis()));
     if let Some(name) = name {
         cmd.arg(format!("arg0={name}"));
+    }
+    if debug {
+        cmd.arg(DEBUG);
     }
     cmd.arg("--").arg(program).args(args).env_clear();
     for (k, v) in env {
@@ -234,7 +247,7 @@ fn fail(msg: &str) -> ! {
     std::process::exit(127)
 }
 
-/// Parse `cpu=N nofile=N fsize=N data=N sweep=MS [arg0=NAME] -- PROGRAM
+/// Parse `cpu=N nofile=N fsize=N data=N sweep=MS [arg0=NAME] [debug] -- PROGRAM
 /// ARGS...`, all or nothing.
 fn parse(args: &[OsString]) -> Result<Plan, String> {
     let [cpu, nofile, fsize, data, sweep, tail @ ..] = args else {
@@ -255,6 +268,10 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
             (Some(OsString::from(name)), rest)
         }
         _ => (None, tail),
+    };
+    let (debug, tail) = match tail {
+        [first, rest @ ..] if first == DEBUG => (true, rest),
+        _ => (false, tail),
     };
     let [sep, program, rest @ ..] = tail else {
         return Err(HostPhrase::MalformedArgs.as_static().into());
@@ -291,6 +308,7 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
         limits,
         sweep,
         arg0: alias,
+        debug,
         program,
         args: rest.to_vec(),
     })
@@ -320,7 +338,7 @@ fn run(plan: &Plan) -> ! {
             cmd.env(name, v);
         }
     }
-    start(cmd, plan.sweep)
+    start(cmd, plan.sweep, busy_wait(plan.debug))
 }
 
 /// Threat model P12: the plugin gets only descriptors 0 to 2. Mark every
@@ -438,11 +456,9 @@ fn capped(soft: u64, hard: u64, ceiling: Option<u64>) -> (u64, u64) {
 
 /// Become the plugin; its process id and group stay the launcher's.
 #[cfg(all(unix, not(target_os = "linux")))]
-fn start(mut cmd: Command, _sweep: Duration) -> ! {
+fn start(mut cmd: Command, _sweep: Duration, wait: impl FnMut(u32, Duration)) -> ! {
     use std::os::unix::process::CommandExt;
-    let Err(err) = retry_busy(BUSY_FIRST_WAIT, || {
-        Err::<std::convert::Infallible, _>(cmd.exec())
-    });
+    let Err(err) = retry_busy(wait, || Err::<std::convert::Infallible, _>(cmd.exec()));
     fail(
         &HostText::RunFailed {
             error: err.to_string(),
@@ -461,8 +477,9 @@ const BUSY_ATTEMPTS: u32 = 6;
 const BUSY_FIRST_WAIT: Duration = Duration::from_millis(10);
 
 /// Run `start` until it succeeds, fails other than with `ETXTBSY` ("Text file busy"), or has
-/// run [`BUSY_ATTEMPTS`] times. The first busy attempt waits `first_wait`, and each later one
-/// waits twice as long as the one before.
+/// run [`BUSY_ATTEMPTS`] times. After each busy try it calls `wait` with the try's number,
+/// from 1, and how long to wait: [`BUSY_FIRST_WAIT`] after the first, and twice the wait
+/// before it after each later one. No wait follows the last try.
 ///
 /// The plugin runs from a run copy that the host has just written. A process the host forks
 /// while a file of the copy is open for writing holds that descriptor until its own `exec`,
@@ -472,20 +489,15 @@ const BUSY_FIRST_WAIT: Duration = Duration::from_millis(10);
 /// milliseconds.
 #[cfg(unix)]
 fn retry_busy<T>(
-    first_wait: Duration,
+    mut wait: impl FnMut(u32, Duration),
     mut start: impl FnMut() -> std::io::Result<T>,
 ) -> std::io::Result<T> {
-    let mut wait = first_wait;
+    let mut next = BUSY_FIRST_WAIT;
     for attempt in 1..BUSY_ATTEMPTS {
         match start() {
             Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-                tracing::debug!(
-                    attempt,
-                    wait_ms = wait.as_millis(),
-                    "plugin file busy; retrying"
-                );
-                std::thread::sleep(wait);
-                wait = wait.saturating_mul(2);
+                wait(attempt, next);
+                next = next.saturating_mul(2);
             }
             done => return done,
         }
@@ -493,10 +505,30 @@ fn retry_busy<T>(
     start()
 }
 
+/// The wait of [`retry_busy`] in the launcher: sleep, and with `debug` note the busy try on
+/// standard error first. The host passes `debug` only while it logs that stream, so the note
+/// reaches the debug log and nothing else.
+#[cfg(unix)]
+fn busy_wait(debug: bool) -> impl FnMut(u32, Duration) {
+    move |attempt, wait| {
+        if debug {
+            eprintln!(
+                "{}",
+                HostText::StartBusy {
+                    attempt: attempt.into(),
+                    attempts: BUSY_ATTEMPTS.into(),
+                    wait_ms: u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),
+                }
+            );
+        }
+        std::thread::sleep(wait);
+    }
+}
+
 /// Start the plugin as a child, reap until it exits, clear what is left
 /// below the launcher within `sweep`, then exit with the plugin's status.
 #[cfg(target_os = "linux")]
-fn start(mut cmd: Command, sweep: Duration) -> ! {
+fn start(mut cmd: Command, sweep: Duration, wait: impl FnMut(u32, Duration)) -> ! {
     use rustix::process::{DumpableBehavior, getpid, set_child_subreaper, set_dumpable_behavior};
     if let Err(e) = set_child_subreaper(Some(getpid())) {
         fail(
@@ -516,7 +548,7 @@ fn start(mut cmd: Command, sweep: Duration) -> ! {
             .to_string(),
         );
     }
-    let child = match retry_busy(BUSY_FIRST_WAIT, || cmd.spawn()) {
+    let child = match retry_busy(wait, || cmd.spawn()) {
         Ok(c) => c,
         Err(e) => fail(
             &HostText::RunFailed {
@@ -785,7 +817,6 @@ mod linux {
 #[cfg(all(test, unix))]
 mod busy_tests {
     use std::io::{Error, ErrorKind, Result};
-    use std::time::Duration;
 
     use super::{BUSY_ATTEMPTS, retry_busy};
 
@@ -793,7 +824,7 @@ mod busy_tests {
     /// calls made.
     fn run(outcomes: &[ErrorKind]) -> (Result<()>, usize) {
         let mut calls = 0;
-        let got = retry_busy(Duration::ZERO, || {
+        let got = retry_busy(|_, _| {}, || {
             calls += 1;
             outcomes
                 .get(calls - 1)
@@ -857,5 +888,17 @@ mod parse_tests {
         }
         // Two arg0 elements: the second is not the separator.
         assert!(parse(&line(&["arg0=a", "arg0=b"])).is_err());
+    }
+
+    #[test]
+    fn debug_is_optional_after_arg0_and_carried_into_the_plan() {
+        assert!(!parse(&line(&[])).unwrap().debug);
+        assert!(parse(&line(&["debug"])).unwrap().debug);
+        let plan = parse(&line(&["arg0=git", "debug"])).unwrap();
+        assert!(plan.debug);
+        assert_eq!(plan.arg0, Some(OsString::from("git")));
+        // Before arg0, or twice, it is not the separator.
+        assert!(parse(&line(&["debug", "arg0=git"])).is_err());
+        assert!(parse(&line(&["debug", "debug"])).is_err());
     }
 }

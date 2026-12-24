@@ -204,6 +204,8 @@ fn confine(cmd: &Command, request: &Request<'_>, how: Confinement<'_>) -> Comman
         limits,
         Duration::from_secs(2),
         Some("git"),
+        // Git's standard error is no debug log.
+        false,
         &PathBuf::from(cmd.get_program()),
         &args,
         envs.iter().map(|(k, v)| (k.as_str(), v.as_str())),
