@@ -2185,7 +2185,14 @@ jobs:
       # listing it compiles Rust, and each publish workflow checks its built wheels before the upload.
       package-contents: block
       package-contents-paths: >-
-        crates/frontmatter-spans crates/slopvac-plugin packages/slopvac-plugin-ts packages/slopvac-plugin-ts/npm/darwin-arm64 packages/slopvac-plugin-ts/npm/linux-arm64-gnu packages/slopvac-plugin-ts/npm/linux-x64-gnu packages/slopvac-plugin-ts/npm/linux-x64-musl packages/slopvac-lint
+        crates/frontmatter-spans
+        crates/slopvac-plugin
+        packages/slopvac-plugin-ts
+        packages/slopvac-plugin-ts/npm/darwin-arm64
+        packages/slopvac-plugin-ts/npm/linux-arm64-gnu
+        packages/slopvac-plugin-ts/npm/linux-x64-gnu
+        packages/slopvac-plugin-ts/npm/linux-x64-musl
+        packages/slopvac-lint
 
   # The shared hygiene block (sjors-agentic/ci-workflows docs/hygiene.md): cargo-shear for unused
   # Rust dependencies, vulture at confidence 100 for dead Python and the cognitive-complexity
