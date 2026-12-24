@@ -250,12 +250,17 @@ fn two_sets_past_the_run_jit_allowance_still_lint() {
     assert_eq!(matcher.is_match("the betawords here").ok(), Some(true));
 }
 
-/// A run loads the plugins of at most [`MAX_PLUGIN_SETS`] configs: the next config is refused
-/// with `config-budget-exceeded` and `data.budget = "plugin-sets"`, naming its config file.
+/// A run loads the plugins of at most [`MAX_PLUGIN_SETS`] configs: the config that makes the
+/// last set loads, and the next config is refused with `config-budget-exceeded` and
+/// `data.budget = "plugin-sets"`, naming its config file, before its lock is read. Its lock is
+/// a FIFO with no writer, which a read would block on.
+#[cfg(unix)]
 #[test]
 fn a_config_past_the_plugin_sets_limit_is_refused() {
     let mut tree = Tree::new();
     tree.project("a", "alpha", &["alphaword"]);
+    tree.project("b", "beta", &["betaword"]);
+    fifo(&tree.path("b/.slopvac/plugins.lock"));
     let mut sets = tree.run(|| {
         PluginSets::per_config_within(
             Purpose::Describe,
@@ -265,8 +270,8 @@ fn a_config_past_the_plugin_sets_limit_is_refused() {
         )
         .unwrap()
     });
-    // The run has loaded as many sets as the limit allows.
-    for n in 0..MAX_PLUGIN_SETS {
+    // The run has loaded one set fewer than the limit allows.
+    for n in 1..MAX_PLUGIN_SETS {
         let key = SetKey {
             root: PathBuf::from(format!("/other/{n}")),
             lock: String::new(),
@@ -275,14 +280,58 @@ fn a_config_past_the_plugin_sets_limit_is_refused() {
             .insert(key, Err(super::plugin_sets_exceeded("other")));
     }
 
-    tree.run(|| sets.prepare(Some(&tree.config("a")), &|_| "a/slopvac.toml".to_owned()));
+    tree.run(|| {
+        sets.prepare(Some(&tree.config("a")), &|_| "a/slopvac.toml".to_owned());
+        sets.prepare(Some(&tree.config("b")), &|_| "b/slopvac.toml".to_owned());
+    });
 
-    let refused = sets.of(Some(&tree.config("a"))).unwrap_err();
+    let (_, a) = sets.of(Some(&tree.config("a"))).unwrap();
+    assert_eq!(plugin_jit(a, "alpha").len(), 1, "the last set loads");
+    assert_eq!(sets.loads.len(), MAX_PLUGIN_SETS);
+    let refused = sets.of(Some(&tree.config("b"))).unwrap_err();
     assert_eq!(refused.code, "config-budget-exceeded");
     let data = data_of(&refused);
     assert_eq!(data["budget"], "plugin-sets", "{data}");
     assert_eq!(data["limit"], MAX_PLUGIN_SETS, "{data}");
-    assert_eq!(data["path"], "a/slopvac.toml", "{data}");
+    assert_eq!(data["path"], "b/slopvac.toml", "{data}");
+}
+
+/// The lock of a set is read by the bounded lock reader: a lock one byte over
+/// [`MAX_LOCK_BYTES`] is refused as unreadable, as is a lock that is a FIFO with no writer, which an
+/// unbounded read would block on. No set loads for either.
+#[cfg(unix)]
+#[test]
+fn a_lock_past_the_reader_bounds_is_refused_by_the_bounded_reader() {
+    use slopvac_plugins::lock::MAX_LOCK_BYTES;
+
+    let mut tree = Tree::new();
+    tree.project("big", "alpha", &["alphaword"]);
+    tree.project("pipe", "beta", &["betaword"]);
+    let big = tree.path("big/.slopvac/plugins.lock");
+    let mut text = fs::read_to_string(&big).unwrap();
+    text.push_str(&"#".repeat(MAX_LOCK_BYTES + 1 - text.len()));
+    fs::write(&big, &text).unwrap();
+    assert_eq!(fs::metadata(&big).unwrap().len(), MAX_LOCK_BYTES as u64 + 1);
+    fifo(&tree.path("pipe/.slopvac/plugins.lock"));
+
+    let sets = prepared(&tree, Limits::default(), &["big", "pipe"]);
+
+    let big = sets.of(Some(&tree.config("big"))).unwrap_err();
+    assert_eq!(big.code, "plugins-lock-unreadable", "{}", big.message);
+    let pipe = sets.of(Some(&tree.config("pipe"))).unwrap_err();
+    assert_eq!(pipe.code, "plugins-lock-unreadable", "{}", pipe.message);
+    assert!(sets.loads.is_empty(), "no set loads");
+}
+
+/// Make a FIFO at `path`, replacing the file there.
+#[cfg(unix)]
+fn fifo(path: &Path) {
+    fs::remove_file(path).unwrap();
+    let made = std::process::Command::new("mkfifo")
+        .arg(path)
+        .status()
+        .unwrap();
+    assert!(made.success());
 }
 
 /// A config with no plugin and no `[formats]` takes the core catalogue of the run, as an input

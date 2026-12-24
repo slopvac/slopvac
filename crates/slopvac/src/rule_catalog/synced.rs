@@ -9,7 +9,7 @@ use slopvac_agents::prime::PluginNote;
 use slopvac_config::{LoadedConfig, UpgradeHelp};
 use slopvac_model::{PackId, PluginContentNotAppliedNoticeData};
 use slopvac_plugin_loader::{Budget, Packs, SyncedError, TrustQueryError};
-use slopvac_plugins::lock::read_project_lock;
+use slopvac_plugins::lock::{Lockfile, read_project_lock};
 use slopvac_plugins::provenance::ProvenanceError;
 use slopvac_plugins::sync::Store;
 use slopvac_plugins::trust::TrustEnv;
@@ -158,24 +158,40 @@ impl RunPlugins {
         if self.ids.is_empty() {
             return self.synced_from(None, purpose);
         }
-        let packs = self.packs(reserved, built_in, &mut Budget::new(purpose.limits()))?;
+        let packs = self.packs(
+            &self.lock()?,
+            reserved,
+            built_in,
+            &mut Budget::new(purpose.limits()),
+        )?;
         self.synced_from(Some(Arc::new(packs)), purpose)
     }
 
-    /// The checked load of the listed plugins, as [`RunPlugins::load_typed`] loads them,
-    /// charging `budget`, the rule-load budget that the loads of one run share. The limits of
-    /// `budget` hold the JIT allowance of the run's purpose ([`Purpose::limits`]).
+    /// The lock under the root of these plugins, read once by the bounded lock reader.
+    ///
+    /// # Errors
+    /// `plugins-lock-unreadable` or `plugins-lock-invalid`, as the reader refuses it.
+    pub(crate) fn lock(&self) -> Result<Lockfile, CliError> {
+        read_project_lock(&self.root, false)
+            .map_err(|e| CliError::escaping(e.code(), &e.to_string()))
+    }
+
+    /// The checked load of the listed plugins under `lock`, the lock that [`Self::lock`] read,
+    /// as [`RunPlugins::load_typed`] loads them, charging `budget`, the rule-load budget that
+    /// the loads of one run share. The limits of `budget` hold the JIT allowance of the run's
+    /// purpose ([`Purpose::limits`]).
     ///
     /// # Errors
     /// As [`RunPlugins::load_typed`], and `rules-budget-exceeded` when the load would cross a
     /// limit of the run budget.
     pub(crate) fn packs(
         &self,
+        lock: &Lockfile,
         reserved: &[String],
         built_in: &[&RuleSet],
         budget: &mut Budget,
     ) -> Result<Packs, Refused> {
-        self.checked(reserved, LoadFor::Run(built_in), budget)
+        self.checked(lock, reserved, LoadFor::Run(built_in), budget)
     }
 
     /// What `packs`, the checked load of these plugins, adds to the built-in catalogue, with
@@ -243,21 +259,26 @@ impl RunPlugins {
             return Ok(Vec::new());
         }
         let packs = self
-            .checked(reserved, LoadFor::Prime, &mut Budget::default())
+            .checked(
+                &self.lock()?,
+                reserved,
+                LoadFor::Prime,
+                &mut Budget::default(),
+            )
             .map_err(|r| *r.error)?;
         Ok(packs.prime_snippets().map(PluginNote::from).collect())
     }
 
-    /// The core pack and the listed plugins, through the checked load for `load_for`: the lock
-    /// pin, the provenance floor, the revocations and the trust answer each apply.
+    /// The core pack and the listed plugins under `lock`, through the checked load for
+    /// `load_for`: the lock pin, the provenance floor, the revocations and the trust answer each
+    /// apply.
     fn checked(
         &self,
+        lock: &Lockfile,
         reserved: &[String],
         load_for: LoadFor<'_>,
         budget: &mut Budget,
     ) -> Result<Packs, Refused> {
-        let lock = read_project_lock(&self.root, false)
-            .map_err(|e| CliError::escaping(e.code(), &e.to_string()))?;
         #[cfg(not(test))]
         let env: &dyn crate::env::Env = &crate::env::SystemEnv;
         #[cfg(test)]
@@ -293,7 +314,7 @@ impl RunPlugins {
         let loaded = match load_for {
             LoadFor::Run(built_in) => Packs::with_synced_charging(
                 &self.ids,
-                &lock,
+                lock,
                 &self.root,
                 &store,
                 &trust,
@@ -306,7 +327,7 @@ impl RunPlugins {
             ),
             LoadFor::Prime => Packs::with_synced_for_prime(
                 &self.ids,
-                &lock,
+                lock,
                 &self.root,
                 &store,
                 &trust,

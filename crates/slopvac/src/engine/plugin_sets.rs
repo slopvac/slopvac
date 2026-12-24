@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use slopvac_config::{LoadedConfig, UpgradeHelp};
 use slopvac_plugin_loader::{Budget, Limits, Packs};
+use slopvac_plugins::lock::Lockfile;
 
 use super::messages::EngineMessage;
 use crate::errors::CliError;
@@ -26,7 +27,8 @@ use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 pub(crate) const MAX_PLUGIN_SETS: usize = 32;
 
 /// One verified load under one launch context: the canonical config root, and a digest of the
-/// lock bytes under it. Two inputs share a set only when their nearest config is one file.
+/// canonical text of the lock under it. Two inputs share a set only when their nearest config
+/// is one file.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct SetKey {
     root: PathBuf,
@@ -34,12 +36,11 @@ pub(crate) struct SetKey {
 }
 
 impl SetKey {
-    /// The key of the plugins that `plugins` lists, under the lock that is now at its root.
-    fn of(plugins: &RunPlugins) -> Self {
-        let root = std::fs::canonicalize(plugins.root()).unwrap_or_else(|_| plugins.root().into());
-        let bytes = std::fs::read(root.join(".slopvac/plugins.lock")).unwrap_or_default();
+    /// The key of the plugins under `root`, their canonical root, and `lock`, the lock that the
+    /// bounded reader read there.
+    fn of(root: PathBuf, lock: &Lockfile) -> Self {
         Self {
-            lock: slopvac_plugins::oci::Digest::of(&bytes).to_string(),
+            lock: slopvac_plugins::oci::Digest::of(lock.to_toml().as_bytes()).to_string(),
             root,
         }
     }
@@ -224,15 +225,23 @@ impl PluginSets {
     }
 
     /// The checked load of `plugins`, once for each set. A set past [`MAX_PLUGIN_SETS`] is
-    /// refused, naming `shown`, its config file.
+    /// refused, naming `shown`, its config file. A config under a root that no admitted set has
+    /// is refused at the limit before its lock is read; any other lock is read once, by the
+    /// bounded lock reader, and the load checks the plugins against that read.
     fn load(
         &mut self,
         plugins: &RunPlugins,
         core: &Catalog,
         shown: &str,
     ) -> Result<Arc<Packs>, CliError> {
-        let key = SetKey::of(plugins);
-        if !self.loads.contains_key(&key) && self.loads.len() >= MAX_PLUGIN_SETS {
+        let root = std::fs::canonicalize(plugins.root()).unwrap_or_else(|_| plugins.root().into());
+        let full = self.loads.len() >= MAX_PLUGIN_SETS;
+        if full && !self.loads.keys().any(|key| key.root == root) {
+            return Err(plugin_sets_exceeded(shown));
+        }
+        let lock = plugins.lock()?;
+        let key = SetKey::of(root, &lock);
+        if full && !self.loads.contains_key(&key) {
             return Err(plugin_sets_exceeded(shown));
         }
         let budget = &mut self.budget;
@@ -241,7 +250,7 @@ impl PluginSets {
             .entry(key)
             .or_insert_with(|| {
                 plugins
-                    .packs(reserved, &core.built_in(), budget)
+                    .packs(&lock, reserved, &core.built_in(), budget)
                     .map(Arc::new)
                     .map_err(|r| *r.error)
             })
