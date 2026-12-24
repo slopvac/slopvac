@@ -8,7 +8,7 @@ The `slopvac` binary ships through cargo-dist (`dist`). The configuration lives 
   - macOS arm64.
   - Linux arm64 and x86_64 (glibc).
   - Linux x86_64 (musl).
-- A shell installer and a Homebrew formula pushed to `slopvac/homebrew-tap`.
+- A shell installer and a Homebrew formula, opened as a pull request on `slopvac/homebrew-tap`.
 - GitHub build attestations, checksums, a CycloneDX SBOM, and binaries built with `cargo-auditable`.
 - A minisign signature (`<file>.minisig`) for every published file: archives, installers, the Homebrew formula, checksum files, and the SBOM.
 - Third-party notices. Before a release, check that they keep the notice of every MPL-2.0 crate in the binary and name its crates.io source, as [MPL-2.0 section 3.2](https://www.mozilla.org/en-US/MPL/2.0/#distribution-of-executable-form) requires; `cargo-deny` does not check this. They also carry the PCRE2 notice.
@@ -31,7 +31,7 @@ Release-please owns the version, the tag, and the release notes. dist owns the a
 2. The tag push starts `release.yml`. The `route` job reads the major version. From major 3 on, the dist pipeline runs; earlier tags take the 2.x path below.
 3. The pipeline runs the provenance gate and the tag ruleset check (`release-provenance.yml`), and builds the artifacts only after both pass.
 4. The `host` job checks every signature against the committed key. It then mints the release token and uploads the verified artifacts and signatures to the unpublished release. It runs no dist. Before it publishes, it waits until the `Attach the stable wheel signatures` job of the `publish-pypi.yml` run for the same tag and commit has succeeded (`release_provenance.py check-peer-gate --job-suffix`), because a published release is immutable and refuses later assets. The wait fails closed: no such run, two runs, a failed or skipped job, or two hours without a result stops the job and leaves the release unpublished. Right before it publishes, it checks again that the tag still points at the workflow commit. Then it publishes the release (`create-release = false` in `dist-workspace.toml`, so the release stays the one release-please made).
-5. Last, the Homebrew job mints a short-lived token from the release App, pushes the formula to the tap with it, and the smoke test installs the result.
+5. Last, the Homebrew job opens a `ciwf/slopvac-<version>` pull request on the tap through the ci-workflows `publish-homebrew` action, and the smoke test installs the result once the tap merges it.
 
 The release-please token matters. A tag that the default `GITHUB_TOKEN` creates does not start `release.yml`, because GitHub runs no workflow for events that token causes. The release-please workflow mints the GitHub App token from the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment. A failed mint fails the job, so the workflow never falls back to `GITHUB_TOKEN`, whose tags would leave the release unpublished. Configure the App before relying on this flow.
 
@@ -141,7 +141,7 @@ The dry run starts only when a pull request changes a file it reads: `dist-works
 A maintainer must do these once. No workflow does them.
 
 - Create the `MINISIGN_SECRET_KEY` secret from the key described in [maintainer setup](maintainer-setup.md#release-signing-key) in the `release`, `candidate-signing` and `revocations` environments. No repository-level copy exists, and a test fails when a job reads a `MINISIGN_*` secret without declaring an environment. Release and candidate jobs stop without the secret or the committed public key.
-- Create the `slopvac/homebrew-tap` repository and install the release GitHub App on it (Contents: read and write). The Homebrew job mints a short-lived token from the App credentials, the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment, so no tap token secret exists.
+- Create the `slopvac/homebrew-tap` repository and install the release GitHub App on it (Contents and Pull requests: read and write). The `publish-homebrew` action mints a short-lived token for the tap alone from the App credentials, the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment, so no tap token secret exists.
 - Configure the release-please GitHub App, as the flow section describes, and set the repository variable `RELEASE_APP_SLUG` to the App's slug. It is required: the 2.x publish job accepts only releases authored by `github-actions[bot]` or `<slug>[bot]`, and stops otherwise.
 - Give the release GitHub App the repository permission Administration: Read-only, and accept the new permission on the organization installation. The tag ruleset check mints a token from the App with only that permission to read bypass actors. If minting fails, the release stops with a message that names the permission.
 - Create the tag ruleset described next.
@@ -221,7 +221,7 @@ A git tag name can hold `$(...)` or backticks, and the generated workflow pastes
 - The build step runs under bash, and the dist flags reach it through environment variables.
 - The CycloneDX step output is read as `outputs.paths`, so the SBOM reaches the upload. dist 0.34.0 writes `output`, which is a typo.
 - The stable PyPI upload of 3.0.0 and later is the `publish` job in `publish-pypi.yml`. Its `provenance` job calls the same `release-provenance.yml`, and the upload needs it to pass. The wheels are built from the tagged commit that the gate checked, and the upload job runs `verify-tag` first. Both PyPI publishers also run `release_provenance.py check-dist` before each upload. The files must be exactly the expected set, and the project name and version in each file's metadata must match. A build step therefore cannot add a file that the version check never saw. `publish-lint.yml` builds the pure-Python 2.x package and refuses any version from 3.0.0 on: its upload jobs need `release_provenance.py is-legacy` to print true. A 2.x release keeps its flow without the gate, because 2.x candidates are untagged branch builds that no candidate tag can prove.
-- Every job in `release.yml` runs with a read-only workflow token (`contents: read`). Three jobs mint a release App token with Contents write: the `host` job (this repository, after it verifies the signatures), the `publish-legacy-release` job (this repository, for 2.x) and the `publish-homebrew-formula` job (the `slopvac/homebrew-tap` repository only).
+- Every job in `release.yml` runs with a read-only workflow token (`contents: read`). Two jobs mint a release App token with Contents write: the `host` job (this repository, after it verifies the signatures) and the `publish-legacy-release` job (this repository, for 2.x). The `publish-homebrew-formula` job holds no write permission here: its `publish-homebrew` action mints a token for the `slopvac/homebrew-tap` repository only, with Contents and Pull requests write.
 
 `dist-workspace.toml` sets `allow-dirty = ["ci"]` so dist accepts the hardened file. The script fails if a dist upgrade changes the template, and `tests/test_patch_release_workflow.py` hardens dist's raw output, `tests/fixtures/release.generated.yml`, and requires the result to equal the committed workflow byte for byte. After changing `dist-workspace.toml` or upgrading dist, run `scripts/dist_generate.sh --save-raw tests/fixtures/release.generated.yml` and commit both files.
 
@@ -240,7 +240,7 @@ When a pin fails:
 
 ## Publish order and recovery
 
-Each release of major 3 and later publishes in this order: build, upload to the unpublished release, provenance and tag checks, publish with attestations, then the Homebrew formula. The formula points at the release assets, so it must come last, and a push to the tap cannot be undone by the workflow. If the formula job fails, rerun that job. If a published release is bad, delete the GitHub release and the tag, then revert the commit in `slopvac/homebrew-tap` by hand. With immutable releases enabled, GitHub keeps a deleted release's tag name reserved, so the fix ships as a new version.
+Each release of major 3 and later publishes in this order: build, upload to the unpublished release, provenance and tag checks, publish with attestations, then the Homebrew formula. The formula points at the release assets, so it must come last, and a merged tap pull request cannot be undone by the workflow. If the formula job fails, rerun that job. If a published release is bad, delete the GitHub release and the tag, then revert the commit in `slopvac/homebrew-tap` by hand. With immutable releases enabled, GitHub keeps a deleted release's tag name reserved, so the fix ships as a new version.
 
 ## Test an installed release
 

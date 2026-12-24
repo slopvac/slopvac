@@ -835,27 +835,65 @@ def _homebrew_steps(workflow) -> list[dict]:
     return workflow["jobs"]["publish-homebrew-formula"]["steps"]
 
 
-def test_the_tap_token_is_minted_from_the_release_app_before_the_checkout(workflow):
-    steps = _homebrew_steps(workflow)
-    mint = steps[0]
-    assert mint["id"] == "tap-token"
-    assert (
-        mint["uses"]
-        == "actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510"
-    )
-    assert mint["with"] == {
-        "client-id": "${{ vars.RELEASE_APP_CLIENT_ID }}",
-        "private-key": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
-        "owner": "slopvac",
-        "repositories": "homebrew-tap",
-        "permission-contents": "write",
+PUBLISH_HOMEBREW = (
+    "sjors-agentic/ci-workflows/actions/publish-homebrew@"
+    "bf029d5ca3af2b2e0dd1c2a54af19fcd371dbef4"
+)
+# The inputs publish-homebrew documents at that tag (actions/publish-homebrew/README.md).
+PUBLISH_HOMEBREW_INPUTS = {
+    "tap", "kind", "name", "template", "formula-file", "checksums", "tag", "version",
+    "base-url", "families-file", "app-client-id", "app-private-key", "auto-merge",
+    "dry-run",
+}
+
+
+def _publish_step(workflow) -> dict:
+    (step,) = [
+        s for s in _homebrew_steps(workflow) if s.get("uses", "").startswith(PUBLISH_HOMEBREW)
+    ]
+    return step
+
+
+def test_the_homebrew_job_opens_a_tap_pull_request_through_publish_homebrew(workflow):
+    step = _publish_step(workflow)
+    assert set(step["with"]) <= PUBLISH_HOMEBREW_INPUTS
+    assert step["with"] == {
+        "tap": "slopvac/homebrew-tap",
+        "kind": "formula",
+        "name": "slopvac",
+        "formula-file": "dist/slopvac.rb",
+        "tag": "${{ needs.plan.outputs.tag }}",
+        "app-client-id": "${{ vars.RELEASE_APP_CLIENT_ID }}",
+        "app-private-key": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
     }
-    checkout = steps[1]
-    assert checkout["with"]["repository"] == "slopvac/homebrew-tap"
-    assert checkout["with"]["token"] == "${{ steps.tap-token.outputs.token }}"
-    # No stored secret feeds the tap push, in this or any other workflow.
-    for path in (ROOT / ".github" / "workflows").glob("*.yml"):
-        assert "HOMEBREW_TAP_TOKEN" not in path.read_text(encoding="utf-8"), path.name
+    assert "# v3.9.0" in WORKFLOW.read_text(encoding="utf-8").split(PUBLISH_HOMEBREW)[1].split("\n")[0]
+
+
+def test_the_homebrew_job_never_pushes_to_the_tap_or_mints_its_own_token(workflow):
+    job = workflow["jobs"]["publish-homebrew-formula"]
+    text = _job_text("publish-homebrew-formula")
+    assert not re.search(r"\bgit (push|commit)\b|\bbrew\b", text)
+    assert not any("create-github-app-token" in s.get("uses", "") for s in job["steps"])
+    assert not any(
+        s.get("with", {}).get("repository") == "slopvac/homebrew-tap" for s in job["steps"]
+    )
+    assert "env" not in job
+
+
+def test_the_homebrew_job_holds_no_write_permission_on_this_repository(workflow):
+    job = workflow["jobs"]["publish-homebrew-formula"]
+    assert workflow["permissions"] == {"contents": "read"}
+    assert "permissions" not in job
+    assert job["environment"] == "release-app"
+
+
+def test_only_the_publish_step_of_the_homebrew_job_reads_the_app_key(workflow):
+    readers = [
+        s.get("name", s.get("uses"))
+        for s in _homebrew_steps(workflow)
+        if "RELEASE_APP_PRIVATE_KEY" in str(s)
+    ]
+    assert readers == [_publish_step(workflow).get("name", _publish_step(workflow)["uses"])]
 
 
 def test_the_app_action_matches_the_pin_release_please_uses():
@@ -874,24 +912,6 @@ def test_a_second_tap_token_in_the_template_fails_the_patch(raw):
         patcher.harden(raw.replace(old, old + old))
     with pytest.raises(ValueError, match="expected exactly one Homebrew"):
         patcher.harden(raw.replace(old, ""))
-
-
-def _tap_checkout(raw: str) -> str:
-    match = patcher._TAP_CHECKOUT.search(raw)
-    assert match
-    return match.group(0)
-
-
-def test_a_missing_tap_checkout_in_the_homebrew_job_fails_the_patch(raw):
-    block = _tap_checkout(raw)
-    with pytest.raises(ValueError, match="expected exactly one Homebrew tap checkout"):
-        patcher.harden(raw.replace(block, ""))
-
-
-def test_a_duplicated_tap_checkout_in_the_homebrew_job_fails_the_patch(raw):
-    block = _tap_checkout(raw)
-    with pytest.raises(ValueError, match="expected"):
-        patcher.harden(raw.replace(block, block + block))
 
 
 def test_a_tap_checkout_outside_the_homebrew_job_is_not_rewritten(raw):
@@ -1063,41 +1083,6 @@ def _job_text(job: str) -> str:
     return text[start : start + 1 + nxt.start()] if nxt else text[start:]
 
 
-def test_the_homebrew_job_runs_no_brew_command():
-    assert not re.search(r"\bbrew\b", _job_text("publish-homebrew-formula"))
-
-
-def test_the_tap_checkout_does_not_persist_the_token(workflow):
-    steps = _homebrew_steps(workflow)
-    (checkout,) = [
-        s
-        for s in steps
-        if s.get("with", {}).get("repository") == "slopvac/homebrew-tap"
-    ]
-    assert checkout["with"]["persist-credentials"] is False
-
-
-def test_only_the_push_step_of_the_homebrew_job_reads_the_tap_token(workflow):
-    steps = _homebrew_steps(workflow)
-    readers = [
-        s.get("name", s.get("uses"))
-        for s in steps
-        if "steps.tap-token.outputs.token"
-        in str(s.get("env", {})) + str(s.get("run", ""))
-    ]
-    assert readers == ["Push the formula files"]
-    commit = next(s for s in steps if s.get("name") == "Commit formula files")
-    assert "git push" not in commit["run"]
-
-
-def test_the_commit_step_refuses_an_unexpected_formula_file_name(workflow):
-    commit = next(
-        s for s in _homebrew_steps(workflow) if s.get("name") == "Commit formula files"
-    )
-    assert "unexpected formula file name" in commit["run"]
-    assert "set -euo pipefail" in commit["run"]
-
-
 def _workflow(permissions: str, job_permissions: str, step: str) -> str:
     return (
         f"{permissions}jobs:\n  build:\n    runs-on: ubuntu-latest\n"
@@ -1131,167 +1116,6 @@ def test_the_reader_fails_closed_on_workflow_permissions_it_does_not_understand(
     text = _workflow("permissions: { contents: write }\n\n", "", "echo hi")
     with pytest.raises(ValueError, match="unsupported permissions syntax"):
         patcher._assert_permissions_understood(text)
-
-
-def test_a_changed_brew_script_in_the_template_stops_the_homebrew_rewrite(raw):
-    unpinned = raw.replace(
-        "            brew update\n",
-        "            brew update\n            brew upgrade\n",
-    )
-    assert unpinned != raw
-    # The commit-script anchor no longer matches, so the rewrite stops loudly.
-    with pytest.raises(ValueError, match="expected"):
-        patcher.harden(unpinned)
-
-
-# --- the tap token reaches git through the environment, not a command line ---------
-
-
-def _push_step(workflow) -> dict:
-    return next(
-        s
-        for s in _homebrew_steps(workflow)
-        if s.get("name") == "Push the formula files"
-    )
-
-
-def test_the_tap_token_never_appears_in_a_run_command_line(workflow):
-    token = "steps.tap-token.outputs.token"
-    for job, script in _run_scripts(WORKFLOW.read_text(encoding="utf-8")):
-        assert token not in script, job
-    push = _push_step(workflow)
-    assert push["env"] == {"TAP_TOKEN": "${{ " + token + " }}"}
-    # The variable may be read only by shell builtins and pipes into base64, never as an
-    # argument of git or another external command.
-    for line in push["run"].splitlines():
-        if "TAP_TOKEN" in line:
-            assert line.lstrip().startswith("GIT_CONFIG_VALUE_0=")
-            assert "printf 'x-access-token:%s' \"$TAP_TOKEN\" | base64" in line
-
-
-def test_git_receives_the_auth_header_from_its_environment_only(workflow):
-    run = _push_step(workflow)["run"]
-    assert "export GIT_CONFIG_COUNT=1" in run
-    assert "export GIT_CONFIG_KEY_0=http.https://github.com/.extraheader" in run
-    assert "export GIT_CONFIG_VALUE_0" in run
-    git_lines = [ln.strip() for ln in run.splitlines() if re.match(r"\s*git\b", ln)]
-    assert git_lines == ["git push origin HEAD"]
-    assert "set -x" not in run
-    assert "xtrace" not in run
-    assert "-o xtrace" not in run
-
-
-# --- the commit script runs against real git --------------------------------------
-
-JQ = shutil.which("jq")
-
-
-def _commit_script(workflow) -> str:
-    return next(
-        s["run"]
-        for s in _homebrew_steps(workflow)
-        if s.get("name") == "Commit formula files"
-    )
-
-
-@pytest.fixture
-def tap(tmp_path, workflow):
-    """A git checkout of a tap with a runner for the commit script."""
-    if JQ is None:
-        pytest.skip("jq is not installed")
-    repo = tmp_path / "tap"
-    (repo / "Formula").mkdir(parents=True)
-    git = ["git", "-C", str(repo)]
-    subprocess.run([*git, "init", "-q"], check=True)
-    subprocess.run([*git, "config", "commit.gpgsign", "false"], check=True)
-    script = _commit_script(workflow)
-
-    class Tap:
-        path = repo
-
-        @staticmethod
-        def formula(name: str, body: str = "class X < Formula\nend\n") -> None:
-            target = repo / "Formula" / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(body)
-
-        @staticmethod
-        def run(artifact: str) -> subprocess.CompletedProcess[str]:
-            plan = json.dumps(
-                {"releases": [{"artifacts": [artifact], "app_version": "1.2.3"}]}
-            )
-            env = {
-                **os.environ,
-                "HOME": str(tmp_path),
-                "PLAN": plan,
-                "GITHUB_USER": "bot",
-                "GITHUB_EMAIL": "bot@example.test",
-            }
-            return subprocess.run(
-                ["bash", "-c", script],
-                cwd=repo,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-
-        @staticmethod
-        def subjects() -> list[str]:
-            done = subprocess.run(
-                [*git, "log", "--format=%s"], capture_output=True, text=True, check=False
-            )
-            return done.stdout.split("\n")[:-1] if done.returncode == 0 else []
-
-    return Tap
-
-
-def test_a_valid_formula_is_committed_with_its_name_and_version(tap):
-    tap.formula("slopvac.rb")
-    result = tap.run("slopvac.rb")
-    assert result.returncode == 0, result.stderr
-    assert tap.subjects() == ["slopvac 1.2.3"]
-
-
-@pytest.mark.parametrize(
-    "artifact",
-    ["../evil.rb", "-x.rb", "--force.rb", "sub/dir.rb", ".hidden.rb"],
-)
-def test_an_unsafe_formula_file_name_is_refused_before_any_commit(tap, artifact):
-    tap.formula("slopvac.rb")
-    result = tap.run(artifact)
-    assert result.returncode != 0
-    assert "unexpected formula file name" in result.stderr
-    assert tap.subjects() == []
-
-
-def test_a_formula_file_name_with_a_space_fails_without_a_commit(tap):
-    tap.formula("slopvac.rb")
-    result = tap.run("has space.rb")
-    assert result.returncode != 0
-    assert tap.subjects() == []
-
-
-def test_an_artifact_that_is_not_a_formula_commits_nothing(tap):
-    tap.formula("slopvac.txt")
-    result = tap.run("slopvac.txt")
-    assert result.returncode == 0
-    assert tap.subjects() == []
-
-
-def test_a_missing_formula_file_is_refused(tap):
-    result = tap.run("absent.rb")
-    assert result.returncode != 0
-    assert "missing or empty formula" in result.stderr
-    assert tap.subjects() == []
-
-
-def test_an_empty_formula_file_is_refused(tap):
-    tap.formula("empty.rb", body="")
-    result = tap.run("empty.rb")
-    assert result.returncode != 0
-    assert "missing or empty formula" in result.stderr
-    assert tap.subjects() == []
 
 
 # --- permissions forms that must not hide a write grant ---------------------------
@@ -1776,10 +1600,8 @@ def test_an_invalid_pin_table_is_refused(tmp_path, text):
         patcher.load_pins(pins)
 
 
-def test_the_regenerated_workflow_still_has_its_printf_base64_step(raw, workflow):
+def test_the_committed_workflow_is_the_regenerated_one(raw):
     assert patcher.harden(raw) == WORKFLOW.read_text(encoding="utf-8")
-    run = _push_step(workflow)["run"]
-    assert "$(printf 'x-access-token:%s' \"$TAP_TOKEN\" | base64" in run
 
 
 # --- the signing key is read only in the protected `release` environment -----------
@@ -1809,7 +1631,8 @@ _TOKEN_MINT = "actions/create-github-app-token"
 
 
 def _holds_publishing_power(job: dict) -> bool:
-    """A job with a publishing credential: `contents: write` or a release App token mint.
+    """A job with a publishing credential: `contents: write`, a release App token mint, or
+    publish-homebrew, which mints the tap token itself.
 
     This leaves out `id-token: write` and `packages: write`. The attestation and GHCR
     jobs hold those by approved departure (docs/engineering.md).
@@ -1817,7 +1640,7 @@ def _holds_publishing_power(job: dict) -> bool:
     if (job.get("permissions") or {}).get("contents") == "write":
         return True
     return any(
-        str(step.get("uses", "")).startswith(_TOKEN_MINT)
+        str(step.get("uses", "")).startswith((_TOKEN_MINT, PUBLISH_HOMEBREW))
         for step in job.get("steps", [])
     )
 

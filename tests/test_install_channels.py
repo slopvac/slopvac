@@ -13,7 +13,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -30,7 +29,6 @@ GENERATED = ROOT / "tests" / "fixtures" / "release.generated.yml"
 PYPI = ROOT / ".github" / "workflows" / "publish-pypi.yml"
 ACTION = ROOT / "action.yml"
 DIST = ROOT / "dist-workspace.toml"
-JQ = shutil.which("jq")
 
 
 def load(path: Path) -> dict:
@@ -191,143 +189,52 @@ def test_the_gate_check_catches_a_verification_that_cannot_block(change):
         verification_gates_the_tap(release)
 
 
-# --- K17: the tap commits the signed formula bytes ------------------------------------
+# --- K17: the tap receives the signed formula bytes -----------------------------------
 
-SIGNED_FORMULA = (
-    b'class Slopvac < Formula\n  desc "Prose linter"\n'
-    b'  version "3.0.0"\n'
-    b'  url "https://github.com/slopvac/slopvac/releases/download/v3.0.0/a.tar.xz"\n'
-    b'  sha256 "' + b"ab" * 32 + b'"\n'
-    b'  def install\n    bin.install "slopvac"\n  end\nend\n'
-)
-# Steps the tap fixture replaces: it mints no token, and it stands in for the
-# checkout and the artifact download. Any other action could change the formula.
-TAP_ACTIONS = (
-    "actions/create-github-app-token@",
-    "actions/checkout@",
-    "actions/download-artifact@",
-)
-# What `brew style --fix` does to a formula, without Homebrew.
-FAKE_BREW = """#!/usr/bin/env bash
-if [[ "$1" == style && " $* " == *" --fix "* ]]; then
-  printf '# restyled\\n' >> "${@: -1}"
-fi
-"""
+PUBLISH_HOMEBREW = "sjors-agentic/ci-workflows/actions/publish-homebrew@"
+FORMULA_FILE = "dist/slopvac.rb"
 
 
-def git(*args: str, cwd: Path) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, check=False)
+def _tap_steps(path: Path) -> list[dict]:
+    return steps(load(path)["jobs"][TAP_JOB])
 
 
-def published_formula(tmp_path: Path, job: dict) -> bytes | None:
-    """Run the tap job against a local tap remote; return the formula it pushed.
-
-    The fixture places the signed formula where the artifact download puts it, then
-    runs every `run` step of the job in order, with a `brew` on PATH that rewrites
-    the formula as `brew style --fix` does.
-    """
-    if JQ is None:
-        pytest.skip("jq is not installed")
-    home = tmp_path / "home"
-    home.mkdir()
-    (home / ".gitconfig").write_text("[commit]\n\tgpgsign = false\n")
-    env = {
-        "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
-        "HOME": str(home),
-        "GIT_CONFIG_NOSYSTEM": "1",
-    }
-    (tmp_path / "bin").mkdir()
-    brew = tmp_path / "bin" / "brew"
-    brew.write_text(FAKE_BREW)
-    brew.chmod(0o755)
-
-    seed = tmp_path / "seed"
-    seed.mkdir()
-    for args in (
-        ("init", "-q", "-b", "main"),
-        (
-            "-c",
-            "user.name=t",
-            "-c",
-            "user.email=t@t",
-            "commit",
-            "-q",
-            "--allow-empty",
-            "-m",
-            "seed",
-        ),
-    ):
-        assert git(*args, cwd=seed).returncode == 0
-    remote, tap = tmp_path / "remote.git", tmp_path / "tap"
-    assert (
-        git("clone", "-q", "--bare", str(seed), str(remote), cwd=tmp_path).returncode == 0
-    )
-    assert git("clone", "-q", str(remote), str(tap), cwd=tmp_path).returncode == 0
-    (tap / "Formula").mkdir()
-    (tap / "Formula" / "slopvac.rb").write_bytes(SIGNED_FORMULA)
-
-    plan = json.dumps(
-        {
-            "announcement_is_prerelease": False,
-            "releases": [
-                {"app_version": "3.0.0", "artifacts": ["slopvac.rb", "slopvac.rb.sig"]}
-            ],
-        }
-    )
-    context = {"needs.plan.outputs.val": plan, "steps.tap-token.outputs.token": "t"}
-    job_env = {k: render(str(v), context) for k, v in job.get("env", {}).items()}
-    for step in steps(job):
-        if "uses" in step:
-            assert step["uses"].startswith(TAP_ACTIONS), (
-                f"an unexpected action may change the formula: {step['uses']}"
-            )
-            continue
-        step_env = {k: render(str(v), context) for k, v in step.get("env", {}).items()}
-        done = subprocess.run(
-            ["bash", "-e", "-c", render(step["run"], context)],
-            cwd=tap,
-            env={**env, **job_env, **step_env},
-            capture_output=True,
-            check=False,
-        )
-        assert done.returncode == 0, (step.get("name"), done.stderr.decode())
-    shown = git("show", "main:Formula/slopvac.rb", cwd=remote)
-    return shown.stdout if shown.returncode == 0 else None
-
-
-def test_the_tap_receives_the_signed_formula_bytes(tmp_path):
-    """K17: the formula the tap job pushes has the bytes the release signed."""
-    job = load(RELEASE)["jobs"]["publish-homebrew-formula"]
-    assert downloads(job) == [
-        {"pattern": "artifacts-*", "path": "Formula/", "merge-multiple": True}
+def _formula_writers(job_steps: list[dict]) -> list[str]:
+    """Names of `run` steps that could change the downloaded formula."""
+    return [
+        s.get("name", "")
+        for s in job_steps
+        if "run" in s and re.search(r"slopvac\.rb|\bbrew\b|\bsed\b|\bperl\b", s["run"])
     ]
-    assert published_formula(tmp_path, job) == SIGNED_FORMULA
 
 
-def test_the_formula_check_catches_the_rewrite_in_the_generated_workflow(tmp_path):
+def test_the_tap_receives_the_signed_formula_bytes():
+    """K17: publish-homebrew gets the formula as downloaded; no step edits it first."""
+    job_steps = _tap_steps(RELEASE)
+    job = load(RELEASE)["jobs"][TAP_JOB]
+    assert downloads(job) == [
+        {"pattern": "artifacts-*", "path": "dist/", "merge-multiple": True}
+    ]
+    (publish,) = [s for s in job_steps if s.get("uses", "").startswith(PUBLISH_HOMEBREW)]
+    assert publish["with"]["formula-file"] == FORMULA_FILE
+    assert publish["with"]["kind"] == "formula"
+    assert "template" not in publish["with"]
+    assert job_steps.index(publish) > max(
+        i for i, s in enumerate(job_steps) if "download-artifact" in s.get("uses", "")
+    )
+    assert _formula_writers(job_steps) == []
+
+
+def test_the_formula_check_catches_the_rewrite_in_the_generated_workflow():
     """cargo-dist's own job runs `brew style --fix` on the formula after signing."""
-    job = load(GENERATED)["jobs"]["publish-homebrew-formula"]
-    pushed = published_formula(tmp_path, job)
-    assert pushed is not None and pushed != SIGNED_FORMULA
+    assert _formula_writers(_tap_steps(GENERATED)) == ["Commit formula files"]
 
 
-def test_the_formula_check_catches_a_script_that_rewrites_the_formula(tmp_path):
-    """A rewrite through a script, not a known command, changes the pushed bytes too."""
-    job = copy.deepcopy(load(RELEASE)["jobs"]["publish-homebrew-formula"])
-    commit = next(
-        i for i, s in enumerate(steps(job)) if s.get("name") == "Commit formula files"
-    )
-    steps(job).insert(
-        commit,
-        {
-            "name": "Tidy",
-            "run": f'{sys.executable} -c "import pathlib; '
-            "p = pathlib.Path('Formula/slopvac.rb'); "
-            "p.write_bytes(p.read_bytes().replace(b'  ', b'\\t'))\"",
-        },
-    )
-    pushed = published_formula(tmp_path, job)
-    assert pushed is not None and pushed != SIGNED_FORMULA
+def test_the_formula_check_catches_a_step_that_rewrites_the_formula():
+    """A script that edits the downloaded formula is found as well."""
+    job_steps = copy.deepcopy(_tap_steps(RELEASE))
+    job_steps.insert(1, {"name": "Tidy", "run": "sed -i 's/  /\\t/' dist/slopvac.rb"})
+    assert _formula_writers(job_steps) == ["Tidy"]
 
 
 # --- K18: the PyPI wheels are signed, and a failed signature blocks the upload -------
