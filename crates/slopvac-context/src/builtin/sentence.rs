@@ -42,18 +42,15 @@ struct Read<'a> {
     found: Vec<Option<String>>,
 }
 
-fn sentence_tags(
-    doc: &dyn DocumentView,
-    kind: &str,
-    confidence: f32,
-    reach: Reach<'_>,
-    test: impl Fn(&str) -> Result<Option<String>, Error>,
-    sink: &mut TagSink,
-) -> Result<(), Error> {
-    let blocks = doc.blocks();
-    // Each sentence is tested once, so a heading that looks ahead adds no second read.
-    let mut read: Vec<Option<Read<'_>>> = Vec::with_capacity(blocks.len());
-    for b in &blocks {
+/// Tests every sentence of every block once, so a heading that looks ahead adds no second read.
+/// Headings and code blocks are not read.
+fn read_blocks<'a>(
+    doc: &'a dyn DocumentView,
+    blocks: &[BlockView<'a>],
+    test: &impl Fn(&str) -> Result<Option<String>, Error>,
+) -> Result<Vec<Option<Read<'a>>>, Error> {
+    let mut read = Vec::with_capacity(blocks.len());
+    for b in blocks {
         if matches!(b.kind, BlockKind::Heading | BlockKind::CodeBlock) {
             read.push(None);
             continue;
@@ -65,26 +62,80 @@ fn sentence_tags(
         }
         read.push(Some(Read { sentences, found }));
     }
+    Ok(read)
+}
+
+/// The evidence a heading tags with: a sentence of the first paragraph of its section that the
+/// test accepted and that is about the heading. `rest` and `rest_read` start behind the heading.
+fn heading_evidence(
+    heading: &BlockView<'_>,
+    reach: &Reach<'_>,
+    rest: &[BlockView<'_>],
+    rest_read: &[Option<Read<'_>>],
+) -> Result<Option<String>, Error> {
+    if heading.kind != BlockKind::Heading {
+        return Ok(None);
+    }
+    let Some(addresses) = reach.headings else {
+        return Ok(None);
+    };
+    Ok(section_evidence(heading.text, addresses, rest, rest_read)?
+        .map(|evidence| format!("{evidence} (first paragraph of the section)")))
+}
+
+/// The second tag kind when the block opens with the reach's label.
+fn block_label<'a>(reach: &Reach<'a>, block: &BlockView<'_>) -> Result<Option<&'a str>, Error> {
+    match reach.label {
+        Some((p, label_kind)) if p.is_match(block.text)? => Ok(Some(label_kind)),
+        _ => Ok(None),
+    }
+}
+
+/// The evidence of sentence `n`: its own, else the next sentence's when that is about it.
+fn sentence_evidence(
+    this: &Read<'_>,
+    n: usize,
+    reach: &Reach<'_>,
+) -> Result<Option<String>, Error> {
+    if let Some(own) = &this.found[n] {
+        return Ok(Some(own.clone()));
+    }
+    let Some(addresses) = reach.next_sentence else {
+        return Ok(None);
+    };
+    let Some((next, found)) = this
+        .sentences
+        .get(n + 1)
+        .zip(this.found.get(n + 1).and_then(Option::as_ref))
+    else {
+        return Ok(None);
+    };
+    Ok(addresses(this.sentences[n].text, next.text)?.then(|| format!("{found} (next sentence)")))
+}
+
+fn sentence_tags(
+    doc: &dyn DocumentView,
+    kind: &str,
+    confidence: f32,
+    reach: Reach<'_>,
+    test: impl Fn(&str) -> Result<Option<String>, Error>,
+    sink: &mut TagSink,
+) -> Result<(), Error> {
+    let blocks = doc.blocks();
+    let read = read_blocks(doc, &blocks, &test)?;
     for (i, b) in blocks.iter().enumerate() {
         let Some(this) = &read[i] else {
-            if b.kind == BlockKind::Heading
-                && let Some(addresses) = reach.headings
-                && let Some(evidence) =
-                    section_evidence(b.text, addresses, &blocks[i + 1..], &read[i + 1..])?
-            {
+            if let Some(evidence) = heading_evidence(b, &reach, &blocks[i + 1..], &read[i + 1..])? {
                 sink.push_with(|| Tag {
                     kind: kind.to_string(),
                     span: b.span.clone(),
                     confidence,
-                    evidence: format!("{evidence} (first paragraph of the section)").into(),
+                    evidence: evidence.into(),
                 })?;
             }
             continue;
         };
-        let label = match reach.label {
-            Some((p, label_kind)) if p.is_match(b.text)? => Some(label_kind),
-            _ => None,
-        };
+        let label = block_label(&reach, b)?;
         for (n, s) in this.sentences.iter().enumerate() {
             if let Some(label_kind) = label {
                 sink.push_with(|| Tag {
@@ -94,20 +145,7 @@ fn sentence_tags(
                     evidence: format!("{label_kind}: expectation label").into(),
                 })?;
             }
-            let evidence = if let Some(own) = &this.found[n] {
-                Some(own.clone())
-            } else if let Some(addresses) = reach.next_sentence
-                && let Some((next, found)) = this
-                    .sentences
-                    .get(n + 1)
-                    .zip(this.found.get(n + 1).and_then(Option::as_ref))
-                && addresses(s.text, next.text)?
-            {
-                Some(format!("{found} (next sentence)"))
-            } else {
-                None
-            };
-            if let Some(evidence) = evidence {
+            if let Some(evidence) = sentence_evidence(this, n, &reach)? {
                 sink.push_with(|| Tag {
                     kind: kind.to_string(),
                     span: s.span.clone(),
