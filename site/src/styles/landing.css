@@ -1,20 +1,8 @@
 /* The landing page, src/pages/index.astro, which scripts/docs/starlight.py writes from
    docs/landing.md. The page sits outside Starlight's layout, so these rules reach no other
-   page. The fonts come from fonts.css. */
-:root {
-  --paper: #f6f0e4;
-  --sheet: #fbf7ef;
-  --ink: #221d17;
-  --soft: #5a5146;
-  --rule: #d8cdb9;
-  --red: #a3301b;
-  --red-tint: #f2dccf;
-  --green: #2f6a3a;
-  --serif: "Source Serif 4", serif;
-  --display: "Fraunces", "Source Serif 4", serif;
-  --mono: "Courier Prime", monospace;
-  color-scheme: light;
-}
+   page. The colours and font stacks come from tokens.css, which the docs pages share, and
+   the fonts from fonts.css. */
+:root { color-scheme: light; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { background: var(--paper); }
@@ -82,22 +70,22 @@ section { border-top: 1px solid var(--ink); padding: 3.5rem 0 4rem; }
 .columns li span { display: block; color: var(--soft); font-size: 0.95rem; }
 
 .agentic { background: var(--ink); color: var(--sheet); border-top: 0; padding: 4.5rem 0; }
-.agentic h2 em { color: #f0a58f; }
-.agentic .section-lede { color: #d6ccbc; }
+.agentic h2 em { color: var(--night-red); }
+.agentic .section-lede { color: var(--night-soft); }
 .section-lede code { white-space: nowrap; }
 .agentic .cols { display: grid; grid-template-columns: 1.15fr 1fr; gap: 4rem; }
 .agentic .cols > * { min-width: 0; }
 .flow { counter-reset: step; list-style: none; margin: 0; padding: 0; }
-.flow li { counter-increment: step; display: grid; grid-template-columns: 2.5rem 1fr; gap: 0 1rem; padding: 1.1rem 0; border-top: 1px solid #4a4238; }
-.flow li::before { content: counter(step); font: italic 400 2rem/1 var(--display); color: #f0a58f; }
-.flow code { color: #f7e3b8; font-size: 1rem; overflow-wrap: anywhere; }
-.flow p { margin: 0.3rem 0 0; color: #d6ccbc; font-size: 1.05rem; }
+.flow li { counter-increment: step; display: grid; grid-template-columns: 2.5rem 1fr; gap: 0 1rem; padding: 1.1rem 0; border-top: 1px solid var(--night-rule); }
+.flow li::before { content: counter(step); font: italic 400 2rem/1 var(--display); color: var(--night-red); }
+.flow code { color: var(--night-code); font-size: 1rem; overflow-wrap: anywhere; }
+.flow p { margin: 0.3rem 0 0; color: var(--night-soft); font-size: 1.05rem; }
 .slip { background: var(--sheet); color: var(--ink); padding: 1.75rem; }
 .slip h3 { font-size: 1.5rem; }
 .slip p { margin: 0 0 1rem; color: var(--soft); font-size: 1.05rem; }
 .slip blockquote { margin: 0 0 1.25rem; padding: 1rem 1.1rem; border: 1px dashed var(--soft); font: 400 1.05rem/1.5 var(--mono); overflow-wrap: anywhere; }
 .slip .row { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-.agentic a { color: #f0a58f; }
+.agentic a { color: var(--night-red); }
 .slip a { color: var(--red); }
 
 table { width: 100%; border-collapse: collapse; font-size: 1.02rem; }

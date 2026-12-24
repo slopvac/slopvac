@@ -1,3 +1,8 @@
+---
+section: concepts
+order: 20
+---
+
 # Evaluate slopvac and choose models
 
 The `evals/` directory holds the corpus, the scoring code and the model comparisons. The full procedure is in [`evals/README.md`](../../evals/README.md).

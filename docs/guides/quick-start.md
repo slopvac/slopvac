@@ -1,3 +1,8 @@
+---
+section: get-started
+order: 20
+---
+
 # Quick start
 
 On a new project, `slopvac init` creates a config and `slopvac lint` checks your documents. When a finding is unclear, `slopvac explain` describes its rule. The steps below run these commands on a one-sentence note, then fix the note and lint it again. The last step explains the exit codes that scripts and CI read.

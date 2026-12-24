@@ -1,0 +1,23 @@
+/* The visual system that the landing page (landing.css) and the docs pages (docs.css)
+   share: the paper-and-ink palette and the three font stacks of fonts.css. The dark
+   values come from the landing page's dark band (the agent section). */
+:root {
+  --paper: #f6f0e4;
+  --sheet: #fbf7ef;
+  --ink: #221d17;
+  --soft: #5a5146;
+  --rule: #d8cdb9;
+  --red: #a3301b;
+  --red-tint: #f2dccf;
+  --green: #2f6a3a;
+  --night: #221d17;
+  --night-sheet: #2c261f;
+  --night-ink: #f6f0e4;
+  --night-soft: #d6ccbc;
+  --night-rule: #4a4238;
+  --night-red: #f0a58f;
+  --night-code: #f7e3b8;
+  --serif: "Source Serif 4", serif;
+  --display: "Fraunces", "Source Serif 4", serif;
+  --mono: "Courier Prime", monospace;
+}

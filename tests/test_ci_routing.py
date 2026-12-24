@@ -360,6 +360,18 @@ def test_the_pages_deploy_runs_on_a_push_that_changes_the_landing_page(path):
     assert any(fnmatch.fnmatchcase(path, p) for p in patterns), path
 
 
+def test_a_readme_change_routes_to_the_docs_site_build():
+    # The install page of the site is the README's install section.
+    assert in_class("docs-site", "README.md")
+    assert in_class("docs-site", "README.md", "removed")
+
+
+def test_the_pages_deploy_runs_on_a_main_push_that_changes_only_the_readme():
+    # A README-only push must republish the install page it feeds.
+    paths = load("docs-deploy.yml")["on"]["push"]["paths"]
+    assert any(glob_to_regex(g).fullmatch("README.md") for g in paths)
+
+
 def test_the_docs_site_checks_the_built_landing_page():
     # The post-build check reads site/dist: the headings and the font licence.
     steps = _docs_site_steps()
@@ -428,7 +440,6 @@ def test_the_validation_plugins_smoke_runs_on_a_cli_dispatch_change():
 @pytest.mark.parametrize(
     "path",
     [
-        "README.md",
         "evals/gate.py",
         "docs/contract/policies.md",
         "packages/slopvac-lint/src/slopvac/cli.py",

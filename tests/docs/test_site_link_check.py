@@ -99,6 +99,17 @@ def test_a_landing_link_to_an_anchor_of_a_built_page_passes_the_check(tmp_path, 
 
 
 @pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
+def test_a_directory_link_with_an_anchor_is_resolved_to_its_index_page(tmp_path, prefix):
+    # The sidebar links `/v3/guide/#present`; lychee drops the slash, so the gate must
+    # read the fragment from the directory's index.html.
+    good = _check(tmp_path / "good", prefix, "/v3/index.html", home="/v3/guide/#present")
+    assert good.returncode == 0, good.stdout + good.stderr
+    bad = _check(tmp_path / "bad", prefix, "/v3/index.html", home="/v3/guide/#absent")
+    assert bad.returncode != 0, bad.stdout + bad.stderr
+    assert "absent" in bad.stderr
+
+
+@pytest.mark.parametrize("prefix", ["/slopvac", ""], ids=["pages-base", "root-base"])
 def test_a_valid_nested_page_passes_the_check(tmp_path, prefix):
     result = _check(tmp_path, prefix, "/v3/index.html")
     assert result.returncode == 0, result.stdout + result.stderr

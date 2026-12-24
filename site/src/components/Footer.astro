@@ -1,0 +1,13 @@
+---
+// Starlight's footer (edit link, pagination), then the landing page's footer line.
+// scripts/docs/starlight.py writes it to generated/chrome.json as escaped HTML; a
+// relative href in it is a route under the site base.
+import Default from '@astrojs/starlight/components/Footer.astro';
+import chrome from '../../generated/chrome.json';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const footer = chrome.footer.replace(/href="(?![a-z]+:|#)/g, `href="${base}`);
+---
+
+<Default />
+{footer && <p class="sv-footer" set:html={footer} />}

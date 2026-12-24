@@ -1,0 +1,19 @@
+---
+// Replaces Starlight's social icons with the landing page's header links, so the docs
+// header names the same places. scripts/docs/starlight.py writes generated/chrome.json
+// from landing.NAV; a relative href is a route under the site base.
+import chrome from '../../generated/chrome.json';
+
+const base = import.meta.env.BASE_URL.replace(/\/?$/, '/');
+const href = (target: string) => (/^[a-z]+:/.test(target) ? target : base + target);
+---
+
+<nav class="sv-top" aria-label="Site">
+  {chrome.nav.map((item) => <a href={href(item.href)}>{item.label}</a>)}
+</nav>
+
+<style>
+  .sv-top { display: flex; gap: 1.5rem; align-items: center; }
+  .sv-top a { color: var(--sv-ink); text-decoration: none; font: 400 1rem var(--serif); white-space: nowrap; }
+  .sv-top a:hover { text-decoration: underline; }
+</style>

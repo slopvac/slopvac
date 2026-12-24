@@ -1,3 +1,9 @@
+---
+section: guides
+order: 60
+label: Lint binary inputs
+---
+
 # Linting Word, PowerPoint, Excel, OpenDocument and diagram files
 
 `slopvac lint` reads the prose inside Office Open XML files, OpenDocument files and diagram PNG images. It extracts the text, lints it with the same rules as a Markdown file, and reports each finding with the place in the file that holds it. You do not convert the file first.

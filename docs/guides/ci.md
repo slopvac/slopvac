@@ -1,3 +1,8 @@
+---
+section: get-started
+order: 40
+---
+
 # Lint in CI
 
 The GitHub Action installs slopvac, lints the files you choose and reports the findings. The exit code of `slopvac lint` is the gate, whatever the reporters do. The full reference is [github-action.md](../ci/github-action.md).

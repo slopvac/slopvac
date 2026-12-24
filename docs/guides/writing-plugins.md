@@ -1,3 +1,8 @@
+---
+section: guides
+order: 70
+---
+
 # Write a plugin
 
 A plugin adds rules, styles, genres, terms or taggers to slopvac. This guide takes you from an empty directory to a tested plugin. [Publishing a plugin](publishing-plugins.md) covers the release. The contract is [plugins.md](../contract/plugins.md). The wire protocol is [plugin-protocol.md](../contract/plugin-protocol.md).

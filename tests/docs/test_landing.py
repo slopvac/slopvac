@@ -32,7 +32,7 @@ import landing
 import scenarios
 import starlight
 
-PAGES = {p: "# P\n" for p in ("guides/a.md", "guides/b.md", "guides/index.md",
+PAGES = {p: "# P\n" for p in ("index.md", "guides/a.md", "guides/b.md", "guides/index.md",
                                "rules/index.md", "cli/index.md")}
 SECTIONS = {
     "inputs": "Lede of {{count}} formats.",
@@ -624,3 +624,11 @@ def test_the_built_page_carries_the_plain_install_line(real) -> None:
     page = starlight.home_page(real, "v3")
     assert '<code id="install">uv tool install slopvac</code>' in page
     assert 'data-copy="install"' in page
+
+
+def test_the_landing_page_takes_the_dark_band_colours_from_the_shared_tokens() -> None:
+    styles = ROOT / "site" / "src" / "styles"
+    tokens = dict(re.findall(r"--(night[\w-]*): *(#[0-9a-fA-F]{3,8})", (styles / "tokens.css").read_text()))
+    assert tokens
+    literals = {v.lower() for v in re.findall(r"#[0-9a-fA-F]{3,8}\b", (styles / "landing.css").read_text())}
+    assert literals & {v.lower() for v in tokens.values()} == set()

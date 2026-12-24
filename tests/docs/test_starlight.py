@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
 import rules_listing
+import starlight
 
 REAL_SCHEMAS = ROOT / "schemas" / "v3"
 PREFIX = build_site.load_site().schema_base
@@ -136,3 +137,16 @@ def test_pack_pages_keep_the_published_packs_urls(shared_site: Path) -> None:
     page = _page(shared_site, "plugins/bundled/demo/index.md")
     assert "(../../manifest/)" in page
     assert "(../../protocol/)" in page
+
+
+@pytest.mark.parametrize("base", ["/", "/slopvac/"], ids=["root-base", "pages-base"])
+def test_a_sidebar_link_with_a_fragment_keeps_the_slash_before_the_hash(base):
+    # Starlight prefixes the site base to the link; the generated link stays base-free
+    # and keeps the slash, so the built href is `<base>v3/guides/quick-start/#step`.
+    item = {"label": "Create a config", "target": "guides/quick-start.md#step-1-create-a-config"}
+    link = starlight._sidebar_item(item, "v3")["link"]
+    assert link == "/v3/guides/quick-start/#step-1-create-a-config"
+    assert "/#" in link
+    built = base.rstrip("/") + link
+    assert built.startswith(base.rstrip("/") + "/v3/")
+    assert "/#step-1-create-a-config" in built

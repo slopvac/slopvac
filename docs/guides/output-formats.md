@@ -1,3 +1,8 @@
+---
+section: guides
+order: 40
+---
+
 # Choose an output format
 
 `slopvac lint` writes one report in the format you pick. The field-level contract is [lint-report.md](../contract/lint-report.md). The flags are in the [command-line reference](../reference/cli.md).

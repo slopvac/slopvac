@@ -1,3 +1,9 @@
+---
+section: guides
+order: 50
+label: Report through reviewdog
+---
+
 # Set up reviewdog review comments
 
 The slopvac action can post findings as pull request review comments. A same-repository pull request needs one workflow. A fork pull request has a read-only token, so it needs two: one lints without write access, and one posts. This guide gives both. The input and report reference is [github-action.md](../ci/github-action.md).

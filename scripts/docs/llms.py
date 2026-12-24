@@ -11,6 +11,7 @@ Unshipped features stay out: a page that names one is refused (see ``FORBIDDEN``
 
 from __future__ import annotations
 
+import json
 import posixpath
 import re
 from collections.abc import Collection, Sequence
@@ -19,6 +20,7 @@ from urllib.parse import urlsplit
 import capabilities
 import guide_pages
 import mdlinks
+import nav
 
 Pages = dict[str, str]
 
@@ -102,8 +104,13 @@ def _title(text: str) -> str:
 
 
 def _guide_pages(pages: Pages) -> list[str]:
-    slugs = [p[len("guides/"):-3] for p in pages if p.startswith("guides/") and p != "guides/index.md"]
-    return [f"guides/{s}.md" for s in sorted(slugs, key=guide_pages._order)]
+    """The guide pages in the order of the site navigation (``nav.json``), the rest by path."""
+    guides = sorted(p for p in pages if p.startswith("guides/") and p != "guides/index.md")
+    order: list[str] = []
+    if nav.NAV_FILE in pages:
+        for section in json.loads(pages[nav.NAV_FILE])["sections"]:
+            order += [i["target"] for i in section["items"] if i["target"] in guides]
+    return [*order, *(p for p in guides if p not in order)]
 
 
 def effective_site_url(site_url: str, docs_base: str | None) -> str:
