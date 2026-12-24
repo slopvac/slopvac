@@ -2,4 +2,4 @@ args: lint --format text --stdin --language python
 exit: Some(2)
 --- stdout
 --- stderr
-error[usage]: --language "python" is not valid for mode prose. Valid values: html, markdown, mdx, rst, text.
+error[usage]: --language "python" is not valid for mode prose, set by the default. Valid values: html, markdown, mdx, rst, text.

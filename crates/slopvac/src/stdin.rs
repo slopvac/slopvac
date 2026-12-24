@@ -7,6 +7,7 @@ use clap::ArgMatches;
 
 use crate::cli_messages::IoMessage;
 use crate::errors::{Cause, CliError};
+use crate::lint_settings::ModeOrigin;
 use crate::redact::STDIN_NAME;
 
 /// Languages `--language` accepts in prose mode.
@@ -58,12 +59,53 @@ pub struct StdinPlan {
     pub language: String,
 }
 
-/// Validate the options given with `--stdin`.
+/// Validate the options given with `--stdin` that need no mode, and the language. With
+/// `--mode` the language must fit that mode. Without it the mode comes from the root config,
+/// which is not read yet, so a language that fits neither mode is refused here, before any
+/// report can be delivered, and [`plan`] checks it against the mode later.
 ///
 /// # Errors
-/// A `usage` error for targets, file-only options, or a language that does
-/// not fit the mode.
-pub fn plan(m: &ArgMatches) -> Result<StdinPlan, CliError> {
+/// A `usage` error for targets or file-only options, or for a language that does not fit.
+pub fn check(m: &ArgMatches) -> Result<(), CliError> {
+    options(m)?;
+    if let Some(mode) = crate::run::flag_mode(m) {
+        return plan(m, mode, ModeOrigin::Flag).map(drop);
+    }
+    if let Some(language) = m.get_one::<String>("language")
+        && !COMMENT_LANGUAGES.contains(&language.as_str())
+        && !PROSE_LANGUAGES.contains(&language.as_str())
+    {
+        let mut valid: Vec<&str> = COMMENT_LANGUAGES
+            .iter()
+            .chain(PROSE_LANGUAGES.iter())
+            .copied()
+            .collect();
+        valid.sort_unstable();
+        valid.dedup();
+        return Err(IoMessage::usage(&IoMessage::StdinLanguageUnknown {
+            language: format!("{language:?}"),
+            valid: valid.join(", "),
+        }));
+    }
+    Ok(())
+}
+
+/// Validate the options given with `--stdin` and the language against the run's `mode`, which
+/// `origin` says where it came from.
+///
+/// # Errors
+/// A `usage` error for targets, file-only options, or a language that does not fit the mode.
+pub fn plan(
+    m: &ArgMatches,
+    mode: slopvac_engine::Mode,
+    origin: ModeOrigin,
+) -> Result<StdinPlan, CliError> {
+    options(m)?;
+    let code_comments = mode == slopvac_engine::Mode::CodeComments;
+    plan_for(m, code_comments, origin)
+}
+
+fn options(m: &ArgMatches) -> Result<(), CliError> {
     if m.get_many::<std::path::PathBuf>("targets").is_some() {
         return Err(IoMessage::usage(&IoMessage::StdinPathGiven));
     }
@@ -81,10 +123,19 @@ pub fn plan(m: &ArgMatches) -> Result<StdinPlan, CliError> {
             return Err(IoMessage::usage(&sentence));
         }
     }
-    let code_comments = m.get_one::<String>("mode").map(String::as_str) == Some("code-comments");
+    Ok(())
+}
+
+fn plan_for(
+    m: &ArgMatches,
+    code_comments: bool,
+    origin: ModeOrigin,
+) -> Result<StdinPlan, CliError> {
     let language = m.get_one::<String>("language");
     if code_comments && language.is_none() {
-        return Err(IoMessage::usage(&IoMessage::StdinLanguageRequired));
+        return Err(IoMessage::usage(&IoMessage::StdinLanguageRequired {
+            origin: origin.describe().to_owned(),
+        }));
     }
     let language = language.map_or("markdown", String::as_str);
     let (mode, valid): (&'static str, &[&str]) = if code_comments {
@@ -96,6 +147,7 @@ pub fn plan(m: &ArgMatches) -> Result<StdinPlan, CliError> {
         return Err(IoMessage::usage(&IoMessage::StdinLanguageInvalid {
             language: format!("{language:?}"),
             mode: mode.to_owned(),
+            origin: origin.describe().to_owned(),
             valid: valid.join(", "),
         }));
     }

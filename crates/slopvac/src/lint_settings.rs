@@ -61,6 +61,121 @@ pub struct Overrides {
     pub disable: Vec<String>,
     /// `--locale`: the spelling locale, above every layer.
     pub locale: Option<String>,
+    /// The mode of the run: `--mode`, else the `mode` of the root config, else prose. One value
+    /// for every file, so a nested config's `mode` is not read.
+    pub mode: Option<slopvac_engine::Mode>,
+}
+
+/// Where the mode of a run came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeOrigin {
+    /// `--mode`.
+    Flag,
+    /// The `mode` key of the root config.
+    Config,
+    /// Neither: the default, prose.
+    Default,
+}
+
+impl ModeOrigin {
+    /// How a message names the origin.
+    #[must_use]
+    pub const fn describe(self) -> &'static str {
+        match self {
+            Self::Flag => "--mode",
+            Self::Config => "the mode key of the config",
+            Self::Default => "the default",
+        }
+    }
+}
+
+/// The mode of a run, read once: `--mode`, else the `mode` key of the root config, else prose.
+/// One value for every file, so a nested config's `mode` is not read.
+#[derive(Debug, Clone)]
+pub struct RunMode {
+    /// The mode.
+    pub mode: slopvac_engine::Mode,
+    /// Where it came from.
+    pub origin: ModeOrigin,
+    /// The `--explain-config` entry of the `mode` key for every input of the run.
+    entry: slopvac_config::Explained,
+}
+
+impl RunMode {
+    /// The mode that `flag` names, else the one the root `config` sets, else prose.
+    #[must_use]
+    pub fn new(flag: Option<slopvac_engine::Mode>, config: Option<&LoadedConfig>) -> Self {
+        let (mode, origin, entry) = match flag {
+            Some(mode) => {
+                let entry = mode_entry(mode, slopvac_config::bare_source(ConfigLayer::Cli));
+                (mode, ModeOrigin::Flag, entry)
+            }
+            None => config.map_or_else(Self::default_entry, Self::from_config),
+        };
+        Self {
+            mode,
+            origin,
+            entry,
+        }
+    }
+
+    /// Prose, with no config to say otherwise.
+    fn default_entry() -> (slopvac_engine::Mode, ModeOrigin, slopvac_config::Explained) {
+        let mode = slopvac_engine::Mode::Prose;
+        let entry = mode_entry(mode, slopvac_config::bare_source(ConfigLayer::Core));
+        (mode, ModeOrigin::Default, entry)
+    }
+
+    fn from_config(
+        config: &LoadedConfig,
+    ) -> (slopvac_engine::Mode, ModeOrigin, slopvac_config::Explained) {
+        let resolved = resolve(config, Path::new(""), &DocumentLayers::default(), presets());
+        let Some(entry) = resolved.explain().into_iter().find(|e| e.path == "mode") else {
+            return Self::default_entry();
+        };
+        let mode = match entry.value.as_str() {
+            Some("code-comments") => slopvac_engine::Mode::CodeComments,
+            _ => slopvac_engine::Mode::Prose,
+        };
+        let origin = if entry.source.layer == ConfigLayer::Core {
+            ModeOrigin::Default
+        } else {
+            ModeOrigin::Config
+        };
+        (mode, origin, entry)
+    }
+
+    /// Run `f`, with every `--explain-config` entry of `mode` in it showing this run's mode and
+    /// where it came from, not the value of the config nearest to the input.
+    pub fn explaining<R>(&self, f: impl FnOnce() -> R) -> R {
+        struct Restore(Option<slopvac_config::Explained>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                RUN_MODE_ENTRY.with(|cell| *cell.borrow_mut() = self.0.take());
+            }
+        }
+        let _restore = Restore(RUN_MODE_ENTRY.with(|cell| cell.replace(Some(self.entry.clone()))));
+        f()
+    }
+}
+
+thread_local! {
+    /// The `mode` entry that [`explain`] shows, set by [`RunMode::explaining`].
+    static RUN_MODE_ENTRY: std::cell::RefCell<Option<slopvac_config::Explained>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+fn mode_entry(mode: slopvac_engine::Mode, source: ConfigSource) -> slopvac_config::Explained {
+    let name = match mode {
+        slopvac_engine::Mode::CodeComments => "code-comments",
+        slopvac_engine::Mode::Prose => "prose",
+    };
+    slopvac_config::Explained {
+        path: "mode".to_owned(),
+        value: Json::from(name),
+        source,
+        overridden: Vec::new(),
+    }
 }
 
 const LEGACY: [(&str, &str); 6] = [
@@ -1036,6 +1151,13 @@ pub fn genre_assignments(config: &LoadedConfig) -> Vec<GenreAssignment> {
 /// `qualified_to_core`); when such a key names no entry it shows as the preset's author wrote it.
 pub(crate) fn explain(resolved: &Resolved, catalog: &Catalog) -> Vec<slopvac_config::Explained> {
     let mut explained = explain_layers(resolved, catalog);
+    RUN_MODE_ENTRY.with(|cell| {
+        if let Some(run) = cell.borrow().as_ref()
+            && let Some(entry) = explained.iter_mut().find(|e| e.path == "mode")
+        {
+            *entry = run.clone();
+        }
+    });
     add_profile_thresholds(&mut explained);
     explained
 }
@@ -1359,6 +1481,9 @@ fn base_settings(
         genre,
     );
     settings.config_sources = sources;
+    if let Some(mode) = cli.mode {
+        settings.mode = mode;
+    }
     settings.genre_settings = resolved.genre_settings();
     apply_thresholds(&mut settings, profile, resolved, cli);
     settings.severity_shift = severity_shift(resolved);

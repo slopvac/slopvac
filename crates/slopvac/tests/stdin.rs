@@ -174,15 +174,19 @@ fn rejected_combinations_are_usage_errors() {
         (&["--open"], "--open is not supported with --stdin."),
         (
             &["--mode", "code-comments"],
-            "--language is required with --stdin --mode code-comments.",
+            "--language is required with --stdin in code-comments mode, set by --mode.",
         ),
         (
             &["--language", "unknown"],
-            "--language \"unknown\" is not valid for mode prose. Valid values: html, markdown, mdx, rst, text.",
+            "--language \"unknown\" is not valid for any mode. Valid values: c, clojure, cpp, csharp, css, dart, elixir, fsharp, go, haskell, html, java, javascript, julia, kotlin, less, lua, markdown, mdx, perl, php, powershell, proto, python, r, rst, ruby, rust, scala, scss, shell, swift, text, toml, typescript.",
         ),
         (
             &["--mode", "prose", "--language", "python"],
-            "not valid for mode prose",
+            "not valid for mode prose, set by --mode",
+        ),
+        (
+            &["--language", "python"],
+            "not valid for mode prose, set by the default",
         ),
         (
             &["--mode", "code-comments", "--language", "markdown"],

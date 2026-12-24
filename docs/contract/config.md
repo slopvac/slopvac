@@ -57,6 +57,8 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 
 `guidance`, `network`, `review`, `plugins`, `index`, `formats`, `hooks`, `styles`, `extends`, `frontmatter`, `mode` and `exclude` apply to the whole run or to file selection. They are not part of the `Settings` patch. An `[[overrides]]` or `[[genres]]` block that names one is an error, and so is a front matter field of that name. 2.x already rejected `guidance` in an override (`Override._reject_guidance`). 3.0 extends the rule to the other tables.
 
+`mode` is read once per run. The run takes it from its root config, the `--config` file or else the config nearest the working directory, with that config's `extends`, which is the config that supplies the plugins. `--mode` on the command line wins over the key, and `prose` applies when neither is set. A run that sets the key behaves as the same run with the matching `--mode`: discovery, the files it reads, standard input and the rules that apply all follow that one mode. A `mode` in a nested config is ignored without a notice, as is a nested `plugins` list. `--explain-config` shows the mode of the run, with the layer that set it, for every input, so a file under a nested config shows the root's mode, not its own.
+
 #### 1.3.1 Plugins
 
 `[[plugins]]` lists every data plugin and code plugin that the project uses, in one array. Each entry has `id`, `source` and an optional `version` requirement. The config does not state the kind: the plugin manifest declares it, and the lockfile records it (plugins.md, section 2).

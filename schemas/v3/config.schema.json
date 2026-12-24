@@ -738,7 +738,7 @@
     },
     "mode": {
       "default": "prose",
-      "description": "Input surface.",
+      "description": "Input surface of the run: `prose` reads prose documents and `code-comments` reads the comments of source files. Read once per run from the root config, and `--mode` on the command line wins. A nested config's `mode` is ignored.",
       "enum": [
         "prose",
         "code-comments"

@@ -1,0 +1,543 @@
+//! The `mode` key of the root `slopvac.toml` sets the mode of the run, and `--mode` on the
+//! command line wins over it (`docs/contract/config.md`). A run with the key behaves as the
+//! same run with the matching `--mode`, so each test compares the two reports.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "test code: a panic is a failed test"
+)]
+
+use std::fs;
+use std::path::Path;
+
+use assert_cmd::Command;
+use rstest::rstest;
+use serde_json::Value;
+
+mod support;
+
+const BARE: &str = "schema_version = 3\n";
+const COMMENTS: &str = "schema_version = 3\nmode = \"code-comments\"\n";
+const PROSE: &str = "schema_version = 3\nmode = \"prose\"\n";
+
+fn slopvac() -> Command {
+    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1");
+    cmd.current_dir(support::neutral_dir());
+    for var in [
+        "SLOPVAC_OFFLINE",
+        "SLOPVAC_LOG",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+    ] {
+        cmd.env_remove(var);
+    }
+    cmd.env("NO_COLOR", "1");
+    cmd
+}
+
+/// A directory holding one source file and one Markdown file, under `config`.
+fn project(config: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write(dir.path(), "a.py", "# A comment.\nx = 1\n");
+    write(dir.path(), "b.md", "# Title\n\nA sentence.\n");
+    write(dir.path(), "slopvac.toml", config);
+    dir
+}
+
+fn write(dir: &Path, rel: &str, text: &str) {
+    let path = dir.join(rel);
+    fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+    fs::write(path, text).expect("write");
+}
+
+/// What a run printed: its exit code, the JSON report and standard error.
+struct Run {
+    code: Option<i32>,
+    report: Value,
+    stderr: String,
+}
+
+impl Run {
+    /// The paths of the linted documents, in report order.
+    fn paths(&self) -> Vec<String> {
+        self.report["documents"]
+            .as_array()
+            .expect("documents")
+            .iter()
+            .map(|d| d["path"].as_str().expect("path").to_owned())
+            .collect()
+    }
+
+    /// The run finished: exit 2 is an incomplete run.
+    fn assert_complete(&self) {
+        assert_ne!(self.code, Some(2), "incomplete run: {}", self.stderr);
+    }
+}
+
+fn run(root: &Path, args: &[&str], stdin: Option<&str>) -> Run {
+    let mut cmd = slopvac();
+    cmd.current_dir(root)
+        .args(["lint", "--format", "json"])
+        .args(args);
+    if let Some(text) = stdin {
+        cmd.write_stdin(text);
+    }
+    let out = cmd.output().expect("run");
+    Run {
+        code: out.status.code(),
+        report: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
+        stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+    }
+}
+
+fn mode_line(mode: &str) -> String {
+    format!("{BARE}mode = \"{mode}\"\n")
+}
+
+/// The run with the key and no flag, then the run with the flag and no key: the same report.
+fn assert_key_matches_flag(mode: &str, args: &[&str], stdin: Option<&str>) -> Run {
+    let keyed = project(&mode_line(mode));
+    let flagged = project(BARE);
+    let mut with_flag = vec!["--mode", mode];
+    with_flag.extend_from_slice(args);
+    let by_key = run(keyed.path(), args, stdin);
+    let by_flag = run(flagged.path(), &with_flag, stdin);
+    by_key.assert_complete();
+    by_flag.assert_complete();
+    assert_eq!(by_key.code, by_flag.code);
+    assert_eq!(by_key.report, by_flag.report);
+    assert_eq!(by_key.stderr, by_flag.stderr);
+    by_key
+}
+
+#[test]
+fn no_mode_reads_prose() {
+    let dir = project(BARE);
+    let got = run(dir.path(), &["."], None);
+    got.assert_complete();
+    assert_eq!(got.paths(), ["b.md"]);
+}
+
+#[rstest]
+#[case::prose("prose", "b.md")]
+#[case::code_comments("code-comments", "a.py,slopvac.toml")]
+fn the_root_config_mode_behaves_as_the_flag(#[case] mode: &str, #[case] read: &str) {
+    let got = assert_key_matches_flag(mode, &["."], None);
+    assert_eq!(got.paths().join(","), read);
+}
+
+#[rstest]
+#[case::comments_key_prose_flag(COMMENTS, "prose", "b.md")]
+#[case::prose_key_comments_flag(PROSE, "code-comments", "a.py,slopvac.toml")]
+fn the_flag_overrides_the_config_mode(
+    #[case] config: &str,
+    #[case] flag: &str,
+    #[case] read: &str,
+) {
+    let dir = project(config);
+    let got = run(dir.path(), &["--mode", flag, "."], None);
+    got.assert_complete();
+    assert_eq!(got.paths().join(","), read);
+    // The same run over a project that sets the flag's mode, with no flag.
+    let plain = project(&mode_line(flag));
+    let expected = run(plain.path(), &["."], None);
+    assert_eq!(got.report, expected.report);
+}
+
+#[test]
+fn a_nested_config_mode_is_ignored() {
+    let dir = project(BARE);
+    write(dir.path(), "sub/slopvac.toml", COMMENTS);
+    write(dir.path(), "sub/c.py", "# A comment.\nx = 1\n");
+    write(dir.path(), "sub/d.md", "# Title\n\nA sentence.\n");
+    let got = run(dir.path(), &["."], None);
+    got.assert_complete();
+    assert_eq!(got.paths(), ["b.md", "sub/d.md"]);
+}
+
+#[rstest]
+#[case::prose("prose", None, "# Title\n\nA sentence.\n")]
+#[case::code_comments("code-comments", Some("python"), "# A comment.\nx = 1\n")]
+fn stdin_takes_the_root_config_mode(
+    #[case] mode: &str,
+    #[case] language: Option<&str>,
+    #[case] text: &str,
+) {
+    let mut args = vec!["--stdin"];
+    if let Some(language) = language {
+        args.extend(["--language", language]);
+    }
+    let got = assert_key_matches_flag(mode, &args, Some(text));
+    assert_eq!(got.paths().len(), 1, "{:?}", got.report);
+}
+
+#[test]
+fn stdin_under_a_comments_config_needs_a_language_as_the_flag_does() {
+    let keyed = project(COMMENTS);
+    let flagged = project(BARE);
+    let by_key = run(keyed.path(), &["--stdin"], Some("# Title\n"));
+    let by_flag = run(
+        flagged.path(),
+        &["--mode", "code-comments", "--stdin"],
+        Some("# Title\n"),
+    );
+    assert_eq!(by_key.code, Some(2));
+    assert_eq!(by_key.code, by_flag.code);
+    // The message names the mode and what set it: the key, or the flag that was given.
+    assert!(
+        by_key
+            .stderr
+            .contains("in code-comments mode, set by the mode key of the config"),
+        "{}",
+        by_key.stderr
+    );
+    assert!(
+        by_flag
+            .stderr
+            .contains("in code-comments mode, set by --mode"),
+        "{}",
+        by_flag.stderr
+    );
+}
+
+#[test]
+fn a_language_the_config_mode_refuses_names_the_key_not_the_flag() {
+    let dir = project(COMMENTS);
+    let got = run(
+        dir.path(),
+        &["--stdin", "--language", "markdown"],
+        Some("# Title\n"),
+    );
+    assert_eq!(got.code, Some(2));
+    assert!(
+        got.stderr
+            .contains("is not valid for mode code-comments, set by the mode key of the config"),
+        "{}",
+        got.stderr
+    );
+    assert!(!got.stderr.contains("--mode"), "{}", got.stderr);
+}
+
+/// A language that fits no mode is refused before a report is delivered, even when the config
+/// does not load: the sentinel report stays as it was, and nothing reaches standard output.
+#[test]
+fn a_language_of_no_mode_is_a_usage_error_that_writes_no_report() {
+    let dir = project("this is = not [valid toml\n");
+    let sentinel = b"sentinel report\n";
+    fs::write(dir.path().join("report.json"), sentinel).expect("sentinel");
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args([
+            "lint",
+            "--stdin",
+            "--language",
+            "not-a-language",
+            "--format",
+            "json",
+            "--out",
+            "report.json",
+        ])
+        .write_stdin("text\n")
+        .output()
+        .expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("error[usage]"), "{stderr}");
+    assert!(
+        out.stdout.is_empty(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(
+        fs::read(dir.path().join("report.json")).expect("read"),
+        sentinel
+    );
+}
+
+#[test]
+fn the_flag_sets_the_stdin_mode_over_the_config() {
+    let dir = project(COMMENTS);
+    let got = run(
+        dir.path(),
+        &["--mode", "prose", "--stdin"],
+        Some("# Title\n\nA sentence.\n"),
+    );
+    got.assert_complete();
+    assert_eq!(got.paths().len(), 1, "{:?}", got.report);
+}
+
+/// A Python file that is a symlink to a Markdown file, and the Markdown file itself.
+fn alias_project(config: &str) -> tempfile::TempDir {
+    let dir = project(config);
+    write(dir.path(), "real.md", "# Title\n\nA sentence.\n");
+    std::os::unix::fs::symlink("real.md", dir.path().join("alias.py")).expect("symlink");
+    dir
+}
+
+#[rstest]
+#[case::prose_alias_first("prose", ["alias.py", "real.md"])]
+#[case::prose_alias_last("prose", ["real.md", "alias.py"])]
+#[case::comments_alias_first("code-comments", ["alias.py", "real.md"])]
+#[case::comments_alias_last("code-comments", ["real.md", "alias.py"])]
+fn named_operands_that_share_a_file_behave_as_with_the_flag(
+    #[case] mode: &str,
+    #[case] operands: [&str; 2],
+) {
+    let keyed = alias_project(&mode_line(mode));
+    let flagged = alias_project(BARE);
+    let by_key = run(keyed.path(), &operands, None);
+    let by_flag = run(
+        flagged.path(),
+        &["--mode", mode, operands[0], operands[1]],
+        None,
+    );
+    assert_eq!(by_key.code, by_flag.code);
+    assert_eq!(by_key.report, by_flag.report);
+    assert_eq!(by_key.stderr, by_flag.stderr);
+}
+
+/// `.` names `report.toml` as an input in code-comments mode, so the guard refuses the run and
+/// leaves the file as it was. In prose mode the file is no input and the report replaces it.
+#[rstest]
+#[case::key("code-comments", false)]
+#[case::prose_key("prose", true)]
+fn the_out_guard_sees_the_inputs_of_the_mode_key(#[case] mode: &str, #[case] delivered: bool) {
+    let dir = project(&mode_line(mode));
+    let sentinel = b"schema_version = 3\n# sentinel\n";
+    fs::write(dir.path().join("report.toml"), sentinel).expect("sentinel");
+    let got = run(dir.path(), &[".", "--out", "report.toml"], None);
+    let after = fs::read(dir.path().join("report.toml")).expect("read");
+    if delivered {
+        got.assert_complete();
+        assert_ne!(after, sentinel);
+    } else {
+        assert_eq!(got.code, Some(2), "{}", got.stderr);
+        assert!(got.stderr.contains("out-names-input"), "{}", got.stderr);
+        assert_eq!(after, sentinel);
+    }
+}
+
+/// With `--mode` the guard sees the same inputs as with the key.
+#[test]
+fn the_out_guard_sees_the_inputs_of_the_flag() {
+    let dir = project(BARE);
+    let sentinel = b"schema_version = 3\n# sentinel\n";
+    fs::write(dir.path().join("report.toml"), sentinel).expect("sentinel");
+    let got = run(
+        dir.path(),
+        &["--mode", "code-comments", ".", "--out", "report.toml"],
+        None,
+    );
+    assert_eq!(got.code, Some(2), "{}", got.stderr);
+    assert!(got.stderr.contains("out-names-input"), "{}", got.stderr);
+    assert_eq!(
+        fs::read(dir.path().join("report.toml")).expect("read"),
+        sentinel
+    );
+}
+
+/// The `mode` setting of every input of `lint --explain-config --format json .`, as
+/// `(path, value, source layer, source file)`.
+fn explained_modes(root: &Path) -> Vec<(String, String, String, Option<String>)> {
+    let out = slopvac()
+        .current_dir(root)
+        .args(["lint", "--explain-config", "--format", "json", "."])
+        .output()
+        .expect("run");
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("json");
+    doc["inputs"]
+        .as_array()
+        .expect("inputs")
+        .iter()
+        .map(|input| {
+            let entry = input["settings"]
+                .as_array()
+                .expect("settings")
+                .iter()
+                .find(|s| s["key"] == "mode")
+                .expect("mode setting");
+            (
+                input["path"].as_str().expect("path").to_owned(),
+                entry["value"].as_str().expect("value").to_owned(),
+                entry["source"]["layer"].as_str().expect("layer").to_owned(),
+                entry["source"]["file"].as_str().map(str::to_owned),
+            )
+        })
+        .collect()
+}
+
+/// `--explain-config` shows the mode the run uses and where it came from, for the files of a
+/// nested config too: that config's own `mode` does not apply.
+#[test]
+fn explain_config_shows_the_run_mode_and_its_origin() {
+    let dir = project(COMMENTS);
+    write(dir.path(), "sub/slopvac.toml", BARE);
+    write(dir.path(), "sub/c.py", "# A comment.\nx = 1\n");
+    let modes = explained_modes(dir.path());
+    assert!(modes.iter().any(|m| m.0 == "sub/c.py"), "{modes:?}");
+    for (path, value, layer, file) in &modes {
+        assert_eq!(value, "code-comments", "{path}");
+        assert_eq!(layer, "project", "{path}");
+        assert_eq!(file.as_deref(), Some("slopvac.toml"), "{path}");
+    }
+}
+
+#[test]
+fn explain_config_ignores_the_mode_of_a_nested_config() {
+    let dir = project(BARE);
+    write(dir.path(), "sub/slopvac.toml", COMMENTS);
+    write(dir.path(), "sub/d.md", "# Title\n\nA sentence.\n");
+    let modes = explained_modes(dir.path());
+    assert!(modes.iter().any(|m| m.0 == "sub/d.md"), "{modes:?}");
+    for (path, value, layer, file) in &modes {
+        assert_eq!(value, "prose", "{path}");
+        assert_eq!(layer, "core", "{path}");
+        assert_eq!(*file, None, "{path}");
+    }
+}
+
+/// A plugin rule that applies in code-comments mode only, as the `acme` data plugin.
+const PLUGIN_RULE: &str = r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"warning","applies_to":{"modes":["code-comments"]},"match":{"kind":"tokens","tokens":["zorbleflux"]},"citation":{"source":"s"}}]}"#;
+
+/// A project that lists the synced and trusted data plugin `acme`, under `config`, with the
+/// plugin's word in a comment of `a.py` and in `b.md`.
+fn plugin_project(config: &str) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    write(root, "a.py", "# A zorbleflux here.\nx = 1\n");
+    write(root, "b.md", "# Title\n\nA zorbleflux here.\n");
+    let manifest = "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+                    kind = \"data\"\n\n[provides]\ncategories = [\"categories/c.json\"]\n";
+    let archive = support::archive::targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("categories/c.json", PLUGIN_RULE.as_bytes()),
+    ]);
+    fs::create_dir_all(root.join("dist")).expect("mkdir");
+    fs::write(root.join("dist/acme.tar.gz"), &archive).expect("archive");
+    let digest = slopvac_plugins::oci::Digest::of(&archive);
+    let listed = "\n[[plugins]]\nid = \"acme\"\nsource = \"dist/acme.tar.gz\"\n";
+    write(root, "slopvac.toml", &format!("{config}{listed}"));
+    write(
+        root,
+        ".slopvac/plugins.lock",
+        &format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\nversion = \"1.0.0\"\n\
+             slopvac_api = 1\nsource = \"dist/acme.tar.gz\"\ndigest = \"{digest}\"\n"
+        ),
+    );
+    for args in [["plugins", "sync"], ["plugins", "trust"]] {
+        let mut cmd = plugin_cmd(root);
+        cmd.arg("--offline").args(args);
+        if args[1] == "trust" {
+            cmd.arg("acme");
+        }
+        cmd.assert().success();
+    }
+    dir
+}
+
+fn plugin_cmd(root: &Path) -> Command {
+    let home = root.join("home");
+    let mut cmd = slopvac();
+    cmd.current_dir(root)
+        .env("HOME", &home)
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_DATA_HOME", home.join("data"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env_remove("SLOPVAC_TRUST")
+        .env_remove("CI");
+    cmd
+}
+
+/// The rule ids of the findings of a plugin run.
+fn plugin_rules(root: &Path, args: &[&str], stdin: Option<&str>) -> Vec<String> {
+    let mut cmd = plugin_cmd(root);
+    cmd.args(["--offline", "lint", "--format", "json"])
+        .args(args);
+    if let Some(text) = stdin {
+        cmd.write_stdin(text);
+    }
+    let out = cmd.output().expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("report");
+    assert_ne!(
+        out.status.code(),
+        Some(2),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    report["documents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|d| d["findings"].as_array().into_iter().flatten())
+        .filter_map(|f| f["rule_id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+/// The rules of the settings, not only discovery, follow the mode: a rule that applies to
+/// code-comments mode fires under the key and under the flag, and in prose under neither.
+#[rstest]
+#[case::key(COMMENTS, &["."], true)]
+#[case::flag(BARE, &["--mode", "code-comments", "."], true)]
+#[case::prose_key(PROSE, &["."], false)]
+#[case::prose_flag(COMMENTS, &["--mode", "prose", "."], false)]
+fn a_rule_restricted_to_comments_follows_the_mode(
+    #[case] config: &str,
+    #[case] args: &[&str],
+    #[case] fires: bool,
+) {
+    let dir = plugin_project(config);
+    let rules = plugin_rules(dir.path(), args, None);
+    assert_eq!(rules.iter().any(|r| r == "acme:c.hit"), fires, "{rules:?}");
+}
+
+#[rstest]
+#[case::key(COMMENTS, &["--stdin", "--language", "python"], true)]
+#[case::flag(BARE, &["--mode", "code-comments", "--stdin", "--language", "python"], true)]
+#[case::prose_key(PROSE, &["--stdin", "--language", "markdown"], false)]
+fn a_stdin_rule_restricted_to_comments_follows_the_mode(
+    #[case] config: &str,
+    #[case] args: &[&str],
+    #[case] fires: bool,
+) {
+    let dir = plugin_project(config);
+    let text = if fires {
+        "# A zorbleflux here.\nx = 1\n"
+    } else {
+        "# Title\n\nA zorbleflux here.\n"
+    };
+    let rules = plugin_rules(dir.path(), args, Some(text));
+    assert_eq!(rules.iter().any(|r| r == "acme:c.hit"), fires, "{rules:?}");
+}
+
+#[test]
+fn a_migrated_2x_config_keeps_its_mode() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write(dir.path(), "a.py", "# A comment.\nx = 1\n");
+    write(dir.path(), "b.md", "# Title\n\nA sentence.\n");
+    write(dir.path(), "slopvac.toml", "mode = \"code-comments\"\n");
+    let out = slopvac()
+        .arg("migrate")
+        .arg(dir.path())
+        .args(["--write"])
+        .output()
+        .expect("run");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let migrated = fs::read_to_string(dir.path().join("slopvac.toml")).expect("config");
+    assert!(migrated.contains("schema_version"), "{migrated}");
+    let got = run(dir.path(), &["."], None);
+    got.assert_complete();
+    assert_eq!(got.paths(), ["a.py", "slopvac.toml"]);
+}

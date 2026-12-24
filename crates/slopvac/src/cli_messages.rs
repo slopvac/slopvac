@@ -140,19 +140,35 @@ pub(crate) enum IoMessage {
     #[code("cli-stdin-fix-unsupported")]
     #[text("--fix is not supported with --stdin because stdin has no file to write back to.")]
     StdinFixUnsupported,
-    /// `--stdin --mode code-comments` has no `--language`.
+    /// `--stdin` in code-comments mode has no `--language`.
     #[code("cli-stdin-language-required")]
-    #[text("--language is required with --stdin --mode code-comments.")]
-    StdinLanguageRequired,
-    /// `--language` does not fit the mode.
+    #[text("--language is required with --stdin in code-comments mode, set by {origin}.")]
+    StdinLanguageRequired {
+        /// What set the mode: `--mode`, the config key or the default.
+        origin: String,
+    },
+    /// `--language` does not fit the mode of the run.
     #[code("cli-stdin-language-invalid")]
-    #[text("--language {language} is not valid for mode {mode}. Valid values: {valid}.")]
+    #[text(
+        "--language {language} is not valid for mode {mode}, set by {origin}. Valid values: {valid}."
+    )]
     StdinLanguageInvalid {
         /// The value as the user wrote it, debug-quoted.
         language: String,
         /// The mode, one of two fixed names.
         mode: String,
+        /// What set the mode: `--mode`, the config key or the default.
+        origin: String,
         /// The accepted languages, comma separated.
+        valid: String,
+    },
+    /// `--language` fits no mode, so the mode need not be known to refuse it.
+    #[code("cli-stdin-language-unknown")]
+    #[text("--language {language} is not valid for any mode. Valid values: {valid}.")]
+    StdinLanguageUnknown {
+        /// The value as the user wrote it, debug-quoted.
+        language: String,
+        /// The languages of both modes, comma separated.
         valid: String,
     },
     /// Standard input is over the document size cap.
