@@ -49,44 +49,67 @@ def test_the_shipped_rule_text_passes() -> None:
     assert gate.problems(_corpus(), _frozen(), base=None) == []
 
 
+# The negative controls run on a small synthetic corpus, not the live list, so they hold when
+# the bulk rewrite empties that list. Both listed ids are in INITIAL, so the list may hold them.
+FIRST, SECOND = sorted(gate.INITIAL)[:2]
+CORPUS: tuple[gate.Rule, ...] = (
+    _planted(FIRST, "a; b"),
+    _planted(SECOND, "c; d"),
+    _planted("core:x.clean", "clean"),
+)
+LISTED = (FIRST, SECOND)
+
+
+def _fix_first(corpus: tuple[gate.Rule, ...]) -> tuple[gate.Rule, ...]:
+    return tuple(r if r[0] != FIRST else _planted(FIRST, "fixed") for r in corpus)
+
+
+def test_the_synthetic_corpus_passes() -> None:
+    assert gate.problems(CORPUS, LISTED, base=list(LISTED)) == []
+    assert gate.problems(CORPUS, LISTED, base=None) == []
+
+
+def test_an_empty_list_passes_once_every_message_is_fixed() -> None:
+    # The state the bulk rewrite leaves: no offender and an empty list, at an empty base.
+    fixed = tuple(_planted(i, "fixed") for i in (FIRST, SECOND))
+    assert gate.problems(fixed, [], base=[]) == []
+    assert gate.problems(fixed, [], base=None) == []
+
+
 @pytest.mark.parametrize("field", ["what", "why"])
 def test_a_semicolon_in_what_or_why_fails(field: str) -> None:
-    corpus = (*_corpus(), ("core:x.planted", {"message": "m", field: "a; b"}))
-    assert gate.problems(corpus, _frozen(), None) == [
+    corpus = (*CORPUS, ("core:x.planted", {"message": "m", field: "a; b"}))
+    assert gate.problems(corpus, LISTED, None) == [
         f"core:x.planted: `{field}` holds a semicolon"
     ]
 
 
 def test_an_offender_outside_the_list_fails() -> None:
-    corpus = (*_corpus(), _planted("core:x.planted", "a; b"))
-    assert gate.problems(corpus, _frozen(), None) == [
+    corpus = (*CORPUS, _planted("core:x.planted", "a; b"))
+    assert gate.problems(corpus, LISTED, None) == [
         "core:x.planted: the message holds a semicolon and is not listed"
     ]
 
 
 def test_a_fixed_message_left_on_the_list_fails() -> None:
-    fixed = _frozen()[0]
-    corpus = tuple(r if r[0] != fixed else _planted(fixed, "fixed") for r in _corpus())
-    assert gate.problems(corpus, _frozen(), None) == [
-        f"{fixed}: listed, but the message no longer holds a semicolon"
+    assert gate.problems(_fix_first(CORPUS), LISTED, None) == [
+        f"{FIRST}: listed, but the message no longer holds a semicolon"
     ]
 
 
 def test_an_offender_added_with_its_id_fails() -> None:
-    corpus = (*_corpus(), _planted("core:x.planted", "a; b"))
-    frozen = sorted([*_frozen(), "core:x.planted"])
+    corpus = (*CORPUS, _planted("core:x.planted", "a; b"))
+    frozen = sorted([*LISTED, "core:x.planted"])
     want = ["core:x.planted: added to the list, which only shrinks"]
-    assert gate.problems(corpus, frozen, base=list(_frozen())) == want
+    assert gate.problems(corpus, frozen, base=list(LISTED)) == want
     assert gate.problems(corpus, frozen, base=None) == want
 
 
 def test_an_id_swapped_for_another_at_the_same_count_fails() -> None:
-    fixed = _frozen()[0]
-    corpus = tuple(r if r[0] != fixed else _planted(fixed, "fixed") for r in _corpus())
-    corpus = (*corpus, _planted("core:x.planted", "a; b"))
-    frozen = sorted([*_frozen()[1:], "core:x.planted"])
-    assert len(frozen) == len(_frozen())
-    assert gate.problems(corpus, frozen, base=list(_frozen())) == [
+    corpus = (*_fix_first(CORPUS), _planted("core:x.planted", "a; b"))
+    frozen = sorted([SECOND, "core:x.planted"])
+    assert len(frozen) == len(LISTED)
+    assert gate.problems(corpus, frozen, base=list(LISTED)) == [
         "core:x.planted: added to the list, which only shrinks"
     ]
 
@@ -94,15 +117,15 @@ def test_an_id_swapped_for_another_at_the_same_count_fails() -> None:
 def test_an_id_the_base_dropped_cannot_come_back() -> None:
     # The base fixed the first message. A later PR that breaks it again and relists it fails,
     # though INITIAL still holds the id.
-    base = list(_frozen()[1:])
-    assert gate.problems(_corpus(), _frozen(), base=base) == [
-        f"{_frozen()[0]}: added to the list, which only shrinks"
+    assert gate.problems(CORPUS, LISTED, base=[SECOND]) == [
+        f"{FIRST}: added to the list, which only shrinks"
     ]
 
 
 def test_an_unsorted_list_fails() -> None:
-    frozen = [*_frozen()[1:], _frozen()[0]]
-    assert gate.problems(_corpus(), frozen, None) == ["the list is not sorted, or repeats an id"]
+    assert gate.problems(CORPUS, [SECOND, FIRST], None) == [
+        "the list is not sorted, or repeats an id"
+    ]
 
 
 def test_the_initial_list_is_pinned_at_37_ids() -> None:
