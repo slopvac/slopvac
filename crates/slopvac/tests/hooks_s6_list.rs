@@ -72,6 +72,11 @@ fn list_prints_the_built_ins_then_each_listed_recipe() {
         .map(|r| r["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, slopvac_agents::harness::names());
+    // Independent oracle: the exact names, in listing order.
+    assert_eq!(
+        names,
+        ["agents", "codex", "pi", "omp", "kiro", "claude", "opencode"]
+    );
     // The harness name is what a user types; the hook id is the plugin's own name for it.
     let recipes: Vec<(&str, &str, &str)> = rows[builtins..]
         .iter()

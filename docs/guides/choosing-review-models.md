@@ -38,7 +38,7 @@ When more than one source names a model, slopvac compares the name from the firs
 
 ## Harnesses
 
-`slopvac setup` supports the harnesses `agents`, `codex`, `omp`, `kiro`, `claude` and `opencode`. Only `claude` and `opencode` have a reviewer agent file, so only they accept `setup --agent`. On any other harness, `setup --agent` is a usage error. For those harnesses slopvac installs the steering and the skill, and the reviewer is whatever fresh-context reviewer your harness starts. You choose that reviewer's model in the harness's own settings.
+`slopvac setup` supports the harnesses `agents`, `codex`, `pi`, `omp`, `kiro`, `claude` and `opencode`. Only `claude` and `opencode` have a reviewer agent file, so only they accept `setup --agent`. On any other harness, `setup --agent` is a usage error. For those harnesses slopvac installs the steering and the skill, and the reviewer is whatever fresh-context reviewer your harness starts. You choose that reviewer's model in the harness's own settings.
 
 ### OpenCode
 

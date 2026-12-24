@@ -13,6 +13,8 @@ Slopvac ships support for the harnesses below. The table comes from `slopvac set
 
 <!-- embed: harness-table -->
 
+The `pi` harness is the pi coding agent. It reads `AGENTS.md` and `.agents/skills`, so the built-in `pi` writes the same files as `agents`. `codex` writes them too, except that it targets a non-empty `AGENTS.override.md` when the project has one. A listed recipe that claims `pi` takes precedence: the bare `slopvac setup pi` then plans through the recipe and writes nothing by default. Run `slopvac setup agents` to select the built-in files explicitly.
+
 ## Install, check and remove
 
 `slopvac setup <harness>` installs by default, so it writes files as soon as you run it. When you only want to see whether the files are current, run it with `--check` first, which writes nothing. `--root` names the project directory to write into. `--remove` deletes the managed block and the skill again. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.

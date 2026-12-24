@@ -437,6 +437,8 @@ An automated checker (axe-core) finds only part of the WCAG 2.2 AA failures. The
 
 The shared definitions are `SchemaVersion` and `ApiVersion` in `schemas/v3/common.schema.json`. Section 3.2 defines their meaning.
 
+A bare `slopvac setup <harness>` goes to a listed recipe that claims the name, before any built-in harness that shares it. For `pi`, a listed recipe that claims it keeps the bare name, so `slopvac setup pi` plans through the recipe and writes nothing by default, and the built-in applies only when no listed recipe claims `pi`. `slopvac setup agents` selects the same built-in files explicitly. A `setup-harness-collision` refuses the bare name only for the harness that the colliding hooks claim: a collision for `zed` never blocks the built-in `pi`, and the plugin that collides never starts.
+
 `slopvac setup --format json` prints the setup document, and the schema is `setup-output`. It reports the `mode` and the harnesses of `--list`. For a built-in harness or a plugin recipe it reports each file with its `action`, `path`, `needs_allow_path` and `state`, plus `bytes` for a recipe plan and `diff` under `--diff`. The `mode` of a built-in install is `apply`. `state` is `kept` for a built-in skill that another harness still uses. A notice of a built-in run goes to standard error, so standard output holds the document alone. A consumer reads `state` and never parses the text report.
 
 The agent commands write two public JSON documents. `slopvac claims` prints the claims report by default. It lists the sentences a revision changed or added and the original sentences it dropped, and the schema is `claims`. `slopvac review` prints the review plan, and the schema is `review-plan`.

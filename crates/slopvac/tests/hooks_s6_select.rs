@@ -82,6 +82,23 @@ fn a_bare_name_that_a_built_in_harness_uses_never_reaches_the_plugin() {
     assert!(!w.exists("from-plugin.md"));
 }
 
+/// "A bare name works when exactly one listed recipe claims it" (boundary: `pi` is a built-in
+/// alias, and a listed recipe that claims it keeps the name; the plan stays read-only)
+#[test]
+fn a_listed_recipe_that_claims_pi_keeps_the_bare_name_over_the_built_in_alias() {
+    let w = World::new(
+        &[Plugin::new("acme").recipe("kit", &["pi"])],
+        &config(&["acme"], &["acme:kit"], ""),
+    );
+    w.plan("acme", "kit", &[write("from-plugin.md", "x\n")]);
+    let before = w.tree();
+    w.setup(&["pi"]).assert_ok();
+    assert_eq!(w.requests("acme").len(), 1, "the recipe was not asked");
+    assert_eq!(w.requests("acme")[0]["harness"], "pi");
+    assert_eq!(w.tree(), before, "a plan wrote files");
+    assert!(!w.exists("AGENTS.md") && !w.exists(".agents/skills"));
+}
+
 /// "`slopvac setup acme:zed` takes the qualified form." (boundary: the qualified form reaches
 /// a recipe whose harness a built-in also uses)
 #[test]
@@ -157,6 +174,39 @@ fn two_hooks_of_one_plugin_that_claim_a_harness_are_refused_before_any_spawn() {
         .assert_refused("setup-harness-collision");
     let qualified = w.setup(&["acme:zed", "--apply"]);
     assert_eq!(qualified.code, Some(2), "{}", qualified.stderr);
+    assert_eq!(w.spawns("acme"), 0);
+    assert_eq!(w.tree(), before);
+}
+
+/// "... refuse the bare name with `setup-harness-collision`" (scope: a collision for `zed`
+/// never blocks the built-in `pi`, and the invalid plugin never runs)
+#[test]
+fn a_collision_for_another_harness_does_not_block_the_built_in_pi() {
+    let w = World::new(
+        &[Plugin::new("acme")
+            .recipe("kit", &["zed"])
+            .recipe("kat", &["zed"])
+            .trust_if_loadable()],
+        &config(&["acme"], &["acme:kit", "acme:kat"], ""),
+    );
+    w.setup(&["pi"]).assert_ok();
+    assert!(w.exists("AGENTS.md") && w.exists(".agents/skills"));
+    assert_eq!(w.spawns("acme"), 0);
+}
+
+/// "... refuse the bare name with `setup-harness-collision`" (scope: two claims for `pi`
+/// refuse `setup pi` and write nothing)
+#[test]
+fn two_hooks_of_one_plugin_that_claim_pi_are_refused_without_writing() {
+    let w = World::new(
+        &[Plugin::new("acme")
+            .recipe("kit", &["pi"])
+            .recipe("kat", &["pi"])
+            .trust_if_loadable()],
+        &config(&["acme"], &["acme:kit", "acme:kat"], ""),
+    );
+    let before = w.tree();
+    w.setup(&["pi"]).assert_refused("setup-harness-collision");
     assert_eq!(w.spawns("acme"), 0);
     assert_eq!(w.tree(), before);
 }

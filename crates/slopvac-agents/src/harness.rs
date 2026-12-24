@@ -78,8 +78,8 @@ impl Harness {
 }
 
 /// Every supported harness, in listing order. `.agents/skills` is the shared
-/// skill location that agents, codex and opencode all read.
-pub const HARNESSES: [Harness; 6] = [
+/// skill location that agents, codex, pi and opencode all read.
+pub const HARNESSES: [Harness; 7] = [
     Harness {
         name: "agents",
         steering: "AGENTS.md",
@@ -88,6 +88,12 @@ pub const HARNESSES: [Harness; 6] = [
     },
     Harness {
         name: "codex",
+        steering: "AGENTS.md",
+        skills: Some(".agents/skills"),
+        agents: None,
+    },
+    Harness {
+        name: "pi",
         steering: "AGENTS.md",
         skills: Some(".agents/skills"),
         agents: None,
@@ -117,6 +123,16 @@ pub const HARNESSES: [Harness; 6] = [
         agents: Some((".opencode/agents", AgentFormat::Opencode)),
     },
 ];
+
+/// Built-in names added after recipes could already claim them. A listed recipe that claims one
+/// keeps the name; the built-in applies only when none does.
+const ALIASES: [&str; 1] = ["pi"];
+
+/// Whether `name` is a built-in alias that a listed recipe may claim first.
+#[must_use]
+pub fn is_alias(name: &str) -> bool {
+    ALIASES.contains(&name)
+}
 
 /// Look up a harness by name.
 #[must_use]

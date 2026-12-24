@@ -326,7 +326,8 @@ fn list_names_every_harness() {
         ..opts(dir.path(), "x")
     })
     .unwrap();
-    assert_eq!(r.lines.len(), 6);
+    assert_eq!(r.lines.len(), 7);
+    assert!(r.lines.iter().any(|l| l.starts_with("pi")));
     assert!(
         r.lines
             .iter()

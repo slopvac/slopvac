@@ -280,6 +280,16 @@ pub fn harness_collision(harness: &str, claimants: &[String]) -> String {
     .to_string()
 }
 
+/// Whether `message`, the text of a [`harness_collision`] refusal, is about `harness` and no
+/// other, so a collision for one harness never reads as one for another.
+#[must_use]
+pub fn harness_collision_concerns(message: &str, harness: &str) -> bool {
+    let probe = harness_collision(harness, &[]);
+    probe
+        .find("`: ")
+        .is_some_and(|end| message.contains(&probe[..=end]))
+}
+
 /// The code of [`harness_collision`], `setup-harness-collision`.
 #[must_use]
 pub fn harness_collision_code() -> &'static str {

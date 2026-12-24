@@ -185,7 +185,8 @@ fn load_config(m: &ArgMatches) -> Result<Option<std::sync::Arc<LoadedConfig>>, C
 ///
 /// # Errors
 /// `setup-harness-collision` when two listed hooks claim it, within one plugin (refused at its
-/// load) or across plugins, before any process starts.
+/// load) or across plugins, before any process starts. A collision for another harness is not
+/// one for this name.
 pub(crate) fn resolve_bare(m: &ArgMatches, harness: &str) -> Result<Option<String>, CliError> {
     let Some(config) = load_config(m)? else {
         return Ok(None);
@@ -197,26 +198,53 @@ pub(crate) fn resolve_bare(m: &ArgMatches, harness: &str) -> Result<Option<Strin
     let mut claimants: Vec<(String, String)> = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for route in &routes {
-        if !seen.insert(route.plugin.clone()) {
-            continue;
-        }
-        match plugin_host::declared_recipes(&route.plugin, &config) {
-            Ok(declared) => {
-                for (hook, claims) in declared {
-                    let listed = routes
-                        .iter()
-                        .any(|r| r.plugin == route.plugin && r.hook == hook);
-                    if listed && claims.iter().any(|c| c == harness) {
-                        claimants.push((route.plugin.clone(), hook));
-                    }
-                }
-            }
-            Err(e) if e.code == slopvac_plugin_loader::harness_collision_code() => return Err(e),
-            // Any other refusal is reported when the recipe runs; here it claims nothing.
-            Err(_) => {}
+        if seen.insert(route.plugin.clone()) {
+            claimants.extend(plugin_claims(&route.plugin, &routes, &config, harness)?);
         }
     }
-    match claimants.as_slice() {
+    single_claimant(&claimants, harness)
+}
+
+/// The listed recipe hooks of `plugin` that claim `harness`, as `(plugin, hook)` pairs.
+///
+/// # Errors
+/// The plugin's own `setup-harness-collision` when it concerns `harness`. Any other refusal,
+/// including a collision for another harness, is reported when the recipe runs; here it claims
+/// nothing, and the plugin never starts.
+fn plugin_claims(
+    plugin: &str,
+    routes: &[plugin_host::Route],
+    config: &LoadedConfig,
+    harness: &str,
+) -> Result<Vec<(String, String)>, CliError> {
+    match plugin_host::declared_recipes(plugin, config) {
+        Ok(declared) => Ok(declared
+            .into_iter()
+            .filter(|(hook, claims)| {
+                claims.iter().any(|c| c == harness)
+                    && routes.iter().any(|r| r.plugin == plugin && &r.hook == hook)
+            })
+            .map(|(hook, _)| (plugin.to_owned(), hook))
+            .collect()),
+        Err(e)
+            if e.code == slopvac_plugin_loader::harness_collision_code()
+                && slopvac_plugin_loader::harness_collision_concerns(&e.message, harness) =>
+        {
+            Err(e)
+        }
+        Err(_) => Ok(Vec::new()),
+    }
+}
+
+/// The one recipe that claims `harness`, if any.
+///
+/// # Errors
+/// `setup-harness-collision` when more than one listed hook claims it.
+fn single_claimant(
+    claimants: &[(String, String)],
+    harness: &str,
+) -> Result<Option<String>, CliError> {
+    match claimants {
         [] => Ok(None),
         [(plugin, _)] => Ok(Some(format!("{plugin}:{harness}"))),
         many => {

@@ -156,7 +156,7 @@ EOF
 ls -A | grep -c -E '^(AGENTS.md|CLAUDE.md|\.agents)$' || true
 ```
 
-- **Expect:** `exit=0` and `3 list 0`. Then one line for each harness, in this order: `agents built-in 2 0`, `codex built-in 2 0`, `omp built-in 2 0`, `kiro built-in 2 0`, `claude built-in 3 1` and `opencode built-in 3 1`: only `claude` and `opencode` list a reviewer agent file under an `agents/` directory. The last count is `0`: `--list` writes nothing.
+- **Expect:** `exit=0` and `3 list 0`. Then one line for each harness, in this order: `agents built-in 2 0`, `codex built-in 2 0`, `pi built-in 2 0`, `omp built-in 2 0`, `kiro built-in 2 0`, `claude built-in 3 1` and `opencode built-in 3 1`: only `claude` and `opencode` list a reviewer agent file under an `agents/` directory. The last count is `0`: `--list` writes nothing.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--list`, `--format`), `docs/contract/policies.md` line 435 (`setup --format json` prints the `setup-output` document; a consumer reads `state` and never parses the text report), `schemas/v3/setup-output.schema.json`. Behaviour of 3.0 after #1618.
 
 ### S7 -- Install steering into a project {#S7}
@@ -191,7 +191,7 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 J="$JROOT/work/j10"
 sv_run "list" "$J/list.json" "$SLOPVAC" setup --list --format json; list_rc=$sv_rc
 want() { "$VENV/bin/python" -c 'import json,sys; [print(f) for h in json.load(open(sys.argv[1]))["harnesses"] if h["name"] == sys.argv[2] for f in sorted(h["files"]) if sys.argv[3] == "all" or "/agents/" not in f]' "$J/list.json" "$1" "$2"; }
-for h in agents codex omp kiro claude opencode; do
+for h in agents codex pi omp kiro claude opencode; do
   rm -rf "$J/h-$h"; mkdir "$J/h-$h"; cd "$J/h-$h"; git init -q
   sv_run "$h" o.txt "$SLOPVAC" setup "$h"; run_rc=$sv_rc
   find . -type f -not -path './.git/*' -not -name o.txt | sort > "$J/got.txt"
@@ -210,7 +210,7 @@ sv_run "noskill" o.txt "$SLOPVAC" setup codex --no-skill
 find . -type f -not -path './.git/*' -not -name o.txt | sort
 ```
 
-- **Expect:** `list exit=0`. Each of the six first runs prints `<harness> exit=0` and `<harness>: files match the list`: the files of a harness, without the reviewer agent, are the files that the list document names for it. The two `--agent` runs exit 0 and print `claude: agent file added` and `opencode: agent file added`. `noskill exit=0` and the only file is `./AGENTS.md`.
+- **Expect:** `list exit=0`. Each of the seven first runs prints `<harness> exit=0` and `<harness>: files match the list`: the files of a harness, without the reviewer agent, are the files that the list document names for it. The two `--agent` runs exit 0 and print `claude: agent file added` and `opencode: agent file added`. `noskill exit=0` and the only file is `./AGENTS.md`.
 - **Expect (negative):** an install without `--agent` writes no reviewer agent file, and `--no-skill` writes no skill.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--list`, `--agent`: install the reviewer agent file, `--no-skill`), `slopvac prime setup`. The list document is behaviour of 3.0 after #1618.
 
@@ -570,7 +570,7 @@ sv_run "plugin topic" q.txt "$SLOPVAC" prime write; grep -c 'Plugin marker line'
 
 - SC1: Every command of S1 to S5 and S16 exits 0, except the refusals that their Expects name (S2 `unknown`, S3 `bad`, S4 `bad`), which exit 2. No command writes a file in the project, and the 8 topics of S2 each print a heading.
 - SC2: S3 gives 3 distinct sizes in the order minimal, default, full, and the flag beats the config.
-- SC3: S8 gives 6 of 6 harnesses whose files equal the `--list` row, and 2 of 2 `--agent` installs add the reviewer file.
+- SC3: S8 gives 7 of 7 harnesses whose files equal the `--list` row, and 2 of 2 `--agent` installs add the reviewer file.
 - SC4: S7, S9 and S10 leave the text of the user outside the managed block byte for byte as it was.
 - SC5: S12 gives 3 of 3 automatic review types for the three revisions and keeps each of the 3 explicit types it is given. S13 gives 4 of 4 refusals with exit 2, and its plan with the same model on both sides exits 0 with a notice.
 - SC6: Only S14 calls a hosted model provider, once per release with an approved budget. S19 gives 6 of 6 runs with the documented result against a scripted local provider, and 0 runs reach a model host.
