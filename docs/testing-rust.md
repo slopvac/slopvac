@@ -22,6 +22,7 @@ Worked examples of each tool live in [`crates/slopvac/tests/it/testing_toolkit.r
 - Each shard builds its tests from the warm rust-cache that `Rust cache warm-up` saves on `main`.
 - Nightly and every release candidate run `--profile ci`: the whole suite on `linux-x64`. The other platform legs run the [OS surface](#os-surface) nightly and the whole suite on a release candidate.
 - Neither profile runs `slopvac-plugin-node::conformance`, the TypeScript SDK referee, because those runners install no Bun. The `ts-referee` profile runs it in `.github/workflows/ts-sdk-referee.yml`, nightly and in the release gate.
+- Neither profile runs `runner_start::stress` in `slopvac-plugins`, the run copy's stress test of about a minute. It runs by hand only, with `cargo nextest run -p slopvac-plugins -E 'test(/^runner_start::stress::/)'`, until a tier that runs only nightly exists (bead `slopvac-8l4.23.177.74`).
 - Neither profile runs `slopvac::validation_plugins`, the validation plugins of `examples/validation-plugins`. `.github/workflows/validation-plugins.yml` runs the `vp-pr` profile on a pull request and the `vp` profile nightly.
 
 ## Rules
