@@ -445,7 +445,7 @@ fn blocklists_unused_notice(
         cli: &[],
         env: &[],
     });
-    if crate::lint_terms::inputs(&resolved, &config.root)
+    if crate::lint_terms::inputs(&resolved, config.project_root())
         .blocklists
         .is_empty()
     {

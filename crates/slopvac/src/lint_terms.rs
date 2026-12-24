@@ -163,10 +163,15 @@ fn paths_at(resolved: &Resolved, key: &str, root: &Path) -> Vec<PathBuf> {
 }
 
 /// The term files and blocklists the resolved settings name. `root` is the directory of the
-/// project config, which the config sources are relative to. The inputs hold no plugin terms:
-/// a run adds the terms of its listed plugins after it loads them.
+/// project config, which the config sources are relative to, or `None` for the core defaults
+/// of a file under no config: those name no file and read no default terms file, whatever the
+/// working directory (config.md, section 2, rule 4). The inputs hold no plugin terms: a run
+/// adds the terms of its listed plugins after it loads them.
 #[must_use]
-pub fn inputs(resolved: &Resolved, root: &Path) -> TermInputs {
+pub fn inputs(resolved: &Resolved, root: Option<&Path>) -> TermInputs {
+    let Some(root) = root else {
+        return TermInputs::default();
+    };
     let mut files = paths_at(resolved, "files", root);
     // Without a `terms.files` setting, lint reads the project file `.slopvac/terms.toml` when
     // it exists (plugins.md, README). Any `terms.files` list replaces that default. Only a
@@ -471,7 +476,7 @@ mod tests {
             .and_then(|s| s.file.clone());
         assert_eq!(file.as_deref(), Some("plugin:local/base.toml"));
         assert_eq!(
-            inputs(&resolved, &root),
+            inputs(&resolved, Some(&root)),
             TermInputs {
                 files: vec![base.join("terms.toml")],
                 blocklists: vec![base.join("block.toml")],
@@ -539,7 +544,7 @@ mod tests {
             let source = resolved.source(&["terms", key]).expect("the style sets it");
             assert_eq!(source.layer, ConfigLayer::Style, "terms.{key}");
         }
-        assert_eq!(inputs(&resolved, &root), TermInputs::default());
+        assert_eq!(inputs(&resolved, Some(&root)), TermInputs::default());
     }
 
     #[test]

@@ -1,5 +1,5 @@
 //! Each file takes its config from its own directory, never from the working directory
-//! (config.md, section 2, rule 3). Every case runs from two working directories and
+//! (config.md, section 2, rules 3 and 4). Every case runs from two working directories and
 //! expects the same report from both.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
@@ -12,15 +12,20 @@ use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
 /// Two findings under the core defaults: `orwell.unsupported-evaluative` and
-/// `prose-inflation.slop-lexicon`.
-const DOC: &str = "# Title\n\nIt is robust.\n";
+/// `prose-inflation.slop-lexicon`. It also miscases the terms `HPE Synergy` and `Acme`.
+const DOC: &str = "# Title\n\nIt is robust. We run hpe synergy from ACME here.\n";
 const BROKEN: &str = "schema_version = 3\nbogus = 1\n";
+const CASING: &str = "core:terms.casing";
 const SLOP: &str = "core:prose-inflation.slop-lexicon";
 
 fn write(root: &Path, name: &str, text: &str) {
     let path = root.join(name);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, text).unwrap();
+}
+
+fn terms(term: &str) -> String {
+    format!("schema_version = 3\n[[terms]]\nterm = \"{term}\"\n")
 }
 
 struct Run {
@@ -75,6 +80,48 @@ fn notice_codes(report: &Value) -> Vec<&str> {
         .iter()
         .map(|n| n["code"].as_str().unwrap())
         .collect()
+}
+
+/// A configless file takes the core defaults: neither working directory's
+/// `.slopvac/terms.toml` applies to it.
+#[test]
+fn a_configless_file_reads_no_terms_file_from_either_working_directory() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(t, "a/.slopvac/terms.toml", &terms("HPE Synergy"));
+    write(t, "b/.slopvac/terms.toml", &terms("Acme"));
+    write(t, "doc/x.md", DOC);
+    fs::create_dir(t.join("doc/.git")).unwrap();
+    let run = from_both(&t.join("a"), &t.join("b"), &t.join("home"), "../doc/x.md");
+    assert_eq!(run.code, Some(1), "{}", run.report);
+    assert!(!rules(&run.report).contains(&CASING), "{}", run.report);
+}
+
+/// A file outside a repository, linted from inside it, gets neither the repository's settings
+/// nor its terms file.
+#[test]
+fn an_outside_repo_file_linted_from_inside_a_repo_gets_no_repo_settings_or_terms() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(
+        t,
+        "repo/slopvac.toml",
+        "schema_version = 3\n[rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n",
+    );
+    write(t, "repo/.slopvac/terms.toml", &terms("HPE Synergy"));
+    fs::create_dir(t.join("repo/.git")).unwrap();
+    write(t, "out/x.md", DOC);
+    fs::create_dir(t.join("out/.git")).unwrap();
+    fs::create_dir(t.join("side")).unwrap();
+    let run = from_both(
+        &t.join("repo"),
+        &t.join("side"),
+        &t.join("home"),
+        "../out/x.md",
+    );
+    let found = rules(&run.report);
+    assert!(found.contains(&SLOP), "{}", run.report);
+    assert!(!found.contains(&CASING), "{}", run.report);
 }
 
 /// A config above the home directory does not apply below it.
