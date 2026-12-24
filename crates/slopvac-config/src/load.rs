@@ -93,6 +93,8 @@ pub struct LoadedConfig {
     pub files: Vec<Arc<ConfigFile>>,
     dependencies: Vec<PathBuf>,
     exclude: Gitignore,
+    /// The `!` patterns of `exclude`, which a directory prune must respect.
+    reincludes: Vec<String>,
 }
 
 impl LoadedConfig {
@@ -213,6 +215,7 @@ impl LoadedConfig {
             files: Vec::new(),
             dependencies: Vec::new(),
             exclude: Gitignore::empty(),
+            reincludes: Vec::new(),
         }
     }
 
@@ -227,6 +230,13 @@ impl LoadedConfig {
             ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
             _ => None,
         }
+    }
+
+    /// Whether a walk leaves out the directory `rel`, a path relative to the project root,
+    /// instead of entering it: `exclude` covers it and no `!` pattern could match beneath it.
+    /// See [`DirPruner`](crate::DirPruner) for the rule.
+    pub(crate) fn prunes_dir(&self, rel: &Path) -> bool {
+        is_under_root(rel) && crate::prune::prunes(&self.exclude, &self.reincludes, rel)
     }
 
     /// Whether `rel`, a path relative to the project root, is outside the lint run. A path
@@ -427,7 +437,7 @@ fn load_from(
     if let Err(error) = outcome {
         return Err(error.with_reads(loader.attempted));
     }
-    let exclude = build_exclude(&loader.files, &root);
+    let (exclude, reincludes) = build_exclude(&loader.files, &root);
     let reads = loader.reads;
     let dependencies = loader.attempted;
     let files = loader.files.into_iter().map(|a| a.file).collect();
@@ -437,12 +447,13 @@ fn load_from(
             files,
             dependencies,
             exclude,
+            reincludes,
         },
         reads,
     ))
 }
 
-fn build_exclude(files: &[Applied], root: &Path) -> Gitignore {
+fn build_exclude(files: &[Applied], root: &Path) -> (Gitignore, Vec<String>) {
     let patterns = files
         .iter()
         .flat_map(|a| a.file.settings.iter())
@@ -457,17 +468,24 @@ fn build_exclude(files: &[Applied], root: &Path) -> Gitignore {
             |s| Some(s.value.clone()),
         );
     let mut builder = GitignoreBuilder::new(root);
+    let mut reincludes = Vec::new();
     for p in patterns
         .iter()
         .filter_map(Json::as_array)
         .flatten()
         .filter_map(Json::as_str)
     {
+        if p.starts_with('!') {
+            reincludes.push(p.to_owned());
+        }
         // Patterns were validated as non-empty strings; a glob the matcher cannot compile is skipped
         // here and reported against its block or file by `compile`.
         let _ = builder.add_line(None, p);
     }
-    builder.build().unwrap_or_else(|_| Gitignore::empty())
+    (
+        builder.build().unwrap_or_else(|_| Gitignore::empty()),
+        reincludes,
+    )
 }
 
 /// Lexically normalise `path`, as every other part of slopvac does, so a path that a watcher
@@ -1397,6 +1415,43 @@ mod tests {
         let config = load(&path, &NoPresets).unwrap();
         assert!(config.is_excluded(Path::new("README.md")));
         assert!(!config.is_excluded(Path::new(rel)));
+    }
+
+    /// The rule of [`crate::DirPruner`]: a covered directory is pruned unless a `!` pattern
+    /// could match beneath it.
+    #[rstest]
+    #[case::default_target(None, "target", true)]
+    #[case::default_nested_node_modules(None, "docs/node_modules", true)]
+    #[case::default_keeps_src(None, "src", false)]
+    #[case::vendor_removed(Some(r#"["**/target/**"]"#), "vendor", false)]
+    #[case::vendor_listed(Some(r#"["vendor/"]"#), "vendor", true)]
+    #[case::a_glob_that_covers_only_some_files(Some(r#"["[!.]*"]"#), "docs", false)]
+    #[case::a_pattern_that_covers_the_directory_itself(Some(r#"["/build"]"#), "build", true)]
+    #[case::reinclude_under_target(Some(r#"["**/target/**", "!target/keep/**"]"#), "target", false)]
+    #[case::reinclude_under_target_deeper(
+        Some(r#"["**/target/**", "!target/keep/**"]"#),
+        "target/keep",
+        false
+    )]
+    #[case::reinclude_leaves_a_sibling_pruned(
+        Some(r#"["**/target/**", "!target/keep/**"]"#),
+        "target/other",
+        true
+    )]
+    #[case::reinclude_at_any_depth(Some(r#"["**/target/**", "!keep.md"]"#), "target", false)]
+    #[case::reinclude_by_glob(Some(r#"["**/target/**", "!**/keep/**"]"#), "target", false)]
+    #[case::reinclude_elsewhere(Some(r#"["**/target/**", "!docs/keep/**"]"#), "target", true)]
+    fn a_covered_directory_is_pruned_unless_a_reinclude_could_reach_it(
+        #[case] exclude: Option<&str>,
+        #[case] rel: &str,
+        #[case] pruned: bool,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slopvac.toml");
+        let line = exclude.map_or_else(String::new, |e| format!("exclude = {e}\n"));
+        fs::write(&path, format!("schema_version = 3\n{line}")).unwrap();
+        let config = load(&path, &NoPresets).unwrap();
+        assert_eq!(config.prunes_dir(Path::new(rel)), pruned);
     }
 
     #[test]

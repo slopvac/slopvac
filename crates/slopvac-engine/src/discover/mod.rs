@@ -44,6 +44,7 @@ use std::path::{Component, Path, PathBuf};
 
 use globset::GlobBuilder;
 use ignore::WalkBuilder;
+use slopvac_config::{DirPruner, WalkPruner};
 
 pub use exclude::{ExcludeError, Excludes};
 pub use kind::FileKind;
@@ -84,11 +85,11 @@ pub struct Options {
     /// the built-in kinds, which a mapped key never shares a suffix with. A code-comments
     /// selection ignores it.
     pub extracted: Vec<String>,
-    /// Prune the directories that the built-in `exclude` list covers during a directory walk.
-    /// Off by default. A caller sets it for a walk that no config governs, so such a walk
-    /// never enters `node_modules` or `build`. A walk under a config does not set it: the
-    /// config's own `exclude` replaces the list and filters the files after the walk.
-    pub prune_defaults: bool,
+    /// Leave out, during a directory walk, the directories that the effective `exclude` covers
+    /// and that no `!` pattern could reach into, so the walk never enters `node_modules` or
+    /// `target`. Off by default: a walk with no pruner enters every directory and the caller
+    /// filters the files afterwards.
+    pub pruner: Option<DirPruner>,
 }
 
 impl Options {
@@ -127,10 +128,10 @@ impl Options {
         self
     }
 
-    /// The same options with the default `exclude` directories pruned from a walk or not.
+    /// The same options with the directories that `pruner` names left out of a walk.
     #[must_use]
-    pub const fn with_prune_defaults(mut self, prune: bool) -> Self {
-        self.prune_defaults = prune;
+    pub fn with_pruner(mut self, pruner: Option<DirPruner>) -> Self {
+        self.pruner = pruner;
         self
     }
 
@@ -362,12 +363,12 @@ fn unsupported_message(name: &str) -> String {
     .to_string()
 }
 
-/// Whether the walk of `root` enters `entry`: the shared admission rule, and not a directory of
-/// the built-in `exclude` list when `prune` is on.
-fn admits(root: &Path, prune: bool, entry: &ignore::DirEntry) -> bool {
+/// Whether the walk enters `entry`: the shared admission rule, and not a directory that
+/// `pruner` leaves out.
+fn admits(pruner: Option<&WalkPruner>, entry: &ignore::DirEntry) -> bool {
     let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
     slopvac_fs::walk_admits(entry.depth(), entry.file_type(), entry.file_name())
-        && !(prune && is_dir && slopvac_config::prunes_by_default(root, entry.path()))
+        && !(is_dir && pruner.is_some_and(|p| p.prunes(entry.path())))
 }
 
 fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), DiscoverError> {
@@ -377,8 +378,8 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         .hidden(false)
         .follow_links(false);
     configure_gitignore(&mut builder, root, options.use_gitignore);
-    let (walk_root, prune) = (root.to_path_buf(), options.prune_defaults);
-    builder.filter_entry(move |entry| admits(&walk_root, prune, entry));
+    let pruner = options.pruner.as_ref().map(|p| p.for_walk(root));
+    builder.filter_entry(move |entry| admits(pruner.as_ref(), entry));
     let mut files: Vec<PathBuf> = Vec::new();
     for entry in builder.build() {
         let entry = entry.map_err(|source| DiscoverError::Walk {

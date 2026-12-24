@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use slopvac_config::DirPruner;
 use tempfile::TempDir;
 
 use super::{DiscoverError, Excludes, FileKind, Options, Selection, discover};
@@ -87,7 +88,7 @@ fn walk_skips_build_vendor_and_dependency_directories() {
     write(dir.path(), "image.bin", "");
     let opts = Options {
         selection: Selection::CodeComments,
-        prune_defaults: true,
+        pruner: Some(DirPruner::new(None)),
         ..Options::default()
     };
     let found = discover(&[dir.path().to_str().unwrap()], opts).unwrap();

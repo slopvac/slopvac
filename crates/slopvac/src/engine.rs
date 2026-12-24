@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::lint_messages::{LintFixMessage, LintFixReason};
 use slopvac_comments::Language;
-use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_config::{ConfigError, DirPruner, Discovery, LoadedConfig};
 use slopvac_engine::discover::{
     DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
 };
@@ -976,7 +976,7 @@ fn discover_targets(
                     .with_selection(selection)
                     .with_binary(true)
                     .with_extracted(mapped.clone())
-                    .with_prune_defaults(walk_is_config_less(request, configs, target)),
+                    .with_pruner(walk_pruner(request, configs, target)),
             )?;
             Ok(TargetFiles {
                 files: found
@@ -993,12 +993,17 @@ fn discover_targets(
         .collect()
 }
 
-/// Whether `target` is a directory that no config governs. Its walk prunes the directories of
-/// the built-in `exclude` list, which only a config can replace. A config that fails to load is
-/// not config-less: the run reports that failure and the walk stays whole.
-fn walk_is_config_less(request: &LintRequest, configs: &Configs<'_>, target: &Path) -> bool {
+/// The pruner of the walk of `target`, when it is a directory: the directories that the
+/// effective `exclude` covers, with no `!` pattern able to reach beneath them, are left out.
+/// The effective `exclude` is the nearest config's, else the built-in list. A config that fails
+/// to load gives no pruner: the run reports that failure and the walk stays whole.
+fn walk_pruner(request: &LintRequest, configs: &Configs<'_>, target: &Path) -> Option<DirPruner> {
     let dir = request.root.join(target);
-    dir.is_dir() && matches!(configs.of(&dir), Ok(None))
+    if !dir.is_dir() {
+        return None;
+    }
+    let config = configs.of(&dir).ok()?;
+    Some(DirPruner::new(config))
 }
 
 /// Check every config the run reaches against the catalogue, even when no input is left to

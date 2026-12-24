@@ -210,7 +210,12 @@ pub fn validate(
     if let Some(c) = &config {
         once(c, &mut report);
     }
-    let files = collect(paths, cwd, &mut report);
+    let config_of = |dir: &Path| match (&config, explicit) {
+        (Some(c), Some(_)) => Some(Arc::clone(c)),
+        // A config that fails to load prunes nothing: the failure is reported with the file.
+        _ => discovery.nearest(dir).ok().flatten(),
+    };
+    let files = collect(paths, cwd, &config_of, &mut report);
     for file in files {
         let config = match (&config, explicit) {
             (Some(c), Some(_)) => Some(Arc::clone(c)),
@@ -300,16 +305,20 @@ fn config_problem(e: &ConfigError) -> Problem {
     }
 }
 
-/// Whether the walk of `root` enters `entry`: the shared admission rule, and not a directory of
-/// the built-in `exclude` list, which `validate` leaves out as `lint` does when no config
-/// governs the walk.
-fn walk_admits_below(root: &Path, entry: &ignore::DirEntry) -> bool {
+/// Whether the walk enters `entry`: the shared admission rule, and not a directory that
+/// `pruner` leaves out, as `lint` leaves it out.
+fn walk_admits_below(pruner: &crate::WalkPruner, entry: &ignore::DirEntry) -> bool {
     let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
     walk_admits(entry.depth(), entry.file_type(), entry.file_name())
-        && !(is_dir && crate::prune::prunes_by_default(root, entry.path()))
+        && !(is_dir && pruner.prunes(entry.path()))
 }
 
-fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
+fn collect(
+    paths: &[PathBuf],
+    cwd: &Path,
+    config_of: &dyn Fn(&Path) -> Option<Arc<LoadedConfig>>,
+    report: &mut Report,
+) -> Vec<PathBuf> {
     let mut out = Vec::new();
     for p in paths {
         let p = if p.is_absolute() {
@@ -325,8 +334,8 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
                 .hidden(false)
                 .follow_links(false)
                 .filter_entry({
-                    let root = p.clone();
-                    move |e| walk_admits_below(&root, e)
+                    let pruner = crate::DirPruner::new(config_of(&p)).for_walk(&p);
+                    move |e| walk_admits_below(&pruner, e)
                 })
                 .build()
             {

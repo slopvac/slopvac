@@ -16,10 +16,15 @@ fn write(root: &Path, rel: &str) {
 
 /// A project whose config keeps the default `exclude`, which leaves out the dependency and build
 /// directories: `lint` drops those files by the config and `validate` prunes them in its walk.
-#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn project(files: &[&str]) -> tempfile::TempDir {
+    project_with("schema_version = 3\n", files)
+}
+
+/// A project with the config text `config`.
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn project_with(config: &str, files: &[&str]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::write(dir.path().join("slopvac.toml"), config).unwrap();
     for f in files {
         write(dir.path(), f);
     }
@@ -217,4 +222,76 @@ fn lint_paths_of_bad_tree(dir: &Path) -> BTreeSet<String> {
             path.strip_prefix("./").unwrap_or(path).to_owned()
         })
         .collect()
+}
+
+/// Directories that a walk must not enter are made unreadable, so entering one fails the walk:
+/// the probe needs no clock. Permissions return when the guard drops, so the temp dir cleans up.
+#[cfg(unix)]
+struct Sealed(Vec<std::path::PathBuf>);
+
+#[cfg(unix)]
+impl Sealed {
+    #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+    fn new(root: &Path, dirs: &[&str]) -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let paths: Vec<_> = dirs.iter().map(|d| root.join(d)).collect();
+        for p in &paths {
+            fs::set_permissions(p, fs::Permissions::from_mode(0o000)).unwrap();
+        }
+        Self(paths)
+    }
+
+    /// Whether the seal holds, which it does not for a process that bypasses permissions.
+    fn holds(&self) -> bool {
+        self.0.iter().all(|p| fs::read_dir(p).is_err())
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Sealed {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        for p in &self.0 {
+            let _ = fs::set_permissions(p, fs::Permissions::from_mode(0o755));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_configured_walk_never_enters_the_default_excluded_directories() {
+    let dir = project(&[
+        "docs/a.md",
+        "target/x.md",
+        "node_modules/y.md",
+        "docs/node_modules/z.md",
+    ]);
+    let sealed = Sealed::new(dir.path(), &["target", "node_modules", "docs/node_modules"]);
+    if !sealed.holds() {
+        return;
+    }
+    // `run` requires exit 0, which a walk error in a sealed directory would break.
+    assert_eq!(linted(dir.path()), set(&["docs/a.md"]), "lint");
+    assert_eq!(validated(dir.path()).0, 1, "validate");
+}
+
+#[test]
+fn a_config_that_drops_a_directory_from_exclude_walks_it() {
+    let dir = project_with(
+        "schema_version = 3\nexclude = [\"**/target/**\"]\n",
+        &["vendor/y.md", "target/x.md"],
+    );
+    assert_eq!(linted(dir.path()), set(&["vendor/y.md"]), "lint");
+    assert_eq!(validated(dir.path()).0, 1, "validate");
+}
+
+#[test]
+fn a_reinclude_below_an_excluded_directory_is_still_linted() {
+    let dir = project_with(
+        "schema_version = 3\nexclude = [\"**/target/**\", \"!target/keep/**\"]\n",
+        &["docs/a.md", "target/keep/k.md", "target/drop/d.md"],
+    );
+    let expected = set(&["docs/a.md", "target/keep/k.md"]);
+    assert_eq!(linted(dir.path()), expected, "lint");
+    assert_eq!(validated(dir.path()).0, expected.len(), "validate");
 }
