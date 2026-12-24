@@ -9,6 +9,7 @@ rewrites it. The list only shrinks: it stays within `INITIAL` and within the lis
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 from functools import cache
 from pathlib import Path
@@ -136,6 +137,26 @@ def test_the_initial_list_is_pinned_at_37_ids() -> None:
 
 def test_a_base_that_is_not_a_commit_is_an_error() -> None:
     assert gate.main(["--base", "0" * 40]) == 2
+
+
+def _properties(schema: str, definition: str) -> dict[str, dict[str, str]]:
+    path = ROOT / "schemas" / "v3" / schema
+    return json.loads(path.read_text(encoding="utf-8"))["$defs"][definition]["properties"]
+
+
+@pytest.mark.parametrize("field", ["what", "why"])
+def test_the_rule_schema_scopes_the_semicolon_ban_and_the_page(field: str) -> None:
+    # The loader accepts a semicolon in a plugin rule, and only a core rule has a page.
+    description = _properties("rule.schema.json", "Rule")[field]["description"]
+    assert "the page of a core rule" in description
+    assert "The loader checks only that it is not empty." in description
+    assert "The semicolon ban covers this repository's rule data." in description
+
+
+@pytest.mark.parametrize("definition", ["ExplainOutput", "RuleOutput"])
+def test_the_output_schema_says_what_a_judgement_rule_states(definition: str) -> None:
+    description = _properties("rules-output.schema.json", definition)["what"]["description"]
+    assert "what the reviewer checks for a judgement rule" in description
 
 
 def test_no_judgement_rule_says_what_it_flags() -> None:

@@ -222,7 +222,7 @@
           "type": "string"
         },
         "what": {
-          "description": "One sentence on what the rule flags.",
+          "description": "One sentence on what the rule flags, or on what the reviewer checks for a judgement rule.",
           "minLength": 1,
           "type": "string"
         },
@@ -421,7 +421,7 @@
           "type": "string"
         },
         "what": {
-          "description": "One sentence on what the rule flags.",
+          "description": "One sentence on what the rule flags, or on what the reviewer checks for a judgement rule.",
           "minLength": 1,
           "type": "string"
         },

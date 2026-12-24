@@ -1278,7 +1278,8 @@ pub struct Rule {
     pub name: NonEmptyString,
     /// Shown on a finding; `{match}` and `{replacement}` interpolate.
     pub message: NonEmptyString,
-    /// One sentence on what the rule flags.
+    /// One sentence on what the rule flags, or on what the reviewer checks for a judgement
+    /// rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub what: Option<NonEmptyString>,
     /// One or two sentences on what the flagged text costs the reader.
@@ -1419,11 +1420,14 @@ struct RuleFields {
     /// Shown on a finding. Names the fix, not the violation. {match} and {replacement}
     /// interpolate.
     message: NonEmptyString,
-    /// One sentence on what the rule flags. `slopvac explain` and the rule's page show it.
+    /// One sentence on what the rule flags, or on what the reviewer checks for a judgement
+    /// rule. `slopvac explain` shows it, and so does the page of a core rule. The loader
+    /// checks only that it is not empty. The semicolon ban covers this repository's rule data.
     #[serde(default, deserialize_with = "present")]
     what: Option<NonEmptyString>,
-    /// One or two sentences on what the flagged text costs the reader. `slopvac explain`,
-    /// the rule's page and each finding of the rule show it.
+    /// One or two sentences on what the flagged text costs the reader. `slopvac explain` and
+    /// each finding of the rule show it, and so does the page of a core rule. The loader
+    /// checks only that it is not empty. The semicolon ban covers this repository's rule data.
     #[serde(default, deserialize_with = "present")]
     why: Option<NonEmptyString>,
     /// The shipped level. A category cap or a profile shift can lower it, never a rule.

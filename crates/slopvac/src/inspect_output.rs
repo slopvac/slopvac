@@ -178,7 +178,8 @@ pub struct RuleOutput<'a> {
     /// Shown on a finding. Names the fix, not the violation. {match} and {replacement}
     /// interpolate.
     message: &'a NonEmptyString,
-    /// One sentence on what the rule flags.
+    /// One sentence on what the rule flags, or on what the reviewer checks for a judgement
+    /// rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     what: Option<&'a NonEmptyString>,
     /// One or two sentences on what the flagged text costs the reader.

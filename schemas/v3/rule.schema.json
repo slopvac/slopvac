@@ -702,12 +702,12 @@
           "$ref": "#/$defs/TextType"
         },
         "what": {
-          "description": "One sentence on what the rule flags. `slopvac explain` and the rule's page show it.",
+          "description": "One sentence on what the rule flags, or on what the reviewer checks for a judgement rule. `slopvac explain` shows it, and so does the page of a core rule. The loader checks only that it is not empty. The semicolon ban covers this repository's rule data.",
           "minLength": 1,
           "type": "string"
         },
         "why": {
-          "description": "One or two sentences on what the flagged text costs the reader. `slopvac explain`, the rule's page and each finding of the rule show it.",
+          "description": "One or two sentences on what the flagged text costs the reader. `slopvac explain` and each finding of the rule show it, and so does the page of a core rule. The loader checks only that it is not empty. The semicolon ban covers this repository's rule data.",
           "minLength": 1,
           "type": "string"
         }
