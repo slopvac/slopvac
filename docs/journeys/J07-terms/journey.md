@@ -370,11 +370,16 @@ cd "$JROOT/work/j07"; rm -rf q; mkdir q; cd q; git init -q; printf 'schema_versi
 printf 'schema_version = 3\n[[terms]]\nterm = "Zephyrleak"\n[[terms]]\nterm = "Zephyrleak"\n' > dup.toml
 printf 'schema_version = 3\nleakedkey = 1\n' > unk.toml
 printf 'schema_version = 3\nterms = ["leakedsnippet"\n' > bad.toml
-for f in dup unk bad; do sv_run "$f" $f.out "$SLOPVAC" terms list --files $f.toml; cat $f.out; done
-cat dup.out unk.out bad.out | grep -c -iE 'Zephyrleak|leakedkey|leakedsnippet' || true
+for f in dup unk bad; do
+  sv_run "$f" $f.out "$SLOPVAC" terms list --files $f.toml
+  grep -o '^error\[[a-z-]*\]' $f.out
+  grep -c "$f.toml" $f.out
+  grep -o '[0-9][0-9]*' $f.out | tr '\n' ' '; echo
+done
+for f in dup unk bad; do n=$(grep -c -i -E 'Zephyrleak|leakedkey|leakedsnippet' $f.out) || [ $? -eq 1 ]; echo "$f.out matches=$n"; done
 ```
 
-- **Expect:** each run exits 2. `dup` prints `error[terms-entry]: dup.toml: entry 2 is a duplicate`. `unk` prints `error[terms-unknown-key]: unk.toml: unknown top-level key` and the rule for the allowed keys. `bad` prints `error[terms-parse]: cannot parse bad.toml at line 2, column 25` and a reason. The last line is `0`.
+- **Expect:** each run exits 2. `dup` prints the code `error[terms-entry]`, then `1` (the output names `dup.toml` on one line) and the place `2` (entry 2). `unk` prints `error[terms-unknown-key]`, `1` and an empty line (it has no number: the refusal is about the key, not a place). `bad` prints `error[terms-parse]`, `1` and the place `2 25` (line 2, column 25). The last three lines are `dup.out matches=0`, `unk.out matches=0` and `bad.out matches=0`. The step pins the codes, the file name and the numbers of the place, and not the wording of the message, which is not stable (`docs/engineering.md`, the rule on error codes: codes are part of the interface and message text is not).
 - **Expect (negative):** no refusal quotes the duplicate term, the key or the text of the line.
 - **Trace:** `docs/contract/policies.md` section 1.7 (a message names the file and the place, not its text), `docs/engineering.md` (Logging and output), PR #1704.
 
@@ -388,7 +393,7 @@ cat dup.out unk.out bad.out | grep -c -iE 'Zephyrleak|leakedkey|leakedsnippet' |
 - SC6: In S13 `lint` reports the 1 wrong-case project term that `terms check` reports, with and without `terms.files`.
 - SC7: In S14 `b.toml` stays byte-identical through `remove`, `suggest --accept` and `import` with two files named. In S15 the slop-lexicon finding for `Seamless` disappears only with the case-sensitive multi-word term `Seamless Pay`, and stays in the wrong-case and single-word lower-case controls.
 - SC8: In S16 the nested repository without a `slopvac.toml` gets 0 findings from the outer terms file, from either working directory, while the document under the config gets 1.
-- SC8: Step S17 refuses 3 of 3 bad terms files with exit 2 and their codes, and 0 of the 3 distinctive words reach the output.
+- SC9: Step S17 refuses 3 of 3 bad terms files with exit 2 and their codes, and 0 of the 3 distinctive words reach the output.
 
 ## Known gaps
 
