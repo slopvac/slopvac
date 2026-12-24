@@ -59,6 +59,15 @@ struct Cspell {
     ignore_words: Vec<String>,
 }
 
+/// Push `c` as spaces of the same UTF-8 length, or as itself when it is a line break.
+fn blank(out: &mut String, c: char) {
+    if c == '\n' || c == '\r' {
+        out.push(c);
+    } else {
+        out.extend(std::iter::repeat_n(' ', c.len_utf8()));
+    }
+}
+
 fn strip_json_comments(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut in_str = false;
@@ -75,16 +84,22 @@ fn strip_json_comments(text: &str) -> String {
             in_str = true;
             out.push(c);
         } else if c == '/' && chars.peek() == Some(&'/') {
+            // Blank the comment to its newline, byte for byte, so the parser's line and
+            // column (a byte count) still point into the original text.
+            out.push(' ');
             for n in chars.by_ref() {
                 if n == '\n' {
                     out.push('\n');
                     break;
                 }
+                blank(&mut out, n);
             }
         } else if c == '/' && chars.peek() == Some(&'*') {
             chars.next();
+            out.push_str("  ");
             let mut prev = ' ';
             for n in chars.by_ref() {
+                blank(&mut out, n);
                 if prev == '*' && n == '/' {
                     break;
                 }
@@ -119,16 +134,13 @@ pub fn parse(path: &str, source: Source, text: &str) -> Result<Imported, TermsEr
                 .extension()
                 .map(std::ffi::OsStr::to_ascii_lowercase);
             if ext.is_some_and(|e| e == "yml" || e == "yaml") {
-                return Err(TermsError::Parse {
-                    path: path.to_owned(),
-                    message: TermsText::CspellYaml.to_string(),
-                });
+                return Err(TermsError::malformed(
+                    path,
+                    TermsText::CspellYaml.to_string(),
+                ));
             }
             let cfg: Cspell = serde_json::from_str(&strip_json_comments(text)).map_err(|e| {
-                TermsError::Parse {
-                    path: path.to_owned(),
-                    message: e.to_string(),
-                }
+                TermsError::invalid(path, (e.line() > 0).then(|| (e.line(), e.column())))
             })?;
             for w in cfg.words.iter().chain(&cfg.ignore_words) {
                 push(&mut out, w);
@@ -159,10 +171,7 @@ pub fn parse(path: &str, source: Source, text: &str) -> Result<Imported, TermsEr
 /// `pyproject.toml`. An unbalanced quote or a TOML array is an error, so the
 /// import stops before it changes anything.
 fn unquote<'a>(path: &str, value: &'a str) -> Result<&'a str, TermsError> {
-    let bad = |message: TermsText| TermsError::Parse {
-        path: path.to_owned(),
-        message: message.to_string(),
-    };
+    let bad = |message: TermsText| TermsError::malformed(path, message.to_string());
     if value.starts_with('[') {
         return Err(bad(TermsText::IgnoreWordsArray));
     }

@@ -17,11 +17,23 @@ use crate::{Block, BlockKind, Container, Document, ParseError, TokenKind};
 /// The brace checker is tried first. If the text does not parse with it, markdown-rs reads
 /// it again with plain brace counting, so the checker can only add documents, never lose
 /// one that plain counting accepts. When both fail the plain-counting error is returned.
-fn parse(text: &str) -> Result<Node, ParseError> {
-    read(text, true).or_else(|_| read(text, false))
+/// Where the text handed to the parser sits in the whole source, so a refusal reports a
+/// position in the file and not in the body.
+#[derive(Clone, Copy)]
+struct Origin<'a> {
+    source: &'a str,
+    /// The byte offset in `source` at which the parsed text starts.
+    start: usize,
+    /// Set for the second pass, which reads the masked body: its offsets are mapped back
+    /// through the removals.
+    masked: Option<&'a Masked>,
 }
 
-fn read(text: &str, with_checker: bool) -> Result<Node, ParseError> {
+fn parse(text: &str, origin: Origin<'_>) -> Result<Node, ParseError> {
+    read(text, true, origin).or_else(|_| read(text, false, origin))
+}
+
+fn read(text: &str, with_checker: bool, origin: Origin<'_>) -> Result<Node, ParseError> {
     let checker = ExpressionChecker::default();
     let options = ParseOptions {
         constructs: Constructs {
@@ -35,7 +47,34 @@ fn read(text: &str, with_checker: bool) -> Result<Node, ParseError> {
         mdx_esm_parse: Some(Box::new(|_| MdxSignal::Ok)),
         ..ParseOptions::mdx()
     };
-    to_mdast(text, &options).map_err(|m| ParseError::Mdx(m.to_string()))
+    to_mdast(text, &options).map_err(|m| ParseError::Mdx(place(&m, origin)))
+}
+
+/// Where markdown-rs refused the body, as the payload of [`ParseError::Mdx`]. The parser's
+/// reason can quote the document, such as a tag name, so only its line and column are kept
+/// (policies section 1.7). The point is mapped from the body to `origin.source`, so the line
+/// and column count the front matter.
+fn place(message: &markdown::message::Message, origin: Origin<'_>) -> String {
+    let point = message.place.as_deref().map(|place| match place {
+        markdown::message::Place::Point(point) => point,
+        markdown::message::Place::Position(position) => &position.start,
+    });
+    let located = point.and_then(|point| {
+        let offset = match origin.masked {
+            Some(masked) => masked.src_start(point.offset),
+            None => origin.start.checked_add(point.offset)?,
+        };
+        let index = slopvac_model::SourceIndex::disk(origin.source);
+        index.line_col(offset.min(origin.source.len())).ok()
+    });
+    match located {
+        Some(at) => crate::messages::ParseMessage::MdxPlace {
+            line: at.line(),
+            column: at.column(),
+        }
+        .to_string(),
+        None => crate::messages::ParseMessage::MdxUnplaced.to_string(),
+    }
 }
 
 /// Fenced code blocks of a tree, from the parser's own nodes.
@@ -77,10 +116,19 @@ fn parse_mdx_inner(source: &str, body: Span) -> Result<Document, ParseError> {
     crate::contain::maybe_panic();
     let body = resolve_body(source, body)?;
     let text = &source[body.start()..body.end()];
+    let origin = Origin {
+        source,
+        start: body.start(),
+        masked: None,
+    };
     // The first pass reads the unmasked body to find out what is code.
-    let regions = code_regions(&parse(text)?);
+    let regions = code_regions(&parse(text, origin)?);
     let masked = scan(text, body.start(), &regions, false);
-    let tree = parse(&masked.text)?;
+    let second = Origin {
+        masked: Some(&masked),
+        ..origin
+    };
+    let tree = parse(&masked.text, second)?;
     let mut walker = Walker {
         source,
         masked: &masked,
@@ -126,9 +174,18 @@ fn mdx_syntax_spans_inner(source: &str, body: Span) -> Result<(Vec<Span>, usize)
     crate::contain::maybe_panic();
     let body = resolve_body(source, body)?;
     let text = &source[body.start()..body.end()];
-    let regions = code_regions(&parse(text)?);
+    let origin = Origin {
+        source,
+        start: body.start(),
+        masked: None,
+    };
+    let regions = code_regions(&parse(text, origin)?);
     let masked = scan(text, body.start(), &regions, false);
-    let tree = parse(&masked.text)?;
+    let second = Origin {
+        masked: Some(&masked),
+        ..origin
+    };
+    let tree = parse(&masked.text, second)?;
     let mut spans = Vec::new();
     let mut work = 0;
     collect_syntax(&tree, &masked, &mut spans, &mut work);

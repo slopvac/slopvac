@@ -337,6 +337,11 @@ pub static RETIRED: &[Retired] = &[
         kind: Kind::Text,
         note: "A cached signature blob that is not UTF-8 is now reported as signature-invalid, not as a layout error.",
     },
+    Retired {
+        code: "terms-defines-nothing",
+        kind: Kind::Text,
+        note: "A blocklist without an `entries` array no longer lists the keys it defines, because a key is the file's own text (policies section 1.7).",
+    },
 ];
 
 /// The entries of [`ALL`], paired with their catalog names.

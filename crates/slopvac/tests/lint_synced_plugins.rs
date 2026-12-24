@@ -4007,7 +4007,8 @@ fn a_plugin_terms_file_from_a_newer_slopvac_gets_the_upgrade_advice() {
         .find(|line| line.starts_with("error[terms-invalid]"))
         .unwrap_or_else(|| panic!("{stderr}"));
     assert!(error.contains("plugin:acme/terms/t.toml"), "{error}");
-    assert!(error.contains("`schema_version = 4`"), "{error}");
+    assert!(error.contains("`schema_version` that is newer"), "{error}");
+    assert!(!error.contains("= 4"), "{error}");
     assert!(error.contains("this build reads version 3"), "{error}");
     assert!(
         error.contains(

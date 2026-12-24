@@ -574,6 +574,32 @@ fn mdx_syntax_errors_are_reported() {
     assert!(matches!(result, Err(ParseError::Mdx(_))));
 }
 
+/// The refusal of an MDX body names its line and column in the file, front matter counted,
+/// and quotes none of the document (policies section 1.7).
+#[rstest::rstest]
+#[case::no_front_matter("", 5, 4)]
+#[case::front_matter("---\ntitle: x\n---\n", 8, 4)]
+fn an_mdx_refusal_places_the_error_in_the_file_and_quotes_no_text(
+    #[case] front: &str,
+    #[case] line: usize,
+    #[case] column: usize,
+) {
+    let body = "# T\n\n<Sentinelco>\n\nhi </Other>\n";
+    let source = format!("{front}{body}");
+    let span = Span::new(front.len(), source.len()).unwrap();
+    let error = parse_mdx(&source, span).unwrap_err();
+    let shown = error.to_string();
+    assert!(matches!(error, ParseError::Mdx(_)), "{shown}");
+    assert!(
+        shown.contains(&format!("line {line}, column {column}")),
+        "{shown}"
+    );
+    assert!(
+        !shown.contains("Sentinelco") && !shown.contains("Other"),
+        "{shown}"
+    );
+}
+
 #[test]
 fn hard_breaks_are_collapse_tokens_over_the_break() {
     let source = "end  \nnext";
@@ -728,4 +754,20 @@ fn a_literal_nul_in_an_mdx_string_expression_is_replaced() {
     let doc = mdx(flow);
     let projection = doc.blocks[0].projection.as_ref().unwrap();
     assert_eq!(projection.text(), "a\u{FFFD}b");
+}
+
+/// The second pass reads the body with the admonition opener and its indentation removed.
+/// Its refusal must still point at the offending text in the file: markdown-rs refuses at the
+/// `/` of the stray closer, line 5, column 13 (the closer's `<` is column 12).
+#[test]
+fn a_second_pass_mdx_refusal_maps_through_the_removed_indentation() {
+    let front = "---\ntitle: x\n---\n";
+    let source = format!("{front}!!! note <Box>\n    inside </Box>\n");
+    let span = Span::new(front.len(), source.len()).unwrap();
+    let shown = parse_mdx(&source, span).unwrap_err().to_string();
+    assert!(shown.contains("line 5, column 13"), "{shown}");
+    let shown = slopvac_parse::mdx_syntax_spans(&source, span)
+        .unwrap_err()
+        .to_string();
+    assert!(shown.contains("line 5, column 13"), "{shown}");
 }

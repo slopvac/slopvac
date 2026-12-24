@@ -61,6 +61,14 @@ pub(crate) enum OwnersMessage {
         /// The owner's text, with each file argument shown.
         detail: String,
     },
+    /// A `--assign` glob is not a valid pattern. The glob is a path the user typed, so only its
+    /// position shows.
+    #[code("genre-assign-glob-invalid")]
+    #[text("--assign {position}: the glob is not a valid pattern")]
+    AssignGlobInvalid {
+        /// The one-based position of the `--assign` argument.
+        position: usize,
+    },
     /// The output could not be written.
     #[code("cli-owners-output-failed")]
     #[text("cannot write output: {kind}")]

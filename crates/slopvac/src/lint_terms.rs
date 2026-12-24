@@ -238,9 +238,8 @@ fn failed_as(
         TermsError::MissingSchemaVersion { .. } => {
             say(&TermsMessage::NoSchemaVersion { version: version() })
         }
-        TermsError::SchemaVersion { found, .. } if error.is_newer_version() => {
+        TermsError::SchemaVersion { .. } if error.is_newer_version() => {
             say(&TermsMessage::SchemaVersionNewer {
-                found: found.clone(),
                 supported: version(),
                 help: upgrade.text().to_owned(),
             })

@@ -153,7 +153,8 @@ pub enum ParseError {
     /// The body span does not fit the source.
     #[error("{}", body_text(.0))]
     Body(#[from] PositionError),
-    /// MDX syntax error.
+    /// MDX syntax error. The payload says where, never why: the parser's reason can quote the
+    /// document.
     #[error("{}", mdx_text(.0))]
     Mdx(String),
     /// A third-party parser panicked on the document. The panic is contained and its text is

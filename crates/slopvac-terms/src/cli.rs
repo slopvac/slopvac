@@ -406,7 +406,7 @@ fn cmd_suggest(
             }
             .to_string(),
             number: None,
-            problem: EntryProblem::Other,
+            problem: EntryProblem::NotASuggestion,
         });
     }
     let target = &paths[0];

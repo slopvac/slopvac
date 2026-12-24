@@ -36,51 +36,76 @@ mod conformance {
         }
     }
 
-    use slopvac_terms::{Blocklist, TermsError};
+    use slopvac_terms::{Blocklist, EntryProblem, ParseProblem, TermsError};
 
-    /// Each invalid terms file and the parts of the diagnostic that name its fault (the position,
-    /// where the parser gives one, and the fault itself), pinned to the
-    /// shape `TermsFile` has today (`schemas/v3/terms.schema.json`; update this table with the
-    /// type). `invalid/cases.toml` gives a JSON pointer per file; the loader words the fault, so the
-    /// table pins the wording instead.
+    /// The fault a refusal names, read from its fields. The text of a refusal quotes nothing
+    /// the file holds (policies section 1.7), so the table pins the fields instead.
+    #[derive(Debug, PartialEq, Eq)]
+    enum Fault<'a> {
+        /// The parser refused the file at this one-based line and column.
+        ParseAt(usize, usize),
+        /// A required array is missing, at no position.
+        MissingArray(ParseProblem),
+        /// A blocklist has no `schema_version`.
+        NoVersion,
+        /// The key at this path is not in the schema.
+        UnknownKey(&'a str),
+        /// The entry at this one-based position has this problem.
+        Entry(usize, EntryProblem),
+    }
+
+    fn fault(error: &TermsError) -> Option<Fault<'_>> {
+        Some(match error {
+            TermsError::Parse {
+                at: Some((line, column)),
+                ..
+            } => Fault::ParseAt(*line, *column),
+            TermsError::Parse {
+                at: None, problem, ..
+            } => Fault::MissingArray(*problem),
+            TermsError::MissingSchemaVersion { .. } => Fault::NoVersion,
+            TermsError::UnknownKey { key, .. } => Fault::UnknownKey(key),
+            TermsError::Entry {
+                number: Some(number),
+                problem,
+                ..
+            } => Fault::Entry(*number, *problem),
+            _ => return None,
+        })
+    }
+
+    /// Each invalid terms file and the fault its refusal names, pinned to the shape
+    /// `TermsFile` has today (`schemas/v3/terms.schema.json`; update this table with the type).
+    /// `invalid/cases.toml` gives a JSON pointer per file.
     ///
-    /// Files the loader turns away while parsing, before its own checks, show the parser's message.
-    /// That includes `no-version.toml`: unlike a blocklist, a terms file with no `schema_version`
-    /// gets a generic parse error, not a "missing `schema_version`" diagnostic.
-    const TERMS_REASONS: [(&str, &[&str]); 9] = [
-        ("blank-term.toml", &["term 1 is empty"]),
+    /// Files the loader turns away while parsing, before its own checks, carry the parser's
+    /// position. That includes `no-version.toml`: unlike a blocklist, a terms file with no
+    /// `schema_version` gets a generic parse error, not a "missing `schema_version`" refusal.
+    const TERMS_REASONS: [(&str, Fault<'static>); 9] = [
+        (
+            "blank-term.toml",
+            Fault::Entry(1, EntryProblem::MissingTerm),
+        ),
         (
             "both-casing-modes.toml",
-            &["sets both ignore_case and case_sensitive"],
+            Fault::Entry(1, EntryProblem::ConflictingCasing),
+        ),
+        ("case-sensitive-not-bool.toml", Fault::ParseAt(5, 18)),
+        (
+            "empty-term.toml",
+            Fault::Entry(1, EntryProblem::MissingTerm),
         ),
         (
-            "case-sensitive-not-bool.toml",
-            &[
-                "TOML parse error at line 5, column 18",
-                "invalid type: string \"yes\", expected a boolean",
-            ],
+            "kind-not-kebab.toml",
+            Fault::Entry(1, EntryProblem::BadKind),
         ),
-        ("empty-term.toml", &["term 1 is empty"]),
-        ("kind-not-kebab.toml", &["has kind \"Brand Name\""]),
         (
             "kind-trailing-newline.toml",
-            &["has kind \"brand-name\\n\""],
+            Fault::Entry(1, EntryProblem::BadKind),
         ),
-        (
-            "no-version.toml",
-            &[
-                "TOML parse error at line 1, column 1",
-                "missing field `schema_version`",
-            ],
-        ),
-        (
-            "term-missing.toml",
-            &[
-                "TOML parse error at line 3, column 1",
-                "missing field `term`",
-            ],
-        ),
-        ("unknown-key.toml", &["unknown key `terms[1].case`"]),
+        ("no-version.toml", Fault::ParseAt(1, 1)),
+        ("term-missing.toml", Fault::ParseAt(3, 1)),
+        ("unknown-key.toml", Fault::UnknownKey("terms[1].case")),
     ];
 
     /// Conformance: V1
@@ -97,9 +122,7 @@ mod conformance {
         for (name, reasons) in TERMS_REASONS {
             let path = Path::new(ROOT).join("terms/invalid").join(name);
             let error = TermsFile::load(&path).expect_err(name);
-            for reason in reasons {
-                assert!(error.to_string().contains(reason), "{name}: {error}");
-            }
+            assert_eq!(fault(&error), Some(reasons), "{name}: {error:?}");
         }
     }
 
@@ -126,23 +149,47 @@ mod conformance {
         assert!(casing.terms.iter().any(|t| t.case_sensitive));
     }
 
-    /// Each invalid blocklist file and the part of the diagnostic that names its
-    /// fault. `invalid/cases.toml` gives a JSON pointer per file; the loader reports
-    /// the entry number and field in words, so the table pins the reason instead.
-    const BLOCKLIST_REASONS: [(&str, &str); 13] = [
-        ("no-version.toml", "missing `schema_version`"),
-        ("wrong-table.toml", "no `entries` array; it defines `words`"),
-        ("unknown-key.toml", "unknown key `entries[1].severity`"),
-        ("no-word.toml", "entry 1 has no `word`"),
-        ("whitespace-word.toml", "entry 1 has no `word`"),
-        ("no-pos.toml", "unrecognized `pos`"),
-        ("bad-pos.toml", "unrecognized `pos`"),
-        ("pos-capitalised.toml", "unrecognized `pos`"),
-        ("pos-leading-space.toml", "unrecognized `pos`"),
-        ("pos-lowercase-adp.toml", "unrecognized `pos`"),
-        ("pos-trailing-newline.toml", "unrecognized `pos`"),
-        ("no-reason.toml", "has no `reason`"),
-        ("blank-reason.toml", "has no `reason`"),
+    /// Each invalid blocklist file and the fault its refusal names. `invalid/cases.toml`
+    /// gives a JSON pointer per file; the loader reports the entry number and the kind of
+    /// problem, so the table pins those.
+    const BLOCKLIST_REASONS: [(&str, Fault<'static>); 13] = [
+        ("no-version.toml", Fault::NoVersion),
+        (
+            "wrong-table.toml",
+            Fault::MissingArray(ParseProblem::MissingEntriesArray),
+        ),
+        ("unknown-key.toml", Fault::UnknownKey("entries[1].severity")),
+        ("no-word.toml", Fault::Entry(1, EntryProblem::MissingWord)),
+        (
+            "whitespace-word.toml",
+            Fault::Entry(1, EntryProblem::MissingWord),
+        ),
+        ("no-pos.toml", Fault::Entry(1, EntryProblem::UnknownPos)),
+        ("bad-pos.toml", Fault::Entry(1, EntryProblem::UnknownPos)),
+        (
+            "pos-capitalised.toml",
+            Fault::Entry(1, EntryProblem::UnknownPos),
+        ),
+        (
+            "pos-leading-space.toml",
+            Fault::Entry(1, EntryProblem::UnknownPos),
+        ),
+        (
+            "pos-lowercase-adp.toml",
+            Fault::Entry(1, EntryProblem::UnknownPos),
+        ),
+        (
+            "pos-trailing-newline.toml",
+            Fault::Entry(1, EntryProblem::UnknownPos),
+        ),
+        (
+            "no-reason.toml",
+            Fault::Entry(1, EntryProblem::MissingReason),
+        ),
+        (
+            "blank-reason.toml",
+            Fault::Entry(1, EntryProblem::MissingReason),
+        ),
     ];
 
     /// Conformance: V1
@@ -171,7 +218,7 @@ mod conformance {
         for (name, reason) in BLOCKLIST_REASONS {
             let path = Path::new(ROOT).join("blocklist/invalid").join(name);
             let error: TermsError = Blocklist::load(&path).expect_err(name);
-            assert!(error.to_string().contains(reason), "{name}: {error}");
+            assert_eq!(fault(&error), Some(reason), "{name}: {error:?}");
         }
     }
 

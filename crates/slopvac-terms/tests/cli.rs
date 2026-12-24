@@ -111,8 +111,17 @@ fn adding_a_duplicate_is_an_error() {
     let m = command()
         .try_get_matches_from(["terms", "add", "Acme"])
         .unwrap();
-    let e = run(&m, &dir, &mut Vec::new()).unwrap_err().to_string();
-    assert!(e.contains("term `Acme` already exists"), "{e}");
+    let e = run(&m, &dir, &mut Vec::new()).unwrap_err();
+    assert!(
+        matches!(
+            e,
+            slopvac_terms::TermsError::Entry {
+                problem: slopvac_terms::EntryProblem::Duplicate,
+                ..
+            }
+        ),
+        "{e:?}"
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -597,4 +606,34 @@ fn check_treats_indented_code_blocks_as_code() {
     let (code, out) = terms(&dir, &["check", "doc.md"]);
     assert_eq!((code, out.as_str()), (1, "doc.md:6:8: Github -> GitHub\n"));
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A multiline comment keeps its line breaks, so a parse error after it reports the original
+/// line and column.
+#[test]
+fn cspell_error_after_a_multiline_comment_reports_the_original_position() {
+    use slopvac_terms::import::{Source, parse};
+    let text = "{\n  /* one\n     two\n     three */ \"words\": [\"a\"],\n  \"x\": ?\n}\n";
+    let slopvac_terms::TermsError::Parse { at, .. } =
+        parse("cspell.json", Source::Cspell, text).unwrap_err()
+    else {
+        panic!("expected a parse error");
+    };
+    // `?` is on line 5 at byte column 8 of the original text.
+    assert_eq!(at, Some((5, 8)));
+}
+
+/// A comment of multibyte characters is blanked one byte at a time, so an error later on the
+/// same line keeps its byte column.
+#[test]
+fn cspell_error_after_a_multibyte_comment_reports_the_original_column() {
+    use slopvac_terms::import::{Source, parse};
+    let text = "{\n  /* ééé */ \"x\": ?\n}\n";
+    let slopvac_terms::TermsError::Parse { at, .. } =
+        parse("cspell.json", Source::Cspell, text).unwrap_err()
+    else {
+        panic!("expected a parse error");
+    };
+    // `?` is on line 2 at byte column 21 of the original text.
+    assert_eq!(at, Some((2, 21)));
 }

@@ -168,8 +168,17 @@ fn accepting_something_that_is_not_a_suggestion_changes_nothing() {
             "Nope",
         ])
         .unwrap();
-    let e = run(&m, &dir, &mut Vec::new()).unwrap_err().to_string();
-    assert!(e.contains("`Nope` is not a suggestion"), "{e}");
+    let e = run(&m, &dir, &mut Vec::new()).unwrap_err();
+    assert!(
+        matches!(
+            e,
+            slopvac_terms::TermsError::Entry {
+                problem: slopvac_terms::EntryProblem::NotASuggestion,
+                ..
+            }
+        ),
+        "{e:?}"
+    );
     assert!(!dir.join(".slopvac/terms.toml").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
