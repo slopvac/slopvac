@@ -259,6 +259,20 @@ fn the_negative_guarantee_message_does_not_claim_the_promise_is_unbacked() {
         "{message}"
     );
     assert!(!message.contains("unbacked"), "{message}");
+    assert!(message.contains("the clause states"), "{message}");
+    assert!(!message.contains("leads"), "{message}");
+}
+
+/// The match can start in a clause after a positive one, so the message describes the clause.
+#[test]
+fn the_negative_guarantee_message_describes_the_matched_clause_after_a_positive_one() {
+    let message = finding_message(
+        "core:ai-tells-structure.negative-guarantee-core",
+        "The importer appends rows; it never deletes one.\n",
+    );
+    assert!(message.contains("it never deletes"), "{message}");
+    assert!(message.contains("the clause states"), "{message}");
+    assert!(!message.contains("leads"), "{message}");
 }
 
 /// For "A, not B" the message asks for the exclusion in A, never for an A that implies B.
@@ -273,6 +287,11 @@ fn the_appositive_message_asks_for_the_exclusion_in_a() {
         "{message}"
     );
     assert!(!message.contains("imply"), "{message}");
+    assert!(
+        message.contains("reads JSON and rejects YAML input"),
+        "{message}"
+    );
+    assert!(message.contains("only if nothing else is accepted"), "{message}");
 }
 
 #[test]

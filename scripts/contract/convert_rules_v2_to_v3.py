@@ -479,7 +479,7 @@ def _guarded_value(key: str, name: str, entry: dict, current: dict) -> object:
     value = entry["value"]
     if name == "message" and not (isinstance(value, str) and value.strip()):
         raise ConversionError(
-            f"{key}: the 3.x message override is null or empty; the loader rejects it"
+            f"{key}: the 3.x message override is null or empty; the converter requires nonblank text"
         )
     return value
 
@@ -629,19 +629,21 @@ def main(argv: list[str] | None = None) -> int:
 
     categories = load_categories(args.rules_dir)
     categories = [*categories, *added_in_3(categories)]
-    args.out_dir.mkdir(parents=True, exist_ok=True)
     tiers: dict[str, dict[str, str]] = {}
+    converted_all: list[dict] = []
     for category in categories:
         try:
-            converted = convert_category(category)  # validates the id used below
+            converted_all.append(convert_category(category))
         except ConversionError as exc:
             print(f"error: {category.get('id')}: {exc}", file=sys.stderr)
             return 1
+        tiers.update(extract_tiers(category))
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    for converted in converted_all:
         path = args.out_dir / f"{converted['id']}.json"
         path.write_text(
             json.dumps(converted, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-        tiers.update(extract_tiers(category))
     if args.tiers_out:
         args.tiers_out.write_text(
             json.dumps(tiers, indent=2, sort_keys=True) + "\n", encoding="utf-8"
