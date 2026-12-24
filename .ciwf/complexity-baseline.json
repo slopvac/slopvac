@@ -245,10 +245,10 @@
     "crates/slopvac-text/src/tokens.rs::split_words": 19,
     "crates/slopvac-text/tools/generate_unicode.py::render": 19,
     "crates/slopvac-update/src/install.rs::dist_info_records": 27,
-    "crates/slopvac/src/engine.rs::collect_targets": 39,
+    "crates/slopvac/src/engine.rs::collect_targets": 40,
     "crates/slopvac/src/engine.rs::explain_config": 19,
     "crates/slopvac/src/engine.rs::lint_items": 26,
-    "crates/slopvac/src/engine.rs::validate_configs": 19,
+    "crates/slopvac/src/engine.rs::validate_configs": 27,
     "crates/slopvac/src/init/mod.rs::run": 22,
     "crates/slopvac/src/inspect.rs::explain_text": 20,
     "crates/slopvac/src/lint_settings.rs::build_keyed": 26,
@@ -360,6 +360,7 @@
     "packages/slopvac-plugin/src/slopvac_plugin/conformance/cases.py::p7": 16,
     "packages/slopvac-plugin/src/slopvac_plugin/conformance/runner.py::run_conformance": 16,
     "packages/slopvac-plugin/src/slopvac_plugin/framing.py::read_frame": 21,
+    "packages/slopvac-plugin/tests/test_sdk_conformance.py::test_the_python_sdk_gives_every_table_manifest_its_outcome": 16,
     "scripts/action_v3.py::_diff_range": 17,
     "scripts/action_v3.py::_lint": 19,
     "scripts/check-agnix-staged.py::is_agentic_path": 17,
@@ -463,6 +464,19 @@
       "functions": [
         "crates/slopvac-plugin/src/hooks.rs::check_relative_path",
         "crates/slopvac-plugin/src/schema.rs::absent_not_null"
+      ]
+    },
+    {
+      "reason": "raised by #1679; simplify in slopvac-8l4.23.177.53",
+      "functions": [
+        "crates/slopvac/src/engine.rs::collect_targets",
+        "crates/slopvac/src/engine.rs::validate_configs"
+      ]
+    },
+    {
+      "reason": "added by #1686; simplify in slopvac-8l4.23.177.53",
+      "functions": [
+        "packages/slopvac-plugin/tests/test_sdk_conformance.py::test_the_python_sdk_gives_every_table_manifest_its_outcome"
       ]
     }
   ]
