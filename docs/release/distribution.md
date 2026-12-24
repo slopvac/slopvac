@@ -240,7 +240,7 @@ When a pin fails:
 
 ## Publish order and recovery
 
-Each release of major 3 and later publishes in this order: build, upload to the unpublished release, provenance and tag checks, publish with attestations, then the Homebrew formula. The formula points at the release assets, so it must come last, and a merged tap pull request cannot be undone by the workflow. If the formula job fails, rerun that job. If a published release is bad, delete the GitHub release and the tag, then revert the commit in `slopvac/homebrew-tap` by hand. With immutable releases enabled, GitHub keeps a deleted release's tag name reserved, so the fix ships as a new version.
+Each release of major 3 and later publishes in this order: build, upload to the unpublished release, provenance and tag checks, publish with attestations, then the Homebrew formula. The formula points at the release assets, so it must come last, and a merged tap pull request cannot be undone by the workflow. If the formula job fails, rerun that job. If a published release is bad, first handle its tap pull request (`ciwf/slopvac-<version>` in `slopvac/homebrew-tap`). While it is unmerged, remove it from the merge queue if it is queued, then close it and delete its branch, so it can never merge URLs for deleted assets. Once it has merged, revert its commit in the tap by hand. Then delete the GitHub release and the tag. With immutable releases enabled, GitHub keeps a deleted release's tag name reserved, so the fix ships as a new version.
 
 ## Test an installed release
 
