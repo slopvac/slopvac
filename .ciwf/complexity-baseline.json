@@ -108,7 +108,7 @@
     "crates/slopvac-migrate/src/config.rs::migrate_scope": 21,
     "crates/slopvac-migrate/src/directives.rs::code_spans": 17,
     "crates/slopvac-migrate/src/directives.rs::rewrite_with": 16,
-    "crates/slopvac-migrate/src/lint.rs::lint_in": 24,
+    "crates/slopvac-migrate/src/lint.rs::lint_in": 19,
     "crates/slopvac-migrate/src/nesting.rs::check_document": 21,
     "crates/slopvac-migrate/src/plan.rs::plan_dir": 16,
     "crates/slopvac-migrate/src/preserve.rs::switch_layer": 28,

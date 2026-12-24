@@ -28,6 +28,8 @@ pub struct Discovery<'p> {
     /// one is refused without reading the 2.x file again.
     legacy: Mutex<HashMap<PathBuf, ConfigError>>,
     upgrade: UpgradeHelp,
+    /// The canonical home directory, where every walk ends after checking it.
+    home: Option<PathBuf>,
 }
 
 impl<'p> Discovery<'p> {
@@ -41,6 +43,7 @@ impl<'p> Discovery<'p> {
             failed: Mutex::default(),
             legacy: Mutex::default(),
             upgrade: UpgradeHelp::default(),
+            home: home_ceiling(),
         }
     }
 
@@ -54,8 +57,8 @@ impl<'p> Discovery<'p> {
     /// The config that applies to files in `dir`, or `None` when no config is on the path.
     ///
     /// The walk starts in `dir` and goes up one directory at a time. It checks a directory for
-    /// `slopvac.toml`, then ends if that directory holds `.git`. A 2.x config met on the way is
-    /// an error.
+    /// `slopvac.toml`, then ends if that directory is a ceiling: it holds `.git`, as a directory
+    /// or a file, or it is the home directory. A 2.x config met on the way is an error.
     pub fn nearest(&self, dir: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
         let dir = fs::canonicalize(dir)
             .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
@@ -74,6 +77,24 @@ impl<'p> Discovery<'p> {
         let dir = fs::canonicalize(dir)
             .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
         self.find(&dir)
+    }
+
+    /// The config that encloses the config file at `nearest`: the nearest config of the
+    /// directory above it, found by the walk that found `nearest`. `None` when the directory of
+    /// `nearest` is a ceiling, where that walk ends, so no lookup crosses it.
+    pub fn enclosing(&self, nearest: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
+        let Some(dir) = nearest.parent() else {
+            return Ok(None);
+        };
+        match dir.parent() {
+            Some(outer) if !self.is_ceiling(dir) => self.nearest(outer),
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether the walk ends at `dir`, a canonical directory.
+    fn is_ceiling(&self, dir: &Path) -> bool {
+        dir.join(".git").exists() || self.home.as_deref() == Some(dir)
     }
 
     /// Load the config at `path` and apply it to every file, as `--config` does.
@@ -137,7 +158,7 @@ impl<'p> Discovery<'p> {
                 }
                 return Err(error);
             }
-            if dir.join(".git").exists() {
+            if self.is_ceiling(dir) {
                 break;
             }
             cur = dir.parent();
@@ -148,6 +169,35 @@ impl<'p> Discovery<'p> {
         }
         Ok(result)
     }
+}
+
+/// The canonical home directory, where every config walk ends after checking it. `None` when
+/// `HOME` is unset, empty, relative or does not resolve: a relative value would resolve against
+/// the process cwd, so the same operand could stop at different directories in two invocations,
+/// and an empty or unset one names no directory, so the account home is no fallback
+/// (`docs/contract/config.md`, section 2).
+#[must_use]
+pub fn home_ceiling() -> Option<PathBuf> {
+    resolve_home(std::env::var_os("HOME"))
+}
+
+/// The canonical form of the explicit `HOME` value `value`, or `None` when it is no ceiling.
+fn resolve_home(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let home = PathBuf::from(value.filter(|v| !v.is_empty())?);
+    if !home.is_absolute() {
+        return None;
+    }
+    #[expect(
+        clippy::manual_ok_err,
+        reason = "the failure arm is explicit: an unresolvable home is no ceiling, by design"
+    )]
+    let resolved = match fs::canonicalize(&home) {
+        Ok(canonical) => Some(canonical),
+        // A home that does not resolve holds no directory that a walk reaches, as every walk
+        // starts from a canonical path, so there is no ceiling to end at.
+        Err(_) => None,
+    };
+    resolved
 }
 
 /// A copy of `error` for the cache of failed loads. An I/O error keeps its kind and OS code,
@@ -278,6 +328,28 @@ fn legacy(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 mod tests {
+    #[test]
+    fn an_unset_empty_or_relative_home_is_no_ceiling() {
+        use std::ffi::OsString;
+        assert_eq!(resolve_home(None), None);
+        assert_eq!(resolve_home(Some(OsString::new())), None);
+        assert_eq!(resolve_home(Some(OsString::from("relative/home"))), None);
+    }
+
+    #[test]
+    fn an_absolute_home_resolves_to_its_canonical_form_and_a_missing_one_to_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        fs::create_dir(&home).unwrap();
+        let given = home.join("..").join("home");
+        assert_eq!(
+            resolve_home(Some(given.into_os_string())),
+            Some(fs::canonicalize(&home).unwrap())
+        );
+        let missing = dir.path().join("missing");
+        assert_eq!(resolve_home(Some(missing.into_os_string())), None);
+    }
+
     use super::*;
     use crate::presets::PackFile;
     use crate::source::Setting;

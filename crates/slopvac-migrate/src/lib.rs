@@ -53,7 +53,9 @@ pub use lint::{
 pub use messages::{
     config_symlink, error_entries, io_failed, phrase_entries, plugins_not_loaded, text_entries,
 };
-pub use plan::{BACKUP_DIR, Change, ChangeKind, Plan, plan, plan_with_limits, render_diff};
+pub use plan::{
+    BACKUP_DIR, Change, ChangeKind, Plan, plan, plan_in_home, plan_with_limits, render_diff,
+};
 pub use renames::RenameTable;
 pub use report::{Finding, Linter, NullLinter, Phase, RuleDelta, compare};
 pub use steering::rewrite_steering;

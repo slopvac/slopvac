@@ -652,6 +652,15 @@ impl Configs<'_> {
             None => self.discovery.nearest(dir),
         }
     }
+
+    /// The config that encloses the config file `nearest`, below the walk's ceiling; the
+    /// `--config` file when one is given.
+    fn enclosing(&self, nearest: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
+        match &self.explicit {
+            Some(config) => Ok(Some(Arc::clone(config))),
+            None => self.discovery.enclosing(nearest),
+        }
+    }
 }
 
 impl Linter for EngineLinter {
@@ -1660,7 +1669,9 @@ fn config_for_file(
 
 /// Whether the config that encloses the nearest config of `file` excludes `file`. It is the
 /// fallback for a nearest config that fails to load: that config's own `exclude` is unknown,
-/// so only the enclosing one can drop the file.
+/// so only the enclosing one can drop the file. The lookup stops at the ceiling of the walk
+/// (config.md, section 2, rule 3): a failed config at a repository root or at the home
+/// directory has no enclosing config, so its failure is reported.
 fn excluded_by_enclosing(configs: &Configs<'_>, root: &Path, file: &Path) -> bool {
     let absolute = if file.is_absolute() {
         file.to_path_buf()
@@ -1676,10 +1687,7 @@ fn excluded_by_enclosing(configs: &Configs<'_>, root: &Path, file: &Path) -> boo
         },
         Ok(None) => return false,
     };
-    let Some(outer) = nearest.parent().and_then(Path::parent) else {
-        return false;
-    };
-    let Ok(Some(config)) = configs.of(outer) else {
+    let Ok(Some(config)) = configs.enclosing(&nearest) else {
         return false;
     };
     absolute
@@ -2210,8 +2218,8 @@ fn settings_for_resolved(
     layers: &DocumentLayers,
 ) -> Result<(slopvac_engine::Settings, TermInputs, Spelling, String), CliError> {
     let (settings, resolved) = settings_of(rules, config, resolved, cli, layers)?;
-    let terms =
-        lint_terms::inputs(&resolved, &config.root).with_plugins(rules.plugin_terms().clone());
+    let terms = lint_terms::inputs(&resolved, config.project_root())
+        .with_plugins(rules.plugin_terms().clone());
     let spelling = Spelling::of(&resolved, cli.locale.as_deref());
     let key = format!("{settings:?}{terms:?}{spelling:?}");
     Ok((settings, terms, spelling, key))

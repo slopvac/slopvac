@@ -205,7 +205,9 @@ impl LoadedConfig {
     }
 
     /// A config with no files, for a project that has none: only the core defaults apply and
-    /// nothing is excluded. `root` is the directory that stands in for the project root.
+    /// nothing is excluded. `root` stands in for the project root, for shown and matched paths
+    /// only: the core defaults have no project root, so [`LoadedConfig::project_root`] is
+    /// `None` and nothing is read from `root` (config.md, section 2, rule 4).
     #[must_use]
     pub fn without_files(root: PathBuf) -> Self {
         Self {
@@ -227,6 +229,14 @@ impl LoadedConfig {
             ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
             _ => None,
         }
+    }
+
+    /// The directory of the project config, which its project files such as
+    /// `.slopvac/terms.toml` sit under. `None` for the core defaults of
+    /// [`LoadedConfig::without_files`], which read no project file.
+    #[must_use]
+    pub fn project_root(&self) -> Option<&Path> {
+        (!self.files.is_empty()).then_some(self.root.as_path())
     }
 
     /// Whether `rel`, a path relative to the project root, is outside the lint run. A path

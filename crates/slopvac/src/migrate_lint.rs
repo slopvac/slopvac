@@ -204,7 +204,7 @@ impl Configure for MigrateConfigure {
                 file_settings(&self.rules, &loaded, rel, &Overrides::default(), &layers)
                     .map_err(lint_error)?;
             // The terms files and blocklists of the config, and the locale, as lint reads them.
-            let terms = lint_terms::inputs(&resolved, &loaded.root);
+            let terms = lint_terms::inputs(&resolved, loaded.project_root());
             let spelling = Spelling::of(&resolved, None);
             let key = format!("{terms:?}{spelling:?}");
             self.engines

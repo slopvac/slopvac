@@ -212,6 +212,25 @@ fn a_terms_file_counts_against_the_byte_limit() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// A document that no config covers takes the core defaults on both sides, as `slopvac lint`
+/// does: the comparison reads no `.slopvac/terms.toml` from its directory (config.md, section
+/// 2, rule 4). A valid file there would add a casing finding to the side that read it, and a
+/// malformed file would abort that side.
+#[rstest::rstest]
+#[case::valid(TERMS)]
+#[case::malformed("this is [not valid toml\n")]
+fn a_configless_migrate_comparison_reads_no_terms_file(
+    #[case] terms: &str,
+) -> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    fs::create_dir(root.join(".git"))?;
+    write(root, ".slopvac/terms.toml", terms)?;
+    write(root, "doc.md", "We ship zorbfrob here.\n")?;
+    assert_eq!(sides(root, CASING)?, (0, 0));
+    Ok(())
+}
+
 /// Engines that share a terms file read it once: two settings groups over one file fit a
 /// limit that two reads would pass, also when one of them names it through a symlink.
 #[test]
