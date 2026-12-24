@@ -2852,7 +2852,7 @@ Use key words to structure the text
 - **Ships as.** suggestion
 - **Scope.** paragraph
 - **Applies to.** descriptive text
-- **What.** Asks the reviewer whether each sentence carries a key word forward from the sentence before it, written the same way each time.
+- **What.** Asks the reviewer whether each sentence carries a key word or key phrase forward from the sentence before it, written the same way each time.
 - **Why.** When a later sentence calls the same thing by a new name, the reader assumes a second thing. Repeating the key word keeps one referent across the paragraph.
 - **Fix.** Repeat the key word from the previous sentence rather than substituting a synonym.
 - **Question.** Does each sentence pick up a key word or key phrase from the sentence before it, and is that key word written the same way each time?

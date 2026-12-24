@@ -47,7 +47,7 @@
       "id": "missing-key-word-structure",
       "name": "Use key words to structure the text",
       "message": "Check that this paragraph repeats its key words instead of varying them.",
-      "what": "Asks the reviewer whether each sentence carries a key word forward from the sentence before it, written the same way each time.",
+      "what": "Asks the reviewer whether each sentence carries a key word or key phrase forward from the sentence before it, written the same way each time.",
       "why": "When a later sentence calls the same thing by a new name, the reader assumes a second thing. Repeating the key word keeps one referent across the paragraph.",
       "severity": "suggestion",
       "scope": "paragraph",

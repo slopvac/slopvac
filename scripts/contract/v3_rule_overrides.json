@@ -362,7 +362,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Asks the reviewer whether each sentence carries a key word forward from the sentence before it, written the same way each time."
+        "value": "Asks the reviewer whether each sentence carries a key word or key phrase forward from the sentence before it, written the same way each time."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

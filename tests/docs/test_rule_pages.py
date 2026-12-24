@@ -294,6 +294,36 @@ def test_a_rule_with_what_or_why_reads_what_why_examples_then_fix(
         assert f"\n{value}\n" in page
 
 
+def test_a_judgement_rule_heads_its_what_with_what_to_check() -> None:
+    # A judgement rule produces no finding, so the page does not say what it flags.
+    rule = _page_rule(kind="judgement", what="Asks the reviewer w.", why="Costs y.")
+    page = build_site._rule_page({"title": "C"}, rule)
+    assert _headings(page) == [
+        "Message", "What to check", "Why it matters", "Examples", "Fix", "Provenance",
+    ]
+
+
+@pytest.mark.parametrize(
+    "rule_id",
+    ["core:ste-descriptive.information-not-gradual", "core:ste-descriptive.missing-key-word-structure"],
+)
+def test_a_rendered_judgement_page_says_what_to_check(
+    catalogue: dict, pages: dict[str, str], rule_id: str
+) -> None:
+    [rule] = [r for r in catalogue["rules"] if r["id"] == rule_id]
+    assert rule["kind"] == "judgement"
+    headings = _headings(pages[_expected_pages(catalogue)[rule_id]])
+    assert "What to check" in headings
+    assert "What it flags" not in headings
+
+
+def test_the_key_word_page_allows_a_key_phrase(catalogue: dict, pages: dict[str, str]) -> None:
+    # The judgement question accepts a key word or a key phrase, and the summary says so too.
+    rule_id = "core:ste-descriptive.missing-key-word-structure"
+    page = pages[_expected_pages(catalogue)[rule_id]]
+    what = page.split("## What to check\n\n", 1)[1].split("\n", 1)[0]
+    assert "key word or key phrase" in what
+
 def test_a_citation_note_keeps_no_unicode_dash() -> None:
     # The page gate counts Unicode dashes even inside a fence.
     rule = {
