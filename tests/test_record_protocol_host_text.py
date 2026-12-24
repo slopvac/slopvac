@@ -9,6 +9,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "record_protocol_host_text.sh"
 TESTS = "crates/slopvac-plugins/tests"
@@ -36,6 +38,59 @@ def test_stage_reads_the_it_harness_and_writes_the_historical_layout(tmp_path: P
     assert (staged / "fixtures" / "protocol-acceptance-plugin.py").is_file()
     assert (staged / "fixtures" / "protocol-acceptance").is_dir()
     assert not (staged / "it").exists()
+
+
+def _source_checkout(tmp_path: Path) -> Path:
+    """A disposable git checkout holding the recorder and the files it stages from."""
+    copy = tmp_path / "copy"
+    files = {
+        "scripts/record_protocol_host_text.sh": SCRIPT.read_text(encoding="utf-8"),
+        f"{TESTS}/fixtures/protocol-acceptance/case.json": "{}\n",
+        f"{TESTS}/fixtures/protocol-acceptance-plugin.py": "plugin\n",
+        f"{TESTS}/acceptance/stale.rs": "stale\n",
+        f"{TESTS}/it/acceptance/mod.rs": "mod\n",
+        f"{TESTS}/it/protocol_host_text.rs": "use crate::acceptance;\n",
+    }
+    for rel, text in files.items():
+        (copy / rel).parent.mkdir(parents=True, exist_ok=True)
+        (copy / rel).write_text(text, encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(copy)], check=True)
+    return copy
+
+
+def _contents(tree: Path) -> dict[str, bytes]:
+    return {
+        p.relative_to(tree).as_posix(): p.read_bytes()
+        for p in tree.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(tree).parts
+    }
+
+
+@pytest.mark.parametrize("alias", ["dot", "absolute", "symlink", "tests-symlink"])
+def test_stage_refuses_the_source_checkout_and_leaves_it_unchanged(tmp_path: Path, alias: str) -> None:
+    copy = _source_checkout(tmp_path)
+    target = {"dot": ".", "absolute": str(copy)}.get(alias)
+    if alias == "symlink":
+        (tmp_path / "link").symlink_to(copy)
+        target = str(tmp_path / "link")
+    elif alias == "tests-symlink":
+        (tmp_path / "other" / "crates").mkdir(parents=True)
+        (tmp_path / "other" / "crates" / "slopvac-plugins").symlink_to(copy / "crates" / "slopvac-plugins")
+        target = str(tmp_path / "other")
+    assert target is not None
+    before = _contents(copy)
+    proc = subprocess.run(
+        ["bash", "scripts/record_protocol_host_text.sh", "--stage", target],
+        cwd=copy,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (proc.returncode, proc.stderr.splitlines()[-1:]) == (
+        1,
+        [f"error: --stage needs a tree other than the current checkout {copy.resolve()}"],
+    )
+    assert _contents(copy) == before
 
 
 def test_collect_writes_the_snapshot_the_it_binary_reads(tmp_path: Path) -> None:

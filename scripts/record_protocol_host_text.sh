@@ -18,7 +18,8 @@
 # script stages them in the layout of its time: tests/acceptance/ and a tests/protocol_host_text.rs
 # target that declares its own `common` and `acceptance` modules. The test there records
 # snapshots/protocol_host_text__host_text.snap; here it reads it/snapshots/it__protocol_host_text__host_text.snap.
-# `--stage` and `--collect` run only those two steps, against a tree you give.
+# `--stage` and `--collect` run only those two steps, against a tree you give; `--stage` refuses
+# the current checkout.
 #
 # Run it once when the baseline is set, or again only for a reviewed change of host text; then
 # review and commit the .snap diff. The test itself never writes the snapshot.
@@ -30,8 +31,17 @@ base_snap=snapshots/protocol_host_text__host_text.snap
 snap=it/snapshots/it__protocol_host_text__host_text.snap
 
 # Put the current harness and corpus over the tests of the tree at $1, in the historical layout.
+# It refuses the current tree, or any path that resolves to its tests, before it changes anything:
+# staging there would delete the fixtures it copies from.
 stage() {
-  local tree=$1
+  local tree=$1 here src
+  here="$(cd "$tree" && pwd -P)"
+  src="$(cd "$root/$tests" && pwd -P)"
+  if [[ "$here" == "$(cd "$root" && pwd -P)" ]] ||
+    { [[ -d "$tree/$tests" ]] && [[ "$(cd "$tree/$tests" && pwd -P)" == "$src" ]]; }; then
+    echo "error: --stage needs a tree other than the current checkout $root" >&2
+    exit 1
+  fi
   mkdir -p "$tree/$tests/fixtures"
   rm -rf "${tree:?}/$tests/fixtures/protocol-acceptance" "${tree:?}/$tests/acceptance"
   cp -R "$root/$tests/fixtures/protocol-acceptance" "$tree/$tests/fixtures/"
