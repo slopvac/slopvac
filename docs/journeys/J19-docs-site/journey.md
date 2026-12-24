@@ -1,9 +1,9 @@
 ---
 id: J19
 title: Learn slopvac from the documentation site
-version: 3
+version: 5
 status: draft
-last_reviewed: 2026-12-22
+last_reviewed: 2026-12-25
 actors: [new-user]
 surfaces: [site, reference, lint, init, explain]
 interfaces: [cli-rc-wheel, site-http]
@@ -12,9 +12,9 @@ trace: [docs/site.md, docs/site.toml, docs/landing.md, scripts/docs/landing.py, 
 
 ## Goal
 
-A new user lands on the landing page of `https://slopvac.dev/`, sees a finding and the rule families, and finds the install command. The user follows the quick start against the installed release and reads the page of a rule that the lint reported. Then the user searches the site, fetches `llms.txt`, and follows an old link from before the move to slopvac.dev. Done means these hold:
+A new user lands on the landing page of `https://slopvac.dev/`, sees a finding and the house-style summary, and finds the install command on the Install page. The user follows the quick start against the installed release and reads the page of a rule that the lint reported. Then the user searches the site, fetches `llms.txt`, and follows an old link from before the move to slopvac.dev. Done means these hold:
 
-- The landing page has its six sections, and its install commands and rule families agree with the release and its catalog.
+- The landing page has its six sections, and its install command and rule counts agree with the release and its catalog.
 - The install command agrees with the release that the site links.
 - A plugin author finds the plugin guides, the validation plugins and the SDK reference.
 - Every published quick-start command equals the checked-in argv that the page is generated from, and the candidate gives each exit code and fact of that argv.
@@ -64,7 +64,7 @@ F https://slopvac.dev/ home.html
 import html, re, sys
 page = open("home.html").read()
 main = page.split("<main", 1)[1]
-headline = open(sys.argv[1]).read().splitlines()[0].removeprefix("# ")
+headline = open(sys.argv[1]).read().splitlines()[0].removeprefix("# ").split(" <!--")[0].replace("*", "")
 h1 = [html.unescape(re.sub(r"<[^>]+>", "", h)).strip() for h in re.findall(r"<h1[^>]*>(.*?)</h1>", page, re.S)]
 print(headline in h1)
 print(re.findall(r'<h2 id="([^"]+)"', main))
@@ -75,42 +75,36 @@ print(len(re.findall(r"<img\b", main)), len(re.findall(r'\ssrc="https?://(?!slop
 EOF
 ```
 
-- **Expect:** `200 https://slopvac.dev/ text/html`. Then `True`: the page heading is the headline of `docs/landing.md`. Then `['see-a-finding', 'install', 'what-it-checks', 'exit-codes', 'where-it-fits', 'reference']`, then `[]`: every fragment link, such as the hero buttons `#install` and `#see-a-finding`, reaches an element of the page. Then `True` and `0 0`: the page links the quick start and loads no image and no resource from another host. <!-- 3.0: PR #1635 (landing page, bead slopvac-8l4.24.29) -->
+- **Expect:** `200 https://slopvac.dev/ text/html`. Then `True`: the page heading is the headline of `docs/landing.md`. Then `['inputs-h', 'agents-h', 'runs-h', 'tune-h', 'plugins-h', 'next-h']`, then `[]`: every fragment link, such as the hero link `#agents`, reaches an element of the page. Then `True` and `0 0`: the page links the quick start and loads no image and no resource from another host.
 - **Trace:** `docs/site.md` (Hosting: `site_url` is `https://slopvac.dev/`; Landing page), `docs/landing.md`.
 
 ### S2 -- Find the install command {#S2}
 
-- **Do:** fetch the quick start and take the README link it gives. Read the release from that link, fetch the README, and read its first install command, pinned or not.
+- **Do:** fetch the quick start and check that it links the Install page. Fetch the Install page and read the install command of the `uv (default)` row of its channel table, pinned or not.
 
 ```sh
 J="$JROOT/work/j19"; cd "$J"
 F https://slopvac.dev/v3/guides/quick-start/ qs.html
-"$VENV/bin/python" - > linked.txt <<'PY'
-import re
-m = re.search(r"github\.com/slopvac/slopvac/blob/(rc/v(\d+\.\d+\.\d+)-rc\.(\d+)|v(\d+\.\d+\.\d+))/README\.md", open("qs.html").read())
-print(m.group(1), m.group(2) + "rc" + m.group(3) if m.group(2) else m.group(4))
-PY
-read -r ref release < linked.txt; echo "ref=$ref release=$release"
-F "https://raw.githubusercontent.com/slopvac/slopvac/$ref/README.md" readme.md
-"$VENV/bin/python" - "$release" <<'PY'
-import re, sys
-release = sys.argv[1]
-m = re.search(r"uv tool install (?:'slopvac==([^']+)'|slopvac)(?=[`\s])", open("readme.md").read())
+"$VENV/bin/python" -c 'import re; print("/v3/guides/install/" in re.findall(r"href=\"([^\"]+)\"", open("qs.html").read()))'
+F https://slopvac.dev/v3/guides/install/ install.html
+"$VENV/bin/python" - <<'PY'
+import html, re
+cell = re.search(r"<td>uv \(default\)</td>\s*<td><code[^>]*>([^<]*)</code>", open("install.html").read())
+m = re.search(r"uv tool install (?:'slopvac==([^']+)'|slopvac)$", html.unescape(cell.group(1))) if cell else None
 if not m:
-    sys.exit("no install command")
-pin = m.group(1)
-print(repr(m.group(0)), "pin", pin, "agrees", pin == (release if "rc" in release else None))
+    raise SystemExit("no install command")
+print(repr(m.group(0)), "pin", m.group(1))
 PY
 echo "under test: $SLOPVAC_RC"
 ```
 
-- **Expect:** the quick start answers 200, and the README link names a release tag of `slopvac/slopvac`: `v<version>` for a final release, `rc/v<version>-rc.<n>` for a candidate build. The README answers 200. For 3.0 the first install command is `'uv tool install slopvac'`, with `pin None`, and the line ends with `agrees True`. When the site links a candidate, the first command is `'uv tool install 'slopvac==V''`, where `V` is that candidate, and the line also ends with `agrees True`. The last line records the version that the run installed. The run compares it with `release`; a difference needs the date of P4 before it is triaged (G3), and S2 does not fail on it.
-- **Expect (negative):** the README that the site links does not pin a release other than the one it belongs to.
-- **Trace:** `docs/guides/quick-start.md` ("The README covers installation"), `README.md` (Install: "From 3.0.0, drop the pin"), `scripts/docs/build_site.py` (`release_ref`).
+- **Expect:** the quick start answers 200 and prints `True`: it links the Install page. The Install page answers 200. For 3.0 the command of that row is `'uv tool install slopvac'`, with `pin None`. While 3.0 is a candidate, the page pins the newest published candidate, and the command is `'uv tool install 'slopvac==V''` with `pin V`. The last line records the version that the run installed. The run compares it with `V`; a difference needs the date of P4 before it is triaged (G3), and S2 does not fail on it.
+- **Expect (negative):** the page names no install channel that cannot install 3.0 at the time of the run.
+- **Trace:** `docs/guides/quick-start.md` ("Before you start" links the Install page), `docs/guides/install.md`, `scripts/docs/build_site.py` (`release_ref`).
 
 ### S3 -- Follow the quick start {#S3}
 
-- **Do:** load the checked-in quick-start scenario of the checkout. Check that each command, input file and exit code that the page publishes equals the one that `scripts/docs/scenarios.py` renders from it. Then run the candidate with the argv of each step, under `"$DENY"`, and check its facts with the scenario's own `check_step`. After the first `init`, append a sentinel line to `slopvac.toml` and compare its bytes after the second `init`. Nothing from the page runs.
+- **Do:** load the checked-in quick-start scenario of the checkout. Check that each command, input file and exit code that the page publishes equals the one that `scripts/docs/scenarios.py` renders from it. Then run the candidate with the argv of each step, under `"$DENY"`, and check its facts with the scenario's own `check_step`. Before the second `init`, append a sentinel line to `slopvac.toml` and compare its bytes after it. Nothing from the page runs.
 
 ```sh
 J="$JROOT/work/j19"; rm -rf "$J/qs"; mkdir -p "$J/qs/.git"; cd "$J/qs"
@@ -124,7 +118,7 @@ s = sc.load_scenario(Path(repo, "tests/docs/scenarios/quick-start.toml"))
 text = open(page).read()
 blocks = [(lang, html.unescape(code).replace("\x7f", "\n").rstrip("\n"))
           for lang, code in re.findall(r'<pre data-language="(\w+)">.*?data-code="([^"]*)"', text, re.S)]
-published = ([c for lang, c in blocks if lang == "sh"], [c for lang, c in blocks if lang == "markdown"],
+published = ([c for lang, c in blocks if lang == "sh"], [c for lang, c in blocks if lang in ("markdown", "toml")],
              [int(n) for n in re.findall(r"Exit code: (\d+)\.", text)])
 checked_in = ([sc._argv(step) for step in s.steps],
               [t.rstrip("\n") for t in [*s.files.values(), *(t for step in s.steps for t in step.write.values())]],
@@ -136,20 +130,20 @@ work = Path.cwd()
 sc._put(work, s.files)
 for n, step in enumerate(s.steps):
     sc._put(work, step.write)
+    if n == 1:
+        with open("slopvac.toml", "a") as f:
+            f.write("# j19 sentinel\n")
+        kept = Path("slopvac.toml").read_bytes()
     done = subprocess.run([deny, binary, *step.argv], capture_output=True, text=True, timeout=60)
     parsed = json.loads(done.stdout) if step.parse == "json" else None
     result = sc.StepResult(done.returncode, done.stdout, parsed, sc._inventory(work))
     print(sc._argv(step), "-> exit", done.returncode, sc.check_step(step, result))
-    if n == 0:
-        with open("slopvac.toml", "a") as f:
-            f.write("# j19 sentinel\n")
-        kept = Path("slopvac.toml").read_bytes()
     if n == 1:
         print("second init kept the bytes:", Path("slopvac.toml").read_bytes() == kept)
 PY
 ```
 
-- **Expect:** `page equals the checked-in scenario: True`. Then five lines, each with an empty list of problems: `slopvac init --skip-agents -> exit 0 []` twice, `slopvac lint note.md --format json -> exit 1 []`, `slopvac lint note.md --format json -> exit 0 []` and `slopvac lint missing.md --format json -> exit 2 []`. `check_step` compares the exit code, the report fields, the rule ids, the notice codes and the file inventory with the scenario. After the second `init` the line is `second init kept the bytes: True`.
+- **Expect:** `page equals the checked-in scenario: True`. Then one line for each step, each with an empty list of problems: `slopvac init --skip-agents -> exit 0 []` twice, with `second init kept the bytes: True` after the second, then `slopvac lint note.md --format json -> exit 1 []`, `slopvac explain core:prose-inflation.slop-lexicon --format json -> exit 0 []`, `slopvac lint note.md --fix --format json -> exit 1 []`, `slopvac lint note.md --format json -> exit 0 []` and `slopvac lint missing.md --format json -> exit 2 []`. `check_step` compares the exit code, the report fields, the rule ids, the notice codes and the file inventory with the scenario.
 - **Expect (negative):** a command, input or exit code that the page publishes and the scenario does not hold stops the step before any run, and the step fails. The second `init` rewrites no byte of the first `slopvac.toml`.
 - **Trace:** `docs/guides/quick-start.md` (the `scenario/quick-start` embed), `scripts/docs/scenarios.py` ("Markdown is never executed"), `crates/slopvac/src/init/mod.rs` (`publish` keeps an existing file without `--force`), `docs/contract/cli.md` (exit codes).
 
@@ -271,36 +265,33 @@ echo "browser exit=$?"
 - **Expect (negative):** neither old address ends on a 404, on another page or without its fragment. After an `isolation FAILED` line, or exit 125, the script stops before it opens a page, and the run records the reason kind `environment`.
 - **Trace:** `docs/site.md` (Hosting: the inline script of the redirect page keeps the fragment; the site generator is Starlight, which builds the Pagefind search).
 
-### S8 -- Match the landing page to the release and its catalog {#S8}
+### S8 -- Match the site to the release and its catalog {#S8}
 
-- **Do:** read the two install commands of the landing page and the version they pin. Check that PyPI has that version as a wheel. When it is the candidate under test, compare the family list and the rule total of `What it checks` with `slopvac rules --format json` of the candidate.
+- **Do:** read the version that the install command of the Install page pins, if it pins one. Check that PyPI has that version as a wheel. Read the rule and category counts of the landing page and, when the site pins the candidate under test, compare them with `slopvac rules --format json` of the candidate.
 
 ```sh
 J="$JROOT/work/j19"; cd "$J"
 "$DENY" "$SLOPVAC" rules --format json > rules.json; echo "rules exit=$?"
 "$VENV/bin/python" - <<'EOF' > landing.txt
 import html, json, re
-main = open("home.html").read().split("<main", 1)[1]
-code = [html.unescape(re.sub(r"<[^>]+>", "", c)) for c in re.findall(r"<pre[^>]*>(.*?)</pre>", main.split('id="install"', 1)[1].split("<h2", 1)[0], re.S)]
-pins = sorted({v for c in code for v in re.findall(r"slopvac==([0-9][0-9a-z.]*)", c)})
-print("pins", pins, [c.split()[0] for c in code])
-checks = main.split('id="what-it-checks"', 1)[1].split("<h2", 1)[0]
-families = re.findall(r"<li>", checks.split("</ul>", 1)[0])
-total = re.findall(r"The catalog holds (\d+) rules", html.unescape(re.sub(r"<[^>]+>", "", checks)))
+cell = re.search(r"<td>uv \(default\)</td>\s*<td><code[^>]*>([^<]*)</code>", open("install.html").read())
+pins = re.findall(r"slopvac==([0-9][0-9a-z.]*)", html.unescape(cell.group(1)))
+print("pins", pins)
+tune = open("home.html").read().split('id="tune"', 1)[1].split("</section>", 1)[0]
+counts = re.findall(r"(\d+) rules in (\d+) categories", html.unescape(re.sub(r"<[^>]+>", "", tune)))
 listing = json.load(open("rules.json"))
-prefixes = {c["id"].split("-")[0] for c in listing["categories"]}
-print("families", len(families), len(prefixes), "rules", total, len(listing["rules"]))
+print("landing", counts, [(len(listing["rules"]), len(listing["categories"]))])
 EOF
 cat landing.txt
-V=$(sed -n 's/^pins \[.\(.*\).\] .*/\1/p' landing.txt)
+V=$(sed -n "s/^pins \['\(.*\)'\]$/\1/p" landing.txt)
 F "https://pypi.org/pypi/slopvac/$V/json" pypi.json
 "$VENV/bin/python" -c 'import json; print(any(f["packagetype"] == "bdist_wheel" for f in json.load(open("pypi.json"))["urls"]))'
 [ "$V" = "$SLOPVAC_RC" ] && echo "the site pins the candidate" || echo "the site pins $V, not the candidate"
 ```
 
-- **Expect:** `rules exit=0`. `pins ['<V>'] ['uv', 'uvx']`: one version, in both the `uv tool install` and the `uvx --from` command, and no other install channel. `200 https://pypi.org/pypi/slopvac/<V>/json application/json` and `True`: PyPI holds a wheel of that version. When the site pins the candidate, `families <n> <n> rules ['<r>'] <r>`: the page lists one family per category prefix of the candidate's catalog and the candidate's rule total. When it pins another release, the run records the date of P4 and compares nothing more (G3). <!-- 3.0: PR #1635 (the install and family sections are generated from the workspace version and `slopvac rules --format json`) -->
-- **Expect (negative):** the install section names no archive, installer, Homebrew formula or `cargo install`.
-- **Trace:** `docs/site.md` (Landing page), `scripts/docs/landing.py` (`render_install`, `render_families`).
+- **Expect:** `rules exit=0`. `pins ['<V>']` while 3.0 is a candidate: one version in the install command of the Install page, and `pins []` for 3.0, where the command is `uv tool install slopvac` (then the run skips the PyPI lines and compares the final release instead). `200 https://pypi.org/pypi/slopvac/<V>/json application/json` and `True`: PyPI holds a wheel of that version. The `landing` line holds the pair of the landing page, `[('<r>', '<c>')]`, and the pair of the catalog, `[(<r>, <c>)]`. When the site pins the candidate, the two pairs agree. When it pins another release, the run records the date of P4 and compares nothing more (G3).
+- **Expect (negative):** the install row names no archive, installer, Homebrew formula or `cargo install`.
+- **Trace:** `docs/site.md` (Landing page), `scripts/docs/landing.py` (the `{{rules}}` and `{{categories}}` placeholders), `docs/guides/install.md`.
 
 ### S9 -- Find the plugin guides and the SDK reference {#S9}
 
@@ -320,7 +311,7 @@ print(len(ids), sum(1 for i in ids if f">{i}<" in text))
 EOF
 ```
 
-- **Expect:** five lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page, the Python SDK reference and the Rust SDK reference. Then `<n> <n>`: the validation plugin page names every pack of `examples/validation-plugins/index.toml`. <!-- 3.0: PR #1646 (`guides/validation-plugins.md`, rendered by `scripts/docs/validation_plugin_pages.py`), PR #1641 (the Python API reference at `/api/python/`) -->
+- **Expect:** five lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page, the Python SDK reference and the Rust SDK reference. Then `<n> <n>`: the validation plugin page names every pack of `examples/validation-plugins/index.toml`.
 - **Trace:** `docs/site.md` (site sections), `packages/slopvac-plugin/README.md` (API reference address), `examples/validation-plugins/README.md`.
 
 ### S10 -- Open the site for the first time in a browser {#S10}
@@ -385,7 +376,7 @@ EOF
 - SC3: The rule URL from `explain` (S4) answers 200 at `https://slopvac.dev/` with no redirect, and it is the page's canonical URL. The page agrees with `explain` on 3 of 3 fields: id, severity and kind.
 - SC4: The deploy probe passes all of its checks (S5).
 - SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
-- SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and pins 1 version in 2 of 2 install commands with a wheel on PyPI. For the candidate's own release, it lists 1 family per category prefix and the candidate's rule total (S8).
+- SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and the Install page pins 1 version with a wheel on PyPI (S2, S8). For the candidate's own release, the landing page states the candidate's rule and category counts (S8).
 - SC8: 5 of 5 plugin and SDK pages answer 200, and the validation plugin page names every pack of the index (S9).
 - SC9: In S10 a first visit is light with the choice stored, and a chosen `dark` survives a reload: 2 of 2 reads. In S11 the formats page answers 200 and names the 12 formats of `--format`.
 - SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
@@ -406,6 +397,9 @@ EOF
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ4** 2026-12-25 · S1, S2, S3, S8 · behavior-change
+  The landing page now has the sections inputs, agents, runs, tune, plugins and next, and states the rule and category counts in the tune section. The quick start links the Install page, not the README. The quick-start scenario holds seven steps and a `slopvac.toml` block. The steps follow these pages, checked against the live site built from `8fb4516e2`.
+  Evidence: `docs/landing.md`, `docs/guides/install.md`, `tests/docs/scenarios/quick-start.toml` · by: journey-scribe (intent-gated)
 - **Δ3** 2026-12-24 · +S10, +S11 · behavior-change
   The site opens in the light theme on a first visit, and the guides have a page for input and output formats, in a reader-ordered navigation.
   Evidence: PR #1688, PR #1692, PR #1696, PR #1702 · by: journey-scribe (intent-gated)

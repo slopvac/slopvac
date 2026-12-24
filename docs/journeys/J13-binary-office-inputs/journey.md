@@ -477,7 +477,7 @@ sv_run "unlisted" "$C/r.out" "$SLOPVAC" lint --config unlisted.toml --format plu
 grep -o '^error\[[a-z-]*\]' "$C/r.out" | head -1
 ```
 
-- **Expect:** `reporter exit=1`, then a count above 0 of `R ... word/document.xml` lines: the hook renders the origin locator of each finding. Then `inputs unchanged`. `unlisted exit=2` and `error[hook-not-allowed]`: a reporter runs only when `[hooks] reporters` lists it. <!-- 3.0: PR #1616 (reporter selector), docs/contract/config.md section 1.3.4 -->
+- **Expect:** `reporter exit=1`, then a count above 0 of `R ... word/document.xml` lines: the hook renders the origin locator of each finding. Then `inputs unchanged`. `unlisted exit=2` and `error[hook-not-allowed]`: a reporter runs only when `[hooks] reporters` lists it.
 - **Expect (negative):** the run changes neither `report.docx` nor the config, and the unlisted selector starts no plugin.
 - **Trace:** `docs/contract/plugin-protocol.md` (5.2 reporters), `docs/contract/config.md` section 1.3.4 (`reporters`, `hook-not-allowed`), `docs/guides/output-formats.md`.
 
@@ -494,7 +494,7 @@ grep -c -E '^(\+\+\+|---) ' "$C/r.out" || test "$?" -eq 1
 [ "$h0" = "$(find . -type f | sort | xargs shasum -a 256 | shasum -a 256)" ] && echo "directory unchanged"
 ```
 
-- **Expect:** `dry run exit=1`: the exit code follows the report of the file as it is. Then `0`: a binary host takes no edit, so the preview holds no diff header. Then `directory unchanged`. <!-- 3.0: PR #1621 (`--dry-run`) -->
+- **Expect:** `dry run exit=1`: the exit code follows the report of the file as it is. Then `0`: a binary host takes no edit, so the preview holds no diff header. Then `directory unchanged`.
 - **Expect (negative):** the file is not rewritten.
 - **Trace:** `docs/reference/cli.md` (`--dry-run`), `docs/guides/writing-plugins.md` (binary hosts get no plugin fix), `docs/contract/positions.md`.
 

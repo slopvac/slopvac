@@ -280,7 +280,7 @@ h none '[hooks]\n'
 h orphan-options '[hooks.options."acme:report"]\nlevel = 1\n'
 ```
 
-- **Expect:** `unclaimed exit=2` prints with `config-hook-unclaimed`, `built-in-suffix exit=2` and `no-plugin exit=2` with `config-invalid-value`, and `unknown-key exit=2` with `config-unknown-key`. An empty `[hooks]` table prints `none exit=0` and no code. `orphan-options exit=2` prints with `config-hook-options-invalid`, because no `reporters` or `recipes` list names `acme:report` (contract line 105). An options table with no route list is checked like any other. <!-- 3.0: bead slopvac-8l4.9.214.15, PR #1644 -->
+- **Expect:** `unclaimed exit=2` prints with `config-hook-unclaimed`, `built-in-suffix exit=2` and `no-plugin exit=2` with `config-invalid-value`, and `unknown-key exit=2` with `config-unknown-key`. An empty `[hooks]` table prints `none exit=0` and no code. `orphan-options exit=2` prints with `config-hook-options-invalid`, because no `reporters` or `recipes` list names `acme:report` (contract line 105). An options table with no route list is checked like any other.
 - **Expect (negative):** no refused run lints the document or starts a plugin process.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (each value names one hook as `<plugin>:<hook>`; the extractor key rules; every hook is checked before the lint and a failure exits 2 before any spawn).
 
