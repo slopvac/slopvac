@@ -985,40 +985,45 @@ fn an_excluded_file_is_never_read_so_bad_bytes_in_it_do_not_matter() {
 /// pattern. The same file found by a directory walk is dropped without one.
 #[test]
 fn a_named_excluded_file_gets_the_input_excluded_notice_and_a_walked_one_does_not() {
-    let config = "schema_version = 3\nexclude = [\"skipped.md\"]\n";
-    let (dir, path) = project("ok.md", CLEAN, Some(config));
+    let config = "schema_version = 3\nexclude = [\"skip*.md\"]\n";
+    let (dir, _) = project("ok.md", CLEAN, Some(config));
     fs::write(dir.path().join("skipped.md"), CLEAN).expect("write");
-    let notices = |target: &std::path::Path| -> Vec<Value> {
+    let report = |target: &std::path::Path| -> Value {
         let out = slopvac()
             .args(["lint", "--format", "json"])
             .arg(target)
             .output()
             .expect("run");
-        let report: Value = serde_json::from_slice(&out.stdout).expect("json report");
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice(&out.stdout).expect("json report")
+    };
+    let excluded = |report: &Value| -> Vec<Value> {
         report["notices"]
             .as_array()
-            .map(|all| {
-                all.iter()
-                    .filter(|n| n["code"] == "input-excluded")
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default()
+            .expect("a notices array")
+            .iter()
+            .filter(|n| n["code"] == "input-excluded")
+            .cloned()
+            .collect()
     };
 
-    let named = notices(&dir.path().join("skipped.md"));
-    assert_eq!(named.len(), 1, "{named:?}");
-    assert_eq!(named[0]["level"], "info", "{named:?}");
-    assert!(
-        named[0]["message"]
-            .as_str()
-            .expect("message")
-            .contains("skipped.md"),
-        "{named:?}"
-    );
+    let named = report(&dir.path().join("skipped.md"));
+    assert_eq!(named["documents"].as_array().expect("documents").len(), 0);
+    let notices = excluded(&named);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0]["level"], "info", "{notices:?}");
+    let message = notices[0]["message"].as_str().expect("message");
+    assert!(message.contains("skipped.md"), "{message}");
+    assert!(message.contains("`skip*.md`"), "{message}");
 
-    assert_eq!(notices(dir.path()), Vec::<Value>::new());
-    assert!(path.exists());
+    let walked = report(dir.path());
+    let documents = walked["documents"].as_array().expect("documents");
+    assert_eq!(documents.len(), 1, "{documents:?}");
+    assert!(
+        documents[0]["path"].as_str().expect("path").ends_with("ok.md"),
+        "{documents:?}"
+    );
+    assert_eq!(excluded(&walked), Vec::<Value>::new());
 }
 
 #[test]

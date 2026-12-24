@@ -143,9 +143,11 @@ key in a user file is an error. Keys that start with `x-` are ignored.
 A document uses its nearest `slopvac.toml`, found by walking up from the document, plus the files
 that config lists in `extends`. A parent config does not merge in, and a config has no `root` key: the
 nearest config is the root for its files. To inherit settings from a parent, list it in `extends`.
-The project terms file `.slopvac/terms.toml` is read from the directory of the nearest config. When
-the run finds no project config, `lint` reads it from the run root, so `lint .` can apply the outer root's terms to a
-nested repository that lacks a project config. Document settings also come from styles, genre, overrides, front
+The project terms file `.slopvac/terms.toml` is read from the directory of the nearest config,
+unless a `terms.files` list replaces that default, including a list inherited through `extends`
+(`files = []` reads no file). The fallback is per document: a document with no project config reads
+the run root's file, even when other documents in the same run have a config, so `lint .` can apply the
+outer root's terms to a nested repository that lacks a project config. Document settings also come from styles, genre, overrides, front
 matter and CLI flags, not only from config files.
 
 A directory that holds `.git` ends the walk up, so ordinarily a nested repository's documents use its

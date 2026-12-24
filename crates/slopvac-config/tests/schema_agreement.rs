@@ -116,13 +116,10 @@ fn the_published_front_matter_schema_gives_the_readers_verdict_on_every_case() {
 #[test]
 fn the_published_config_schema_states_the_built_in_exclude_list_as_the_default() {
     let schema = published("config.schema.json");
-    let default = schema["properties"]["exclude"]["default"]
-        .as_array()
-        .expect("`exclude` has a default list");
-    let globs: Vec<&str> = default.iter().filter_map(Value::as_str).collect();
+    let default = &schema["properties"]["exclude"]["default"];
     assert_eq!(
-        globs,
-        [
+        default,
+        &serde_json::json!([
             "**/node_modules/**",
             "**/apm_modules/**",
             "**/.venv/**",
@@ -130,6 +127,6 @@ fn the_published_config_schema_states_the_built_in_exclude_list_as_the_default()
             "**/build/**",
             "**/CHANGELOG.md",
             "**/.git/**",
-        ]
+        ])
     );
 }
