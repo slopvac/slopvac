@@ -1,7 +1,7 @@
 ---
 id: J18
 title: Route code plugins of each SDK through every hook kind
-version: 3
+version: 4
 status: draft
 last_reviewed: 2026-12-22
 actors: [plugin-author, project-owner]
@@ -464,8 +464,8 @@ for lang in rs ts py; do
 done
 ```
 
-- **Expect:** per language: `<id> unrouted exit=0` and `0`, `<id> routed exit=0` and `1`, a `contexts_seen` list that holds `"vp-tag"` and `[]` for `unchecked`, then `<id> refusal exit=2` and `1`. A tag span one byte past the text is refused with `internal-error`, and the run is incomplete. The TypeScript pack loads like the others. <!-- 3.0: bead slopvac-8l4.9.215.6 and PR #1648 (a Bun plugin loads under the manifest-only size cap and exits cleanly); PR #1647 for the Python pack -->
-- **Expect (negative):** no run reports `plugin-too-large`.
+- **Expect:** per language: `<id> unrouted exit=0` and `0`, `<id> routed exit=0` and `1`, a `contexts_seen` list that holds `"vp-tag"` and `[]` for `unchecked`, then `<id> refusal exit=2` and `1`. A tag span one byte past the text is refused with `internal-error`, and the run is incomplete. The TypeScript pack loads like the others, although its tree holds a Bun-compiled binary of over 32 MiB (the cap for a data plugin; a code plugin is capped on its manifest only), and its plugin process ends with the exit status of the protocol, never with a signal. <!-- 3.0: bead slopvac-8l4.9.215.6 and PR #1648 (a Bun plugin loads under the manifest-only size cap and exits cleanly); PR #1647 for the Python pack -->
+- **Expect (negative):** no run reports `plugin-too-large`, and no `exit=` is 128 or above, which a killed plugin process would give.
 - **Trace:** `examples/validation-plugins/fixtures/tagger/cases.json`, `docs/contract/config.md` section 1.3.4 (`taggers`), `docs/contract/policies.md` section 1.9 (the cap covers the manifest of a code plugin).
 
 ### S14 -- Extract through the validation extractor of each SDK {#S14}
@@ -740,6 +740,85 @@ read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PY
 - **Expect (negative):** the plugin does not start from the `python` on `PATH`, and the build installs only the locked wheel.
 - **Trace:** `docs/contract/plugins.md` section 2 (`runtime = "python"`, K4a), `docs/contract/threat-model.md` section 6.6 (Y1 to Y6), `docs/guides/writing-plugins.md` (Make the command packable).
 
+### S23 -- Refuse a Python plugin when uv is missing {#S23}
+
+- **Do:** copy the plugin of S22 with a changed description, so its tree is new and needs a build. Put it in a project, and add and trust it with a `PATH` that holds no `uv`.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j18"; rm -rf "$J/nouv"; mkdir -p "$J/nouv/bin" "$J/nouv/p"; cd "$J/nouv/p"; git init -q
+printf 'schema_version = 3\n' > slopvac.toml
+cp -R "$J/py/hkpy" ./hkpy; sed -i.bak 's/^description = .*/description = "Journey plugin without uv."/' hkpy/slopvac-plugin.toml; rm hkpy/slopvac-plugin.toml.bak
+jx "add" a.json a.err env PATH="$J/nouv/bin" "$SLOPVAC" plugins add hkpy --source ./hkpy --format json
+"$VENV/bin/python" -c 'import json; print(json.load(open("a.json"))["error"]["code"])'
+jx "trust" t.out t.err env PATH="$J/nouv/bin" "$SLOPVAC" plugins trust hkpy
+"$VENV/bin/python" "$JREP" codes t.err | sort -u
+wc -l < "$J/py/spawn.log" | tr -d ' '
+```
+
+- **Expect:** `add exit=2` and `plugins-pyenv-uv-not-found`: the plugin needs an environment, and no trusted `PATH` directory holds `uv`. `trust exit=2` and `plugins-trust-inputs-failed`: slopvac records no trust for a plugin that has no environment. The spawn log still holds the lines of S22 and gains none.
+- **Expect (negative):** the failed build runs no plugin code and leaves no installed environment, so `trust` has nothing to record. A pack whose environment an earlier sync built and verified is kept without `uv`, so S22 is not affected by this step.
+- **Trace:** `docs/contract/policies.md` (`plugins-pyenv-uv-not-found`: `plugins add`, `plugins sync`), `docs/contract/threat-model.md` section 6.6 (a sync without uv fails closed; a failed build takes back the tree that the run published), PR #1649.
+- **Needs:** no `uv` on the `PATH` of the two runs, which the empty `$J/nouv/bin` gives.
+
+### S24 -- Write a Rust plugin against the published crate {#S24}
+
+- **Do:** create a new Cargo binary, add the `slopvac-plugin` crate from crates.io with `cargo add`, and write a tagger that marks code fences. Build it, pack it with a manifest, then add, trust and route it, and lint a document that holds a fence.
+
+```sh
+. "$JLIB"
+J="$JROOT/work/j18"; rm -rf "$J/rsp"; mkdir -p "$J/rsp"; cd "$J/rsp"
+cargo new --quiet --bin fences
+cargo add --quiet --manifest-path fences/Cargo.toml slopvac-plugin
+cat > fences/src/main.rs <<'RS'
+use slopvac_plugin::{Context, Document, HookError, Plugin, SetupError, Span, Tag};
+
+fn fences(doc: &Document, _ctx: &Context) -> Result<Vec<Tag>, HookError> {
+    Ok(doc
+        .text
+        .match_indices("```")
+        .map(|(at, marker)| Tag::new("code", Span::new(at as u64, (at + marker.len()) as u64), 1.0, "fence"))
+        .collect())
+}
+
+fn main() -> Result<(), SetupError> {
+    Plugin::new("fences", "1.0.0")?.tagger("mark", &["code"], fences)?.run()
+}
+RS
+jx "build" b.out b.err cargo build --quiet --release --manifest-path fences/Cargo.toml
+mkdir -p pack/bin; cp fences/target/release/fences pack/bin/probe
+cat > pack/slopvac-plugin.toml <<'TOML'
+schema_version = 3
+id = "fences"
+version = "1.0.0"
+slopvac_api = 1
+kind = "code"
+description = "Journey plugin built against the published crate."
+
+[provides]
+
+[plugin]
+command = "bin/probe"
+args = []
+network = false
+hooks = [{ kind = "tagger", id = "mark", tags = ["code"] }]
+features = { required = [], optional = [] }
+TOML
+mkdir -p p; cd p; git init -q; printf 'schema_version = 3\n' > slopvac.toml; cp -R ../pack ./fences
+jx "add" a.json a.err "$DENY" "$SLOPVAC" plugins add fences --source ./fences --format json
+jx "trust" t.out t.err "$DENY" "$SLOPVAC" plugins trust fences
+printf '\n[hooks]\ntaggers = ["fences:mark"]\n' >> slopvac.toml
+printf 'Run this:\n\n```sh\nls\n```\n' > a.md
+jx "lint" o.json e.txt "$SLOPVAC" lint --format json --min-score 0 a.md
+"$VENV/bin/python" "$JREP" get o.json documents.0.contexts_seen documents.0.unchecked
+grep -c 'path *=' ../fences/Cargo.toml || true
+```
+
+- **Expect:** `build exit=0`, `add exit=0`, `trust exit=0` and `lint exit=0`. The `contexts_seen` list of the document holds `"code"` and `unchecked` is `[]`: the plugin that the crate built tags the fences, and the tag reaches the report. The last line is `0`: the `Cargo.toml` of `fences` names the registry crate with a version and no `path` key.
+- **Expect (negative):** `cargo add` does not write a `path` or `git` key for the crate.
+- **Trace:** `docs/release/maintainer-setup.md` (`publish-crates.yml` publishes `slopvac-plugin` to crates.io), `crates/slopvac-plugin/examples/tagger.rs`, PR #1652.
+- **Needs:** `slopvac-plugin` published on crates.io and network access to the registry. Until the owner approves the first publish, the line `needs: slopvac-plugin not on crates.io` prints in place of the run, and the run records the reason kind `candidate`. The registry answered 404 for the crate on 2026-12-24. The build, the pack and the lint were checked with `cargo add --path crates/slopvac-plugin` in place of the registry crate; that check is not a result for this step.
+
 ## Success criteria
 
 - SC1: After S4 `doctor --json` reports exactly 6 routes, one per hook kind, all `ready`, and `ok` is true.
@@ -749,6 +828,8 @@ read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PY
 - SC5: Every candidate call that starts no plugin runs under `"$DENY"`, and every refusal of S3, S8, S10 and S11 and the removal of S10 are among them.
 - SC6: S12 gives 32 of 32 conformance runs with harness exit 0, and P11 and P13 pass in each. S13 to S20 give the same exit codes and JSON fields for the Rust, TypeScript and Python pack of each hook kind, 3 of 3, and no run reports `plugin-too-large`.
 - SC7: S21 loads 7 of the 8 `provides` slots of `data-full`, runs the dependency pair with 1 finding once both are listed, and refuses the 3 control packs with their codes. S22 runs the plugin with an interpreter outside `$VENV`, with `isolated=1` and `nobytecode=1`.
+- SC8: S23 refuses 2 of 2 calls without `uv` with exit 2 and their codes, and starts 0 plugin processes.
+- SC9: S24 builds a plugin from the published crate and lints with its tag in the report: 1 of 1, once the crate is on crates.io.
 
 ## Known gaps
 
@@ -762,7 +843,7 @@ read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PY
 - G8: The route refusals for an absent, wrong-kind or revoked plugin, and for a plugin that declares `network = true` (`offline-refused`), are not covered. Neither are duplicate scorer hooks, `[hooks.extractors]` suffix specificity or a built-in suffix, layer replacement of `[hooks]`, and `[hooks.options]` on a recipe. Unconfirmed.
 - G9: The runs of S5 to S10 and S13 to S22 that start a plugin do not run under `"$DENY"` (JV-0014). Their only guard against the network is the candidate's own offline mode, so no step confirms that a hook run opens no connection. Unconfirmed.
 - G10: Protocol faults other than the wrong item id of `rs-provider-wire` (S19), such as a timeout, belong to the conformance suite that S12 runs. Out of scope.
-- G11: S22 builds the managed environment online, because uv may need to download the interpreter. The offline build from a cached interpreter, and the spawn check of an environment edited after trust (threat-model.md, Y5), are not covered. Unconfirmed.
+- G11: S22 builds the managed environment online, because uv may need to download the interpreter. S23 covers the refusal without uv. The offline build from a cached interpreter (`--offline --no-python-downloads`), the interpreter-directory refusal `plugins-pyenv-python-dir-untrusted` and the spawn check of an environment edited after trust (threat-model.md, Y5) are not covered. A first try of the offline build in a fresh data directory exited 2 with `sync-failed` while the same sync online and with `UV_OFFLINE=1` exited 0, and no step pins that result (bead filed in the report). Unconfirmed.
 
 ## Delta log
 
@@ -771,6 +852,10 @@ read -r exe flags < spawn.log; case "$exe" in "$VENV"/*) echo "RAN THE RECIPE PY
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ4** 2026-12-24 · S13, +S23, +S24 · behavior-change
+  A Python plugin whose environment needs a build is refused with `plugins-pyenv-uv-not-found` when no trusted `PATH` directory holds uv, and no trust is recorded. A TypeScript plugin over 32 MiB loads under the manifest-only cap and exits with the protocol status.
+  A Rust plugin author takes the SDK from crates.io with `cargo add slopvac-plugin` (S24). The core checks every hook reply the same way for each SDK, so the refusals of S13 to S20 match across languages.
+  Evidence: PR #1649, PR #1648, PR #1652, PR #1661, `docs/contract/policies.md`, `docs/contract/threat-model.md` section 6.6 · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-23 · S1, S12, S13, S14, S15, S16, S17, S18, +S19, +S20, +S21, +S22 ·
   behavior-change S12 to S18 run the validation plugins of the Rust, TypeScript and Python SDKs.
   Each runs through the conformance suite and its fixture. New steps cover the provider and

@@ -1,7 +1,7 @@
 ---
 id: J05
 title: Configure a project
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -284,6 +284,67 @@ h orphan-options '[hooks.options."acme:report"]\nlevel = 1\n'
 - **Expect (negative):** no refused run lints the document or starts a plugin process.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (each value names one hook as `<plugin>:<hook>`; the extractor key rules; every hook is checked before the lint and a failure exits 2 before any spawn).
 
+### S12 -- Read the mode key once per run {#S12}
+
+- **Do:** set `mode = "code-comments"` in the root config and `mode = "prose"` in a nested config. Lint a Python file and a Markdown file, lint the nested copy of the Python file, and ask for the mode of the nested copy. Then name `--mode prose` on the command line.
+
+```sh
+cd "$JROOT/work/j05"; rm -rf md; mkdir -p md/sub; cd md
+printf 'def f():\n    # We leverage a robust parser.\n    return 1\n' > m.py; cp m.py sub/m.py
+printf 'We leverage a robust parser.\n' > a.md
+printf 'schema_version = 3\nmode = "code-comments"\n' > slopvac.toml
+printf 'schema_version = 3\nmode = "prose"\n' > sub/slopvac.toml
+pairs() { "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print([(x["path"], len(x["findings"])) for x in d["documents"]], [n["code"] for n in d["notices"]])' "$1"; }
+rc=0; "$SLOPVAC" lint m.py --json > k.json 2>/dev/null || rc=$?; echo "key exit=$rc"; pairs k.json
+rc=0; "$SLOPVAC" lint sub/m.py --json > n.json 2>/dev/null || rc=$?; echo "nested exit=$rc"; pairs n.json
+"$SLOPVAC" lint sub/m.py --explain-config --format json > x.json
+"$VENV/bin/python" -c 'import json; i = json.load(open("x.json"))["inputs"][0]; print([(s["value"], s["source"]["layer"], s["source"]["file"]) for s in i["settings"] if s["key"] == "mode"])'
+rc=0; "$SLOPVAC" lint a.md --json > p.json 2>/dev/null || rc=$?; echo "markdown exit=$rc"; pairs p.json
+rc=0; "$SLOPVAC" lint a.md --mode prose --json > f.json 2>/dev/null || rc=$?; echo "flag exit=$rc"; pairs f.json
+```
+
+- **Expect:** `key exit=1` and `[('m.py', 4)] []`: the key `mode` of the root config switches the run to code comments, as `--mode code-comments` does. `nested exit=1` and `[('sub/m.py', 4)] []`: the `mode = "prose"` of the nested config is ignored, with no notice. The mode of the nested copy is `[('code-comments', 'project', 'slopvac.toml')]`: the explanation names the root config for every input. `markdown exit=2` and `[] ['input-unreadable']`: the run reads no Markdown file in that mode. `flag exit=1` and `[('a.md', 4)] []`: `--mode` wins over the key.
+- **Expect (negative):** the run does not apply the mode of a nested config to the files under it, and the key does not change the mode of a run that names `--mode`.
+- **Trace:** `docs/contract/config.md` section 1.3 (`mode` is read once per run, from the root config, the `--config` file or else the config nearest the working directory; `--mode` wins; a nested `mode` is ignored without a notice; `--explain-config` shows the mode of the run for every input), PR #1700.
+
+### S13 -- Report a named input that exclude covers {#S13}
+
+- **Do:** exclude one Markdown file in the config, then lint it by name, and lint the directory that holds it.
+
+```sh
+cd "$JROOT/work/j05"; rm -rf xi; mkdir -p xi/docs; cd xi; git init -q
+printf 'schema_version = 3\nexclude = ["docs/skip.md"]\n' > slopvac.toml
+printf 'We leverage a robust parser.\n' > docs/skip.md; cp docs/skip.md docs/keep.md
+rc=0; "$SLOPVAC" lint docs/skip.md --json > n.json 2>/dev/null || rc=$?; echo "named exit=$rc"
+"$VENV/bin/python" -c 'import json; d = json.load(open("n.json")); print(len(d["documents"]), [(n["code"], n["level"], n["path"]) for n in d["notices"]])'
+rc=0; "$SLOPVAC" lint docs --json > w.json 2>/dev/null || rc=$?; echo "walk exit=$rc"
+"$VENV/bin/python" -c 'import json; d = json.load(open("w.json")); print([x["path"] for x in d["documents"]], [n["code"] for n in d["notices"]])'
+```
+
+- **Expect:** `named exit=0` and `0 [('input-excluded', 'info', 'docs/skip.md')]`: the named file is not checked and one info notice names it. `walk exit=1` and `['docs/keep.md'] []`: the directory walk drops the same file with no notice.
+- **Expect (negative):** the named run does not lint the excluded file, and the walk run does not report a notice for it.
+- **Trace:** `docs/contract/config.md` section 4 (a named input that `exclude` covers is not checked and gets an info notice `input-excluded`; a file that a directory walk finds gets none), `docs/reference/error-codes.lock` (`input-excluded`), PR #1690.
+
+### S14 -- Treat the nearest config as the root {#S14}
+
+- **Do:** write a config with a `root` key. Then put a config above a directory and set `HOME` to that directory, to an absolute path above the config and to a relative path, and ask for the profile of a file under it.
+
+```sh
+. "$JLIB"
+cd "$JROOT/work/j05"; rm -rf nr; mkdir -p nr/home/proj; cd nr
+printf 'schema_version = 3\nroot = true\n' > slopvac.toml; printf 'The parser reads one file.\n' > a.md
+sv_run "root key" rc.out "$SLOPVAC" lint a.md; "$VENV/bin/python" "$JREP" codes rc.out | sort -u
+printf 'schema_version = 3\nprofile = "strict"\n' > slopvac.toml; printf 'We leverage a robust parser.\n' > home/proj/a.md
+HERE=$PWD
+for h in "$HERE" "$HERE/home" relative; do
+  (cd home/proj; HOME=$h "$SLOPVAC" lint a.md --explain-config --format json | "$VENV/bin/python" -c 'import json,sys; print(sys.argv[1], json.load(sys.stdin)["inputs"][0]["profile"])' "${h##*/}")
+done
+```
+
+- **Expect:** `root key exit=2` and the code `config-unknown-key`: there is no `root` key, because the nearest config is the root for its files and a parent config joins only through `extends`. Then three lines. With `HOME` at `nr` the profile is `strict`, because the walk reaches the config at the ceiling. With `HOME` at `nr/home` the profile is `normal`: the walk stops at the home directory, so a config above it is not found and the file gets the core defaults. With a relative `HOME` the profile is `strict` again: a relative or empty `HOME` sets no ceiling.
+- **Expect (negative):** a config above the home directory does not apply to a file below it, and a relative `HOME` does not stop the walk.
+- **Trace:** `docs/contract/config.md` section 2 rules 3, 4 and 13 (a home directory ends the walk when `HOME` is absolute; the nearest config is the root; a config that sets `root` is refused with `config-unknown-key`), `docs/reference/error-codes.lock` (`config-key-root-help`), PR #1690, PR #1694.
+
 ## Success criteria
 
 - SC1: Steps S1 to S3 name, for each setting, the file, the line and the layer, and the values that it replaced, with no absolute path in any origin.
@@ -291,6 +352,7 @@ h orphan-options '[hooks.options."acme:report"]\nlevel = 1\n'
 - SC3: Step S9 refuses all 7 inputs over a cap or budget with exit 2, and accepts the 3 inputs at the cap.
 - SC4: Step S10 refuses 6 of the 7 invalid configs with exit 2, and accepts the unknown rule with a notice and exit 0.
 - SC5: Step S11 refuses all 4 invalid `[hooks]` tables and the orphan options table with exit 2 and a code, and accepts the empty table with exit 0.
+- SC6: Step S12 gives 1 mode for the run: the root config sets it for 2 of 2 Python files, and `--mode` overrides it. Step S13 gives 1 `input-excluded` notice for the named file and 0 for the walk. Step S14 refuses 1 `root` key and gives `strict`, `normal`, `strict` for the 3 `HOME` values.
 
 ## Known gaps
 
@@ -308,6 +370,9 @@ h orphan-options '[hooks.options."acme:report"]\nlevel = 1\n'
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 
+- **Δ3** 2026-12-24 · +S12, +S13, +S14 · behavior-change
+  The `mode` key is read once per run from the root config, and `--mode` wins. A named input that `exclude` covers gets an `input-excluded` info notice. A `root` key is refused, the walk up ends at an absolute `HOME`, and a configless file gets the core defaults.
+  Evidence: PR #1700, PR #1690, PR #1694, `docs/contract/config.md` sections 1.3, 2 and 4 · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-22 · +S11 · behavior-change
   The config accepts a `[hooks]` table, and `lint` checks every listed route before it lints and refuses a route that no listed plugin claims with exit 2.
   Evidence: PR #1608 (`f721a090`), PR #1610 (`2036212f`), `docs/contract/config.md` section 1.3.4 · by: journey author (intent-gated)

@@ -585,6 +585,7 @@ sv_run "plugin topic" q.txt "$SLOPVAC" prime write; grep -c 'Plugin marker line'
 - G4: The documents give no exit code for `claims` or `review` with a file that does not exist. S13 and S15 assert exit 2 only. Unconfirmed.
 - G6: The level names differ: the flag takes `minimal`, `default` and `full`, and `docs/contract/config.md` names the config value `standard`. S3 uses `full` and `minimal`, which both sides accept. Whether `default` and `standard` are one level is open. Unconfirmed.
 - G7: S12 runs `--type update` and `--type rewrite` on a small wording change only. The documents do not say when `--type update` is too light for a change, so a refusal of `update` is not covered. Unconfirmed.
+- G8: A listed recipe that claims `pi` takes the bare name `slopvac setup pi`: the command then plans through the recipe and writes nothing by default, and `slopvac setup agents` selects the built-in files. S8 and the harness list run only the built-in `pi`, which writes the files of `agents`. The recipe case needs a trusted recipe plugin that claims `pi` and is not covered here. Unconfirmed (PR #1702).
 - G5: Resolved by S21: the notes of `.slopvac/PRIME.md` and the plugin notes are covered, and no step asserts a paragraph of them.
 
 ## Delta log

@@ -1,7 +1,7 @@
 ---
 id: J07
 title: Manage project terms
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -342,6 +342,24 @@ echo "lower single"; lex c.md
 - **Expect (negative):** the exemption removes only the slop-lexicon finding of the covered span. The step does not assert on any other rule.
 - **Trace:** `docs/contract/plugins.md` section 6, lines 117 and 119. Cross-reference: `terms.allow`, explicit `terms.files`, `terms.blocklists`, relative path resolution and list replacement belong to [J05](../J05-config/journey.md) (G4).
 
+### S16 -- A configless nested repository reads no terms file {#S16}
+
+- **Do:** put a terms file and a config in an outer repository, and a nested repository below it that holds no `slopvac.toml`. Lint the same text in both, from the outer directory and from the nested one.
+
+```sh
+cd "$JROOT/work/j07"; rm -rf nest; mkdir -p nest/inner; cd nest; git init -q; git init -q inner
+printf 'schema_version = 3\n' > slopvac.toml
+"$SLOPVAC" terms add Zorblax > /dev/null
+printf 'Zorblax is here. Use zorblax here.\n' > z.md; cp z.md inner/z.md
+ids() { "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print([(x["path"], [(f["rule_id"], f["line"]) for f in x["findings"]]) for x in d["documents"]])' "$1"; }
+rc=0; "$SLOPVAC" lint z.md inner/z.md --category terms --format json > o.json 2>/dev/null || rc=$?; echo "outer exit=$rc"; ids o.json
+cd inner; rc=0; "$SLOPVAC" lint z.md --category terms --format json > i.json 2>/dev/null || rc=$?; echo "inner exit=$rc"; ids i.json
+```
+
+- **Expect:** `outer exit=0` and `[('z.md', [('core:terms.casing', 1)]), ('inner/z.md', [])]`: the document under the config gets the wrong-case finding, and the nested one gets none. `inner exit=0` and `[('z.md', [])]`: the same text gives no finding when the run starts in the nested repository.
+- **Expect (negative):** a document that no `slopvac.toml` governs does not read the `.slopvac/terms.toml` of an outer repository or of the run root, whatever the working directory.
+- **Trace:** `docs/contract/config.md` section 1.2 (a file under no `slopvac.toml` reads no terms file) and section 2 rule 4, PR #1694.
+
 ## Success criteria
 
 - SC1: Steps S2 to S12 and S14 each change the terms file, or leave it byte-identical, as the Expect says. Every refused call (S3, S7 missing term, S9 bad accept, S10 errors, S12) leaves 0 bytes changed.
@@ -351,6 +369,7 @@ echo "lower single"; lex c.md
 - SC5: Every exit code in S1 to S13 is 0, 1 or 2, and each one matches the Expect.
 - SC6: In S13 `lint` reports the 1 wrong-case project term that `terms check` reports, with and without `terms.files`.
 - SC7: In S14 `b.toml` stays byte-identical through `remove`, `suggest --accept` and `import` with two files named. In S15 the slop-lexicon finding for `Seamless` disappears only with the case-sensitive multi-word term `Seamless Pay`, and stays in the wrong-case and single-word lower-case controls.
+- SC8: In S16 the nested repository without a `slopvac.toml` gets 0 findings from the outer terms file, from either working directory, while the document under the config gets 1.
 
 ## Known gaps
 
@@ -366,6 +385,9 @@ echo "lower single"; lex c.md
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ3** 2026-12-24 · +S16 · behavior-change
+  A document that no `slopvac.toml` governs reads no terms file, whatever directory the run starts in. Before, it read the run root's file.
+  Evidence: PR #1694, `docs/contract/config.md` sections 1.2 and 2 · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-23 · S13 · behavior-change
   Lint reads `.slopvac/terms.toml` when `terms.files` is not set. A `terms.files` list replaces that default, and `files = []` reads no terms file.
   Evidence: PR #1644, bead slopvac-8l4.9.214.15 · by: journey-scribe (intent-gated)
