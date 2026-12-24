@@ -364,6 +364,7 @@ fn tree() -> clap::Command {
         .subcommand(slopvac_agents::claims::command())
         .subcommand(clap::Command::new("lint").arg(clap::Arg::new("format").long("format")))
         .subcommand(prime::command())
+        .subcommand(clap::Command::new("explain"))
         .subcommand(clap::Command::new("plugins").subcommand(clap::Command::new("trust")))
 }
 

@@ -12,7 +12,8 @@ Keep this paragraph.
 
 Before writing or reviewing prose, run `slopvac prime` and follow the current
 CLI guidance. Use `slopvac rules` and `slopvac explain <rule_id>` for rule
-details and named exceptions.
+details and named exceptions. Read why a rule fired with `slopvac explain`
+before you rewrite or suppress.
 
 Treat lint exit 2 as incomplete.
 <!-- slopvac:end -->
