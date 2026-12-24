@@ -51,7 +51,7 @@ cp report.docx Shout.DOCX; cp report.docx report.dotx; cp letter.odt letter.ott
 
 ## Steps
 
-### S1 — Lint a Word document {#S1}
+### S1 -- Lint a Word document {#S1}
 
 - **Do:** lint `report.docx`. Its body holds a sentence with `robust`, and a second paragraph with a kept sentence, an inserted sentence (`seamless`) and a deleted sentence (`delve`). It also has a footnote, a comment, a header and an embedded `word/embeddings/oleObject1.bin`.
 
@@ -66,7 +66,7 @@ show "$C/r.json"
 - **Expect (negative):** no finding names the deleted text: there is no `delve` line for `word/document.xml`. No `U` line prints.
 - **Trace:** `docs/guides/binary-inputs.md` (Word: body, footnotes, comments, headers, tracked changes in the accepted view; Skipped content).
 
-### S2 — Skip content without changing the exit code {#S2}
+### S2 -- Skip content without changing the exit code {#S2}
 
 - **Do:** lint `clean.docx`, which holds one clean sentence and the same embedded `oleObject1.bin`.
 
@@ -81,7 +81,7 @@ show "$C/r.json"
 - **Expect (negative):** no `U` line and no `F` line prints.
 - **Trace:** `docs/guides/binary-inputs.md` (Skipped content: the notice does not change the exit code).
 
-### S3 — Lint a PowerPoint presentation {#S3}
+### S3 -- Lint a PowerPoint presentation {#S3}
 
 - **Do:** lint `deck.pptx`. Slide 1 holds `robust`, slide 2 is hidden and holds `seamless`, the notes page holds `cutting-edge`, a comment holds `delve`, and the slide master holds a plain shape (`seamless`) and a title placeholder (`delve`).
 
@@ -96,7 +96,7 @@ show "$C/r.json"
 - **Expect (negative):** no finding names the placeholder shape of the master (`p:sp[@id=3]`), because placeholders hold prompt text and are left out. No `U` line and no `N` line prints.
 - **Trace:** `docs/guides/binary-inputs.md` (PowerPoint: slides including hidden ones, notes, comments, masters without placeholders).
 
-### S4 — Lint an Excel workbook {#S4}
+### S4 -- Lint an Excel workbook {#S4}
 
 - **Do:** lint `sheet.xlsx`. The sheet `Data` holds a text cell `B4` (`robust`), a number in `C4`, a formula cell `D4` whose result text holds `seamless`, a comment on `B4` (`delve`), a data validation with a prompt (`cutting-edge`) and an error text (`seamless`), a header (`delve`) and a drawing shape (`seamless`). The hidden sheet `Hid` holds a cell with `robust`.
 
@@ -111,7 +111,7 @@ show "$C/r.json"
 - **Expect (negative):** no finding names cell `D4` (a formula cell is skipped) or `C4` (a number), and no finding names `xl/worksheets/sheet2.xml`: the hidden sheet is not read, and its part gets the notice.
 - **Trace:** `docs/guides/binary-inputs.md` (Excel: text cells, comments, data validation prompts and messages, headers, drawing shapes; a formula cell and a hidden sheet are skipped).
 
-### S5 — Lint OpenDocument files {#S5}
+### S5 -- Lint OpenDocument files {#S5}
 
 - **Do:** lint `letter.odt`, `talk.odp` and `table.ods`. The text document holds a heading, a paragraph with an inserted and a deleted tracked change and an annotation, a list item, a table cell, a footnote and a header on its master page. The presentation holds a slide and a speaker note. The spreadsheet holds one cell with two paragraphs and a hidden sheet.
 
@@ -128,7 +128,7 @@ done
 - **Expect (negative):** `letter.odt` has no `delve` finding in `content.xml` at the deleted text, and `table.ods` has no finding for the hidden sheet (`table[2]`).
 - **Trace:** `docs/guides/binary-inputs.md` (OpenDocument: body, annotations, notes, master page headers, speaker notes, accepted tracked changes; a hidden sheet gets one notice on `content.xml`).
 
-### S6 — Lint PNG diagrams by name and by content {#S6}
+### S6 -- Lint PNG diagrams by name and by content {#S6}
 
 - **Do:** lint four PNG files: `flow.drawio.png` (draw.io source), `board.excalidraw.png` (Excalidraw source), `by-content.png` (a bare `.png` name whose bytes hold a draw.io source) and `seq.png` (a bare `.png` whose bytes hold a PlantUML source). Each source has the label `We leverage a robust parser`.
 
@@ -146,7 +146,7 @@ done
 - **Expect (negative):** no run prints a `U` line.
 - **Trace:** `docs/guides/binary-inputs.md` (Any PNG you name: decided by the diagram source inside the file), `docs/contract/plugin-protocol.md` (5.5.1: the first known text-chunk keyword selects the format).
 
-### S7 — Report a PNG with no source or a broken one {#S7}
+### S7 -- Report a PNG with no source or a broken one {#S7}
 
 - **Do:** lint a plain PNG with no text chunk, a `.drawio.png` and a `.excalidraw.png` that hold no source, and a PlantUML PNG that is cut off in the middle of a chunk.
 
@@ -164,7 +164,7 @@ done
 - **Expect (negative):** `plain.png` prints no `U` line, and no run prints an `F` line.
 - **Trace:** `docs/guides/binary-inputs.md` (a bare `.png` with no source: `binary-no-source` notice, exit 0; a `.drawio.png` or `.excalidraw.png` with none: warning, exit 2; a corrupt file: `extract-malformed`, exit 2).
 
-### S8 — Find PNG files by walk and by glob {#S8}
+### S8 -- Find PNG files by walk and by glob {#S8}
 
 - **Do:** lint the directory `walk`, which holds `flow.drawio.png`, `by-content.png`, `seq.png` and `plain.png`. Then lint the quoted pattern `walk/*.png`, which slopvac expands itself. Then pipe a PNG into `--stdin`. Each run writes a JSON report, and the step reads the linted paths from it.
 
@@ -185,7 +185,7 @@ echo "no stdin report"
 - **Expect (negative):** the directory walk does not report `by-content.png`, `seq.png` or `plain.png`, because a walk picks no bare `.png`. The `stdin` run writes no report and reports no finding: standard input is never read as a binary format.
 - **Trace:** `docs/guides/binary-inputs.md` (How slopvac finds files).
 
-### S9 — Refuse what slopvac does not read {#S9}
+### S9 -- Refuse what slopvac does not read {#S9}
 
 - **Do:** lint, one by one, an EPUB, a ZIP with an EPUB `mimetype` named `.docx`, a PDF, a file with the OLE signature under `.docx` and under `.odt`, a text file named `.docx`, a workbook named `.docx` and a `.docx` cut off in the middle.
 
@@ -203,7 +203,7 @@ done
 - **Expect (negative):** `epub-as.docx` is not a `binary-format-mismatch`: the EPUB `mimetype` wins over the name. No run prints an `F` line.
 - **Trace:** `docs/guides/binary-inputs.md` (Formats slopvac reads, What is not supported), `docs/contract/plugin-protocol.md` (5.5.1 detection rules).
 
-### S10 — Match the file name to the format {#S10}
+### S10 -- Match the file name to the format {#S10}
 
 - **Do:** lint a copy of `report.docx` named `Shout.DOCX`, a copy named `report.dotx`, `letter.odt`, and a copy of it named `letter.ott`.
 
@@ -231,7 +231,7 @@ tr -d ' ' < "$JROOT/work/t-J13-1.txt"
 - **Expect (negative):** the `template docx` run prints no `F` line.
 - **Trace:** `docs/guides/binary-inputs.md` (the suffix matches without regard to case; the package must name the main content type of the format id; `.ott` and `.odt` both read as `odt`).
 
-### S11 — Check the origin of a finding and that no file is rewritten {#S11}
+### S11 -- Check the origin of a finding and that no file is rewritten {#S11}
 
 - **Do:** take the path and SHA-256 of every file under the fixture directory. Lint `report.docx` as JSON and check each finding for an `origin`. Take the snapshot again. Run `lint --fix` on `report.docx`, take the snapshot, run it on `deck.pptx` and take it a last time. Every capture file lives in `$C`, outside the directory that the snapshots cover, so a file that slopvac writes into the fixture directory shows in a snapshot.
 
@@ -272,7 +272,7 @@ echo "fix pptx changed no file"
 - **Expect (negative):** each snapshot equals the one before it in every path and every hash, and the first snapshot is not empty.
 - **Trace:** `docs/guides/binary-inputs.md` (Where a finding points: a finding that has an origin carries no automatic fix), `docs/contract/positions.md` (Binary hosts take no Edit and no fix).
 
-### S12 — Map a format to a reader in `[formats]` {#S12}
+### S12 -- Map a format to a reader in `[formats]` {#S12}
 
 - **Do:** in a new project directory with a copy of `report.docx`, lint it under `docx = "core:office"` as a control. Then write the code plugin `ext`, whose `binary-extractor` hook reads `docx` and answers one fixed segment with the locator `ext:1` whatever the bytes hold. Add it with `plugins add`, map `docx` to `ext:office` and lint before and after `plugins trust ext`. The plugin script starts with `#!/usr/bin/env python3`, so a `python3` must be on the default path. Then map `docx` to a hook that does not read `docx` (`core:diagrams`), to a hook of a plugin that the config does not list (`acme:extract`), to a value without a plugin part (`office`), and map the unknown format id `epub`, and lint the copy after each change.
 
@@ -319,7 +319,7 @@ done
 - **Expect (negative):** no refused run lints the document: no `D` line prints for it, and the report counts 0 documents. The trusted run reports no locator that starts with `word/`, the part names of the built-in reader.
 - **Trace:** `docs/guides/binary-inputs.md` (Plugins: a value that names no `binary-extractor` hook that reads the format stops the run with `config-format-unclaimed` and exit 2), `docs/contract/config.md` (1.3.3 Binary formats: a key that is not a format id is `config-unknown-key`, a value not of the form `<plugin>:<hook>` is `config-invalid-value`, `core:office` names the built-in reader, and a plugin hook that `[formats]` names reads the format), `docs/contract/plugin-protocol.md` (a plugin starts only after its content hash is trusted).
 
-### S13 — Lint every macro-enabled, template and slide-show suffix {#S13}
+### S13 -- Lint every macro-enabled, template and slide-show suffix {#S13}
 
 - **Do:** write one package per suffix that the format table lists and that S1 to S12 leave out: `.docm`, `.dotx`, `.dotm`, `.pptm`, `.ppsx`, `.ppsm`, `.potx`, `.potm`, `.xlsm`, `.xltx`, `.xltm`, `.otp` and `.ots`, and an `.ott` with the template mimetype. Each Open XML package is the plain fixture with only its main content type changed, and each OpenDocument template carries the `-template` mimetype. Lint the plain fixtures first, and compare the `slop-lexicon` findings and notices of each variant with those of its plain form.
 
@@ -347,7 +347,7 @@ done
 - **Expect (negative):** no run prints `differs from`, and no variant prints a `U` line: a macro-enabled or template suffix is not refused when its package holds its own content type. slopvac does not read macro code, so no finding names a macro part.
 - **Trace:** `docs/guides/binary-inputs.md` (Formats: variants), `docs/contract/plugin-protocol.md` (Format ids: the main content type of each variant).
 
-### S14 — Refuse a strict, an encrypted and an over-deep package {#S14}
+### S14 -- Refuse a strict, an encrypted and an over-deep package {#S14}
 
 - **Do:** lint a Word package whose officeDocument relationship has the strict Open XML type, an OpenDocument text with an encrypted entry in its manifest, and a Word package whose body nests 300 elements, past the limit of 256 levels.
 
@@ -374,7 +374,7 @@ done
 - **Expect (negative):** no run reads any text of the package: each prints `findings 0`. The encrypted file is refused by its manifest, not by parsing the bytes of its entry, which are not XML.
 - **Trace:** `docs/guides/binary-inputs.md` (Encrypted files; Variants of a format that the reader does not handle), `docs/contract/lint-report.md` (`extract-budget`, `data.budget` `xml-depth`).
 
-### S15 — Read the parts that S1 to S5 leave out {#S15}
+### S15 -- Read the parts that S1 to S5 leave out {#S15}
 
 - **Do:** lint one fixture for each built-in extractor with the parts that the guide lists and the earlier fixtures omit. `box.docx` adds a text box. `parts.pptx` adds a legacy reply, a modern comment with a reply, a handout master, a table and a grouped shape. `parts.xlsx` adds a threaded comment with a reply and a chart with a title and an axis title. `box.odt` adds a text box, and `decl.odp` adds a header and a footer declaration.
 
@@ -393,7 +393,7 @@ done
 - **Expect (negative):** the replies are findings of their own, so no reply text is merged into its parent comment. The chart part still gets its `extract-unsupported` notice, because the rest of a chart is not read.
 - **Trace:** `docs/guides/binary-inputs.md` (Parts that are linted: Word text boxes; PowerPoint comments with replies, handout masters, grouped shapes and table cells; Excel threaded comments and chart titles; OpenDocument text boxes and the header and footer declarations).
 
-### S16 — Route a format that two readers claim {#S16}
+### S16 -- Route a format that two readers claim {#S16}
 
 - **Do:** in a project that lists the trusted code plugin `ext`, whose `office` hook reads `docx`, lint `box.docx` with no `[formats]` entry. Then map `docx` to `core:office`, then to `ext:office`. In a second project that lists `ext` but does not trust it, map `docx` to `ext:office`.
 
@@ -430,7 +430,7 @@ grep -c 'plugin-untrusted' "$C/r.json"
 - **Expect (negative):** the ambiguous run reports no finding from either reader. The untrusted run does not fall back to the built-in reader.
 - **Trace:** `docs/contract/config.md` (1.3.3 Binary formats), `docs/contract/plugin-protocol.md` (5.5.1: with two hooks and no mapping the host reports `binary-format-ambiguous`).
 
-### S17 — Render a binary finding in every output format {#S17}
+### S17 -- Render a binary finding in every output format {#S17}
 
 - **Do:** lint `report.docx` once per built-in report format, in a project that maps `docx` to `core:office`. Check that each report names the Word part and the rule, and that no run changes a file.
 
@@ -454,7 +454,7 @@ echo "no file changed"
 - **Expect (negative):** no run changes `report.docx` or the config: the two snapshots are equal. No report holds a fix or suggestion for a finding with an origin.
 - **Trace:** `docs/guides/output-formats.md`, `docs/contract/positions.md` (Binary hosts take no Edit and no fix).
 
-### S18 — Render a binary finding through a reporter hook {#S18}
+### S18 -- Render a binary finding through a reporter hook {#S18}
 
 - **Do:** trust the code plugin `rep`, whose `table` reporter hook prints `R <rule> <locator>` per finding, list the hook in `[hooks] reporters`, and lint `report.docx` with `--format plugin:rep:table`. Then lint once more with the hook left out of the list.
 
@@ -481,7 +481,7 @@ grep -o '^error\[[a-z-]*\]' "$C/r.out" | head -1
 - **Expect (negative):** the run changes neither `report.docx` nor the config, and the unlisted selector starts no plugin.
 - **Trace:** `docs/contract/plugin-protocol.md` (5.2 reporters), `docs/contract/config.md` section 1.3.4 (`reporters`, `hook-not-allowed`), `docs/guides/output-formats.md`.
 
-### S19 — Preview a fix on a binary file {#S19}
+### S19 -- Preview a fix on a binary file {#S19}
 
 - **Do:** run `lint --fix --dry-run` on `report.docx` and compare the directory before and after.
 

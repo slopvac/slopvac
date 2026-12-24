@@ -43,7 +43,7 @@ chmod +x "$JROOT/bin/gh"
 
 ## Steps
 
-### S1 — Read the consent before it is set {#S1}
+### S1 -- Read the consent before it is set {#S1}
 
 - **Do:** print the consent in a new environment, and look for the reporting record.
 
@@ -58,7 +58,7 @@ test -e "$XDG_STATE_HOME/slopvac/reporting.json" && echo "RECORD EXISTS" || echo
 - **Expect (negative):** `consent show` writes no record and asks nothing.
 - **Trace:** `docs/reference/cli.md` (`slopvac report consent show`: print the recorded answer and when it was recorded), `docs/contract/policies.md` section 1.5 (line 135: the record `reporting.json` in the state directory).
 
-### S2 — Record and read the consent {#S2}
+### S2 -- Record and read the consent {#S2}
 
 - **Do:** turn the consent on and read it, then off and read it. Read the record file after each change.
 
@@ -78,7 +78,7 @@ test -e .slopvac && echo "PROJECT DIR CREATED" || echo "no .slopvac"
 - **Expect (negative):** the consent is a per-user record in the state directory: no `.slopvac` directory appears in the project.
 - **Trace:** `docs/reference/cli.md` (`slopvac report consent on`, `off` and `show`), `docs/contract/policies.md` section 1.5.
 
-### S3 — Refuse the consent change in CI {#S3}
+### S3 -- Refuse the consent change in CI {#S3}
 
 - **Do:** turn the consent on with the variable `CI` set, and off with `GITHUB_ACTIONS` set, then read the record.
 
@@ -98,7 +98,7 @@ test -e .slopvac && echo "PROJECT DIR CREATED" || echo "no .slopvac"
 - **Expect (negative):** a refused call changes no record.
 - **Trace:** `docs/contract/policies.md` line 94 (in CI, `report consent on`, `report consent off` and `report --gh --unattended` exit 2 with `report-ci-refused` and leave the state directory untouched).
 
-### S4 — Require the fields of each category {#S4}
+### S4 -- Require the fields of each category {#S4}
 
 - **Do:** install PyYAML into a scratch environment, read each of the eight issue forms as structured data, and list its required fields. Preview a report with every required field, then once for each required field with that field left out. The script gets the binary as an argument, because the launch recipe assigns `SLOPVAC` and does not export it.
 
@@ -148,7 +148,7 @@ ls "$REPO/.github/ISSUE_TEMPLATE" | grep -c '\.yml$'
 - **Expect (negative):** an incomplete report prints no preview and posts nothing.
 - **Trace:** `docs/contract/policies.md` line 116 (the field ids are the form ids; a missing required field exits 2 with `report-incomplete`; document text comes only from `--include-text`), `.github/ISSUE_TEMPLATE` (the forms, generated from `crates/slopvac/src/report/fields.rs`).
 
-### S5 — Preview a report {#S5}
+### S5 -- Preview a report {#S5}
 
 - **Do:** preview a bug report with all required fields. Compare its sections with the form and decode the prefilled URL. This step reuses the PyYAML environment of S4.
 
@@ -179,7 +179,7 @@ EOF
 - **Expect (negative):** the preview posts nothing and calls `gh` never. The step does not pin the text that fills an empty section of the body.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`), `docs/contract/policies.md` lines 121-122 (without `--gh` the command is offline-safe and prints a prefilled issue-form URL), `.github/ISSUE_TEMPLATE/bug.yml` (the title prefix, the sections and the labels).
 
-### S6 — Scrub a document sample {#S6}
+### S6 -- Scrub a document sample {#S6}
 
 - **Do:** preview a false-positive report with a sample that holds a token and a home path. Decode the `input` parameter of the prefilled URL, and search the whole output for the raw values.
 
@@ -204,7 +204,7 @@ EOF
 - **Expect (negative):** neither the token nor the home directory appears in the preview, in the prefilled URL or in a warning. The step pins no warning text and no warning count.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`: the preview removes paths, user and host names and secrets as far as it can tell, and warns about text that may still hold a credential; `--include-text`), `docs/contract/policies.md` line 117 (the scrub), `crates/slopvac/src/report/scrub.rs`.
 
-### S7 — Write the body file and print the command {#S7}
+### S7 -- Write the body file and print the command {#S7}
 
 - **Do:** preview a bug report with `--body-file` and `--gh`. Replace the file by a second preview. Compare the file with the preview.
 
@@ -239,7 +239,7 @@ test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 - **Expect (negative):** `--gh` without `--yes` runs no `gh` command and posts nothing: the stub records no call.
 - **Trace:** `docs/reference/cli.md` (`slopvac report`: `--body-file` writes the previewed body to a file, and the write replaces the file in one step; `--gh` prints the exact `gh issue create` command for the body file), `docs/contract/policies.md` lines 118-119.
 
-### S8 — Refuse invalid reports {#S8}
+### S8 -- Refuse invalid reports {#S8}
 
 - **Do:** run reports with no title, a control character in the title, a document sample for a category that has none, a sample file that does not exist, an invalid option value, an unknown field, a body file that is a directory, the body file `-`, and `--gh` with no body file.
 
@@ -269,14 +269,14 @@ test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 - **Expect (negative):** no refused call writes a body file, and the last line is `gh not called`: the stub `gh` ran none of the refused `--gh` calls.
 - **Trace:** `docs/contract/policies.md` section 3.5 (the codes `report-invalid`, `report-sample-unreadable` and `report-body-file`), `docs/reference/cli.md` (`slopvac report`).
 
-### S9 — File a report to a live repository {#S9}
+### S9 -- File a report to a live repository {#S9}
 
 - **Do:** this step does not run in a forecast run. `report --gh --yes` with the real `gh` and a logged-in account files an issue in `slopvac/slopvac`, and a validation run files no live issue. S12 and S13 run the same command against a recording `gh` fixture.
 - **Needs:** the real `gh`, logged in, and the approval of the maintainers for one live issue per release. A run without them records the reason kind `environment`.
 - **Expect:** the validator files once per release with a throwaway title: `report --gh --yes` exits 0, the new issue carries the labels and the fields of its form, and the validator closes it by hand.
 - **Trace:** `docs/reference/cli.md` (`--yes`, `--unattended`, `--open`), `docs/contract/policies.md` section 1.5 (`--gh --yes`, the search for a duplicate, `report-consent-missing`, `report-rate-limited`, `report-private-data`).
 
-### S10 — Open the prefilled form {#S10}
+### S10 -- Open the prefilled form {#S10}
 
 - **Do:** preview a bug report with `--open` in offline mode, then with `SLOPVAC_OFFLINE` and the update guard unset, under `"$DENY"`. Read the record of the stub opener after each run.
 
@@ -297,7 +297,7 @@ rm -f "$OPEN_RECORD"
 - **Expect (negative):** `--open` posts nothing and starts no browser: the opener on `PATH` is the stub of the recipe.
 - **Trace:** `docs/contract/policies.md` line 121 (`--open` starts the browser, except in offline mode or while the configuration does not resolve; then the URL is only printed), `crates/slopvac/src/report/mod.rs:466-470`.
 
-### S11 — Refuse to file before gh runs {#S11}
+### S11 -- Refuse to file before gh runs {#S11}
 
 - **Do:** with the consent off from S2, run `--gh --yes` offline and online, and `--gh --unattended`, each under `"$DENY"` and each with `PATH` set to the stub directory alone. The stub `gh` of P3 sits in `$JROOT/bin`, which is under a directory that other users can write. The launch keeps the host `PATH`, so a real `gh` on the host could be found after the stub; the isolated `PATH` leaves no other directory to search. `"$DENY"` runs first with the host `PATH`, and `env` sets the isolated one for the binary alone.
 
@@ -321,7 +321,7 @@ test -e "$GH_RECORD" && echo "GH CALLED" || echo "gh not called"
 - **Expect (negative):** no run starts `gh`, files an issue or changes the consent record.
 - **Trace:** `docs/contract/policies.md` line 120 (`--gh --yes` looks up `gh` in trusted directories of `PATH` only, the rule of threat model N6; with none, `report-gh-missing`), line 73 (`offline-network-needed`), `crates/slopvac/src/report/unattended.rs:63-84`.
 
-### S12 — File with a recording gh: argv and the attended path {#S12}
+### S12 -- File with a recording gh: argv and the attended path {#S12}
 
 - **Do:** put a fixture `gh` in a directory of its own. It records each call and answers by a mode file: `auth status` succeeds or fails, `issue list` answers an empty list, a list that holds a duplicate or a failure, and `issue create` prints a URL. Run `report --gh --yes` with `PATH` set to that directory alone, in each mode. The runs leave the offline guard and the update guard unset, and set every proxy variable to a closed port: the fixture directory lies under the scratch directory, whose ancestors a user namespace shows as owned by `nobody`, so `"$DENY"` cannot be used here (G2).
 
@@ -350,7 +350,7 @@ sv_run "do not track" o.txt UN DO_NOT_TRACK=1 "$SLOPVAC" report bug --title "Cra
 - **Expect (negative):** the attended run reads and writes neither the consent nor the `unattended` list, and the search for a duplicate is not part of it: no call is `issue list`.
 - **Trace:** `docs/contract/policies.md` section 1.5 (`--gh --yes` runs `gh auth status --hostname github.com`, then `gh issue create`; an attended run is not affected by `DO_NOT_TRACK`), `crates/slopvac/src/report/gh.rs:284-296` (`create_args`) and `:455-465` (`check`).
 
-### S13 — File unattended: the search and the gates {#S13}
+### S13 -- File unattended: the search and the gates {#S13}
 
 - **Do:** with the fixture of S12, record consent `on`, and run `report --gh --unattended` in each mode. Then, with a fresh record each time, run it with the consent off, in CI, with `DO_NOT_TRACK=0`, with `guidance.report = "off"`, with a field that the scrub leaves a possible credential in, and a second time after one run succeeded.
 
@@ -391,7 +391,7 @@ grep -c 'abc123def456' o.txt || true
 - **Expect (negative):** a refused gate starts no `gh`, and the refusals of the consent, CI and `DO_NOT_TRACK` read nothing but the build, the state and the environment, so the broken project config of a gate check does not hide them.
 - **Trace:** `docs/contract/policies.md` section 1.5 (the order of the checks of `--unattended`, the channel, the search, the private-data gate and the rate limit), `crates/slopvac/src/report/unattended.rs:63-84`, `crates/slopvac/src/report/gh.rs:259-282` (`search_args`).
 
-### S14 — Show that the isolated PATH is needed {#S14}
+### S14 -- Show that the isolated PATH is needed {#S14}
 
 - **Do:** put a stub `gh` that records its call in a directory that other users can write (mode 0777), then a real recording `gh` in a trusted directory after it on `PATH`. Run the old form of S11, with the host `PATH` kept and the stub first, and then the form of S11 with `PATH` set to the stub directory alone. The old form tests only the sentinel of the stub.
 

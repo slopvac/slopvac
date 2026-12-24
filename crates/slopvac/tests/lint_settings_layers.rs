@@ -237,7 +237,10 @@ fn a_pack_qualified_style_loads_from_the_core_pack() {
     let config = "schema_version = 3\nstyles = [\"core:ste\"]\n";
     let (_dir, path) = project(config, BODY);
     let text = explain(&path);
-    assert!(text.contains("categories.ste-safety.severity"), "{text}");
+    assert!(
+        text.contains("categories.\"core:ste-safety\".severity"),
+        "{text}"
+    );
 }
 
 /// Lint `dir`'s `path` and return the document object of the JSON report.

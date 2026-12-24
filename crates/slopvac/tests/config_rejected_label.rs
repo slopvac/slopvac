@@ -68,11 +68,11 @@ fn a_rejected_config_inside_the_working_directory_keeps_its_name() {
 }
 
 #[test]
-fn a_rejected_nested_config_inside_the_working_directory_keeps_its_file_name() {
+fn a_rejected_config_below_the_working_directory_shows_its_project_relative_path() {
     let (_guard, work) = fixture();
     fs::create_dir(work.join("sub")).unwrap();
     fs::write(work.join("sub/x.toml"), "schema_version = 3\nbogus = 1\n").unwrap();
     let out = slopvac(&work, &["lint", "--config", "sub/x.toml", "in.md"]);
     let err = String::from_utf8_lossy(&out.stderr);
-    assert_eq!(first_location(&err), " --> x.toml:2:1", "{err}");
+    assert_eq!(first_location(&err), " --> sub/x.toml:2:1", "{err}");
 }

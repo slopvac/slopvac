@@ -47,7 +47,7 @@ use crate::messages::EngineNotice;
 use crate::metrics::{self, Subject};
 use crate::prepare::{Frame, Prepared, ProseBlock, Sentences, Unit, html_file, with_html_prose};
 use crate::rst::{RstAdapter, RstError, RstOptions};
-use crate::score::{CategoryInfo, score_document};
+use crate::score::{CategoryInfo, score_document_counting};
 use crate::settings::{Level, Settings};
 use crate::skip::{self, SkipRanges};
 use crate::structure::{self, Check};
@@ -698,6 +698,8 @@ pub(crate) struct Counts {
     pub(crate) words: usize,
     pub(crate) sentences: usize,
     pub(crate) paragraphs: usize,
+    /// The Unicode em and en dashes in the source, when the document's text is at hand.
+    pub(crate) unicode_dashes: Option<usize>,
 }
 
 /// The result of one lint run, as [`Engine::lint_outcome`] returns it.
@@ -1768,6 +1770,10 @@ impl Engine {
                 words,
                 sentences: prepared.sentence_count(),
                 paragraphs: prepared.paragraph_count(),
+                // The characters the `no-unicode-dash` rule matches, counted over the source
+                // as that raw-scope rule scans it, so the ceiling holds when the rule is off.
+                // A changed-line scope counts only the characters on those lines.
+                unicode_dashes: Some(count_unicode_dashes(input.source, input.changed_lines)),
             },
             findings,
             unchecked,
@@ -1788,13 +1794,15 @@ impl Engine {
             words,
             sentences,
             paragraphs,
+            unicode_dashes,
         } = counts;
-        let scoring = score_document(
+        let scoring = score_document_counting(
             &findings,
             words,
             &self.categories,
             &self.settings.thresholds,
             &unchecked,
+            unicode_dashes,
         );
         Document {
             path: NonEmptyString::new(path).unwrap_or_else(|_| {
@@ -3573,4 +3581,19 @@ impl Preparsed {
         let span = Span::new(0, block.body_start).expect("0 <= body start");
         (!span.is_empty()).then_some(span)
     }
+}
+
+/// The Unicode em and en dashes in `source`, limited to the lines in `ranges` (one-based,
+/// inclusive) when a changed-line scope is active.
+fn count_unicode_dashes(source: &str, ranges: Option<&[RangeInclusive<u32>]>) -> usize {
+    let is_dash = |c: char| matches!(c, '\u{2014}' | '\u{2013}');
+    let Some(ranges) = ranges else {
+        return source.chars().filter(|c| is_dash(*c)).count();
+    };
+    source
+        .split('\n')
+        .zip(1u32..)
+        .filter(|(_, n)| ranges.iter().any(|r| r.contains(n)))
+        .map(|(line, _)| line.chars().filter(|c| is_dash(*c)).count())
+        .sum()
 }

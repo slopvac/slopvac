@@ -67,7 +67,7 @@ EOF
 
 ## Steps
 
-### S1 — Write a code plugin with one hook of each kind {#S1}
+### S1 -- Write a code plugin with one hook of each kind {#S1}
 
 - **Do:** write the manifest and the command of the plugin `hk`, then validate it.
 
@@ -148,7 +148,7 @@ wc -l < "$J/spawn.log"
 - **Expect (negative):** `plugins validate` accepts the hook claims `tags`, `suffixes` and `harnesses`, and it does not start the plugin.
 - **Trace:** `docs/guides/writing-plugins.md` (Write a code plugin), `docs/contract/plugin-protocol.md` (the hook kinds and their manifest claims).
 
-### S2 — Add the plugin by path and list it {#S2}
+### S2 -- Add the plugin by path and list it {#S2}
 
 - **Do:** add `hk` from its directory with the JSON form, read the project config, list the plugins, and read the routes of `doctor` before the config routes any hook.
 
@@ -169,7 +169,7 @@ wc -l < "$J/spawn.log"
 - **Expect (negative):** adding and listing a code plugin starts no plugin process.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins add`, `plugins list`), `docs/contract/doctor.md` section 2.4 (`routes`).
 
-### S3 — Route every hook before trust {#S3}
+### S3 -- Route every hook before trust {#S3}
 
 - **Do:** list each hook of `hk` in `[hooks]`, with an options table for the reporter and a scorer without a minimum. Run `doctor` and `lint` before the plugin is trusted.
 
@@ -208,7 +208,7 @@ wc -l < "$J/spawn.log"
 - **Expect (negative):** neither `doctor` nor the refused `lint` starts the plugin.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (the checks before any spawn), `docs/contract/doctor.md` section 2.4 (route statuses; `untrusted` keeps `ok` true).
 
-### S4 — Trust the plugin and see every route ready {#S4}
+### S4 -- Trust the plugin and see every route ready {#S4}
 
 - **Do:** trust `hk`, then read the routes of `doctor` and of `setup --list`.
 
@@ -227,7 +227,7 @@ wc -l < "$J/spawn.log"
 - **Expect (negative):** `doctor` and `setup --list` start no plugin.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins trust`), `docs/contract/doctor.md` section 2.4 (`ready`), `docs/guides/agent-setup.md` (`setup --list` starts no plugin).
 
-### S5 — Tag a marked document with the tagger {#S5}
+### S5 -- Tag a marked document with the tagger {#S5}
 
 - **Do:** lint a prose document whose first line is the marker `%% code`, which no built-in format reads as code. Then lint the same file with an empty `taggers` list as the control, and restore the config.
 
@@ -248,7 +248,7 @@ cp s.bak slopvac.toml
 - **Expect:** `tagged exit=1` and `True True`: the tag `code` from `hk:mark` is among the contexts of the document, and the prose findings stay. `control exit=1` and `False True`: without the route the document has no `code` context. The last line is `started`.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`taggers`), `docs/contract/lint-report.md` (`contexts_seen`), `docs/contract/plugin-protocol.md` (tagger results).
 
-### S6 — Lint an extracted file {#S6}
+### S6 -- Lint an extracted file {#S6}
 
 - **Do:** lint an `.adoc` file, which no built-in format reads, then run `--fix` on it.
 
@@ -268,7 +268,7 @@ cmp n.adoc n.before && echo "file unchanged"
 - **Expect (negative):** `--fix` writes no byte to a file that an extractor read.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`extractors`: each segment is linted as its own run; an extracted file gets no fix and reports `fix-extracted-unavailable`).
 
-### S7 — Pass and fail the gate on the scorer's `min` {#S7}
+### S7 -- Pass and fail the gate on the scorer's `min` {#S7}
 
 - **Do:** lint a document that passes every core threshold, with `min` equal to its score, then with `min` one above it. Restore the config.
 
@@ -290,7 +290,7 @@ sv_run "nomin" o.txt "$SLOPVAC" lint c.md --format json --out o.json
 - **Expect:** `min7 exit=0` and `True 0 [{'hook': 'hk:words', 'score': 7.0, 'min': 7.0, 'status': 'scored'}]`: a score equal to `min` passes. `min8 exit=1` and `False 1 [{'hook': 'hk:words', 'score': 7.0, 'min': 8.0, 'status': 'below-min'}]`: the scorer alone fails the gate, with one reason. `nomin exit=0` and `True [{'hook': 'hk:words', 'score': 7.0, 'status': 'scored'}]`: without `min` the score is reported and gates nothing.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`[[hooks.scorers]]`: a score less than `min` fails the gate), `docs/contract/lint-report.md` (`plugin_scores`, `gate`).
 
-### S8 — Render the report with the reporter {#S8}
+### S8 -- Render the report with the reporter {#S8}
 
 - **Do:** lint `c.md` with the listed reporter to standard output and to a file with `--out`, then with a reporter that `[hooks] reporters` does not list.
 
@@ -312,7 +312,7 @@ sv_run "unlisted" o.txt "$DENY" "$SLOPVAC" lint c.md --format plugin:hk:nope; gr
 - **Expect (negative):** the refused selector starts no plugin process.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`reporters`, `[hooks.options]`, `hook-not-allowed`), `docs/contract/plugin-protocol.md` (a reporter returns text; the host writes it unchanged to `--out`).
 
-### S9 — Fix findings with the fixer {#S9}
+### S9 -- Fix findings with the fixer {#S9}
 
 - **Do:** preview the plugin fix of `a.md` with `--dry-run`, then apply it and lint again.
 
@@ -332,7 +332,7 @@ sv_run "again" o.txt "$SLOPVAC" lint a.md --format json --out o.json
 - **Expect (negative):** `--dry-run` writes no file.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`[[hooks.fixers]]`, `lint --fix --dry-run`), `docs/guides/writing-plugins.md` (Fix findings with a plugin).
 
-### S10 — Set up a harness from the recipe {#S10}
+### S10 -- Set up a harness from the recipe {#S10}
 
 - **Do:** plan `setup hk:zed`, show its diff and check it before and after `--apply`. Remove it under `"$DENY"`, then name a harness that the recipe does not claim.
 
@@ -359,7 +359,7 @@ sv_run "vim" o.txt "$DENY" "$SLOPVAC" setup hk:vim; grep -o '^error\[[a-z-]*\]' 
 - **Expect (negative):** a plan, a diff and a check write nothing. A removal deletes the recorded file without `--apply` and starts no plugin, so it runs under `"$DENY"`.
 - **Trace:** `docs/guides/agent-setup.md` (Set up a harness from a plugin recipe), `docs/contract/config.md` section 1.3.4 (`recipes`), `crates/slopvac/src/setup_recipe.rs` (a removal makes the route checks and spawns nothing).
 
-### S11 — Refuse an options table on a tagger and a changed plugin tree {#S11}
+### S11 -- Refuse an options table on a tagger and a changed plugin tree {#S11}
 
 - **Do:** add an options table for the tagger and lint. Remove it, append a line to `hk/plugin.py`, and run `doctor` and `lint`. Restore the file and run `doctor` again.
 
@@ -386,7 +386,7 @@ jx "restored" doctor.json doctor.err "$DENY" "$SLOPVAC" doctor --json
 - **Expect (negative):** neither refusal starts the plugin, and a changed tree never runs under the old trust.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`config-hook-options-invalid`; at spawn the host hashes the tree again), `docs/contract/doctor.md` section 2.4 (`hash-mismatch` makes `ok` false).
 
-### S12 — Build the validation plugins of the three SDKs and pass the conformance suite {#S12}
+### S12 -- Build the validation plugins of the three SDKs and pass the conformance suite {#S12}
 
 - **Do:** list the code packs from `examples/validation-plugins/index.toml`, not from a constructed list of ids. For each pack, run the conformance suite of `slopvac-plugin` on the staged pack with the sample requests of its fixture, and keep its exit status and JSON report. Then read every report.
 
@@ -447,7 +447,7 @@ PY
 - **Expect (negative):** the child exit 1 of P11 (exit without `shutdown`) and P13 (a body over `maxMessageBytes`) is not a failure: `docs/contract/plugin-protocol.md:707-709` requires exit status 1 from the plugin in P11 and P13 (P12's exit is at once). The suite starts the plugin, observes that exit and reports `pass` for P11 and P13, so the harness exit stays 0. A pack that exits 0 there fails the case and the harness exits 1. The step therefore reads the harness status apart from the P11 and P13 results, and it counts a nonzero harness status for any pack as the failure, not the child's exit 1.
 - **Trace:** `packages/slopvac-plugin/README.md` (Run the conformance suite: exit 0 means every applicable case passed, and `--format json` gives `results` and `ok`), `docs/contract/plugin-protocol.md` section 12.2 (P1 to P24; P11 and P13 at lines 707 to 709), `examples/validation-plugins/index.toml` (`type`, `fixture`, `referee_skip`), `examples/validation-plugins/README.md`.
 
-### S13 — Tag through the validation tagger of each SDK {#S13}
+### S13 -- Tag through the validation tagger of each SDK {#S13}
 
 - **Do:** for each language, add and trust the tagger pack in a new project, lint the sentinel without and with the route, then the refusal.
 
@@ -468,7 +468,7 @@ done
 - **Expect (negative):** no run reports `plugin-too-large`.
 - **Trace:** `examples/validation-plugins/fixtures/tagger/cases.json`, `docs/contract/config.md` section 1.3.4 (`taggers`), `docs/contract/policies.md` section 1.9 (the cap covers the manifest of a code plugin).
 
-### S14 — Extract through the validation extractor of each SDK {#S14}
+### S14 -- Extract through the validation extractor of each SDK {#S14}
 
 - **Do:** for each language, route `.vp` to the extractor pack and lint the sentinel and the refusal.
 
@@ -489,7 +489,7 @@ done
 - **Expect:** per language: `<id> sentinel exit=0` and `1`, a `contexts_seen` list that holds `"vp-segment"` and `[]`. `<id> refusal exit=2`, `1` and `[]`: a segment span past the text gives `internal-error` and no finding. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly) -->
 - **Trace:** `examples/validation-plugins/fixtures/extractor/cases.json`, `docs/contract/config.md` section 1.3.4 (`extractors`).
 
-### S15 — Gate through the validation scorer of each SDK {#S15}
+### S15 -- Gate through the validation scorer of each SDK {#S15}
 
 - **Do:** for each language, route the scorer with `min = 143`, then `min = 100`, then lint the refusal with `min = 143`.
 
@@ -512,7 +512,7 @@ done
 - **Expect:** per language: `<id> min143 exit=1`, `[{"hook":"<id>:probe","score":142.5,"min":143.0,"status":"below-min"}]` and `false`. `<id> min100 exit=0`, `[{"hook":"<id>:probe","score":142.5,"min":100.0,"status":"scored"}]` and `true`. `<id> refusal exit=2`, `[{"hook":"<id>:probe","min":100.0,"status":"failed"}]` and `1`: a score of -1 is refused. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly) -->
 - **Trace:** `examples/validation-plugins/fixtures/scorer/cases.json`, `docs/contract/config.md` section 1.3.4 (`[[hooks.scorers]]`).
 
-### S16 — Render through the validation reporter of each SDK {#S16}
+### S16 -- Render through the validation reporter of each SDK {#S16}
 
 - **Do:** for each language, list both reporter hooks, render a clean and a failing document to standard output and with `--out`, then render the hook that prints an escape byte and a line-start `::`.
 
@@ -533,7 +533,7 @@ done
 - **Expect (negative):** no raw ESC byte and no line-start `::` reaches standard output.
 - **Trace:** `examples/validation-plugins/fixtures/reporter/cases.json`, `docs/contract/plugin-protocol.md` (a reporter returns text), `docs/contract/config.md` section 1.3.4 (`reporters`).
 
-### S17 — Fix through the validation fixer of each SDK {#S17}
+### S17 -- Fix through the validation fixer of each SDK {#S17}
 
 - **Do:** for each language, route the fixer for `core:orwell.unsupported-evaluative`, preview the fix, apply it twice, then fix the refusal document.
 
@@ -556,7 +556,7 @@ done
 - **Expect:** per language: `<id> dry exit=1` and `unchanged`. `<id> fix1 exit=0` and `fixed`, `<id> fix2 exit=0` and `fixed`: the second run finds nothing to fix and leaves the file. Then `[]` and `[]`. `<id> refusal exit=2`, `unchanged` and `1`: an edit outside its finding is refused whole, and the file keeps its bytes. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly) -->
 - **Trace:** `examples/validation-plugins/fixtures/fixer/cases.json`, `docs/guides/writing-plugins.md` (Fix findings with a plugin).
 
-### S18 — Set up through the validation recipe of each SDK {#S18}
+### S18 -- Set up through the validation recipe of each SDK {#S18}
 
 - **Do:** for each language, list the recipe, then plan, diff, apply, check and remove the harness `zed`. Remove it under `"$DENY"`. Then plan the harness `vim`, whose plan names a path outside the project.
 
@@ -582,7 +582,7 @@ done
 - **Expect (negative):** the plan, diff and check write nothing; the removal runs under `"$DENY"` and starts no plugin; a recipe path outside the project is refused before any write.
 - **Trace:** `examples/validation-plugins/fixtures/recipe/cases.json`, `docs/guides/agent-setup.md` (Set up a harness from a plugin recipe).
 
-### S19 — Review through the validation provider of each SDK {#S19}
+### S19 -- Review through the validation provider of each SDK {#S19}
 
 - **Do:** for each language, name the provider pack in `[review]` and review a rewrite against its original. Then ask for the model `vp-malformed`. Last, review with the raw wire fixture `rs-provider-wire`, which answers for an item that the host never sent.
 
@@ -607,7 +607,7 @@ done
 - **Expect (negative):** no provider run opens a network connection: each pack declares `network = false`.
 - **Trace:** `examples/validation-plugins/fixtures/provider/cases.json` and `fixtures/provider-wire/cases.json`, `docs/contract/plugin-protocol.md` (provider), `docs/guides/choosing-review-models.md`.
 
-### S20 — Read a DOCX through the validation binary extractor of each SDK {#S20}
+### S20 -- Read a DOCX through the validation binary extractor of each SDK {#S20}
 
 - **Do:** for each language, map `docx` to the binary extractor pack in `[formats]` and lint the sample. Then lint without the mapping, and with the mapping after `plugins untrust`.
 
@@ -630,7 +630,7 @@ done
 - **Expect:** per language: `<id> mapped exit=1` and `[('core:prose-inflation.slop-lexicon', 'VP-part-1', 's1')]`: the finding carries the locator that only the plugin knows. `<id> unmapped exit=2` and `1`: two readers claim DOCX and none is mapped. `<id> untrust exit=0`, `<id> untrusted exit=2`, `1` and `[]`: the untrusted plugin never starts, so the untrusted run is safe under `"$DENY"`. <!-- 3.0: PR #1646 (the Rust and TypeScript packs and their fixtures), PR #1647 (the Python packs), PR #1648 (a TypeScript plugin loads and exits cleanly) -->
 - **Trace:** `examples/validation-plugins/fixtures/binary-extractor/cases.json`, `docs/contract/config.md` section 1.3.3 (`[formats]`), `docs/guides/binary-inputs.md`.
 
-### S21 — Load every slot of the validation data packs {#S21}
+### S21 -- Load every slot of the validation data packs {#S21}
 
 - **Do:** add `data-full` and lint its two fixtures; switch to its strict style; read `prime` and the provides of `plugins list`. Then add each control pack in a new project. Add the dependency pair `data-dep` and `data-dep-host` in one project, trust both, and list only the host in the config: lint a file that the dependency's term matches, with the host alone and with both listed. Last, add the blocklist pack in a new project.
 
@@ -675,7 +675,7 @@ jx "blocklist" o.json e.txt "$DENY" "$SLOPVAC" lint --format json --min-score 0 
 - **Expect:** `full exit=0`, then `1`, `1` and `1`: a category rule, a tagger-gated rule and a term of the pack each give one finding. Then `"data-full:vp-genre"`, `"detected"` and `[]`. `strict exit=1` and `1`: the pack's style raises its rule to `error`. `1` and `0`: the pack's prime note shows in the base guidance and not in `prime write`. Then `["configs/vp.toml"]` and `["prime/vp.md"]`. `data-bad-style exit=2` with `"config-unknown-key"` and `[]`, `data-collision exit=2` with `"plugin-rule-id-collision"` and `[]`. For the pair: `data-dep add exit=0`, `data-dep trust exit=0`, `data-dep-host add exit=0` and `data-dep-host trust exit=0`, then `['data-dep-host']`: the config lists the host alone. Then `1` and `0`: `prime` shows `DEP-NOTE` that the required pack brings, and `prime write` does not. `host only exit=0` and `0`: the pack's term applies only when the project lists the pack itself, so `core:terms.casing` finds nothing. `both listed exit=0` and `1`: with both listed, the term `zorbleflux` gives one finding. Last, `blocklist exit=2`, `"plugin-content-not-applied"`, `{"kinds":["blocklist"],"plugin":"data-blocklist"}` and `[]`.
 - **Trace:** `examples/validation-plugins/fixtures/data-full/cases.json`, `fixtures/data-controls/cases.json` and `fixtures/data-blocklist/cases.json`, `examples/validation-plugins/fixtures/data-dep/cases.json` (case `dependency-only`: packs `data-dep-host` and `data-dep`, listing `data-dep-host` alone, then both), `docs/contract/plugins.md` sections 1 to 6. <!-- 3.0: PR #1646 (the data packs); the pair comes from PR #1647's index, which lists `data-dep` and `data-dep-host` -->
 
-### S22 — Run a Python plugin in a managed environment {#S22}
+### S22 -- Run a Python plugin in a managed environment {#S22}
 
 - **Do:** write the plugin `hkpy` with `runtime = "python"`, a `pylock.toml` and the SDK wheel inside the plugin. Add it with the network, so slopvac can build the environment with uv, then trust it, route its tagger and lint a marked document.
 

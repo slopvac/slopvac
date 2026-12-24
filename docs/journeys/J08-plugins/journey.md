@@ -42,7 +42,7 @@ command -v minisign > /dev/null
 
 ## Steps
 
-### S1 — Start with the built-in core only {#S1}
+### S1 -- Start with the built-in core only {#S1}
 
 - **Do:** list the plugins of a new project in JSON.
 
@@ -62,7 +62,7 @@ test -e .slopvac && echo "LOCK DIR CREATED" || echo "no .slopvac"
 - **Expect (negative):** a list run writes no lock file and no `.slopvac` directory.
 - **Trace:** `docs/contract/plugins.md` section 9 (the built-in core is never in the lockfile; `plugins list` shows it with the binary's version), `crates/slopvac-plugins/src/cli.rs:2018-2061`.
 
-### S2 — Create, validate and test a data plugin {#S2}
+### S2 -- Create, validate and test a data plugin {#S2}
 
 - **Do:** create a data plugin in `plug/demo-data`, read its files, then validate and test it.
 
@@ -81,7 +81,7 @@ test -e .slopvac && echo "DIR CREATED" || echo "no .slopvac"
 - **Expect (negative):** the authoring commands create no `.slopvac` directory and read no lock, store or trust store, though the project has a `slopvac.toml`.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins new`, `validate`, `test`: the three files; no lockfile, store or project config).
 
-### S3 — Refuse invalid authoring inputs {#S3}
+### S3 -- Refuse invalid authoring inputs {#S3}
 
 - **Do:** create a plugin with an invalid id, into a directory that is not empty, and with `--kind code`. Validate a directory that does not exist, a manifest that targets an unknown API, and a manifest with the id `core`.
 
@@ -106,7 +106,7 @@ sv_run "idcore" o.txt "$SLOPVAC" plugins validate plug/idcore; code
 - **Expect (negative):** no refused `new` call writes or replaces a file, and the existing `plug/demo-data` keeps its three files.
 - **Trace:** `docs/contract/plugins.md` section 8 (the refusal table of `plugins new`; the exit table of `plugins validate`: 1 for a plugin problem, 2 when the check cannot run), section 9 (`core` is reserved).
 
-### S4 — Report a failing case and an unreadable rule file {#S4}
+### S4 -- Report a failing case and an unreadable rule file {#S4}
 
 - **Do:** copy the plugin and break it twice: a test case that wants two findings where the rule gives one, and a rule file that is not valid JSON.
 
@@ -126,7 +126,7 @@ sv_run "testjson" o.txt "$SLOPVAC" plugins test plug/badjson; code
 - **Expect:** `test exit=1`, and the output names the rule id `demo-data:words.utilize` of the failing case at least once. `validate exit=1` with `error[plugin-invalid]` and the path `categories/words.json` named at least once. `testjson exit=2` with `error[plugin-invalid]`, because a plugin that does not load cannot run its cases.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins test` exit 1 when a case fails, exit 2 when the plugin does not load; `plugins validate` exit 1 for a file problem).
 
-### S13 — Pin a publisher key {#S13}
+### S13 -- Pin a publisher key {#S13}
 
 - **Do:** write two public key files and their fingerprints. Pin the first key for the namespace `acme`. Pin it again. Pin the second key for the same namespace, then for another registry host.
 
@@ -160,7 +160,7 @@ EOF
 - **Expect (negative):** the refused second pin leaves the first pin as it was.
 - **Trace:** `docs/contract/plugins.md` section 8 (a pin binds a key to the pair of host and namespace; the same key twice changes nothing; a pair with another key gives `namespace-bound`) and section 12 (K10, K14), `crates/slopvac-plugins/src/cli.rs:3287`.
 
-### S14 — Refuse invalid pins {#S14}
+### S14 -- Refuse invalid pins {#S14}
 
 - **Do:** pin with the wrong fingerprint, with a key file that does not exist, with a reserved namespace, with a fingerprint in the wrong form and without `--key`.
 
@@ -183,7 +183,7 @@ sv_run "nokey" o.txt "$SLOPVAC" plugins pin newns "$F1"; code
 - **Expect (negative):** no refused pin writes the trust store.
 - **Trace:** `docs/contract/plugins.md` section 8 and section 12 (K11, K12, K13, K15).
 
-### S15 — Refuse invalid rotations {#S15}
+### S15 -- Refuse invalid rotations {#S15}
 
 - **Do:** rotate a pinned namespace with a statement that is not a rotation statement, and rotate a reserved namespace.
 
@@ -203,7 +203,7 @@ sv_run "reserved" o.txt "$SLOPVAC" plugins rotate core "$F2" --statement st.txt 
 - **Expect (negative):** a refused rotation leaves the pin as it was.
 - **Trace:** `docs/contract/plugins.md` section 8 and section 12 (K13, K18).
 
-### S16 — Build the artifact {#S16}
+### S16 -- Build the artifact {#S16}
 
 - **Do:** copy the data plugin to `plug/demo-build`, and build the copy for a repository. Build it without `SOURCE_DATE_EPOCH`, with a namespace `core`, with a tag in `--to`, and with a short key id. Then build it twice with the same inputs and compare the layout.
 
@@ -235,14 +235,14 @@ sv_run "validate" o.txt "$SLOPVAC" plugins validate plug/demo-build
 - **Expect (negative):** a refused build writes no layout, and the build signs nothing.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins build`: the refusal table, the statement fields, a byte-identical layout for the same inputs, and `validate` and `build` list files by one rule that passes over `target`).
 
-### S17 — Publish the artifact {#S17}
+### S17 -- Publish the artifact {#S17}
 
 - **Needs:** a registry namespace that the validator owns, its pinned minisign key and a login, outside the release-validation brief. A run without them records the reason kind `environment`. S31 covers the refusals before the push.
 - **Do:** sign the statement of the S16 build with the pinned key, and run `plugins publish plug/demo-build --to <the build's destination> --signature <file> --format json` twice.
 - **Expect:** the first run exits 0 with `command` `publish`, `result.outcome` `published` and `result.digest` equal to the digest of the build. The second exits 0 with `result.outcome` `unchanged`.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins publish`).
 
-### S19 — Run the online plugin commands, with egress denied {#S19}
+### S19 -- Run the online plugin commands, with egress denied {#S19}
 
 - **Do:** in an empty project, run `plugins sync`, `plugins search`, `plugins outdated` and `plugins update` under `"$DENY"`, with `SLOPVAC_OFFLINE` and the update guard unset. Each run also unsets the inputs of the OCI client that name credentials (`XDG_RUNTIME_DIR`, `REGISTRY_AUTH_FILE`, `GITHUB_TOKEN`, `SLOPVAC_OCI_USER` and `SLOPVAC_OCI_TOKEN`) and points `DOCKER_CONFIG` at an empty directory, so no credential helper of the host runs. `HOME` and `XDG_CONFIG_HOME` already point into `$JROOT`.
 
@@ -263,7 +263,7 @@ test -e .slopvac && echo "STATE WRITTEN" || echo "no .slopvac"
 - **Expect (negative):** no run exits 0 with a listing, installs a plugin, or leaves `.slopvac` in the project. No run reaches a registry.
 - **Trace:** `docs/contract/plugins.md` section 4 (`plugins update`, the revocation refresh), `docs/contract/policies.md` (`revocation-list-unavailable`, `index-revocations-unavailable`), `docs/contract/plugin-index.md` section 9.
 
-### S20 — Add a path data plugin with egress denied {#S20}
+### S20 -- Add a path data plugin with egress denied {#S20}
 
 - **Do:** write the document that S21 to S28 lint, add the data plugin of S2 with `--format json` under `"$DENY"`, and read the config, the lock and the trust store.
 
@@ -291,7 +291,7 @@ EOF
 - **Expect (negative):** the add runs with egress denied, records no trust and starts no plugin process.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins add` writes one `[[plugins]]` entry and locks it), policies.md N8 (only `plugins trust` and `SLOPVAC_TRUST` record trust), `crates/slopvac-plugins/src/cli.rs:2393`. Retired S5 (G9).
 
-### S21 — Refuse an untrusted data plugin {#S21}
+### S21 -- Refuse an untrusted data plugin {#S21}
 
 - **Do:** lint a document with the plugin listed and not trusted. Sync in JSON and read the notices.
 
@@ -308,7 +308,7 @@ sv_run "sync" s.json "$DENY" "$SLOPVAC" plugins sync --format json
 - **Expect (negative):** the lint run lints no document with the untrusted rules.
 - **Trace:** `docs/contract/plugins.md` section 8 (lines 195-202: "A data plugin loads only after the user trusts its content hash"; `plugins sync` prints `plugins-sync-untrusted`), `docs/contract/config.md` section 1.3.4, `crates/slopvac-plugins/src/cli.rs:2675`. Behaviour of 3.0 after #1608.
 
-### S22 — Trust the data plugin and lint with it {#S22}
+### S22 -- Trust the data plugin and lint with it {#S22}
 
 - **Do:** trust the data plugin, read the trust store, and lint the document in JSON.
 
@@ -333,7 +333,7 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md --format json > l.json 2> l.err || rc=$?; ech
 - **Expect (negative):** the trust run changes neither the config nor the lock.
 - **Trace:** `docs/contract/plugins.md` section 8 (line 195: `plugins trust` and `plugins untrust` apply to data plugins and code plugins), `crates/slopvac-plugins/src/cli.rs:3137` (`run_trust_data`). Behaviour of 3.0 after #1608. Retired S6 and S9 (G10, G13).
 
-### S23 — Untrust, and trust through SLOPVAC_TRUST {#S23}
+### S23 -- Untrust, and trust through SLOPVAC_TRUST {#S23}
 
 - **Do:** untrust the plugin, untrust it again, lint without trust, then lint with its hash in `SLOPVAC_TRUST` and with an invalid `SLOPVAC_TRUST`.
 
@@ -356,7 +356,7 @@ sv_run "envbad" o.txt env SLOPVAC_TRUST=bogus "$DENY" "$SLOPVAC" lint u.md; code
 - **Expect (negative):** an invalid `SLOPVAC_TRUST` trusts nothing, and no run writes a trust record.
 - **Trace:** `docs/contract/policies.md` (line 176: `SLOPVAC_TRUST` names the hashes to trust; `trust-env-invalid` refuses the whole variable), `crates/slopvac-plugins/src/cli.rs:3354-3364`. Behaviour of 3.0 after #1608.
 
-### S24 — Refuse invalid adds and an unknown plugin {#S24}
+### S24 -- Refuse invalid adds and an unknown plugin {#S24}
 
 - **Do:** add a duplicate id, the id `core`, an invalid id and a path outside the project. Trust an id that the lock does not hold. Compare the config and the lock.
 
@@ -377,7 +377,7 @@ sv_run "unknown" o.txt "$DENY" "$SLOPVAC" plugins trust nothere; code
 - **Expect (negative):** no refused add writes the config or the lock.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins add` refusals), section 9 (`core` is reserved), `crates/slopvac-plugins/src/cli.rs:700-709`. Retired S8 (G12).
 
-### S25 — Sync a plugin that is in place {#S25}
+### S25 -- Sync a plugin that is in place {#S25}
 
 - **Do:** run `plugins sync --format json` and compare the lock before and after.
 
@@ -394,7 +394,7 @@ cmp .slopvac/plugins.lock lock.before && echo "lock unchanged"
 - **Expect (negative):** a sync of a plugin in place changes no lock byte.
 - **Trace:** `docs/contract/plugins.md` section 8.1 (the JSON document of `sync`), `crates/slopvac-plugins/src/cli.rs:2684`. Retired S7 (G11).
 
-### S26 — Refuse a changed plugin tree {#S26}
+### S26 -- Refuse a changed plugin tree {#S26}
 
 - **Do:** change a file of the locked plugin. Run `plugins sync`, `plugins status` and `lint`. Restore the file and sync again.
 
@@ -417,7 +417,7 @@ sv_run "restored" o.txt "$DENY" "$SLOPVAC" plugins sync
 - **Expect (negative):** no run lints with the changed tree or moves the lock to it.
 - **Trace:** `docs/contract/plugins.md` section 7 (a path source is locked by digest), `crates/slopvac-plugins/src/sync/error.rs:380`. Retired S10 (G14).
 
-### S27 — Add and trust a code plugin {#S27}
+### S27 -- Add and trust a code plugin {#S27}
 
 - **Do:** in a new project, turn two copies of a data plugin into code plugins whose command `run` has mode 0755 and 0644. Validate and add both, trust one and read the stores.
 
@@ -448,7 +448,7 @@ EOF
 - **Expect (negative):** `add` records no trust for either code plugin, and spawns no plugin process.
 - **Trace:** `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8, `docs/contract/threat-model.md` section 5.4. Retired S11 and S12 (G15, G16), JV-0007.
 
-### S28 — Refuse hook routes that no plugin serves {#S28}
+### S28 -- Refuse hook routes that no plugin serves {#S28}
 
 - **Do:** with the trusted data plugin of S22 listed, select a reporter hook that `[hooks]` does not list. Then list a reporter hook and a fixer hook that the data plugin does not declare, and lint.
 
@@ -471,7 +471,7 @@ cp cfg.keep slopvac.toml
 - **Expect (negative):** no refused run writes a report or changes the document, and no plugin process starts.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (before it lints, the command checks every hook it may call; a selector that names an unlisted hook exits 2 with `hook-not-allowed`), `crates/slopvac/src/plugin_host.rs:408-440` and `:989-1000`. Behaviour of 3.0 after #1608, #1616 and #1621.
 
-### S29 — Search extra indexes from a cache fixture {#S29}
+### S29 -- Search extra indexes from a cache fixture {#S29}
 
 - **Do:** in a project that turns the default index off and configures two extra indexes, `acme` and `beta`, plant a verified cache file for each. Search offline in JSON. Search again with `--index` for each name, with `--json`, and with an unknown name. Then add a third index, `gamma`, that has no cache, and search with and without `--index acme`.
 
@@ -521,7 +521,7 @@ sv_run "gamma acme" f.json "$DENY" "$SLOPVAC" plugins search terms --index acme 
 - **Expect (negative):** the search opens no connection and writes no cache file, and the `gamma` run that has no cache for one index does not stop `--index acme` from reading the cache of `acme`. The step asserts no description or label text.
 - **Trace:** `docs/contract/plugin-index.md` sections 6 to 9 (`--index`, extra indexes, conflicting listings, offline reads of the cache, `index-unknown`, `offline-network-needed`), `crates/slopvac-plugins/src/index/cache.rs:46,164-175,531` (the cache record schema 2, one `<name>.json` per index, mode 0600 under a 0700 directory). The fixture writes the cache record by hand, because the 3.0 contract specifies the cache file's content and no command writes one without the network.
 
-### S30 — Search, add, outdated and update online with egress denied {#S30}
+### S30 -- Search, add, outdated and update online with egress denied {#S30}
 
 - **Do:** with the S29 project and the same cache files, run `plugins search` online (the offline guard unset) under `"$DENY"`, so every fetch fails. Then refuse `plugins add` for an unknown index name, list `outdated` for a path plugin in JSON, and run `plugins update`.
 
@@ -549,7 +549,7 @@ cmp .slopvac/plugins.lock lock.before && echo "lock unchanged"
 - **Expect (negative):** the failed fetches reach no registry, drop no cached listing and rewrite no cache file, and the failed update does not move the lock to `0.2.0`.
 - **Trace:** `docs/contract/plugin-index.md` section 9 (an index that cannot be fetched shows its cache and the notice `index-fetch-failed`; exit 2), `docs/contract/plugins.md` section 4 (`plugins update` refreshes the revocation list first).
 
-### S31 — Refuse a publish before the push {#S31}
+### S31 -- Refuse a publish before the push {#S31}
 
 - **Do:** build a plugin, then run `plugins publish` with no build output, a missing signature file, a file that is not a signature, a destination that differs from the build, each of `--format json` and `--json`, and with one required option left out. Every run is under `"$DENY"`.
 
@@ -578,7 +578,7 @@ sv_run "offline" o.txt env SLOPVAC_OFFLINE=1 "$DENY" "$SLOPVAC" plugins publish 
 - **Expect (negative):** no run pushes anything: every run is under `"$DENY"`, and each refusal comes before the first registry request. The campaign still does not run a push that succeeds (S17).
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins publish`; the trust store must pin the signing key), `crates/slopvac-plugins/src/publish.rs`, `docs/reference/cli.md` (`plugins publish`: `--to`, `--signature`, `--format`, `--json`).
 
-### S32 — Add from an index, with a namespace, an index name and a version {#S32}
+### S32 -- Add from an index, with a namespace, an index name and a version {#S32}
 
 - **Do:** with the network on, in a new project, search the default index for the first-party plugin `J08_INDEX_PLUGIN`, then add it by id alone. Read the config, the lock and the provenance record. In a second project, add it with `--namespace`, `--index` and `--version`, then by its `oci://` source. Then ask for a namespace that does not list it.
 
@@ -618,7 +618,7 @@ rc=0; ON plugins add "$ID" --namespace acme --format json > o.json 2> o.err || r
 - **Expect (negative):** no add writes a lock entry without a signature for an `oci://` source, and the refused add writes no lock and adds no `plugins` entry to the config of `d`.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins add` without `--source`, `plugins-add-not-listed` at lines 175 to 180), `docs/contract/plugin-index.md` sections 5 to 7 (the default index is signed), `docs/reference/cli.md` (`plugins add`: `--source`, `--version`, `--namespace`, `--index`).
 
-### S33 — Compare two versions with outdated and update {#S33}
+### S33 -- Compare two versions with outdated and update {#S33}
 
 - **Do:** with the network on, lock the older version `J08_OLD_VERSION` of the plugin of S32, then run `outdated` and `update` in JSON. Run `outdated` again.
 
@@ -648,7 +648,7 @@ ON plugins outdated --format json > o.json 2> o.err; echo "outdated exit=$?"
 - **Expect (negative):** `outdated` changes neither the config nor the lock, and `update` does not drop the signature of the entry.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins outdated`, `plugins update`) and the JSON fields of `outdated` (`plugins`, `locked`, `update`, `failed`), `docs/reference/cli.md`.
 
-### S34 — Hold and override the provenance floor {#S34}
+### S34 -- Hold and override the provenance floor {#S34}
 
 - **Do:** in the project of S32, drop the `signature` of the verified lock entry and run `sync`, `trust` and `lint`, which all check the floor. Run `sync` with `--allow-provenance-downgrade`. Restore the lock and sync. Every run is under `"$DENY"`: the floor check comes before any fetch.
 
@@ -678,7 +678,7 @@ sv_run "restored" o.txt "$DENY" "$SLOPVAC" plugins sync
 - **Expect (negative):** no refused run installs, trusts or lints with the unsigned entry, and no run reaches the network.
 - **Trace:** `docs/contract/plugins.md` section 7 (the provenance floor; an entry that drops its signature is a downgrade, not `sync-unsigned`; the flag does not waive a signature), `docs/reference/cli.md` (`--allow-provenance-downgrade` of `sync`, `update` and `trust`).
 
-### S35 — Rotate a key on a registry host {#S35}
+### S35 -- Rotate a key on a registry host {#S35}
 
 - **Do:** after S32 cached the revocation list, make two minisign keys, pin the first for the namespace `rotns` on the registry host `example.com`, write a rotation statement to the second, and sign it with both. Rotate under `"$DENY"`, then rotate again with the same statement.
 
@@ -717,7 +717,7 @@ grep -o '^error\[[a-z0-9-]*\]' o.txt | head -1
 - **Expect (negative):** the rotation fetches nothing: it runs under `"$DENY"` and uses the revocation list that the online add of S32 cached.
 - **Trace:** `docs/contract/plugins.md` section 8 (`plugins rotate`) and section 12 (K19, K20), `docs/contract/threat-model.md` section 5.2 (the rotation statement), `docs/reference/cli.md` (`plugins rotate --registry`).
 
-### S36 — Serve a reporter hook from a local code plugin {#S36}
+### S36 -- Serve a reporter hook from a local code plugin {#S36}
 
 - **Do:** write a code plugin that answers the protocol for one reporter hook, with a command that is a Python script. Validate, add and trust it, list the hook in `[hooks]`, and lint with the selector `--format plugin:hookdemo:rep`.
 
@@ -774,7 +774,7 @@ sv_run "lint" o.txt "$DENY" "$SLOPVAC" lint d.md --format plugin:hookdemo:rep; c
 - **Expect (negative):** the plugin starts only after `plugins trust`: the hash covers the declaration, so a plugin that lists another hook than its manifest declares fails with `plugin-declaration-mismatch` (S28 covers the refusals that need no spawn).
 - **Trace:** `docs/contract/plugin-protocol.md` sections 2 to 5 (framing, lifecycle, declaration, `reporter/render`), `docs/contract/config.md` section 1.3.4 (`[hooks]`), PR #1616 (the reporter selector). This step is the success case that S28 lacks.
 
-### S37 — Read the JSON alias of each plugin command {#S37}
+### S37 -- Read the JSON alias of each plugin command {#S37}
 
 - **Do:** under `"$DENY"`, run `plugins list`, `outdated`, `update`, `sync` and `add` with `--format json` and with `--json`, each pair in a project of its own, and compare the standard output of the two runs byte for byte.
 
@@ -805,7 +805,7 @@ cmp "$J/pbf/add.json" "$J/pbj/add.json" && echo "add: --json equals --format jso
 - **Expect (negative):** the alias gives no field that `--format json` lacks, and no run reaches the network.
 - **Trace:** `docs/reference/cli.md` (`--json`: alias for `--format json` of `plugins list`, `add`, `search`, `sync`, `outdated`, `update` and `publish`). S29 and S31 cover `search` and `publish`.
 
-### S38 — Refuse a revoked plugin from a cached revocation list {#S38}
+### S38 -- Refuse a revoked plugin from a cached revocation list {#S38}
 
 - **Do:** add the fixture plugin by path and trust it, so that both gates are open. Then place the signed revocation list of the fixture in the state directory as the cache, and run `plugins sync` and `lint` offline. Put the earlier cache back.
 

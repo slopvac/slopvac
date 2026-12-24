@@ -1870,3 +1870,49 @@ fn an_absent_extends_target_is_extends_missing_without_os_text(#[case] target: &
         diagnostic.message
     );
 }
+
+#[test]
+fn a_failed_load_is_read_once_for_every_document_under_the_config() {
+    let fx = Fixture::new();
+    fx.write("base.toml", "schema_version = 3\nbogus = 1\n");
+    fx.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"base.toml\"]\n",
+    );
+    fx.write("a/one.md", "x\n");
+    fx.write("b/two.md", "x\n");
+    let d = Discovery::new(&NoPresets);
+    assert!(d.nearest(&fx.root().join("a")).is_err());
+    // The extended file is now valid. A second read would load the config, so a cached
+    // failure is the only way the next document sees the same error.
+    fx.write("base.toml", "schema_version = 3\n");
+    let again = d.nearest(&fx.root().join("b"));
+    assert!(again.is_err(), "the failed load was read again");
+}
+
+/// A 2.x config makes discovery fail; the failure is cached by directory, so every document
+/// below it sees it without a second read, and it carries the rejected file's own path.
+#[rstest::rstest]
+#[case::dotfile(".slopvac.toml", "[rules]\n")]
+#[case::pyproject("pyproject.toml", "[tool.slopvac]\nx = 1\n")]
+fn a_legacy_config_failure_is_read_once_and_names_its_file(#[case] name: &str, #[case] text: &str) {
+    let fx = Fixture::new();
+    fx.write(&format!("legacy/{name}"), text);
+    fx.write("legacy/one/a.md", "x\n");
+    fx.write("legacy/two/b.md", "x\n");
+    let d = Discovery::new(&NoPresets);
+    let first = d.nearest_path(&fx.root().join("legacy/one")).unwrap_err();
+    let found = first.source_file().unwrap().to_path_buf();
+    assert_eq!(found.file_name().unwrap().to_str().unwrap(), name);
+    assert_eq!(
+        found.parent().unwrap(),
+        std::fs::canonicalize(fx.root().join("legacy")).unwrap()
+    );
+    // Remove the 2.x config: a second read would now find no config, so a cached failure is
+    // the only way a sibling directory, or the same one, sees the error again.
+    std::fs::remove_file(&found).unwrap();
+    for dir in ["legacy/two", "legacy/one"] {
+        let again = d.nearest(&fx.root().join(dir));
+        assert!(again.is_err(), "{dir}: the legacy failure was read again");
+    }
+}

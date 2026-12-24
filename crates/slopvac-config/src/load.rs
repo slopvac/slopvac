@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::Value as Json;
-use slopvac_model::ConfigLayer;
+use slopvac_model::{ConfigLayer, ConfigSource};
 
 use crate::diag::{BudgetData, Code, ConfigBudget, Diagnostic};
 use crate::error::{ConfigError, Rejected, reason as io_reason};
@@ -73,6 +73,9 @@ impl Block {
 pub struct ConfigFile {
     /// Path shown in provenance.
     pub display: String,
+    /// The file with its symlinks resolved, when it is a file on disk. It names the file's
+    /// identity and decides whether a label is relative to the root or `<external>`.
+    pub resolved: Option<PathBuf>,
     /// `extends` for an extended file, `project` for the nearest config.
     pub layer: ConfigLayer,
     /// The whole-file settings, outside `overrides` and `genres`.
@@ -100,6 +103,71 @@ impl LoadedConfig {
     pub fn dependencies(&self) -> &[PathBuf] {
         &self.dependencies
     }
+    /// The label of each file, in the order of [`LoadedConfig::files`], as a report shows it:
+    /// relative to the root under it, else `<external>/<file name>` (policies.md, section
+    /// 1.7). Two files outside the root that share a name get `<external>/2/<file name>`,
+    /// `<external>/3/<file name>` and so on, so no two files share a label. The lint report
+    /// and `--explain-config` both use these labels.
+    #[must_use]
+    pub fn file_labels(&self) -> Vec<String> {
+        use std::collections::{HashMap, HashSet};
+        let mut used = HashSet::new();
+        // One label per file, however many times an `extends` diamond applies it.
+        let mut by_file: HashMap<String, String> = HashMap::new();
+        self.files
+            .iter()
+            .map(|f| {
+                let identity = f.resolved.as_ref().map_or_else(
+                    || format!("pack\0{}", f.display),
+                    |p| p.to_string_lossy().into_owned(),
+                );
+                if let Some(label) = by_file.get(&identity) {
+                    return label.clone();
+                }
+                let lexical = self.root.join(&f.display);
+                // Classify the resolved path: a link inside the root to a file outside it is
+                // external.
+                let shown = match &f.resolved {
+                    Some(real) if !real.starts_with(&self.root) => {
+                        slopvac_fs::display_external(&lexical)
+                    }
+                    _ => slopvac_fs::display_under_root(&lexical, &self.root),
+                };
+                let mut label = shown.clone();
+                let mut n = 2;
+                while !used.insert(label.clone()) {
+                    label = match shown.strip_prefix("<external>/") {
+                        Some(rest) => format!("<external>/{n}/{rest}"),
+                        None => format!("{shown}#{n}"),
+                    };
+                    n += 1;
+                }
+                by_file.insert(identity, label.clone());
+                label
+            })
+            .collect()
+    }
+
+    /// The label of the file whose `display` is given, from [`LoadedConfig::file_labels`].
+    #[must_use]
+    pub fn label_of(&self, display: &str) -> Option<String> {
+        let at = self.files.iter().position(|f| f.display == display)?;
+        self.file_labels().into_iter().nth(at)
+    }
+
+    /// `source` with its file shown as [`LoadedConfig::file_labels`] labels it, else as policies
+    /// section 1.7 shows a path: relative to the root under it, else `<external>/<file name>`.
+    #[must_use]
+    pub fn labeled_source(&self, source: &ConfigSource) -> ConfigSource {
+        let mut shown = source.clone();
+        shown.file = source.file.as_deref().map(|file| {
+            self.label_of(file).unwrap_or_else(|| {
+                slopvac_fs::display_under_root(&self.root.join(file), &self.root)
+            })
+        });
+        shown
+    }
+
     /// The setting that gives a whole-run key its value: the last one that a config file
     /// sets, extended files first and the project config last. `None` when no file sets
     /// the key, so the core default applies.
@@ -575,6 +643,10 @@ impl Loader<'_, '_> {
         self.files.push(Applied {
             file: Arc::new(ConfigFile {
                 display: display.to_owned(),
+                resolved: match key {
+                    Key::Path(p) => Some(fs::canonicalize(p).unwrap_or_else(|_| p.clone())),
+                    Key::Pack(_) => None,
+                },
                 layer,
                 settings,
                 blocks,

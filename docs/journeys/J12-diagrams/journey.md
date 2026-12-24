@@ -46,7 +46,7 @@ cp png/seq.png walk2/seq.png; printf 'Plain text.\n' > walk2/d.txt
 
 ## Steps
 
-### S1 — Lint a Mermaid fence with no diagram rule on {#S1}
+### S1 -- Lint a Mermaid fence with no diagram rule on {#S1}
 
 - **Do:** lint `m.md`, which holds one Mermaid fence that opens on line 3, with the default config.
 
@@ -62,7 +62,7 @@ cat "$REP"
 - **Expect (negative):** the report has no `F` line, because no rule read the labels, and no `N` line.
 - **Trace:** `docs/contract/policies.md` (Diagrams: each fence adds one `diagram-unchecked` entry and the run exits 2), `docs/contract/lint-report.md` (`diagram-unchecked` keys).
 
-### S2 — Lint a Mermaid fence with the diagram category on {#S2}
+### S2 -- Lint a Mermaid fence with the diagram category on {#S2}
 
 - **Do:** lint `m.md` with `on.toml`, which sets `categories.diagram` to `warning`.
 
@@ -78,7 +78,7 @@ cat "$REP"
 - **Expect (negative):** no `U` line prints, because an active diagram rule read the fence. No finding points at the label `Parser`.
 - **Trace:** `docs/contract/policies.md` (a `categories` entry turns a diagram rule on; a fence that an active rule reads adds no `diagram-unchecked`), `docs/reference/rules.md` (`core:diagram.label-run-on`: cut the label to at most four words).
 
-### S3 — Lint PlantUML fences {#S3}
+### S3 -- Lint PlantUML fences {#S3}
 
 - **Do:** lint `p.md`, which holds a `plantuml` fence on line 3 and a `puml` fence on line 12, with the default config and then with `on.toml`.
 
@@ -97,7 +97,7 @@ cat "$REP"
 - **Expect (negative):** the run with `on.toml` prints no `U` line, and no finding for the `Parser` component or for the `puml` fence.
 - **Trace:** `docs/contract/policies.md` (a fence is a diagram when the first word of its info string is `mermaid`, `plantuml` or `puml`), `docs/reference/rules.md` (`core:diagram.note-long`).
 
-### S4 — Choose diagram fences by their info string {#S4}
+### S4 -- Choose diagram fences by their info string {#S4}
 
 - **Do:** lint `k.md`, which holds a `mermaid title=x` fence on line 3, a `drawio` fence on line 8 and an upper-case `MERMAID` fence on line 12, with the default config and then with `on.toml`.
 
@@ -116,7 +116,7 @@ cat "$REP"
 - **Expect (negative):** no entry names line 8: a fence with the info string `drawio` is a code block, not a diagram.
 - **Trace:** `docs/contract/policies.md` (Diagrams, first bullet), `docs/contract/lint-report.md` (a fence with the info string `drawio` is a code block).
 
-### S5 — Report an unknown or a broken diagram {#S5}
+### S5 -- Report an unknown or a broken diagram {#S5}
 
 - **Do:** lint `u.md`, whose Mermaid `gitGraph` and PlantUML mind map are types that slopvac does not read, with the default config and with `on.toml`. Then lint `b.md`, which holds a PlantUML block with no `@enduml` and a Mermaid block whose front matter never closes, with `on.toml`.
 
@@ -138,7 +138,7 @@ cut -d' ' -f1,2 "$REP"
 - **Expect (negative):** the `unknown on` run prints no `U` line. The `broken on` run prints no `N` line and no `F` line.
 - **Trace:** `docs/contract/lint-report.md` (an unknown diagram type in a recognized fence is unsupported; a broken diagram of a type slopvac reads is `extract-malformed`).
 
-### S6 — Refuse stand-alone diagram files {#S6}
+### S6 -- Refuse stand-alone diagram files {#S6}
 
 - **Do:** name each stand-alone diagram file on the command line (`.drawio`, `.dio`, `.excalidraw`, `.drawio.svg`, `.mmd`, `.puml`). Then lint a directory that holds three of them next to a text file.
 
@@ -157,7 +157,7 @@ rc=0; "$SLOPVAC" lint --json walk > w.json 2> w.err || rc=$?; echo "walk exit=$r
 - **Expect (negative):** the directory run reports nothing about the three diagram files, and no named run prints a finding.
 - **Trace:** `docs/contract/policies.md` (`lint` does not read a standalone diagram file: a named one is `input-unsupported` and exits 2, and a walk skips it).
 
-### S7 — Lint a PNG with an embedded draw.io source {#S7}
+### S7 -- Lint a PNG with an embedded draw.io source {#S7}
 
 - **Do:** lint `png/flow.drawio.png`, whose draw.io source holds a node `n1` labelled `We leverage a robust parser` and a node `n2` labelled `Output`. Run it with the default config in the JSON form and in the SARIF form.
 
@@ -182,7 +182,7 @@ EOF
 - **Expect (negative):** no finding names the locator of node `n2`, and no line reports an offset into the PNG file as its line or column.
 - **Trace:** `docs/guides/binary-inputs.md` (PNG diagrams, Where a finding points), `docs/contract/positions.md` (Binary hosts).
 
-### S8 — Lint a PNG with an embedded Excalidraw source {#S8}
+### S8 -- Lint a PNG with an embedded Excalidraw source {#S8}
 
 - **Do:** lint `png/board.excalidraw.png`, whose Excalidraw source holds a text element `t1` (`We leverage a robust parser`) and a text element `t2` (`Output`).
 
@@ -198,7 +198,7 @@ grep 'slop-lexicon' "$REP"
 - **Expect (negative):** no finding names `excalidraw/text[t2]`.
 - **Trace:** `docs/guides/binary-inputs.md` (Excalidraw: the `application/vnd.excalidraw+json` text chunk, text elements).
 
-### S9 — Lint a PNG with an embedded PlantUML source {#S9}
+### S9 -- Lint a PNG with an embedded PlantUML source {#S9}
 
 - **Do:** lint `png/seq.png`, a PNG that holds a `plantuml` text chunk with two messages. Name it on the command line. Then lint the directory `walk2`, which holds `seq.png` next to a text file.
 
@@ -216,7 +216,7 @@ grep -c 'seq.png' w.out || test "$?" -eq 1
 - **Expect (negative):** no finding names the message `Bob -> Alice`, whose label is `Output`. The directory run does not pick up a bare `.png` with no `.drawio` or `.excalidraw` part in its name.
 - **Trace:** `docs/guides/binary-inputs.md` (PlantUML: the `plantuml` text chunk; a walk does not pick a bare `.png`; to lint a PlantUML PNG, name it).
 
-### S10 — Lint the labels of a PNG source as prose {#S10}
+### S10 -- Lint the labels of a PNG source as prose {#S10}
 
 - **Do:** lint the three PNG files with ordinary labels (`long.drawio.png`, `long.excalidraw.png`, `long.png`) with `on.toml`, which turns the `diagram` category on. Each holds the label `We leverage the incoming request from the user and then parse it carefully`. `long.png` holds it as a PlantUML component and as the start of a note.
 
@@ -243,7 +243,7 @@ test "$bad" -eq 0
 - **Expect (negative):** no run prints a `core:diagram.` finding, and no run prints a `U` line, in particular no `diagram-unchecked`. The labels of a PNG are prose segments, and the `diagram` category reads fenced blocks only.
 - **Trace:** `docs/contract/policies.md` (Diagrams), `docs/guides/binary-inputs.md` (slopvac lints the extracted labels as prose, with the same rules as a Markdown file). Whether the diagram rules should also read a PNG source is JV-0011, open.
 
-### S11 — Turn on one diagram rule {#S11}
+### S11 -- Turn on one diagram rule {#S11}
 
 - **Do:** lint `m.md` and `p.md` with a config that turns on only `core:diagram.label-run-on` in `[rules]`.
 
@@ -263,7 +263,7 @@ cut -d' ' -f1-3 "$REP"
 - **Expect (negative):** neither run prints a `U` line: one active diagram rule reads each fence, so no fence is `diagram-unchecked`.
 - **Trace:** `docs/contract/policies.md` (Diagrams: a fence that an active rule reads adds no `diagram-unchecked`), `docs/reference/rules.md` (`core:diagram.label-run-on`, `core:diagram.note-long`).
 
-### S12 — Read a PNG that holds no source, or the wrong one {#S12}
+### S12 -- Read a PNG that holds no source, or the wrong one {#S12}
 
 - **Do:** lint the PNG fixtures one by one, each named on the command line, and read the JSON report: a bare `plain.png` with no source, an `empty.drawio.png` that promises a source and holds none, a copy of the draw.io PNG that is named `.excalidraw.png`, and `by-content.png`, a bare `.png` that holds a draw.io source.
 
@@ -282,7 +282,7 @@ done
 - **Expect (negative):** no run reports an offset into the PNG as a line, and the mismatched name does not fall back to the draw.io reader.
 - **Trace:** `docs/guides/binary-inputs.md` ("How slopvac finds files": a bare `.png` that selects no source prints `binary-no-source`; a `.drawio.png` or `.excalidraw.png` promises a source, and its absence is a warning on the document and exit 2).
 
-### S13 — Route a PNG diagram format to a hook {#S13}
+### S13 -- Route a PNG diagram format to a hook {#S13}
 
 - **Do:** map the format `drawio-png` in `[formats]` to a hook that does not read it, and then to the built-in hook that does. Lint `png/flow.drawio.png` with each config.
 
@@ -301,7 +301,7 @@ cut -d' ' -f1-3 "$REP"
 - **Expect (negative):** the refused config lints no document.
 - **Trace:** `docs/guides/binary-inputs.md` ("Plugins": a value that names no hook that reads the format stops the run with `config-format-unclaimed` and exit 2), `docs/contract/config.md` section 1.3.3.
 
-### S14 — Select and disable diagram rules on the command line {#S14}
+### S14 -- Select and disable diagram rules on the command line {#S14}
 
 - **Do:** lint `m.md` with `on.toml`, then with `--category diagram`, with `--category terms`, and with `--disable core:diagram.label-run-on`. Then lint it with `--category diagram` and the default config.
 
@@ -322,7 +322,7 @@ cut -d' ' -f1-3 "$REP"
 - **Expect (negative):** no run reports a finding for the label `Parser`.
 - **Trace:** `docs/reference/cli.md` (`--category`, `--disable` of `slopvac lint`), `docs/contract/policies.md` (Diagrams).
 
-### S15 — Compare the locator in the text, the rdjsonl and the checkstyle forms {#S15}
+### S15 -- Compare the locator in the text, the rdjsonl and the checkstyle forms {#S15}
 
 - **Do:** lint `png/flow.drawio.png` in the `text`, `rdjsonl` and `checkstyle` forms, and compare the first finding of each with the JSON report.
 

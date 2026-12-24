@@ -733,9 +733,9 @@ pub fn render_explain(config: &LoadedConfig, explained: &[Explained], root: &str
     let mut out = String::new();
     let root = ConfigText::ExplainRoot { root: line(root) };
     let _ = writeln!(out, "{root}");
-    for f in &config.files {
+    for (f, label) in config.files.iter().zip(config.file_labels()) {
         let file = ConfigText::ExplainFile {
-            file: line(&f.display),
+            file: line(&label),
             layer: line(layer_name(f.layer)),
         };
         let _ = writeln!(out, "{file}");
@@ -744,13 +744,13 @@ pub fn render_explain(config: &LoadedConfig, explained: &[Explained], root: &str
         let setting = ConfigText::ExplainSetting {
             path: line(&e.path),
             value: line(&e.value.to_string()),
-            origin: line(&describe(&e.source)),
+            origin: line(&describe(&config.labeled_source(&e.source))),
         };
         let _ = writeln!(out, "{setting}");
         for o in e.overridden.iter().rev() {
             let replaced = ConfigText::ExplainReplaced {
                 value: line(&o.value.to_string()),
-                origin: line(&describe(&o.source)),
+                origin: line(&describe(&config.labeled_source(&o.source))),
             };
             let _ = writeln!(out, "    {replaced}");
         }

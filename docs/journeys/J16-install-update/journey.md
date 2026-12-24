@@ -35,7 +35,7 @@ render() { if command -v mandoc > /dev/null 2>&1; then mandoc -Tascii "$1"; else
 
 ## Steps
 
-### S1 — Run the candidate with uvx {#S1}
+### S1 -- Run the candidate with uvx {#S1}
 
 - **Do:** run `uvx --from 'slopvac==<candidate>' slopvac --version`, with PyPI as the only index.
 
@@ -52,7 +52,7 @@ echo "candidate version"
 - **Expect (negative):** the last line is not a 2.x version line (`slopvac, version 2.x`): the pin selects the candidate, not the stable release.
 - **Trace:** `docs/release/candidates.md` (Install a candidate: the first command pins one candidate).
 
-### S2 — Install the candidate with uv tool install {#S2}
+### S2 -- Install the candidate with uv tool install {#S2}
 
 - **Do:** run `uv tool install --prerelease allow slopvac` with the tool directory and the executable directory in scratch, and run the installed executable.
 
@@ -74,7 +74,7 @@ if test "$L" = "$WANT"; then echo "version line matches the candidate"; else ech
 - **Expect (negative):** the executable sits in the scratch directory `$UV_TOOL_BIN_DIR`, and the run installs nothing outside `$JROOT`.
 - **Trace:** `docs/release/candidates.md` (the second command takes the newest release, candidates included).
 
-### S3 — Install the candidate with pip install --pre {#S3}
+### S3 -- Install the candidate with pip install --pre {#S3}
 
 - **Do:** create a venv in scratch, run `pip install --pre slopvac` there with PyPI as the only index, and run the installed executable.
 
@@ -96,7 +96,7 @@ if test "$L" = "$WANT"; then echo "version line matches the candidate"; else ech
 - **Expect (negative):** pip builds nothing from source (`--only-binary :all:` accepts a wheel only).
 - **Trace:** `docs/release/candidates.md` (the third command).
 
-### S4 — Verify the release archives and their signatures {#S4}
+### S4 -- Verify the release archives and their signatures {#S4}
 
 - **Do:** check that `minisign` is installed. Download the macOS arm64 archive and its `.minisig` file of the candidate from the GitHub prerelease into scratch, and verify them with `minisign -Vm <archive> -p keys/slopvac-release.pub`. Then flip one byte in a scratch copy of the archive and verify the copy against the same signature. The step stops with `needs:` when `minisign` is missing, and it fails when the archive does not answer 200.
 
@@ -160,7 +160,7 @@ echo "S4 result: $s4"
 - **Expect (negative):** the changed archive does not verify (`docs/release/distribution.md`, Signatures), and the step downloads nothing outside the scratch directory.
 - **Trace:** `docs/release/candidates.md` (step 7: the `prerelease` job attaches the archives, checksums, wheels and `.minisig` files to the prerelease, then publishes it; Install a candidate: "The GitHub prerelease also carries the archives for manual download, each with a `.minisig` file"), `docs/release/distribution.md` (Signatures).
 
-### S4a — Verify a signed wheel against PyPI {#S4a}
+### S4a -- Verify a signed wheel against PyPI {#S4a}
 
 - **Do:** download the Linux x86_64 wheel of the candidate and its `.minisig` file from the GitHub prerelease, verify the signature, and compare the SHA-256 of the wheel with the digest that the PyPI JSON API gives for the same file name. The step stops with `needs:` when `minisign` is missing.
 
@@ -197,7 +197,7 @@ echo "S4a result: $s4a"
 - **Expect (negative):** the step installs nothing and downloads nothing outside the scratch directory.
 - **Trace:** `docs/release/candidates.md` (step 6: `sign` signs the archives, checksums and wheels with minisign; step 8: the prerelease carries the wheels and `.minisig` files), `docs/release/distribution.md` (Signatures: candidate wheels on PyPI carry no `.minisig`; the signed copies are on the GitHub prerelease).
 
-### S5 — Print completion scripts {#S5}
+### S5 -- Print completion scripts {#S5}
 
 - **Do:** print the completion script for each of the five shells, check each one with its own shell's parser where that shell is installed, and ask for a sixth shell and for none.
 
@@ -231,7 +231,7 @@ grep -o 'error\[usage\]' "$OUT"
 - **Expect (negative):** no run writes a file in the working directory except the copies that the step makes itself.
 - **Trace:** `docs/reference/cli.md` (`slopvac completions`: print a shell completion script; `<SHELL>`), `docs/contract/policies.md` (`usage`).
 
-### S6 — Print the man page {#S6}
+### S6 -- Print the man page {#S6}
 
 - **Do:** run `slopvac man` with no option and render the page.
 
@@ -255,7 +255,7 @@ ls -A
 - **Expect (negative):** no run without `--out-dir` writes a man page file.
 - **Trace:** `docs/reference/cli.md` (`slopvac man`: `--out-dir`, "Default: print the main page").
 
-### S7 — Write one man page per command {#S7}
+### S7 -- Write one man page per command {#S7}
 
 - **Do:** run `slopvac man --out-dir man`, check that each top-level command of `--help` and each subcommand of `plugins` has a page, and run it again.
 
@@ -295,7 +295,7 @@ sv_run "man again" "$OUT" "$SLOPVAC" man --out-dir man
 - **Expect (negative):** no `missing` line prints for any command or `plugins` subcommand.
 - **Trace:** `docs/reference/cli.md` (`slopvac man --out-dir`: write one page per command into this directory).
 
-### S8 — Refuse to update a wheel install {#S8}
+### S8 -- Refuse to update a wheel install {#S8}
 
 - **Do:** hash the binary, run `slopvac self update` on the venv install of the recipe and on the uv tool install of S2, run the venv one with `--offline` too, and hash the binaries again.
 
@@ -318,7 +318,7 @@ echo "binaries unchanged"
 - **Expect (negative):** no run installs a binary, and no run prints `offline-network-needed` or `update-prerelease-refused` for a wheel install.
 - **Trace:** `docs/release/distribution.md` (the code table: `self-update-unmanaged`, "The binary was not installed by the slopvac shell installer"; the order of the checks is fixed, an unmanaged install first, then offline mode; exit 2 leaves the installed binary unchanged), `docs/reference/cli.md` (`slopvac self update`).
 
-### S9 — Update an installer-managed copy {#S9}
+### S9 -- Update an installer-managed copy {#S9}
 
 - **Do:** copy the candidate binary into a scratch install prefix (`bin/slopvac`) and write the installer receipt (`slopvac-receipt.json`, layout `cargo-home`) that names the prefix, so the copy counts as installer-managed. Run `self update` with `--offline`; with the network; with `HTTPS_PROXY` set to a closed port; and with `SLOPVAC_CACHE_DIR` set to a value that is not valid UTF-8. Snapshot the installed binary before and after each run.
 
@@ -350,7 +350,7 @@ rm -f "$XDG_CONFIG_HOME/slopvac/slopvac-receipt.json"
 - **Trace:** `docs/release/distribution.md` (the codes of `self update`: `offline-network-needed`, `update-check-failed`, `self-update-failed`; a latest release that is not newer reports up to date and exits 0).
 - **Result in this campaign:** `update-prerelease-refused`, a successful update, `update-verification-failed`, `update-lock-unsafe`, `update-in-progress`, `update-interrupted` and a failed download need a stable release: the lookup and the downloads are pinned to `github.com` and `api.github.com` over HTTPS (`crates/slopvac-update/src/fetch.rs`), and `3.0.0rc10` has no override of the release source. No stable 3.x release exists, and a candidate is never the latest release.
 
-### S10 — Install a stable release with the installer or Homebrew {#S10}
+### S10 -- Install a stable release with the installer or Homebrew {#S10}
 
 - **Do:** ask GitHub for the latest release, and request the installer script of that release, of the candidate's prerelease and the Homebrew formula of the tap.
 
@@ -370,7 +370,7 @@ case "$latest" in v3.*) echo "stable 3.x exists" ;; *) echo "needs: no stable 3.
 - **Trace:** `docs/release/distribution.md` ("Candidates get no Homebrew formula and no installers"; the installer and the tap serve stable releases), `docs/release/candidates.md`.
 - **Needs:** a stable 3.x release. Before 3.0.0 the line `needs: no stable 3.x release` prints, and the run records the reason kind `candidate`. The installer script and the Homebrew formula therefore have no run, and the installer route of `self update` (S9) has no successful run either.
 
-### S11 — Load the Elvish completion script {#S11}
+### S11 -- Load the Elvish completion script {#S11}
 
 - **Do:** print the Elvish completion script, load it in Elvish 0.21 or later with the editor namespace bound to a local variable (Elvish defines `edit:` only on a terminal), and ask the completer for the arguments of `slopvac lint` and count the `--format` candidate.
 
@@ -400,7 +400,7 @@ grep -c -x -e '--format' "$OUT"
 - **Trace:** `docs/reference/cli.md` (`slopvac completions`: elvish).
 - **Result in this campaign:** runs with Elvish 0.21.0 from `dl.elv.sh` (SHA-256 checked) on `PATH`. A run on a host with no Elvish records the reason kind `environment`.
 
-### S12 — Compare the man pages with the whole command tree {#S12}
+### S12 -- Compare the man pages with the whole command tree {#S12}
 
 - **Do:** walk `--help` of every command recursively to list every declared command path, and compare that list with the pages that `slopvac man --out-dir` writes. The step derives both sets and pins no count.
 

@@ -31,7 +31,7 @@ J="$JROOT/work/j06"; rm -rf "$J" "$XDG_CACHE_HOME/slopvac"; mkdir -p "$J"; cd "$
 
 ## Steps
 
-### S1 — Run init with no options {#S1}
+### S1 -- Run init with no options {#S1}
 
 - **Do:** run `init` in an empty Git project, list the files, validate the config and lint a clean file with it.
 
@@ -51,7 +51,7 @@ find "$HOME" -type f | wc -l | tr -d ' '
 - **Expect (negative):** `init` writes no file outside those three, and it writes nothing outside the project directory, such as in `$HOME`.
 - **Trace:** `README.md` (`init` creates `slopvac.toml` with the `normal` profile; without `--harness` it writes generic `AGENTS.md` steering), `docs/reference/cli.md`.
 
-### S2 — Run init again and keep what exists {#S2}
+### S2 -- Run init again and keep what exists {#S2}
 
 - **Do:** add a hand-written line to the config and write other text around the managed block in `AGENTS.md`. Run `init` again and compare.
 
@@ -69,7 +69,7 @@ head -1 AGENTS.md; grep -c 'slopvac:begin' AGENTS.md || true
 - **Expect (negative):** the second run does not add a second managed block and does not remove the hand-written line.
 - **Trace:** `README.md` (`init` keeps an existing config unless you pass `--force`).
 
-### S3 — Overwrite the config with --force {#S3}
+### S3 -- Overwrite the config with --force {#S3}
 
 - **Do:** run `init --force` in the project of S2.
 
@@ -85,7 +85,7 @@ grep -c 'slopvac:begin' AGENTS.md; head -1 AGENTS.md || true
 - **Expect (negative):** `--force` does not delete the text around the steering block.
 - **Trace:** `docs/reference/cli.md` (`--force`: overwrite an existing config file).
 
-### S4 — Write the config to another path {#S4}
+### S4 -- Write the config to another path {#S4}
 
 - **Do:** run `init --path` with a path in a directory that does not exist.
 
@@ -102,7 +102,7 @@ find . -path ./.git -prune -o -type f -print | sort
 - **Expect (negative):** no file named `slopvac.toml` exists at the project root.
 - **Trace:** `docs/reference/cli.md` (`--path`: config file to write, default `slopvac.toml`). The documents do not say where the steering files go for a `--path` below the root. The file list is evidence only (G1).
 
-### S5 — Write the config only {#S5}
+### S5 -- Write the config only {#S5}
 
 - **Do:** run `init --skip-agents`, then combine it with `--harness` and with `--no-skills`.
 
@@ -120,7 +120,7 @@ find . -path ./.git -prune -o -type f -print | wc -l | tr -d ' '
 - **Expect (negative):** the combined calls write no steering file.
 - **Trace:** `README.md` (`--skip-agents` writes only the config and rejects `--harness` and `--no-skills`), `docs/reference/cli.md`.
 
-### S6 — Choose harnesses {#S6}
+### S6 -- Choose harnesses {#S6}
 
 - **Do:** run `init` for two harnesses, then for a harness that does not exist.
 
@@ -137,7 +137,7 @@ sv_run "unknown" "$JROOT/rc.out" "$SLOPVAC" init --harness nope; "$VENV/bin/pyth
 - **Expect (negative):** naming a harness replaces the default, so the run writes no `./AGENTS.md` and no `.agents` directory.
 - **Trace:** `README.md` ("Naming a harness replaces that default, so add `--harness agents` to keep it"), `docs/reference/cli.md`.
 
-### S7 — Skip the skill files {#S7}
+### S7 -- Skip the skill files {#S7}
 
 - **Do:** run `init --no-skills` for one harness.
 
@@ -152,7 +152,7 @@ grep -c 'slopvac:begin' .kiro/steering/slopvac.md || true
 - **Expect (negative):** no `slopvac-prose` directory exists anywhere in the project.
 - **Trace:** `README.md` (`--no-skills` writes steering without skills), `docs/reference/cli.md`.
 
-### S8 — Read the doctor report as text {#S8}
+### S8 -- Read the doctor report as text {#S8}
 
 - **Do:** run `doctor` in the project of S1 with the environment of the profile, so that offline mode and `SLOPVAC_NO_UPDATE_CHECK=1` both stay on. Look for absolute paths and for written files.
 
@@ -168,7 +168,7 @@ find . -path ./.git -prune -o -type f -print | sort | cmp - "$JROOT/before.lst" 
 - **Expect (negative):** the report contains no absolute path, and `doctor` writes nothing to the project.
 - **Trace:** `docs/contract/doctor.md` sections 2 and 3.
 
-### S9 — Read the doctor report as JSON {#S9}
+### S9 -- Read the doctor report as JSON {#S9}
 
 - **Do:** write the report with `--format json` and `--json`, compare the bytes, and read the keys. Then give both options, an unknown format and the removed `--binary` option.
 
@@ -189,7 +189,7 @@ sv_run "binary" "$JROOT/rc.out" "$SLOPVAC" doctor --binary vale; "$VENV/bin/pyth
 - **Expect (negative):** the JSON file holds no text outside the document, and a project with no `[hooks]` table has no `routes` key.
 - **Trace:** `docs/contract/doctor.md` sections 1 and 2 (`--json` cannot combine with `--format`), `docs/migrate-2-to-3.md` (`doctor --binary` is removed).
 
-### S10 — Report a config that does not load {#S10}
+### S10 -- Report a config that does not load {#S10}
 
 - **Do:** run `doctor --config --json` with a valid file, a missing file, a file with an unknown key, a 2.x file and a file that extends a missing file.
 
@@ -206,7 +206,7 @@ for f in ok nope bad old ext; do rc=0; "$SLOPVAC" doctor --config $f.toml --json
 - **Expect (negative):** a failing config does not stop the report: each report still holds the other sections, and no run exits 1.
 - **Trace:** `docs/contract/doctor.md` sections 1 (exit 0 or 2) and 2.3 (status table).
 
-### S11 — Report why update checks are off {#S11}
+### S11 -- Report why update checks are off {#S11}
 
 - **Do:** ask for the JSON `update` section with the environment of the profile, then add one more signal at a time: the `--offline` flag, `CI=1`, and a config that sets `update_check = false`. Every run keeps both profile safeguards, `SLOPVAC_OFFLINE=1` and `SLOPVAC_NO_UPDATE_CHECK=1`. Offline mode ranks first among the reasons, so each run reports it.
 
@@ -226,7 +226,7 @@ sv_run "all" "$JROOT/sv.out" env CI=1 "$SLOPVAC" --offline doctor --json; u
 - **Expect (negative):** no run reports a newer release or sets `ok` to false because of the update state, and no run drops a profile safeguard.
 - **Trace:** `docs/contract/doctor.md` section 2.1 (order: `offline`, `ci`, `env`, `config`), `docs/contract/policies.md` section 1.3. The reasons `ci`, `env` and `config` run in step S13.
 
-### S12 — Report a damaged lockfile without echoing it {#S12}
+### S12 -- Report a damaged lockfile without echoing it {#S12}
 
 - **Do:** write an invalid `.slopvac/plugins.lock` that holds a marker word, then run `doctor` in text and JSON.
 
@@ -244,7 +244,7 @@ grep -c SECRETMARKER d.txt d.json || true
 - **Expect (negative):** no output repeats the text of the lockfile.
 - **Trace:** `docs/contract/doctor.md` section 2.4 (the `invalid` error holds a location only and "repeats nothing the file said"; `ok` is false when the lockfile is `invalid`).
 
-### S13 — Report the other reasons update checks are off, with egress denied {#S13}
+### S13 -- Report the other reasons update checks are off, with egress denied {#S13}
 
 - **Do:** ask for the JSON `update` section under `"$DENY"`, with `SLOPVAC_OFFLINE` unset, one signal at a time: `CI=1`, `SLOPVAC_NO_UPDATE_CHECK=1`, `DO_NOT_TRACK=1` and a config that sets `update_check = false`. The first run has no signal and is the reference. The config of every run except the last one has no `[network]` table.
 
@@ -265,7 +265,7 @@ sv_run "config" "$JROOT/sv.out" env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHEC
 - **Expect (negative):** no run reports `offline` as the reason, and no run reports a newer release. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Trace:** `docs/contract/doctor.md` section 2.1 (order: `offline`, `ci`, `env`, `config`; `env` covers `NO_UPDATE_NOTIFIER`, `SLOPVAC_NO_UPDATE_CHECK` and `DO_NOT_TRACK`), `docs/contract/policies.md` section 1.3.
 
-### S14 — Match init with the harness list of setup {#S14}
+### S14 -- Match init with the harness list of setup {#S14}
 
 - **Do:** read `setup --list --format json`, and compare the files that it gives for `agents`, `claude`, `omp` and `kiro` with the files that `init` wrote in S1, S6 and S7.
 
@@ -280,7 +280,7 @@ for h in agents:p1 claude:p6 omp:p6 kiro:p7; do "$VENV/bin/python" -c 'import js
 - **Expect (negative):** `setup --list` writes no file and needs no network.
 - **Trace:** `docs/reference/cli.md` (`setup --format`: text, or json for a machine report, schema_version 3), `README.md` (`init` sets up the same steering as `setup`). PR #1618 added the JSON report.
 
-### S15 — Report [hooks] routes {#S15}
+### S15 -- Report [hooks] routes {#S15}
 
 - **Do:** list a tagger route in `[hooks]` that no listed plugin declares, and run `doctor --json`.
 

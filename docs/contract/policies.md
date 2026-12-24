@@ -660,7 +660,7 @@ Two notices come from the same revocation list. Neither blocks the run, so each 
 3.0 invalidates the 2.x surfaces at release. Slopvac has no 2.x compatibility mode.
 
 - A config file with no `schema_version`, or with a 2.x value, is rejected with exit 2. This covers `.slopvac.toml`, `slopvac.toml`, and `[tool.slopvac]` in `pyproject.toml`. The error has the code `config-legacy-version`, names the file, and points to `slopvac migrate`.
-- Slopvac lints nothing while it holds a 2.x config. No partial run happens.
+- Slopvac lints nothing while the config that every input depends on is a 2.x config: the `--config` file, or the nearest config of the working directory, and each file either one extends. A 2.x config found only under a subdirectory is the exception (config.md, section 2, rule 12). The run exits 2 with the error of that config, leaves out the inputs under it, and lints the other inputs.
 - `slopvac migrate` is the only path from 2.x. It previews the changes, rewrites the config with comments kept, updates directive IDs and steering blocks in documents, and compares findings before and after.
 - The mapping covers every 2.x setting, including negated globs, category budgets and weights, per-path locale, vocabulary files, and guidance controls. A setting with no 3.0 equivalent produces a `config-legacy-dropped` error in `migrate` and never disappears silently.
 - A 2.x flag, option, or hook that 3.0 removes fails with an error and exit 2. The compatibility matrix (compat/matrix.md) lists each one with the disposition `remove`.
@@ -748,7 +748,7 @@ The 3.0 binary must pass these tests. Each runs the installed binary with an iso
 | V4 | A handshake with no common protocol version, a missing required feature, or an unknown capability produces the behavior in section 3.4. |
 | V5 | A plugin with an unsupported `slopvac_api` stays unloaded, and the error names both versions. |
 | V6 | Every error code in the generated docs is unique and kebab-case, and a later release keeps every code of the earlier one. |
-| V7 | A config without `schema_version`, or with a 2.x value, exits 2 with `config-legacy-version` and a pointer to `slopvac migrate`, and lints nothing. |
+| V7 | A config without `schema_version`, or with a 2.x value, exits 2 with `config-legacy-version` and a pointer to `slopvac migrate`, and lints nothing. A 2.x config in a subdirectory leaves out only the inputs under it; the run still exits 2. |
 | V8 | Each removed 2.x flag, option, and hook fails with an error and exit 2. No 2.x JSON format flag exists. |
 | V9 | The Python SDK example plugin passes the conformance suite. |
 | V10 | Each 2.x setting in the mapping table of [config.md](config.md), section 5.2, maps in `slopvac migrate` as its disposition says, or produces `config-legacy-dropped`. |

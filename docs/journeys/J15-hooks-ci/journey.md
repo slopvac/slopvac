@@ -83,7 +83,7 @@ for r in pc pk lh ac; do in_scratch "$J/$r"; git -C "$J/$r" add -A; git -C "$J/$
 
 ## Steps
 
-### S1 — Run pre-commit on staged files {#S1}
+### S1 -- Run pre-commit on staged files {#S1}
 
 - **Do:** stage `bad.md`, `bad.txt`, `bad.html` and `code.py` in `pc`, leave `skipped.md` untracked, and run `pre-commit run` with the report config. Then stage only `code.py` and run the hook again. Stage the four files again for S2.
 
@@ -111,7 +111,7 @@ put
 - **Expect (negative):** the hook does not lint `code.py` (its type is not a prose type, and it holds a comment with findings), `skipped.md` (not staged) or `good.md` (not changed): no `D` line names them.
 - **Trace:** `docs/hooks.md` (pre-commit and prek: the `slopvac` hook runs `slopvac lint <files>` on staged prose files), `.pre-commit-hooks.yaml` (`types_or: [markdown, rst, plain-text, html]`).
 
-### S2 — Block a commit with pre-commit {#S2}
+### S2 -- Block a commit with pre-commit {#S2}
 
 - **Do:** install the hook of the documented config into `pc` and commit the staged files. Then unstage them, stage a clean file and commit again.
 
@@ -135,7 +135,7 @@ git rev-list --count HEAD
 - **Expect (negative):** the refused commit creates no commit: the count stays `1`.
 - **Trace:** `docs/hooks.md` (Exit codes: each runner treats a nonzero exit as a failed hook).
 
-### S3 — Block a commit when the check is incomplete {#S3}
+### S3 -- Block a commit when the check is incomplete {#S3}
 
 - **Do:** in `pc`, stage `binary.md`, a Markdown file whose bytes are not UTF-8. Run the report config on it, then commit.
 
@@ -156,7 +156,7 @@ git rev-list --count HEAD
 - **Expect (negative):** the commit count does not rise.
 - **Trace:** `docs/hooks.md` (Exit codes: 2 means the check was incomplete, and an incomplete check blocks the commit), `docs/contract/policies.md` (exit 2 is never a pass).
 
-### S4 — Run the hook with prek {#S4}
+### S4 -- Run the hook with prek {#S4}
 
 - **Do:** in `pk`, stage the same files as S1 and run `prek run` with the report config. Install the hook of the documented config, commit the files, then commit a clean file and a non-UTF-8 file.
 
@@ -191,7 +191,7 @@ git rev-list --count HEAD
 - **Expect (negative):** no `D` line names `code.py`, `skipped.md` or `good.md`, and neither refused commit creates a commit.
 - **Trace:** `docs/hooks.md` (prek reads the same file, so `prek run` and `pre-commit run` behave the same).
 
-### S5 — Run the command in lefthook {#S5}
+### S5 -- Run the command in lefthook {#S5}
 
 - **Do:** in `lh`, put a recorder named `slopvac` first on the `PATH` of lefthook. It appends its arguments to a log and then runs the candidate. Stage `bad.md` and `code.py` and run `lefthook run pre-commit`. Unstage `bad.md` and run it with only `code.py` staged. Stage `good.md` after an edit and run it again. Install the hook and commit `bad.md`. The log, not the exit code, shows what lefthook ran.
 
@@ -229,7 +229,7 @@ git rev-list --count HEAD
 - **Expect (negative):** the refused commit creates no commit. The exit code 0 of `lefthook code only` is not taken as proof of a lint: the empty log is the proof that none ran, and the one line of `lefthook clean` is the proof that a clean file did run.
 - **Trace:** `docs/hooks.md` (lefthook: `glob: "*.{md,rst,txt,html}"`, `run: slopvac lint {staged_files}`).
 
-### S6 — Refuse the removed hook ids {#S6}
+### S6 -- Refuse the removed hook ids {#S6}
 
 - **Do:** parse the hook file as YAML and list its ids. Run a report config for the working id `slopvac` as a control. Then point a report config at each removed id, `slopvac-strict` and `slopvac-no-vale`, and run it.
 
@@ -261,7 +261,7 @@ done
 - **Expect (negative):** no run of a removed id lints a file: no report is written. A comment or a quoted id in the hook file cannot raise the count, because the file is parsed, not searched.
 - **Trace:** `docs/migrate-2-to-3.md` (6. Removed in 3.0: the hook ids `slopvac-no-vale` and `slopvac-strict`), `docs/hooks.md` (the hook table lists one id).
 
-### S7 — Run the Action on a runner {#S7}
+### S7 -- Run the Action on a runner {#S7}
 
 - **Do:** in a scratch GitHub repository that the run may push to, add a workflow that runs the `slopvac/slopvac` action, pinned to the full commit SHA of the candidate's tag, with `version: 3.0.0rcN`, `paths: .`, `sarif: 'true'`, `codeclimate: 'true'` and `reporter: none`, on a pull request that adds a Markdown file with findings. Wait for the run, then read the job, its log and its artifacts. Reset by deleting the branch after the run.
 
@@ -317,7 +317,7 @@ gh pr close "$PR" --repo "$J15_SCRATCH_REPO" --delete-branch > /dev/null; cd "$J
 - **Trace:** `action.yml` (inputs `version`, `paths`, `sarif`, `codeclimate`, `reporter`, `fail-on-findings`; outputs `passed`, `findings`, `score`; artifact `slopvac-codeclimate`).
 - **Needs:** `gh` with push and pull-request rights on `J15_SCRATCH_REPO`, and the full SHA `J15_ACTION_SHA` of the candidate's tag. A run without them records the reason kind `environment`: S8 runs the script that the composite Action calls, with the candidate as `binary`, and S15 runs every `run:` step of `action.yml` on this host. What needs the workflow run is each `uses:` step (setup-uv, the SARIF upload and the artifact upload) and the `permissions` of a real job.
 
-### S8 — Run the Action's scripts with the candidate {#S8}
+### S8 -- Run the Action's scripts with the candidate {#S8}
 
 - **Do:** in `ac`, add `bad.md`, `notes.txt` and `code.py` in a second commit. Run `scripts/action_v3.py resolve-targets` for the changed files since the first commit, with the environment that `action.yml` sets, and then `lint` with `BINARY` set to `$SLOPVAC`. Run `lint` again with `FAIL_ON_FINDINGS=false`, and once more after adding the non-UTF-8 file `binary.md` to the targets. The block first clears every variable that `scripts/action_v3.py` reads and pins every report path (`REPORT_JSON`, `SARIF_FILE`, `RDJSONL_FILE`, `CODECLIMATE_FILE`) into the scratch repository or `$RUNNER_TEMP`, because the script lets `REPORT_JSON` leave the workspace. The step reads the targets from the NUL-separated path list and the results from the `GITHUB_OUTPUT` file.
 
@@ -384,7 +384,7 @@ echo "incomplete run is not a pass"
 - **Expect (negative):** the list does not hold `code.py`, whose suffix is not a prose type. `soft` does not hide the findings: the outputs still count them.
 - **Trace:** `action.yml` (`changed-files-only`, `fail-on-findings`: only exit 1 is softened, exit 2 always fails; outputs `passed`, `findings`, `errors`, `warnings`, `suggestions`, `score`, `json`, `sarif`, `rdjsonl`, `codeclimate`), `scripts/action_v3.py` (docstrings of `resolve_targets` and `_lint`).
 
-### S9 — Run the Trunk and MegaLinter descriptors {#S9}
+### S9 -- Run the Trunk and MegaLinter descriptors {#S9}
 
 - **Do:** copy both descriptors into a scratch directory and rewrite the pin of each copy to the candidate (`known_good_version` and `slopvac==`, in the PyPI spelling `$SLOPVAC_RC`). The shipped files pin `3.0.0`, and neither has an input for the candidate, so only a copy can run it. Run `trunk check` with the copied Trunk definition, and MegaLinter with the copied plugin descriptor loaded through `PLUGINS`, each on `bad.md` (findings) and `binary.md` (not UTF-8). Reset by deleting the scratch directory first and last.
 
@@ -419,7 +419,7 @@ cd "$JROOT/work/j15"; rm -rf "$S9"
 - **Trace:** `docs/ci/megalinter-trunk.md`, `integrations/trunk/linters/slopvac/plugin.yaml` (`known_good_version: 3.0.0`), `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml` (`slopvac==3.0.0` in the image; the `PLUGINS` rules for the directory and file name). The `trunk` import form, the `oxsecurity/megalinter-ci_light:v8` image and the `file://` `PLUGINS` value are assumptions about those tools: a run that they refuse is recorded as `environment`, and S10 replays the command lines of both descriptors with the candidate.
 - **Needs:** Trunk, Docker with a registry, and the network for both tools to install the candidate wheel from PyPI. A run without them records the reason kind `environment`.
 
-### S10 — Replay the descriptor command lines with the candidate {#S10}
+### S10 -- Replay the descriptor command lines with the candidate {#S10}
 
 - **Do:** parse the Trunk descriptor and the MegaLinter descriptor as YAML and read the Trunk command and the MegaLinter command parts (`cli_lint_extra_args`, `cli_sarif_args`, `cli_config_arg_name` and `config_file_name`) from the parsed data, and run both with `"$SLOPVAC"` on a Markdown file with findings and then on the non-UTF-8 file. This step replays command lines. It does not stand in for S9: neither tool runs, and both descriptors pin `3.0.0`. Check that the file types and pins of both descriptors read as the docs say.
 
@@ -485,7 +485,7 @@ ydesc mega-pin
 - **Expect (negative):** no run prints a `config-legacy-version` error, and the descriptors name no option that the candidate refuses.
 - **Trace:** `docs/ci/megalinter-trunk.md`, `docs/hooks.md` (Exit codes), `integrations/trunk/linters/slopvac/plugin.yaml` (`commands`, `success_codes`), `integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml` (`cli_sarif_args`, `cli_config_arg_name`).
 
-### S11 — Run the hook in hk {#S11}
+### S11 -- Run the hook in hk {#S11}
 
 - **Do:** in a repository `hk` with the `hk.pkl` of `docs/hooks.md` (`amends` the package `hk@2.12.0`, `check = "slopvac lint {{files}}"`), with hk 2.12.0 and pkl 0.33.2 on `PATH`, stage `bad.md` and `code.py` and run `hk check`. The recorder of P4 logs the arguments of every `slopvac` call. Remove `bad.md` and run it with only `code.py` staged. Stage an edit of `good.md` and run it again. Then stage a file that is not UTF-8.
 
@@ -532,7 +532,7 @@ git rev-list --count HEAD
 - **Trace:** `docs/hooks.md` (hk), `docs/design/0003-release-validation.md#inventory`.
 - **Needs:** `hk`, `pkl` and access to GitHub for the `amends` package. A run without them records the reason kind `environment`.
 
-### S12 — Pass a pull request that changes no prose file {#S12}
+### S12 -- Pass a pull request that changes no prose file {#S12}
 
 - **Do:** in `ac`, commit only a code file. Resolve the changed files since the second commit, and run `lint` on the empty list.
 
@@ -570,7 +570,7 @@ echo "control called the binary $(wc -l < "$SENT_LOG" | tr -d ' ') times"
 - **Expect (negative):** the empty run renders no report and starts no lint: the stand-in for `BINARY` records no process, which a missing report file alone does not show.
 - **Trace:** `action.yml` (output `passed`: a run with no targets reports `"true"` without rendering reports), `scripts/action_v3.py` (`_lint`: no target paths).
 
-### S13 — Resolve the changed files of a pull request head {#S13}
+### S13 -- Resolve the changed files of a pull request head {#S13}
 
 - **Do:** in `ac`, make the base diverge from the head: a branch `side` that starts at the first commit and edits `good.md`, a file that the head branch leaves alone. Resolve the changed files as a `pull_request_target` event whose head is the checked-out commit and whose base is the tip of `side`. Then resolve them for a head commit that the checkout does not contain.
 
@@ -598,7 +598,7 @@ grep -c '^list=' "$GITHUB_OUTPUT" || test "$?" -eq 1
 - **Expect (negative):** the `pr target` run does not list `good.md`. The refused run writes no path list, so no later `lint` step can run on a smaller set of files. Neither run fetches from a remote: `ac` has none.
 - **Trace:** `action.yml` (`changed-files-only`: under `pull_request_target` a base-only checkout fails), `docs/ci/github-action.md` (Pull requests from forks), `scripts/action_v3.py` (`_diff_range`: a checkout must contain the pull request head; under `pull_request_target` the comparison uses the base SHA).
 
-### S14 — Lint a reStructuredText file with the second config {#S14}
+### S14 -- Lint a reStructuredText file with the second config {#S14}
 
 - **Do:** point `SLOPVAC_RST_CONVERTER` at the Python of `YV`, which holds docutils 0.21 or later, because the `.rst` reader needs such an interpreter. In a new repository `rs`, use the hook with the `files` and `args` of the second-config pattern of `docs/hooks.md`: `files: ^docs/reference/` and `args: [--config, slopvac-strict.toml]`. The config `slopvac-strict.toml` holds `profile = "strict"` and `styles = ["core:legacy-strict"]`. Stage a `.rst` file with findings under `docs/reference` and a copy of it under `docs/other`. The recorder of P4 logs the arguments of every `slopvac` call. Run `pre-commit run`, then stage only a Python file under `docs/reference`, then a clean `.rst` file. Install the hook and commit the bad file, then the clean one.
 
@@ -650,7 +650,7 @@ git rev-list --count HEAD
 - **Expect (negative):** the exit code 0 of `code only` is not taken as a lint: the empty log is the proof that none ran. The refused commit adds no commit.
 - **Trace:** `docs/hooks.md` (pre-commit and prek: the `files` and `args` of the second config), `.pre-commit-hooks.yaml` (`types_or` holds `rst`).
 
-### S15 — Run the composite steps of the Action on this host {#S15}
+### S15 -- Run the composite steps of the Action on this host {#S15}
 
 - **Do:** run the `run:` steps of `action.yml` in order with `lib/actrun.py`. It reads the file with PyYAML, evaluates each `if:` and each `${{ }}` expression, and runs each shell step with bash. It never runs a step with `uses:` (setup-uv, reviewdog, upload-sarif, upload-artifact): such a step prints `needs runner`. The runs use a repository `am` with `docs/bad.md` (findings), `docs/good.md` and a `lenient.toml` that turns the `slop-lexicon` rule off. The helper `act` prints the exit code and one token per step: `r<N>` for a step that ran with exit N, `-` for a step that its `if:` skipped, `af` for one skipped after a failure and `U` for one that needs a runner. Cover the defaults, `paths`, `config`, `reporter`, the report switches, the file names and the four removed inputs. Replace the binary with the recording stand-in of P4 to read the arguments that `config`, `min-score`, `max-per-100-words` and `paths` give the CLI. Then run the plugin sync with and without a lockfile, an ordinary `pull_request` with a local merge ref, the omitted `version` and an explicit `version`.
 

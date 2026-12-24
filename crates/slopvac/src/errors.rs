@@ -23,6 +23,9 @@ pub struct CliError {
     /// What failed underneath, reduced to what policies 1.7 allows in an error chain. Read it
     /// through [`std::error::Error::source`]. It never changes the text of the error.
     pub cause: Option<Box<Cause>>,
+    /// The file the error is about, as a report shows a path: relative to the root, or
+    /// `<external>/<name>`. The report notice carries it as its `path`.
+    pub path: Option<String>,
 }
 
 /// The safe cause of a [`CliError`]: the kind and raw OS code of an I/O error, or the code of a
@@ -85,7 +88,15 @@ impl CliError {
             data: None,
             report_message: None,
             cause: None,
+            path: None,
         }
+    }
+
+    /// Name the file this error is about, as a report shows a path.
+    #[must_use]
+    pub fn with_path(mut self, path: impl Into<String>) -> Self {
+        self.path = Some(path.into());
+        self
     }
 
     /// Keep `cause` as the source of this error.
@@ -121,7 +132,13 @@ impl CliError {
     /// The report notice of this error: `notice` with this error's data, when it has data.
     /// The notice then takes its code from the data, so it never holds a shape that its code
     /// does not declare.
-    pub(crate) fn notice_with_data(&self, notice: slopvac_model::Notice) -> slopvac_model::Notice {
+    pub(crate) fn notice_with_data(
+        &self,
+        mut notice: slopvac_model::Notice,
+    ) -> slopvac_model::Notice {
+        if notice.path.is_none() {
+            notice.path.clone_from(&self.path);
+        }
         let Some(data) = &self.data else {
             return notice;
         };

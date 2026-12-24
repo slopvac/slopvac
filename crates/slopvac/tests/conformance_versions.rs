@@ -380,6 +380,38 @@ mod conformance {
         assert_eq!(report["summary"]["findings"], 0);
     }
 
+    /// Conformance: V7
+    ///
+    /// The nested case.
+    ///
+    /// Exception to the snapbox row of `docs/testing-rust.md`: this file's
+    /// `slopvac()` helper is `assert_cmd` for every case, and the test reads stderr and the JSON
+    /// report apart, so it keeps the helper rather than mix two command builders in one file.
+    #[test]
+    fn a_nested_2x_config_leaves_out_only_the_inputs_under_it() {
+        let dir = project("schema_version = 3\n");
+        fs::create_dir(dir.path().join("sub")).expect("sub");
+        fs::write(dir.path().join("sub/slopvac.toml"), "schema_version = 2\n").expect("config");
+        fs::write(dir.path().join("sub/doc.md"), "# Title\n\nThe cat sat.\n").expect("doc");
+        let out = slopvac(dir.path())
+            .args(["lint", "--format", "json", "."])
+            .output()
+            .expect("run");
+        let shown = stderr(&out);
+        assert_eq!(out.status.code(), Some(2), "{shown}");
+        assert!(shown.contains("error[config-legacy-version]"), "{shown}");
+        assert!(shown.contains("sub/slopvac.toml"), "{shown}");
+        let report: serde_json::Value =
+            serde_json::from_slice(&out.stdout).expect("a JSON report on stdout");
+        let paths: Vec<&str> = report["documents"]
+            .as_array()
+            .expect("documents")
+            .iter()
+            .map(|d| d["path"].as_str().expect("path"))
+            .collect();
+        assert_eq!(paths, ["doc.md"]);
+    }
+
     /// Every `opt:<command>:<flag>` row of the compatibility matrix with the disposition
     /// `remove`, as `(command, flag)`.
     fn removed_options() -> Vec<(String, String)> {

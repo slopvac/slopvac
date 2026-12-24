@@ -21,6 +21,12 @@ pub struct Discovery<'p> {
     presets: &'p dyn Presets,
     found: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
     loaded: Mutex<HashMap<PathBuf, Arc<LoadedConfig>>>,
+    /// The loads that failed, by config path, so a rejected config and its `extends` chain are
+    /// read once per run however many documents sit under it.
+    failed: Mutex<HashMap<PathBuf, ConfigError>>,
+    /// The directories whose walk met a 2.x config, with the refusal, so every document below
+    /// one is refused without reading the 2.x file again.
+    legacy: Mutex<HashMap<PathBuf, ConfigError>>,
     upgrade: UpgradeHelp,
 }
 
@@ -32,6 +38,8 @@ impl<'p> Discovery<'p> {
             presets,
             found: Mutex::default(),
             loaded: Mutex::default(),
+            failed: Mutex::default(),
+            legacy: Mutex::default(),
             upgrade: UpgradeHelp::default(),
         }
     }
@@ -60,6 +68,14 @@ impl<'p> Discovery<'p> {
         self.load_cached(path, &label).map(Some)
     }
 
+    /// The path of the config that applies to files in `dir`, found as [`Discovery::nearest`]
+    /// finds it but not loaded.
+    pub fn nearest_path(&self, dir: &Path) -> Result<Option<PathBuf>, ConfigError> {
+        let dir = fs::canonicalize(dir)
+            .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
+        self.find(&dir)
+    }
+
     /// Load the config at `path` and apply it to every file, as `--config` does.
     pub fn explicit(&self, path: &Path) -> Result<Arc<LoadedConfig>, ConfigError> {
         self.explicit_in(Path::new(""), path)
@@ -81,8 +97,17 @@ impl<'p> Discovery<'p> {
         if let Some(hit) = lock(&self.loaded).get(&path) {
             return Ok(Arc::clone(hit));
         }
-        let config =
-            Arc::new(load_labeled(&path, label, self.presets).map_err(|e| self.upgrade.apply(e))?);
+        if let Some(error) = lock(&self.failed).get(&path) {
+            return Err(duplicate(error));
+        }
+        let config = match load_labeled(&path, label, self.presets) {
+            Ok(config) => Arc::new(config),
+            Err(error) => {
+                let error = self.upgrade.apply(error);
+                lock(&self.failed).insert(path, duplicate(&error));
+                return Err(error);
+            }
+        };
         lock(&self.loaded).insert(path, Arc::clone(&config));
         Ok(config)
     }
@@ -96,13 +121,22 @@ impl<'p> Discovery<'p> {
                 result.clone_from(hit);
                 break;
             }
+            if let Some(error) = lock(&self.legacy).get(dir) {
+                return Err(duplicate(error));
+            }
             visited.push(dir.to_path_buf());
             let candidate = dir.join(FILE_NAME);
             if candidate.is_file() {
                 result = Some(candidate);
                 break;
             }
-            reject_legacy(dir)?;
+            if let Err(error) = reject_legacy(dir) {
+                let mut legacy = lock(&self.legacy);
+                for v in visited {
+                    legacy.insert(v, duplicate(&error));
+                }
+                return Err(error);
+            }
             if dir.join(".git").exists() {
                 break;
             }
@@ -113,6 +147,27 @@ impl<'p> Discovery<'p> {
             found.insert(v, result.clone());
         }
         Ok(result)
+    }
+}
+
+/// A copy of `error` for the cache of failed loads. An I/O error keeps its kind and OS code,
+/// which is all its message and cause use.
+fn duplicate(error: &ConfigError) -> ConfigError {
+    match error {
+        ConfigError::Io { path, source, file } => ConfigError::Io {
+            path: path.clone(),
+            source: source.raw_os_error().map_or_else(
+                || std::io::Error::from(source.kind()),
+                std::io::Error::from_raw_os_error,
+            ),
+            file: file.clone(),
+        },
+        ConfigError::TooLarge { path, cap, file } => ConfigError::TooLarge {
+            path: path.clone(),
+            cap: *cap,
+            file: file.clone(),
+        },
+        ConfigError::Rejected(rejected) => ConfigError::Rejected(rejected.clone()),
     }
 }
 

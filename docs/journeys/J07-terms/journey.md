@@ -33,7 +33,7 @@ printf 'Use GitHub and Kubernetes and K8s and seamless.\n' > good.md
 
 ## Steps
 
-### S1 — List terms when there are none {#S1}
+### S1 -- List terms when there are none {#S1}
 
 - **Do:** list the terms of the new project, then with `--builtin`.
 
@@ -49,7 +49,7 @@ test -e .slopvac && echo "DIR CREATED" || echo "no .slopvac"
 - **Expect (negative):** a list run creates no `.slopvac` directory.
 - **Trace:** `crates/slopvac-terms/src/cli.rs:197-235` (`rows`, `print_row`, `cmd_list`).
 
-### S2 — Add terms {#S2}
+### S2 -- Add terms {#S2}
 
 - **Do:** add four terms with different options. Read the file.
 
@@ -66,7 +66,7 @@ cd "$JROOT/work/j07/p"
 - **Expect (negative):** `GitHub` has no `ignore_case` key and no `case_sensitive` key: a term with an uppercase letter flags wrong case by default (`crates/slopvac-terms/src/edit.rs:277-279`).
 - **Trace:** `docs/reference/cli.md` (`terms add`: lower-case terms default to ignoring case), `crates/slopvac-terms/src/cli.rs:260-302`, `docs/contract/plugins.md` section 6.
 
-### S3 — Refuse invalid additions {#S3}
+### S3 -- Refuse invalid additions {#S3}
 
 - **Do:** add a term that exists, an empty term, and a term with two conflicting case options. Compare the file before and after.
 
@@ -84,7 +84,7 @@ sv_run "conflict" rc.out "$SLOPVAC" terms add Bar --ignore-case --case-sensitive
 - **Expect (negative):** no refused call changes the terms file.
 - **Trace:** `docs/reference/error-codes.lock` (`terms-entry`, `usage`), `CHANGELOG.md` ("the terms schema refuses a whitespace-only term").
 
-### S4 — List and search terms {#S4}
+### S4 -- List and search terms {#S4}
 
 - **Do:** list the project terms, filter by a kind that one term has and by a kind that none has, search by substring in two cases, and search for a word that no term holds.
 
@@ -103,7 +103,7 @@ sv_run "none" sv.out "$SLOPVAC" terms search qqqqq; wc -c < sv.out | tr -d ' '
 - **Expect (negative):** the search for `qqqqq` prints no row.
 - **Trace:** `docs/reference/cli.md` (`terms search`: find terms by substring, ignoring case).
 
-### S5 — Check files for wrong-case terms {#S5}
+### S5 -- Check files for wrong-case terms {#S5}
 
 - **Do:** check the document with wrong spellings and the document with right ones, both together, and a file that does not exist.
 
@@ -122,7 +122,7 @@ sv_run "missing" rc.out "$SLOPVAC" terms check missing.md; grep -o '^error\[[a-z
 - **Expect (negative):** the check run changes no file.
 - **Trace:** `docs/reference/cli.md` (`terms check`: exit 1 when any are found), `crates/slopvac-terms/src/cli.rs:328-356`.
 
-### S6 — Lint with the same terms {#S6}
+### S6 -- Lint with the same terms {#S6}
 
 - **Do:** lint the document with `--format json` and compare the positions of the casing findings with the `terms check` lines.
 
@@ -145,7 +145,7 @@ cut -f3 lint.pos | sort | diff check.pos - && echo "same positions"
 - **Expect (negative):** no finding has the `matched_text` `K8s`, `Seamless` or `seamless`. The terms of this document are also built in (S1), so this step does not show that `lint` reads the project file; S13 does.
 - **Trace:** `README.md` ("A term sets the spelling that the casing rule checks"), `crates/slopvac/src/lint_terms.rs`.
 
-### S7 — Remove a term {#S7}
+### S7 -- Remove a term {#S7}
 
 - **Do:** remove one term, list the rest, remove a term that does not exist, and compare the file.
 
@@ -163,7 +163,7 @@ cmp .slopvac/terms.toml after.toml && echo "file unchanged"
 - **Expect (negative):** the remove run does not touch the other three terms.
 - **Trace:** `docs/reference/cli.md` (`terms remove`).
 
-### S8 — Choose another terms file with --files {#S8}
+### S8 -- Choose another terms file with --files {#S8}
 
 - **Do:** add a term to the default file and another term to a second file with `--files`. List the second file and check a document against each file.
 
@@ -184,7 +184,7 @@ sv_run "search" sv.out "$SLOPVAC" terms search wid --files extra/terms.toml; awk
 - **Expect (negative):** the check with `--files` does not report `quuxify`, which sits only in the default file, and neither check run changes a terms file.
 - **Trace:** `docs/reference/cli.md` (`--files`: terms file, default `.slopvac/terms.toml`).
 
-### S9 — Suggest terms from files {#S9}
+### S9 -- Suggest terms from files {#S9}
 
 - **Do:** ask for suggestions from a document with repeated names, raise the minimum, check that nothing is written, accept one, and accept a name that is not a suggestion.
 
@@ -207,7 +207,7 @@ cmp .slopvac/terms.toml keep.toml && echo "file unchanged"
 - **Expect (negative):** a suggestion run without `--accept` writes no file, and a refused `--accept` adds no term.
 - **Trace:** `docs/reference/cli.md` (`terms suggest`: nothing is written unless you name a term with `--accept`; `--min`), `crates/slopvac-terms/src/cli.rs:358-431`.
 
-### S10 — Import words from other tools {#S10}
+### S10 -- Import words from other tools {#S10}
 
 - **Do:** import a Vale `accept.txt`, a cspell JSON config and a codespell list. Import the first file again. Then import a cspell YAML file, a Vale pattern, a missing file and an unknown source.
 
@@ -233,7 +233,7 @@ cmp .slopvac/terms.toml keep.toml && echo "file unchanged"
 - **Expect (negative):** the failing runs and the pattern run add no term.
 - **Trace:** `docs/reference/cli.md` (`terms import`: a Vale `accept.txt`, a cspell JSON config (YAML configs are not supported) or a codespell ignore list), `crates/slopvac-terms/src/import.rs`.
 
-### S11 — Read several terms files, write the first {#S11}
+### S11 -- Read several terms files, write the first {#S11}
 
 - **Do:** name two terms files with repeated `--files`. List and check against both, then add a term with both named.
 
@@ -253,7 +253,7 @@ test -e .slopvac && echo "DEFAULT CREATED" || echo "no default file"
 - **Expect (negative):** the add does not touch `b.toml`, and no run creates `.slopvac/terms.toml`.
 - **Trace:** `crates/slopvac-terms/src/cli.rs:21-27` (`--files` takes `ArgAction::Append`).
 
-### S12 — Built-in terms, code spans and unreadable terms files {#S12}
+### S12 -- Built-in terms, code spans and unreadable terms files {#S12}
 
 - **Do:** in a project without a terms file, check a document with a wrong-case built-in name inside and outside a code span. Then point `--files` at a terms file newer than the build and at a malformed one.
 
@@ -271,7 +271,7 @@ sv_run "malformed" rc.out "$SLOPVAC" terms check c.md --files bad.toml; grep -o 
 - **Expect (negative):** no finding is reported for the `github` inside the backticks, and the refused runs print no finding line.
 - **Trace:** `docs/reference/error-codes.lock` (`terms-schema-version`, `terms-parse`), `crates/slopvac/src/owners.rs:215-221` (a newer file is refused with the upgrade help).
 
-### S13 — Lint reads the project terms file {#S13}
+### S13 -- Lint reads the project terms file {#S13}
 
 - **Do:** in a project whose only terms are in `.slopvac/terms.toml`, lint a document that misspells a term that is not built in. Then name the same file in `terms.files` of `slopvac.toml` and lint again. Then name another file, and then an empty list.
 
@@ -296,7 +296,7 @@ rc=0; "$SLOPVAC" lint z.md --category terms --format json > e.json 2> e.err || r
 - **Expect (negative):** `lint` does not need a `terms.files` entry to read `.slopvac/terms.toml`, so the default run is not clean.
 - **Trace:** `docs/contract/plugins.md` section 6, `README.md` (terms), PR #1644 (lint reads `.slopvac/terms.toml` when `terms.files` is not set; a list replaces it). Finding JV-0020.
 
-### S14 — Write only the first file with remove, accept and import {#S14}
+### S14 -- Write only the first file with remove, accept and import {#S14}
 
 - **Do:** build two terms files that both hold `Beta`. Run `remove`, `suggest --accept` and `import` with both files named, and compare `b.toml` byte for byte after each run.
 
@@ -320,7 +320,7 @@ test -e .slopvac && echo "DEFAULT CREATED" || echo "no default file"
 - **Expect (negative):** `b.toml` stays byte-identical through all four runs, although it holds `Beta`, and no run creates `.slopvac/terms.toml`.
 - **Trace:** `crates/slopvac-terms/src/cli.rs:285`, `cli.rs:311`, `cli.rs:415` and `cli.rs:444` (each writes `paths[0]`); S11 shows the same rule for `add`.
 
-### S15 — A capitalized multi-word term exempts its span from lexical rules {#S15}
+### S15 -- A capitalized multi-word term exempts its span from lexical rules {#S15}
 
 - **Do:** lint a sentence that starts with the product name `Seamless Pay`. The slop-lexicon rule flags `Seamless`. Run it without the term as the control, then with the term, then with a wrong-case copy of the sentence, and last with a single lower-case term. `terms.files` names the project file in every run, because `lint` does not read `.slopvac/terms.toml` by default (S13).
 

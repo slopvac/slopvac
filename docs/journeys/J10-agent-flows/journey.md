@@ -42,7 +42,7 @@ PY
 
 ## Steps
 
-### S1 — Read the base guidance {#S1}
+### S1 -- Read the base guidance {#S1}
 
 - **Do:** print the base guide in a project, and list the directory afterwards.
 
@@ -60,7 +60,7 @@ ls -A | tr '\n' ' '; echo
 - **Expect (negative):** `prime` writes no file and creates no `.slopvac` directory.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`: print guidance for agents, one topic at a time), `docs/contract/policies.md` section 1 (`prime` reads local files only), `crates/slopvac-agents/src/prime.rs:31-35`.
 
-### S2 — Read each topic {#S2}
+### S2 -- Read each topic {#S2}
 
 - **Do:** print each of the eight topics, then an unknown topic.
 
@@ -78,7 +78,7 @@ rm tp-*.txt
 - **Expect:** each topic prints `<topic> exit=0`, starts with a level-1 Markdown heading (a line starting with `#` and a space) and holds more than `5` lines. The eight outputs are distinct: the count of distinct hashes is `8`. `unknown exit=2` with `error[usage]`.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`), `slopvac prime --help` (the eight topics), `crates/slopvac-agents/src/prime.rs:33-45`.
 
-### S3 — Choose the detail level {#S3}
+### S3 -- Choose the detail level {#S3}
 
 - **Do:** print the base guide at each level, and with a config that sets the level. Then override the config with `--level`.
 
@@ -95,7 +95,7 @@ sv_run "bad" o.txt "$SLOPVAC" prime --level bogus; head -1 o.txt
 - **Expect:** the three runs exit 0 and print byte counts that grow: the `minimal` count is smaller than the `default` count, and the `default` count is smaller than the `full` count. `config exit=0` and `config gives full`, which prints only when both runs exited 0 and their bytes are equal. `override exit=0` and `flag beats config`, on the same terms against the `minimal` run. `bad exit=2` with `error[usage]`.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`: `--level` sets the detail level; `--config`: the `[guidance]` table sets the level and `--level` overrides it).
 
-### S4 — Read the review steps for each type {#S4}
+### S4 -- Read the review steps for each type {#S4}
 
 - **Do:** print the review topic with no type, then once for each type.
 
@@ -114,7 +114,7 @@ sv_run "bad" o.txt "$SLOPVAC" prime review --type nosuch; grep -o '^error\[[a-z0
 - **Expect:** `none exit=0`. Each typed run prints `<type> exit=0` and `<type> printed`, and no line says `SAME AS NO TYPE`: the type selects its own topic text. The four outputs are distinct: the count is `4`. The step compares outputs and pins no heading or wording. `bad exit=2` with `error[usage]`.
 - **Trace:** `docs/reference/cli.md` (`slopvac prime`: `--type` is the review type, for the review topic), `slopvac prime review` (the three types).
 
-### S5 — Let the report topic follow the recorded consent {#S5}
+### S5 -- Let the report topic follow the recorded consent {#S5}
 
 - **Do:** print the report topic with the consent unset, with it on, and with it off again, and read the consent record. Print it with a config that turns the report guidance off.
 
@@ -138,7 +138,7 @@ sv_run "disabled" o.txt "$SLOPVAC" prime report --config repoff.toml; wc -l < o.
 - **Expect (negative):** `prime report` leaves the consent record as it was.
 - **Trace:** `docs/contract/policies.md` section 1.5 (`slopvac prime report` reads the record to choose its text and shows the unattended steps only on a release candidate with the consent on; a record that is unset or off gives the text for a user who has not opted in; `reporting.json` in the state directory, line 135), `docs/contract/config.md` (`guidance.report`).
 
-### S6 — List the harnesses {#S6}
+### S6 -- List the harnesses {#S6}
 
 - **Do:** list the harnesses that `setup` supports, in JSON.
 
@@ -159,7 +159,7 @@ ls -A | grep -c -E '^(AGENTS.md|CLAUDE.md|\.agents)$' || true
 - **Expect:** `exit=0` and `3 list 0`. Then one line for each harness, in this order: `agents built-in 2 0`, `codex built-in 2 0`, `omp built-in 2 0`, `kiro built-in 2 0`, `claude built-in 3 1` and `opencode built-in 3 1`: only `claude` and `opencode` list a reviewer agent file under an `agents/` directory. The last count is `0`: `--list` writes nothing.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--list`, `--format`), `docs/contract/policies.md` line 435 (`setup --format json` prints the `setup-output` document; a consumer reads `state` and never parses the text report), `schemas/v3/setup-output.schema.json`. Behaviour of 3.0 after #1618.
 
-### S7 — Install steering into a project {#S7}
+### S7 -- Install steering into a project {#S7}
 
 - **Do:** write an `AGENTS.md` with a line of your own, run `setup agents`, check it, run it again, and switch to the minimal block.
 
@@ -182,7 +182,7 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 - **Expect (negative):** the installer does not touch the text outside the managed block, and `--check` writes no file.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--check`, `--block`), `slopvac prime setup` (`--check`: exit 0 is current), `docs/contract/policies.md` (setup writes only the managed files).
 
-### S8 — Install the files of each harness {#S8}
+### S8 -- Install the files of each harness {#S8}
 
 - **Do:** for each harness, set up a new project, install it and compare the files that exist with the files that `setup --list --format json` names for it. Install the reviewer agent for `claude` and `opencode` and skip the skill for `codex`.
 
@@ -214,7 +214,7 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 - **Expect (negative):** an install without `--agent` writes no reviewer agent file, and `--no-skill` writes no skill.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--list`, `--agent`: install the reviewer agent file, `--no-skill`), `slopvac prime setup`. The list document is behaviour of 3.0 after #1618.
 
-### S9 — Check for stale and malformed steering {#S9}
+### S9 -- Check for stale and malformed steering {#S9}
 
 - **Do:** edit the managed block by hand and check, then repair it with `setup`. Delete the end marker and check, then run `setup` again.
 
@@ -242,7 +242,7 @@ sv_run "refused" o.txt "$SLOPVAC" setup agents --block minimal; refused_rc=$sv_r
 - **Expect (negative):** `setup` does not repair a malformed block by itself: it refuses and leaves the file as it was.
 - **Trace:** `slopvac prime setup` (`--check`: exit 0 is current, 1 is missing or stale, 2 is malformed; repair a malformed file by hand).
 
-### S10 — Remove the steering {#S10}
+### S10 -- Remove the steering {#S10}
 
 - **Do:** restore a clean project with your own line, install, and remove. Remove it a second time.
 
@@ -263,7 +263,7 @@ sv_run "check" o.txt "$SLOPVAC" setup agents --check
 - **Expect (negative):** `--remove` deletes nothing outside the managed block and the skill.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--remove` removes the managed block, skill and reviewer agent).
 
-### S11 — Refuse invalid setup calls {#S11}
+### S11 -- Refuse invalid setup calls {#S11}
 
 - **Do:** run setup with no harness, an unknown harness, a reviewer model without `--agent`, and a reviewer model that is not valid for the harness. Compare the files before and after.
 
@@ -282,7 +282,7 @@ find . -type f -not -path './.git/*' -not -name o.txt | wc -l | tr -d ' '
 - **Expect (negative):** no refused call writes a file.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `<HARNESS>` is required unless `--list` is used; `--reviewer-model`). The `setup-usage` code for an unknown harness is behaviour of 3.0 after #1618 (a bare harness name resolves against the listed recipes).
 
-### S12 — Plan a review {#S12}
+### S12 -- Plan a review {#S12}
 
 - **Do:** plan the review of three revisions with `--dry-run`: a small change in wording, a change that alters a fact, and a change that rewrites most of a short document. Read the review type of each, and the payload, the scope and the provider flag.
 
@@ -308,7 +308,7 @@ ls -A | tr '\n' ' '; echo
 - **Expect (negative):** a dry run writes no file and calls no provider; `uses_provider` says whether a run without `--dry-run` would.
 - **Trace:** `docs/reference/cli.md` (`slopvac review`: `--type` auto picks from the change; `--dry-run` prints the exact payload and calls no provider), `slopvac prime review` (the three types; a genre with contract weight never runs as `mechanical`; the scope rule: 5 checks plus half the required checks, rounded up), `docs/contract/policies.md` (`review --dry-run` prints the exact payload).
 
-### S13 — Refuse a review plan that does not hold {#S13}
+### S13 -- Refuse a review plan that does not hold {#S13}
 
 - **Do:** ask for a type that is too light for the change, a scope above the budget, a revision with no original, a file that does not exist and a same-model pair.
 
@@ -327,7 +327,7 @@ sv_run "same" o.txt "$SLOPVAC" review big-fact.md --original big-old.md --dry-ru
 - **Expect:** `light exit=2` with `error[review-type-ineligible]`. `scope exit=2` with `error[review-scope-approval]`. `noorig exit=2` with `error[usage]`. `missing exit=2` with `1` error line. `same exit=0`, and the notice codes include `review-model-same`.
 - **Trace:** `slopvac prime review` (scope: ask above the budget, then rerun with `--scope-approved`; "A match adds the notice `review-model-same`"), `docs/reference/cli.md` (`slopvac review`).
 
-### S14 — Run a review against a live provider {#S14}
+### S14 -- Run a review against a live provider {#S14}
 
 - **Do:** with an approved budget of one model call, trust a provider plugin that holds the credentials, set it under `[review]` with a model, and review a revision once. The step starts from a new project, so no earlier config or lock decides the result. S19 runs the same command against a scripted local provider.
 
@@ -356,7 +356,7 @@ cd "$J"; rm -rf s14
 - **Trace:** `slopvac prime review` (a model provider is a plugin that runs only after `slopvac plugins trust` and a `[review] provider` entry), `docs/contract/policies.md` lines 160-167.
 - **Needs:** an approved budget for one live model call per release, a provider plugin directory in `J10_LIVE_PROVIDER` and its model in `J10_LIVE_MODEL`. A run without them records the reason kind `environment`: a validation run makes no live call unless the budget is approved.
 
-### S15 — List the claims that a revision changed {#S15}
+### S15 -- List the claims that a revision changed {#S15}
 
 - **Do:** list the claims of a revised document in JSON, compare a document with itself, and list a document that drops a sentence.
 
@@ -385,7 +385,7 @@ sv_run "missing" o.txt "$SLOPVAC" claims missing.md --original old.md
 - **Expect (negative):** `claims` writes no file and makes no network call.
 - **Trace:** `docs/reference/cli.md` (`slopvac claims`: list the claims a revision changed, added or dropped; `--format` json or text; JSON is the default), `docs/contract/policies.md` line 437 (the claims report, schema `claims`).
 
-### S16 — Read the onboarding text {#S16}
+### S16 -- Read the onboarding text {#S16}
 
 - **Do:** snapshot the project directory (every path with the SHA-256 of its content), print the onboarding text, snapshot again, run it a second time and snapshot a third time.
 
@@ -405,7 +405,7 @@ snap snap2.txt
 - **Expect (negative):** `onboard` writes no file.
 - **Trace:** `docs/reference/cli.md` (`slopvac onboard`: print the agent onboarding text), `crates/slopvac/src/onboard.rs`.
 
-### S17 — Read each setup outcome as JSON {#S17}
+### S17 -- Read each setup outcome as JSON {#S17}
 
 - **Do:** in a new project with a line of your own, run `setup agents --format json` to install, again, to check, after a hand edit, to remove and to check again. Then delete the end marker and install.
 
@@ -441,7 +441,7 @@ rc=0; "$SLOPVAC" setup agents --format json > j.json 2> j.err || rc=$?; echo "ma
 - **Expect (negative):** a refused run prints no partial document, and `--check` writes no file.
 - **Trace:** `docs/contract/policies.md` line 435 (the `setup-output` document: `mode`, and each file with its `action`, `path`, `needs_allow_path` and `state`; a consumer reads `state` and never parses the text report), `schemas/v3/setup-output.schema.json` (`FileState`), `crates/slopvac-agents/src/setup_output.rs`. Behaviour of 3.0 after #1618.
 
-### S18 — Refuse a plugin recipe that no hook serves {#S18}
+### S18 -- Refuse a plugin recipe that no hook serves {#S18}
 
 - **Do:** in an empty project, ask `setup` for a plugin recipe `<plugin>:<harness>` that `[hooks] recipes` does not list, with and without `--apply`. Pass the recipe options `--apply` and `--allow-path` to a built-in harness, and `--list` with a harness.
 
@@ -461,7 +461,7 @@ find . -type f -not -path './.git/*' -not -name o.txt | sort
 - **Expect (negative):** no refused call writes a file or starts a plugin process.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`recipes` lists the recipe hooks that `setup` may run; a selector that names an unlisted hook exits 2 with `hook-not-allowed`), `docs/reference/cli.md` (`slopvac setup`: `--apply`, `--allow-path`, `--diff` act on a plugin recipe), `crates/slopvac/src/rule_catalog/messages.rs:93`. Behaviour of 3.0 after #1611 and #1618.
 
-### S19 — Run a review against a scripted local provider {#S19}
+### S19 -- Run a review against a scripted local provider {#S19}
 
 - **Do:** build two scripted provider plugins in a new project: `provp` answers with the model that the host asked for, and `provm` answers with another model. Trust both, name `provp` under `[review] provider` and run the review. Then override the reviewer model, set the author model equal to it, switch the provider to `provm`, remove the model, and remove the provider. The spawn runs with the offline guard unset and every proxy variable set to a closed port, because `"$DENY"` cannot start a plugin on Linux (G3).
 
@@ -501,7 +501,7 @@ sv_run "no provider" o.txt RV --reviewer-model m1; code
 - **Expect (negative):** no run reaches a registry or a model host, because the provider is a local script. The two refused runs print no report.
 - **Trace:** `docs/contract/policies.md` lines 160-167 (a provider is a trusted plugin named under `[review] provider`; the reviewer model comes from `--reviewer-model` or `[review] model`; `review-model-missing` before the provider starts), `docs/contract/plugin-protocol.md` section 5.1 (`provider/complete`) and line 143 (the provider reports its model), `docs/reference/cli.md` (`review --reviewer-model`, `--author-model`).
 
-### S20 — Plan, apply and remove a plugin recipe {#S20}
+### S20 -- Plan, apply and remove a plugin recipe {#S20}
 
 - **Do:** build a scripted recipe plugin that plans two files, `notes/recipe.md` and `.github/workflows/slop.yml`. Trust it and list `rcp:rec` under `[hooks] recipes`. Plan with `--diff --root`, apply, apply again with `--allow-path` for the workflow file, and remove with the journal.
 
@@ -532,7 +532,7 @@ sv_run "remove" o.txt SU rcp:agents --remove --root .; code; files
 - **Expect (negative):** the `apply` without `--allow-path` leaves no `notes/recipe.md`: the refusal comes before the first write.
 - **Trace:** `docs/reference/cli.md` (`slopvac setup`: `--apply`, `--diff`, `--allow-path`, `--remove`, `--root`), `docs/contract/plugin-protocol.md` section 11 (the setup journal and `recipe-path-needs-allow`, `recipe-remove-unowned`), `docs/reference/error-codes.json` (`recipe-path-needs-allow`). Behaviour of 3.0 after #1611 and #1618.
 
-### S21 — Keep the level, the project notes and the plugin notes apart {#S21}
+### S21 -- Keep the level, the project notes and the plugin notes apart {#S21}
 
 - **Do:** print the base guide without a `[guidance]` table, with `[guidance] level = "standard"`, and with `--level default`. Write `.slopvac/PRIME.md`, print the guide, print a topic, and replace the notes file by a link. Then list a data plugin that ships a `prime` snippet and trusts it.
 

@@ -36,7 +36,7 @@ LSP() { "$VENV/bin/python" "$JDIR/lsp_client.py" . "$@"; }
 
 ## Steps
 
-### S1 — Start the server, initialize and shut down {#S1}
+### S1 -- Start the server, initialize and shut down {#S1}
 
 - **Do:** send `initialize` and `initialized`, then `shutdown` and `exit`.
 
@@ -50,7 +50,7 @@ sv_run "" o.out LSP init initialized shutdown exit; cat o.out
 - **Expect (negative):** the server writes nothing to standard error in a clean session.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/positions.md` (LSP: UTF-16 is the default and every server supports it), `docs/contract/policies.md` (the `lsp` command exits 2 only when the server stops with an error).
 
-### S2 — Publish diagnostics when a document opens {#S2}
+### S2 -- Publish diagnostics when a document opens {#S2}
 
 - **Do:** open `a.md`, and lint the same file with the CLI in JSON. Compare the rule ids, the start positions and the severities.
 
@@ -80,7 +80,7 @@ EOF2
 - **Expect (negative):** no diagnostic carries a code that `lint` did not report.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `README.md` (the language server reports the same findings as `lint`), `docs/contract/positions.md` (LSP positions are 0-based).
 
-### S3 — Follow the edits of the editor {#S3}
+### S3 -- Follow the edits of the editor {#S3}
 
 - **Do:** open `a.md`, change its text to the plain text of `b.md`, change it back, save it, and close it. Wait after each action.
 
@@ -95,7 +95,7 @@ grep -E '^(diagnostics|server-exit)' o.out
 - **Expect (negative):** after the close, the editor shows no finding for `a.md`.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/positions.md` (the server re-derives positions from its own copy after each change notification).
 
-### S4 — Hover over a finding {#S4}
+### S4 -- Hover over a finding {#S4}
 
 - **Do:** open `a.md`, hover over the word `utilize` (line 0, character 5) and over a place with no finding (line 0, character 25).
 
@@ -119,7 +119,7 @@ EOF
 - **Expect (negative):** the hover on text without a finding gives no rule text.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/policies.md` (the language server publishes the findings of `lint`).
 
-### S5 — Offer code actions {#S5}
+### S5 -- Offer code actions {#S5}
 
 - **Do:** open `a.md` and ask for the code actions at the word `utilize`. Then ask at a place with no finding. Apply nothing.
 
@@ -137,7 +137,7 @@ cmp a.md a.before && echo "document unchanged"
 - **Expect (negative):** a code action request changes no file on disk. Only an edit that the client applies changes a document.
 - **Trace:** `docs/contract/policies.md` (the code actions of the language server offer the fix of a finding).
 
-### S6 — Show a broken config and recover {#S6}
+### S6 -- Show a broken config and recover {#S6}
 
 - **Do:** open `a.md`. Replace `slopvac.toml` with a config that has an unknown key and report the change through file watching. Then restore the good config and report it again.
 
@@ -153,7 +153,7 @@ cmp slopvac.toml good.toml && echo "config restored"
 - **Expect (negative):** while the config does not load, the document shows the one incomplete diagnostic and no finding, so a document is never shown as clean on a config that did not load.
 - **Trace:** `docs/contract/config.md` section 2 (`lsp` keeps running while the config does not load, shows the failure as an error diagnostic with the code that `lint` reports, shows one `lsp-lint-incomplete` diagnostic per open document, and clears it when the fixed file loads; it reads the config again when file watching reports a change).
 
-### S7 — Negotiate the position encoding {#S7}
+### S7 -- Negotiate the position encoding {#S7}
 
 - **Do:** initialize with three lists of encodings. Open a file that starts with a byte order mark, in two encodings.
 
@@ -171,7 +171,7 @@ sv_run utf8 o.out LSP init=utf-8,utf-16 initialized open=bom.md wait=2 shutdown 
 - **Expect:** each of the five client runs prints `exit=0`. The three encoding lines read `positionEncoding utf-8`, `positionEncoding utf-32` and `positionEncoding utf-16`: the server picks the first of `utf-8`, `utf-32` and `utf-16` that the client offers. The finding `core:prose-craft.first-person-plural` on `We` after the byte order mark starts at character 1 in UTF-16 (`0:1-0:4`) and at character 3 in UTF-8 (`0:3-0:6`), because the buffer text counts the mark as one character, or three bytes.
 - **Trace:** `docs/contract/positions.md` (LSP: server choice, and buffer coordinates for U+FEFF).
 
-### S8 — Answer a request before initialize {#S8}
+### S8 -- Answer a request before initialize {#S8}
 
 - **Do:** send a hover request before `initialize`, then initialize and shut down.
 
@@ -186,7 +186,7 @@ grep -E '^(reply|initialize ok|server-exit)' o.out
 - **Expect (negative):** the early request does not end the server.
 - **Trace:** `docs/contract/policies.md` (before `initialize`, a request other than `initialize` gets a `ServerNotInitialized` reply, and the server keeps waiting).
 
-### S9 — Stop with an error when the client breaks the protocol {#S9}
+### S9 -- Stop with an error when the client breaks the protocol {#S9}
 
 - **Do:** run four sessions that end badly: the client closes the pipe before it sends `initialize`, the client sends `exit` before `initialize`, the client sends `initialize` with parameters that are not an object, and the client sends a frame without a valid header after the handshake.
 
@@ -202,7 +202,7 @@ sv_run "bad frame" o.out LSP init initialized 'raw=garbage\r\n\r\n' eof; cat o.o
 - **Expect:** each client run prints `exit=0` (the client reports the exit code of the server and is not the one that fails), and each session prints `server-exit=2`. The stderr lines read `error[lsp-protocol-error]` for the first and second session, `error[lsp-initialize-invalid]` for the third and `error[lsp-io-failed]` for the fourth. No stderr line holds the retired code `lsp-failed`.
 - **Trace:** `docs/contract/policies.md` (the `lsp` command exits 2 when the server stops with an error, with `lsp-protocol-error`, `lsp-initialize-invalid` and `lsp-io-failed`; `lsp-failed` is retired), `CHANGELOG.md` ("report the language server's own error codes from slopvac lsp").
 
-### S10 — Exit without a shutdown {#S10}
+### S10 -- Exit without a shutdown {#S10}
 
 - **Do:** initialize, then send `exit` without `shutdown`.
 
@@ -216,7 +216,7 @@ grep -E '^(server-exit|stderr)' o.out
 - **Expect:** `client exit=0`. The server follows the LSP specification for `exit` without a prior `shutdown`: the client prints `server-exit=1` and `stderr (empty)`, with no error line.
 - **Trace:** the LSP specification (`exit`: the server exits with code 1 when `shutdown` was not received), `crates/slopvac/tests/cli.rs:1097` (`lsp_exit_without_shutdown_exits_1`). `docs/contract/policies.md` does not name this case (G3).
 
-### S11 — Serve a session with egress denied {#S11}
+### S11 -- Serve a session with egress denied {#S11}
 
 - **Do:** run the client under `"$DENY"`, with `SLOPVAC_OFFLINE` and the update guard unset, open `a.md`, ask for a hover and shut down. The server talks to the client over standard input and output, so the sandbox needs no loopback.
 
@@ -230,7 +230,7 @@ sv_run "" d.out env -u SLOPVAC_OFFLINE -u SLOPVAC_NO_UPDATE_CHECK "$DENY" "$VENV
 - **Expect (negative):** the session needs no network: no reply is missing, late or an error, and the server writes nothing to standard error. An exit of 125 means the sandbox failed: the run records the step with the reason kind `environment` (RUN-TEMPLATE.md).
 - **Trace:** `docs/contract/policies.md` (`slopvac lsp` opens no connection), `docs/reference/cli.md` (`slopvac lsp`).
 
-### S12 — Load a data plugin only after trust {#S12}
+### S12 -- Load a data plugin only after trust {#S12}
 
 - **Do:** in a second project, add a data plugin under `"$DENY"` and open a document that its rule matches, first untrusted and then trusted. The client runs under `"$DENY"`, because the server reads the lock, the store and the trust answers that `lint` reads.
 
@@ -250,7 +250,7 @@ sv_run trusted o.out DLSP init initialized open=u.md wait=3 shutdown exit; grep 
 - **Expect (negative):** the untrusted session shows no finding of the plugin, and no session needs the network.
 - **Trace:** `crates/slopvac/src/lsp_project.rs:377-381` (the plugins of the project config, loaded through the lock, the store and the trust answers that `slopvac lint` reads), `docs/contract/plugins.md` section 8 (a data plugin loads only after the user trusts it), `docs/contract/config.md` section 2 (`lsp-lint-incomplete`). Behaviour of 3.0 after #1608.
 
-### S13 — Say once that the language server runs no code hook {#S13}
+### S13 -- Say once that the language server runs no code hook {#S13}
 
 - **Do:** in the project of S12, list a reporter hook in `[hooks]` and open the document. Lint the same file with the CLI.
 
@@ -270,7 +270,7 @@ cp cfg.keep slopvac.toml
 - **Expect (negative):** the server starts no plugin process and sends the notice no more than once.
 - **Trace:** `docs/contract/policies.md` (the `hooks-not-in-lsp` row: the language server runs no code hook in 3.0, so its findings can differ from `slopvac lint`, and it reports the notice once per workspace), `crates/slopvac/src/lsp_project.rs:379-404`, `docs/contract/config.md` section 1.3.4. Behaviour of 3.0 after #1608.
 
-### S14 — Register the file watchers only for a client that supports it {#S14}
+### S14 -- Register the file watchers only for a client that supports it {#S14}
 
 - **Do:** initialize once with a client that offers dynamic registration of `workspace/didChangeWatchedFiles` (`init=utf-16+watch`) and once with a client that does not. Open a document in both sessions and read the request that the server sends.
 
@@ -296,7 +296,7 @@ grep -c '^server-request' o.out || true
 - **Expect (negative):** the server sends no registration to the client that did not offer it, and the `plain` session still publishes diagnostics.
 - **Trace:** `docs/contract/config.md` section 2 (the server asks for file watching only when the client supports dynamic registration of it), `crates/slopvac-lsp/src/server.rs:435-490` (`sync_watch`). The client script prints each registration as a `server-request` line.
 
-### S15 — Reload the config when a terms file changes {#S15}
+### S15 -- Reload the config when a terms file changes {#S15}
 
 - **Do:** in a project whose `terms.files` names `t.toml`, open a document with the terms file malformed, replace it with a good one and report a change to the config through file watching. Replace it with another good one and save the config..
 
@@ -321,7 +321,7 @@ grep -E '^diagnostics' o.out | cut -d' ' -f1-4
 - **Expect (negative):** while the terms file does not load, the document shows no finding, so it is never shown as clean.
 - **Trace:** `docs/contract/config.md` section 2 (a terms file that does not load gives one `lsp-lint-incomplete` per open document; the server reads the config again when the client saves a config file or reports a change to one). The server reads a terms file again with the config and does not watch the terms file: a change to `t.toml` alone, reported through file watching, does not reload it, and this step does not assert otherwise.
 
-### S16 — Refuse a document over the size cap and keep the session {#S16}
+### S16 -- Refuse a document over the size cap and keep the session {#S16}
 
 - **Do:** open a document of 64 MiB and one byte, then a small document. Send the large text as a full-text `didChange` of the small document, then the small text again.
 
@@ -338,7 +338,7 @@ grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 - **Expect (negative):** the session does not end with an error because one document is too large, and no line starts with `error`.
 - **Trace:** `docs/contract/policies.md` section 1.9 (document in the language server: 64 MiB of decoded text; the frame cap is 65 MiB), PR #1644. Finding JV-0021.
 
-### S17 — Show an unsupported diagram as an information diagnostic {#S17}
+### S17 -- Show an unsupported diagram as an information diagnostic {#S17}
 
 - **Do:** open a document with a Mermaid `gitGraph` fence and a PlantUML mind map, with the default config and with the diagram category on.
 
@@ -358,7 +358,7 @@ grep -E '^(diagnostics|  )' o.out | cut -c1-100
 - **Expect (negative):** with the category on, no `diagram-unchecked` diagnostic remains, and the unsupported notice is not an error or a warning.
 - **Trace:** `docs/contract/policies.md` line 528 (`extract-unsupported` is an `info` notice), `crates/slopvac-lsp/src/analysis.rs:136-150`.
 
-### S18 — Reload the plugins when the lock changes {#S18}
+### S18 -- Reload the plugins when the lock changes {#S18}
 
 - **Do:** in a project with a trusted data plugin, open a document that its rule matches. Replace the lock with a file that locks nothing and report the change through file watching. Restore the lock and report it again. The client runs under `"$DENY"`.
 
@@ -378,7 +378,7 @@ grep -E '^diagnostics' o.out | cut -d' ' -f1-4
 - **Expect (negative):** while the lock does not match the config, the document shows no finding of the plugin and no clean result.
 - **Trace:** `crates/slopvac/src/lsp_project.rs:359-364` (the lock pins the plugins the config lists, so a change to it loads them again), `docs/contract/plugins.md` section 8 (a data plugin loads only after the user trusts it, so the step needs `plugins trust` of a data plugin). Behaviour of 3.0 after #1608.
 
-### S19 — Refuse a ranged change and recover on a full change {#S19}
+### S19 -- Refuse a ranged change and recover on a full change {#S19}
 
 - **Do:** open a document, send a `didChange` whose event carries a `range`, then a full-text change.
 
@@ -396,7 +396,7 @@ grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 - **Expect (negative):** the ranged event is never linted as the whole text: no `diagnostics r.md` line between the refusal and the full change holds findings.
 - **Trace:** `docs/contract/policies.md` section 1.9 (`lsp-change-ranged`), `docs/reference/error-codes.lock` (`lsp-change-ranged`), PR #1644.
 
-### S20 — Refuse an encoded frame over the cap before reading its body {#S20}
+### S20 -- Refuse an encoded frame over the cap before reading its body {#S20}
 
 - **Do:** this boundary is separate from the decoded-text cap of S16, and it has two sides. First send a frame between the old 64 MiB ceiling and the new 65 MiB one: a `didOpen` whose text is 64 MiB plus one byte, so the whole frame is a few hundred bytes over 64 MiB and well under 65 MiB. The frame passes the wire check and reaches the decoded-document check. Then send only the header of a frame whose `Content-Length` is 65 MiB plus one byte (68157441), and no body byte, once before `initialize` and once after the handshake, and keep standard input open: the client waits for the server to exit (`await`) and never sends `eof`.
 

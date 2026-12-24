@@ -36,7 +36,7 @@ printf 'schema_version = 3\n\n[rules]\n"core:prose-inflation.slop-lexicon" = "of
 
 ## Steps
 
-### S1 — Apply the nearest config {#S1}
+### S1 -- Apply the nearest config {#S1}
 
 - **Do:** explain the settings of three files from the project top: one next to a config, one below a second config, and one without a config on its path.
 
@@ -50,7 +50,7 @@ rc=0; "$SLOPVAC" lint root/a.md root/sub/b.md other/c.md --explain-config --form
 - **Expect (negative):** `root/sub/b.md` has no `profile.name "relaxed"` line, because the parent config does not merge in unless `extends` names it.
 - **Trace:** `docs/contract/config.md` section 2, rules 1 to 5.
 
-### S2 — Choose a config with --config {#S2}
+### S2 -- Choose a config with --config {#S2}
 
 - **Do:** explain and lint a file with `--config`, with a config in another directory. Then lint without it, and name a missing config.
 
@@ -67,7 +67,7 @@ sv_run "missing" rc.out "$SLOPVAC" lint other/c.md --config root/missing.toml; "
 - **Expect (negative):** the run with `--config` does not read `root/slopvac.toml`, so its explanation has no `profile.name "relaxed"` line.
 - **Trace:** `docs/contract/config.md` section 2, rule 6.
 
-### S3 — Follow an extends chain {#S3}
+### S3 -- Follow an extends chain {#S3}
 
 - **Do:** build a chain of three files and explain a file. Then make a loop, name a missing file and name a 2.x file.
 
@@ -92,7 +92,7 @@ sv_run "legacy" rc.out "$SLOPVAC" lint a.md; "$VENV/bin/python" "$JREP" codes rc
 - **Expect (negative):** the failing runs lint no document, and no origin holds an absolute path.
 - **Trace:** `docs/contract/config.md` section 2.1 (later entry wins, the extending file wins over all), section 1.4.
 
-### S4 — Read front matter and inline directives {#S4}
+### S4 -- Read front matter and inline directives {#S4}
 
 - **Do:** explain a file whose front matter sets the locale and genre, and lint it with the spelling rule turned on. Then set a field that the project does not allow, allow it, turn front matter off, and use an inline directive.
 
@@ -118,7 +118,7 @@ sv_run "disabled" rc.out "$SLOPVAC" lint plain.md; "$VENV/bin/python" "$JREP" co
 - **Expect (negative):** with `enabled = false`, no code names the unknown key `bogus`.
 - **Trace:** `docs/contract/config.md` sections 1.1.1, 1.4 and 3.
 
-### S5 — Assign genres by path {#S5}
+### S5 -- Assign genres by path {#S5}
 
 - **Do:** assign a genre to a glob with a `[[genres]]` block. Then repeat the same `files` in a second block.
 
@@ -139,7 +139,7 @@ sv_run "duplicate" rc.out "$SLOPVAC" lint guides/run.md; "$VENV/bin/python" "$JR
 - **Expect (negative):** `other.md` does not take the genre of the block.
 - **Trace:** `docs/contract/config.md` sections 1.4 (`[[genres]]` uses layer `override`) and 4 (`config-duplicate-scope`).
 
-### S6 — Override settings by path {#S6}
+### S6 -- Override settings by path {#S6}
 
 - **Do:** write two `[[overrides]]` blocks that match one file in file order, and explain and lint three files.
 
@@ -169,7 +169,7 @@ for f in docs/strict.md docs/plain.md; do rc=0; "$SLOPVAC" lint $f --json > l.js
 - **Expect (negative):** the rule that the second block turns off still reports in `docs/plain.md`.
 - **Trace:** `docs/contract/config.md` sections 1.2 ("Scopes that apply to one file combine in file order") and 1.4.
 
-### S7 — Apply styles {#S7}
+### S7 -- Apply styles {#S7}
 
 - **Do:** lint a file with three first-person warnings with no style, with a shipped style, and with an unknown style.
 
@@ -186,7 +186,7 @@ sv_run "unknown" rc.out "$SLOPVAC" lint p.md; "$VENV/bin/python" "$JREP" codes r
 - **Expect (negative):** the unknown style lints no document.
 - **Trace:** `docs/contract/profiles.md` ("The styles"), `docs/contract/plugins.md` (a style sets levels for categories and rules).
 
-### S8 — Choose a profile {#S8}
+### S8 -- Choose a profile {#S8}
 
 - **Do:** lint the same file under `strict`, `normal` and `relaxed`. Then set an explicit threshold beside a profile, and name an unknown profile.
 
@@ -204,7 +204,7 @@ sv_run "bogus" rc.out "$SLOPVAC" lint p.md; "$VENV/bin/python" "$JREP" codes rc.
 - **Expect (negative):** the strict run has no gate reason about errors, because the file has no error finding.
 - **Trace:** `docs/contract/profiles.md` section 2 (`min_score` 85, 70 and unset), `docs/contract/config.md` section 1.2.
 
-### S9 — Refuse inputs over the size caps {#S9}
+### S9 -- Refuse inputs over the size caps {#S9}
 
 - **Do:** build a config that is 1 MiB and one that is 1 MiB plus one byte, a document over 64 MiB, and configs over the `extends`, block and index budgets. Lint a short file with each.
 
@@ -241,7 +241,7 @@ rm -f big.md
 - **Expect (negative):** no refused input reaches a parser, so no refused run reports a finding.
 - **Trace:** `docs/contract/policies.md` section 1.9 (config file 1 MiB, document 64 MiB, `extends-depth` 32, `file-blocks` 256, `index-extra` 16).
 
-### S10 — Refuse 2.x configs and invalid settings {#S10}
+### S10 -- Refuse 2.x configs and invalid settings {#S10}
 
 - **Do:** lint with a `.slopvac.toml`, a `[tool.slopvac]` table, `schema_version = 2`, an unknown category, an unknown rule, the 2.x table form of a rule, and an override that sets `guidance`.
 
@@ -263,7 +263,7 @@ printf 'schema_version = 3\n[[overrides]]\nfiles = ["a.md"]\n[overrides.guidance
 - **Expect (negative):** the unknown rule does not change the exit code.
 - **Trace:** `docs/contract/config.md` sections 1.3, 2 (rule 10), 4 and 5.
 
-### S11 — Check [hooks] routes before the lint {#S11}
+### S11 -- Check [hooks] routes before the lint {#S11}
 
 - **Do:** write `[hooks]` tables that slopvac must refuse before it lints or starts a plugin: a tagger route that no listed plugin declares, an extractor for a suffix that a built-in format already reads, a hook name without a plugin, and an unknown key.
 

@@ -436,26 +436,50 @@ fn an_unreadable_config_stops_explain_config_as_it_stops_lint_with_json(
 /// The same holds for a config in a directory below the working directory, which only the
 /// engine reads (the working directory's own config is read before any command runs).
 #[test]
-fn an_unreadable_nested_config_stops_explain_config_as_it_stops_lint_with_json() {
+fn an_unreadable_nested_config_leaves_out_only_the_inputs_under_it_in_both_commands() {
     let dir = project();
     fs::write(
         dir.path().join("docs/slopvac.toml"),
         "schema_version = 3\nlocale = \n",
     )
     .expect("write nested config");
-    let lint = outcome(dir.path(), &["lint", "--format", "json", "docs/a.md"]);
+    // `a.md` is a healthy sibling under the root config: both commands keep it.
+    let lint = outcome(
+        dir.path(),
+        &["lint", "--format", "json", "docs/a.md", "a.md"],
+    );
     let explain = outcome(
         dir.path(),
-        &["lint", "--explain-config", "--format", "json", "docs/a.md"],
+        &[
+            "lint",
+            "--explain-config",
+            "--format",
+            "json",
+            "docs/a.md",
+            "a.md",
+        ],
     );
     assert_eq!(lint.0, Some(2), "{lint:?}");
+    assert_eq!(explain.0, Some(2), "{explain:?}");
     let report: Value = serde_json::from_str(&lint.1).expect("lint prints its report");
+    let paths: Vec<&Value> = report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .map(|d| &d["path"])
+        .collect();
+    assert_eq!(paths, [&json!("a.md")], "{lint:?}");
     assert_eq!(
         report["notices"][0]["code"],
         json!("config-parse"),
         "{lint:?}"
     );
-    assert_eq!(explain, lint);
+    assert_eq!(report["notices"][0]["path"], json!("docs/slopvac.toml"));
+    let doc: Value = serde_json::from_str(&explain.1).expect("explain prints its document");
+    let survivor = only_input(&doc);
+    assert_eq!(survivor["path"], json!("a.md"), "{explain:?}");
+    assert_eq!(setting(survivor, "locale")["value"], json!("en-GB"));
+    assert_eq!(explain.2, lint.2, "both commands report the same error");
 }
 
 /// An input that cannot be read is left out, as in the text form: the run exits 2 with the

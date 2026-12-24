@@ -18,7 +18,7 @@ import re
 import sys
 from pathlib import Path
 
-STEP_HEADING = re.compile(r"^### (S\d+[a-z]?) — .+ \{#(S\d+[a-z]?)\}\s*$")
+STEP_HEADING = re.compile(r"^### (S\d+[a-z]?) (?:--|\u2014) .+ \{#(S\d+[a-z]?)\}\s*$")
 DELTA_ENTRY = re.compile(r"^- \*\*Δ(\d+)\*\* (\d{4}-\d{2}-\d{2}) · (.+?) · behavior-change\s*$")
 JOURNEY_ID = re.compile(r"^J\d+$")
 STEP_REF = re.compile(r"\+?(S\d+[a-z]?)")
@@ -264,7 +264,7 @@ def lint_journey(jdir: Path, errors: list[str], seen_ids: dict) -> None:
         if line.startswith("### ") and "{#" in line:
             m = STEP_HEADING.match(line)
             if not m:
-                errors.append(f"{rel}:{n}: malformed step heading (want `### S<id> — title {{#S<id>}}`)")
+                errors.append(f"{rel}:{n}: malformed step heading (want `### S<id> -- title {{#S<id>}}`)")
                 continue
             if m.group(1) != m.group(2):
                 errors.append(f"{rel}:{n}: heading id {m.group(1)} != anchor {m.group(2)}")
