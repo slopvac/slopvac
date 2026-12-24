@@ -3794,6 +3794,17 @@ def _release_repo(tmp_path: Path) -> tuple[Path, Path]:
     return repo, generator
 
 
+def _worktrees(repo: Path) -> int:
+    out = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    return out.count("worktree ")
+
+
 def _run_check(repo: Path, generator: Path) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "DIST_GENERATE": str(generator)}
     return subprocess.run(
@@ -3811,24 +3822,37 @@ def test_the_release_workflow_check_passes_on_a_clean_tree(tmp_path):
     assert _run_check(repo, generator).returncode == 0
 
 
-def test_the_release_workflow_check_fails_on_a_modified_committed_file(tmp_path):
+@pytest.mark.parametrize("name", sorted(GENERATED))
+def test_the_release_workflow_check_fails_on_a_modified_committed_file(tmp_path, name):
     repo, generator = _release_repo(tmp_path)
-    (repo / ".github/workflows/release.yml").write_text("name: hand edited\n")
+    (repo / name).write_text("hand edited\n")
     _git(repo, "commit", "-q", "-am", "edit")
     assert _run_check(repo, generator).returncode != 0
 
 
-def test_the_release_workflow_check_fails_when_the_workflow_is_deleted_in_a_commit(
-    tmp_path,
+@pytest.mark.parametrize("name", sorted(GENERATED))
+def test_the_release_workflow_check_fails_when_a_generated_file_is_deleted_in_a_commit(
+    tmp_path, name
 ):
     repo, generator = _release_repo(tmp_path)
-    _git(repo, "rm", "-q", ".github/workflows/release.yml")
+    _git(repo, "rm", "-q", name)
     _git(repo, "commit", "-q", "-m", "delete")
     result = _run_check(repo, generator)
     assert result.returncode != 0
-    assert "release.yml is not committed" in result.stderr
-    # The generator was never reached, so it did not recreate the file as untracked.
-    assert not (repo / ".github/workflows/release.yml").exists()
+    assert f"{name} is not committed" in result.stderr
+    # The generator never ran in this tree, so it did not recreate the file as untracked.
+    assert not (repo / name).exists()
+
+
+def test_the_release_workflow_check_leaves_an_unstaged_edit_alone(tmp_path):
+    repo, generator = _release_repo(tmp_path)
+    workflow = repo / ".github/workflows/release.yml"
+    workflow.write_text("name: unstaged edit\n")
+    result = _run_check(repo, generator)
+    # The edit is not committed, so the committed file still matches the generator.
+    assert result.returncode == 0
+    assert workflow.read_text() == "name: unstaged edit\n"
+    assert _worktrees(repo) == 1
 
 
 def test_the_release_workflow_compare_step_runs_the_check_script():

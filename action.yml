@@ -82,31 +82,52 @@ inputs:
     required: false
     default: ""
   profile:
-    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
+    description: >-
+      Removed in 3.0. Setting it to any value, even an empty one, fails the step,
+      except the reserved value `<removed in 3.0>` (the default), which counts
+      as omitted; see the migration guide.
     required: false
     default: "<removed in 3.0>"
   vale:
-    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
+    description: >-
+      Removed in 3.0. Setting it to any value, even an empty one, fails the step,
+      except the reserved value `<removed in 3.0>` (the default), which counts
+      as omitted; see the migration guide.
     required: false
     default: "<removed in 3.0>"
   vale-version:
-    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
+    description: >-
+      Removed in 3.0. Setting it to any value, even an empty one, fails the step,
+      except the reserved value `<removed in 3.0>` (the default), which counts
+      as omitted; see the migration guide.
     required: false
     default: "<removed in 3.0>"
   rules-dir:
-    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
+    description: >-
+      Removed in 3.0. Setting it to any value, even an empty one, fails the step,
+      except the reserved value `<removed in 3.0>` (the default), which counts
+      as omitted; see the migration guide.
     required: false
     default: "<removed in 3.0>"
   annotate:
-    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
+    description: >-
+      Removed in 3.0. Setting it to any value, even an empty one, fails the step,
+      except the reserved value `<removed in 3.0>` (the default), which counts
+      as omitted; see the migration guide.
     required: false
     default: "<removed in 3.0>"
   upload-sarif:
-    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
+    description: >-
+      Removed in 3.0. Setting it to any value, even an empty one, fails the step,
+      except the reserved value `<removed in 3.0>` (the default), which counts
+      as omitted; see the migration guide.
     required: false
     default: "<removed in 3.0>"
   source:
-    description: Removed in 3.0. Setting it, even to an empty value, fails the step; see the migration guide.
+    description: >-
+      Removed in 3.0. Setting it to any value, even an empty one, fails the step,
+      except the reserved value `<removed in 3.0>` (the default), which counts
+      as omitted; see the migration guide.
     required: false
     default: "<removed in 3.0>"
   binary:

@@ -1798,9 +1798,11 @@ def test_a_removed_input_set_to_any_value_is_refused(name, value):
 
 
 @pytest.mark.parametrize("name", _removed_inputs())
-def test_a_removed_input_is_omitted_only_by_its_sentinel_default(name):
-    spec = yaml.safe_load(ACTION.read_text(encoding="utf-8"))["inputs"][name]
-    assert spec["default"] not in ("", "true", "false")
+def test_a_removed_input_set_to_the_reserved_sentinel_counts_as_omitted(name):
+    """`<removed in 3.0>` is reserved: it is the default, so setting it equals omitting it."""
+    done = _refuse(**{name.replace("-", "_"): "<removed in 3.0>"})
+    assert done.returncode == 0
+    assert done.stdout == ""
 
 
 @pytest.mark.parametrize(
