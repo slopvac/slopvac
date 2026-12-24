@@ -517,6 +517,23 @@ jobs:
           --version "$EXPECTED"
           --wheel-targets-from .github/workflows/wheels.yml
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      # ci-workflows v3.8.0 package-contents (docs/package-contents.md): the same check the
+      # publish-pypi action runs, on the built dist before the upload. It reads the archives only.
+      - name: Check the distributions ship no agent or tooling path
+        env:
+          CIWF_MODE: block
+          CIWF_DIST_DIR: dist
+        run: >-
+          uvx --python 3.12
+          --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+          python -m ciwf.package_contents dists
+
       - name: Publish
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 

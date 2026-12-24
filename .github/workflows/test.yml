@@ -235,7 +235,7 @@ jobs:
       - name: List the changed files
         id: changed
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: sjors-agentic/ci-workflows/actions/changed-files@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+        uses: sjors-agentic/ci-workflows/actions/changed-files@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
 
       # Which platform legs `rust-os` runs: each leg whose surface units, a root config
       # file, a lockfile, a workflow or an unknown path the change touches. macOS never runs
@@ -2149,7 +2149,7 @@ jobs:
 
   # The shared static-checks block (sjors-agentic/ci-workflows docs/static-checks.md): the
   # supply-chain and workflow-security parts in one job, so a run pays for one runner and
-  # one checkout. Its secrets-scan part is on: ci-workflows v3.7.0 runs the gitleaks history
+  # one checkout. Its secrets-scan part is on: ci-workflows v3.8.0 runs the gitleaks history
   # scan first after the shared setup, then the supply-chain and security parts, so a
   # timeout in either cannot hide the secret-specific result. It runs on every pull request, merge-group entry and manual
   # dispatch; a push to main skips it, because the merge group scanned the same tree. The
@@ -2169,7 +2169,7 @@ jobs:
     name: Static checks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
     # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
       contents: read
@@ -2180,6 +2180,12 @@ jobs:
       supply-chain-severity: low
       supply-chain-report-only: cargo-deny
       security-scorecard: false
+      # What the publishable crates, the npm package and the hatch dist would ship; block on an agent
+      # or tooling path (docs/package-contents.md). packages/slopvac-plugin (maturin) is left out:
+      # listing it compiles Rust, and each publish workflow checks its built wheels before the upload.
+      package-contents: block
+      package-contents-paths: >-
+        crates/frontmatter-spans crates/slopvac-plugin packages/slopvac-plugin-ts packages/slopvac-lint
 
   # The shared hygiene block (sjors-agentic/ci-workflows docs/hygiene.md): cargo-shear for unused
   # Rust dependencies, vulture at confidence 100 for dead Python and the cognitive-complexity
@@ -2198,7 +2204,7 @@ jobs:
     name: Hygiene
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/hygiene.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/hygiene.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
     permissions:
       contents: read
     with:
@@ -2232,7 +2238,7 @@ jobs:
     if: >-
       ${{ !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
     permissions:
       contents: read
       security-events: write
@@ -2279,7 +2285,7 @@ jobs:
       - action-contract
       - docs-site
     if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

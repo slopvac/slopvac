@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = true
+# Ship the sources only: the examples and the conformance tests stay in the repository
+# (the package-contents check, docs/package-contents.md).
+include = ["/src/**", "/Cargo.toml", "/LICENSE"]
 
 [features]
 default = ["driver"]

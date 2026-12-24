@@ -140,6 +140,20 @@ jobs:
             exit 1
           fi
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      # ci-workflows v3.8.0 package-contents (docs/package-contents.md): what `cargo package --list`
+      # would upload, before the token exchange and either cargo publish. It compiles nothing.
+      - name: Check the crate ships no agent or tooling path
+        run: >-
+          uvx --python 3.12
+          --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+          ciwf-package-contents --mode block --paths crates/slopvac-plugin
+
       - name: Get a short-lived crates.io token (Trusted Publishing)
         id: auth
         if: ${{ !inputs.bootstrap-token }}

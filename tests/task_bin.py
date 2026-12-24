@@ -35,6 +35,27 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 """
 
 
+# A wrapper in place of `task`: it runs the Taskfile of its directory without the remote `includes:`
+# block (the shared ci-workflows tasks), so these tests need no network and no trust prompt.
+WRAPPER = """#!/usr/bin/env python3
+import os, re, subprocess, sys, tempfile
+real = os.environ["SLOPVAC_REAL_TASK"]
+args = sys.argv[1:]
+root = os.getcwd()
+for i, a in enumerate(args):
+    if a in ("-d", "--dir") and i + 1 < len(args):
+        root = args[i + 1]
+    elif a.startswith("--dir="):
+        root = a.split("=", 1)[1]
+text = open(os.path.join(root, "Taskfile.yml"), encoding="utf-8").read()
+text = re.sub(r"(?ms)^includes:\\n.*?(?=^\\S)", "", text)
+with tempfile.TemporaryDirectory() as tmp:
+    path = os.path.join(tmp, "Taskfile.yml")
+    open(path, "w", encoding="utf-8").write(text)
+    sys.exit(subprocess.run([real, "-t", path, "-d", root, *args]).returncode)
+"""
+
+
 def pinned_version() -> str:
     match = re.search(r'^task = "([^"]+)"', (ROOT / "mise.toml").read_text("utf-8"), re.M)
     assert match, "mise.toml pins no task version"
@@ -42,7 +63,7 @@ def pinned_version() -> str:
 
 
 @pytest.fixture(scope="session")
-def task_bin() -> str:
+def task_bin(tmp_path_factory: pytest.TempPathFactory) -> str:
     found = shutil.which("task")
     required = os.environ.get("SLOPVAC_REQUIRE_TASK") == "1"
     if found is None:
@@ -54,7 +75,11 @@ def task_bin() -> str:
             [found, "--version"], capture_output=True, text=True, check=True
         ).stdout
         assert pinned_version() in out, f"{out!r} is not the pinned task {pinned_version()}"
-    return found
+    wrapper = tmp_path_factory.mktemp("task-wrapper") / "task"
+    wrapper.write_text(WRAPPER, "utf-8")
+    wrapper.chmod(wrapper.stat().st_mode | stat.S_IEXEC)
+    os.environ["SLOPVAC_REAL_TASK"] = found
+    return str(wrapper)
 
 
 def run_task(

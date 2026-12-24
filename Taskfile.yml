@@ -7,7 +7,19 @@
 # `| shellQuote`; never `squote`, which leaves an embedded apostrophe unescaped.
 # Safety values stay inline in the commands: an inherited environment variable overrides
 # Taskfile `vars` and `env`.
-version: "3"
+version: '3.55'
+
+# The shared ci-workflows package tasks: `task package:contents` lists what each publishable crate, npm
+# package and hatch dist would ship and fails on an agent or tooling path (docs/package-contents.md).
+includes:
+  package:
+    taskfile: https://github.com/sjors-agentic/ci-workflows.git//taskfiles/package.yml?ref=v3.8.0
+    flatten: true
+
+vars:
+  # The same package directories as `package-contents-paths` of the static-checks job in
+  # .github/workflows/test.yml. packages/slopvac-plugin (maturin) is left out: it compiles Rust.
+  PACKAGE_CONTENTS_PATHS: crates/frontmatter-spans crates/slopvac-plugin packages/slopvac-plugin-ts packages/slopvac-lint
 
 tasks:
   release:
@@ -237,7 +249,7 @@ tasks:
     cmds:
       - >-
         uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-        --from git+https://github.com/sjors-agentic/ci-workflows@544f376abd2b5c105f52408287f6cd5b649e809c
+        --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
         ciwf-hygiene {{.ARGS}} --limit 15
         --exclude 'packages/slopvac-lint/**' --exclude 'tests/golden/**' --exclude '**/fixtures/**'
         --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_models.py'
