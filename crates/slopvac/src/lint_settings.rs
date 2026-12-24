@@ -626,7 +626,10 @@ pub(crate) fn shipped_styles() -> String {
 
 /// The compat styles, qualified as a config lists them, in the order of [`LEGACY`].
 pub(crate) fn compat_style_names() -> Vec<String> {
-    LEGACY.iter().map(|(name, _)| format!("core:{name}")).collect()
+    LEGACY
+        .iter()
+        .map(|(name, _)| format!("core:{name}"))
+        .collect()
 }
 
 /// The name a config lists to ask for the 2.x levels of a profile: `core:legacy-normal`,

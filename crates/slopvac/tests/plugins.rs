@@ -303,7 +303,11 @@ mod conformance {
             ])
         );
         let styles = core["provides"]["styles"].as_array().unwrap();
-        assert!(styles.iter().all(|s| !s.as_str().unwrap().contains("legacy")));
+        assert!(
+            styles
+                .iter()
+                .all(|s| !s.as_str().unwrap().contains("legacy"))
+        );
     }
 
     /// An empty inventory and an inventory that could not be produced differ in the document: a

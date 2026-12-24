@@ -2080,7 +2080,10 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
             version: line(&runner.core_version),
             provides,
             provides_failure,
-            compat_styles: runner.inventory.map(Inventory::compat_styles).unwrap_or_default(),
+            compat_styles: runner
+                .inventory
+                .map(Inventory::compat_styles)
+                .unwrap_or_default(),
         },
         plugins,
         not_locked,
@@ -2095,7 +2098,10 @@ fn run_list(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
             version: line(&runner.core_version),
         },
     )?;
-    let compat = runner.inventory.map(Inventory::compat_styles).unwrap_or_default();
+    let compat = runner
+        .inventory
+        .map(Inventory::compat_styles)
+        .unwrap_or_default();
     if !compat.is_empty() {
         say(
             out,
