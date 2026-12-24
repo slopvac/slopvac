@@ -203,7 +203,8 @@ fn terminal_cut(
     let next = py_lstrip(&text[end..]);
     // The two openers below take a full stop that ends plain text, never one that closes a
     // quoted or protected span such as `"done."`.
-    let plain_period = text.as_bytes()[index] == b'.' && protected_end.is_none();
+    let plain_period =
+        text.as_bytes()[index] == b'.' && protected_end.is_none() && end == index + 1;
     Ok(match next.chars().next() {
         None => Some(end),
         Some(c) if is_upper(c) || is_digit(c) => Some(end),
@@ -250,15 +251,17 @@ fn numbered_alternative(next: &str) -> bool {
         return false;
     };
     (1..=2).contains(&digits)
+        && !rest.starts_with('0')
         && after.chars().next().is_some_and(py_isspace)
         && py_lstrip(after).chars().next().is_some_and(is_upper)
 }
 
 /// Abbreviations that end in a period and are followed by a lowercase word.
 const LOWERCASE_ABBREVIATIONS: &[&str] = &[
-    "etc", "vs", "cf", "approx", "resp", "incl", "esp", "ca", "viz", "inc", "ltd", "dept", "est",
-    "min", "max", "misc", "ver", "vol", "pp", "ed", "eds", "al", "fig", "figs", "sec", "secs",
-    "ch", "no", "nos", "ex", "tel", "ext", "ref", "refs",
+    "etc", "vs", "cf", "avg", "excl", "eq", "op", "cit", "ibid", "approx", "resp", "incl", "esp",
+    "ca", "viz", "inc", "ltd", "dept", "est", "min", "max", "misc", "ver", "vol", "pp", "ed",
+    "eds", "al", "fig", "figs", "sec", "secs", "ch", "no", "nos", "ex", "tel", "ext", "ref",
+    "refs",
 ];
 
 /// Auxiliaries and modals that read as the finite verb of a clause.
@@ -308,9 +311,11 @@ fn reads_as_finite_verb(text: &str) -> bool {
         .find(|c: char| !c.is_ascii_lowercase())
         .unwrap_or(text.len());
     let (word, rest) = text.split_at(len);
-    let whole = rest.chars().next().is_none_or(|c| {
+    let mut tail = rest.chars();
+    let whole = tail.next().is_none_or(|c| {
         py_isspace(c) || (c.is_ascii_punctuation() && !matches!(c, '-' | '_' | '\''))
-    });
+    }) && !(rest.starts_with('.')
+        && tail.next().is_some_and(|c| !py_isspace(c) && !is_closer(c)));
     whole
         && (CLAUSE_AUXILIARIES.contains(&word)
             || (word.len() >= 3
@@ -767,6 +772,40 @@ mod tests {
         "Use the file. (10) Print it.",
         &["Use the file.", "(10) Print it."],
     )]
+    #[case::numbered_zero("Use the file. (0) Print it.", &["Use the file. (0) Print it."])]
+    #[case::numbered_leading_zero("Use the file. (01) Print it.", &["Use the file. (01) Print it."])]
+    #[case::numbered_one("Use the file. (1) Print it.", &["Use the file.", "(1) Print it."])]
+    #[case::numbered_ninety_nine("Use the file. (99) Print it.", &["Use the file.", "(99) Print it."])]
+    #[case::quote_closer_after_the_period(
+        "The \"Build complete\nand ready.\" label marks the end.",
+        &["The \"Build complete\nand ready.\" label marks the end."],
+    )]
+    #[case::bracket_closer_after_the_period(
+        "The (Build complete\nand ready.) label marks the end.",
+        &["The (Build complete\nand ready.) label marks the end."],
+    )]
+    #[case::avg("The avg. worker runs for five minutes.", &["The avg. worker runs for five minutes."])]
+    #[case::excl("See excl. page has the figure.", &["See excl. page has the figure."])]
+    #[case::eq("See eq. page has the figure.", &["See eq. page has the figure."])]
+    #[case::op("See op. page has the figure.", &["See op. page has the figure."])]
+    #[case::cit("See cit. page has the figure.", &["See cit. page has the figure."])]
+    #[case::ibid("See ibid. page has the figure.", &["See ibid. page has the figure."])]
+    #[case::min("See min. page has the figure.", &["See min. page has the figure."])]
+    #[case::max("See max. page has the figure.", &["See max. page has the figure."])]
+    #[case::sec("See sec. page has the figure.", &["See sec. page has the figure."])]
+    #[case::est("See est. page has the figure.", &["See est. page has the figure."])]
+    #[case::dept("See dept. page has the figure.", &["See dept. page has the figure."])]
+    #[case::misc("See misc. page has the figure.", &["See misc. page has the figure."])]
+    #[case::fig("See fig. page has the figure.", &["See fig. page has the figure."])]
+    #[case::vol("See vol. page has the figure.", &["See vol. page has the figure."])]
+    #[case::ch("See ch. page has the figure.", &["See ch. page has the figure."])]
+    #[case::pp("See pp. page has the figure.", &["See pp. page has the figure."])]
+    #[case::ed("See ed. page has the figure.", &["See ed. page has the figure."])]
+    #[case::identifier_dot_in_the_verb(
+        "The spec. for crates.io covers this behavior.",
+        &["The spec. for crates.io covers this behavior."],
+    )]
+    #[case::installer("Use an installer. uv works.", &["Use an installer.", "uv works."])]
     #[case::numbered_three_digits("Use the file. (100) Print it.", &["Use the file. (100) Print it."])]
     #[case::numbered_after_a_question(
         "Is it the path? (2) A scrubbed error names the file.",
