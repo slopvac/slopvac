@@ -42,6 +42,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 import example_pages
@@ -241,6 +242,29 @@ def _example(number: int, example: dict) -> list[str]:
     return lines
 
 
+def _guidance(rule: dict[str, Any]) -> list[str]:
+    """The what, why, fix and examples sections of a rule page.
+
+    A rule that states what it flags or why reads what, why, examples, then fix. Any other
+    rule keeps the fix right after its message. A judgement rule produces no finding, so its
+    `what` is headed with what the reviewer checks.
+    """
+    what = "What to check" if rule["kind"] == "judgement" else "What it flags"
+    reasons = []
+    for key, heading in (("what", what), ("why", "Why it matters")):
+        if rule.get(key):
+            reasons += ["", f"## {heading}", "", _text(rule[key])]
+    fix = ["", "## Fix", "", _text(rule["fix"])] if rule.get("fix") else []
+    examples = []
+    if rule.get("examples"):
+        examples = ["", "## Examples"]
+        for number, example in enumerate(rule["examples"], start=1):
+            examples += _example(number, example)
+    if reasons:
+        return reasons + examples + fix
+    return fix + examples
+
+
 def _rule_page(category: dict, rule: dict) -> str:
     local = rule["id"].split(":", 1)[1]
     lines = [
@@ -259,12 +283,7 @@ def _rule_page(category: dict, rule: dict) -> str:
         "",
         _message(rule["message"]),
     ]
-    if rule.get("fix"):
-        lines += ["", "## Fix", "", _text(rule["fix"])]
-    if rule.get("examples"):
-        lines += ["", "## Examples"]
-        for number, example in enumerate(rule["examples"], start=1):
-            lines += _example(number, example)
+    lines += _guidance(rule)
     if rule.get("exceptions"):
         lines += ["", "## Exceptions", ""]
         lines += [_exception(item) for item in rule["exceptions"]]

@@ -1,0 +1,43 @@
+# Rules whose shipped message holds a semicolon, which rule 32 bans. Frozen 2026-12-24 at 37
+# ids. scripts/ci/check_rule_text.py, which the rule-text prek hook and
+# tests/contract/test_rule_text.py run, fails on a message outside this list that has one, on a
+# listed id whose message no longer does, and on an id the list did not hold at the base or at
+# landing, so the list only shrinks. The bulk rule-text PR of epic slopvac-sc49 rewrites these
+# messages from the owner's decisions and empties it.
+core:ai-tells-content-shape.elegant-variation
+core:ai-tells-content-shape.one-point-dilution
+core:ai-tells-content-shape.over-writing-remainder
+core:ai-tells-formatting.cross-reference-signposting
+core:ai-tells-formatting.emoji-list-markers
+core:ai-tells-formatting.heading-hierarchy
+core:ai-tells-formatting.italicised-copula
+core:ai-tells-register.corporate-analytic-filler-core
+core:ai-tells-register.faux-candor-core
+core:ai-tells-register.hedged-symmetry
+core:ai-tells-register.intensifier-tics-core
+core:ai-tells-structure.anaphora-abuse
+core:ai-tells-structure.cataphoric-lead-in-core
+core:ai-tells-structure.contrastive-appositive
+core:ai-tells-structure.contrastive-inversion-frames
+core:ai-tells-structure.contrastive-inversion-remainder
+core:ai-tells-structure.definitional-negation-pair
+core:ai-tells-structure.false-suspense-frames
+core:ai-tells-structure.false-suspense-remainder
+core:ai-tells-structure.invented-concept-label
+core:ai-tells-structure.meta-narration-frames
+core:ai-tells-structure.meta-narration-remainder
+core:ai-tells-structure.negative-guarantee-core
+core:ai-tells-structure.rhetorical-question-transition
+core:ai-tells-structure.think-of-it-as-core
+core:ai-tells-structure.tricolon-abuse-core
+core:docs-discipline.history-internal-reference
+core:docs-discipline.no-longer-change
+core:prose-craft.politeness
+core:prose-craft.self-reference
+core:prose-discipline.run-on
+core:prose-inflation.document-preamble
+core:prose-inflation.hedge-stack
+core:prose-inflation.uncomparables
+core:prose-scope.epigram
+core:prose-scope.implementation-leak
+core:prose-scope.rejected-alternative

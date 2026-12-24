@@ -511,3 +511,19 @@ fn a_code_span_after_a_sentence_end_keeps_its_word_in_the_document_count() {
         assert_eq!((doc.words, doc.sentences), (words, sentences), "{text:?}");
     }
 }
+
+#[rstest]
+#[case::with_a_why(json!({"scope": "sentence", "why": "Long sentences lose readers."}), Some("Long sentences lose readers."))]
+#[case::without_one(json!({"scope": "sentence"}), None)]
+fn a_metric_finding_carries_its_rules_why(#[case] extra: Value, #[case] why: Option<&str>) {
+    let doc = lint(
+        &metric("sentence_words", 5.0, "gt", &extra),
+        "This sentence has six words here.\n",
+    );
+    let found: Vec<_> = doc
+        .findings
+        .iter()
+        .map(|f| f.why().map(slopvac_model::NonEmptyString::as_str))
+        .collect();
+    assert_eq!(found, [why]);
+}

@@ -40,6 +40,20 @@ A judgement rule produces no finding.
 Its severity is `suggestion` when present, and it declares no `exceptions` and no `cases`.
 The schema enforces all three.
 
+## What and why
+
+A rule may state `what`, one sentence on what it flags, and `why`, one or two sentences on what the flagged text costs the reader.
+Both are optional, and a plugin rule may set them too.
+A judgement rule produces no finding, so its `what` says what the reviewer checks.
+The house style bans a semicolon in either field.
+`scripts/ci/check_rule_text.py` enforces that ban for the rule data in this repository only, the core plugin and the validation plugins.
+The loader accepts a semicolon in a plugin rule.
+`slopvac explain` shows the fields in the order what, why, examples, fix.
+The rule's page shows them in the same order, and the site publishes a page for core rules only.
+A rule with neither field keeps its fix right after its message.
+Each finding of a rule with a `why` carries it in the JSON report.
+The `citation` note keeps only the source and the implementation detail.
+
 ## The `match` block
 
 `match.kind` selects the one allowed shape. Each kind forbids the payload keys of the others.

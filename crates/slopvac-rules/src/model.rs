@@ -1278,6 +1278,13 @@ pub struct Rule {
     pub name: NonEmptyString,
     /// Shown on a finding; `{match}` and `{replacement}` interpolate.
     pub message: NonEmptyString,
+    /// One sentence on what the rule flags, or on what the reviewer checks for a judgement
+    /// rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub what: Option<NonEmptyString>,
+    /// One or two sentences on what the flagged text costs the reader.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<NonEmptyString>,
     /// The shipped level.
     pub severity: Severity,
     /// The text unit the rule sees.
@@ -1413,6 +1420,17 @@ struct RuleFields {
     /// Shown on a finding. Names the fix, not the violation. {match} and {replacement}
     /// interpolate.
     message: NonEmptyString,
+    /// One sentence on what the rule flags, or on what the reviewer checks for a judgement
+    /// rule. `slopvac explain` shows it, and so does the page of a core rule. The loader
+    /// checks only that it is not empty. The semicolon ban covers this repository's rule data.
+    #[serde(default, deserialize_with = "present")]
+    what: Option<NonEmptyString>,
+    /// One or two sentences on what the flagged text costs the reader. `slopvac explain` shows
+    /// it, each finding of the rule carries it in the JSON report, and so does the page of a
+    /// core rule. The loader
+    /// checks only that it is not empty. The semicolon ban covers this repository's rule data.
+    #[serde(default, deserialize_with = "present")]
+    why: Option<NonEmptyString>,
     /// The shipped level. A category cap or a profile shift can lower it, never a rule.
     /// Disabling a rule is configuration, so there is no off level.
     #[serde(default, deserialize_with = "present")]
@@ -1474,6 +1492,8 @@ impl TryFrom<RuleFields> for Rule {
             id: f.id,
             name: f.name,
             message: f.message,
+            what: f.what,
+            why: f.why,
             severity,
             scope: f.scope,
             text_type: f.text_type,

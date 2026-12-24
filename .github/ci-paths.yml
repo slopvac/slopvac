@@ -144,6 +144,7 @@ py-contracts:
   - 'scripts/ci/install-rust-toolchain.sh'
   - 'scripts/ci/gate_prime_prose.sh'
   - 'scripts/ci/pytest_lanes.py'
+  - 'scripts/ci/check_rule_text.py'
   - 'tests/contract/**'
   - 'tests/golden/**'
   - 'tests/fixtures/**'

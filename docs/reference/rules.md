@@ -1617,6 +1617,7 @@ Keep an explanatory sentence to twenty-five words
 - **Ships as.** off (error when enabled)
 - **Scope.** sentence
 - **Applies to.** descriptive text
+- **Why.** ASD-STE100 caps an explanatory sentence at 25 words. Past that length a reader, and a translator most of all, loses track of which clause belongs to which subject.
 - **Fix.** Split the sentence at a clause boundary.
 - **Suppressible with.** `quotation`, `code-span`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 6.3
@@ -2835,6 +2836,8 @@ Give information gradually
 - **Ships as.** suggestion
 - **Scope.** paragraph
 - **Applies to.** descriptive text
+- **What.** Asks the reviewer whether each sentence of the paragraph introduces at most one new idea, and whether each term comes after the sentence that introduces it.
+- **Why.** A sentence that stacks new ideas makes the reader hold all of them before any one is complete. A non-native reader or a translator loses the thread first.
 - **Fix.** Split the paragraph so each sentence adds one idea in reading order.
 - **Question.** Does each sentence introduce at most one new idea, and does every term appear after the sentence that introduced it? If a reader must already know a later term to parse an earlier sentence, reorder.
 - **Reference.** ASD-STE100 issue 9, rule 6.1
@@ -2849,6 +2852,8 @@ Use key words to structure the text
 - **Ships as.** suggestion
 - **Scope.** paragraph
 - **Applies to.** descriptive text
+- **What.** Asks the reviewer whether each sentence carries a key word or key phrase forward from the sentence before it, written the same way each time.
+- **Why.** When a later sentence calls the same thing by a new name, the reader assumes a second thing. Repeating the key word keeps one referent across the paragraph.
 - **Fix.** Repeat the key word from the previous sentence rather than substituting a synonym.
 - **Question.** Does each sentence pick up a key word or key phrase from the sentence before it, and is that key word written the same way each time?
 - **Reference.** ASD-STE100 issue 9, rule 6.2

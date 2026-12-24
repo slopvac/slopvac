@@ -75,6 +75,8 @@ mod conformance {
         ("unknown-key.json", "unknown field `colour`"),
         ("unknown-kind.json", "unknown variant `fuzzy`"),
         ("unknown-scope.json", "unknown variant `page`"),
+        ("what-null.json", "invalid type: null, expected a string"),
+        ("why-empty.json", "invalid text: empty string"),
     ];
 
     /// The invalid instances that `Deserialize` reads and the rule loader refuses, each with the

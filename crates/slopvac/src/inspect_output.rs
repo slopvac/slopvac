@@ -178,6 +178,13 @@ pub struct RuleOutput<'a> {
     /// Shown on a finding. Names the fix, not the violation. {match} and {replacement}
     /// interpolate.
     message: &'a NonEmptyString,
+    /// One sentence on what the rule flags, or on what the reviewer checks for a judgement
+    /// rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    what: Option<&'a NonEmptyString>,
+    /// One or two sentences on what the flagged text costs the reader.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    why: Option<&'a NonEmptyString>,
     /// The level the rule ships with.
     severity: Severity,
     scope: Scope,
@@ -237,6 +244,8 @@ impl<'a> RuleOutput<'a> {
             id: rule.id(),
             name: &definition.name,
             message: &definition.message,
+            what: definition.what.as_ref(),
+            why: definition.why.as_ref(),
             severity: definition.severity,
             scope: definition.scope,
             text_type: &definition.text_type,

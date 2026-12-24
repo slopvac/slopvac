@@ -457,6 +457,67 @@ fn a_synced_data_plugin_rule_reports_its_finding() {
     );
 }
 
+/// A listed data plugin's `what` and `why` survive the installed-pack load: `explain` shows
+/// both, and the lint report carries `why` on the finding of the rule that states it and on
+/// no other finding.
+#[test]
+fn a_synced_data_plugin_rule_carries_its_what_and_why() {
+    let rule = |id: &str, reasons: &str| {
+        format!(
+            r#"{{"id":"{id}","name":"N","message":"Found {{match}}.",{reasons}"severity":"warning","match":{{"kind":"tokens","tokens":["{WORD}"]}},"citation":{{"source":"s"}}}}"#
+        )
+    };
+    let category = format!(
+        r#"{{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{},{}]}}"#,
+        rule("hit", r#""what":"Flags the word.","why":"The word pads.","#),
+        rule("plain", "")
+    );
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category)],
+    );
+
+    let explain = |id: &str| -> Value {
+        let (code, out, err) = sandbox.run(&["explain", id, "--format", "json"]);
+        assert_eq!(code, Some(0), "{err}");
+        serde_json::from_str(&out).expect("explain JSON")
+    };
+    let hit = explain("acme:c.hit");
+    assert_eq!(
+        (&hit["what"], &hit["why"]),
+        (&json!("Flags the word."), &json!("The word pads."))
+    );
+    let plain = explain("acme:c.plain");
+    assert_eq!(
+        (plain.get("what"), plain.get("why")),
+        (None, None),
+        "{plain}"
+    );
+
+    let (_, report, stderr) = sandbox.lint();
+    let mut whys: Vec<(String, Option<Value>)> = report["documents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|d| d["findings"].as_array().into_iter().flatten())
+        .filter_map(|f| {
+            let id = f["rule_id"].as_str()?.strip_prefix("acme:")?.to_owned();
+            Some((id, f.get("why").cloned()))
+        })
+        .collect();
+    whys.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        whys,
+        [
+            ("c.hit".to_owned(), Some(json!("The word pads."))),
+            ("c.plain".to_owned(), None)
+        ],
+        "{report}\n{stderr}"
+    );
+}
+
 /// The document score of `doc.md` in a project with plugin `acme`, whose category `c` carries
 /// weight 1000 in its own rule data and whose one rule, `acme:c.hit`, the config turns off.
 /// `tail` ends the config. The document has 70 words, so the score goes by density:

@@ -549,6 +549,10 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # The rule-text hook compares the frozen semicolon list with this base
+          # (scripts/ci/check_rule_text.py). The queue runs prek over all files, so prek passes
+          # it no base of its own.
+          QUEUE_BASE_SHA: ${{ github.event.merge_group.base_sha }}
           # The `hygiene` job runs cargo-shear against the base; the unratcheted hook stays for
           # a local commit and is not installed here. The TypeScript SDK's type check needs
           # node_modules, which this worktree lacks; the required TypeScript SDK workflow
@@ -562,7 +566,19 @@ jobs:
           # shellcheck disable=SC2086
           bins="$(mise bin-paths $HOOK_TOOLS | paste -sd: -)"
           export PATH="$bins:$PATH"
-          if [ "$EVENT_NAME" = pull_request ] && [ -n "$BASE_SHA" ]; then
+          case "$EVENT_NAME" in
+            pull_request) rule_base="$BASE_SHA" ;;
+            merge_group) rule_base="$QUEUE_BASE_SHA" ;;
+            *) rule_base=none ;;
+          esac
+          if [ -z "$rule_base" ]; then
+            echo "::error::hooks: the $EVENT_NAME event carries no base commit for the rule-text hook"
+            exit 1
+          fi
+          if [ "$rule_base" != none ]; then
+            export RULE_TEXT_BASE="$rule_base"
+          fi
+          if [ "$EVENT_NAME" = pull_request ]; then
             prek run --show-diff-on-failure --from-ref "$BASE_SHA" --to-ref HEAD
           else
             prek run --show-diff-on-failure --all-files

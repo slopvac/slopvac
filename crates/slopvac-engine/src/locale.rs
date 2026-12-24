@@ -311,6 +311,8 @@ fn rule(spelling: &Spelling) -> Result<Rule, String> {
         message: text(
             crate::messages::EngineDetails::LocaleRuleMessage { tag: tag.into() }.to_string(),
         ),
+        what: None,
+        why: None,
         severity: Severity::Warning,
         scope: Scope::Prose,
         text_type: TextType::Any,

@@ -297,6 +297,7 @@ impl Run<'_> {
                     message,
                     span,
                     matched_text: matched.to_owned(),
+                    why: rule.why.as_ref(),
                     ai_signal: rule.ai_signal,
                     fix: None,
                     extra_context: None,

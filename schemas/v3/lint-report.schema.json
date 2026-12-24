@@ -472,6 +472,11 @@
         "span": {
           "$ref": "common.schema.json#/$defs/Span",
           "description": "Byte range; absent for whole-document findings."
+        },
+        "why": {
+          "description": "What the flagged text costs the reader, from the rule's `why`. Absent when the rule states none.",
+          "minLength": 1,
+          "type": "string"
         }
       },
       "required": [

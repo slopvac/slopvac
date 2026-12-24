@@ -35,3 +35,5 @@
 "diagram-label-text-type.json" = "/text_type"
 "restatement-exclude-blocks.json" = ""
 "restatement-text-type.json" = "/text_type"
+"what-null.json" = "/what"
+"why-empty.json" = "/why"
