@@ -97,6 +97,30 @@ fn a_configless_file_reads_no_terms_file_from_either_working_directory() {
     assert!(!rules(&run.report).contains(&CASING), "{}", run.report);
 }
 
+/// Standard input without `--stdin-filename` walks from the working directory. When that walk
+/// finds no config, the input takes the core defaults, and the working directory's
+/// `.slopvac/terms.toml` does not apply to it.
+#[test]
+fn configless_standard_input_reads_no_terms_file_from_the_working_directory() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(t, "a/.slopvac/terms.toml", &terms("HPE Synergy"));
+    fs::create_dir(t.join("a/.git")).unwrap();
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("HOME", t.join("home"))
+        .current_dir(t.join("a"))
+        .args(["lint", "--format", "json", "--stdin"])
+        .stdin(DOC)
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{report}");
+    assert!(rules(&report).contains(&SLOP), "{report}");
+    assert!(!rules(&report).contains(&CASING), "{report}");
+}
+
 /// A file outside a repository, linted from inside it, gets neither the repository's settings
 /// nor its terms file.
 #[test]
