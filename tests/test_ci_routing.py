@@ -4089,9 +4089,14 @@ CARRY_EVENTS = {
         {"github.event.action": "labeled", "github.event.label.name": "documentation"},
         True,
     ),
+    # The pinned carry fails every `unlabeled` event, so a removed label runs for real.
     "label removed": (
         {"github.event.action": "unlabeled", "github.event.label.name": "documentation"},
-        True,
+        False,
+    ),
+    "ci:heavy label added": (
+        {"github.event.action": "labeled", "github.event.label.name": "ci:heavy"},
+        False,
     ),
     "no-hand-json-growth added": (
         {"github.event.action": "labeled", "github.event.label.name": "no-hand-json-growth"},
@@ -4147,6 +4152,47 @@ CARRY_EVENTS = {
 
 def carry_context(extra: dict) -> dict:
     return {**PR, **extra}
+
+
+def callee_rejects(context: dict) -> str:
+    """Why the pinned carry fails this event, or "" when it carries it. A port of `not_metadata_only`
+    in ci-workflows .github/workflows/ci-gate-carry.yml at CI_WORKFLOWS_V3_10_0 (lines 129-155): it
+    accepts an `edited` with no title or base change and a `labeled` that names a label other than
+    the `heavy-label` input, and fails every other action, `unlabeled` among them."""
+    heavy = CARRY["with"].get("heavy-label", "")
+    action = context.get("github.event.action")
+    if action == "edited":
+        changed = [k for k in ("title", "base") if context.get(f"github.event.changes.{k}")]
+        return f"the edit changes the {changed}" if changed else ""
+    if action == "labeled":
+        label = str(context.get("github.event.label.name") or "")
+        if not label.strip():
+            return "the labeled event names no label"
+        return f"the label is {heavy}" if heavy and label == heavy else ""
+    return f"the action is {action}, not edited or labeled"
+
+
+def carry_event_sweep() -> list[dict]:
+    """Every pull_request event test.yml subscribes to, crossed with the labels and edits that
+    decide the route. GitHub names a label on every `labeled` and `unlabeled` event."""
+    labels = ["documentation", "ci:heavy", "no-hand-json-growth"]
+    changes = [{}, {"github.event.changes.title": {"from": "old"}}, {"github.event.changes.base": {"ref": {}}}]
+    return [
+        {**PR, "github.event.action": action, "github.event.label.name": label, **change}
+        for action in TEST["on"]["pull_request"]["types"]
+        for label in labels
+        for change in changes
+    ]
+
+
+def test_no_event_that_reaches_the_carry_is_one_the_pinned_carry_fails():
+    # Selecting the carry job does not prove it can carry: the called workflow re-validates
+    # the event and fails the required check on one it does not accept.
+    sweep = carry_event_sweep()
+    assert {"edited", "labeled", "unlabeled"} <= {c["github.event.action"] for c in sweep}
+    carried = [c for c in sweep if evaluate_expr(CARRY["if"], c, status="success")]
+    assert carried, "the sweep must reach the carry at least once"
+    assert [(c, callee_rejects(c)) for c in carried if callee_rejects(c)] == []
 
 
 @pytest.mark.parametrize("case", CARRY_EVENTS)

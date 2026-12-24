@@ -25,11 +25,12 @@ on:
   # so no required check turns green. Marking the PR ready starts the real run.
   # Converting a PR to a draft starts a draft run, which cancels the ready run in
   # the same concurrency group. `edited`, `labeled` and `unlabeled` also start a run, and that run
-  # is metadata-only when it is a body edit or a label other than `ci:heavy` and
+  # is metadata-only when it is a body edit or an added label other than `ci:heavy` and
   # `no-hand-json-growth`, which the no-hand-json check reads (the
   # predicate in the `ci-gate-carry` job): the plan and every lane skip, and
   # `ci-gate-carry` reports `ci-gate / verdict` from the newest real run of the head.
-  # A title or base edit and either of those two labels, added or removed, run for real.
+  # A title or base edit, either of those two labels and every removed label run for real:
+  # the pinned carry fails an `unlabeled` event (ci-workflows ci-gate-carry.yml, not_metadata_only).
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
@@ -83,7 +84,7 @@ concurrency:
     github.event_name == 'pull_request' &&
     !startsWith(github.head_ref, 'release-please--') && (
     (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
-    ((github.event.action == 'labeled' || github.event.action == 'unlabeled')
+    (github.event.action == 'labeled'
       && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth')))
     && format('-carry-{0}', github.run_id) || '') ||
     format('ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
@@ -91,7 +92,7 @@ concurrency:
     github.event_name == 'pull_request' &&
     !startsWith(github.head_ref, 'release-please--') && (
     (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
-    ((github.event.action == 'labeled' || github.event.action == 'unlabeled')
+    (github.event.action == 'labeled'
       && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth'))) }}
 
 jobs:
@@ -103,7 +104,7 @@ jobs:
       github.event_name == 'pull_request' &&
       !startsWith(github.head_ref, 'release-please--') && (
       (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
-      ((github.event.action == 'labeled' || github.event.action == 'unlabeled')
+      (github.event.action == 'labeled'
         && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -2365,7 +2366,7 @@ jobs:
       github.event_name == 'pull_request' &&
       !startsWith(github.head_ref, 'release-please--') && (
       (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
-      ((github.event.action == 'labeled' || github.event.action == 'unlabeled')
+      (github.event.action == 'labeled'
         && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth'))) }}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
     permissions: {}
@@ -2377,7 +2378,7 @@ jobs:
       # The heavy tier verdict runs inside the verdict job, so a run starts no heavy-gate job.
       # No `bot-login`: no PR counts as a release PR here, because the heavy tier runs on a
       # dispatch only and a release PR skips it. The title check is folded in: a title edit is
-      # a real run (one affected-only run per retitle), and a body edit or label carries the
+      # a real run (one affected-only run per retitle), and a body edit or an added label carries the
       # verdict through `ci-gate-carry`, which re-checks the title with the same inputs.
       # pr-title.yml stays for now because the ruleset still requires `pr-title / check`.
       heavy-gate: true
@@ -2398,7 +2399,7 @@ jobs:
       ${{ github.event_name == 'pull_request' &&
       !startsWith(github.head_ref, 'release-please--') && (
       (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
-      ((github.event.action == 'labeled' || github.event.action == 'unlabeled')
+      (github.event.action == 'labeled'
         && github.event.label.name != 'ci:heavy' && github.event.label.name != 'no-hand-json-growth')) }}
     uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate-carry.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
     permissions:
