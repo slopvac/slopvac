@@ -842,7 +842,7 @@ def test_root_jobs_run_for_everything_but_a_draft(workflow, job, context):
     assert runs(load(workflow)["jobs"][job]["if"], context) is True
 
 
-# The shared ci-gate (ci-workflows v3.10.0, ci-gate.yml) reads a draft from this expression.
+# The shared ci-gate (ci-workflows v3.10.1, ci-gate.yml) reads a draft from this expression.
 GATE_DRAFT = "${{ github.event.pull_request.draft == true }}"
 
 
@@ -1217,7 +1217,7 @@ def test_the_other_path_filtered_workflows_list_paths():
 # --- the TypeScript SDK workflow reports one required check ---------------------
 
 CHANGED_FILES = (
-    "sjors-agentic/ci-workflows/actions/changed-files@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60"
+    "sjors-agentic/ci-workflows/actions/changed-files@e88509901a94a20ed66b45d4e8c72f76304d3209"
 )
 
 

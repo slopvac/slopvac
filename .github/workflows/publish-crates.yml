@@ -105,12 +105,12 @@ jobs:
           version: "0.14.0"
           enable-cache: false
 
-      # ci-workflows v3.10.0 package-contents (docs/package-contents.md): the same verdict as the
+      # ci-workflows v3.10.1 package-contents (docs/package-contents.md): the same verdict as the
       # publish job, so a dry-run-only dispatch is checked too. It compiles nothing.
       - name: Check the crate ships no agent or tooling path
         run: >-
           uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-          --from git+https://github.com/sjors-agentic/ci-workflows@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60
+          --from git+https://github.com/sjors-agentic/ci-workflows@e88509901a94a20ed66b45d4e8c72f76304d3209
           ciwf-package-contents --mode block --paths crates/slopvac-plugin
 
       # Builds the packaged crate from its own tarball, exactly what crates.io would get.
@@ -160,12 +160,12 @@ jobs:
           version: "0.14.0"
           enable-cache: false
 
-      # ci-workflows v3.10.0 package-contents (docs/package-contents.md): what `cargo package --list`
+      # ci-workflows v3.10.1 package-contents (docs/package-contents.md): what `cargo package --list`
       # would upload, before the token exchange and either cargo publish. It compiles nothing.
       - name: Check the crate ships no agent or tooling path
         run: >-
           uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-          --from git+https://github.com/sjors-agentic/ci-workflows@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60
+          --from git+https://github.com/sjors-agentic/ci-workflows@e88509901a94a20ed66b45d4e8c72f76304d3209
           ciwf-package-contents --mode block --paths crates/slopvac-plugin
 
       - name: Get a short-lived crates.io token (Trusted Publishing)

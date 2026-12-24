@@ -1655,7 +1655,7 @@ def test_the_nightly_scanners_are_one_static_checks_call():
 
 
 def test_the_secret_history_scan_is_a_part_of_static_checks_not_a_job_of_its_own():
-    # ci-workflows v3.10.0 runs the secrets scan first in static-checks, so a timeout in the
+    # ci-workflows v3.10.1 runs the secrets scan first in static-checks, so a timeout in the
     # supply-chain or security part no longer hides it. The separate job is gone.
     assert "secrets-scan" not in JOBS
     assert JOBS["static-checks"]["with"]["secrets-scan"] == "true"
@@ -3546,7 +3546,7 @@ SLOW_KEYS = frozenset(
         "heavy",
     }
 )
-CI_WORKFLOWS_V3_10_0 = "4ccdc9afefeb4928fd25af620fa42bf3f47bcd60"
+CI_WORKFLOWS_V3_10_1 = "e88509901a94a20ed66b45d4e8c72f76304d3209"
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
 
 
@@ -3652,7 +3652,7 @@ def test_ci_gate_needs_every_plan_key_and_the_planner():
 
 
 def test_ci_gate_is_the_shared_workflow_at_the_v3_5_1_pin_and_reads_the_stages():
-    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_10_0
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_10_1
     assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
     assert "stage" not in GATE["with"]
     assert "stage-gate" not in GATE["with"]
@@ -3663,7 +3663,7 @@ def test_every_ci_workflows_call_in_test_yml_uses_the_v3_5_1_pin():
         n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
     }
     assert calls
-    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_10_0}
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_10_1}
 
 
 @pytest.mark.parametrize("job", sorted(FAST_KEYS))
@@ -4167,7 +4167,7 @@ def carry_context(extra: dict) -> dict:
     return {**PR, **extra}
 
 
-CARRY_FIXTURE = ROOT / "tests" / "fixtures" / "ci-gate-carry.4ccdc9afefeb4928fd25af620fa42bf3f47bcd60.txt"
+CARRY_FIXTURE = ROOT / "tests" / "fixtures" / "ci-gate-carry.e88509901a94a20ed66b45d4e8c72f76304d3209.txt"
 
 
 @functools.cache
@@ -4197,10 +4197,10 @@ def carry_effective_inputs() -> dict:
 
 def callee_rejects(context: dict) -> str:
     """Why the pinned carry fails this event, or "" when it carries it. Runs the vendored
-    `not_metadata_only` (ci-workflows ci-gate-carry.yml at 4ccdc9af, lines 129-155) on the payload
+    `not_metadata_only` (ci-workflows ci-gate-carry.yml at e88509901, lines 131-157) on the payload
     the context describes, with the effective inputs: it keys the PRESENCE of `changes.title` and
     `changes.base`, and a `labeled` event named `heavy-label` (default `ci:heavy`) fails. Its lookup
-    (`candidates` and `look`, lines 168-207) lists runs in GITHUB_REPOSITORY and filters them by
+    (`candidates` and `look`, lines 170-209) lists runs in GITHUB_REPOSITORY and filters them by
     head_repository, and fails a run that names no PR, which a fork PR's run does not, so a fork
     PR cannot carry."""
     if context.get("github.event.pull_request.head.repo.full_name") != context.get("github.repository"):
@@ -4313,7 +4313,7 @@ def test_both_gate_jobs_report_as_ci_gate():
     # the caller job name. The real job has no `name`, so it reports under its id.
     assert CARRY["name"] == "ci-gate"
     assert JOBS["ci-gate"].get("name", "ci-gate") == "ci-gate"
-    assert CARRY["uses"] == SHARED + "ci-gate-carry.yml@" + CI_WORKFLOWS_V3_10_0
+    assert CARRY["uses"] == SHARED + "ci-gate-carry.yml@" + CI_WORKFLOWS_V3_10_1
 
 
 def test_the_carry_job_holds_exactly_actions_and_pull_requests_read():

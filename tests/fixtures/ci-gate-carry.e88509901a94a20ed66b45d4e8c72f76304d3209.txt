@@ -1,4 +1,4 @@
-# Excerpt of .github/workflows/ci-gate-carry.yml at sjors-agentic/ci-workflows 4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 (v3.10.0): lines 27-38 (inputs) and 129-155 (not_metadata_only), then 735-750 (is_release_pr), copied verbatim, indentation removed from the code.
+# Excerpt of .github/workflows/ci-gate-carry.yml at sjors-agentic/ci-workflows e88509901a94a20ed66b45d4e8c72f76304d3209 (v3.10.1): lines 27-38 (inputs) and 131-157 (not_metadata_only), then 769-784 (is_release_pr), copied verbatim, indentation removed from the code.
 # tests/test_ci_routing.py runs the code below as the pinned carry's event validator and fails when this SHA differs from the one pinned in test.yml. Refresh all three when the pin moves.
 ## inputs
 heavy-label:
