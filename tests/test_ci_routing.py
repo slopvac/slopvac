@@ -1469,7 +1469,7 @@ def test_the_nightly_scanners_are_one_static_checks_call():
 
 
 def test_the_secret_history_scan_is_a_part_of_static_checks_not_a_job_of_its_own():
-    # ci-workflows v3.7.0 runs the secrets scan first in static-checks, so a timeout in the
+    # ci-workflows v3.8.0 runs the secrets scan first in static-checks, so a timeout in the
     # supply-chain or security part no longer hides it. The separate job is gone.
     assert "secrets-scan" not in JOBS
     assert JOBS["static-checks"]["with"]["secrets-scan"] == "true"
@@ -3338,7 +3338,7 @@ SLOW_KEYS = frozenset(
         "heavy",
     }
 )
-CI_WORKFLOWS_V3_7_0 = "544f376abd2b5c105f52408287f6cd5b649e809c"
+CI_WORKFLOWS_V3_8_0 = "63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf"
 STAGE_EVENTS = ["pull_request", "merge_group", "workflow_dispatch", "schedule", "push"]
 
 
@@ -3444,7 +3444,7 @@ def test_ci_gate_needs_every_plan_key_and_the_planner():
 
 
 def test_ci_gate_is_the_shared_workflow_at_the_v3_5_1_pin_and_reads_the_stages():
-    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_7_0
+    assert GATE["uses"] == SHARED + "ci-gate.yml@" + CI_WORKFLOWS_V3_8_0
     assert GATE["with"]["stages"] == "${{ needs.changes.outputs.stages }}"
     assert "stage" not in GATE["with"]
     assert "stage-gate" not in GATE["with"]
@@ -3455,7 +3455,7 @@ def test_every_ci_workflows_call_in_test_yml_uses_the_v3_5_1_pin():
         n: j["uses"] for n, j in JOBS.items() if j.get("uses", "").startswith(SHARED)
     }
     assert calls
-    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_7_0}
+    assert {uses.split("@")[1] for uses in calls.values()} == {CI_WORKFLOWS_V3_8_0}
 
 
 @pytest.mark.parametrize("job", sorted(FAST_KEYS))

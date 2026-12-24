@@ -224,6 +224,24 @@ jobs:
           --version "$VERSION" --project slopvac_plugin --sdist
           --wheel-targets-from .github/workflows/wheels.yml
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      # ci-workflows v3.8.0 package-contents (docs/package-contents.md): the same check the
+      # publish-pypi action runs, on the built dist before the upload. It reads the archives only.
+      - name: Check the distributions ship no agent or tooling path
+        env:
+          CIWF_MODE: block
+          CIWF_DIST_DIR: ${{ github.workspace }}/dist
+          PYTHONPATH: ""
+        run: >-
+          uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
+          --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+          python -m ciwf.package_contents dists
+
       # The approval can take hours. A tag moved meanwhile must not publish under
       # its name what the build made from another commit.
       - name: Require the tag to still point at the built commit

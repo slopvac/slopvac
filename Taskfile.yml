@@ -9,6 +9,15 @@
 # Taskfile `vars` and `env`.
 version: "3"
 
+vars:
+  # The same package directories as `package-contents-paths` of the static-checks job in
+  # .github/workflows/test.yml. packages/slopvac-plugin (maturin) is left out: it compiles Rust.
+  PACKAGE_CONTENTS_PATHS: >-
+    crates/frontmatter-spans crates/slopvac-plugin packages/slopvac-plugin-ts
+    packages/slopvac-plugin-ts/npm/darwin-arm64 packages/slopvac-plugin-ts/npm/linux-arm64-gnu
+    packages/slopvac-plugin-ts/npm/linux-x64-gnu packages/slopvac-plugin-ts/npm/linux-x64-musl
+    packages/slopvac-lint
+
 tasks:
   release:
     # The guard covers the environment, not includes: a parent Taskfile that includes this one can run any command anyway.
@@ -232,12 +241,31 @@ tasks:
             examples/validation-plugins/python crates/slopvac-engine/src/rst/driver.py"
             --vulture-whitelist vulture_allowlist.py
 
+  package:contents:
+    desc: What each publishable package would ship; fails on an agent or tooling path (docs/package-contents.md).
+    summary: |
+      Runs the shared `ciwf-package-contents` helper at the pinned ci-workflows release, the code
+      the CI `package-contents` check and the publish-time guards run. It lists with the cargo, npm
+      and uv on PATH (run it as `mise x -- task package:contents` for the pinned node) and
+      publishes nothing. `PACKAGE_CONTENTS` is `block` (default) or `report`, which only warns;
+      `PACKAGE_CONTENTS_ALLOW` is newline-separated globs that are never reported;
+      `PACKAGE_CONTENTS_PATHS` (top of this file) must equal `package-contents-paths` of the
+      static-checks job in `.github/workflows/test.yml`. The pin and date match `complexity-run`.
+    cmds:
+      - >-
+        uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
+        --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+        ciwf-package-contents --mode {{.PACKAGE_CONTENTS | default "block" | shellQuote}}
+        {{if .PACKAGE_CONTENTS_ALLOW}}--allow {{.PACKAGE_CONTENTS_ALLOW | shellQuote}}{{end}}
+        {{if .PACKAGE_CONTENTS_PATHS}}--paths {{.PACKAGE_CONTENTS_PATHS | shellQuote}}{{end}}
+        {{.CLI_ARGS}}
+
   complexity-run:
     internal: true
     cmds:
       - >-
         uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-        --from git+https://github.com/sjors-agentic/ci-workflows@544f376abd2b5c105f52408287f6cd5b649e809c
+        --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
         ciwf-hygiene {{.ARGS}} --limit 15
         --exclude 'packages/slopvac-lint/**' --exclude 'tests/golden/**' --exclude '**/fixtures/**'
         --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_models.py'

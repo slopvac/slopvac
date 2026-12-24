@@ -150,19 +150,19 @@ mod tests {
     const INPUTS: [(&str, &str); 4] = [
         (
             "42ee90646094a5ac7da839e565b6b5a19a0b84d5",
-            include_str!("../tests/fixtures/rv-panic-42ee90646094a5ac7da839e565b6b5a19a0b84d5"),
+            include_str!("testdata/rv-panic-42ee90646094a5ac7da839e565b6b5a19a0b84d5"),
         ),
         (
             "9e3e62e6e7629d4489c7ea332ac18ecfeb2c93b5",
-            include_str!("../tests/fixtures/rv-panic-9e3e62e6e7629d4489c7ea332ac18ecfeb2c93b5"),
+            include_str!("testdata/rv-panic-9e3e62e6e7629d4489c7ea332ac18ecfeb2c93b5"),
         ),
         (
             "ae358202463c02aaf261b42087d94280dfae6c60",
-            include_str!("../tests/fixtures/rv-panic-ae358202463c02aaf261b42087d94280dfae6c60"),
+            include_str!("testdata/rv-panic-ae358202463c02aaf261b42087d94280dfae6c60"),
         ),
         (
             "c62ee67a92057362664d7bb040222c9017d47306",
-            include_str!("../tests/fixtures/rv-panic-c62ee67a92057362664d7bb040222c9017d47306"),
+            include_str!("testdata/rv-panic-c62ee67a92057362664d7bb040222c9017d47306"),
         ),
     ];
 

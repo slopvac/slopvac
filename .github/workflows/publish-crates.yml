@@ -99,6 +99,20 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: python3 scripts/ci/crates_publish_gate.py
 
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      # ci-workflows v3.8.0 package-contents (docs/package-contents.md): the same verdict as the
+      # publish job, so a dry-run-only dispatch is checked too. It compiles nothing.
+      - name: Check the crate ships no agent or tooling path
+        run: >-
+          uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
+          --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+          ciwf-package-contents --mode block --paths crates/slopvac-plugin
+
       # Builds the packaged crate from its own tarball, exactly what crates.io would get.
       - name: cargo publish --dry-run
         run: cargo publish --dry-run --locked -p slopvac-plugin
@@ -139,6 +153,20 @@ jobs:
             echo "$TAG moved to ${current:-nothing}; the dry run checked $SHA" >&2
             exit 1
           fi
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.4"
+          enable-cache: false
+
+      # ci-workflows v3.8.0 package-contents (docs/package-contents.md): what `cargo package --list`
+      # would upload, before the token exchange and either cargo publish. It compiles nothing.
+      - name: Check the crate ships no agent or tooling path
+        run: >-
+          uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
+          --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+          ciwf-package-contents --mode block --paths crates/slopvac-plugin
 
       - name: Get a short-lived crates.io token (Trusted Publishing)
         id: auth

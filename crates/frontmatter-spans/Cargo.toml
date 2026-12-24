@@ -11,6 +11,10 @@ keywords = ["frontmatter", "front-matter", "yaml", "toml", "span"]
 categories = ["parser-implementations", "text-processing"]
 # The workspace default is `false`; the lead publishes this crate by hand.
 publish = true
+# Ship the sources only: the integration tests, their fixtures and the fuzz harness stay in the repository
+# (the package-contents check, docs/package-contents.md). The unit tests of `src/toml.rs` read their
+# fixtures from `src/testdata`, so `cargo test --lib` runs on the packaged crate too.
+include = ["/src/**", "/Cargo.toml", "/README.md", "/LICENSE"]
 
 [dependencies]
 saphyr.workspace = true
