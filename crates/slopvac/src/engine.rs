@@ -43,8 +43,8 @@ use crate::summary::summarize;
 mod messages;
 pub(crate) mod plugin_sets;
 use messages::{EngineMessage, InputPhrase};
-use plugin_sets::{PluginSets, SetInfo, config_file};
 pub use messages::{message_entries, phrase_entries};
+use plugin_sets::{PluginSets, SetInfo, config_file};
 
 /// What the CLI asks the engine to lint.
 #[derive(Debug, Clone, Default)]
@@ -342,7 +342,8 @@ impl Run {
                 self.incomplete
                     .push(crate::rule_catalog::content_error(&data));
             }
-            self.notices.push(crate::rule_catalog::content_notice(&data));
+            self.notices
+                .push(crate::rule_catalog::content_notice(&data));
         }
         let mut ignored = Vec::new();
         for notice in sets.catalogs().flat_map(Catalog::settings_ignored) {
@@ -852,7 +853,10 @@ fn not_applied_once(sets: &PluginSets) -> Vec<slopvac_model::PluginContentNotApp
 }
 
 /// One line per plugin, after the inputs, with the text of the lint notice.
-fn content_lines(not_applied: &[slopvac_model::PluginContentNotAppliedNoticeData], text: &mut String) {
+fn content_lines(
+    not_applied: &[slopvac_model::PluginContentNotAppliedNoticeData],
+    text: &mut String,
+) {
     for data in not_applied {
         if !text.is_empty() {
             text.push('\n');
@@ -890,7 +894,8 @@ fn prepare(
         .offline(request.offline)
         .with_reporter(request.reporter.clone())
         .with_upgrade(request.upgrade.clone());
-    let (sets, targets) = plugin_sets(request, &configs, root_config.as_deref(), &plugins, purpose)?;
+    let (sets, targets) =
+        plugin_sets(request, &configs, root_config.as_deref(), &plugins, purpose)?;
     if purpose == Purpose::Match {
         run.refusal = out_names_input(request, &targets);
         if run.refusal.is_some() {
@@ -970,7 +975,8 @@ fn names_code_route(config: &LoadedConfig) -> bool {
 
 /// Each config that loads and that an input or a validated directory of the run reaches, once,
 /// in the order of its first contributor: standard input, then the files of each target in
-/// order, skipping a file that its config excludes, then the validated directories.
+/// order, skipping a file that its config excludes or that the diff scope leaves out, then the
+/// validated directories.
 fn reached_configs(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
@@ -991,6 +997,7 @@ fn reached_configs(
     for (_, resolved) in targets.iter().flatten().flat_map(|found| &found.files) {
         if let Ok(Some((config, rel))) = config_for_file(configs, &request.root, &resolved.path)
             && !config.is_excluded(&rel)
+            && crate::diff_scope::in_scope(request, &resolved.path)
         {
             add(config);
         }
@@ -2641,7 +2648,14 @@ fn lint_items(
             Err(err) => return failed(request, run, &err),
         };
         refused_terms.extend(engine.refused_terms().iter().cloned());
-        pass.lint_set(rules, &engine, indexes, &mut items, &mut documents, &mut run);
+        pass.lint_set(
+            rules,
+            &engine,
+            indexes,
+            &mut items,
+            &mut documents,
+            &mut run,
+        );
     }
     run.notices
         .extend(slopvac_engine::Engine::term_exemption_notice(

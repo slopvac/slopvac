@@ -17,11 +17,11 @@ use slopvac_plugins::lock::{ConfiguredSource, SourceKind};
 
 use slopvac_plugin_loader::SyncedError;
 
+use crate::engine::plugin_sets::ConfigKey;
 use crate::errors::CliError;
 use crate::lint_settings::{DocumentBlocks, DocumentLayers};
 use crate::plugin_author::Loaded;
 use crate::plugin_loader::LoadRefusal;
-use crate::engine::plugin_sets::ConfigKey;
 use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 
 /// The loaders of a lint run, as `slopvac validate` checks the files a config names.

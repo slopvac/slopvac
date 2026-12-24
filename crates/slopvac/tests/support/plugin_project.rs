@@ -153,7 +153,8 @@ impl Tree {
         for plugin in plugins {
             let id = plugin.id;
             let digest = self.plugin(&format!("{project}/plugins/{id}"), plugin, trusted);
-            let requires: Vec<String> = plugin.requires.iter().map(|r| format!("\"{r}\"")).collect();
+            let requires: Vec<String> =
+                plugin.requires.iter().map(|r| format!("\"{r}\"")).collect();
             write!(
                 lock,
                 "\n[[plugins]]\nid = \"{id}\"\nkind = \"data\"\nversion = \"{}\"\n\

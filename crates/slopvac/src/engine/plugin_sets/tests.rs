@@ -170,7 +170,10 @@ fn two_sets_build_two_catalogues_and_share_the_core() {
     assert_ne!(ia, ib);
     assert!(Arc::ptr_eq(&a.sets()[0], &b.sets()[0]), "one core rule set");
     assert_eq!(plugin_jit(a, "alpha").len(), 1);
-    assert!(plugin_jit(a, "beta").is_empty(), "a takes no rule of b's plugin");
+    assert!(
+        plugin_jit(a, "beta").is_empty(),
+        "a takes no rule of b's plugin"
+    );
     assert_eq!(plugin_jit(b, "beta").len(), 1);
 }
 
@@ -210,7 +213,11 @@ fn two_sets_past_the_run_jit_allowance_still_lint() {
         // A target without a JIT has no allowance to share.
         return;
     }
-    let size = b_alone.sets().iter().find(|s| s.pack().as_str() == "beta").unwrap();
+    let size = b_alone
+        .sets()
+        .iter()
+        .find(|s| s.pack().as_str() == "beta")
+        .unwrap();
     let jit = size.rules().next().unwrap().matcher().unwrap().jit_size() as u64;
     let mut limits = Limits::default();
     // Room for one of the two patterns' JIT code, not both.
@@ -220,11 +227,27 @@ fn two_sets_past_the_run_jit_allowance_still_lint() {
     let both = prepared(&tree, limits, &["a", "b"]);
 
     let (_, b_alone) = alone.of(Some(&tree.config("b"))).unwrap();
-    assert_eq!(plugin_jit(b_alone, "beta"), [true], "b alone fits the allowance");
+    assert_eq!(
+        plugin_jit(b_alone, "beta"),
+        [true],
+        "b alone fits the allowance"
+    );
     let (_, a) = both.of(Some(&tree.config("a"))).unwrap();
     let (_, b) = both.of(Some(&tree.config("b"))).unwrap();
     assert_eq!(plugin_jit(a, "alpha"), [true]);
-    assert_eq!(plugin_jit(b, "beta"), [false], "b after a runs on the interpreter");
+    assert_eq!(
+        plugin_jit(b, "beta"),
+        [false],
+        "b after a runs on the interpreter"
+    );
+    // The interpreted pattern still matches.
+    let beta = b
+        .sets()
+        .iter()
+        .find(|s| s.pack().as_str() == "beta")
+        .unwrap();
+    let matcher = beta.rules().next().unwrap().matcher().unwrap();
+    assert_eq!(matcher.is_match("the betawords here").ok(), Some(true));
 }
 
 /// A run loads the plugins of at most [`MAX_PLUGIN_SETS`] configs: the next config is refused
@@ -249,7 +272,7 @@ fn a_config_past_the_plugin_sets_limit_is_refused() {
             lock: String::new(),
         };
         sets.loads
-            .insert(key, Err(crate::errors::CliError::new("x", "y")));
+            .insert(key, Err(super::plugin_sets_exceeded("other")));
     }
 
     tree.run(|| sets.prepare(Some(&tree.config("a")), &|_| "a/slopvac.toml".to_owned()));

@@ -179,7 +179,11 @@ impl PluginSets {
 
     /// Build the catalogue of `config` unless the run has it. A config is built once, in the
     /// order the run first meets it; `shown` names a config file in a refusal.
-    pub(crate) fn prepare(&mut self, config: Option<&LoadedConfig>, shown: &dyn Fn(&Path) -> String) {
+    pub(crate) fn prepare(
+        &mut self,
+        config: Option<&LoadedConfig>,
+        shown: &dyn Fn(&Path) -> String,
+    ) {
         if self.single {
             return;
         }
@@ -193,7 +197,11 @@ impl PluginSets {
 
     /// The catalogue of `config`: the core one for a config with no plugin and no `[formats]`,
     /// else one of its own.
-    fn build(&mut self, config: &LoadedConfig, shown: &dyn Fn(&Path) -> String) -> Result<usize, CliError> {
+    fn build(
+        &mut self,
+        config: &LoadedConfig,
+        shown: &dyn Fn(&Path) -> String,
+    ) -> Result<usize, CliError> {
         let plugins = RunPlugins::of(Some(config))?
             .offline(self.offline)
             .with_upgrade(self.upgrade.clone());
@@ -300,5 +308,9 @@ fn plugin_sets_exceeded(shown: &str) -> CliError {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, reason = "test code: a panic is a failed test")]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test code: a panic is a failed test"
+)]
 mod tests;

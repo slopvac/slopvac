@@ -47,12 +47,28 @@ fn nested_plugins_give_each_file_its_own_rules() {
         let run = tree.lint(cwd, &[a, b]);
         // A plugin finding is a warning, which leaves the gate passed.
         assert_eq!(run.code, Some(0), "{}: {}", cwd, run.report);
-        let shown = |p: &str| run.report["documents"].as_array().unwrap().iter().any(|d| d["path"] == p);
-        let (a_shown, b_shown) = if shown(a) { (a, b) } else {
+        let shown = |p: &str| {
+            run.report["documents"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["path"] == p)
+        };
+        let (a_shown, b_shown) = if shown(a) {
+            (a, b)
+        } else {
             ("<external>/x.md", "<external>/y.md")
         };
-        assert_eq!(found(&run, a_shown), [pair("alpha:c.r0", "alpha 1.0.0")], "{cwd}");
-        assert_eq!(found(&run, b_shown), [pair("beta:c.r0", "beta 1.0.0")], "{cwd}");
+        assert_eq!(
+            found(&run, a_shown),
+            [pair("alpha:c.r0", "alpha 1.0.0")],
+            "{cwd}"
+        );
+        assert_eq!(
+            found(&run, b_shown),
+            [pair("beta:c.r0", "beta 1.0.0")],
+            "{cwd}"
+        );
     }
 }
 
@@ -67,17 +83,34 @@ fn fs_dir(tree: &Tree, rel: &str) {
 fn a_failed_set_leaves_the_inputs_of_other_configs_linted() {
     let tree = Tree::new();
     tree.data_project("a", "alpha", "alphaword");
-    tree.project("b", "", &["beta"], &[Plugin::new("beta", "betaword")], false);
+    tree.project(
+        "b",
+        "",
+        &["beta"],
+        &[Plugin::new("beta", "betaword")],
+        false,
+    );
     tree.write("a/x.md", DOC);
     tree.write("b/y.md", DOC);
     tree.write("b/z.md", DOC);
 
-    for operands in [["a/x.md", "b/y.md", "b/z.md"], ["b/y.md", "b/z.md", "a/x.md"]] {
+    for operands in [
+        ["a/x.md", "b/y.md", "b/z.md"],
+        ["b/y.md", "b/z.md", "a/x.md"],
+    ] {
         let run = tree.lint(".", &operands);
         assert_eq!(run.code, Some(2), "{}", run.report);
         assert_eq!(found(&run, "a/x.md"), [pair("alpha:c.r0", "alpha 1.0.0")]);
-        assert!(!run.has_doc("b/y.md") && !run.has_doc("b/z.md"), "{}", run.report);
-        let untrusted = run.codes().iter().filter(|c| *c == "plugin-untrusted").count();
+        assert!(
+            !run.has_doc("b/y.md") && !run.has_doc("b/z.md"),
+            "{}",
+            run.report
+        );
+        let untrusted = run
+            .codes()
+            .iter()
+            .filter(|c| *c == "plugin-untrusted")
+            .count();
         assert_eq!(untrusted, 1, "one failure for the config: {}", run.report);
     }
 }
@@ -105,11 +138,17 @@ fn a_shared_top_plugin_with_different_requirements_uses_each_closure() {
         assert_eq!(run.code, Some(0), "{}", run.report);
         assert_eq!(
             found(&run, "a/doc.md"),
-            [pair("alpha:c.r0", "alpha 1.0.0"), pair("beta:c.r0", "beta 1.0.0")]
+            [
+                pair("alpha:c.r0", "alpha 1.0.0"),
+                pair("beta:c.r0", "beta 1.0.0")
+            ]
         );
         assert_eq!(
             found(&run, "b/doc.md"),
-            [pair("alpha:c.r0", "alpha 1.0.0"), pair("beta:c.r0", "beta 2.0.0")]
+            [
+                pair("alpha:c.r0", "alpha 1.0.0"),
+                pair("beta:c.r0", "beta 2.0.0")
+            ]
         );
     }
 }
@@ -144,7 +183,8 @@ fn a_provenance_refusal_in_one_config_survives_a_clean_load_in_another() {
         assert_eq!(found(&run, "a/doc.md"), [pair("beta:c.r0", "beta 1.0.0")]);
         assert!(!run.has_doc("b/doc.md"), "{}", run.report);
         assert!(
-            run.codes().contains(&"lock-provenance-downgrade".to_owned()),
+            run.codes()
+                .contains(&"lock-provenance-downgrade".to_owned()),
             "{}",
             run.report
         );
@@ -156,8 +196,14 @@ fn a_provenance_refusal_in_one_config_survives_a_clean_load_in_another() {
 #[test]
 fn config_warnings_keep_their_directory_order() {
     let tree = Tree::new();
-    tree.write("a/slopvac.toml", "schema_version = 3\n[rules]\n\"core:nope.a\" = \"off\"\n");
-    tree.write("b/slopvac.toml", "schema_version = 3\n[rules]\n\"core:nope.b\" = \"off\"\n");
+    tree.write(
+        "a/slopvac.toml",
+        "schema_version = 3\n[rules]\n\"core:nope.a\" = \"off\"\n",
+    );
+    tree.write(
+        "b/slopvac.toml",
+        "schema_version = 3\n[rules]\n\"core:nope.b\" = \"off\"\n",
+    );
     tree.write("a/y.md", "# Title\n");
     tree.write("b/x.md", "# Title\n");
 
@@ -226,7 +272,15 @@ fn explain_config_names_the_plugin_set_of_each_input() {
 
     let run = tree.run(
         ".",
-        &["lint", "--explain-config", "--format", "json", "a/x.md", "b/y.md", "c/z.md"],
+        &[
+            "lint",
+            "--explain-config",
+            "--format",
+            "json",
+            "a/x.md",
+            "b/y.md",
+            "c/z.md",
+        ],
     );
 
     assert_eq!(run.code, Some(0), "{}", run.text);
@@ -261,14 +315,26 @@ fn validate_two_documents_from_outside_both_projects_checks_each_genre_against_i
         };
         tree.project(project, "", &[id], &[plugin], true);
     }
-    tree.write("a/x.md", "---\nslopvac:\n  v: 3\n  genre: alpha:g\n---\n# Title\n");
-    tree.write("b/y.md", "---\nslopvac:\n  v: 3\n  genre: beta:g\n---\n# Title\n");
+    tree.write(
+        "a/x.md",
+        "---\nslopvac:\n  v: 3\n  genre: alpha:g\n---\n# Title\n",
+    );
+    tree.write(
+        "b/y.md",
+        "---\nslopvac:\n  v: 3\n  genre: beta:g\n---\n# Title\n",
+    );
     fs_dir(&tree, "third");
 
     let own = tree.run("third", &["validate", "../a/x.md", "../b/y.md"]);
     let forced = tree.run(
         "third",
-        &["validate", "--config", "../a/slopvac.toml", "../a/x.md", "../b/y.md"],
+        &[
+            "validate",
+            "--config",
+            "../a/slopvac.toml",
+            "../a/x.md",
+            "../b/y.md",
+        ],
     );
 
     assert_eq!(own.code, Some(0), "{}", own.text);
@@ -331,8 +397,14 @@ fn validate_from_a_broken_cwd_checks_a_plugin_genre_without_a_route_preflight() 
              digest = \"{stub}\"\n"
         ),
     );
-    tree.write("p/x.md", "---\nslopvac:\n  v: 3\n  genre: alpha:g\n---\n# Title\n");
-    tree.write("p/y.md", "---\nslopvac:\n  v: 3\n  genre: nosuch:g\n---\n# Title\n");
+    tree.write(
+        "p/x.md",
+        "---\nslopvac:\n  v: 3\n  genre: alpha:g\n---\n# Title\n",
+    );
+    tree.write(
+        "p/y.md",
+        "---\nslopvac:\n  v: 3\n  genre: nosuch:g\n---\n# Title\n",
+    );
 
     let good = tree.run("cwd", &["validate", "../p/x.md"]);
     let control = tree.run("cwd", &["validate", "../p/y.md"]);
@@ -353,7 +425,10 @@ fn slice3_review_reads_the_working_directory_config() {
         "schema_version = 3\n\n[review]\nauthor_model = \"claude-sonnet-5-5\"\n",
     );
     tree.write("p/slopvac.toml", "schema_version = 3\n");
-    tree.write("p/old.md", "# Cache\n\nThe cache holds 10 entries. It evicts the oldest entry first.\n");
+    tree.write(
+        "p/old.md",
+        "# Cache\n\nThe cache holds 10 entries. It evicts the oldest entry first.\n",
+    );
     tree.write(
         "p/new.md",
         "# Cache\n\nThe cache holds 20 entries. It evicts the least recently used entry first.\n",

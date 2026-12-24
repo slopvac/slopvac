@@ -267,7 +267,11 @@ impl Checked<'_> {
     /// Check the config of each directory operand of `paths`, as lint checks it, even when the
     /// walk reaches no document under it.
     fn dir_operands(&mut self, paths: &[PathBuf], discovery: &Discovery<'_>, report: &mut Report) {
-        for dir in paths.iter().map(|p| self.cwd.join(p)).filter(|p| p.is_dir()) {
+        for dir in paths
+            .iter()
+            .map(|p| self.cwd.join(p))
+            .filter(|p| p.is_dir())
+        {
             if let Ok(Some(c)) = nearest_or_report(discovery, &dir, report) {
                 self.once(&c, report);
             }
