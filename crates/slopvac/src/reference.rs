@@ -22,7 +22,7 @@ use serde::Serialize;
 use slopvac_engine::{disable_directive, enable_directive};
 use slopvac_fs::{InputKind, MAX_DOCUMENT_BYTES, ReadOptions, WriteOptions};
 use slopvac_messages::Catalog as _;
-use slopvac_model::CategoryName;
+use slopvac_model::{CategoryName, NonEmptyString};
 use slopvac_rules::{LoadedCategory, LoadedRule, Match, MatchKind};
 
 use crate::cli_messages::{CliPhrase, IoMessage};
@@ -512,6 +512,17 @@ fn ships_as(rule: &LoadedRule, ships_off: bool) -> String {
     }
 }
 
+/// The What, Why and Fix items of `r`, each when the rule states it.
+fn guidance(r: &slopvac_rules::Rule) -> impl Iterator<Item = String> {
+    [
+        ("What", r.what.as_ref().map(NonEmptyString::as_str)),
+        ("Why", r.why.as_ref().map(NonEmptyString::as_str)),
+        ("Fix", r.fix.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(label, text)| text.map(|t| format!("- **{label}.** {}", clean(t))))
+}
+
 /// The section of `rule`.
 fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
     let r = rule.rule();
@@ -549,9 +560,7 @@ fn rule_section(rule: &LoadedRule, ships_off: bool) -> Vec<String> {
         }
         lines.push(format!("- **Contexts.** {}", parts.join("; ")));
     }
-    if let Some(fix) = &r.fix {
-        lines.push(format!("- **Fix.** {}", clean(fix)));
-    }
+    lines.extend(guidance(r));
     if let Some(exceptions) = &r.exceptions {
         let names: Vec<String> = exceptions.iter().map(|e| format!("`{}`", e.name)).collect();
         lines.push(format!(

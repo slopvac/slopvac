@@ -407,6 +407,8 @@ pub struct Finding {
     severity: Severity,
     /// Message.
     message: NonEmptyString,
+    /// What the flagged text costs the reader, from the rule's `why`.
+    why: Option<NonEmptyString>,
     /// Display position of the start.
     start: LineCol,
     /// Byte range and end position; absent for whole-document findings.
@@ -449,6 +451,7 @@ impl Finding {
     ///     category: CategoryName::new("cat").unwrap(),
     ///     severity: Severity::Warning,
     ///     message: NonEmptyString::new("m").unwrap(),
+    ///     why: None,
     ///     start: LineCol::new(1, 1).unwrap(),
     ///     extent: None,
     ///     contexts: Contexts::default(),
@@ -475,6 +478,7 @@ impl Finding {
             category,
             severity,
             message,
+            why: None,
             start,
             extent: None,
             contexts: Contexts::default(),
@@ -511,6 +515,13 @@ impl Finding {
     #[must_use]
     pub fn with_provenance(mut self, provenance: Option<RuleProvenance>) -> Self {
         self.provenance = provenance;
+        self
+    }
+
+    /// Set what the flagged text costs the reader, from the rule's `why`.
+    #[must_use]
+    pub fn with_why(mut self, why: Option<NonEmptyString>) -> Self {
+        self.why = why;
         self
     }
 
@@ -574,6 +585,12 @@ impl Finding {
     #[must_use]
     pub fn message(&self) -> &NonEmptyString {
         &self.message
+    }
+
+    /// What the flagged text costs the reader, from the rule's `why`.
+    #[must_use]
+    pub fn why(&self) -> Option<&NonEmptyString> {
+        self.why.as_ref()
     }
 
     /// Display position of the start.
@@ -674,6 +691,15 @@ struct FindingWire {
     severity: Severity,
     /// Message.
     message: NonEmptyString,
+    /// What the flagged text costs the reader, from the rule's `why`. Absent when the rule
+    /// states none.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present"
+    )]
+    #[schemars(transform = absent_not_null)]
+    why: Option<NonEmptyString>,
     /// Byte range; absent for whole-document findings.
     #[serde(
         default,
@@ -763,6 +789,7 @@ impl TryFrom<FindingWire> for Finding {
         .with_contexts(w.contexts)
         .with_matched_text(w.matched_text)
         .with_provenance(w.provenance)
+        .with_why(w.why)
         .with_fix(w.fix)?
         .with_origin(w.origin)
     }
@@ -776,6 +803,7 @@ impl From<Finding> for FindingWire {
             category: f.category,
             severity: f.severity,
             message: f.message,
+            why: f.why,
             span: f.extent.map(|e| e.span),
             line: f.start.line(),
             column: f.start.column(),

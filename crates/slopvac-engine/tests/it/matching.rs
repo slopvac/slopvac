@@ -868,3 +868,17 @@ fn implementation_leak_is_silent_in_table_rows_and_reports_the_paragraph() {
         .collect();
     assert_eq!(leaks, [(9, 40)]);
 }
+
+#[rstest]
+#[case::with_a_why(json!({"why": "The word hides the action."}), Some("The word hides the action."))]
+#[case::without_one(json!({}), None)]
+fn a_finding_carries_its_rules_why(#[case] extra: serde_json::Value, #[case] why: Option<&str>) {
+    let e = engine(&[tokens("dull", "leverage", &extra)]);
+    let doc = lint(&e, "Please leverage the tool.\n");
+    let found: Vec<_> = doc
+        .findings
+        .iter()
+        .map(|f| f.why().map(slopvac_model::NonEmptyString::as_str))
+        .collect();
+    assert_eq!(found, [why]);
+}

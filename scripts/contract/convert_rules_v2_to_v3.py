@@ -460,8 +460,11 @@ def _sha256(text: str) -> str:
 
 # The rule keys an override may set whole. `match` and `citation` have their own entries.
 OVERRIDE_RULE_FIELDS = frozenset(
-    {"contexts", "exceptions", "allowlist", "examples", "message"}
+    {"contexts", "exceptions", "allowlist", "examples", "message", "what", "why"}
 )
+# The 3.x-only rule keys that the 2.x YAML never has: an override adds them, guarded by the
+# hash of an absent value.
+OVERRIDE_TEXT_FIELDS = frozenset({"message", "what", "why"})
 OVERRIDE_MATCH_FIELDS = frozenset({"substitutions"})
 
 
@@ -477,9 +480,9 @@ def _guarded_value(key: str, name: str, entry: dict, current: dict) -> object:
             f"{key}: the converted {name} no longer matches its 3.x override"
         )
     value = entry["value"]
-    if name == "message" and not (isinstance(value, str) and value.strip()):
+    if name in OVERRIDE_TEXT_FIELDS and not (isinstance(value, str) and value.strip()):
         raise ConversionError(
-            f"{key}: the 3.x message override is null or empty; the converter requires nonblank text"
+            f"{key}: the 3.x {name} override is null or empty; the converter requires nonblank text"
         )
     return value
 
@@ -525,6 +528,18 @@ def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
         if name not in OVERRIDE_RULE_FIELDS:
             raise ConversionError(f"{key}: field {name!r} cannot be overridden")
         out[name] = _guarded_value(key, name, entry, out)
+    return _reasons_after_message(out)
+
+
+def _reasons_after_message(rule: dict[str, object]) -> dict[str, object]:
+    """``rule`` with ``what`` and ``why``, when it has them, right after ``message``."""
+    reasons = {k: rule[k] for k in ("what", "why") if k in rule}
+    out: dict[str, object] = {}
+    for name, value in rule.items():
+        if name not in reasons:
+            out[name] = value
+        if name == "message":
+            out.update(reasons)
     return out
 
 
@@ -621,7 +636,7 @@ def convert_dir(rules_dir: Path) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--rules-dir", type=Path, default=DEFAULT_RULES_DIR)
     parser.add_argument("--tiers-out", type=Path)

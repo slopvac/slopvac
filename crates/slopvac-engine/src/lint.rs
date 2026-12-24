@@ -2131,6 +2131,8 @@ struct Candidate<'r> {
     category: CategoryName,
     severity: Severity,
     message: String,
+    /// The rule's `why`, which the finding carries.
+    why: Option<&'r NonEmptyString>,
     span: Span,
     matched_text: String,
     ai_signal: AiSignal,
@@ -2287,6 +2289,7 @@ impl Run<'_> {
             version: None,
             source: None,
         }))
+        .with_why(c.why.cloned())
         .with_fix(c.fix)
         .map_err(EngineError::from)
     }
@@ -2635,7 +2638,8 @@ impl Run<'_> {
                         pack: set.pack().clone(),
                         version: None,
                         source: None,
-                    })),
+                    }))
+                    .with_why(rule.why.clone()),
                 );
             }
         }
@@ -2724,6 +2728,7 @@ impl Run<'_> {
                             .join(" "),
                         span,
                         matched_text: text.to_owned(),
+                        why: rule.why.as_ref(),
                         ai_signal: rule.ai_signal,
                         fix: None,
                         extra_context: None,
@@ -2816,6 +2821,7 @@ impl Run<'_> {
             ),
             span,
             matched_text: shown.to_owned(),
+            why: rule.why.as_ref(),
             ai_signal: rule.ai_signal,
             fix,
             extra_context: None,
@@ -3238,6 +3244,7 @@ impl Run<'_> {
             message,
             span,
             matched_text: matched,
+            why: rule.and_then(|r| r.why.as_ref()),
             ai_signal: rule.map_or(AiSignal::None, |r| r.ai_signal),
             fix: None,
             extra_context: Some(slopvac_diagrams::CONTEXT),
@@ -3311,6 +3318,7 @@ impl Run<'_> {
                     span: invalid.span,
                     matched_text: self.input.source[invalid.span.start()..invalid.span.end()]
                         .to_owned(),
+                    why: None,
                     ai_signal: AiSignal::None,
                     fix: None,
                     extra_context: None,

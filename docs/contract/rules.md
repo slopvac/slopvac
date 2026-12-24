@@ -40,6 +40,16 @@ A judgement rule produces no finding.
 Its severity is `suggestion` when present, and it declares no `exceptions` and no `cases`.
 The schema enforces all three.
 
+## What and why
+
+A rule may state `what`, one sentence on what it flags, and `why`, one or two sentences on what the flagged text costs the reader.
+Both are optional, and a plugin rule may set them too.
+Neither holds a semicolon.
+`slopvac explain` and the rule's page show them in the order what, why, examples, fix.
+A rule with neither field keeps its fix right after its message.
+Each finding of a rule with a `why` carries it in the JSON report.
+The `citation` note keeps only the source and the implementation detail.
+
 ## The `match` block
 
 `match.kind` selects the one allowed shape. Each kind forbids the payload keys of the others.

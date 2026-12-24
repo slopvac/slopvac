@@ -540,11 +540,27 @@ fn rule_block(rule: &LoadedRule, sev: &Levels) -> Vec<String> {
         None => InspectMessage::MdMessage.then(&clean(&message_text(r.message.as_str()))),
     };
     lines.push(described);
-    if let Some(fix) = &r.fix {
-        lines.push(InspectMessage::MdFix.then(&clean(fix)));
+    // A rule that states what it flags and why reads what, why, examples, then fix. Any
+    // other rule keeps the fix right after its message.
+    let reasoned = r.what.is_some() || r.why.is_some();
+    if let Some(what) = &r.what {
+        lines.push(InspectMessage::MdWhat.then(&clean(what.as_str())));
+    }
+    if let Some(why) = &r.why {
+        lines.push(InspectMessage::MdWhy.then(&clean(why.as_str())));
+    }
+    let fix = r
+        .fix
+        .as_deref()
+        .map(|f| InspectMessage::MdFix.then(&clean(f)));
+    if !reasoned {
+        lines.extend(fix.clone());
     }
     for (i, example) in r.examples().iter().enumerate() {
         lines.extend(example_lines(i + 1, example));
+    }
+    if reasoned {
+        lines.extend(fix);
     }
     if let Some(exceptions) = &r.exceptions {
         let names: Vec<_> = exceptions.iter().map(|e| format!("`{}`", e.name)).collect();
@@ -627,6 +643,44 @@ fn explain_in(
     emit(out, &text)
 }
 
+/// The `What:` and `Why:` lines of `explain`, each when the rule states it.
+fn explain_reasons(out: &mut String, r: &slopvac_rules::Rule) {
+    if let Some(what) = &r.what {
+        let _ = writeln!(out, "\n{}", InspectMessage::ExplainWhat.then(what.as_str()));
+    }
+    if let Some(why) = &r.why {
+        let _ = writeln!(out, "\n{}", InspectMessage::ExplainWhy.then(why.as_str()));
+    }
+}
+
+/// The `Fix:` line of `explain`, unless the message already says it.
+fn explain_fix(out: &mut String, r: &slopvac_rules::Rule) {
+    if let Some(fix) = &r.fix
+        && !message_text(r.message.as_str())
+            .to_lowercase()
+            .contains(&fix.trim_end_matches('.').to_lowercase())
+    {
+        let _ = writeln!(out, "\n{}", InspectMessage::ExplainFix.then(fix));
+    }
+}
+
+/// The examples of `explain`, as `-` bad and `+` good lines.
+fn explain_examples(out: &mut String, r: &slopvac_rules::Rule) {
+    if r.examples().is_empty() {
+        return;
+    }
+    let _ = writeln!(out, "\n{}", InspectMessage::ExplainExamples.text());
+    for e in r.examples() {
+        let _ = writeln!(out, "  - {}", e.bad);
+        if let Some(good) = e.good.as_deref().filter(|g| !g.is_empty()) {
+            let _ = writeln!(out, "  + {good}");
+        }
+        if let Some(note) = &e.note {
+            let _ = writeln!(out, "    {note}");
+        }
+    }
+}
+
 fn explain_text(rule: &LoadedRule, sev: &Levels) -> String {
     let r = rule.rule();
     let mut out = String::new();
@@ -647,12 +701,13 @@ fn explain_text(rule: &LoadedRule, sev: &Levels) -> String {
         let _ = writeln!(out, "{}", configured.text());
     }
     let _ = writeln!(out, "\n{}", message_text(r.message.as_str()));
-    if let Some(fix) = &r.fix
-        && !message_text(r.message.as_str())
-            .to_lowercase()
-            .contains(&fix.trim_end_matches('.').to_lowercase())
-    {
-        let _ = writeln!(out, "\n{}", InspectMessage::ExplainFix.then(fix));
+    // A rule that states what it flags and why reads what, why, examples, then fix. Any
+    // other rule keeps the fix right after its message.
+    let reasoned = r.what.is_some() || r.why.is_some();
+    if reasoned {
+        explain_reasons(&mut out, r);
+    } else {
+        explain_fix(&mut out, r);
     }
     if let Some(q) = question_of(rule) {
         let _ = writeln!(out, "\n{}", InspectMessage::ExplainQuestion.then(q));
@@ -667,17 +722,9 @@ fn explain_text(rule: &LoadedRule, sev: &Levels) -> String {
             let _ = writeln!(out, "\n  {s}");
         }
     }
-    if !r.examples().is_empty() {
-        let _ = writeln!(out, "\n{}", InspectMessage::ExplainExamples.text());
-        for e in r.examples() {
-            let _ = writeln!(out, "  - {}", e.bad);
-            if let Some(good) = e.good.as_deref().filter(|g| !g.is_empty()) {
-                let _ = writeln!(out, "  + {good}");
-            }
-            if let Some(note) = &e.note {
-                let _ = writeln!(out, "    {note}");
-            }
-        }
+    explain_examples(&mut out, r);
+    if reasoned {
+        explain_fix(&mut out, r);
     }
     let source = InspectMessage::ExplainSource.then(&source_line(rule));
     let _ = writeln!(out, "\n{source}");
@@ -949,5 +996,121 @@ mod tests {
             "{message}"
         );
         assert!(!message.contains("loud"), "{message}");
+    }
+
+    /// A rule set of the plugin `acme`, which has no pages, with a category `cat` that holds
+    /// `plain`, a rule with no `what` or `why`, and `reasoned`, the same rule with both.
+    fn reasoned_catalog() -> Catalog {
+        let rule = |id: &str, reasons: &str| {
+            format!(
+                r#"{{"id":"{id}","name":"Cut the word","message":"word: {{match}} -- it pads. Cut it.",
+                {reasons}"severity":"warning","scope":"prose",
+                "match":{{"kind":"tokens","tokens":["zzz"]}},"fix":"Delete the word.",
+                "examples":[{{"bad":"a zzz b","good":"a b"}}],
+                "ai_signal":"none","ai_signal_source":"unmeasured","citation":{{"source":"S."}}}}"#
+            )
+        };
+        let text = format!(
+            r#"{{"schema_version":3,"id":"cat","title":"T","description":"D","rules":[{},{}]}}"#,
+            rule("plain", ""),
+            rule(
+                "reasoned",
+                r#""what":"Flags the word zzz.","why":"The word pads the sentence.","#
+            )
+        );
+        let set = RuleSet::from_sources(
+            &PackId::new("acme").unwrap(),
+            [(PathBuf::from("cat.json"), text)],
+            &CompileOptions::default(),
+        )
+        .expect("loads");
+        Catalog::from_sets(vec![set])
+    }
+
+    fn explained(id: &str, format: &str) -> String {
+        let words = ["slopvac", "explain", id, "--format", format];
+        let matches = crate::cli::command().try_get_matches_from(words).unwrap();
+        let (_, m) = matches.subcommand().unwrap();
+        let catalog = reasoned_catalog();
+        let sev = Levels::from(Severities::unconfigured().for_catalog(&catalog));
+        let mut out = Vec::new();
+        explain_in(&catalog, &sev, m, &mut out).unwrap();
+        String::from_utf8(out).unwrap()
+    }
+
+    /// The text `explain` prints for a rule of [`reasoned_catalog`] with the lines in
+    /// `middle` between the facts and the source.
+    fn explain_golden(id: &str, middle: &str) -> String {
+        format!(
+            "acme:cat.{id} -- Cut the word\nkind: tokens   severity: warning   scope: prose\n\n\
+             word: <match> -- it pads. Cut it.\n{middle}\nSource: S.\n"
+        )
+    }
+
+    #[test]
+    fn explain_text_of_a_rule_without_what_or_why_keeps_the_fix_before_the_examples() {
+        let middle = "\nFix: Delete the word.\n\nExamples\n  - a zzz b\n  + a b\n";
+        assert_eq!(
+            explained("acme:cat.plain", "text"),
+            explain_golden("plain", middle)
+        );
+    }
+
+    #[test]
+    fn explain_text_reads_what_why_examples_then_fix() {
+        let middle = "\nWhat: Flags the word zzz.\n\nWhy: The word pads the sentence.\n\n\
+                      Examples\n  - a zzz b\n  + a b\n\nFix: Delete the word.\n";
+        assert_eq!(
+            explained("acme:cat.reasoned", "text"),
+            explain_golden("reasoned", middle)
+        );
+    }
+
+    /// The markdown block of a rule of [`reasoned_catalog`], as label lines. The example
+    /// lines are one label each.
+    fn md_labels(id: &str) -> Vec<String> {
+        explained(id, "md")
+            .lines()
+            .filter_map(|l| l.strip_prefix("- "))
+            .map(|l| l.split(':').next().unwrap_or(l).to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn explain_markdown_of_a_rule_without_what_or_why_keeps_the_fix_before_the_examples() {
+        let labels = md_labels("acme:cat.plain");
+        let at = |label: &str| labels.iter().position(|l| l == label);
+        assert!(at("What").is_none() && at("Why").is_none(), "{labels:?}");
+        assert!(
+            at("Message") < at("Fix") && at("Fix") < at("Example 1, `bad`"),
+            "{labels:?}"
+        );
+    }
+
+    #[test]
+    fn explain_markdown_reads_what_why_examples_then_fix() {
+        let labels = md_labels("acme:cat.reasoned");
+        let at = |label: &str| labels.iter().position(|l| l == label).unwrap_or(usize::MAX);
+        let order = [
+            at("Message"),
+            at("What"),
+            at("Why"),
+            at("Example 1, `bad`"),
+            at("Fix"),
+        ];
+        assert!(order.is_sorted() && order[4] != usize::MAX, "{labels:?}");
+    }
+
+    #[test]
+    fn explain_json_carries_what_and_why_only_when_the_rule_states_them() {
+        let reasoned: Value =
+            serde_json::from_str(&explained("acme:cat.reasoned", "json")).unwrap();
+        assert_eq!(reasoned["what"], "Flags the word zzz.");
+        assert_eq!(reasoned["why"], "The word pads the sentence.");
+        let plain: Value = serde_json::from_str(&explained("acme:cat.plain", "json")).unwrap();
+        assert!(
+            plain.get("what").is_none() && plain.get("why").is_none(),
+            "{plain}"
+        );
     }
 }

@@ -93,6 +93,7 @@ impl Run<'_> {
                         message: format_message(rule.message.as_str(), source, &hit.expected),
                         span,
                         matched_text: source.to_owned(),
+                        why: rule.why.as_ref(),
                         ai_signal: rule.ai_signal,
                         fix,
                         extra_context: None,

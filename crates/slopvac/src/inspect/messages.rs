@@ -142,6 +142,14 @@ pub(crate) enum InspectMessage {
     #[code("cli-inspect-md-message")]
     #[text("- Message:")]
     MdMessage,
+    /// The label before what a rule flags.
+    #[code("cli-inspect-md-what")]
+    #[text("- What:")]
+    MdWhat,
+    /// The label before what the flagged text costs the reader.
+    #[code("cli-inspect-md-why")]
+    #[text("- Why:")]
+    MdWhy,
     /// The label before a rule's fix.
     #[code("cli-inspect-md-fix")]
     #[text("- Fix:")]
@@ -212,6 +220,14 @@ pub(crate) enum InspectMessage {
         /// The level the rule ships with.
         shipped: String,
     },
+    /// The label before what a rule flags.
+    #[code("cli-inspect-explain-what")]
+    #[text("What:")]
+    ExplainWhat,
+    /// The label before what the flagged text costs the reader.
+    #[code("cli-inspect-explain-why")]
+    #[text("Why:")]
+    ExplainWhy,
     /// The label before a rule's fix.
     #[code("cli-inspect-explain-fix")]
     #[text("Fix:")]

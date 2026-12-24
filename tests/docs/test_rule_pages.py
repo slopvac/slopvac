@@ -252,6 +252,48 @@ def test_a_citation_note_is_shown_as_fenced_quoted_text() -> None:
     assert page.index("A source.") < page.index("Note:")
 
 
+def _headings(page: str) -> list[str]:
+    return [line.removeprefix("## ") for line in page.splitlines() if line.startswith("## ")]
+
+
+def _page_rule(**fields: object) -> dict[str, object]:
+    return {
+        "id": "core:demo.rule",
+        "name": "Demo",
+        "kind": "tokens",
+        "severity": "warning",
+        "scope": "sentence",
+        "text_type": "prose",
+        "message": "m",
+        "fix": "Cut it.",
+        "examples": [{"bad": "a b", "good": "a"}],
+        "citation": {"source": "S."},
+        **fields,
+    }
+
+
+def test_a_rule_without_what_or_why_keeps_the_fix_before_the_examples() -> None:
+    page = build_site._rule_page({"title": "C"}, _page_rule())
+    assert _headings(page) == ["Message", "Fix", "Examples", "Provenance"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "reasons"),
+    [
+        pytest.param({"what": "Flags w.", "why": "Costs y."}, ["What it flags", "Why it matters"], id="both"),
+        pytest.param({"why": "Costs y."}, ["Why it matters"], id="why-only"),
+        pytest.param({"what": "Flags w."}, ["What it flags"], id="what-only"),
+    ],
+)
+def test_a_rule_with_what_or_why_reads_what_why_examples_then_fix(
+    fields: dict[str, str], reasons: list[str]
+) -> None:
+    page = build_site._rule_page({"title": "C"}, _page_rule(**fields))
+    assert _headings(page) == ["Message", *reasons, "Examples", "Fix", "Provenance"]
+    for value in fields.values():
+        assert f"\n{value}\n" in page
+
+
 def test_a_citation_note_keeps_no_unicode_dash() -> None:
     # The page gate counts Unicode dashes even inside a fence.
     rule = {

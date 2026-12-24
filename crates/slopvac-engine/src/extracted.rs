@@ -364,5 +364,6 @@ fn map_finding(
     .with_extent(extent)
     .with_contexts(finding.contexts().clone())
     .with_matched_text(finding.matched_text())
-    .with_provenance(finding.provenance().cloned()))
+    .with_provenance(finding.provenance().cloned())
+    .with_why(finding.why().cloned()))
 }

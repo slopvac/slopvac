@@ -27,6 +27,8 @@ fn rule(id: &str, from: &str, to: &str, examples: Vec<Example>) -> Rule {
         id: LocalRuleId::new(id).unwrap(),
         name: text("n"),
         message: text("m"),
+        what: None,
+        why: None,
         severity: Severity::Warning,
         scope: Scope::Prose,
         text_type: TextType::Any,

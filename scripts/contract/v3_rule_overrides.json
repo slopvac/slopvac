@@ -343,5 +343,40 @@
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a quantifier inside a conditional or after a preposition.",
     "source_pattern_sha256": "f0f28e5546dae8c8a1734c99b88600d140a57e5ed91679cb3de9be46006fc811",
     "pattern": "\\b(?=(?:several|various|numerous|myriad|countless|innumerable|plenty\\s+of|lots\\s+of|a\\s+(?:number|variety|handful|large|small|good|fair|lot))\\b)(?<!\\b(?:if|when|whenever|unless|once|while|whether|where)\\s(?:(?!\\b(?:and|but|or)\\s)[^.!?;:,\\n]){0,120})(?:(?<!\\bfor\\s)(?<!\\bacross\\s)(?<!\\bbetween\\s)(?<!\\bamong\\s)(?<!\\bwith\\s)(?<!\\bof\\s)(?<!\\bin\\s)(?<!\\bon\\s)(?<!\\bper\\s)(?<!\\bfrom\\s)(?<!\\bto\\s)(?<!\\bby\\s)(?<!\\bthan\\s)(?<!\\bover\\s)(?<!\\binto\\s)(?<!\\bthat\\s)(?<!\\bwhich\\s)(?<!\\bwho\\s)(?<!\\bif\\s)(?<!\\bwhen\\s)(?<!\\bwhere\\s)(?<!\\bwhenever\\s)(?<!\\bonce\\s)(?<!\\bunless\\s)(?<!\\bwhile\\s)(?<!\\bwhether\\s)(?:several|various)|numerous|myriad|a (?:number|variety|handful) of|a (?:large|small|good|fair) (?:number|amount) of|countless|innumerable|plenty of|lots of|a lot of)\\b|\\b(?:usually|typically|oftentimes|frequently|generally speaking|more often than not|in most cases|for the most part)\\b|\\b(?:huge|vast|tiny|massive|enormous)\\b"
+  },
+  "ste-descriptive.information-not-gradual": {
+    "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a paragraph where one sentence introduces more than one new idea, or uses a term before the sentence that introduces it."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A sentence that stacks new ideas makes the reader hold all of them before any one is complete. A non-native reader or a translator loses the thread first."
+      }
+    }
+  },
+  "ste-descriptive.missing-key-word-structure": {
+    "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a paragraph where a later sentence calls something from an earlier sentence by a different word."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "When a later sentence calls the same thing by a new name, the reader assumes a second thing. Repeating the key word keeps one referent across the paragraph."
+      }
+    }
+  },
+  "ste-descriptive.sentence-too-long-descriptive": {
+    "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for.",
+    "fields": {
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "ASD-STE100 caps an explanatory sentence at 25 words. Past that length a reader, and a translator most of all, loses track of which clause belongs to which subject."
+      }
+    }
   }
 }

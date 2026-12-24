@@ -102,8 +102,10 @@ These keys have no 2.x counterpart.
 - Document: `genre` with its `reasons`, `contexts_seen`, `config_sources`
   ([`ConfigSource`](../../schemas/v3/common.schema.json#/$defs/ConfigSource)) and `gate`.
 - Finding: `plugin`, `span`, `end_line`, `contexts`, `fix` and `provenance`
-  ([`RuleProvenance`](../../schemas/v3/common.schema.json#/$defs/RuleProvenance)) and
-  the optional `origin` (see [Finding origin](#finding-origin)).
+  ([`RuleProvenance`](../../schemas/v3/common.schema.json#/$defs/RuleProvenance)),
+  the optional `origin` (see [Finding origin](#finding-origin)) and the optional `why`,
+  which repeats the rule's `why` ([rules.md](rules.md#what-and-why)) and is absent when
+  the rule states none.
 
 ## Notice data
 

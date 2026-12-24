@@ -220,6 +220,16 @@
           "description": "The documentation page of the rule. Absent when the rule has none.",
           "minLength": 1,
           "type": "string"
+        },
+        "what": {
+          "description": "One sentence on what the rule flags.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "why": {
+          "description": "One or two sentences on what the flagged text costs the reader.",
+          "minLength": 1,
+          "type": "string"
         }
       },
       "required": [
@@ -407,6 +417,16 @@
         },
         "url": {
           "description": "The documentation page of the rule. Absent when the rule has none.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "what": {
+          "description": "One sentence on what the rule flags.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "why": {
+          "description": "One or two sentences on what the flagged text costs the reader.",
           "minLength": 1,
           "type": "string"
         }

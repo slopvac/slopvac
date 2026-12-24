@@ -184,6 +184,8 @@ cli-inspect-explain-judgement text
 cli-inspect-explain-page text
 cli-inspect-explain-question text
 cli-inspect-explain-source text
+cli-inspect-explain-what text
+cli-inspect-explain-why text
 cli-inspect-genre-invalid text
 cli-inspect-md-category text
 cli-inspect-md-category-heading text
@@ -207,6 +209,8 @@ cli-inspect-md-severity-configured text
 cli-inspect-md-source text
 cli-inspect-md-source-note text
 cli-inspect-md-title text
+cli-inspect-md-what text
+cli-inspect-md-why text
 cli-inspect-output-failed text
 cli-inspect-rule-unknown text
 cli-inspect-rule-unknown-hint text
