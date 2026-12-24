@@ -3622,6 +3622,29 @@ mod single_read_tests {
         assert_eq!(kept.over.into_iter().collect::<Vec<_>>(), ["bin/program"]);
     }
 
+    /// A single-file executable with an embedded runtime, such as one from `bun build
+    /// --compile`, keeps its bundled script and native addon at the end of the file. A pass that
+    /// keeps small files hashes a larger program as a stream, through every read, so a change to
+    /// its last byte changes the hash.
+    #[test]
+    fn keeping_small_files_hashes_a_larger_program_to_its_last_byte() {
+        let scratch = tempfile::tempdir().unwrap();
+        fs::write(scratch.path().join(MANIFEST_FILE), b"m").unwrap();
+        let program = scratch.path().join("program");
+        let mut bytes = vec![0_u8; 2 * HASH_CHUNK + 1];
+        fs::write(&program, &bytes).unwrap();
+        let (before, _) =
+            tree_hash_keeping_small_as(scratch.path(), 4, ExecSource::Listed).unwrap();
+        *bytes.last_mut().unwrap() = 1;
+        fs::write(&program, &bytes).unwrap();
+
+        let (after, kept) =
+            tree_hash_keeping_small_as(scratch.path(), 4, ExecSource::Listed).unwrap();
+
+        assert_eq!(kept.over.into_iter().collect::<Vec<_>>(), ["program"]);
+        assert_ne!(after, before);
+    }
+
     /// A pass that keeps small files keeps the manifest under its own 1 MiB cap, whatever the
     /// per-file cap, and refuses a larger manifest as a capture limit that names it.
     #[rstest::rstest]

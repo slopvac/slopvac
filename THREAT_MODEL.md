@@ -2,7 +2,7 @@
 
 This file is the single source for slopvac's security posture and scope. [SECURITY.md](SECURITY.md) points here. The threat register, the controls and the tests that prove them are in [docs/contract/threat-model.md](docs/contract/threat-model.md) (the register). When the two disagree about scope or posture, this file wins. Fix the register in the same change.
 
-Last reviewed: 2026-12-21. This model describes slopvac 3.0, a native Rust binary. Slopvac 3.0 replaced the 2.x Python linter that an earlier version of this file described.
+Last reviewed: 2026-12-24. This model describes slopvac 3.0, a native Rust binary. Slopvac 3.0 replaced the 2.x Python linter that an earlier version of this file described.
 
 ## What slopvac is
 
@@ -62,7 +62,7 @@ What this means for tests:
 - Keep a test that models an accident, a crash or ordinary concurrency.
 - A test that scripts a precise adversarial interleaving of the same user, beyond a named control, has no requirement behind it. Delete it, or reduce it to one case that records the residual risk.
 
-R6, R13, R14, R17 and R26 in the register follow these clauses.
+R6, R13, R14, R17, R26 and R27 in the register follow these clauses.
 
 ## Untrusted input and operator capabilities
 
@@ -87,6 +87,7 @@ Operator-authorized, so not attacks: explicit CLI targets and globs, `--config`,
 | `gh` | Slopvac looks up the fixed name `gh` in trusted `PATH` directories only (I7, R13). |
 | The slopvac process | Trusted. |
 | A trusted plugin process | Trusted only as far as its author. It runs with the user's rights and there is no sandbox (R1). |
+| The runtime inside a plugin executable | Trusted with the plugin. A TypeScript plugin is one executable from `bun build --compile` that holds the Bun runtime, the script and the SDK's Node-API addon. The trust hash covers that whole file, so trusting the plugin trusts the Bun release its author built with. What the runtime reads and writes outside the plugin tree is residual risk R27. |
 | Project files | Hostile. A project is data from whoever can open a pull request. |
 
 The table in section 4 of the register lists the data flows F1 to F12.
