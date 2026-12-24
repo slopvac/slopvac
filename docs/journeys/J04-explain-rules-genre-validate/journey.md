@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md,
 
 ## Goal
 
-A user looks up a rule, lists rules, checks the genre of a file and validates a config before a lint run. Done means `explain` and `rules` give the documented fields in each of their formats, `genre` and `validate` report the expected genre or problem code, the JSON Schemas carry the 3.0 ids, and each command exits as its help text states.
+A user looks up a rule, lists rules, checks the genre of a file and validates a config before a lint run. Done means `explain` and `rules` give the documented fields in each of their formats, and `genre` and `validate` report the expected genre or problem code. The JSON Schemas carry the 3.0 ids, and each command exits as its help text states.
 
 ## Preconditions
 
@@ -40,7 +40,7 @@ printf 'schema_version = 3\nbogus_key = 1\n' > bad.toml
 
 - P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
 - P4: `JREP` is `lib/jreport.py` next to `sv.sh`, which the block of P2 sets. `"$VENV/bin/python" "$JREP" get FILE KEY...` prints the JSON value at each dotted key, `lint FILE` prints one `D path passed=... score=... genre=<id>/<source>` line per document of a `lint --format json` report, and `codes FILE` prints the message id of each `error[...]`, `warning[...]` or `notice[...]` line. No step reads message text.
-- P5: `genre` and `validate` have no JSON format. The steps read the genre from the `<path>: <genre> (<source>)` line that `genre` prints for each file and compare it with the `genre` object of the JSON lint report, and they read `validate` by its exit code and its message ids.
+- P5: `genre` and `validate` have no JSON format. The steps read the genre from the `<path>: <genre> (<source>)` line that `genre` prints for each file, and compare it with the `genre` object of the JSON lint report. They read `validate` by its exit code and its message ids.
 - P6: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
 ## Steps

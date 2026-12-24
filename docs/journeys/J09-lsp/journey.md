@@ -17,8 +17,8 @@ A user's editor starts `slopvac lsp` and shows findings while the user edits a f
 ## Preconditions
 
 - P1: The `lsp-stdio` environment of `docs/journeys/README.md` is set up for the candidate under test, from the `cli-rc-wheel` recipe. The steps use `$VENV`, `$SLOPVAC` and `$JROOT`, and the step shell exports `SLOPVAC`.
-- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `JDIR` holds the absolute path of `docs/journeys/J09-lsp` in the checkout under test. The client `lsp_client.py` in that directory uses only the standard library. Its header lists the actions. It writes, reads standard output and drains standard error on separate threads. It stops with exit 3 and kills the server when a reply takes longer than 30 seconds or the whole session takes longer than 120 seconds, with exit 4 when `shutdown` gets anything but a reply with `"result": null`, and with exit 5 and the error text when `hover` or `codeAction` gets a JSON-RPC error or a reply with no `result`. It starts the server in its own process group and kills the group at the end, so that a child of the server cannot hold the client past its deadline; `lsp_selftest.py` in the same directory checks that with a fake server. It ends the server before it exits. Every step runs it through `sv_run`, so the exit status of the client is printed and a failed client never hides behind a filter.
-- P3: `LSP` runs the client from the project root. Steps S1 to S11 share the project `$JROOT/work/j09/p`, and S12 and S13 share `$JROOT/work/j09/q`, which S12 creates. S11 to S13 use `$DENY` from the recipe. This block creates it, with a document that holds three kinds of finding:
+- P2: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh`, and `JDIR` holds the absolute path of `docs/journeys/J09-lsp` in the checkout under test. The client `lsp_client.py` in that directory uses only the standard library. Its header lists the actions. It writes, reads standard output and drains standard error on separate threads. It stops with exit 3 and kills the server when a reply takes longer than 30 seconds or the whole session takes longer than 120 seconds. It stops with exit 4 when `shutdown` gets anything but a reply with `"result": null`. It stops with exit 5 and the error text when `hover` or `codeAction` gets a JSON-RPC error or a reply with no `result`. It starts the server in its own process group and kills the group at the end, so that a child of the server cannot hold the client past its deadline. `lsp_selftest.py` in the same directory checks that with a fake server. It ends the server before it exits. Every step runs it through `sv_run`, so the exit status of the client is printed and a failed client never hides behind a filter.
+- P3: `LSP` runs the client from the project root. Steps S1 to S11 share the project `$JROOT/work/j09/p`, and S12 and S13 share `$JROOT/work/j09/q`, which S12 creates. S11 to S13 use `$DENY` from the recipe. This block creates it, with a document that holds one finding of each of these kinds:
 
 ```sh
 case "$PWD" in "$JROOT"/*) ;; *) exit 1 ;; esac
@@ -76,7 +76,7 @@ EOF2
 [ "$client_rc" = 0 ] && echo "client ok"
 ```
 
-- **Expect:** `client exit=0` and the one line `diagnostics a.md count=4`. `lint exit=1`, because two of its findings are errors. `same diagnostics` prints: the language server and `lint` give the same four findings, each LSP start position is the CLI `line` and `column` less 1 (LSP counts from 0, the CLI from 1), and an `error` is severity 1 and a `warning` severity 2. The severity line is `[('core:orwell.unsupported-evaluative', 1), ('core:prose-craft.first-person-plural', 2), ('core:prose-craft.wordiness', 2), ('core:prose-inflation.slop-lexicon', 1)]`. The last line is `client ok`.
+- **Expect:** `client exit=0` and the one line `diagnostics a.md count=4`. `lint exit=1`, because two of its findings are errors. `same diagnostics` prints. The language server and `lint` give the same four findings, and each LSP start position is the CLI `line` and `column` less 1 (LSP counts from 0, the CLI from 1). An `error` is severity 1 and a `warning` severity 2. The severity line is `[('core:orwell.unsupported-evaluative', 1), ('core:prose-craft.first-person-plural', 2), ('core:prose-craft.wordiness', 2), ('core:prose-inflation.slop-lexicon', 1)]`. The last line is `client ok`.
 - **Expect (negative):** no diagnostic carries a code that `lint` did not report.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `README.md` (the language server reports the same findings as `lint`), `docs/contract/positions.md` (LSP positions are 0-based).
 
@@ -115,7 +115,7 @@ print(len(hovers), len(under), bool(under) and under[0] in hovers[0], hovers[-1]
 EOF
 ```
 
-- **Expect:** `client exit=0`, then `1` for the clean exit, then `2 1 True True`: the client printed 2 `hover` lines, 1 diagnostic covers line 0, character 5, the first hover holds the rule id of that diagnostic, and the second hover prints `hover none`, which the client prints only for a reply with an explicit `"result": null`. The step compares the hover with the diagnostic of the same server, and pins neither the hover text nor a rule id.
+- **Expect:** `client exit=0`, then `1` for the clean exit, then `2 1 True True`. The client printed 2 `hover` lines, and 1 diagnostic covers line 0, character 5. The first hover holds the rule id of that diagnostic. The second hover prints `hover none`, which the client prints only for a reply with an explicit `"result": null`. The step compares the hover with the diagnostic of the same server, and pins neither the hover text nor a rule id.
 - **Expect (negative):** the hover on text without a finding gives no rule text.
 - **Trace:** `docs/reference/cli.md` (`slopvac lsp`), `docs/contract/policies.md` (the language server publishes the findings of `lint`).
 
@@ -151,7 +151,7 @@ cmp slopvac.toml good.toml && echo "config restored"
 
 - **Expect:** `client exit=0`. The lines read, in order: `diagnostics a.md count=4`, then `diagnostics slopvac.toml count=1 codes=config-unknown-key` and `diagnostics a.md count=1 codes=lsp-lint-incomplete` for the broken config, then `diagnostics slopvac.toml count=0` and `diagnostics a.md count=4` after the restore. The server keeps running. The last lines are `server-exit=0` and `config restored`.
 - **Expect (negative):** while the config does not load, the document shows the one incomplete diagnostic and no finding, so a document is never shown as clean on a config that did not load.
-- **Trace:** `docs/contract/config.md` section 2 (`lsp` keeps running while the config does not load, shows the failure as an error diagnostic with the code that `lint` reports, shows one `lsp-lint-incomplete` diagnostic per open document, and clears it when the fixed file loads; it reads the config again when file watching reports a change).
+- **Trace:** `docs/contract/config.md` section 2. `lsp` keeps running while the config does not load, and shows the failure as an error diagnostic with the code that `lint` reports. It shows one `lsp-lint-incomplete` diagnostic per open document and clears it when the fixed file loads. It reads the config again when file watching reports a change.
 
 ### S7 -- Negotiate the position encoding {#S7}
 
@@ -168,7 +168,7 @@ sv_run utf16 o.out LSP init=utf-16 initialized open=bom.md wait=2 shutdown exit;
 sv_run utf8 o.out LSP init=utf-8,utf-16 initialized open=bom.md wait=2 shutdown exit; grep 'first-person' o.out
 ```
 
-- **Expect:** each of the five client runs prints `exit=0`. The three encoding lines read `positionEncoding utf-8`, `positionEncoding utf-32` and `positionEncoding utf-16`: the server picks the first of `utf-8`, `utf-32` and `utf-16` that the client offers. The finding `core:prose-craft.first-person-plural` on `We` after the byte order mark starts at character 1 in UTF-16 (`0:1-0:4`) and at character 3 in UTF-8 (`0:3-0:6`), because the buffer text counts the mark as one character, or three bytes.
+- **Expect:** each of the five client runs prints `exit=0`. The three encoding lines read `positionEncoding utf-8`, `positionEncoding utf-32` and `positionEncoding utf-16`: the server picks the first of `utf-8`, `utf-32` and `utf-16` that the client offers. The finding `core:prose-craft.first-person-plural` on `We` after the byte order mark starts at character 1 in UTF-16 (`0:1-0:4`) and at character 3 in UTF-8 (`0:3-0:6`). The buffer text counts the mark as one character, or three bytes.
 - **Trace:** `docs/contract/positions.md` (LSP: server choice, and buffer coordinates for U+FEFF).
 
 ### S8 -- Answer a request before initialize {#S8}
@@ -188,7 +188,7 @@ grep -E '^(reply|initialize ok|server-exit)' o.out
 
 ### S9 -- Stop with an error when the client breaks the protocol {#S9}
 
-- **Do:** run four sessions that end badly: the client closes the pipe before it sends `initialize`, the client sends `exit` before `initialize`, the client sends `initialize` with parameters that are not an object, and the client sends a frame without a valid header after the handshake.
+- **Do:** run four sessions that end badly. In the first, the client closes the pipe before it sends `initialize`, and in the second it sends `exit` before `initialize`. In the third it sends `initialize` with parameters that are not an object. In the fourth it sends a frame without a valid header after the handshake.
 
 ```sh
 . "$JLIB"
@@ -266,7 +266,7 @@ sv_run lint l.out "$DENY" "$SLOPVAC" lint u.md; grep -o '^error\[[a-z0-9-]*\]' l
 cp cfg.keep slopvac.toml
 ```
 
-- **Expect:** `hooks exit=0`, then the counts `1` and `1`: one `window/showMessage` in the whole session, across both opens, and it is the hook notice. The client prints the level and the text of each message. The hook notice is the one with the level `2` (warning, the level that the server gives every notice: `crates/slopvac-lsp/src/server.rs`, `show_warning`) whose text names the `[hooks]` table of the config. The notice code is not on the wire, so the step identifies the notice by that table name, not by its wording. After the counts come the lines `diagnostics u.md count=3` and `diagnostics b.md count=3`: the language server drops the `[hooks]` routes, says so once per workspace with the notice `hooks-not-in-lsp` (level 2 on the wire, naming `[hooks]`), and lints with the declarative rules of the plugin. `lint exit=2` with `error[config-hook-unclaimed]`, because `lint` checks every hook it may call before it lints.
+- **Expect:** `hooks exit=0`, then the counts `1` and `1`: one `window/showMessage` in the whole session, across both opens, and it is the hook notice. The client prints the level and the text of each message. The hook notice is the one with the level `2` (warning, the level that the server gives every notice: `crates/slopvac-lsp/src/server.rs`, `show_warning`) whose text names the `[hooks]` table of the config. The notice code is not on the wire, so the step identifies the notice by that table name, not by its wording. After the counts come the lines `diagnostics u.md count=3` and `diagnostics b.md count=3`. The language server drops the `[hooks]` routes and says so once per workspace with the notice `hooks-not-in-lsp` (level 2 on the wire, naming `[hooks]`). It lints with the declarative rules of the plugin. `lint exit=2` with `error[config-hook-unclaimed]`, because `lint` checks every hook it may call before it lints.
 - **Expect (negative):** the server starts no plugin process and sends the notice no more than once.
 - **Trace:** `docs/contract/policies.md` (the `hooks-not-in-lsp` row: the language server runs no code hook in 3.0, so its findings can differ from `slopvac lint`, and it reports the notice once per workspace), `crates/slopvac/src/lsp_project.rs:379-404`, `docs/contract/config.md` section 1.3.4. Behaviour of 3.0 after #1608.
 
@@ -317,9 +317,9 @@ grep -E '^diagnostics' o.out | cut -d' ' -f1-4
 "$VENV/bin/python" -c 'import re,sys; print(sorted(set(re.findall(r"core:terms.casing severity=\d (\d+:\d+)", open("o.out").read()))))'
 ```
 
-- **Expect:** `fix exit=0`, and the diagnostics lines `diagnostics z.md count=1` with the code `lsp-lint-incomplete` (the malformed terms file), then `diagnostics z.md count=1` with the code `core:terms.casing` (the good file). The watch event names `slopvac.toml`, not the terms file: the server reads the config and the terms files that it names again when the client reports a change to a config file. `swap exit=0` and two `diagnostics z.md count=1` lines with the code `core:terms.casing`, then the line `['0:16', '0:4']`: the first at `0:4`, the position of `zorblax`, and the second at `0:16`, the position of `quuxify` after the terms file changed.
+- **Expect:** `fix exit=0`, and the diagnostics lines `diagnostics z.md count=1` with the code `lsp-lint-incomplete` (the malformed terms file), then `diagnostics z.md count=1` with the code `core:terms.casing` (the good file). The watch event names `slopvac.toml`, not the terms file: the server reads the config and the terms files that it names again when the client reports a change to a config file. `swap exit=0` and two `diagnostics z.md count=1` lines with the code `core:terms.casing`, then the line `['0:16', '0:4']`. The first finding is at `0:4`, the position of `zorblax`, and the second at `0:16`, the position of `quuxify` after the terms file changed.
 - **Expect (negative):** while the terms file does not load, the document shows no finding, so it is never shown as clean.
-- **Trace:** `docs/contract/config.md` section 2 (a terms file that does not load gives one `lsp-lint-incomplete` per open document; the server reads the config again when the client saves a config file or reports a change to one). The server reads a terms file again with the config and does not watch the terms file: a change to `t.toml` alone, reported through file watching, does not reload it, and this step does not assert otherwise.
+- **Trace:** `docs/contract/config.md` section 2 (a terms file that does not load gives one `lsp-lint-incomplete` per open document; the server reads the config again when the client saves a config file or reports a change to one). The server reads a terms file again with the config and does not watch the terms file. A change to `t.toml` alone, reported through file watching, does not reload it, and this step does not assert otherwise.
 
 ### S16 -- Refuse a document over the size cap and keep the session {#S16}
 
@@ -354,7 +354,7 @@ sv_run "on" o.out LSP init initialized open=u.md wait=3 shutdown exit
 grep -E '^(diagnostics|  )' o.out | cut -c1-100
 ```
 
-- **Expect:** `default exit=0` and `diagnostics u.md count=2 codes=diagram-unchecked`, each of the two lines with `severity=2` (a warning: no rule read the fence). `on exit=0` and `diagnostics u.md count=2 codes=extract-unsupported`, each of the two lines with `severity=3` (information) at `0:0-0:0`: a diagram type that no extractor reads is a root notice at the start of the document, and the document stays complete.
+- **Expect:** `default exit=0` and `diagnostics u.md count=2 codes=diagram-unchecked`, each of the two lines with `severity=2` (a warning: no rule read the fence). `on exit=0` and `diagnostics u.md count=2 codes=extract-unsupported`, each of the two lines with `severity=3` (information) at `0:0-0:0`. A diagram type that no extractor reads is a root notice at the start of the document, and the document stays complete.
 - **Expect (negative):** with the category on, no `diagram-unchecked` diagnostic remains, and the unsupported notice is not an error or a warning.
 - **Trace:** `docs/contract/policies.md` line 528 (`extract-unsupported` is an `info` notice), `crates/slopvac-lsp/src/analysis.rs:136-150`.
 
@@ -398,7 +398,7 @@ grep -E '^(diagnostics|server-exit|error)' o.out | cut -c1-120
 
 ### S20 -- Refuse an encoded frame over the cap before reading its body {#S20}
 
-- **Do:** this boundary is separate from the decoded-text cap of S16, and it has two sides. First send a frame between the old 64 MiB ceiling and the new 65 MiB one: a `didOpen` whose text is 64 MiB plus one byte, so the whole frame is a few hundred bytes over 64 MiB and well under 65 MiB. The frame passes the wire check and reaches the decoded-document check. Then send only the header of a frame whose `Content-Length` is 65 MiB plus one byte (68157441), and no body byte, once before `initialize` and once after the handshake, and keep standard input open: the client waits for the server to exit (`await`) and never sends `eof`.
+- **Do:** this boundary is separate from the decoded-text cap of S16, and it has two sides. First send a frame between the old 64 MiB ceiling and the new 65 MiB one. It is a `didOpen` whose text is 64 MiB plus one byte, so the whole frame is a few hundred bytes over 64 MiB and well under 65 MiB. The frame passes the wire check and reaches the decoded-document check. Then send only the header of a frame whose `Content-Length` is 65 MiB plus one byte (68157441), and no body byte, once before `initialize` and once after the handshake. Keep standard input open: the client waits for the server to exit (`await`) and never sends `eof`.
 
 ```sh
 . "$JLIB"
@@ -410,7 +410,7 @@ sv_run "before initialize" o.out LSP "raw=Content-Length: $CL\r\n\r\n" await; gr
 sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r\n\r\n" await; grep -E '^(server-exit|diagnostics)|^error' o.out
 ```
 
-- **Expect:** the first run prints `between the ceilings exit=0`, then `diagnostics big.md count=1 codes=document-too-large`, `diagnostics small.md count=4` and `server-exit=0`: a frame of 64 MiB plus one byte of text, under the 65 MiB frame cap, is read and then refused by the decoded-document check, and the session goes on. Under the old 64 MiB ceiling the same frame ends the session with `server-exit=2` and no `document-too-large`, so this run tells the two ceilings apart. Then `content-length=68157441`. Both header-only runs print `exit=0` (the client reports the server's exit). The first prints `server-exit=2` and `error[lsp-protocol-error]`, because the frame came before `initialized`. The second prints `server-exit=2` and `error[lsp-io-failed]`. Neither prints a `diagnostics` line. The client sent no body byte and never closed standard input, so the server exited on the header alone, without waiting for a body or for end of input; a server that waits ends the run with exit 3 after the client timeout.
+- **Expect:** the first run prints `between the ceilings exit=0`, then `diagnostics big.md count=1 codes=document-too-large`, `diagnostics small.md count=4` and `server-exit=0`. A frame of 64 MiB plus one byte of text, under the 65 MiB frame cap, is read and then refused by the decoded-document check, and the session goes on. Under the old 64 MiB ceiling the same frame ends the session with `server-exit=2` and no `document-too-large`, so this run tells the two ceilings apart. Then `content-length=68157441`. Both header-only runs print `exit=0` (the client reports the server's exit). The first prints `server-exit=2` and `error[lsp-protocol-error]`, because the frame came before `initialized`. The second prints `server-exit=2` and `error[lsp-io-failed]`. Neither prints a `diagnostics` line. The client sent no body byte and never closed standard input, so the server exited on the header alone, without waiting for a body or for end of input. A server that waits ends the run with exit 3 after the client timeout.
 - **Expect (negative):** no run ends with `server-exit=0` above the 65 MiB ceiling, and no handler sees a message. A document of 64 MiB or less whose JSON escaping makes the frame larger than 65 MiB ends the session the same way, and S16 does not cover it. A 65 MiB plus one header rejected for another reason does not count: both ceilings return the same phase-specific codes for it, so only the first run proves the new ceiling.
 - **Trace:** `docs/contract/policies.md` section 1.9 (decoded text 64 MiB per document; encoded frame 65 MiB per message, refused from the header with `lsp-io-failed`, or `lsp-protocol-error` before `initialized`), PR #1644. <!-- 3.0: bead slopvac-8l4.23.198, PR #1644 (open): until it merges, the frame cap is 1,048,576 bytes of body in `docs/contract/policies.md:221` and this step is `blocked` with a `candidate` reason -->
 
@@ -422,10 +422,10 @@ sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r
 - SC4: In S9 4 of 4 broken sessions exit 2 with their documented code, and no session hangs: the client never reaches its 30 second limit.
 - SC5: No session leaves a server process running: each step ends with `server-exit` printed or with the client killing the server.
 - SC6: Step S11 gives the same session as S2 with egress denied, and exits 0.
-- SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule; in S13 a `[hooks]` route gives exactly 1 `window/showMessage` of level 2 that names `[hooks]`, and no other `window/showMessage`.
+- SC7: In S12 an untrusted data plugin gives 0 plugin findings and 1 `lsp-lint-incomplete` diagnostic, and the trusted plugin gives its rule. In S13 a `[hooks]` route gives exactly 1 `window/showMessage` of level 2 that names `[hooks]`, and no other `window/showMessage`.
 - SC8: In S14 a client that offers dynamic registration gets 1 `client/registerCapability` request with 3 globs, and a client that does not gets 0. In S15 and S18 the document shows 1 `lsp-lint-incomplete` while a terms file or the lock does not load, and its findings again after the fix. In S17 the unsupported diagrams are 2 diagnostics of severity 3. S16 gives the `document-too-large` notice for the 64 MiB document and keeps the server running.
-- SC10: In S20 an encoded frame header of 65 MiB plus one byte ends 2 of 2 sessions with `server-exit=2`, `lsp-protocol-error` before `initialized` and `lsp-io-failed` after it, with standard input still open and no body read, and a frame of a 64 MiB plus one byte document, between the old and the new ceiling, gets `document-too-large` and `server-exit=0`.
-- SC9: In S16 and S19, each of the 2 oversized documents and the 1 ranged change gets a diagnostic with its code and no finding, the session goes on, the next full text under the cap gets 4 findings again, and the server exits 0.
+- SC10: In S20 an encoded frame header of 65 MiB plus one byte ends 2 of 2 sessions with `server-exit=2`, `lsp-protocol-error` before `initialized` and `lsp-io-failed` after it. Standard input stays open and no body is read. A frame of a 64 MiB plus one byte document, between the old and the new ceiling, gets `document-too-large` and `server-exit=0`.
+- SC9: In S16 and S19, each of the 2 oversized documents and the 1 ranged change gets a diagnostic with its code and no finding, and the session goes on. The next full text under the cap gets 4 findings again, and the server exits 0.
 
 ## Known gaps
 

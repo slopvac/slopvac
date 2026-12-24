@@ -1,7 +1,7 @@
 # Slopvac 3.0 contract
 
 This directory holds the specs for the 3.0 contract. The schemas live in `schemas/v3/`.
-The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. CI regenerates them and fails on any difference. The conformance corpus is hand-written, and the Python schema check accepts every `valid/` instance and rejects every `invalid/` instance, `invalid/cases.toml` names the JSON Pointer of each defect, and the Rust readers agree except for the intentional exceptions that their corpus tests name.
+The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. CI regenerates them and fails on any difference. The conformance corpus is hand-written. The Python schema check accepts every `valid/` instance and rejects every `invalid/` instance, and `invalid/cases.toml` names the JSON Pointer of each defect. The Rust readers agree except for the intentional exceptions that their corpus tests name.
 
 ## Layout
 
@@ -31,7 +31,7 @@ The schemas in schemas/v3 are generated from the Rust types by slopvac-schemas. 
 ## Conventions
 
 - Schemas use the JSON Schema 2020-12 dialect.
-- <a id="whole-numbers"></a>Whole numbers: integer fields of slopvac's contract data, such as versions (`schema_version`, `slopvac_api`), lint-report positions and counts, spans and segment ranges, and notice payloads (limits, line numbers), accept a number written with a fraction or an exponent, such as `2.0` or `2e0`, as JSON Schema does. slopvac reads such a number as a 64-bit float, and it counts as whole when that float is whole (`3.0000000000000001` rounds to `3.0`), within the field's bounds and at most 2^53 - 1 (9007199254740991). An integer written without a fraction or exponent is read exactly, up to the field's bounds. Two places are strict: a rule's `cases[].want` and the plugin protocol ([plugin-protocol.md](plugin-protocol.md#22-message-size-and-depth)) take plain JSON integers only and refuse `1.0`.
+- <a id="whole-numbers"></a>Whole numbers: integer fields of slopvac's contract data accept a number written with a fraction or an exponent, such as `2.0` or `2e0`, as JSON Schema does. These fields include versions (`schema_version`, `slopvac_api`), lint-report positions and counts, spans and segment ranges, and notice payloads (limits, line numbers). slopvac reads such a number as a 64-bit float, and it counts as whole when that float is whole (`3.0000000000000001` rounds to `3.0`), within the field's bounds and at most 2^53 - 1 (9007199254740991). An integer written without a fraction or exponent is read exactly, up to the field's bounds. Two places are strict: a rule's `cases[].want` and the plugin protocol ([plugin-protocol.md](plugin-protocol.md#22-message-size-and-depth)) take plain JSON integers only and refuse `1.0`.
 - JSON paths: `lint --format json` and `plugins list --format json` write decoded paths as the command holds them. Neutralizing control and bidirectional characters in them is pending under bead `.21.42`, an owner decision that covers both commands; a program that reads them treats them as untrusted text. See [cli.md](cli.md).
 - `$id` is `https://slopvac.dev/schemas/v3/<file>`, from `schema_base` in `docs/site.toml`. It changes only by a contract change with a migration note ([policies.md](policies.md), section 3.2).
 - Every root instance carries `schema_version` set to 3. Lint JSON jumps from 1 to 3.

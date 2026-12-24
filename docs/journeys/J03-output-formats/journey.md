@@ -240,7 +240,7 @@ print(sorted(e.attrib))
 EOF
 ```
 
-- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The root tag is `checkstyle`. There is one `file` element per input, in argument order: `a.md` and `r&d.md` with an error count above 0, and `b.md` with `0`. The attribute list of an `error` holds `column`, `line`, `message`, `severity` and `source`.
+- **Expect:** `format exit=1` and `shorthand exit=1` print, and `same bytes` prints. The root tag is `checkstyle`. Each input has one `file` element, in argument order: `a.md` and `r&d.md` with an error count above 0, and `b.md` with `0`. The attribute list of an `error` holds `column`, `line`, `message`, `severity` and `source`.
 - **Expect (negative):** the `b.md` element holds no `error`, and the parse does not fail on the `&` in `r&d.md`.
 - **Trace:** `docs/contract/lint-report.md` ("Root notices in other formats", `checkstyle` row), `docs/reference/cli.md` (`--checkstyle`).
 
@@ -340,7 +340,7 @@ grep -c . e.github e.rdjsonl || true
 
 ### S15 -- Select a plugin reporter only through [hooks] {#S15}
 
-- **Do:** ask for the reporter format `plugin:<plugin>:<hook>` with no `[hooks]` table, give a selector with no hook name, and then list a reporter in `[hooks] reporters` that no installed plugin declares and select it and another hook.
+- **Do:** ask for the reporter format `plugin:<plugin>:<hook>` with no `[hooks]` table, and give a selector with no hook name. Then list a reporter in `[hooks] reporters` that no installed plugin declares, and select it and another hook.
 
 ```sh
 . "$JLIB"

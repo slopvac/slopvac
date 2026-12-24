@@ -10,13 +10,13 @@ mise install
 
 `mise.toml` pins the Rust toolchain, cargo-nextest, `task`, the supply-chain tools, and the released 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `task --list` to see the tasks.
 
-Python remains for three parts: the eval harness under `evals/` and the repository scripts and their tests under `tests/`, the plugin SDK in `packages/slopvac-plugin`, and the rule-data generators, which read the 2.x package in `packages/slopvac-lint`. The 2.x package is frozen and gets no fixes. Install the Python environment with `uv sync --extra dev` and run the Python tests from the repository root:
+Python remains for three parts. They are the eval harness under `evals/` and the repository scripts and their tests under `tests/`, and the plugin SDK in `packages/slopvac-plugin`. The third is the rule-data generators, which read the 2.x package in `packages/slopvac-lint`. The 2.x package is frozen and gets no fixes. Install the Python environment with `uv sync --extra dev` and run the Python tests from the repository root:
 
 ```sh
 mise exec -- uv run pytest tests packages/slopvac-plugin/tests
 ```
 
-Run it through `mise exec --` so the tools resolve to the versions pinned in `mise.toml`. These are the roots CI tests. The 2.x suite under `packages/slopvac-lint/tests` runs once before 3.0, by hand, in `pre-3.0-2x.yml`.
+Run it through `mise exec --` so the tools resolve to the versions pinned in `mise.toml`. CI tests the same roots. The 2.x suite under `packages/slopvac-lint/tests` runs once before 3.0, by hand, in `pre-3.0-2x.yml`.
 
 ## Rust workspace
 
@@ -60,11 +60,13 @@ cargo run -p slopvac -- lint <files>
 
 This builds the 3.x binary from your checkout and applies the root `slopvac.toml`, which lists the first-party `terms` plugin. A state directory that has not trusted the plugin makes lint exit 2 with `plugin-untrusted`. Trust it once on your machine with `cargo run -p slopvac -- plugins trust terms`. The plugin lock is `.slopvac/plugins.lock`. CI names the trust hash in `SLOPVAC_TRUST` instead, read from `.slopvac/ci-trust.txt`. Do not export that value locally: record trust in your own state directory. After a change under `plugins/terms`, run `python3 scripts/generated.py --write --only terms-trust`. It locks the plugin again and rewrites both files, and `scripts/generated.py` fails on stale ones. Release-please also edits that tree, so run the same command on its release pull request.
 
-`task lint` with no arguments runs the same binary on the set that the prose gate of the `fast-checks` job in `test.yml` gates: `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THREAT_MODEL.md`, `AGENTS.md`, `SUPPORT.md` and the supported files under `docs/`, subject to the `slopvac.toml` exclusions. A second run lints the starter config `crates/slopvac/templates/slopvac.toml` in code-comments mode. A new doc is gated as soon as it is added. Run `task -x lint` to keep the exit status; plain `task lint` turns any failure into 201. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the prose gate fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
+`task lint` with no arguments runs the same binary on the set that the prose gate of the `fast-checks` job in `test.yml` gates. The set is `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `THREAT_MODEL.md`, `AGENTS.md`, `SUPPORT.md` and the supported files under `docs/`, subject to the `slopvac.toml` exclusions. A second run lints the starter config `crates/slopvac/templates/slopvac.toml` in code-comments mode. A new doc is gated as soon as it is added. Run `task -x lint` to keep the exit status; plain `task lint` turns any failure into 201. Exit 1 means a finding failed the gate. Exit 2 means the run was incomplete or the invocation was invalid, for example a `slopvac.toml` with no `schema_version`. Exit 2 is not clean, and the prose gate fails on it. Fix the cause and rerun. Fix findings before you open a pull request.
 
 ## Rust checks
 
-Rust CI runs rustfmt, clippy, rustdoc, nextest and doctests. The block under Rust workspace is the canonical pre-push list, and it carries the rustdoc command and flags that CI runs. A supply-chain job runs `cargo deny` for licences, bans and sources, `cargo shear` for unused dependencies, `cargo sort` for manifest order and `typos`. Advisories run nightly and report on pull requests without blocking them. `mise install` pins the tools. `prek run --all-files` runs the same checks locally, except rustdoc, clippy, nextest and doctests, which you run from the pre-push list above. It includes `actionlint` 1.7.7 and `zizmor` 1.6.0 on the workflows and `typos` on every tracked file.
+Rust CI runs rustfmt, clippy, rustdoc, nextest and doctests. The block under Rust workspace is the canonical pre-push list, and it carries the rustdoc command and flags that CI runs. A supply-chain job runs `cargo deny` for licences, bans and sources, `cargo shear` for unused dependencies, `cargo sort` for manifest order and `typos`. Advisories run nightly and report on pull requests without blocking them.
+
+`mise install` pins the tools. `prek run --all-files` runs the same checks locally, except rustdoc, clippy, nextest and doctests, which you run from the pre-push list above. It includes `actionlint` 1.7.7 and `zizmor` 1.6.0 on the workflows and `typos` on every tracked file.
 
 A separate workflow, `tag-roots.yml`, runs after pushes to main and weekly, and fails when any remote tag points at a commit outside this repository's history. To catch a stray tag before it leaves your machine, run `prek install -t pre-push`. The hook then refuses any push while a local tag has a different root commit, and it lists those tags by full ref name. Remove each listed tag by hand with `git update-ref --no-deref -d <ref>`, using the full ref name as listed, which works for symbolic tags and for names that start with a hyphen.
 

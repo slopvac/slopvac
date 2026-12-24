@@ -18,7 +18,7 @@ The `extractor` validation plugin on the Python SDK. It mirrors `rs-extractor` a
 
 The pack ships for the managed Python runtime: `runtime = "python"`, `python = "3.12"` and `command = "plugin.py"`. `scripts/validation-plugins/stage.sh py-extractor` builds the SDK wheel, copies it to `wheels/` and writes `pylock.toml` with its sha256, for `slopvac --offline plugins add py-extractor --source ./py-extractor` and `plugins sync`, which exit 0 offline.
 
-The test `managed::py_extractor` installs the managed copy through the offline installer, which checks its lock and wheel hashes, then adds, syncs and trusts it through the CLI and runs the steps of the first case in the managed environment, checking each step's exit code and JSON report. `plugins sync` builds the pack's environment from its lock and wheel, and `lint` runs the plugin as `<env>/bin/python -I -B plugin.py` in that environment.
+The test `managed::py_extractor` installs the managed copy through the offline installer, which checks its lock and wheel hashes. It then adds, syncs and trusts the plugin through the CLI, and runs the steps of the first case in the managed environment, checking each step's exit code and JSON report. `plugins sync` builds the pack's environment from its lock and wheel, and `lint` runs the plugin as `<env>/bin/python -I -B plugin.py` in that environment.
 
 The host and conformance cases run the same `plugin.py` natively: the staged copy's `command` is `bin/probe`, which runs it with `python -I -B` in an SDK environment of the staging.
 

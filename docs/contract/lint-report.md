@@ -10,8 +10,8 @@ went, and the rules a consumer relies on. Field descriptions live in the schema.
 An integer field of a report, such as a line, a column or a count, follows the [whole-number rule](README.md#whole-numbers): a reader takes `3.0` as `3`.
 
 - `schema_version` is 3. Lint JSON jumps from 1 to 3, so no report carries 2.
-- JSON escapes: every JSON that slopvac writes through its shared writer (`lint --format json`, `codeclimate`, `rdjsonl` and `sarif`, `lint --explain-config --format json`, and the JSON of `rules`, `explain`, `doctor` and the `plugins` commands) spells C1 controls (U+0080 to U+009F), U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069 appear as lowercase `\uXXXX` escapes. The C0 controls, the quote and the backslash are escaped as JSON requires. The text outside those characters is written as is. A JSON parser reads back the exact string, and a terminal or editor shows the escape instead of its effect. SARIF also keeps its percent-encoded artifact URIs, and a locator keeps its `%XX` form (see [Locator](#locator)).
-- `plugin_scores`, present only when the config names a scorer, lists one entry per scorer with `hook` and `status`, plus `score` when one was accepted and `min` when one is set. A 3.x reader ignores it. A validator pinned to the 3.0.0 schema rejects it. A `failed` status makes the run exit 2. A `missing` status makes it exit 2 only when `min` is set. A `below-min` status makes it exit 1, or 2 when the run is incomplete. A file read in segments, through a binary extractor or an `extractor` hook, is scored once: the scorer reads the segment texts in reading order, joined by a blank line, with each finding's span in that text. A file read with no text is scored on empty text, so a `min` can fail it. A file whose extraction failed is not scored.
+- JSON escapes: every JSON that slopvac writes through its shared writer spells some code points as lowercase `\uXXXX` escapes. The writer covers `lint --format json`, `codeclimate`, `rdjsonl` and `sarif`, `lint --explain-config --format json`, and the JSON of `rules`, `explain`, `doctor` and the `plugins` commands. The escaped code points are the C1 controls (U+0080 to U+009F), U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E and U+2066 to U+2069. The C0 controls, the quote and the backslash are escaped as JSON requires. The text outside those characters is written as is. A JSON parser reads back the exact string, and a terminal or editor shows the escape instead of its effect. SARIF also keeps its percent-encoded artifact URIs, and a locator keeps its `%XX` form (see [Locator](#locator)).
+- `plugin_scores`, present only when the config names a scorer, lists one entry per scorer with `hook` and `status`, plus `score` when one was accepted and `min` when one is set. A 3.x reader ignores it. A validator pinned to the 3.0.0 schema rejects it. A `failed` status makes the run exit 2. A `missing` status makes it exit 2 only when `min` is set. A `below-min` status makes it exit 1, or 2 when the run is incomplete. A file read in segments, through a binary extractor or an `extractor` hook, is scored once. The scorer reads the segment texts in reading order, joined by a blank line, with each finding's span in that text. A file read with no text is scored on empty text, so a `min` can fail it. A file whose extraction failed is not scored.
 - Consumers must branch on `notices[].code` and `unchecked[].code`, never on the message
   text. A code keeps its meaning for the whole 3.x line. Codes are kebab-case.
 - Extractors share four codes: `extract-unsupported`, `extract-malformed`, `extract-budget`
@@ -49,7 +49,7 @@ An integer field of a report, such as a line, a column or a count, follows the [
   byte range, from [`Span`](../../schemas/v3/common.schema.json#/$defs/Span). A finding
   with no source range, such as a document-wide metric, omits `span`, `end_line` and
   `end_column` together.
-  When such a finding also has no origin, it has column 1 in json, and other formats follow
+  When such a finding also has no origin, it has column 1 in `json`, and other formats follow
   [the rule for a finding without a span](positions.md#a-finding-without-a-span). A
   binary-extracted finding follows the [binary-host rules](positions.md#binary-hosts).
 - `fix.edits` hold [`Edit`](../../schemas/v3/common.schema.json#/$defs/Edit) values.
@@ -79,15 +79,15 @@ An integer field of a report, such as a line, a column or a count, follows the [
   place.
 - `--out` must name a file apart from every lint input. When `--out` names a file that a
   target reaches, by any path to it, such as `./a.md`, `missing/../a.md`, a symlink or a
-  hard link, the run exits 2 with `out-names-input`, with or without `--fix`. Standard
-  input redirected from the file counts too. Slopvac refuses before it writes anything: no
-  fix and no report, so the input stays unchanged. A path that the command line names is
-  refused even when the config does not load or the run rejects the file. With
-  `--format json`, stdout carries the incomplete report with the refusal as its notice, and
-  the `--out` file is not written. An `--out` file that does not exist yet names no input.
-  An `--out` path that slopvac cannot examine for a reason other than a missing file, such as
-  a directory it may not search or a path under a regular file, stops the run with exit 2 and
-  `output-failed`, before any file is linted or fixed. A failed probe of an operand, of
+  hard link, the run exits 2 with `out-names-input`, with or without `--fix`. Standard input
+  redirected from the file counts too. Slopvac refuses before it writes anything: no fix and
+  no report, so the input stays unchanged. A path that the command line names is refused
+  even when the config does not load or the run rejects the file. With `--format json`,
+  stdout carries the incomplete report with the refusal as its notice, and the `--out` file
+  is not written. An `--out` file that does not exist yet names no input. Take an `--out`
+  path that slopvac cannot examine for a reason other than a missing file, such as a
+  directory it may not search or a path under a regular file. It stops the run with exit 2
+  and `output-failed`, before any file is linted or fixed. A failed probe of an operand, of
   standard input or of a discovered input stops the run with `input-unreadable`. Only a
   missing file, or a glob operand with a name over the limit, defers an operand: the report
   compares it after discovery.
@@ -212,7 +212,7 @@ same keys.
 
 `rules-budget-exceeded` has the same three keys. Its `data.budget` names a plugin budget from policies.md, section 1.9. The budgets `plugin-files`, `plugin-entries`, `plugin-bytes` and `rule-entries` count one plugin. The budgets `plugin-run-bytes`, `plugin-run-rules` and `plugin-run-pattern-bytes` count every plugin of the run. Its `data.limit` is in the unit that section gives for the budget. Its `data.path` is the directory of the plugin whose load crossed the budget, or for `rule-entries` the rule file. The path is relative to the root, or `<external>/<name>` outside it, such as a plugin in the store. The built-in core has no directory, so its refusal can leave out `data.path`.
 
-The budget keys appear wherever the code appears: on a notice, on an `unchecked` entry and on an error. They are not only notice data. The rule loader fills them on its error today, and the report carries them for `config-budget-exceeded`.
+The budget keys appear wherever the code appears: on a notice, on an `unchecked` entry and on an error. They are not only notice data. At present, the rule loader fills them on its error, and the report carries them for `config-budget-exceeded`.
 
 `config-unknown-rule` is a `warning` notice. It does not make the run incomplete and does not change its exit status. A config layer named a rule id that no rule has. This covers a rule that 3.0 removed. The notice has one entry for each place that names the id. Its `path` is the config file, relative to the root, or `<external>/<file name>` outside it. The notice has these keys:
 
@@ -245,7 +245,9 @@ A report that a built-in format writes with `--out` never has color or terminal 
 
 A reporter run has two more guarantees. `--open` with a plugin format is a usage error that exits 2 before `lint` reads or fixes any input, so a refused command writes no file, `--fix` included. A timeout, an invalid result or a dead plugin exits 2 with the plugin's code, leaves standard output empty, and creates no `--out` file or changes an existing one.
 
-With `--verbose`, `text`, `pretty` and `full` print a category table for each document, after its findings and the checks that did not run and before its verdict line (`text`) or its gate reasons (`pretty`, `full`). The table has one row for every entry in the document's `categories` array, sorted by category name, with the findings, errors, warnings, findings per 100 words and score of that category. A category with no findings gets a row too. A document of fewer than 60 words has no density, so its rows show `-` in place of the findings per 100 words. A document that the run skipped or did not finish prints the rows its `categories` array holds, and none when the array is empty. Without `--verbose` no row prints and the output does not change. `json`, `sarif` and the other machine formats do not change. In 2.x `--verbose` listed the zero rows in one table for the whole run, and the 3.x human formats have no such table, so the rows are per document.
+With `--verbose`, `text`, `pretty` and `full` print a category table for each document, after its findings and the checks that did not run and before its verdict line (`text`) or its gate reasons (`pretty`, `full`). The table has one row for every entry in the document's `categories` array, sorted by category name, with the findings, errors, warnings, findings per 100 words and score of that category. A category with no findings gets a row too.
+
+A document of fewer than 60 words has no density, so its rows show `-` in place of the findings per 100 words. A document that the run skipped or did not finish prints the rows its `categories` array holds, and none when the array is empty. Without `--verbose` no row prints and the output does not change. `json`, `sarif` and the other machine formats do not change. In 2.x `--verbose` listed the zero rows in one table for the whole run, and the 3.x human formats have no such table, so the rows are per document.
 
 ## Finding severity in other formats
 
@@ -253,14 +255,14 @@ A finding has one of three severities: `error`, `warning` and `suggestion`. Each
 
 | Format | `error` | `warning` | `suggestion` | Where |
 | --- | --- | --- | --- | --- |
-| json | `error` | `warning` | `suggestion` | `severity` of the finding. |
-| text | `error` | `warning` | `suggestion` | The word right after the location in the finding line. |
-| sarif | `error` | `warning` | `note` | `level` of the result. |
-| rdjsonl | `ERROR` | `WARNING` | `INFO` | `severity` of the diagnostic. |
-| codeclimate | `major` | `minor` | `info` | `severity` of the issue. |
-| junit | `error` | `warning` | `suggestion` | The word right after the location in the test case's `system-out`. The case passes at every severity; only the document's `gate` case fails. |
-| checkstyle | `error` | `warning` | `info` | `severity` of the `<error>`. |
-| github | `error` | `warning` | `notice` | The workflow command name, as in `::error`. |
+| `json` | `error` | `warning` | `suggestion` | `severity` of the finding. |
+| `text` | `error` | `warning` | `suggestion` | The word right after the location in the finding line. |
+| `sarif` | `error` | `warning` | `note` | `level` of the result. |
+| `rdjsonl` | `ERROR` | `WARNING` | `INFO` | `severity` of the diagnostic. |
+| `codeclimate` | `major` | `minor` | `info` | `severity` of the issue. |
+| `junit` | `error` | `warning` | `suggestion` | The word right after the location in the test case's `system-out`. The case passes at every severity; only the document's `gate` case fails. |
+| `checkstyle` | `error` | `warning` | `info` | `severity` of the `<error>`. |
+| `github` | `error` | `warning` | `notice` | The workflow command name, as in `::error`. |
 
 The `pretty`, `full`, `markdown` and `html` formats print the words of the `text` row.
 
@@ -272,17 +274,17 @@ Each format maps a root notice to its lowest severity, or to an informational fo
 - The JUnit test case for a notice always passes, so a notice adds no failure.
 - In SARIF, a `warning` notice sets `invocations[0].executionSuccessful` to `false`. An `info` notice leaves it unchanged.
 
-A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in json, sarif, junit, markdown, html, text, pretty and full. Rdjsonl, codeclimate and checkstyle leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the rdjsonl report, so it carries findings and the notices that name a file.
+A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in `json`, `sarif`, `junit`, `markdown`, `html`, `text`, `pretty` and `full`. Rdjsonl, `codeclimate` and `checkstyle` leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the `rdjsonl` report, so it carries findings and the notices that name a file.
 
 | Format | Where the notice goes | Level `info` / `warning` |
 | --- | --- | --- |
-| json | The root `notices` array. | `info` / `warning` |
-| sarif | A `toolExecutionNotifications` entry. `descriptor.id` is the code. The entry has no location, so the path shows only where the message text names it. | `note` / `warning` |
-| rdjsonl | One diagnostic after the findings, for a notice that names a file. `code.value` is the code, and `location` is line 1, column 1 of the path. | `INFO` / `WARNING` |
-| codeclimate | One issue after the findings, for a notice that names a file. `check_name` is the code, and the location is line 1 of the path. | `info` / `minor` |
-| junit | A test case in a `slopvac` suite after the documents. The class name is the path, or `.` when the notice names no file. The case name is the code and the ordinal of the notice among the notices with that code and class name, from 1, such as `extract-unsupported 2`. `system-out` holds the level, the code and the message. | in `system-out` |
-| checkstyle | An `<error>` in a `<file>` named for the path, after the documents, with no line, for a notice that names a file. `source` is the code. | `info` / `warning` |
-| markdown, html | A line in the notices list, with the level, the code and the message. | in the line |
+| `json` | The root `notices` array. | `info` / `warning` |
+| `sarif` | A `toolExecutionNotifications` entry. `descriptor.id` is the code. The entry has no location, so the path shows only where the message text names it. | `note` / `warning` |
+| `rdjsonl` | One diagnostic after the findings, for a notice that names a file. `code.value` is the code, and `location` is line 1, column 1 of the path. | `INFO` / `WARNING` |
+| `codeclimate` | One issue after the findings, for a notice that names a file. `check_name` is the code, and the location is line 1 of the path. | `info` / `minor` |
+| `junit` | A test case in a `slopvac` suite after the documents. The class name is the path, or `.` when the notice names no file. The case name is the code and the ordinal of the notice among the notices with that code and class name, from 1, such as `extract-unsupported 2`. `system-out` holds the level, the code and the message. | in `system-out` |
+| `checkstyle` | An `<error>` in a `<file>` named for the path, after the documents, with no line, for a notice that names a file. `source` is the code. | `info` / `warning` |
+| `markdown`, `html` | A line in the notices list, with the level, the code and the message. | in the line |
 
 The text, pretty and full formats print each notice as `notice[<code>]: <message>`. The `github` format prints one annotation for each `extract-unsupported` notice that names a file, after the findings: `::notice` for every level, with `file` set to the path, `line=1` and `title` set to the code. It prints no other notice.
 
@@ -330,13 +332,13 @@ the original file bytes, and a segment range does not. `SegmentRange` takes no `
   including `/`, `#`, `[`, `]`, `@` and non-ASCII text, appears as is. A `%` in a locator
   is always the start of a `%XX` escape, so the schema rejects `%zz` and `%0a`.
 - Length: at most 3072 code points of the escaped form. A binary extractor sends at most
-  1024 characters, and the host checks the two limits in this order: (1) at most 1024
-  characters as sent; (2) the escaped length at most 3072, else the document fails with
-  `extract-budget` and `data.budget` `locator` (see
-  [plugin-protocol.md section 5.5.5](plugin-protocol.md#555-limits)). A percent sign or an
-  ASCII control character escapes to 3 characters and U+2028 to 9, so a locator within the first
-  limit can still breach the second. A producer that needs more shortens the path by using
-  a stable id the format provides, and never truncates.
+  1024 characters, and the host checks the two limits in this order. First, at most 1024
+  characters as sent. Second, the escaped length at most 3072, else the document fails with
+  `extract-budget` and `data.budget` `locator` (see [plugin-protocol.md section
+  5.5.5](plugin-protocol.md#555-limits)). A percent sign or an ASCII control character
+  escapes to 3 characters and U+2028 to 9, so a locator within the first limit can still
+  breach the second. A producer that needs more shortens the path by using a stable id the
+  format provides, and never truncates.
 - Uniqueness: within one document, a `locator` identifies one `segment` and a `segment`
   has one `locator`. Findings in the same segment share both and differ in `range`. Each pair of
   segments has distinct locators and distinct ids. JSON Schema cannot check this across findings, so the

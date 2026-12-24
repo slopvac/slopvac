@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/contract/config.m
 
 ## Goal
 
-A user configures slopvac for a project and checks which settings apply to each file. Done means `slopvac lint --explain-config --format json` names the expected value and source of each setting, a lint run applies them, and an invalid config, a `[hooks]` route that nothing claims or an input over a cap stops the run with exit 2 and its code.
+A user configures slopvac for a project and checks which settings apply to each file. Done means `slopvac lint --explain-config --format json` names the expected value and source of each setting, and a lint run applies them. An invalid config, a `[hooks]` route that nothing claims or an input over a cap stops the run with exit 2 and its code.
 
 ## Preconditions
 
@@ -31,7 +31,7 @@ printf 'schema_version = 3\n\n[rules]\n"core:prose-inflation.slop-lexicon" = "of
 ```
 
 - P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
-- P4: `JREP` is `lib/jreport.py` next to `sv.sh`, which the block of P2 sets. `"$VENV/bin/python" "$JREP" explain FILE` reads an `--explain-config --format json` report and prints, leaving out the built-in `core` layer, one `I <path> root=<config root> profile=<profile> genre=<id>/<source>` line per input, one `C <path> <layer> <file>` line per config file, one `V <path> <key> <value> <layer> <file>:<line>:<column>` line per setting and one `X ...` line, in the same form, per value that the `V` line above it replaced. `lint FILE` prints the summary (`S`), documents (`D`) and findings (`F path line rule`) of a `lint --format json` report. `codes FILE` prints the message id of each `error[...]`, `warning[...]` or `notice[...]` line. No step reads message text.
+- P4: `JREP` is `lib/jreport.py` next to `sv.sh`, which the block of P2 sets. `"$VENV/bin/python" "$JREP" explain FILE` reads an `--explain-config --format json` report and prints these lines, leaving out the built-in `core` layer. It prints one `I <path> root=<config root> profile=<profile> genre=<id>/<source>` line per input and one `C <path> <layer> <file>` line per config file. It prints one `V <path> <key> <value> <layer> <file>:<line>:<column>` line per setting, and one `X ...` line, in the same form, per value that the `V` line above it replaced. `lint FILE` prints the summary (`S`), documents (`D`) and findings (`F path line rule`) of a `lint --format json` report. `codes FILE` prints the message id of each `error[...]`, `warning[...]` or `notice[...]` line. No step reads message text.
 - P5: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
 ## Steps
@@ -265,7 +265,7 @@ printf 'schema_version = 3\n[[overrides]]\nfiles = ["a.md"]\n[overrides.guidance
 
 ### S11 -- Check [hooks] routes before the lint {#S11}
 
-- **Do:** write `[hooks]` tables that slopvac must refuse before it lints or starts a plugin: a tagger route that no listed plugin declares, an extractor for a suffix that a built-in format already reads, a hook name without a plugin, and an unknown key.
+- **Do:** write `[hooks]` tables that slopvac must refuse before it lints or starts a plugin. Write a tagger route that no listed plugin declares, an extractor for a suffix that a built-in format already reads, a hook name without a plugin, and an unknown key.
 
 ```sh
 . "$JLIB"
@@ -298,7 +298,7 @@ h orphan-options '[hooks.options."acme:report"]\nlevel = 1\n'
 - G2: Config values from a plugin (`<plugin>:<name>` in `extends`, plugin genres and plugin styles) belong to J08. Unconfirmed.
 - G3: `[formats]`, `[guidance]`, `[review]` and `[network] update_check` are not covered here. `[network]` runs in J01 and J06. Unconfirmed.
 - G4: `--explain-config` names the layer `project` for a config that `--config` names, while `doctor` names it `explicit`. The evidence does not say which name the explanation should use, so S2 does not assert the difference. Unconfirmed.
-- G5: A `[hooks]` route that a plugin claims, the `config-hook-unsupported` and repeated-scorer refusals, the `config-hook-options-invalid` refusal of a table for a hook that a plugin claims, and scorer, fixer and reporter results need an installed and trusted code plugin, which belongs to J08. S11 covers the refusals that need no plugin, including the orphan options table, which needs none.
+- G5: some cases need an installed and trusted code plugin, which belongs to J08. They are a `[hooks]` route that a plugin claims, the `config-hook-unsupported` and repeated-scorer refusals, and the `config-hook-options-invalid` refusal of a table for a hook that a plugin claims. Scorer, fixer and reporter results need such a plugin too. S11 covers the refusals that need no plugin, including the orphan options table, which needs none.
 
 ## Delta log
 

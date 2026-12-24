@@ -178,7 +178,7 @@ for res in results:
 EOF
 ```
 
-- **Expect:** both runs exit 1. The JSON report holds `F core:prose-inflation.slop-lexicon 1:4 drawio/Page-1/node[n1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 drawio/Page-1/node[n1] robust`: the line and column count inside the label, and the locator names the page and the node. The SARIF run prints `4`, the number of results, then four lines in the order of the JSON findings, each with the file `png/flow.drawio.png`, the locator `drawio/Page-1/node[n1]` and `False` for a `region`: `core:prose-craft.first-person-plural`, `core:prose-inflation.slop-lexicon`, `core:orwell.unsupported-evaluative` and `core:prose-inflation.slop-lexicon`. The step does not remove a duplicate line, so a doubled finding would show.
+- **Expect:** both runs exit 1. The JSON report holds `F core:prose-inflation.slop-lexicon 1:4 drawio/Page-1/node[n1] leverage` and `F core:prose-inflation.slop-lexicon 1:15 drawio/Page-1/node[n1] robust`: the line and column count inside the label, and the locator names the page and the node. The SARIF run prints `4`, the number of results, then four lines in the order of the JSON findings. Each line has the file `png/flow.drawio.png`, the locator `drawio/Page-1/node[n1]` and `False` for a `region`: `core:prose-craft.first-person-plural`, `core:prose-inflation.slop-lexicon`, `core:orwell.unsupported-evaluative` and `core:prose-inflation.slop-lexicon`. The step does not remove a duplicate line, so a doubled finding would show.
 - **Expect (negative):** no finding names the locator of node `n2`, and no line reports an offset into the PNG file as its line or column.
 - **Trace:** `docs/guides/binary-inputs.md` (PNG diagrams, Where a finding points), `docs/contract/positions.md` (Binary hosts).
 
@@ -265,7 +265,7 @@ cut -d' ' -f1-3 "$REP"
 
 ### S12 -- Read a PNG that holds no source, or the wrong one {#S12}
 
-- **Do:** lint the PNG fixtures one by one, each named on the command line, and read the JSON report: a bare `plain.png` with no source, an `empty.drawio.png` that promises a source and holds none, a copy of the draw.io PNG that is named `.excalidraw.png`, and `by-content.png`, a bare `.png` that holds a draw.io source.
+- **Do:** lint the PNG fixtures one by one, each named on the command line, and read the JSON report. The fixtures are a bare `plain.png` with no source, and an `empty.drawio.png` that promises a source and holds none. They also include a copy of the draw.io PNG that is named `.excalidraw.png`, and `by-content.png`, a bare `.png` that holds a draw.io source.
 
 ```sh
 . "$JLIB"
@@ -356,7 +356,7 @@ grep -c 'png/flow.drawio.png!drawio/Page-1/node\[n1\]:1:4' c.out
 - SC5: S7, S8 and S9 each report findings whose locator names the diagram element (`drawio/Page-1/node[n1]`, `excalidraw/text[t1]`, `plantuml.sequence/message[Alice -> Bob]`), with no finding for the `Output` label.
 - SC6: S10 reports prose findings for the labels of 3 PNG sources, with no diagram finding and no `diagram-unchecked` entry.
 - SC7: S11 gives exactly 1 finding per document from the one rule it turns on, and 0 `diagram-unchecked` entries.
-- SC8: S12 gives 1 `N binary-no-source` for a bare PNG and 2 `U binary-no-source` for the names that promise a source, S13 refuses an unclaimed hook with `config-format-unclaimed`, S14 changes the result of 1 fence in 4 of 5 option sets as documented, and S15 gives the same locator in the text, rdjsonl and checkstyle forms.
+- SC8: S12 gives 1 `N binary-no-source` for a bare PNG and 2 `U binary-no-source` for the names that promise a source. S13 refuses an unclaimed hook with `config-format-unclaimed`. S14 changes the result of 1 fence in 4 of 5 option sets as documented, and S15 gives the same locator in the `text`, `rdjsonl` and `checkstyle` forms.
 
 ## Known gaps
 

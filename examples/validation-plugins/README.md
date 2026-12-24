@@ -89,9 +89,9 @@ makes two checks:
 1. **Artifact check.** The offline installer (`install_offline`) installs the staged copy and
    verifies the lock and every wheel hash. This proves the shipped artifact.
 2. **CLI check.** `plugins add`, `plugins sync` offline and `plugins trust`, then the steps of the
-   first case of the pack's fixture through the managed runtime: `lint` runs the plugin in its
-   managed environment, and each step checks the exit code and the fields of the JSON report. This
-   is the end-to-end behaviour of `docs/contract/plugins.md`, wired into every CLI path by #1649.
+   first case of the pack's fixture through the managed runtime. `lint` runs the plugin in its
+   managed environment, and each step checks the exit code and the fields of the JSON report. The
+   check covers the end-to-end behaviour of `docs/contract/plugins.md`, wired into every CLI path by #1649.
 
 The test points uv at the interpreters of the host (`UV_PYTHON_INSTALL_DIR`, else `uv python dir`),
 because its sandboxed home holds none and an offline uv cannot fetch one. On pull requests only

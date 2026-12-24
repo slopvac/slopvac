@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md,
 
 ## Goal
 
-A user generates the rules reference and checks a committed copy against it. Done means `slopvac reference` prints the same page every time, with one entry for each rule that `slopvac rules --json` lists, `--write` writes it to the named file and nothing else, and `--check` exits 1 with `reference-stale` when the file is missing or differs and exits 0 when it is current.
+A user generates the rules reference and checks a committed copy against it. Done means `slopvac reference` prints the same page every time, with one entry for each rule that `slopvac rules --json` lists. `--write` writes it to the named file and nothing else. `--check` exits 1 with `reference-stale` when the file is missing or differs, and exits 0 when it is current.
 
 ## Preconditions
 
@@ -39,7 +39,7 @@ snap() {
 
 ### S1 -- Print the reference {#S1}
 
-- **Do:** run `slopvac reference` twice with no option. Then compare the rule headings of each section of the page with the rules that `slopvac rules --json` lists, by kind and by category, and compare the totals that the page states with counts derived from the list.
+- **Do:** run `slopvac reference` twice with no option. Then compare the rule headings of each section of the page with the rules that `slopvac rules --json` lists, by kind and by category. Compare the totals that the page states with counts derived from the list.
 
 ```sh
 . "$JLIB"
@@ -85,7 +85,7 @@ print("each section lists the rules of its kind under their categories; page tot
 ls -A
 ```
 
-- **Expect:** both runs print `exit=0`. `same bytes, no file written` prints. `rules json exit=0` prints, then `derived` with three counts that the step computes from the rule list: checked rules, categories that hold a checked rule and judgement rules. Then `each section lists the rules of its kind under their categories; page totals match` prints: the headings of `## Checked rules` are exactly the ids of the non-judgement rules, each under the category that the list gives it, the headings of `## Judgement rules` are exactly the ids of the judgement rules, no id has two headings, and the three totals that the page states equal the derived counts. `ls -A` prints nothing.
+- **Expect:** both runs print `exit=0`. `same bytes, no file written` prints. `rules json exit=0` prints, then `derived` with three counts that the step computes from the rule list: checked rules, categories that hold a checked rule and judgement rules. Then `each section lists the rules of its kind under their categories; page totals match` prints. The headings of `## Checked rules` are exactly the ids of the non-judgement rules, each under the category that the list gives it. The headings of `## Judgement rules` are exactly the ids of the judgement rules, no id has two headings, and the three totals that the page states equal the derived counts. `ls -A` prints nothing.
 - **Expect (negative):** the command writes no file by itself: the snapshot of the working directory before the first run equals the snapshots after each run, and standard output carries the page. The step pins no title, no inventory size and no wording of the page: a new rule changes the counts on both sides of the comparison.
 - **Trace:** `docs/reference/cli.md` (`slopvac reference`: generate or check the rules reference; without `--write` the page goes to standard output), `docs/reference/rules.md` (the generated header states the checked, category and judgement totals), `crates/slopvac/src/reference.rs` (the page lists checked and judgement rules by category), `docs/reference/cli.md` (`slopvac rules`: `--json`).
 
@@ -253,11 +253,11 @@ echo "check missing dir changed nothing"
 
 - **Expect:** `write below link exit=2` prints, then `error[output-failed]` and `write below link changed nothing`. `write outside via link exit=0` prints, then `outside file equals the printed page`. `write outside file link exit=2` prints, then `error[output-failed]`, `keep` and `link and target unchanged`: the snapshot of the link and of its target is equal before and after the refusal. `check missing dir exit=1` prints, then `error[reference-stale]` and `check missing dir changed nothing`, although `ref.md` is current.
 - **Expect (negative):** no refused write creates `real/r.md` or changes `target.txt`, and the `--check` run creates no `nodir` directory.
-- **Trace:** `docs/contract/policies.md` (a written path refuses a link in any directory and at the file below the working directory; outside it, it follows links in the directories and refuses only a link at the file; a path through a directory that does not exist names no file for `--check`, which reports it as stale at line 1 and exits 1).
+- **Trace:** `docs/contract/policies.md`. A written path refuses a link in any directory and at the file below the working directory. Outside it, the path follows links in the directories and refuses only a link at the file. A path through a directory that does not exist names no file for `--check`, which reports it as stale at line 1 and exits 1.
 
 ### S7 -- Run the generic flags across commands {#S7}
 
-- **Do:** run four commands with each generic flag set (`--offline`, `--color always`, `--color never`, `--no-color`, and `--color always --no-color`) and with none, with `SLOPVAC_OFFLINE` unset so that only the flag counts. The commands are `reference` (print), `reference --write ref.md --check` on a stale file, `migrate` (a preview, in a 2.x project) and `lint --format pretty` on a file with findings. This is the one matrix of these flags for J13, J14 and J17. For each set and command, compare the exit code and the text with the escape sequences removed against the run with no flag, and count the escape bytes of the `lint` output.
+- **Do:** run four commands with each generic flag set (`--offline`, `--color always`, `--color never`, `--no-color`, and `--color always --no-color`) and with none, with `SLOPVAC_OFFLINE` unset so that only the flag counts. The commands are `reference` (print), `reference --write ref.md --check` on a stale file, `migrate` (a preview, in a 2.x project) and `lint --format pretty` on a file with findings. The step is the one matrix of these flags for J13, J14 and J17. For each set and command, compare the exit code and the text with the escape sequences removed against the run with no flag, and count the escape bytes of the `lint` output.
 
 ```sh
 . "$JLIB"
@@ -325,7 +325,7 @@ fi
 
 - **Expect:** `link then dotdot exit=0` prints, then `written beside the link target` and `not beside the link`: the path resolves one component at a time, so `..` after the link leaves the link's target. `folding file system` or `needs: this file system distinguishes case` prints. On a folding file system, `other case exit=2` prints, then `error[output-failed]` and `other case changed nothing`.
 - **Expect (negative):** the write puts no file beside the link, and on a folding file system the other spelling of the working directory does not turn a link below it into a link outside.
-- **Trace:** `docs/contract/policies.md` (a written path: slopvac decides whether a directory lies below the working directory by its identity, not by its spelling; the path resolves one component at a time, so `..` after a link leaves the link's target).
+- **Trace:** `docs/contract/policies.md`, on a written path. Slopvac decides whether a directory lies below the working directory by its identity, not by its spelling. The path resolves one component at a time, so `..` after a link leaves the link's target.
 - **Needs:** for the case part, macOS with APFS in its default setup. On a file system that distinguishes case, the run records the reason kind `environment` for that part.
 
 ## Success criteria

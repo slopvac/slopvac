@@ -110,15 +110,14 @@ dropped: markup, tags, delimiters and line terminators.
 
 One exception applies to the table cells of a reStructuredText grid table. The cells read one
 by one, and a cell that wraps over several lines can end after the next cell starts in the
-source. In the projection of a document, two things then differ from the rule above:
+source. In the projection of a document, the following then differ from the rule above:
 
-- The text tokens of a table may be out of source order. They still never overlap one
-  another.
-- The space that stands for the line break inside a wrapped cell is a **bridge**. Its range
-  runs from the end of one line of the cell to the start of the next, so it covers the source
-  of the cells beside it and can overlap the text tokens of a later cell. The space between
-  two cells is a zero-width synthetic bridge at the end of the previous cell. A bridge belongs
-  to no extent of the block, so the source it covers is not taken for that block's text.
+- The text tokens of a table may be out of source order. They still never overlap one another.
+- The space that stands for the line break inside a wrapped cell is a **bridge**. Its range runs
+  from the end of one line of the cell to the start of the next. It therefore covers the source
+  of the cells beside it and can overlap the text tokens of a later cell. The space between two
+  cells is a zero-width synthetic bridge at the end of the previous cell. A bridge belongs to no
+  extent of the block, so the source it covers is not taken for that block's text.
 
 A projected range maps to the hull of the real tokens it touches: the smallest start and the
 largest end, so the span never inverts. A range over only the bridge inside a cell maps to the
@@ -296,32 +295,32 @@ Every format derives from the span and the original bytes. The vectors pin each 
 
 | Format | Line | Column unit | End | Notes |
 | --- | --- | --- | --- | --- |
-| text | 1-based | code points | not shown | `path:line:col` |
-| json | 1-based | code points | exclusive | `span` in bytes, plus `start` and `end` as `LineCol` |
+| `text` | 1-based | code points | not shown | `path:line:col` |
+| `json` | 1-based | code points | exclusive | `span` in bytes, plus `start` and `end` as `LineCol` |
 | SARIF | 1-based | UTF-16 code units | exclusive | `startLine`, `startColumn`, `endLine`, `endColumn`, with `columnKind` set to `utf16CodeUnits` |
-| rdjsonl | 1-based | UTF-8 bytes | exclusive | `range.start`, `range.end`; suggestions carry the same range |
-| codeclimate | 1-based | none | inclusive | `lines` only |
-| junit | 1-based | code points | not shown | `line:col` at the start of the `system-out` and in the case name |
-| checkstyle | 1-based | code points | not shown | `line` and `column` on `<error>` |
-| markdown, html | 1-based | code points | not shown | `line:col` |
-| github | 1-based | code points | not shown | `file`, `line`, `col` annotation |
+| `rdjsonl` | 1-based | UTF-8 bytes | exclusive | `range.start`, `range.end`; suggestions carry the same range |
+| `codeclimate` | 1-based | none | inclusive | `lines` only |
+| `junit` | 1-based | code points | not shown | `line:col` at the start of the `system-out` and in the case name |
+| `checkstyle` | 1-based | code points | not shown | `line` and `column` on `<error>` |
+| `markdown`, `html` | 1-based | code points | not shown | `line:col` |
+| `github` | 1-based | code points | not shown | `file`, `line`, `col` annotation |
 | LSP | 0-based | negotiated | exclusive | see the LSP section |
 
 An empty span renders with equal start and end wherever the format has an end.
 
 ### A finding without a span
 
-This section covers a finding that the engine produces with no span and no origin, such as
-a document-wide metric. It applies to its whole line and has no column of its own. A
-binary-extracted finding can also keep a missing span, but it carries an origin, and the
-[binary-host rules](#binary-hosts) govern how each format renders it.
+The engine can produce a finding with no span and no origin, such as a document-wide metric.
+Such a finding applies to its whole line and has no column of its own. A binary-extracted
+finding can also keep a missing span, but it carries an origin, and the [binary-host
+rules](#binary-hosts) govern how each format renders it.
 
 The outputs handle the missing column as follows:
 
-- text, json, github, junit and checkstyle give column 1. In json the finding has no `span`,
+- `text`, `json`, `github`, `junit` and `checkstyle` give column 1. In `json` the finding has no `span`,
   `end_line` or `end_column`, and that absence marks it as spanless; its `column` is 1.
-  pretty, full, markdown and html print the same `line:column`, with column 1.
-- sarif, rdjsonl and codeclimate omit the column. SARIF writes a region with `startLine`
+  `pretty`, `full`, `markdown` and `html` print the same `line:column`, with column 1.
+- `sarif`, `rdjsonl` and `codeclimate` omit the column. SARIF writes a region with `startLine`
   only. rdjsonl writes `range.start` with `line` only. codeclimate has no column field in
   any case.
 - LSP sends an empty range at character 0 of the line.
@@ -472,8 +471,8 @@ Line numbers refer to files in `packages/slopvac-lint/src/slopvac/`.
   is a missed fix, not a corrupt one.
 - **Vale columns pass through.** Vale findings take their column from Vale's span
   (`vale.py:296-318`) with no check against the source.
-- **Formats.** 2.x has text, json, github, sarif and html. Both json and github use
-  `finding.column`. rdjsonl, codeclimate, junit, checkstyle and markdown output are new in
+- **Formats.** 2.x has `text`, `json`, `github`, `sarif` and `html`. Both `json` and `github` use
+  `finding.column`. `rdjsonl`, `codeclimate`, `junit`, `checkstyle` and `markdown` output are new in
   3.0.
 
 ### What changes in 3.0

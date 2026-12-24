@@ -12,7 +12,7 @@ trace: [docs/design/0003-release-validation.md#inventory, docs/reference/cli.md,
 
 ## Goal
 
-A user keeps a list of product names and other terms in `.slopvac/terms.toml` and checks files against it. Done means each `terms` subcommand changes the terms file, or leaves it byte-identical, as its help text states; `terms check` and `lint` report the same wrong-case positions; and every subcommand exits with the code that `crates/slopvac-terms/src/cli.rs` returns: 0 on success, 1 for `check` with a finding, `search` with no hit and `remove` of a missing term, and 2 with a stable `error[<code>]` for a refused call.
+A user keeps a list of product names and other terms in `.slopvac/terms.toml` and checks files against it. Done means each `terms` subcommand changes the terms file, or leaves it byte-identical, as its help text states. `terms check` and `lint` report the same wrong-case positions. Every subcommand exits with the code that `crates/slopvac-terms/src/cli.rs` returns. The code is 0 on success, and 1 for `check` with a finding, `search` with no hit and `remove` of a missing term. It is 2, with a stable `error[<code>]`, for a refused call.
 
 ## Preconditions
 
@@ -28,7 +28,7 @@ printf 'Use GitHub and Kubernetes and K8s and seamless.\n' > good.md
 ```
 
 - P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
-- P4: `terms` has no `--format` option (`crates/slopvac-terms/src/cli.rs:30-122`). Its structured output is the tab-separated rows of `list`, `search` and `suggest` (`cli.rs:209-218`, `cli.rs:398-401`), the `path:line:col: found -> expected` lines of `check`, the terms file itself, which the steps read with `tomllib`, and the stable code in `error[<code>]` on standard error. No step asserts on the wording of a confirmation or an error message.
+- P4: `terms` has no `--format` option (`crates/slopvac-terms/src/cli.rs:30-122`). Its structured output is the tab-separated rows of `list`, `search` and `suggest` (`cli.rs:209-218`, `cli.rs:398-401`) and the `path:line:col: found -> expected` lines of `check`. It also includes the terms file itself, which the steps read with `tomllib`, and the stable code in `error[<code>]` on standard error. No step asserts on the wording of a confirmation or an error message.
 - P5: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
 ## Steps
@@ -86,7 +86,7 @@ sv_run "conflict" rc.out "$SLOPVAC" terms add Bar --ignore-case --case-sensitive
 
 ### S4 -- List and search terms {#S4}
 
-- **Do:** list the project terms, filter by a kind that one term has and by a kind that none has, search by substring in two cases, and search for a word that no term holds.
+- **Do:** list the project terms, and filter by a kind that one term has and by a kind that none has. Search by substring in two cases, and search for a word that no term holds.
 
 ```sh
 . "$JLIB"
@@ -233,7 +233,7 @@ cmp .slopvac/terms.toml keep.toml && echo "file unchanged"
 - **Expect (negative):** the failing runs and the pattern run add no term.
 - **Trace:** `docs/reference/cli.md` (`terms import`: a Vale `accept.txt`, a cspell JSON config (YAML configs are not supported) or a codespell ignore list), `crates/slopvac-terms/src/import.rs`.
 
-### S11 -- Read several terms files, write the first {#S11}
+### S11 -- Read two terms files, write the first {#S11}
 
 - **Do:** name two terms files with repeated `--files`. List and check against both, then add a term with both named.
 
@@ -292,7 +292,7 @@ printf 'schema_version = 3\n\n[terms]\nfiles = []\n' > slopvac.toml
 rc=0; "$SLOPVAC" lint z.md --category terms --format json > e.json 2> e.err || rc=$?; echo "empty exit=$rc"; ids e.json
 ```
 
-- **Expect:** `check exit=1` with the position `1:22`. `default exit=0` and `[('core:terms.casing', 1, 22)]`: one warning keeps the run above the score gate, so the exit stays 0: the project file `.slopvac/terms.toml` merges with the terms of plugins and styles (`docs/contract/plugins.md` section 6, line 119), and `README.md:130` says that terms live there and set the spelling that the casing rule checks. `named exit=0` with the same list. `other exit=0` and `[]`: a `terms.files` list replaces the default file. `empty exit=0` and `[]`: `files = []` reads no terms file. <!-- 3.0: bead slopvac-8l4.9.214.15 (terms default), PR #1644 -->
+- **Expect:** `check exit=1` with the position `1:22`. `default exit=0` and `[('core:terms.casing', 1, 22)]`: one warning keeps the run above the score gate, so the exit stays 0. The project file `.slopvac/terms.toml` merges with the terms of plugins and styles (`docs/contract/plugins.md` section 6, line 119), and `README.md:130` says that terms live there and set the spelling that the casing rule checks. `named exit=0` with the same list. `other exit=0` and `[]`: a `terms.files` list replaces the default file. `empty exit=0` and `[]`: `files = []` reads no terms file. <!-- 3.0: bead slopvac-8l4.9.214.15 (terms default), PR #1644 -->
 - **Expect (negative):** `lint` does not need a `terms.files` entry to read `.slopvac/terms.toml`, so the default run is not clean.
 - **Trace:** `docs/contract/plugins.md` section 6, `README.md` (terms), PR #1644 (lint reads `.slopvac/terms.toml` when `terms.files` is not set; a list replaces it). Finding JV-0020.
 
