@@ -44,7 +44,7 @@
     {
       "id": "contrastive-appositive",
       "name": "Check the negated half of an appositive contrast",
-      "message": "appositive contrast: {match} -- state what the thing does; keep the negation only if it limits what the reader can do",
+      "message": "appositive contrast: {match} -- the sentence defines the thing by what it is not (\"A, not B\"), which pads the claim and reads as generated prose; state A directly, and give a limit the reader needs its own positive sentence",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -81,12 +81,12 @@
           "good": "The control acknowledges the run."
         }
       ],
-      "fix": "Delete the negated half unless it records a limit the reader needs.",
+      "fix": "State what the thing is or does, and delete the negated half. When that half records a limit the reader needs, write the limit as its own positive sentence, such as \"It reads only JSON.\"",
       "ai_signal": "weak",
       "ai_signal_source": "measured",
       "citation": {
         "source": "AI tells catalog — structure.md (\"Contrastive inversion\")",
-        "note": "Appositive half of the former contrastive-inversion-frames rule. On 92 public docs the former rule fired five times, all on this form, and none was slop: each stated a real scope or limit. The rule therefore reports a warning, and only at the strict tier. It skips a sentence that the requirement tagger tags, and a negation whose term one of the two sentences before already names (negated-antecedent). The pattern also skips a negated clause with a requirement word (need, needs, require, requires, required, must, should) or inline code that starts after at most 60 characters of the negated clause. The requirement words stay in the pattern because the requirement tagger does not tag need, needs or should, and because 2.x applies no context skips, so the pattern keeps both engines alike. A bounded lookbehind starts the match at the subject, because Vale accepts `\\K` but never fires it. The lookbehind allows 1 to 200 spaces or tabs after the sentence end; a subject after 201 or more finds no start, so the rule stays silent there. The detectors do not cover inline code either: the projection masks inline code, so the requirement tagger cannot see a backticked literal in Markdown, and code-span holds only when the whole match is inside the code span. On the committed eval corpus (351,455 human words, 24,680 stated-LLM words) the rule fires twice on human text (0.0006 per 100 words) and never on LLM text, with or without these skips, and both findings are false positives. At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two sides apart."
+        "note": "The tell: the sentence defines its subject by what it is not (\"A, not B\"). The negated half pads the claim and reads as generated prose, so the fix states A directly and gives a limit the reader needs its own positive sentence. Appositive half of the former contrastive-inversion-frames rule. On 92 public docs the former rule fired five times, all on this form, and none was slop: each stated a real scope or limit. The rule therefore reports a warning, and only at the strict tier. It skips a sentence that the requirement tagger tags, and a negation whose term one of the two sentences before already names (negated-antecedent). The pattern also skips a negated clause with a requirement word (need, needs, require, requires, required, must, should) or inline code that starts after at most 60 characters of the negated clause. The requirement words stay in the pattern because the requirement tagger does not tag need, needs or should, and because 2.x applies no context skips, so the pattern keeps both engines alike. A bounded lookbehind starts the match at the subject, because Vale accepts `\\K` but never fires it. The lookbehind allows 1 to 200 spaces or tabs after the sentence end; a subject after 201 or more finds no start, so the rule stays silent there. The detectors do not cover inline code either: the projection masks inline code, so the requirement tagger cannot see a backticked literal in Markdown, and code-span holds only when the whole match is inside the code span. On the committed eval corpus (351,455 human words, 24,680 stated-LLM words) the rule fires twice on human text (0.0006 per 100 words) and never on LLM text, with or without these skips, and both findings are false positives. At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two sides apart."
       }
     },
     {
@@ -937,7 +937,7 @@
     {
       "id": "negative-guarantee-core",
       "name": "State what a component does, not what it never does",
-      "message": "negative guarantee: {match} -- state what the component does, or name the hook, test, gate, or permission that stops it",
+      "message": "negative guarantee: {match} -- the sentence describes the component by an action it never takes, an unbacked promise that reads as generated prose; state what the component does, or name the hook, test, gate, or permission that stops it",
       "severity": "warning",
       "scope": "paragraph",
       "match": {
@@ -994,12 +994,12 @@
           "good": "Outside a run the plugin only registers its slash commands."
         }
       ],
-      "fix": "State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
+      "fix": "State what the component does. Where the limit matters, state it as a positive condition (\"does X only when Y\") and name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
       "ai_signal": "weak",
       "ai_signal_source": "measured",
       "citation": {
         "source": "AI tells catalog - structure.md (\"Absolute assertion\")",
-        "note": "Matches descriptive \"X never acts\", listed side-effect verbs with \"no\", and \"does/do not ever\". Subjects have at most seven words and start at a sentence or clause boundary, or a capitalised pronoun or determiner. Paragraph scope includes list items, quotes, and table cells. Modal guarantees and passive constructions belong to prose-discipline.negative-guarantee-remainder. That question preserves explained guarantees and language, protocol, or data invariants. The core skips normative modals, imperatives, selected state verbs, and selected past-tense forms. It skips \"never to\", which reports an instruction, and \"never\" before a modal, which is a modal guarantee. Its active forms can still match a backed invariant. The rule is silent in a sentence that the requirement or enforced-invariant tagger tags; where the passage names its enforcement elsewhere, cite the enforced-invariant exception in an annotation. On the committed eval corpus the rule fired 3 times on human text and never on LLM text, all false positives; these skips remove 2. The third explains the guarantee in the sentence before, which a sentence tag does not reach. The rule reports a warning at normal and strict, and a suggestion at relaxed."
+        "note": "The tell: the sentence describes a component by an action it never takes. An unbacked \"never\" promises more than the text shows and reads as generated prose, so the fix states what the component does, or states the limit as a positive condition and names what enforces it. Matches descriptive \"X never acts\", listed side-effect verbs with \"no\", and \"does/do not ever\". Subjects have at most seven words and start at a sentence or clause boundary, or a capitalised pronoun or determiner. Paragraph scope includes list items, quotes, and table cells. Modal guarantees and passive constructions belong to prose-discipline.negative-guarantee-remainder. That question preserves explained guarantees and language, protocol, or data invariants. The core skips normative modals, imperatives, selected state verbs, and selected past-tense forms. It skips \"never to\", which reports an instruction, and \"never\" before a modal, which is a modal guarantee. Its active forms can still match a backed invariant. The rule is silent in a sentence that the requirement or enforced-invariant tagger tags; where the passage names its enforcement elsewhere, cite the enforced-invariant exception in an annotation. On the committed eval corpus the rule fired 3 times on human text and never on LLM text, all false positives; these skips remove 2. The third explains the guarantee in the sentence before, which a sentence tag does not reach. The rule reports a warning at normal and strict, and a suggestion at relaxed."
       }
     },
     {

@@ -223,6 +223,23 @@ CATEGORY_DESCRIPTION_OVERRIDES = {
 # stale text below is replaced at conversion, and any other fix fails the conversion, so an
 # entry that drifts from its source is found at once. Keyed by full rule id: (stale, new).
 FIX_OVERRIDES = {
+    "ai-tells-structure.contrastive-appositive": (
+        "Delete the negated half unless it records a limit the reader needs.",
+        "State what the thing is or does, and delete the negated half. When that half"
+        " records a limit the reader needs, write the limit as its own positive"
+        ' sentence, such as "It reads only JSON."',
+    ),
+    "ai-tells-structure.negative-guarantee-core": (
+        "State what the component does. Where the limit matters, name what enforces"
+        " it (a hook, test, gate, lock, or permission); otherwise delete the sentence."
+        " In agent guidance, write the limit as a directive. Review modal and passive"
+        " guarantees with prose-discipline.negative-guarantee-remainder.",
+        "State what the component does. Where the limit matters, state it as a"
+        ' positive condition ("does X only when Y") and name what enforces it (a hook,'
+        " test, gate, lock, or permission); otherwise delete the sentence. In agent"
+        " guidance, write the limit as a directive. Review modal and passive"
+        " guarantees with prose-discipline.negative-guarantee-remainder.",
+    ),
     "prose-agency.unattributed-recommendation": (
         "Name the recommender, or drop the frame and give the instruction.",
         "Name the recommender, or drop the frame and say what to do.",
@@ -434,7 +451,9 @@ def _sha256(text: str) -> str:
 
 
 # The rule keys an override may set whole. `match` and `citation` have their own entries.
-OVERRIDE_RULE_FIELDS = frozenset({"contexts", "exceptions", "allowlist", "examples"})
+OVERRIDE_RULE_FIELDS = frozenset(
+    {"contexts", "exceptions", "allowlist", "examples", "message"}
+)
 OVERRIDE_MATCH_FIELDS = frozenset({"substitutions"})
 
 

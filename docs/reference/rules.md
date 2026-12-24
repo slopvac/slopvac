@@ -519,7 +519,7 @@ Check the negated half of an appositive contrast
 - **Ships as.** warning
 - **Scope.** prose
 - **Contexts.** skip `requirement`
-- **Fix.** Delete the negated half unless it records a limit the reader needs.
+- **Fix.** State what the thing is or does, and delete the negated half. When that half records a limit the reader needs, write the limit as its own positive sentence, such as "It reads only JSON."
 - **Suppressible with.** `negated-antecedent`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (measured)
 
@@ -587,7 +587,7 @@ State what a component does, not what it never does
 - **Ships as.** warning
 - **Scope.** paragraph
 - **Contexts.** skip `requirement`, `expectation`, `enforced-invariant`
-- **Fix.** State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.
+- **Fix.** State what the component does. Where the limit matters, state it as a positive condition ("does X only when Y") and name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.
 - **Suppressible with.** `quotation`, `normative-keyword`, `enforced-invariant`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (measured)
 
