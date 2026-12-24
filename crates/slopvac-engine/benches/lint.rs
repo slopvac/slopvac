@@ -175,7 +175,7 @@ const CORPUS_SUBSET_MAX_BYTES: u64 = 10_000;
 
 /// The first committed document of each genre in `evals/manifest.json`, in path order, that is
 /// at most [`CORPUS_SUBSET_MAX_BYTES`] long: the accuracy ratchet's corpus
-/// (`crates/slopvac-engine/tests/accuracy.rs`) cut to one small document per genre.
+/// (`crates/slopvac-engine/tests/it/accuracy.rs`) cut to one small document per genre.
 fn read_corpus_subset() -> io::Result<Vec<(String, String)>> {
     let evals = repo_root().join("evals");
     let manifest: Value = serde_json::from_slice(&std::fs::read(evals.join("manifest.json"))?)

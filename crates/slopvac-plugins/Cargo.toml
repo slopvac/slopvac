@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "slopvac-plugins"
 description = "Plugin discovery and execution."
 version.workspace = true
@@ -101,6 +102,10 @@ zip.workspace = true
 [[test]]
 name = "launcher_installed"
 harness = false
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [lints]
 workspace = true

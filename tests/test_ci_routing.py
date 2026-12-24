@@ -276,14 +276,14 @@ def _docs_site_steps() -> list[dict]:
 def test_the_docs_site_checks_links_at_the_root_base_and_the_subpath_base():
     steps = _docs_site_steps()
     names = [s.get("name") for s in steps]
-    actions = [
-        s for s in steps if s.get("uses", "").startswith("lycheeverse/lychee-action@")
-    ]
-    # The action only installs lychee. Its `eval` would re-expand a glob and any
-    # config-derived path, so no argument may carry either (pinact enforces the SHA pin).
+    actions = [s for s in steps if s.get("name") == "Install lychee"]
+    # The install goes through the pinned install-action (SHA pin enforced by pinact), which
+    # retries a transient download error and checks the archive digest; the action's own
+    # `eval` of a glob or config-derived path is gone with the lychee action.
     assert len(actions) == 1
-    args = actions[0]["with"]["args"]
-    assert args.split() == ["--version"]
+    assert actions[0]["uses"].startswith("taiki-e/install-action@")
+    assert actions[0]["with"]["tool"] == "lychee@0.24.2"
+    assert not any(s.get("uses", "").startswith("lycheeverse/") for s in steps)
     checks = [s for s in steps if "check_site_links.sh" in s.get("run", "")]
     assert [s["name"] for s in checks] == [
         "Check internal links at the root base",
@@ -2387,16 +2387,14 @@ BUILD_TREE_SCRIPT = "scripts/ci/build-tree-tests.sh"
 
 # The binaries in BUILD_TREE_TESTS, as (package, test target).
 BUILD_TREE_BINARIES = {
-    ("slopvac-engine", "diagram_eval_example"),
+    ("slopvac-engine", "it"),
     ("slopvac-terms", "reference_example"),
     ("slopvac-messages", "ui"),
     ("slopvac-comments", "scanners"),
-    ("slopvac-plugins", "core_driver_edge"),
     ("slopvac-plugin", "conformance"),
     ("slopvac-plugin-py", "conformance"),
-    ("slopvac-plugins", "sdk_hooks"),
-    ("slopvac", "managed_python"),
-    ("slopvac-plugins", "trust"),
+    ("slopvac-plugins", "it"),
+    ("slopvac", "it"),
 }
 
 RECORDING_CARGO = """#!/usr/bin/env bash
@@ -2473,7 +2471,8 @@ def test_build_tree_binaries_match_the_filter_and_exist():
     )
     assert named == BUILD_TREE_BINARIES
     for package, test in BUILD_TREE_BINARIES:
-        assert (ROOT / "crates" / package / "tests" / f"{test}.rs").is_file()
+        tests = ROOT / "crates" / package / "tests"
+        assert (tests / f"{test}.rs").is_file() or (tests / test / "main.rs").is_file()
 
 
 @pytest.mark.parametrize(
@@ -2482,7 +2481,7 @@ def test_build_tree_binaries_match_the_filter_and_exist():
         ("--workspace", BUILD_TREE_BINARIES),
         (
             "-p slopvac-terms -p slopvac",
-            {("slopvac-terms", "reference_example"), ("slopvac", "managed_python")},
+            {("slopvac-terms", "reference_example"), ("slopvac", "it")},
         ),
         (
             "-p slopvac-messages -p slopvac-comments -p slopvac-cli",
@@ -2527,6 +2526,9 @@ PLUGIN_OTHER_EXAMPLES = (
     "scorer",
     "tagger",
 )
+# Crates whose integration tests are one binary, `it`, with a module per former test file.
+CONSOLIDATED = {"slopvac", "slopvac-engine", "slopvac-plugins"}
+
 EXAMPLE_SETUPS = [
     (
         "slopvac-plugin",
@@ -2548,10 +2550,10 @@ EXAMPLE_SETUPS = [
 # environment, with the SDK's native module, before the first of them starts.
 PY_ENV_SETUP = "build-plugin-py-env"
 PY_ENV_TESTS = (
-    "binary_id(slopvac-plugin-py::conformance) | binary_id(slopvac-plugins::sdk_hooks) | "
-    "(binary_id(slopvac::managed_python) & test(/^live_/)) | "
-    "(binary_id(slopvac-plugins::trust) & "
-    "test(=unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
+    "binary_id(slopvac-plugin-py::conformance) | (binary_id(slopvac-plugins::it) & test(/^sdk_hooks::/)) | "
+    "(binary_id(slopvac::it) & test(/^managed_python::live_/)) | "
+    "(binary_id(slopvac-plugins::it) & "
+    "test(=trust::unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
 )
 
 
@@ -2577,9 +2579,9 @@ def test_the_sdk_environment_setup_runs_for_every_test_of_the_installed_sdk():
     trust_case = "the_python_sdk_example_tags_through_the_host_behind_the_trust_gate"
     assert (
         f"fn {trust_case}()"
-        in (ROOT / "crates/slopvac-plugins/tests/trust.rs").read_text()
+        in (ROOT / "crates/slopvac-plugins/tests/it/trust.rs").read_text()
     )
-    assert f"test(=unix_only::{trust_case})" in build_tree
+    assert f"test(=trust::unix_only::{trust_case})" in build_tree
 
 
 def test_each_example_has_its_own_binary_filtered_setup_script():
@@ -2599,17 +2601,27 @@ def test_each_example_has_its_own_binary_filtered_setup_script():
             package,
         ]
         assert tuple(shlex.split(command)[3:]) == built
-        selected = f"binary_id({package}::{test_file})"
+        # A consolidated crate holds the file as a module of its `it` binary.
+        tests = ROOT / "crates" / package / "tests"
+        source = (
+            tests / "it" / f"{test_file}.rs"
+            if package in CONSOLIDATED
+            else tests / f"{test_file}.rs"
+        )
+        if package in CONSOLIDATED:
+            selected = f"binary_id({package}::it) & test(/^{test_file}::/)"
+            if test is not None:
+                selected = f"binary_id({package}::it) & test(={test_file}::{test})"
+        else:
+            selected = f"binary_id({package}::{test_file})"
+            if test is not None:
+                selected += f" & test(={test})"
         if test is not None:
-            selected += f" & test(={test})"
-            assert (
-                f"fn {test}()"
-                in (ROOT / f"crates/{package}/tests/{test_file}.rs").read_text()
-            )
-        assert assignment["filter"] == selected
+            assert f"fn {test}()" in source.read_text()
+        assert assignment["filter"] in (selected, f"({selected})")
         for example in built:
             assert list(ROOT.glob(f"crates/{package}/examples/{example}.rs"))
-        assert list(ROOT.glob(f"crates/{package}/tests/{test_file}.rs"))
+        assert source.is_file()
 
 
 @pytest.mark.parametrize(
@@ -2716,10 +2728,14 @@ def build_nextest_fixture(root: Path, real_cargo: str) -> NextestFixture:
         (crate / "Cargo.toml").write_text(
             f'[package]\nname = "{package}"\nversion = "0.0.0"\nedition = "2021"\n'
         )
+        tests = crate / "tests" / "it" if package in CONSOLIDATED else crate / "tests"
+        tests.mkdir(parents=True, exist_ok=True)
+        if package in CONSOLIDATED:
+            (tests / "main.rs").write_text("".join(f"mod {f};\n" for f in files))
         for test_file, names in files.items():
             names = (names,) if isinstance(names, str) else names
             body = "".join(FIXTURE_TEST.format(name=name) for name in names)
-            (crate / "tests" / f"{test_file}.rs").write_text(body)
+            (tests / f"{test_file}.rs").write_text(body)
     (work / "Cargo.toml").write_text(
         '[workspace]\nresolver = "2"\nmembers = ["crates/*"]\n'
     )
@@ -2839,15 +2855,17 @@ def test_nextest_builds_only_the_binary_extractor_for_the_pull_request_conforman
 
 
 def test_nextest_builds_no_example_when_no_selected_test_needs_one(nextest_fixture):
-    result, builds, executed = nextest_fixture.run("binary_id(slopvac-engine::unrelated)")
+    result, builds, executed = nextest_fixture.run(
+        "(binary_id(slopvac-engine::it) & test(/^unrelated::/))"
+    )
     assert result.returncode == 0, result.stderr
     assert builds == []
-    assert executed == ["unrelated"]
+    assert executed == ["it::unrelated"]
 
 
 def test_a_failing_example_build_fails_the_run_and_runs_no_test(nextest_fixture):
     result, builds, executed = nextest_fixture.run(
-        "binary_id(slopvac-engine::diagram_eval_example)", build_exit=1
+        "(binary_id(slopvac-engine::it) & test(/^diagram_eval_example::/))", build_exit=1
     )
     assert result.returncode != 0
     assert builds == ["build --locked -p slopvac-engine --example diagram_eval"]
@@ -3593,7 +3611,7 @@ def test_the_validation_plugins_job_installs_a_uv_managed_python_before_the_mana
     install = next(
         i for i, run in enumerate(runs) if run.startswith("uv python install ")
     )
-    nextest = next(i for i, run in enumerate(runs) if "--test validation_plugins" in run)
+    nextest = next(i for i, run in enumerate(runs) if "--test it" in run)
     assert install < nextest
 
 
@@ -3613,7 +3631,7 @@ def test_the_validation_plugins_job_puts_uv_in_a_trusted_directory_before_the_ma
     ]
     setup = [i for i, u in enumerate(uses) if u.startswith("astral-sh/setup-uv@")]
     copy = [i for i, n in enumerate(names) if n == "Put uv in a trusted directory"]
-    nextest = [i for i, run in enumerate(runs) if "--test validation_plugins" in run]
+    nextest = [i for i, run in enumerate(runs) if "--test it" in run]
     assert len(setup) == len(copy) == len(nextest) == 1
     assert setup[0] < copy[0] < nextest[0]
     assert active[copy[0]] == [

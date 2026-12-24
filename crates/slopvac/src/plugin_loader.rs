@@ -469,7 +469,7 @@ impl PluginLoader for InstalledPlugins<'_> {
 
 /// The fixed test keys and the artifacts they sign, shared with the plugins test suites.
 #[cfg(test)]
-#[path = "../../slopvac-plugins/tests/signed_fixture/mod.rs"]
+#[path = "../../slopvac-plugins/tests/it/signed_fixture/mod.rs"]
 pub(crate) mod signed_fixture;
 
 /// The cases every trust answer gives alike, shared with the packs test suite.

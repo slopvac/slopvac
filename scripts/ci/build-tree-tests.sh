@@ -23,7 +23,7 @@ if [ "${affected[*]}" != --workspace ]; then
   done
 fi
 
-ids=$(grep -oE 'binary_id\([^)]*\)' <<<"${BUILD_TREE_TESTS:?}" | sed -E 's/^binary_id\((.*)\)$/\1/')
+ids=$(grep -oE 'binary_id\([^)]*\)' <<<"${BUILD_TREE_TESTS:?}" | sed -E 's/^binary_id\((.*)\)$/\1/' | awk '!seen[$0]++')
 [ -n "$ids" ] || { echo "BUILD_TREE_TESTS names no binary_id" >&2; exit 2; }
 
 selectors=()

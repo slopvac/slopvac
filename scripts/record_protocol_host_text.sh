@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Record the host snapshot that crates/slopvac-plugins/tests/protocol_host_text.rs compares with,
+# Record the host snapshot that crates/slopvac-plugins/tests/it/protocol_host_text.rs compares with,
 # from the host of the merge base, before the slopvac-plugin core existed.
 #
 # Usage: scripts/record_protocol_host_text.sh [<base-commit>]

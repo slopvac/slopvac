@@ -2,7 +2,7 @@
 
 Source: the hook wiring design, revision 3, signed 2026-12-22. It covers section 3 (Reporter) and
 "Trust and routing (shared)", together with the proposed contract text for config.md section
-1.3.4 and plugin-protocol.md section 5.2. The tests are in `crates/slopvac/tests/hooks_s3_reporter.rs`.
+1.3.4 and plugin-protocol.md section 5.2. The tests are in `crates/slopvac/tests/it/hooks_s3_reporter.rs`.
 
 | Contract sentence | End-to-end test (tier) | In-process tests |
 |---|---|---|

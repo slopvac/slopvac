@@ -10,7 +10,7 @@
 //! The model resolves each file under every genre of the core pack, with the core pack's real
 //! genre chains, because the engine gives every document a genre. 2.x had no genres, so no
 //! genre may change a 2.x level. Contract test M6, the review checklist of each genre, runs
-//! the built binary, so it is in `crates/slopvac/tests/migrate_review_checklist.rs`.
+//! the built binary, so it is in `crates/slopvac/tests/it/migrate_review_checklist.rs`.
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};

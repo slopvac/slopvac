@@ -1,6 +1,6 @@
 # Every validation plugin: its type, language, hook kind, sentinel, refusal and the walk-through
 # cards it serves. scripts/docs/validation_plugin_pages.py renders the docs-site table from it, and
-# crates/slopvac/tests/validation_plugins.rs runs every entry. `fixture` names the directory
+# crates/slopvac/tests/it/validation_plugins.rs runs every entry. `fixture` names the directory
 # under fixtures/ whose cases.json holds the exact expected results; `{plugin}` in it stands for
 # the id. `pr = true` marks a pack with a case in the pull-request tier (nextest profile `vp-pr`).
 

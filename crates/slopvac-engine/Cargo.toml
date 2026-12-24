@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "slopvac-engine"
 description = "The linting engine that applies rules to documents."
 version.workspace = true
@@ -88,6 +89,10 @@ zip.workspace = true
 [[bench]]
 name = "lint"
 harness = false
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [lints]
 workspace = true

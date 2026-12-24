@@ -746,7 +746,7 @@ def test_the_job_builds_with_the_pinned_toolchain():
     assert not any("dtolnay" in s.get("uses", "") for s in CLI_ARGS["steps"])
 
 
-PROPERTY = "every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case"
+PROPERTY = "cli_args::every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case"
 
 
 def run_proptest_step(
@@ -853,7 +853,7 @@ def test_the_build_step_hands_the_test_executable_to_the_run(tmp_path):
         },
         {
             "reason": "compiler-artifact",
-            "target": {"name": "cli_args"},
+            "target": {"name": "it"},
             "profile": {"test": True},
             "executable": str(exe),
         },
@@ -930,7 +930,9 @@ def test_the_snapshot_steps_pass_when_only_the_runner_writes(tmp_path, runner_tr
     def runner_writes():
         (runner_tree / "work" / "_temp" / "step.sh").write_text("")
         (runner_tree / "runners" / "2.330.0" / "_diag" / "Worker.log").write_text("x")
-        (runner_tree / "runners" / "2.330.0" / "_diag" / "pages" / "1.log").write_text("x")
+        (runner_tree / "runners" / "2.330.0" / "_diag" / "pages" / "1.log").write_text(
+            "x"
+        )
         diag = runner_tree / "actions-runner" / "cached" / "2.338.2" / "_diag"
         (diag / "Worker.log").write_text("x")
         extracted = runner_tree / "actions-runner" / "extracted" / "_diag"
@@ -1007,7 +1009,7 @@ def test_a_failure_or_timeout_uploads_the_regressions_and_the_case_logs():
     assert logs in paths
     assert "${{ runner.temp }}/cli-args-snapshots" in paths
     assert not any("crates/" in p for p in paths)
-    harness = (ROOT / "crates" / "slopvac" / "tests" / "cli_args.rs").read_text()
+    harness = (ROOT / "crates" / "slopvac" / "tests" / "it" / "cli_args.rs").read_text()
     assert 'std::env::var_os("CLI_ARGS_LOGS")' in harness
 
 

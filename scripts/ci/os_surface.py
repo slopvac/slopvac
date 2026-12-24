@@ -316,10 +316,22 @@ def workspace_targets() -> dict[str, list[str]]:
     }
 
 
+# Crates whose integration tests are one binary, `it`, with a module per former test file
+# (`tests/it/<file>.rs`). A unit still names the file; the binary and the test path follow.
+CONSOLIDATED = frozenset({"slopvac", "slopvac-engine", "slopvac-plugins"})
+
+
+def cargo_target(package: str, target: str) -> str:
+    """The cargo target that holds the unit's `target`: `it` for a consolidated crate."""
+    return "it" if package in CONSOLIDATED and target not in ("lib", "it") else target
+
+
 def binary_id(package: str, target: str) -> str:
-    return (
-        f"binary_id({package})" if target == "lib" else f"binary_id({package}::{target})"
-    )
+    if target == "lib":
+        return f"binary_id({package})"
+    if cargo_target(package, target) != target:
+        return f"(binary_id({package}::it) & test(/^{target}::/))"
+    return f"binary_id({package}::{target})"
 
 
 def selection(leg: Leg, tests_of: Mapping[str, Iterable[str]]) -> list[str]:
@@ -339,7 +351,7 @@ def selection(leg: Leg, tests_of: Mapping[str, Iterable[str]]) -> list[str]:
         if unit.tests:
             term = f"({term}) & {unit.tests}"
         terms.append(f"({term})")
-        targets.update(dict.fromkeys(names))
+        targets.update(dict.fromkeys(cargo_target(unit.package, n) for n in names))
     for name in targets:
         args += ["--lib"] if name == "lib" else ["--test", name]
     args += ["-E", " | ".join(terms)]

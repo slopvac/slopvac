@@ -80,7 +80,7 @@ jobs:
 
   # perf_budget:: tests are excluded from the matrix test job (nextest ci
   # profile) because timing on shared runners is noisy. They run here one at a
-  # time. They compare the debug binary with itself (crates/slopvac/tests/perf_budget.rs).
+  # time. They compare the debug binary with itself (crates/slopvac/tests/it/perf_budget.rs).
   budget-tests:
     name: Budget tests
     runs-on: ubuntu-latest

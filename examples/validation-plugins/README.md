@@ -68,7 +68,7 @@ section 8).
 
 ## What the tests check
 
-`crates/slopvac/tests/validation_plugins.rs` runs every case of every pack through the built
+`crates/slopvac/tests/it/validation_plugins.rs` runs every case of every pack through the built
 `slopvac`, and every SDK plugin through the conformance suite (`slopvac-plugin-conformance`,
 P1 to P24), which must give the statuses of the SDK examples of the same hook kind. Run it with
 `cargo nextest run -p slopvac --test validation_plugins`; the nextest setup scripts stage the

@@ -2,7 +2,7 @@
 //! config.md, section 5.2, maps in `slopvac migrate` or produces `config-legacy-dropped`. One test
 //! per disposition of section 5.1 (preserve, migrate, remove, remove lossless, remove with a
 //! notice, none, and preserve of a rejection). The locale rows are in
-//! `crates/slopvac/tests/migrate_locale.rs`. The tests assert on the structured result of
+//! `crates/slopvac/tests/it/migrate_locale.rs`. The tests assert on the structured result of
 //! `migrate_config`: the parsed document, the dropped records and the removal records.
 #![allow(
     clippy::expect_used,

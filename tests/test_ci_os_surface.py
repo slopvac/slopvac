@@ -260,6 +260,10 @@ def test_every_named_target_exists_in_its_package(package, target):
     if target == "lib":
         kinds = {k for t in PACKAGES[package]["targets"] for k in t["kind"]}
         assert kinds & {"lib", "rlib", "cdylib"}
+    elif package in SURFACE.CONSOLIDATED:
+        # A consolidated crate holds the file as a module of its one `it` binary.
+        tests = CRATE_DIRS[package] / "tests" / "it"
+        assert (tests / f"{target}.rs").is_file() or (tests / target / "mod.rs").is_file()
     else:
         assert "test" in kinds
 
@@ -363,12 +367,12 @@ def test_a_leg_builds_exactly_its_units_targets_and_filters_to_their_tests():
     tests_of = {"slopvac-pcre2": ["jit"], "slopvac-comments": ["scanners"]}
     packages, built, filterset = parse_selection(SURFACE.selection(leg, tests_of))
     assert packages == SURFACE.packages(leg)
-    assert sorted(built) == sorted(["lib", "jit", "scanners", "golden", "core_rules"])
+    assert sorted(built) == sorted(["lib", "jit", "scanners", "it", "core_rules"])
     terms = filterset.split(" | ")
     assert terms == [
         "(package(slopvac-pcre2))",
         "(package(slopvac-comments))",
-        "(binary_id(slopvac-engine::golden))",
+        "((binary_id(slopvac-engine::it) & test(/^golden::/)))",
         "(binary_id(slopvac-rules::core_rules))",
         "((binary_id(slopvac)) & test(/^engine::jit_parity_tests::/))",
     ]

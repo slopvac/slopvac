@@ -2,7 +2,7 @@
 
 This page sets the conventions for tests in `crates/`. Behaviour tests go through the public interface. A refactor leaves them alone. Delete a test when the behaviour it covers is removed.
 
-Worked examples of each tool live in [`crates/slopvac/tests/testing_toolkit.rs`](../crates/slopvac/tests/testing_toolkit.rs).
+Worked examples of each tool live in [`crates/slopvac/tests/it/testing_toolkit.rs`](../crates/slopvac/tests/it/testing_toolkit.rs).
 
 ## Choose the tool
 

@@ -84,7 +84,9 @@ def nextest_filter(gates: Mapping[str, tuple[str, ...]]) -> str:
     terms = []
     for tests in gates.values():
         for test in tests:
-            binary, _, name = test.rpartition("::")
+            # A binary id is `<crate>::<binary>`; a test name may hold `::` itself (`file::case`).
+            crate, binary, name = test.split("::", 2)
+            binary = f"{crate}::{binary}"
             terms.append(f"(binary_id({binary}) & test(={name}))")
     return " | ".join(sorted(set(terms)))
 
