@@ -440,13 +440,57 @@ fn capped(soft: u64, hard: u64, ceiling: Option<u64>) -> (u64, u64) {
 #[cfg(all(unix, not(target_os = "linux")))]
 fn start(mut cmd: Command, _sweep: Duration) -> ! {
     use std::os::unix::process::CommandExt;
-    let err = cmd.exec();
+    let Err(err) = retry_busy(BUSY_FIRST_WAIT, || {
+        Err::<std::convert::Infallible, _>(cmd.exec())
+    });
     fail(
         &HostText::RunFailed {
             error: err.to_string(),
         }
         .to_string(),
     )
+}
+
+/// How many times the launcher tries to start the plugin while its file is busy.
+#[cfg(unix)]
+const BUSY_ATTEMPTS: u32 = 6;
+
+/// The wait after the first busy attempt. Each later wait doubles it, so the waits sum to
+/// 310 ms.
+#[cfg(unix)]
+const BUSY_FIRST_WAIT: Duration = Duration::from_millis(10);
+
+/// Run `start` until it succeeds, fails other than with `ETXTBSY` ("Text file busy"), or has
+/// run [`BUSY_ATTEMPTS`] times. The first busy attempt waits `first_wait`, and each later one
+/// waits twice as long as the one before.
+///
+/// The plugin runs from a run copy that the host has just written. A process the host forks
+/// while a file of the copy is open for writing holds that descriptor until its own `exec`,
+/// and starting the file meanwhile fails with `ETXTBSY`. The host's fence keeps its own
+/// spawns apart from those writes. This retry covers a fork outside the fence, such as one
+/// in another crate of the same process. Such a child reaches its `exec` within
+/// milliseconds.
+#[cfg(unix)]
+fn retry_busy<T>(
+    first_wait: Duration,
+    mut start: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let mut wait = first_wait;
+    for attempt in 1..BUSY_ATTEMPTS {
+        match start() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                tracing::debug!(
+                    attempt,
+                    wait_ms = wait.as_millis(),
+                    "plugin file busy; retrying"
+                );
+                std::thread::sleep(wait);
+                wait = wait.saturating_mul(2);
+            }
+            done => return done,
+        }
+    }
+    start()
 }
 
 /// Start the plugin as a child, reap until it exits, clear what is left
@@ -472,7 +516,7 @@ fn start(mut cmd: Command, sweep: Duration) -> ! {
             .to_string(),
         );
     }
-    let child = match cmd.spawn() {
+    let child = match retry_busy(BUSY_FIRST_WAIT, || cmd.spawn()) {
         Ok(c) => c,
         Err(e) => fail(
             &HostText::RunFailed {
@@ -735,6 +779,49 @@ mod linux {
                 assert_eq!(got, Err(want), "{info_text:?}");
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod busy_tests {
+    use std::io::{Error, ErrorKind, Result};
+    use std::time::Duration;
+
+    use super::{BUSY_ATTEMPTS, retry_busy};
+
+    /// Run [`retry_busy`] over `outcomes` in turn, then success, and return its result and the
+    /// calls made.
+    fn run(outcomes: &[ErrorKind]) -> (Result<()>, usize) {
+        let mut calls = 0;
+        let got = retry_busy(Duration::ZERO, || {
+            calls += 1;
+            outcomes
+                .get(calls - 1)
+                .map_or(Ok(()), |&k| Err(Error::from(k)))
+        });
+        (got, calls)
+    }
+
+    #[test]
+    fn a_busy_file_is_tried_again_until_it_starts() {
+        let (got, calls) = run(&[ErrorKind::ExecutableFileBusy; 2]);
+        assert!(got.is_ok());
+        assert_eq!(calls, 3);
+    }
+
+    #[test]
+    fn a_file_that_stays_busy_fails_after_the_last_attempt() {
+        let attempts = usize::try_from(BUSY_ATTEMPTS).unwrap();
+        let (got, calls) = run(&[ErrorKind::ExecutableFileBusy; 10]);
+        assert_eq!(got.unwrap_err().kind(), ErrorKind::ExecutableFileBusy);
+        assert_eq!(calls, attempts);
+    }
+
+    #[test]
+    fn another_failure_is_not_tried_again() {
+        let (got, calls) = run(&[ErrorKind::NotFound]);
+        assert_eq!(got.unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(calls, 1);
     }
 }
 

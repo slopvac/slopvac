@@ -14,7 +14,8 @@
 //! Writers do not wait for each other.
 //!
 //! A spawn that does not go through [`spawn`], such as one in another crate of the same process,
-//! is outside the fence.
+//! is outside the fence. For such a fork, the launcher tries the start of a busy file again for
+//! a short while.
 
 use std::io;
 use std::process::{Child, Command};

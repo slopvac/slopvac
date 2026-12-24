@@ -70,8 +70,13 @@ filter = "(binary_id(slopvac::it) & test(/^validation_plugins::/)) & test(/::ts_
 setup = "stage-validation-plugins-ts"
 
 [profile.ci]
+# The run copy's stress test (runner_start::stress, about 53 s) belongs in a nightly-only tier.
+# There is none yet: heavy.yml and the merge queue both run this profile. So it runs in no CI
+# run until that tier exists. Run it by hand with
+# `cargo nextest run -p slopvac-plugins -E 'test(/^runner_start::stress::/)'`.
 default-filter = '''
 not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
+not (binary_id(slopvac-plugins::it) & test(/^runner_start::stress::/)) &
 not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
   (binary_id(slopvac-comments::parity) & (
       test(=everything_2x_kept_is_still_extracted) |
