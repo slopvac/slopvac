@@ -106,7 +106,7 @@ A search reads every selected index and shows the union of their entries. Each i
 
 Every index has its own cache file in the per-user cache directory (policies.md, section 1.8), named after the index. The file holds the verified document, the index source and the time of the fetch. A change of `source` for a name discards that name's cache.
 
-- Only a fetch that passes every check replaces the cache file, and it replaces it atomically. Every document in the cache has therefore been verified and accepted before slopvac reads it.
+- Only a fetch that passes every check replaces the cache file, and it replaces it atomically. A read uses a cache file only when its source matches, its document parses as an index and its fetch time is valid. For the default index, the read also verifies the stored evidence again, as the next item sets out, so a cache file of the default index edited after the write is refused.
 - **Floor for the default index.** The cache file of the default index also holds the signed evidence of the accepted fetch: its manifest, statement and `.minisig`, and the `version` and `notBefore` of the statement. Each read of the cache, as an online fallback or offline, verifies that evidence again against the plugins key and the revocation list in force. A cache that fails, such as one signed by a plugins key that the list names since, is not shown. A later fetch whose version is lower, or whose `notBefore` is earlier, is a rollback. The search ignores that document, reports `index-rollback` and uses the cache. The floor rises with each accepted fetch, and no flag lowers it. A user who deletes the cache file drops the floor with it, as with the lockfile floor (threat-model.md, section 5.3).
 - **Fallback reads the cache as it is now.** A fallback reads the cache file under the cache lock after the failed fetch, so it sees the file as it is at that moment. A search that runs at the same time may have raised the floor meanwhile. When the lock cannot be taken, the fallback shows no cache, and the log gives the code `plugins-index-cache-lock`. The code `plugins-index-cache-dir` names a cache directory that cannot be created or opened, for a read or for a write. On a read, a reason other than its absence makes the fallback show no cache. On a write after a successful fetch, the cache keeps its old file. For the default index, that search then does not show the fetched document: it falls back to the cache and reports `index-fetch-failed`. An extra index still shows the fetched document. A missing directory counts as an empty cache.
 - **Size.** A write that would give a cache file larger than a read accepts is refused with `plugins-index-too-big`. The old file and its floor stay.
@@ -139,7 +139,7 @@ Every index fetch uses the OCI transport of `slopvac-plugins` (`oci/http.rs`), w
 
 ## 10. An index entry is a claim
 
-An entry in an index, in any index, is a claim. Trust comes from the key policy, the pins and `plugins trust`, as the list below sets out.
+An entry in an index, in any index, is a claim. Adding an index leaves the key policy, the pins and trust as they were, as the list below sets out.
 
 - An index adds no key to the key policy, pins no key and relaxes no verification. The publisher key of an entry is for display (section 4). A pinned key wins over every index, and the compiled keys win for `slopvac` on any registry.
 - A pin binds to a pair of registry host and namespace (plugins.md, section 8). It does not depend on which index listed the plugin, so a second index cannot rebind a namespace.

@@ -212,7 +212,7 @@ Any other value, such as `Noun`, `adp`, or `noun` with a leading space, is inval
 - `plugins rotate` reads the rotation statement from `--statement`, and its two signatures from `--old-signature` and `--new-signature`. Each file holds at most 4 KiB. The new key is the statement's `newKey`. Its fingerprint must equal the argument, or slopvac refuses with `key-fingerprint-mismatch`. slopvac checks the cached revocation list. When no list was ever fetched on this machine, it refuses the rotation with `rotation-revocations-missing`. An online `plugins sync` fetches the list.
 - `plugins pin` and `plugins rotate` refuse `slopvac` and `core` before they read any file. Neither command uses the network.
 - No command in the group prompts. Only `plugins trust` records trust, and only `plugins pin` and `plugins rotate` change a key pin.
-- An added index only supplies listings for search. A key an index lists is for display, and a pin belongs to a pair of registry host and namespace, whichever index lists the plugin (plugin-index.md, section 10).
+- An added index supplies listings for search, and the source that `plugins add <id>` takes when `--source` is absent. A key an index lists is for display, and a pin belongs to a pair of registry host and namespace, whichever index lists the plugin (plugin-index.md, section 10).
 
 The authoring commands `plugins new`, `plugins validate` and `plugins test` work on a plugin in place, in the directory of its author. They read no lockfile, store or trust store, and they use no network. They look for no project config: a `slopvac.toml` in the working directory or above it, valid or not, does not change what they do. The configs that the plugin provides are files of the plugin, and `validate` checks them as the next list says.
 
@@ -348,9 +348,9 @@ Before it uses the network, the command checks the artifact as `plugins sync` ch
 
 - the signature over the statement, by the key that the trust store pins for the registry host and namespace of the destination with the statement's `keyId`. The publisher pins their own key first with `slopvac plugins pin`. The first-party namespace `slopvac` is the exception: on any registry host, its key is the plugins key compiled into slopvac (section 10), and `plugins pin` refuses that namespace. The compiled key replaces only the lookup of a pin for the pair. The command reads and validates the trust store for every namespace, so a trust store that cannot be read stops a first-party publish too, with the code of the trust store failure;
 - the statement against the manifest: its layers, config, `artifactType`, id, namespace and version;
-- the cached revocation list, for the key and the artifact. The check uses the copy already in the cache.
+- the revocation list, for the key and the artifact, taken from the cache alone: a missing cache counts as an empty list.
 
-A missing revocation cache counts as an empty list, and a cached list past its `expires` is used as it is. Either way the command goes on, online too, and reports no notice. This differs from `plugins sync`, which applies the freshness rules of threat-model.md, section 5.3.
+A cached list past its `expires` is used as it is. With a missing or an expired list the command goes on, online too, and reports no notice. This differs from `plugins sync`, which applies the freshness rules of threat-model.md, section 5.3.
 
 The three sources of offline mode reach the check before the push: `--offline`, `SLOPVAC_OFFLINE=1` and the project's `[network] offline = true`. Any one of them stops the command after the checks above, with `offline-network-needed` and before any network access.
 
