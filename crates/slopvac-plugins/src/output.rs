@@ -149,7 +149,7 @@ pub(crate) enum CommandResult {
 #[schemars(transform = x_extensions)]
 pub(crate) struct ListResult {
     /// The built-in core pack.
-    pub(crate) core: ListedCore,
+    pub(crate) core: Box<ListedCore>,
     /// One entry per locked plugin, in lock order.
     pub(crate) plugins: Vec<ListedPlugin>,
     /// The ids of the plugins that the config names and the lock does not pin, in config order.
