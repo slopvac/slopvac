@@ -246,6 +246,103 @@ fn explain_config_names_the_plugin_set_of_each_input() {
     );
 }
 
+/// `validate` checks each document's genre against the plugins of its own config: from a
+/// third directory, `a/x.md` and `b/y.md` each name a genre of their own plugin, and neither
+/// is refused. With `--config a/slopvac.toml`, `b/y.md` takes `a/`'s plugins, and its genre is
+/// unknown.
+#[test]
+fn validate_two_documents_from_outside_both_projects_checks_each_genre_against_its_own_plugin() {
+    let tree = Tree::new();
+    for (project, id) in [("a", "alpha"), ("b", "beta")] {
+        let plugin = Plugin {
+            provides: "genres = [\"genres/g.yaml\"]",
+            files: &[("genres/g.yaml", "schema_version: 3\nid: g\n")],
+            ..Plugin::new(id, "unusedword")
+        };
+        tree.project(project, "", &[id], &[plugin], true);
+    }
+    tree.write("a/x.md", "---\nslopvac:\n  v: 3\n  genre: alpha:g\n---\n# Title\n");
+    tree.write("b/y.md", "---\nslopvac:\n  v: 3\n  genre: beta:g\n---\n# Title\n");
+    fs_dir(&tree, "third");
+
+    let own = tree.run("third", &["validate", "../a/x.md", "../b/y.md"]);
+    let forced = tree.run(
+        "third",
+        &["validate", "--config", "../a/slopvac.toml", "../a/x.md", "../b/y.md"],
+    );
+
+    assert_eq!(own.code, Some(0), "{}", own.text);
+    assert_eq!(forced.code, Some(1), "{}", forced.text);
+    assert!(forced.text.contains("y.md"), "{}", forced.text);
+}
+
+/// `validate` from a working directory whose config does not parse still checks a document's
+/// plugin genre, with the genre-only load: the document's config also maps `.docx` to a hook
+/// of an untrusted code plugin, and no route is preflighted and the plugin never starts. A
+/// genre that no plugin provides is still refused, which shows that the genre check ran.
+#[test]
+fn validate_from_a_broken_cwd_checks_a_plugin_genre_without_a_route_preflight() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tree = Tree::new();
+    tree.write("cwd/slopvac.toml", "schema_version = 3\nbogus = [\n");
+    let genre = Plugin {
+        provides: "genres = [\"genres/g.yaml\"]",
+        files: &[("genres/g.yaml", "schema_version: 3\nid: g\n")],
+        ..Plugin::new("alpha", "unusedword")
+    };
+    let alpha = tree.plugin("p/plugins/alpha", &genre, true);
+    let marker = tree.path("started");
+    tree.write(
+        "p/plugins/stub/slopvac-plugin.toml",
+        "schema_version = 3\nid = \"stub\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/stub\"\nnetwork = false\n\
+         hooks = [{ kind = \"binary-extractor\", id = \"read\", formats = [\"docx\"] }]\n\
+         features = { required = [], optional = [] }\n",
+    );
+    tree.write(
+        "p/plugins/stub/bin/stub",
+        &format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+    );
+    tree.write("p/plugins/stub/.slopvac-exec", "bin/stub\n");
+    std::fs::set_permissions(
+        tree.path("p/plugins/stub/bin/stub"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let stub = slopvac_plugins::extract::tree_hash_as(
+        &tree.path("p/plugins/stub"),
+        slopvac_plugins::extract::ExecSource::Modes,
+    )
+    .unwrap();
+    tree.write(
+        "p/slopvac.toml",
+        "schema_version = 3\n\n[formats]\ndocx = \"stub:read\"\n\n\
+         [[plugins]]\nid = \"alpha\"\nsource = \"plugins/alpha\"\n\n\
+         [[plugins]]\nid = \"stub\"\nsource = \"plugins/stub\"\n",
+    );
+    tree.write(
+        "p/.slopvac/plugins.lock",
+        &format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"alpha\"\nkind = \"data\"\n\
+             version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/alpha\"\n\
+             digest = \"{alpha}\"\n\n[[plugins]]\nid = \"stub\"\nkind = \"code\"\n\
+             version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/stub\"\n\
+             digest = \"{stub}\"\n"
+        ),
+    );
+    tree.write("p/x.md", "---\nslopvac:\n  v: 3\n  genre: alpha:g\n---\n# Title\n");
+    tree.write("p/y.md", "---\nslopvac:\n  v: 3\n  genre: nosuch:g\n---\n# Title\n");
+
+    let good = tree.run("cwd", &["validate", "../p/x.md"]);
+    let control = tree.run("cwd", &["validate", "../p/y.md"]);
+
+    assert_eq!(good.code, Some(0), "{}", good.text);
+    assert!(!good.text.contains("plugin-untrusted"), "{}", good.text);
+    assert_eq!(control.code, Some(1), "{}", control.text);
+    assert!(!marker.exists(), "the code plugin started");
+}
+
 /// Slice-3 boundary, a compatibility assertion: `review` reads `[review]` from the config of
 /// the working directory, not from the config of the revised file.
 #[test]

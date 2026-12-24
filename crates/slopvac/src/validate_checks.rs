@@ -4,8 +4,10 @@
 //! `slopvac-config` runs the checks through its [`ContentChecks`] hook, because those loaders
 //! depend on it.
 
-use std::cell::{Cell, OnceCell, RefCell};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use serde_json::Value as Json;
 use slopvac_config::frontmatter::Read;
@@ -19,19 +21,22 @@ use crate::errors::CliError;
 use crate::lint_settings::{DocumentBlocks, DocumentLayers};
 use crate::plugin_author::Loaded;
 use crate::plugin_loader::LoadRefusal;
+use crate::engine::plugin_sets::ConfigKey;
 use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
 
 /// The loaders of a lint run, as `slopvac validate` checks the files a config names.
 ///
-/// The rule catalogue that registers the run's genres loads on the first document that needs
-/// it, from the config of the working directory, as `lint` loads it. A catalogue that fails to
-/// load is refused once, as lint refuses it, and no document is checked against a partial one.
+/// The rule catalogue that registers a document's genres loads on the first document of its
+/// config that needs it, from that config, as `lint` loads the plugins of a data-plugin run
+/// (config.md, section 1.3.5). A catalogue that fails to load is refused once for its config,
+/// as lint refuses it, and no document is checked against a partial one.
 pub(crate) struct RunLoaders {
     /// The directory the run shows paths relative to.
     cwd: std::path::PathBuf,
-    catalog: OnceCell<Result<Catalog, Box<CatalogFailure>>>,
-    /// Whether the catalogue's load failure is in the report already.
-    refusal_reported: Cell<bool>,
+    /// The genre catalogue of each config, by its nearest config file.
+    catalogs: RefCell<BTreeMap<ConfigKey, Rc<GenreCatalog>>>,
+    /// The configs whose catalogue failure is in the report already.
+    refusals_reported: RefCell<BTreeSet<ConfigKey>>,
     /// The unreadable plugin stores that the config check reported already. The catalogue loads
     /// the same plugins, so it can fail with one of them again; a refusal is reported once.
     reported: RefCell<Vec<Unreadable>>,
@@ -48,6 +53,9 @@ struct Unreadable {
     id: String,
 }
 
+/// The genre catalogue of one config, or why it did not load.
+type GenreCatalog = Result<Catalog, Box<CatalogFailure>>;
+
 /// Why the catalogue of the run did not load.
 struct CatalogFailure {
     error: CliError,
@@ -61,8 +69,8 @@ impl RunLoaders {
     pub(crate) fn new(cwd: std::path::PathBuf, upgrade: UpgradeHelp) -> Self {
         Self {
             cwd,
-            catalog: OnceCell::new(),
-            refusal_reported: Cell::new(false),
+            catalogs: RefCell::new(BTreeMap::new()),
+            refusals_reported: RefCell::new(BTreeSet::new()),
             reported: RefCell::new(Vec::new()),
             upgrade,
         }
@@ -175,11 +183,10 @@ impl ContentChecks for RunLoaders {
     }
 
     /// The genre that a document names, checked as lint checks it (`check_genre`): against the
-    /// built-in genres and those of the plugins that `root` lists. The other refusals of the
-    /// document's front matter belong to lint.
+    /// built-in genres and those of the plugins that `config`, the document's config, lists.
+    /// The other refusals of the document's front matter belong to lint.
     fn document_genre(
         &self,
-        root: Option<&LoadedConfig>,
         config: Option<&LoadedConfig>,
         file: &Path,
         front_matter: &Read,
@@ -191,19 +198,23 @@ impl ContentChecks for RunLoaders {
         };
         blocks.declared_genre()?;
         let shown = crate::redact::shown_path(file, &self.cwd);
-        let catalog = match self
-            .catalog
-            .get_or_init(|| load_catalog(root, self.upgrade()))
-        {
+        let key = ConfigKey::of(config);
+        let loaded = Rc::clone(
+            self.catalogs
+                .borrow_mut()
+                .entry(key.clone())
+                .or_insert_with(|| Rc::new(load_catalog(config, self.upgrade()))),
+        );
+        let catalog = match loaded.as_ref() {
             Ok(catalog) => catalog,
-            // The refusal belongs to the run, not to a document: one finding, from the first
-            // document that needs the catalogue.
+            // The refusal belongs to the config, not to a document: one finding, from the
+            // first document of the config that needs the catalogue.
             Err(failure) => {
                 let reported = failure
                     .unreadable
                     .as_ref()
                     .is_some_and(|u| self.reported.borrow().contains(u));
-                return (!reported && !self.refusal_reported.replace(true))
+                return (!reported && self.refusals_reported.borrow_mut().insert(key))
                     .then(|| finding(shown, &failure.error, true));
             }
         };
@@ -224,8 +235,9 @@ impl ContentChecks for RunLoaders {
     }
 }
 
-/// The catalogue of the run, with the synced plugins that `root` lists. A plugin terms file newer
-/// than this build is refused with `upgrade` as the help.
+/// The genre catalogue of a document under `root`, its config, with the synced plugins that it
+/// lists. A plugin terms file newer than this build is refused with `upgrade` as the help. No
+/// route is checked and no hook runs: the load reads no `[formats]` and no `[hooks]`.
 fn load_catalog(
     root: Option<&LoadedConfig>,
     upgrade: UpgradeHelp,

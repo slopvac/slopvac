@@ -90,16 +90,15 @@ pub trait ContentChecks {
     fn plugins(&self, config: &LoadedConfig, cwd: &Path) -> Vec<Finding>;
 
     /// Check the genre that the document at `file` names in its front
-    /// matter or a directive against the genres that the run registers: the built-in ones and
-    /// those of the plugins that `root` (the config of the working directory) lists. `config` is
-    /// the config that governs the document. A genre that no layer registers is a finding with
+    /// matter or a directive against the genres that `lint` registers for it: the built-in ones
+    /// and those of the plugins that `config`, the config that governs the document, lists. A
+    /// document under no config takes the built-in genres only. A genre that no layer registers is a finding with
     /// the code and text that `lint` gives it. The document that names no genre, or a
     /// registered one, gives `None`. `front_matter` and `directives` are the blocks that the
     /// check of the document read, with the format's rules applied (an HTML document has no
     /// front matter), so the check and `lint` read the same settings.
     fn document_genre(
         &self,
-        root: Option<&LoadedConfig>,
         config: Option<&LoadedConfig>,
         file: &Path,
         front_matter: &frontmatter::Read,
@@ -133,7 +132,6 @@ impl ContentChecks for NoContentChecks {
 
     fn document_genre(
         &self,
-        _: Option<&LoadedConfig>,
         _: Option<&LoadedConfig>,
         _: &Path,
         _: &frontmatter::Read,
@@ -175,7 +173,9 @@ impl Report {
 }
 
 /// Validate the config that applies to `cwd` (or `explicit`, relative to `cwd` as the user typed
-/// it) and every document under `paths`. `checks` checks the contents of the terms files,
+/// it) and every document under `paths`. With paths and no `explicit` file, the config of
+/// `cwd` is not looked up: each document's own config, and the config of each directory
+/// operand, is checked once. `checks` checks the contents of the terms files,
 /// blocklists and path-source plugins that each config names, and the genre that each document
 /// declares.
 ///
@@ -190,11 +190,7 @@ pub fn validate(
 ) -> Report {
     let mut report = Report::default();
     let discovery = Discovery::new(presets).with_upgrade(checks.upgrade());
-    let config = match explicit {
-        Some(p) => discovery.explicit_in(cwd, p).map(Some),
-        None => discovery.nearest(cwd),
-    };
-    let config = match config {
+    let config = match run_config(cwd, explicit, paths, &discovery) {
         Ok(c) => c,
         Err(e) => {
             report.incomplete = true;
@@ -202,40 +198,98 @@ pub fn validate(
             return report;
         }
     };
-    let config_of_cwd = config.clone();
-    let mut seen: Vec<*const LoadedConfig> = Vec::new();
-    let mut once = |c: &Arc<LoadedConfig>, report: &mut Report| {
-        check_config_once(c, &mut seen, cwd, checks, report);
+    let mut configs = Checked {
+        seen: Vec::new(),
+        cwd,
+        checks,
     };
     if let Some(c) = &config {
-        once(c, &mut report);
+        configs.once(c, &mut report);
     }
-    let files = collect(paths, cwd, &mut report);
-    for file in files {
-        let config = match (&config, explicit) {
-            (Some(c), Some(_)) => Some(Arc::clone(c)),
-            // As `lint` does: the config of the target's canonical parent, not the alias's.
-            _ => match config_parent(&file).map(|d| discovery.nearest(&d)) {
-                Some(Ok(c)) => c,
-                Some(Err(e)) => {
-                    report.incomplete = true;
-                    report.problems.push(config_problem(&e));
-                    continue;
-                }
-                None => None,
-            },
+    if explicit.is_none() {
+        configs.dir_operands(paths, &discovery, &mut report);
+    }
+    let explicit = explicit.and(config.as_ref());
+    for file in collect(paths, cwd, &mut report) {
+        let Ok(config) = file_config(explicit, &file, &discovery, &mut report) else {
+            continue;
         };
         if let Some(c) = &config {
-            once(c, &mut report);
+            configs.once(c, &mut report);
         }
         let doc = Document {
-            root: config_of_cwd.as_deref(),
             config: config.as_deref(),
             checks,
         };
         check_document(&file, cwd, &doc, &mut report);
     }
     report
+}
+
+/// The config that applies to the whole run: the `explicit` file, else none when `paths` names
+/// any operand, else the config of `cwd`.
+fn run_config(
+    cwd: &Path,
+    explicit: Option<&Path>,
+    paths: &[PathBuf],
+    discovery: &Discovery<'_>,
+) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
+    match explicit {
+        Some(p) => discovery.explicit_in(cwd, p).map(Some),
+        None if !paths.is_empty() => Ok(None),
+        None => discovery.nearest(cwd),
+    }
+}
+
+/// The config of `file`: the `explicit` one when given, else, as `lint` does, the nearest
+/// config of the target's canonical parent, not the alias's. `Err` when that config does not
+/// load, which `report` records.
+fn file_config(
+    explicit: Option<&Arc<LoadedConfig>>,
+    file: &Path,
+    discovery: &Discovery<'_>,
+    report: &mut Report,
+) -> Result<Option<Arc<LoadedConfig>>, ()> {
+    if let Some(config) = explicit {
+        return Ok(Some(Arc::clone(config)));
+    }
+    config_parent(file).map_or(Ok(None), |dir| nearest_or_report(discovery, &dir, report))
+}
+
+/// The configs that a run checked, so each is checked once.
+struct Checked<'a> {
+    seen: Vec<*const LoadedConfig>,
+    cwd: &'a Path,
+    checks: &'a dyn ContentChecks,
+}
+
+impl Checked<'_> {
+    /// Check the config of each directory operand of `paths`, as lint checks it, even when the
+    /// walk reaches no document under it.
+    fn dir_operands(&mut self, paths: &[PathBuf], discovery: &Discovery<'_>, report: &mut Report) {
+        for dir in paths.iter().map(|p| self.cwd.join(p)).filter(|p| p.is_dir()) {
+            if let Ok(Some(c)) = nearest_or_report(discovery, &dir, report) {
+                self.once(&c, report);
+            }
+        }
+    }
+
+    /// Check `config` unless the run checked it already.
+    fn once(&mut self, config: &Arc<LoadedConfig>, report: &mut Report) {
+        check_config_once(config, &mut self.seen, self.cwd, self.checks, report);
+    }
+}
+
+/// The nearest config of `dir`, or `Err` when it does not load, which `report` records.
+fn nearest_or_report(
+    discovery: &Discovery<'_>,
+    dir: &Path,
+    report: &mut Report,
+) -> Result<Option<Arc<LoadedConfig>>, ()> {
+    discovery.nearest(dir).map_err(|e| {
+        report.incomplete = true;
+        report.problems.push(config_problem(&e));
+    })
 }
 
 /// The directory whose nearest config governs `file`: the parent of its canonical path, or of
@@ -384,9 +438,7 @@ fn prose_kind(path: &Path) -> Option<ProseKind> {
 
 /// The configs and checks that apply to one document.
 struct Document<'a> {
-    /// The config of the working directory, which names the run's plugins.
-    root: Option<&'a LoadedConfig>,
-    /// The config that governs the document.
+    /// The config that governs the document, which names the plugins of its genres.
     config: Option<&'a LoadedConfig>,
     checks: &'a dyn ContentChecks,
 }
@@ -447,7 +499,7 @@ fn check_document(file: &Path, cwd: &Path, doc: &Document<'_>, report: &mut Repo
     }
     if let Some(finding) = doc
         .checks
-        .document_genre(doc.root, config, file, &front_matter, &inline)
+        .document_genre(config, file, &front_matter, &inline)
     {
         add_finding(report, finding);
     }
