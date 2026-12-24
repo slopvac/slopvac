@@ -145,9 +145,8 @@ that config lists in `extends`. A parent config does not merge in, and a config 
 nearest config is the root for its files. To inherit settings from a parent, list it in `extends`.
 The project terms file `.slopvac/terms.toml` is read from the directory of the nearest config,
 unless a `terms.files` list replaces that default, including a list inherited through `extends`
-(`files = []` reads no file). The fallback is per document: a document with no project config reads
-the run root's file, even when other documents in the same run have a config, so `lint .` can apply the
-outer root's terms to a nested repository that lacks a project config. Document settings also come from styles, genre, overrides, front
+(`files = []` reads no file). A document with no project config uses the core defaults and reads no
+terms file, whatever directory the run starts in. Document settings also come from styles, genre, overrides, front
 matter and CLI flags, not only from config files.
 
 A directory that holds `.git` ends the walk up, so ordinarily a nested repository's documents use its
