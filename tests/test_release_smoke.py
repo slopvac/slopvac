@@ -188,11 +188,58 @@ def test_it_follows_the_release_workflow_on_success_for_tag_pushes_only():
     assert "workflow_run.event == 'push'" in condition
 
 
-def test_install_routes_wait_for_dist_builds_and_brew_for_the_latest_release():
+def test_install_routes_wait_for_dist_builds():
     jobs = _workflow()["jobs"]
-    for name in ("archive", "shell-installer", "homebrew"):
+    for name in ("archive", "shell-installer"):
         assert "needs.resolve.outputs.dist == 'true'" in jobs[name]["if"], name
-    assert "needs.resolve.outputs.latest == 'true'" in jobs["homebrew"]["if"]
+
+
+def _brew_steps(workflow: dict) -> list[tuple[str, dict]]:
+    return [
+        (name, step)
+        for name, job in workflow["jobs"].items()
+        for step in job.get("steps", [])
+        if re.search(r"\bbrew\b", step.get("run", ""))
+    ]
+
+
+# The release ends with the tap pull request open, not merged, so release completion must
+# not check the tap: it would see the previous version.
+def test_release_completion_runs_no_homebrew_check():
+    assert _brew_steps(_workflow()) == []
+
+
+def _homebrew_workflow() -> dict:
+    return _load("release-smoke-homebrew.yml")
+
+
+def test_the_homebrew_check_starts_only_by_dispatch_with_a_tag():
+    triggers = _homebrew_workflow()[True]
+    assert set(triggers) == {"workflow_dispatch"}
+    assert triggers["workflow_dispatch"]["inputs"]["tag"]["required"] is True
+
+
+def test_the_homebrew_check_installs_the_dispatched_tag_once_for_the_latest_stable_release():
+    workflow = _homebrew_workflow()
+    assert workflow["permissions"] == {"contents": "read"}
+    jobs = workflow["jobs"]
+    assert jobs["resolve"]["steps"][1]["env"]["RELEASE_TAG"] == "${{ inputs.tag }}"
+    job = jobs["homebrew"]
+    assert job["needs"] == "resolve"
+    assert job["if"] == (
+        "needs.resolve.outputs.dist == 'true' && needs.resolve.outputs.latest == 'true'"
+    )
+    assert job["env"] == {"TAG": "${{ needs.resolve.outputs.tag }}"}
+    ((_, step),) = _brew_steps(workflow)
+    assert step["run"].splitlines() == [
+        "set -euo pipefail",
+        "brew update",
+        "brew install slopvac/tap/slopvac",
+        'python3 scripts/release_smoke.py expect-version "$TAG" "$(slopvac --version)"',
+    ]
+    for each in jobs.values():
+        for s in each.get("steps", []):
+            assert "${{" not in s.get("run", ""), s
 
 
 def test_every_installer_run_uses_the_bytes_whose_signature_was_verified():

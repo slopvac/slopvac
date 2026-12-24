@@ -302,6 +302,7 @@ _NO_RUST_GROUPS = {
         ("release-smoke.yml", "installer-signature"),
         ("docs-deploy.yml", "probe"),
         ("release-smoke.yml", "resolve"),
+        ("release-smoke-homebrew.yml", "resolve"),
         # Node and Chromium only: axe-core runs on the committed report snapshots.
         ("a11y.yml", "a11y"),
         # Node and Chromium only: the theme test runs on the built site artifact.
@@ -322,7 +323,7 @@ _NO_RUST_GROUPS = {
         ("publish-pypi.yml", "publish"),
         ("release-smoke.yml", "archive"),
         ("release-smoke.yml", "shell-installer"),
-        ("release-smoke.yml", "homebrew"),
+        ("release-smoke-homebrew.yml", "homebrew"),
         ("release.yml", "plan"),
         ("release.yml", "sign"),
         ("release.yml", "host"),
