@@ -454,3 +454,94 @@ fn slice3_review_reads_the_working_directory_config() {
         run.report
     );
 }
+
+/// Run git with `args` in `dir` of `tree`, with no user or system config and no `GIT_`
+/// variable of the test's own environment.
+fn git(tree: &Tree, dir: &str, args: &[&str]) {
+    let mut command = std::process::Command::new("git");
+    support::git::remove_git_variables(&mut command, std::env::vars_os().map(|(name, _)| name));
+    let status = command
+        .current_dir(tree.path(dir))
+        .env("HOME", tree.path("home"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", tree.path("home/gitconfig"))
+        .args(args)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+/// A diff-scoped run reaches the config of a changed input only: `u/`, whose only file is
+/// unchanged, names a `[hooks]` route, and `c/x.md`, the changed file, still takes the data
+/// plugin of its own config. `u/` adds no notice and no document.
+#[test]
+fn a_diff_scoped_run_takes_no_config_from_an_unchanged_subtree() {
+    let tree = Tree::new();
+    tree.write("home/gitconfig", "");
+    tree.data_project("repo/c", "beta", "betaword");
+    tree.write("repo/c/x.md", "# Title\n\nPlain words here.\n");
+    tree.write(
+        "repo/u/slopvac.toml",
+        "schema_version = 3\n\n[[hooks.scorers]]\nhook = \"acme:quality\"\n",
+    );
+    tree.write("repo/u/y.md", DOC);
+    git(&tree, "repo", &["init", "-q"]);
+    git(&tree, "repo", &["add", "."]);
+    git(
+        &tree,
+        "repo",
+        &[
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=T",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "base",
+        ],
+    );
+    tree.write(
+        "repo/c/x.md",
+        "# Title\n\nPlain words here.\n\nA betaword line.\n",
+    );
+
+    let mut command = tree.slopvac("repo");
+    support::git::remove_git_variables(&mut command, std::env::vars_os().map(|(name, _)| name));
+    let out = command
+        .args(["lint", "--format", "json", ".", "--diff-working-tree"])
+        .output()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{report}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let docs: Vec<&str> = report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    assert_eq!(docs, ["c/x.md"], "{report}");
+    let findings: Vec<(&str, u64)> = report["documents"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| Some((f["rule_id"].as_str()?, f["line"].as_u64()?)))
+        .filter(|(rule, _)| !rule.starts_with("core:"))
+        .collect();
+    assert_eq!(findings, [("beta:c.r0", 5)], "{report}");
+    let notices: Vec<&str> = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["code"].as_str())
+        .collect();
+    assert!(notices.is_empty(), "{report}");
+}

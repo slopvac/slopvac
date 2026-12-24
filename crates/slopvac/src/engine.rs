@@ -977,10 +977,11 @@ fn names_code_route(config: &LoadedConfig) -> bool {
     RunPlugins::of(Some(config)).is_ok_and(|plugins| plugins.has_routes())
 }
 
-/// Each config that loads and that an input or a validated directory of the run reaches, once,
-/// in the order of its first contributor: standard input, then the files of each target in
-/// order, skipping a file that its config excludes or that the diff scope leaves out, then the
-/// validated directories.
+/// Each config that loads and that an input or a named directory of the run reaches, once, in
+/// the order of its first contributor: standard input, then the files of each target in order,
+/// skipping a file that its config excludes or that the diff scope leaves out, then each named
+/// directory (see `config_dirs`). The directory of a discovered file contributes through that
+/// file only, so a config whose files the diff scope leaves out loads no plugin.
 fn reached_configs(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
@@ -1006,8 +1007,8 @@ fn reached_configs(
             add(config);
         }
     }
-    for dir in config_dirs(request, targets).into_keys() {
-        if let Ok(Some(config)) = configs.of(&dir) {
+    for (dir, named) in config_dirs(request, targets) {
+        if named && let Ok(Some(config)) = configs.of(&dir) {
             add(config);
         }
     }
@@ -1159,7 +1160,12 @@ fn validate_configs(
         };
         // Each config is checked against its own catalogue. A catalogue that did not build
         // is reported here for a named directory, and with the first input under it otherwise.
-        match sets.of(Some(&config)) {
+        // A config that no input of the run reaches has no catalogue unless it takes the core
+        // one, and is not checked.
+        let Some(catalog) = sets.for_validation(&config) else {
+            continue;
+        };
+        match catalog {
             Ok((_, rules)) => {
                 notices.extend(validate_one(&config, rules)?);
                 notices.extend(style_conflicts_once(&config, rules, &mut pairs));

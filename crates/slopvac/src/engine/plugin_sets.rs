@@ -330,6 +330,21 @@ impl PluginSets {
         }
     }
 
+    /// The catalogue that `config` is validated against: its own, or its failure, when the run
+    /// prepared it; the core one when it lists no plugin and no `[formats]`; else `None`, for a
+    /// config that no input of the run reaches, whose plugins the run does not load.
+    pub(crate) fn for_validation(
+        &self,
+        config: &LoadedConfig,
+    ) -> Option<Result<(usize, &Catalog), CliError>> {
+        if self.single || self.configs.contains_key(&ConfigKey::of(Some(config))) {
+            return Some(self.of(Some(config)));
+        }
+        RunPlugins::of(Some(config))
+            .is_ok_and(|plugins| plugins.is_empty() && !plugins.maps_formats())
+            .then(|| Ok((0, self.first())))
+    }
+
     /// The id of the plugin whose store could not be read, when that stopped the catalogue of
     /// `config`.
     pub(crate) fn unreadable(&self, config: Option<&LoadedConfig>) -> Option<&str> {
