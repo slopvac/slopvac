@@ -367,6 +367,8 @@ docs-site:
   # and a fragment of the guides reads action.yml.
   - 'docs/guides/**'
   - 'docs/reference/**'
+  # The install page of the site is the README's install section (scripts/docs/install_page.py).
+  - 'README.md'
   - 'docs/contract/plugin-protocol.md'
   - 'slopvac.toml'
   # The repository's own lint config: the plugin it trusts, its lock and the CI trust pin.

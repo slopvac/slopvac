@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -12,6 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "docs"))
 
 import build_site
 import guide_pages
+import nav
 import starlight
 import validation_plugin_pages
 
@@ -64,11 +66,16 @@ def test_no_guides_give_no_pages(tmp_path: Path) -> None:
 def test_real_guides_are_published_with_resolving_links() -> None:
     pages = build_site.build(build_site.load_site())
     assert "guides/choosing-review-models.md" in pages
-    assert "[Guides](guides/index.md)" in pages["index.md"]
     assert build_site.broken_links(pages) == []
+    placed = {
+        item["target"]
+        for section in json.loads(pages[nav.NAV_FILE])["sections"]
+        for item in section["items"]
+    }
     published = {p for p in pages if p.startswith("guides/") and p != "guides/index.md"}
     assert published
     assert all(f"({Path(p).name})" in pages["guides/index.md"] for p in published)
+    assert published <= placed
 
 
 def test_starlight_routes_a_guide_at_v3_guides_slug(tmp_path: Path) -> None:
@@ -102,6 +109,7 @@ def test_empty_guides_dir_builds_a_page_set_without_broken_links(
     assert {p for p in pages if p.startswith("guides/")} == {
         "guides/examples.md",
         "guides/index.md",
+        "guides/install.md",
     }
     assert build_site.broken_links(pages) == []
 
@@ -156,14 +164,23 @@ def test_angle_brackets_in_code_are_not_refused(tmp_path: Path) -> None:
     )
 
 
-def test_sidebar_autogenerates_the_directory_that_holds_the_guides(
-    tmp_path: Path,
-) -> None:
-    directory = _guides(tmp_path, a="# A\n", b="# B\n")
+def test_the_sidebar_is_the_navigation_tree_in_its_order(tmp_path: Path) -> None:
+    directory = _guides(
+        tmp_path,
+        a="---\nsection: get-started\norder: 2\n---\n# A\n",
+        b="---\nsection: get-started\norder: 1\nlabel: Bee\n---\n# B\n",
+        c="# C\n",
+    )
     pages = guide_pages.generate_guides(directory, REPO, tag=TAG)
+    pages.update(build_site.navigation(pages, directory))
     starlight.write_site(pages, tmp_path / "site", "v3", "https://x.org", "/")
     docs = tmp_path / "site/src/content/docs"
     routes = {p.relative_to(docs).as_posix() for p in docs.rglob("*.md")}
     assert {"v3/guides/index.md", "v3/guides/a.md", "v3/guides/b.md"} <= routes
-    config = (ROOT / "site" / "astro.config.mjs").read_text()
-    assert "autogenerate: { directory: 'v3' }" in config
+    sidebar = json.loads((tmp_path / "site/generated/sidebar.json").read_text())
+    assert [g["label"] for g in sidebar] == ["Get started", "Guides", "Contributing"]
+    assert [(g["label"], [(i["label"], i["slug"]) for i in g["items"]]) for g in sidebar[:2]] == [
+        ("Get started", [("Bee", "v3/guides/b"), ("A", "v3/guides/a")]),
+        ("Guides", [("C", "v3/guides/c")]),
+    ]
+    assert not (tmp_path / "site/public/nav.json").exists()

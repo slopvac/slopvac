@@ -1,3 +1,8 @@
+---
+section: guides
+order: 20
+---
+
 # Set up an agent harness
 
 `slopvac setup` installs project-local steering for an agent harness: a managed block in the steering file, the `slopvac-prose` skill and, for `claude` and `opencode`, a reviewer agent. A plugin can add harnesses through a recipe hook.

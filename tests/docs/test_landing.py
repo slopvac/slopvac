@@ -32,7 +32,7 @@ import landing
 import scenarios
 import starlight
 
-PAGES = {p: "# P\n" for p in ("guides/a.md", "guides/b.md", "guides/index.md",
+PAGES = {p: "# P\n" for p in ("index.md", "guides/a.md", "guides/b.md", "guides/index.md",
                                "rules/index.md", "cli/index.md")}
 SECTIONS = {
     "inputs": "Lede of {{count}} formats.",

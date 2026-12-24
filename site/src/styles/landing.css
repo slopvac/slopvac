@@ -1,20 +1,8 @@
 /* The landing page, src/pages/index.astro, which scripts/docs/starlight.py writes from
    docs/landing.md. The page sits outside Starlight's layout, so these rules reach no other
-   page. The fonts come from fonts.css. */
-:root {
-  --paper: #f6f0e4;
-  --sheet: #fbf7ef;
-  --ink: #221d17;
-  --soft: #5a5146;
-  --rule: #d8cdb9;
-  --red: #a3301b;
-  --red-tint: #f2dccf;
-  --green: #2f6a3a;
-  --serif: "Source Serif 4", serif;
-  --display: "Fraunces", "Source Serif 4", serif;
-  --mono: "Courier Prime", monospace;
-  color-scheme: light;
-}
+   page. The colours and font stacks come from tokens.css, which the docs pages share, and
+   the fonts from fonts.css. */
+:root { color-scheme: light; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html { background: var(--paper); }

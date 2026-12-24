@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import pytest
+from markdown_it import MarkdownIt
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "docs"))
@@ -27,6 +28,7 @@ import guide_pages
 import lint_guides
 import llms
 import mdlinks
+import nav
 import sdk_pages
 import starlight
 import yaml
@@ -90,16 +92,21 @@ def test_a_route_to_a_missing_page_fails(tmp_path: Path) -> None:
         _gen(d, routes={"docs/reference/cli.md": "cli/index.md"}, inventory=set())
 
 
-def test_index_lists_extra_pages_in_the_fixed_order(tmp_path: Path) -> None:
-    d = _guides(tmp_path, zeta="# Zeta\n", ci="# CI\n", **{"quick-start": "# Quick\n"})
+def test_the_guide_index_follows_the_navigation_order(tmp_path: Path) -> None:
+    d = _guides(
+        tmp_path,
+        zeta="# Zeta\n",
+        ci="---\nsection: get-started\norder: 40\n---\n# CI\n",
+        **{"quick-start": "---\nsection: get-started\norder: 20\n---\n# Quick\n"},
+    )
     pages = _gen(d, extra={"guides/examples.md": "# Examples\n"})
     links = [
         line for line in pages["guides/index.md"].splitlines() if line.startswith("- ")
     ]
     assert links == [
         "- [Quick](quick-start.md)",
-        "- [Examples](examples.md)",
         "- [CI](ci.md)",
+        "- [Examples](examples.md)",
         "- [Zeta](zeta.md)",
     ]
 
@@ -541,9 +548,28 @@ def test_real_guides_and_llms_teach_no_unwired_hook_and_no_sdk(
     assert [n for n in names if unreleased.search(site[n])] == []
 
 
-def test_index_orders_start_integrate_extend_reference(site: dict[str, str]) -> None:
-    heads = [line for line in site["index.md"].splitlines() if line.startswith("## ")]
-    assert heads == ["## Start", "## Integrate", "## Extend", "## Reference"]
+def _index_links(text: str) -> list[list[str]]:
+    """The link targets of each ``h2`` section of the index, parsed as Markdown."""
+    sections: list[list[str]] = []
+    for token in MarkdownIt().parse(text):
+        if token.type == "heading_open" and token.tag == "h2":
+            sections.append([])
+        for child in token.children or ():
+            if child.type == "link_open" and sections:
+                sections[-1].append(str(child.attrs["href"]))
+    return sections
+
+
+def test_the_navigation_starts_with_install_and_quick_start(site: dict[str, str]) -> None:
+    tree = json.loads(site[nav.NAV_FILE])["sections"]
+    assert [s["id"] for s in tree] == ["get-started", "guides", "concepts", "reference", "contributing"]
+    assert [i["target"] for i in tree[0]["items"]][:2] == ["guides/install.md", "guides/quick-start.md"]
+    assert "cli/index.md" in [i["target"] for i in tree[3]["items"]]
+
+
+def test_the_index_lists_the_navigation_in_its_order(site: dict[str, str]) -> None:
+    tree = json.loads(site[nav.NAV_FILE])["sections"]
+    assert _index_links(site["index.md"]) == [[i["target"] for i in s["items"]] for s in tree]
 
 
 def _retired_by_kind() -> dict[str, str]:

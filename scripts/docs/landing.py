@@ -82,7 +82,7 @@ EXTERNAL = frozenset({
 
 # The header links of the landing page: label and neutral link target.
 NAV = (
-    ("Docs", "guides/index.md"),
+    ("Docs", "index.md"),
     ("Rules", "rules/index.md"),
     ("Commands", "cli/index.md"),
     ("Source", "https://github.com/slopvac/slopvac"),

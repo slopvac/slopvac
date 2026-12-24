@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -48,9 +48,11 @@ import example_pages
 import fragments
 import guide_pages
 import host_gates
+import install_page
 import landing
 import llms
 import mdlinks
+import nav
 import pack_inventory
 import plugin_pages
 import recipe_pages
@@ -82,6 +84,7 @@ CORE_ROOTS = {
 }
 REFERENCE_DIR = ROOT / "docs" / "reference"
 GUIDES_DIR = ROOT / "docs" / "guides"
+README = ROOT / "README.md"
 ACTION_YML = ROOT / "action.yml"
 # Repository files that the site publishes as a page. A guide link to one of these
 # resolves to the page. Any other repository file is linked at the release tag.
@@ -699,73 +702,6 @@ def generate_config(schemas_dir: Path = SCHEMAS_DIR) -> Pages:
     return {"config/index.md": "\n".join(lines) + "\n"}
 
 
-SECTIONS = (
-    ("Rules", "rules/index.md"),
-    ("Styles", "styles/index.md"),
-    ("Genres", "genres/index.md"),
-    ("Built-in terms", "terms/index.md"),
-    ("Plugin protocol", "plugins/protocol.md"),
-    ("Plugin manifest", "plugins/manifest.md"),
-    ("Bundled plugins", "plugins/bundled/index.md"),
-    ("Command line", "cli/index.md"),
-    ("Error codes", "reference/error-codes.md"),
-    ("Configuration", "config/index.md"),
-    ("Schemas", "schemas/index.md"),
-)
-
-
-INDEX_GROUPS = (
-    ("Start", ("guides/quick-start.md", "guides/examples.md")),
-    ("Integrate", ("guides/ci.md", "guides/agent-integration.md", "guides/agent-setup.md", "guides/output-formats.md", "guides/reviewdog-setup.md")),
-    ("Extend", ("guides/writing-plugins.md", "guides/publishing-plugins.md", "guides/binary-inputs.md", "guides/plugin-recipes.md", "guides/validation-plugins.md")),
-)
-
-
-def index_page(pages: Collection[str] | bool = True) -> str:
-    """The reference index: start, integrate, extend, then the reference sections.
-
-    It links only pages that exist. A boolean stands for "guides exist" (tests).
-    """
-    have = (lambda p: pages) if isinstance(pages, bool) else (lambda p: p in pages)
-    lines = ["# slopvac reference", ""]
-    placed = set()
-    for group, members in INDEX_GROUPS:
-        shown = [m for m in members if have(m)]
-        if shown:
-            lines += [f"## {group}", ""]
-            lines += [f"- [{_page_title(m)}]({m})" for m in shown]
-            lines.append("")
-            placed.update(shown)
-    if have("guides/index.md"):
-        lines += ["- [Guides](guides/index.md)", ""]
-    if have("sdk/index.md"):
-        lines += ["- [SDKs](sdk/index.md)", ""]
-    lines += ["## Reference", ""]
-    lines += [f"- [{title}]({path})" for title, path in SECTIONS]
-    return "\n".join(lines) + "\n"
-
-
-def _page_title(path: str) -> str:
-    slug = path.removeprefix("guides/").removesuffix(".md")
-    return TITLES.get(slug) or slug.replace("-", " ").capitalize()
-
-
-TITLES = {
-    "quick-start": "Quick start",
-    "examples": "Examples",
-    "ci": "Lint in CI",
-    "agent-integration": "Integrate with an agent",
-    "agent-setup": "Set up an agent harness",
-    "output-formats": "Choose an output format",
-    "reviewdog-setup": "Report through reviewdog",
-    "writing-plugins": "Write a plugin",
-    "publishing-plugins": "Publish a plugin",
-    "binary-inputs": "Lint binary inputs",
-    "validation-plugins": "Validation plugins",
-    "plugin-recipes": "Plugin recipes",
-}
-
-
 def guide_embeds(binary: Path | None) -> dict[str, str]:
     """Every id a guide may embed: CLI fragments, the Action inputs, files and scenarios."""
     out = dict(fragments.cli_fragments(binary or slopvac_binary()))
@@ -786,6 +722,7 @@ def build(
     guides_dir: Path = GUIDES_DIR,
     embeds: Mapping[str, str] | None = None,
     host_tests_junit: Path | None = None,
+    readme: Path = README,
 ) -> Pages:
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
@@ -835,6 +772,7 @@ def build(
         host_tests_junit if host_tests_junit is not None else host_gates.report_from_env(),
     )
     examples.update(recipe_pages.generate_recipe_pages(scenarios.load_all(), gates))
+    examples.update(install_page.generate_install(readme))
     guides = guide_pages.generate_guides(
         guides_dir,
         REPO_URL,
@@ -856,12 +794,28 @@ def build(
     gate = guide_pages.sdk_gate_problems(pages, site.sdk_published)
     if gate:
         raise SystemExit("SDK publication gate:\n" + "\n".join(gate))
-    pages["index.md"] = index_page(set(pages))
+    pages.update(navigation(pages, guides_dir))
     pages.update(llms.generate_llms(
             pages, site.url, site.api_version, docs_base=os.environ.get("DOCS_BASE"),
             published=site.sdk_published,
         ))
     return pages
+
+
+def navigation(pages: Mapping[str, str], guides_dir: Path) -> Pages:
+    """The site index and ``nav.json``, both rendered from the one navigation tree.
+
+    The tree places each page by its metadata (``nav.py``). A Markdown page that it misses
+    stops the build, so the sidebar reaches every page.
+    """
+    sections = nav.tree(pages, guide_pages.guide_meta(guides_dir), nav.links(REPO_URL, RELEASE_TAG))
+    missing = nav.unplaced(pages, sections)
+    if missing:
+        raise SystemExit("navigation: no entry reaches " + ", ".join(missing))
+    return {
+        "index.md": nav.index_page(sections),
+        nav.NAV_FILE: json.dumps(nav.as_json(sections), indent=2) + "\n",
+    }
 
 
 def landing_page(

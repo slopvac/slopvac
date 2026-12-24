@@ -428,7 +428,6 @@ def test_the_validation_plugins_smoke_runs_on_a_cli_dispatch_change():
 @pytest.mark.parametrize(
     "path",
     [
-        "README.md",
         "evals/gate.py",
         "docs/contract/policies.md",
         "packages/slopvac-lint/src/slopvac/cli.py",

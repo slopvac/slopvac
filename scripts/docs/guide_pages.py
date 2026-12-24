@@ -14,7 +14,9 @@ fragment exists, and it does three things:
   recorded baseline in ``provenance-baseline.toml``, pinned by content digest. The
   baseline can only shrink: ``growth_problems`` checks it against the merge base.
 
-The page ``guides/index.md`` lists every ``guides/*.md`` page of the inventory.
+The page ``guides/index.md`` lists every ``guides/*.md`` page of the inventory, in the
+order of the site navigation (``nav.py``). A guide's front matter places it there; the
+assembler strips it from the page.
 """
 
 from __future__ import annotations
@@ -29,6 +31,7 @@ from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 
 import mdlinks
+import nav
 
 Pages = dict[str, str]
 
@@ -58,11 +61,6 @@ _EMBED = re.compile(r"^<!-- embed: ([A-Za-z0-9_./-]+) -->[ \t]*$", re.M)
 _FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*([^\n]*)$")
 # Fence languages that carry no command, config or API: plain output and prose.
 _INERT = frozenset({"text", "markdown", "md", "diff"})
-# The order of the guide index: start, integrate, extend. Other guides follow by slug.
-GUIDE_ORDER = (
-    "quick-start", "examples", "ci", "agent-integration", "agent-setup",
-    "writing-plugins", "publishing-plugins",
-)
 BASELINE = "provenance-baseline.toml"
 
 
@@ -241,13 +239,28 @@ def sdk_gate_problems(pages: Collection[str], published: Collection[str]) -> lis
     return problems
 
 
-def _order(slug: str) -> tuple[int, str]:
-    return (GUIDE_ORDER.index(slug), slug) if slug in GUIDE_ORDER else (len(GUIDE_ORDER), slug)
+def guide_meta(guides_dir: Path) -> dict[str, nav.Meta]:
+    """The nav metadata that each guide's front matter declares, keyed by page path."""
+    found = {}
+    for path in sorted(guides_dir.glob("*.md")):
+        meta, _ = nav.split_front_matter(str(path), path.read_text().lstrip("\n"))
+        if meta is not None:
+            found[f"guides/{path.name}"] = meta
+    return found
 
 
-def guide_index(titles: Mapping[str, str]) -> str:
+def order_key(page: str, metas: Mapping[str, nav.Meta]) -> tuple[int, int, str]:
+    """Where the guide ``page`` sorts: by its front matter, its generator's entry, or last."""
+    return (metas.get(page) or nav.GENERATED.get(page) or nav.DEFAULT).key(page)
+
+
+def guide_index(titles: Mapping[str, str], metas: Mapping[str, nav.Meta] | None = None) -> str:
+    metas = metas or {}
     lines = ["# Guides", "", "Task-oriented guides for using and extending slopvac.", ""]
-    lines += [f"- [{titles[slug]}]({slug}.md)" for slug in sorted(titles, key=_order)]
+    ordered = sorted(titles, key=lambda slug: order_key(f"guides/{slug}.md", metas))
+    for slug in ordered:
+        meta = metas.get(f"guides/{slug}.md")
+        lines.append(f"- [{(meta and meta.label) or titles[slug]}]({slug}.md)")
     return "\n".join(lines) + "\n"
 
 
@@ -286,7 +299,7 @@ def generate_guides(
     titles = {posixpath.basename(p).removesuffix(".md"): _title(Path(p), t) for p, t in extra.items()}
     counts: dict[str, list[str]] = {}
     for path in files:
-        text = path.read_text().lstrip("\n")
+        _, text = nav.split_front_matter(str(path), path.read_text().lstrip("\n"))
         _refuse_angle_destinations(path, text)
         titles[path.stem] = _title(path, text)
         counts[path.stem] = hand_written_fences(text)
@@ -300,5 +313,5 @@ def generate_guides(
             problems += growth_problems(baseline, base_blocks)
         if problems:
             raise SystemExit("provenance gate:\n" + "\n".join(problems))
-    pages["guides/index.md"] = guide_index(titles)
+    pages["guides/index.md"] = guide_index(titles, guide_meta(guides_dir))
     return pages

@@ -1,0 +1,78 @@
+/* The docs pages: Starlight's theme variables set from tokens.css, so every page under
+   /v3/ shares the landing page's palette, fonts, header rule and footer. Starlight's
+   theme switch keeps working: the light theme is the landing page's paper and ink, the
+   dark theme the ink band of its agent section. */
+:root {
+  --sl-font: var(--serif);
+  --sl-font-mono: var(--mono);
+  --sl-color-white: #fbf7ef;
+  --sl-color-gray-1: var(--night-ink);
+  --sl-color-gray-2: var(--night-soft);
+  --sl-color-gray-3: #a89c8a;
+  --sl-color-gray-4: #7a6f60;
+  --sl-color-gray-5: var(--night-rule);
+  --sl-color-gray-6: var(--night-sheet);
+  --sl-color-black: var(--night);
+  --sl-color-accent-low: #5a2a1e;
+  --sl-color-accent: #d9644a;
+  --sl-color-accent-high: var(--night-red);
+  --sl-color-text: var(--night-soft);
+  --sl-color-text-accent: var(--night-red);
+  --sl-color-bg-nav: var(--night);
+  --sl-color-bg-sidebar: var(--night);
+  --sl-color-bg-inline-code: var(--night-sheet);
+  --sl-color-hairline-light: var(--night-rule);
+  --sl-color-hairline: var(--night-rule);
+  --sl-color-hairline-shade: var(--night-rule);
+  --sv-ink: var(--night-ink);
+  --sv-rule: var(--night-ink);
+  --sv-code: var(--night-code);
+}
+:root[data-theme='light'] {
+  --sl-color-white: var(--ink);
+  --sl-color-gray-1: #3a332b;
+  --sl-color-gray-2: #4a4238;
+  --sl-color-gray-3: var(--soft);
+  --sl-color-gray-4: #8a7f70;
+  --sl-color-gray-5: var(--rule);
+  --sl-color-gray-6: #ece4d4;
+  --sl-color-gray-7: var(--sheet);
+  --sl-color-black: var(--paper);
+  --sl-color-accent-low: var(--red-tint);
+  --sl-color-accent: var(--red);
+  --sl-color-accent-high: var(--red);
+  --sl-color-text: var(--ink);
+  --sl-color-text-accent: var(--red);
+  --sl-color-text-invert: var(--paper);
+  --sl-color-bg-nav: var(--paper);
+  --sl-color-bg-sidebar: var(--paper);
+  --sl-color-bg-inline-code: #ece4d4;
+  --sl-color-hairline-light: var(--rule);
+  --sl-color-hairline: var(--rule);
+  --sl-color-hairline-shade: var(--rule);
+  --sv-ink: var(--ink);
+  --sv-rule: var(--ink);
+  --sv-code: var(--ink);
+}
+::selection { background: var(--sl-color-text-accent); color: var(--sl-color-black); }
+a { text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+:focus-visible { outline: 2px solid var(--sl-color-text-accent); outline-offset: 3px; }
+
+/* The header: the landing page's brand and its rule under the bar. */
+header.header { border-bottom: 1px solid var(--sv-rule); }
+.site-title { font: italic 700 1.6rem/1 var(--display); color: var(--sv-ink); }
+
+/* The type scale: display headings in Fraunces, as on the landing page. */
+h1#_top, .sl-markdown-content :is(h1, h2, h3) {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: -0.02em;
+  color: var(--sv-ink);
+}
+.sl-markdown-content h3 { font-weight: 700; letter-spacing: 0; }
+.sl-markdown-content { font-size: 1.0625rem; }
+.sl-markdown-content code:not(pre code) { color: var(--sv-code); }
+.sidebar-content .top-level > li > details > summary .large { font: 700 1.05rem var(--display); color: var(--sv-ink); }
+
+/* The footer that the landing page ends with. */
+.sv-footer { border-top: 1px solid var(--sv-rule); margin-top: 2.5rem; padding-top: 1.25rem; color: var(--sl-color-gray-3); font-size: var(--sl-text-sm); }

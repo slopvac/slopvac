@@ -1,3 +1,9 @@
+---
+section: guides
+order: 80
+label: Publish a plugin
+---
+
 # Publish a plugin to GHCR
 
 `slopvac plugins build` packs a plugin as an OCI artifact, you sign its statement with minisign, and `slopvac plugins publish` pushes it. slopvac takes no secret key. The full rules are in [plugins.md](../contract/plugins.md) (section 8) and [threat-model.md](../contract/threat-model.md) (section 5). Write and test the plugin first: [Writing a plugin](writing-plugins.md).
