@@ -2584,6 +2584,23 @@ def test_the_sdk_environment_setup_runs_for_every_test_of_the_installed_sdk():
     assert f"test(=trust::unix_only::{trust_case})" in build_tree
 
 
+def example_source_and_filter(package, test_file, test):
+    """The test source file and the nextest filter that select an example consumer.
+
+    A consolidated crate holds the file as a module of its `it` binary.
+    """
+    tests = ROOT / "crates" / package / "tests"
+    if package not in CONSOLIDATED:
+        selected = f"binary_id({package}::{test_file})"
+        return tests / f"{test_file}.rs", (
+            selected if test is None else f"{selected} & test(={test})"
+        )
+    selected = f"binary_id({package}::it) & test(/^{test_file}::/)"
+    if test is not None:
+        selected = f"binary_id({package}::it) & test(={test_file}::{test})"
+    return tests / "it" / f"{test_file}.rs", selected
+
+
 def test_each_example_has_its_own_binary_filtered_setup_script():
     # The shards build no example in a step; a setup script per example set builds it once per
     # run, and only when a selected test needs it, so no test pays for the compile.
@@ -2601,21 +2618,7 @@ def test_each_example_has_its_own_binary_filtered_setup_script():
             package,
         ]
         assert tuple(shlex.split(command)[3:]) == built
-        # A consolidated crate holds the file as a module of its `it` binary.
-        tests = ROOT / "crates" / package / "tests"
-        source = (
-            tests / "it" / f"{test_file}.rs"
-            if package in CONSOLIDATED
-            else tests / f"{test_file}.rs"
-        )
-        if package in CONSOLIDATED:
-            selected = f"binary_id({package}::it) & test(/^{test_file}::/)"
-            if test is not None:
-                selected = f"binary_id({package}::it) & test(={test_file}::{test})"
-        else:
-            selected = f"binary_id({package}::{test_file})"
-            if test is not None:
-                selected += f" & test(={test})"
+        source, selected = example_source_and_filter(package, test_file, test)
         if test is not None:
             assert f"fn {test}()" in source.read_text()
         assert assignment["filter"] in (selected, f"({selected})")
