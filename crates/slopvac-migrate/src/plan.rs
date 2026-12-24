@@ -17,7 +17,7 @@ use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
 use crate::nesting::Refusal;
 use crate::provenance::{KeyLines, KeyPath, key_lines};
-use crate::walk::{Dir, discover, is_ceiling};
+use crate::walk::{Dir, capped_by_home, discover, enclosing_dirs, is_ceiling};
 use crate::{Dropped, Error, Options, RenameTable, rewrite_directives, rewrite_steering};
 
 /// Where `apply` keeps backups, relative to the project root. Each run writes its own
@@ -130,6 +130,11 @@ struct Sink {
     scopes: BTreeMap<PathBuf, Option<LoadedConfig>>,
     /// The documents the plan reads.
     documents: Vec<PathBuf>,
+    /// The migration root, as given.
+    root: PathBuf,
+    /// The home directory in the form of the root, when it lies at or below the root: where a
+    /// document's config lookup ends, as for lint.
+    ceiling: Option<PathBuf>,
 }
 
 /// Plan the migration of the project under `root`.
@@ -161,6 +166,30 @@ pub fn plan_with_limits(
     steering: &str,
     limits: Limits,
 ) -> Result<Plan, Error> {
+    plan_in_home(
+        root,
+        renames,
+        options,
+        steering,
+        limits,
+        slopvac_config::discover::home_ceiling().as_deref(),
+    )
+}
+
+/// Like [`plan_with_limits`], with `home` as the canonical home directory where every config
+/// lookup ends, in place of the one `HOME` names, for a caller that cannot set the
+/// environment of its process. `None` means no ceiling.
+///
+/// # Errors
+/// As [`plan`].
+pub fn plan_in_home(
+    root: &Path,
+    renames: &RenameTable,
+    options: Options,
+    steering: &str,
+    limits: Limits,
+    home: Option<&Path>,
+) -> Result<Plan, Error> {
     let mut budget = Budget::new(limits);
     let mut sink = Sink {
         changes: Vec::new(),
@@ -171,10 +200,15 @@ pub fn plan_with_limits(
         approximate: Vec::new(),
         scopes: BTreeMap::new(),
         documents: Vec::new(),
+        root: root.to_owned(),
+        ceiling: None,
     };
     let mut dropped = Blockers::default();
     let tree = discover(root, &mut budget, &mut sink.warnings)?;
     let bounds = Bounds::of(std::fs::canonicalize(root).unwrap_or_else(|_| root.to_owned()));
+    sink.ceiling = home
+        .and_then(|h| h.strip_prefix(&bounds.base).ok())
+        .map(|rel| root.join(rel));
     for dir in &tree.dirs {
         plan_dir(
             root,
@@ -188,17 +222,10 @@ pub fn plan_with_limits(
         )?;
     }
     // The config above the root, loaded only when a document has no nearer config.
-    let mut above: Option<Option<LoadedConfig>> = None;
+    let mut above = Above::Unsearched;
     for (doc, kind) in &tree.docs {
         sink.refuse_linked_config(root, doc)?;
-        let nearest = if let Some(found) = sink.nearest(root, doc) {
-            found.as_ref()
-        } else {
-            if above.is_none() {
-                above = Some(scope_above(&bounds, &mut budget)?);
-            }
-            above.as_ref().and_then(Option::as_ref)
-        };
+        let nearest = select_config(&sink, doc, &bounds, home, &mut above, &mut budget)?;
         if is_excluded(root, &bounds.base, nearest, doc) {
             continue;
         }
@@ -230,6 +257,41 @@ pub fn plan_with_limits(
     }
 }
 
+/// The config that applies to `doc`: the nearest one at or below the root, up to the home
+/// directory, else the one above the root. A lookup that ends at the home directory finds
+/// none above the root, as for lint (`docs/contract/config.md`, section 2).
+///
+/// # Errors
+/// Those of [`scope_above`].
+fn select_config<'a>(
+    sink: &'a Sink,
+    doc: &Path,
+    bounds: &Bounds,
+    home: Option<&Path>,
+    above: &'a mut Above,
+    budget: &mut Budget,
+) -> Result<Option<&'a LoadedConfig>, Error> {
+    if let Some(found) = sink.nearest(doc) {
+        return Ok(found.as_ref());
+    }
+    if sink.capped(doc) {
+        return Ok(None);
+    }
+    if matches!(above, Above::Unsearched) {
+        *above = Above::Searched(scope_above(bounds, home, budget)?);
+    }
+    Ok(match above {
+        Above::Searched(config) => config.as_ref(),
+        Above::Unsearched => None,
+    })
+}
+
+/// The config above the root, loaded on the first document that needs it.
+enum Above {
+    Unsearched,
+    Searched(Option<LoadedConfig>),
+}
+
 /// The config that `slopvac lint` finds for the root's own documents above the canonical
 /// migration root, when the root holds none: the nearest `slopvac.toml` of a parent
 /// directory. The search ends at a directory that holds `.git`, after its own `slopvac.toml`
@@ -239,10 +301,13 @@ pub fn plan_with_limits(
 /// # Errors
 /// A `slopvac.toml` there that is a symlink, which lint follows and `migrate` does not
 /// (`docs/contract/config.md`, section 5), and the errors of [`load_scope_file`].
-fn scope_above(bounds: &Bounds, budget: &mut Budget) -> Result<Option<LoadedConfig>, Error> {
+fn scope_above(
+    bounds: &Bounds,
+    home: Option<&Path>,
+    budget: &mut Budget,
+) -> Result<Option<LoadedConfig>, Error> {
     let base = &bounds.base;
-    let home = slopvac_config::discover::home_ceiling();
-    if is_ceiling(base, home.as_deref()) {
+    if is_ceiling(base, home) {
         return Ok(None);
     }
     for dir in base.ancestors().skip(1) {
@@ -260,7 +325,7 @@ fn scope_above(bounds: &Bounds, budget: &mut Budget) -> Result<Option<LoadedConf
         if target.is_ok_and(|m| m.is_file()) {
             return load_scope_file(&config, bounds, budget);
         }
-        if is_ceiling(dir, home.as_deref()) {
+        if is_ceiling(dir, home) {
             return Ok(None);
         }
     }
@@ -422,7 +487,7 @@ impl Sink {
     /// # Errors
     /// [`crate::messages::config_symlink`], naming the link.
     fn refuse_linked_config(&self, root: &Path, doc: &Path) -> Result<(), Error> {
-        for dir in doc.ancestors().skip(1).take_while(|d| d.starts_with(root)) {
+        for dir in enclosing_dirs(doc, root, self.ceiling.as_deref()) {
             let config = dir.join("slopvac.toml");
             if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
                 && config.is_file()
@@ -441,11 +506,15 @@ impl Sink {
     /// The 3.0 config of the nearest directory of `doc` at or below `root` that holds a
     /// config, or `None` when no directory there holds one. The walk never enters a nested
     /// repository, so no repository root lies between.
-    fn nearest(&self, root: &Path, doc: &Path) -> Option<&Option<LoadedConfig>> {
-        doc.ancestors()
-            .skip(1)
-            .take_while(|dir| dir.starts_with(root))
+    fn nearest(&self, doc: &Path) -> Option<&Option<LoadedConfig>> {
+        enclosing_dirs(doc, &self.root, self.ceiling.as_deref())
             .find_map(|dir| self.scopes.get(dir))
+    }
+
+    /// Whether the lookup for `doc` ends at the home directory with no config found, so no
+    /// config above the root applies.
+    fn capped(&self, doc: &Path) -> bool {
+        capped_by_home(doc, &self.root, self.ceiling.as_deref())
     }
 
     /// Record what the 2.x config `label` meant, in 3.0 terms, for the before side of the

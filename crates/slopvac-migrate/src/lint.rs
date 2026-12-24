@@ -17,7 +17,7 @@ use crate::capped::{Capped, Listed};
 use crate::config::{Bounds, Layers};
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::MigrateText;
-use crate::walk::{discover, is_ceiling};
+use crate::walk::{capped_by_home, discover, enclosing_dirs, is_ceiling};
 use crate::{Error, Finding, Linter, Phase};
 
 /// The config file name that 3.0 reads.
@@ -208,6 +208,8 @@ pub struct EngineLinter {
     loader: Option<RuleLoader>,
     configure: Box<dyn Configure>,
     limits: Limits,
+    /// The canonical home directory where every config lookup ends, or `None`.
+    home: Option<PathBuf>,
 }
 
 /// Builds the rule sets of a deferred [`EngineLinter`].
@@ -224,6 +226,7 @@ impl EngineLinter {
             loader: None,
             configure,
             limits: Limits::default(),
+            home: slopvac_config::discover::home_ceiling(),
         }
     }
 
@@ -237,6 +240,7 @@ impl EngineLinter {
             loader: Some(loader),
             configure,
             limits: Limits::default(),
+            home: slopvac_config::discover::home_ceiling(),
         }
     }
 
@@ -250,6 +254,15 @@ impl EngineLinter {
             None => Vec::new(),
         };
         Ok(self.sets.get_or_init(|| built).clone())
+    }
+
+    /// The same linter with `home`, a canonical directory, as the end of every config lookup
+    /// in place of the one `HOME` names, for a caller that cannot set the environment of its
+    /// process. `None` means no ceiling.
+    #[must_use]
+    pub fn with_home(mut self, home: Option<PathBuf>) -> Self {
+        self.home = home;
+        self
     }
 
     /// The same linter under other per-run limits.
@@ -368,6 +381,10 @@ struct Doc {
     declared_genre: Option<String>,
     /// The directory of the config that covers the document, when one does.
     dir: Option<PathBuf>,
+    /// The directory the settings come from when no config covers the document: the home
+    /// directory when the lookup ended there, so a config above it does not apply, else the
+    /// migration root.
+    fallback: PathBuf,
 }
 
 impl Doc {
@@ -398,20 +415,70 @@ fn slash_path(rel: &Path) -> String {
 }
 
 /// The nearest directory at or below `base` that holds a config, for the document at `path`.
-fn nearest_config(base: &Path, path: &Path, configs: &HashMap<PathBuf, String>) -> Option<PathBuf> {
-    path.ancestors()
-        .skip(1)
-        .take_while(|dir| dir.starts_with(base))
+/// The search ends after the home directory `home`, as for lint.
+fn nearest_config(
+    base: &Path,
+    path: &Path,
+    home: Option<&Path>,
+    configs: &HashMap<PathBuf, String>,
+) -> Option<PathBuf> {
+    enclosing_dirs(path, base, home)
         .find(|dir| configs.contains_key(&dir.join(CONFIG_NAME)))
         .map(Path::to_owned)
+}
+
+/// The text of the document at `path`: its text in the overlay, or else its file, checked
+/// against and charged to `budget`. `shown` names it in an error.
+fn document_text(
+    replaced: &HashMap<PathBuf, &str>,
+    path: &Path,
+    shown: &Path,
+    budget: &mut Budget,
+) -> Result<String, Error> {
+    match replaced.get(path) {
+        Some(text) => {
+            budget.check_text(shown, Kind::Document, text)?;
+            Ok((*text).to_owned())
+        }
+        None => budget.read(path, Kind::Document).map_err(|e| e.at(shown)),
+    }
+}
+
+/// The directory of the config that covers `path`: the nearest one at or below `base` up to
+/// the home directory, else the one above `base` unless the lookup ended at the home directory.
+fn covering_dir(
+    base: &Path,
+    path: &Path,
+    home: Option<&Path>,
+    above: &mut Above,
+    configs: &mut HashMap<PathBuf, String>,
+    budget: &mut Budget,
+) -> Result<Option<PathBuf>, Error> {
+    match nearest_config(base, path, home, configs) {
+        Some(near) => Ok(Some(near)),
+        None if capped_by_home(path, base, home) => Ok(None),
+        None => above_dir(base, home, above, configs, budget),
+    }
+}
+
+/// The directory that gives the settings of `path` when no config covers it: the home
+/// directory when the lookup for `path` ended there, else `base`.
+fn uncovered_dir(base: &Path, path: &Path, home: Option<&Path>) -> PathBuf {
+    match home {
+        Some(h) if capped_by_home(path, base, home) => h.to_owned(),
+        _ => base.to_owned(),
+    }
 }
 
 /// The config that `slopvac lint` finds above `base` when no config at or below it covers a
 /// document: its directory and text. The search stops at a repository root and never starts
 /// when `base` is one, as the planner's does (`docs/contract/config.md`, section 2).
-fn config_above(base: &Path, budget: &mut Budget) -> Result<Option<(PathBuf, String)>, Error> {
-    let home = slopvac_config::discover::home_ceiling();
-    if is_ceiling(base, home.as_deref()) {
+fn config_above(
+    base: &Path,
+    home: Option<&Path>,
+    budget: &mut Budget,
+) -> Result<Option<(PathBuf, String)>, Error> {
+    if is_ceiling(base, home) {
         return Ok(None);
     }
     for dir in base.ancestors().skip(1) {
@@ -429,7 +496,7 @@ fn config_above(base: &Path, budget: &mut Budget) -> Result<Option<(PathBuf, Str
         if target.is_ok_and(|m| m.is_file()) {
             return Ok(Some((dir.to_owned(), read_above(&config, base, budget)?)));
         }
-        if is_ceiling(dir, home.as_deref()) {
+        if is_ceiling(dir, home) {
             return Ok(None);
         }
     }
@@ -465,13 +532,14 @@ struct Above {
 /// `above`. Its text joins `configs`.
 fn above_dir(
     base: &Path,
+    home: Option<&Path>,
     above: &mut Above,
     configs: &mut HashMap<PathBuf, String>,
     budget: &mut Budget,
 ) -> Result<Option<PathBuf>, Error> {
     if !above.searched {
         above.searched = true;
-        above.dir = config_above(base, budget)?.map(|(dir, text)| {
+        above.dir = config_above(base, home, budget)?.map(|(dir, text)| {
             configs.insert(dir.join(CONFIG_NAME), text);
             dir
         });
@@ -483,6 +551,7 @@ fn above_dir(
 /// holds a config, else the directory of the config above it. When neither exists, `base`.
 fn run_root_dir(
     base: &Path,
+    home: Option<&Path>,
     above: &mut Above,
     configs: &mut HashMap<PathBuf, String>,
     budget: &mut Budget,
@@ -490,7 +559,7 @@ fn run_root_dir(
     if configs.contains_key(&base.join(CONFIG_NAME)) {
         return Ok(base.to_owned());
     }
-    Ok(above_dir(base, above, configs, budget)?.unwrap_or_else(|| base.to_owned()))
+    Ok(above_dir(base, home, above, configs, budget)?.unwrap_or_else(|| base.to_owned()))
 }
 
 /// The text of the config of `dir` on one side: 2.x gave a document under no config the
@@ -509,11 +578,10 @@ fn config_text<'a>(
 
 impl EngineLinter {
     /// The settings of each document, from the config in `Doc::dir`, the nearest one at or
-    /// below `base` or else the one above it. Each document under a config gets its path
+    /// below the root or else the one above it. Each document under a config gets its path
     /// relative to that config.
     fn settings_of(
         &self,
-        base: &Path,
         docs: &mut [Doc],
         configs: &HashMap<PathBuf, String>,
         phase: Phase,
@@ -523,7 +591,7 @@ impl EngineLinter {
         let mut out = Vec::with_capacity(docs.len());
         for doc in docs.iter_mut() {
             let covered = doc.dir.is_some();
-            let dir = doc.dir.clone().unwrap_or_else(|| base.to_owned());
+            let dir = doc.dir.clone().unwrap_or_else(|| doc.fallback.clone());
             if !loaded.contains_key(&dir) {
                 let config = config_text(configs, &dir, covered, phase);
                 let of = self.configure.load(&dir, config, layers)?;
@@ -613,7 +681,13 @@ impl EngineLinter {
         // link. Its `extends` paths resolve from its own directory, and `Layers` reads every
         // file they name within the bounds of the migration root.
         let mut above = Above::default();
-        let root_dir = run_root_dir(&base, &mut above, &mut configs, &mut budget)?;
+        let root_dir = run_root_dir(
+            &base,
+            self.home.as_deref(),
+            &mut above,
+            &mut configs,
+            &mut budget,
+        )?;
         let root_config = configs.get(&root_dir.join(CONFIG_NAME)).map(String::as_str);
         self.configure.check_root(
             &base,
@@ -632,12 +706,8 @@ impl EngineLinter {
             let path = canonical(&file);
             let label = path.strip_prefix(&base).unwrap_or(&path).to_owned();
             let shown = root.join(&label);
-            let near = nearest_config(&base, &path, &configs);
-            let dir = if near.is_some() {
-                near
-            } else {
-                above_dir(&base, &mut above, &mut configs, &mut budget)?
-            };
+            let home = self.home.as_deref();
+            let dir = covering_dir(&base, &path, home, &mut above, &mut configs, &mut budget)?;
             // A document that its config excludes is never read: it cannot fail the lint or
             // count against the run's limits.
             if let Some(dir) = &dir {
@@ -657,15 +727,8 @@ impl EngineLinter {
                     continue;
                 }
             }
-            let text = match replaced.get(&path) {
-                Some(text) => {
-                    budget.check_text(&shown, Kind::Document, text)?;
-                    (*text).to_owned()
-                }
-                None => budget
-                    .read(&path, Kind::Document)
-                    .map_err(|e| e.at(&shown))?,
-            };
+            let text = document_text(&replaced, &path, &shown, &mut budget)?;
+            let fallback = uncovered_dir(&base, &path, home);
             docs.push(Doc {
                 label: label.display().to_string(),
                 kind,
@@ -673,11 +736,11 @@ impl EngineLinter {
                 path,
                 rel: None,
                 declared_genre: None,
+                fallback,
                 dir,
             });
         }
         let settings = self.settings_of(
-            &base,
             &mut docs,
             &configs,
             phase,

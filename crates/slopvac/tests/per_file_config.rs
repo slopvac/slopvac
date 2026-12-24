@@ -2,7 +2,6 @@
 //! (config.md, section 2, rules 3 and 4). Every case runs from two working directories and
 //! expects the same report from both.
 #![cfg(unix)]
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 use std::path::Path;
@@ -17,7 +16,9 @@ const DOC: &str = "# Title\n\nIt is robust. We run hpe synergy from ACME here.\n
 const BROKEN: &str = "schema_version = 3\nbogus = 1\n";
 const CASING: &str = "core:terms.casing";
 const SLOP: &str = "core:prose-inflation.slop-lexicon";
+const EVALUATIVE: &str = "core:orwell.unsupported-evaluative";
 
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn write(root: &Path, name: &str, text: &str) {
     let path = root.join(name);
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -34,6 +35,7 @@ struct Run {
 }
 
 /// `slopvac lint --format json <operand>` from `cwd`, with `home` as `HOME`.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn lint(cwd: &Path, home: &Path, operand: &str) -> Run {
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
@@ -51,10 +53,16 @@ fn lint(cwd: &Path, home: &Path, operand: &str) -> Run {
     }
 }
 
-/// The run of `operand` from `first` and from `second`, which must give the same report.
+/// The run of `operand` from `first` and from `second`, which must give the same report. The
+/// two processes run side by side, which keeps a case under a second.
+#[expect(clippy::expect_used, reason = "test helper: a panic is a failed test")]
 fn from_both(first: &Path, second: &Path, home: &Path, operand: &str) -> Run {
-    let one = lint(first, home, operand);
-    let two = lint(second, home, operand);
+    let (one, two) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| lint(first, home, operand));
+        let b = scope.spawn(|| lint(second, home, operand));
+        (a.join(), b.join())
+    });
+    let (one, two) = (one.expect("first run"), two.expect("second run"));
     assert_eq!(
         one.report, two.report,
         "the working directory changed the report"
@@ -63,6 +71,7 @@ fn from_both(first: &Path, second: &Path, home: &Path, operand: &str) -> Run {
     one
 }
 
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn rules(report: &Value) -> Vec<&str> {
     report["documents"]
         .as_array()
@@ -73,6 +82,7 @@ fn rules(report: &Value) -> Vec<&str> {
         .collect()
 }
 
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn notice_codes(report: &Value) -> Vec<&str> {
     report["notices"]
         .as_array()
@@ -82,6 +92,7 @@ fn notice_codes(report: &Value) -> Vec<&str> {
         .collect()
 }
 
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn notice_paths(report: &Value) -> Vec<&str> {
     report["notices"]
         .as_array()
@@ -119,21 +130,25 @@ fn configless_standard_input_reads_no_terms_file_from_the_working_directory() {
     write(t, "b/.slopvac/terms.toml", &terms("Acme"));
     fs::create_dir(t.join("a/.git")).unwrap();
     fs::create_dir(t.join("b/.git")).unwrap();
-    for dir in ["a", "b"] {
-        let out = Command::new(cargo_bin!("slopvac"))
-            .env("NO_COLOR", "1")
-            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-            .env("HOME", t.join("home"))
-            .current_dir(t.join(dir))
-            .args(["lint", "--format", "json", "--stdin"])
-            .stdin(DOC)
-            .output()
-            .unwrap();
-        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert_eq!(out.status.code(), Some(1), "{dir}: {report}");
-        assert!(rules(&report).contains(&SLOP), "{dir}: {report}");
-        assert!(!rules(&report).contains(&CASING), "{dir}: {report}");
-    }
+    std::thread::scope(|scope| {
+        for dir in ["a", "b"] {
+            scope.spawn(move || {
+                let out = Command::new(cargo_bin!("slopvac"))
+                    .env("NO_COLOR", "1")
+                    .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+                    .env("HOME", t.join("home"))
+                    .current_dir(t.join(dir))
+                    .args(["lint", "--format", "json", "--stdin"])
+                    .stdin(DOC)
+                    .output()
+                    .unwrap();
+                let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+                assert_eq!(out.status.code(), Some(1), "{dir}: {report}");
+                assert!(rules(&report).contains(&SLOP), "{dir}: {report}");
+                assert!(!rules(&report).contains(&CASING), "{dir}: {report}");
+            });
+        }
+    });
 }
 
 /// A file outside a repository, linted from inside it, gets neither the repository's settings
@@ -253,6 +268,7 @@ fn a_broken_config_below_the_ceiling_stays_hidden_by_an_excluding_config_above_i
 }
 
 /// Run `slopvac <args>` from `cwd` with `home` as `HOME`.
+#[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn slopvac(cwd: &Path, home: &Path, args: &[&str]) -> std::process::Output {
     Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
@@ -279,8 +295,11 @@ fn a_configless_inspection_reads_no_terms_file_from_the_working_directory(#[case
     fs::create_dir(t.join("a/.git")).unwrap();
     fs::create_dir_all(t.join("b/.git")).unwrap();
     let home = t.join("home");
-    let stray = slopvac(&t.join("a"), &home, args);
-    let clean = slopvac(&t.join("b"), &home, args);
+    let (stray, clean) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| slopvac(&t.join("a"), &home, args));
+        let b = scope.spawn(|| slopvac(&t.join("b"), &home, args));
+        (a.join().expect("stray run"), b.join().expect("clean run"))
+    });
     assert!(
         clean.status.success(),
         "{}",
@@ -312,8 +331,18 @@ fn a_relative_home_is_no_ceiling_from_any_working_directory() {
     let operand = t.join("home/proj/x.md");
     let operand = operand.to_str().unwrap();
     // `home` exists below the first directory only.
-    let one = lint(t, Path::new("home"), operand);
-    let two = lint(&t.join("c2"), Path::new("home"), operand);
+    let (one, two) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| lint(t, Path::new("home"), operand));
+        let b = scope.spawn(|| lint(&t.join("c2"), Path::new("home"), operand));
+        (a.join().expect("first run"), b.join().expect("second run"))
+    });
+    for run in [&one, &two] {
+        // The document was linted: one document, with the finding no config suppresses, and
+        // the suppressed one absent.
+        assert_eq!(run.report["documents"].as_array().map(Vec::len), Some(1));
+        assert_eq!(run.code, Some(1), "{}", run.report);
+        assert!(rules(&run.report).contains(&EVALUATIVE), "{}", run.report);
+        assert!(!rules(&run.report).contains(&SLOP), "{}", run.report);
+    }
     assert_eq!(rules(&one.report), rules(&two.report), "{}", one.report);
-    assert!(!rules(&one.report).contains(&SLOP), "{}", one.report);
 }

@@ -173,13 +173,31 @@ impl<'p> Discovery<'p> {
 
 /// The canonical home directory, where every config walk ends after checking it. `None` when
 /// `HOME` is unset, empty, relative or does not resolve: a relative value would resolve against
-/// the process cwd, so the same operand could stop at different directories in two invocations
+/// the process cwd, so the same operand could stop at different directories in two invocations,
+/// and an empty or unset one names no directory, so the account home is no fallback
 /// (`docs/contract/config.md`, section 2).
 #[must_use]
 pub fn home_ceiling() -> Option<PathBuf> {
-    slopvac_fs::home_dir()
-        .filter(|h| h.is_absolute())
-        .and_then(|h| fs::canonicalize(h).ok())
+    resolve_home(std::env::var_os("HOME"))
+}
+
+/// The canonical form of the explicit `HOME` value `value`, or `None` when it is no ceiling.
+fn resolve_home(value: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let home = PathBuf::from(value.filter(|v| !v.is_empty())?);
+    if !home.is_absolute() {
+        return None;
+    }
+    #[expect(
+        clippy::manual_ok_err,
+        reason = "the failure arm is explicit: an unresolvable home is no ceiling, by design"
+    )]
+    let resolved = match fs::canonicalize(&home) {
+        Ok(canonical) => Some(canonical),
+        // A home that does not resolve holds no directory that a walk reaches, as every walk
+        // starts from a canonical path, so there is no ceiling to end at.
+        Err(_) => None,
+    };
+    resolved
 }
 
 /// A copy of `error` for the cache of failed loads. An I/O error keeps its kind and OS code,
@@ -310,6 +328,28 @@ fn legacy(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 mod tests {
+    #[test]
+    fn an_unset_empty_or_relative_home_is_no_ceiling() {
+        use std::ffi::OsString;
+        assert_eq!(resolve_home(None), None);
+        assert_eq!(resolve_home(Some(OsString::new())), None);
+        assert_eq!(resolve_home(Some(OsString::from("relative/home"))), None);
+    }
+
+    #[test]
+    fn an_absolute_home_resolves_to_its_canonical_form_and_a_missing_one_to_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        fs::create_dir(&home).unwrap();
+        let given = home.join("..").join("home");
+        assert_eq!(
+            resolve_home(Some(given.into_os_string())),
+            Some(fs::canonicalize(&home).unwrap())
+        );
+        let missing = dir.path().join("missing");
+        assert_eq!(resolve_home(Some(missing.into_os_string())), None);
+    }
+
     use super::*;
     use crate::presets::PackFile;
     use crate::source::Setting;

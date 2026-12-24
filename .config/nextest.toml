@@ -578,6 +578,11 @@ not test(/^perf_budget::/) & not (
     test(=a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it)
   )) |
   (binary_id(slopvac::lsp_framing) & test(=a_child_that_never_reads_stdin_fails_by_timeout)) |
+  (binary_id(slopvac::migrate_home_ceiling) & (
+    test(=an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_end) |
+    test(=the_home_ceiling_ends_the_per_document_config_lookup_of_migrate::case_1_above_home_is_ignored)
+  )) |
+  (binary_id(slopvac::migrate_lint_sides) & test(=a_configless_migrate_comparison_reads_no_terms_file)) |
   (binary_id(slopvac::migrate_blocklist) & (
     test(=a_later_off_category_over_an_earlier_vocabulary_rule_migrates_at_the_2x_level) |
     test(=a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_08_inherited_rule_level_under_a_moved_path) |

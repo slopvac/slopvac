@@ -63,6 +63,32 @@ pub(crate) fn is_ceiling(dir: &Path, home: Option<&Path>) -> bool {
     is_repository(dir) || home == Some(dir)
 }
 
+/// The directories whose config can cover `path`, nearest first: the ancestors of `path` at or
+/// below `base`, ending after `home` when it is one of them. `slopvac lint` checks the home
+/// directory's own config and then stops, so a config above it never covers `path`
+/// (`docs/contract/config.md`, section 2).
+pub(crate) fn enclosing_dirs<'a>(
+    path: &'a Path,
+    base: &'a Path,
+    home: Option<&'a Path>,
+) -> impl Iterator<Item = &'a Path> {
+    let mut ended = false;
+    path.ancestors()
+        .skip(1)
+        .take_while(move |dir| dir.starts_with(base))
+        .take_while(move |dir| {
+            let more = !ended;
+            ended = home == Some(*dir);
+            more
+        })
+}
+
+/// Whether the lookup for `path` ends at `home`, below `base`, so no config above `base`
+/// applies to it, even when no config is found on the way.
+pub(crate) fn capped_by_home(path: &Path, base: &Path, home: Option<&Path>) -> bool {
+    home.is_some_and(|h| h.starts_with(base) && path.starts_with(h) && path != h)
+}
+
 /// Walk `root`. Every entry is charged to `budget` before it is stored. Symbolic links are
 /// never followed. A directory below `root` that is the root of a nested repository is not
 /// entered, so neither its configs nor its documents are read (`docs/contract/config.md`,
