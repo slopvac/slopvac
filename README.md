@@ -135,6 +135,32 @@ Run this to see where each value comes from:
 slopvac lint --explain-config README.md
 ```
 
+### Which config applies
+
+A document uses its nearest `slopvac.toml`, found by walking up from the document, plus the files
+that config lists in `extends`. A parent config does not merge in, and a config has no `root` key: the
+nearest config is the root for its files. To inherit settings from a parent, list it in `extends`.
+The project terms file `.slopvac/terms.toml` is read from the directory of the nearest config.
+
+A directory that holds `.git` ends the walk up. A directory walk still enters a nested repository,
+and its documents use the nested repository's own config or the core defaults. The `exclude` of
+the outer project does not reach them.
+
+### Genre profiles
+
+Some genres set a profile: `reference`, `agent-instructions` and `security` use `strict`,
+`informal` uses `relaxed`, and the other built-in genres use `normal`. A `profile` in the project
+config ranks above the genre profile, so it applies to every document. To use genre profiles, leave
+`profile` out of the project config. An `[[overrides]]` entry, front matter or `--profile` still
+ranks above the project config. `slopvac prime configure` prints the same rules.
+
+### Compat styles
+
+`slopvac plugins list` names the compat styles of the core, such as `core:legacy-normal`. They
+restore the 2.x levels of a profile for `slopvac migrate --preserve-behavior`, and `styles` accepts
+them by name. The core pack has no file for them, so `plugins list --format json` reports them in
+`core.compat_styles` and not in `provides.styles`.
+
 It prints the layer, the file, and the line for each value, and what the value overrode. Add `--format json` to print the same data as one JSON document. An unknown
 key in a user file is an error. Keys that start with `x-` are ignored.
 

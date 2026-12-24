@@ -7,6 +7,19 @@
 - An unknown key is an error with file, line and column. Keys that start with `x-` are ignored.
 - `slopvac lint --explain-config <file>` shows the source file and line of each setting.
 - `--config <file>` names one config file.
+## Which config applies
+
+- A document uses its nearest `slopvac.toml`, found by walking up from the document. A parent config does not merge in. To inherit, list the parent in `extends`.
+- There is no `root` key: the nearest config is the root for its files.
+- The project terms file `.slopvac/terms.toml` is read from the directory of the nearest config, and not from a parent directory.
+- A directory that holds `.git` ends the walk up, so a nested repository does not read the config of the repository around it.
+{% if level != "minimal" %}
+## Genre profiles
+
+- A genre can set a profile. `reference`, `agent-instructions` and `security` use `strict`, `informal` uses `relaxed`, and every other built-in genre uses `normal`.
+- A `profile` in the project config ranks above the genre profile, so one project `profile` applies to every document and no genre profile takes effect. To use the genre profiles, leave `profile` out of the project config.
+- An `[[overrides]]` entry, front matter or `--profile` ranks above the project config.
+{% endif %}
 {% if level != "minimal" %}
 ## House style
 
