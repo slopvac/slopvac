@@ -149,11 +149,31 @@ fn oci_index(
     (manifest, handler)
 }
 
-/// Holds a slow host's connections open until released, or until dropped.
-#[derive(Clone, Default)]
+/// Holds a slow host's connections open until released. The test owns it, and only the
+/// owner releases on drop; host threads and the watchdog get a [`Gate`] that does not, so
+/// a thread exiting never sets the flag the test reads.
+#[derive(Default)]
 struct Hold(Arc<AtomicBool>);
 
+/// A handle to a [`Hold`] for other threads: it can read and release, and never releases on drop.
+#[derive(Clone)]
+struct Gate(Arc<AtomicBool>);
+
 impl Hold {
+    fn gate(&self) -> Gate {
+        Gate(Arc::clone(&self.0))
+    }
+
+    fn release(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    fn released(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Gate {
     fn release(&self) {
         self.0.store(true, Ordering::SeqCst);
     }
@@ -172,7 +192,7 @@ impl Drop for Hold {
 /// A host that sends its headers and then `per_tick` body bytes every 100 ms, or none,
 /// and keeps the connection open until `hold` is released.
 fn slow_host(per_tick: usize, hold: &Hold) -> String {
-    let hold = hold.clone();
+    let hold = hold.gate();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     thread::spawn(move || {
@@ -613,7 +633,7 @@ mod conformance {
         // deadline can end the fetch. The watchdog bounds a hang, then releases.
         let (done, stop) = mpsc::channel::<()>();
         let watchdog = {
-            let hold = hold.clone();
+            let hold = hold.gate();
             thread::spawn(move || {
                 let hung = stop.recv_timeout(Duration::from_secs(30)).is_err();
                 if hung {
