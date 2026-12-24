@@ -5,31 +5,35 @@ order: 20
 
 # Set up an agent harness
 
-`slopvac setup` installs project-local steering for an agent harness: a managed block in the steering file, the `slopvac-prose` skill and, for `claude` and `opencode`, a reviewer agent. A plugin can add harnesses through a recipe hook.
+An agent harness, such as Claude Code or OpenCode, reads steering files from the project before it starts work. `slopvac setup` installs project-local steering for a harness, so the harness tells the agent to run slopvac when it writes prose. Setup writes a managed block in the steering file of the harness, the `slopvac-prose` skill and, for `claude` and `opencode`, a reviewer agent. A plugin can add support for more harnesses through a recipe hook.
 
 ## Supported harnesses
 
-The table comes from `slopvac setup --list`.
+Slopvac ships support for the harnesses below. The table comes from `slopvac setup --list`, and it shows the files that setup writes for each harness:
 
 <!-- embed: harness-table -->
 
 ## Install, check and remove
 
-Install is the default action, and it writes files. Run `--check` first when you only want to look. `--root` names the project directory. `--remove` deletes the managed block and the skill, and keeps a skill that another harness still uses.
+`slopvac setup <harness>` installs by default, so it writes files as soon as you run it. When you only want to see whether the files are current, run it with `--check` first, which writes nothing. `--root` names the project directory to write into. `--remove` deletes the managed block and the skill again. It keeps a skill that another harness still uses, so removing one harness leaves that skill in place for the other.
+
+The recorded run below checks, installs and removes the steering for `claude`, and then shows that setup refuses to run without a harness name:
 
 <!-- embed: scenario/agent-setup -->
 
-`slopvac init` runs the same setup for the default harness. Add `--harness <name>` for another, or `--skip-agents` to skip steering.
+You do not always need to run setup yourself. `slopvac init` runs the same setup for the default harness when it creates a project config. Add `--harness <name>` to set up another harness instead, or `--skip-agents` to skip the steering.
 
 ## Set up a harness from a plugin recipe
 
-A plugin recipe plans the files for a harness that slopvac does not ship. The steps:
+A plugin recipe supports a harness that slopvac does not ship. The recipe plans the files for that harness, and slopvac writes them only when you ask it to. Follow these steps:
 
-1. Lock, install and trust the plugin, then list its recipe hook in the `[hooks]` table of the project config. The [config contract](../contract/config.md) defines the keys, and [Plugins](../contract/plugins.md) covers trust.
-2. Run `slopvac setup <plugin>:<harness>`. With no other flag it prints the plan and writes nothing. Add `--diff` to see each file's content.
-3. Run it again with `--apply` to write the plan. `--check` compares the plan with the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file you edited after the recipe wrote it, and reports it.
-4. `slopvac setup --list` shows the harnesses you can name, with the route status of each recipe. It starts no plugin.
+1. Lock, install and trust the plugin, then list its recipe hook in the `[hooks]` table of the project config. The [config contract](../contract/config.md) defines the keys, and [Plugins](../contract/plugins.md) explains trust.
+2. Run `slopvac setup <plugin>:<harness>`. With no other flag it prints the plan and writes nothing, so you can read it first. Add `--diff` to see the content of each file.
+3. Run the command again with `--apply` to write the plan. Later, `--check` compares the plan with the files in the tree, and `--remove` takes out what the recipe wrote. `--remove` keeps a file that you edited after the recipe wrote it, and it reports that file, so your edits are not lost.
+4. To see the harnesses you can name, run `slopvac setup --list`. It shows the route status of each recipe, and it starts no plugin.
 
-The [CLI reference](../reference/cli.md) lists every flag, its conflicts and its exit codes. The [plugin protocol](../contract/plugin-protocol.md) defines the recipe hook, and the [error codes](../reference/error-codes.md) name each refusal.
+The [CLI reference](../reference/cli.md) lists every flag of setup, the flags that conflict and the exit codes. The [plugin protocol](../contract/plugin-protocol.md) defines the recipe hook, and the [error codes](../reference/error-codes.md) name each refusal.
 
-With `--format json`, setup prints one document for every harness, built-in or plugin, and for every mode. `schemas/v3/setup-output.schema.json` describes it, and [Output policies](../contract/policies.md) say how it may change. Read the `state` of each file there instead of parsing the text report.
+## Read setup from a script
+
+A script that needs the result of setup should read JSON, not the text report. With `--format json`, setup prints one document for every harness, built-in or plugin, and for every mode. `schemas/v3/setup-output.schema.json` describes the document, and [Output policies](../contract/policies.md) say how it may change between versions. Read the `state` of each file in that document instead of parsing the text report.
