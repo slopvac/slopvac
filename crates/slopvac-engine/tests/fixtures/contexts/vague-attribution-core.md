@@ -11,6 +11,13 @@ A config key, a front-matter entry, an `slopvac-allow` directive, a flag and `ex
 <!-- matches: Many developers say -->
 Many developers say the cache is slow.
 
+<!-- silent: fp, first-hand experience of the team, not an outside authority (alphagov e1acc6:66) -->
+Some people found it hard to find extracted strings, due to them being in multiple, technology-specific locations.
+
+<!-- fires: tp, an unnamed group of scientists (alpaca-eval eab8a8:8) -->
+<!-- matches: Some scientists suggest -->
+Some scientists suggest that the association between warmth and sleepiness may be an evolutionary adaptation.
+
 <!-- fires: tp, a one-word subject with claim -->
 <!-- matches: Critics claim -->
 Critics claim the format is too loose.
