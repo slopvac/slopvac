@@ -36,6 +36,8 @@ Release-please owns the version, the tag, and the release notes. dist owns the a
    1. A maintainer lands the tap pull request with `delivery_land`, and only for a release the owner cut.
    2. After it merges, a maintainer dispatches `release-smoke-homebrew.yml` (see [Test an installed release](#test-an-installed-release)).
 
+   The job runs for a prerelease only when dist's `publish_prereleases` is true. The config does not set `publish-prereleases`, so a candidate opens no tap pull request. If one opens anyway, close it instead of landing it. The [promotion steps](candidates.md#promote-to-stable) list the smoke dispatch as the step before the announcement.
+
    If nobody lands the pull request, `brew install slopvac/tap/slopvac` keeps installing the last published version, and no check reports it. If it is landed but nobody dispatches the smoke test, the tap serves the new version and no check has installed it.
 
 The release-please token matters. A tag that the default `GITHUB_TOKEN` creates does not start `release.yml`, because GitHub runs no workflow for events that token causes. The release-please workflow mints the GitHub App token from the `RELEASE_APP_CLIENT_ID` variable and the `RELEASE_APP_PRIVATE_KEY` secret of the `release-app` environment. A failed mint fails the job, so the workflow never falls back to `GITHUB_TOKEN`, whose tags would leave the release unpublished. Configure the App before relying on this flow.

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -241,6 +242,31 @@ def test_the_homebrew_check_installs_the_dispatched_tag_once_for_the_latest_stab
     for each in jobs.values():
         for s in each.get("steps", []):
             assert "${{" not in s.get("run", ""), s
+
+
+def _runbook_dispatches(text: str) -> list[tuple[str, dict[str, str]]]:
+    """Every `gh workflow run <file> -f key=value` command in the fenced blocks of `text`."""
+    found = []
+    for block in re.findall(r"^\s*```sh\n(.*?)^\s*```", text, flags=re.S | re.M):
+        for line in block.splitlines():
+            words = shlex.split(line)
+            if words[:3] != ["gh", "workflow", "run"]:
+                continue
+            fields = dict(w.split("=", 1) for w in words[4:] if "=" in w)
+            assert words[4::2] == ["-f"] * len(fields), line
+            found.append((words[3], fields))
+    return found
+
+
+def test_the_runbook_dispatches_the_homebrew_check_by_its_file_and_input():
+    text = (ROOT / "docs" / "release" / "candidates.md").read_text(encoding="utf-8")
+    ((name, fields),) = _runbook_dispatches(text)
+    assert name == "release-smoke-homebrew.yml"
+    assert (ROOT / ".github" / "workflows" / name).is_file()
+    inputs = _load(name)[True]["workflow_dispatch"]["inputs"]
+    required = {key for key, spec in inputs.items() if spec.get("required")}
+    assert required <= set(fields) <= set(inputs)
+    assert fields["tag"] == "vX.Y.Z"
 
 
 def _resolve_outputs(tmp_path: Path, tag: str, latest_release: str) -> dict[str, str]:
