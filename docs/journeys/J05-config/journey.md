@@ -356,12 +356,15 @@ printf 'schema_version = 3\n' > slopvac.toml
 printf 'We leverage a robust parser.\n' > a.md; cp a.md good/b.md; cp a.md bad/c.md
 printf 'schema_version = 3\nzzz = 1\n' > bad/slopvac.toml
 rc=0; "$SLOPVAC" lint a.md good/b.md bad/c.md --json > l.json 2> l.err || rc=$?; echo "lint exit=$rc"
-"$VENV/bin/python" "$JREP" lint l.json | grep -E '^D '; grep -a '^error\[' l.err
-sv_run "explain" x.out "$SLOPVAC" lint a.md good/b.md bad/c.md --explain-config --format json
-grep -a -o '"path": "[a-z/.]*"' x.out; grep -a '^error\[' x.out
+"$VENV/bin/python" "$JREP" lint l.json | grep -E '^(D|N) '
+"$VENV/bin/python" "$JREP" lint l.json | grep '^F ' | cut -d' ' -f2 | sort | uniq -c
+grep -a -c '^error\[config-unknown-key\]' l.err || test $? -eq 1
+rc=0; "$SLOPVAC" lint a.md good/b.md bad/c.md --explain-config --format json > x.json 2> x.err || rc=$?; echo "explain exit=$rc"
+"$VENV/bin/python" "$JREP" explain x.json | grep -E '^I ' | cut -d' ' -f1-2
+grep -a -c '^error\[config-unknown-key\]' x.err || test $? -eq 1
 ```
 
-- **Expect:** `lint exit=2` and `explain exit=2`. The lint report holds a document line for `a.md` and for `good/b.md`, with their findings, and none for `bad/c.md`. Both runs print `error[config-unknown-key]` for the unknown key `zzz`. The explanation holds the records of `a.md` and `good/b.md` and none for `bad/c.md`.
+- **Expect:** `lint exit=2` and `explain exit=2`. The lint report holds exactly the lines `D a.md` and `D good/b.md`, with no `D` line for `bad/c.md`, and a notice line `N config-unknown-key bad/slopvac.toml`. The finding lines are counted per document: both `a.md` and `good/b.md` have the same count above 0, and `bad/c.md` has none. Standard error of each run holds one `error[config-unknown-key]` line for the unknown key `zzz`, so both counts are `1`. The explanation holds exactly the input lines `I a.md` and `I good/b.md`, and none for `bad/c.md`.
 - **Expect (negative):** the config that fails does not stop the inputs outside its directory, and no input under it is linted with the parent config.
 - **Trace:** `docs/contract/config.md` section 1.4.1 (a nested config that cannot be loaded leaves out the inputs under it and no others) and section 2, rule 12, PR #1679.
 
@@ -375,11 +378,15 @@ cd "$JROOT/work/j05"; rm -rf ud; mkdir ud; cd ud; git init -q
 printf 'Use \140a \342\200\224 b\140 here.\n\n\140\140\140\nx \342\200\223 y\n\140\140\140\n' > d.md
 printf 'schema_version = 3\n[thresholds]\nmax_unicode_dashes = 1\n' > one.toml
 printf 'schema_version = 3\n[thresholds]\nmax_unicode_dashes = 2\n' > two.toml
-sv_run "one" o.out "$SLOPVAC" lint d.md --config one.toml --disable core:prose-format.no-unicode-dash; grep -a 'Unicode dash' o.out
-sv_run "two" t.out "$SLOPVAC" lint d.md --config two.toml --disable core:prose-format.no-unicode-dash; grep -c 'Unicode dash' t.out || true
+for n in one two; do
+  rc=0; "$SLOPVAC" lint d.md --config "$n.toml" --disable core:prose-format.no-unicode-dash --json > "$n.json" 2> "$n.err" || rc=$?
+  echo "$n exit=$rc"
+  "$VENV/bin/python" "$JREP" get "$n.json" documents.0.gate.passed documents.0.findings.0
+  "$VENV/bin/python" "$JREP" get "$n.json" documents.0.gate.reasons.0 | grep -o '[0-9][0-9]*' | tr '\n' ' '; echo
+done
 ```
 
-- **Expect:** `one exit=1` and the line `d.md: 2 Unicode dash(es), limit 1`. `two exit=0` and a count of `0`: two dashes meet a ceiling of 2.
+- **Expect:** `one exit=1`, then `false`, `<absent>` (no finding: the rule is off) and the numbers `2 1`, the dash count and the ceiling of the one gate reason. `two exit=0`, then `true`, `<absent>` and an empty line, because no gate reason exists: two dashes meet a ceiling of 2. The step reads the numbers of the reason and not its wording, because message text is not stable (`docs/engineering.md`, the rule on error codes).
 - **Expect (negative):** the dashes inside the code span and the fence still count, and turning the rule off does not lift the ceiling, because the ceiling counts the dashes of the source and not the findings.
 - **Trace:** `docs/contract/config.md` section 1.3 (`thresholds.max_unicode_dashes`), PR #1679.
 
