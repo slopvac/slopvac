@@ -421,6 +421,17 @@ fn spans(text: &str) -> Vec<(Range<usize>, String)> {
     out
 }
 
+/// Whether the phrase ends at word `k`: no word follows, punctuation comes first, or the next
+/// word starts a new phrase. "See the diagram for the components" ends at `diagram`; in "See
+/// the diagram editor" the noun modifies `editor`, so the phrase does not point at the diagram.
+fn phrase_ends_after(text: &str, w: &[(Range<usize>, String)], k: usize) -> bool {
+    const FOLLOWERS: &[&str] = &["for", "of", "to", "and", "or", "in", "on", "at", "with"];
+    let Some((next, word)) = w.get(k + 1) else {
+        return true;
+    };
+    !text[w[k].0.end..next.start].trim().is_empty() || FOLLOWERS.contains(&word.as_str())
+}
+
 /// Find phrases that point at the diagram, as byte ranges in `text`. Each match is a complete phrase that ends in a
 /// diagram noun or a locating word, so "as shown in the logs" and a cut-off prefix do not match.
 fn meta_references(text: &str) -> Vec<Range<usize>> {
@@ -441,6 +452,7 @@ fn meta_references(text: &str) -> Vec<Range<usize>> {
             && DEMONSTRATIVES.contains(&at(1))
             && NOUNS.contains(&at(2))
             && !VERBS.contains(&at(3))
+            && phrase_ends_after(text, &w, i + 2)
         {
             // "See the figure below" is left to the first branch, one word on.
             3
@@ -898,7 +910,10 @@ mod tests {
         assert_eq!(found.len(), 1, "{text}");
         assert_eq!(found[0].signal, Signal::MetaReference);
         assert_eq!(found[0].span, 100..100 + "See the diagram".len());
-        for text in ["See the docs for the components.", "See the diagrams team."] {
+        for text in [
+            "See the docs for the components.",
+            "See the diagram editor to change labels.",
+        ] {
             assert_eq!(prose_rules("", &[], text), Vec::new(), "{text}");
         }
     }
