@@ -304,6 +304,8 @@ _NO_RUST_GROUPS = {
         ("release-smoke.yml", "resolve"),
         # Node and Chromium only: axe-core runs on the committed report snapshots.
         ("a11y.yml", "a11y"),
+        # Node and Chromium only: the theme test runs on the built site artifact.
+        ("docs-site.yml", "theme"),
         ("release.yml", "route"),
         ("release.yml", "publish-legacy-release"),
         ("oci-live.yml", "cleanup"),
