@@ -248,7 +248,13 @@ fn slice3_a_broken_cwd_config_still_stops_lint() {
     let run = tree.lint("cwd", &["../p/doc.md"]);
 
     assert_eq!(run.code, Some(2), "{}", run.stderr);
-    assert!(!run.has_doc("<external>/doc.md"), "{}", run.report);
+    assert_eq!(
+        run.report["documents"],
+        serde_json::json!([]),
+        "{}",
+        run.report
+    );
+    assert_eq!(run.codes(), ["config-parse"], "{}", run.report);
 }
 
 /// `--explain-config` names the plugin set of each input: the config whose list loaded, with
