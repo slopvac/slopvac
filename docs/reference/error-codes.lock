@@ -423,6 +423,7 @@ config-key-missing-label text
 config-key-project-wide text
 config-key-project-wide-help text
 config-key-repeated text
+config-key-root-help text
 config-key-unknown text
 config-kind-array text
 config-kind-boolean text
@@ -1630,6 +1631,7 @@ plugins-launch-unix-only text
 plugins-launch-usage text
 plugins-line text
 plugins-list-core text
+plugins-list-core-compat text
 plugins-list-not-locked text
 plugins-load-manifest-mismatch text
 plugins-load-store-unreadable text
@@ -2702,5 +2704,3 @@ usage error
 vocabulary-no-blocklist notice
 vocabulary-no-taggable-entries notice
 vocabulary-sweep-shared notice
-config-key-root-help text
-plugins-list-core-compat text

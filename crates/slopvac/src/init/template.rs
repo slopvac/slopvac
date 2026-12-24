@@ -121,7 +121,23 @@ impl Ctx<'_> {
         if let Some(text) = self.describe(schema) {
             comment(out, &text);
         }
-        let _ = writeln!(out, "{}{key} = {}", self.mark(), self.example(key, schema));
+        let mark = self.mark();
+        let example = self.example(key, schema);
+        let line = format!("{mark}{key} = {example}");
+        match example
+            .strip_prefix("[\"")
+            .and_then(|rest| rest.strip_suffix("\"]"))
+        {
+            // A list of strings that does not fit the width goes one item to a line.
+            Some(items) if line.len() > WIDTH => {
+                let _ = writeln!(out, "{mark}{key} = [");
+                for item in items.split("\", \"") {
+                    let _ = writeln!(out, "{mark}  \"{item}\",");
+                }
+                let _ = writeln!(out, "{mark}]");
+            }
+            _ => out.push_str(&format!("{line}\n")),
+        }
     }
 
     /// Keys of a table or an array-of-tables item, required keys first.
