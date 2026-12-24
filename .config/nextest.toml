@@ -570,6 +570,7 @@ not test(/^perf_budget::/) & not (
     test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_1_listed) |
     test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_4_parent_after_unknown) |
     test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_3_after_unknown) |
+    test(=lint_synced_plugins::a_synced_data_plugin_rule_carries_its_what_and_why) |
     test(=lint_synced_plugins::lint_rules_and_explain_accept_a_config_that_names_a_synced_style) |
     test(=lint_synced_plugins::rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction) |
     test(=lint_synced_plugins::a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path::case_2_per_run_rules_store) |

@@ -882,3 +882,33 @@ fn a_finding_carries_its_rules_why(#[case] extra: serde_json::Value, #[case] why
         .collect();
     assert_eq!(found, [why]);
 }
+
+/// An extracted file's finding is rebuilt at its place in the file, and keeps the `why`.
+#[rstest]
+#[case::with_a_why(json!({"why": "The word hides the action."}), Some("The word hides the action."))]
+#[case::without_one(json!({}), None)]
+fn an_extracted_finding_carries_its_rules_why(
+    #[case] extra: serde_json::Value,
+    #[case] why: Option<&str>,
+) {
+    let e = engine(&[tokens("dull", "leverage", &extra)]);
+    let source = "== Title\nPlease leverage the tool.\n";
+    let input = slopvac_engine::ExtractedInput::new("doc.adoc", source, "acme:asciidoc");
+    let segment = slopvac_engine::ExtractedSegment {
+        span: 9..source.len(),
+        context: "prose".to_owned(),
+        text: None,
+    };
+    let doc = e.lint_extracted(&input, Ok(vec![segment])).unwrap().0;
+    let found: Vec<_> = doc
+        .findings
+        .iter()
+        .map(|f| {
+            (
+                f.start().line(),
+                f.why().map(slopvac_model::NonEmptyString::as_str),
+            )
+        })
+        .collect();
+    assert_eq!(found, [(2, why)]);
+}
