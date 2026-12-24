@@ -17,7 +17,7 @@ import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO, cast
 
 from .. import framing
 from .schemas import Schemas
@@ -166,13 +166,17 @@ class Session:
         else:
             options = {"start_new_session": True}
         try:
-            self.proc = subprocess.Popen(
-                list(command),
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                env=plugin_environment(env_names),
-                **options,
+            # No `text=` here, so the pipes carry bytes; `**options` hides that from the checker.
+            self.proc = cast(
+                "subprocess.Popen[bytes]",
+                subprocess.Popen(
+                    list(command),
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    env=plugin_environment(env_names),
+                    **options,
+                ),
             )
         except OSError as exc:
             raise SuiteError(f"cannot start the plugin: {exc}") from exc
@@ -275,7 +279,7 @@ class Session:
         assert stream is not None
         try:
             while True:
-                body = framing.read_frame(stream, lambda: self._limit)
+                body = framing.read_frame(cast(BinaryIO, stream), lambda: self._limit)
                 if body is None:
                     self._put_eof()
                     return

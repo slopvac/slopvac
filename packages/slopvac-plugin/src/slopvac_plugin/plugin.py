@@ -42,9 +42,16 @@ class Plugin:
         max_message_bytes: int = DEFAULT_MAX_MESSAGE_BYTES,
         max_batch_documents: int = DEFAULT_MAX_BATCH_DOCUMENTS,
     ) -> None:
-        for limit in (max_in_flight, max_message_bytes, max_batch_documents):
-            if type(limit) is not int or limit < 1:
-                raise ValueError("limits must be integers of at least 1")
+        limits = (
+            ("maxInFlight", max_in_flight),
+            ("maxMessageBytes", max_message_bytes),
+            ("maxBatchDocuments", max_batch_documents),
+        )
+        for limit_name, limit in limits:
+            # The driver checks each range. A value that does not fit its unsigned argument
+            # (negative, or past 64 bits) would fail there with `OverflowError` and no name.
+            if type(limit) is not int or not 0 <= limit < 1 << 64:
+                raise ValueError(f"limit {limit_name} out of range")
         self.name, self.version, self.network = name, version, network
         self.required_features = tuple(required_features)
         self.optional_features = tuple(optional_features)

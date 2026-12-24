@@ -4,6 +4,7 @@ import time
 
 import pytest
 from conftest import script
+from slopvac_plugin import Plugin
 from slopvac_plugin.conformance.cases import error_of, handshake, host_params, result_of
 from slopvac_plugin.conformance.session import CaseFailure
 
@@ -369,3 +370,11 @@ def test_a_duplicate_pending_id_is_refused_and_does_not_disturb_the_first(start)
     s.notify("$/cancelRequest", {"id": first})
     error_of(s.response_to(first, 5), -32005, "request-cancelled")
     result_of(s.request("tagger/tag", tag_params("features")))
+
+
+@pytest.mark.parametrize("value", [-1, 0])
+@pytest.mark.parametrize("limit", ["max_in_flight", "max_message_bytes", "max_batch_documents"])
+def test_a_limit_out_of_range_is_a_value_error_that_names_the_limit(limit, value):
+    camel = "".join(w if i == 0 else w.title() for i, w in enumerate(limit.split("_")))
+    with pytest.raises(ValueError, match=camel):
+        Plugin("p", "1", **{limit: value})

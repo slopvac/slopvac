@@ -7,7 +7,7 @@
 //! in the plugin's list, the JSON of its input, and for a binary document its decoded bytes.
 //! The dispatch answers with the JSON of the handler's result or of the error it threw. A
 //! result that does not have the shape of its hook kind, and any failure of the call itself,
-//! become `internal-error`, as a panicking handler does in the Rust SDK.
+//! become `internal-error` for that document or item, as a Python handler's exception does.
 
 use std::sync::Arc;
 
@@ -240,14 +240,6 @@ fn internal() -> HookError {
     HookError::plugin(0, "internal-error", "")
 }
 
-/// End a binary-extractor call that has no per-document answer: a stray throw or a result
-/// of the wrong shape. [`BinaryError`] has no `internal-error` variant, so the call unwinds,
-/// and the driver answers the request `internal-error`, as for a panicking Rust handler. It
-/// resumes an unwind instead of panicking, so no panic hook writes to standard error.
-fn fail_request() -> ! {
-    std::panic::resume_unwind(Box::new(()))
-}
-
 impl From<Thrown> for HookError {
     fn from(t: Thrown) -> Self {
         match t {
@@ -274,7 +266,9 @@ impl From<Thrown> for BinaryError {
                 limit,
             },
             Thrown::Cancelled => Self::Cancelled,
-            _ => fail_request(),
+            // A stray throw or a result of the wrong shape fails this document, as a Python
+            // handler's exception does, and the other documents of the request stand.
+            _ => Self::Failed,
         }
     }
 }
@@ -430,15 +424,16 @@ fn byte_spans(text: &str, spans: impl Iterator<Item = Span>) -> Vec<Span> {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WireTag {
     kind: String,
     span: Span,
     confidence: f64,
-    #[serde(default)]
     evidence: String,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WireSegment {
     span: Span,
     context: String,
@@ -446,6 +441,7 @@ struct WireSegment {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WireEdit {
     finding: usize,
     span: Span,
@@ -453,19 +449,21 @@ struct WireEdit {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WireRendered {
     output: String,
     media_type: Option<String>,
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WireCompletion {
     text: String,
     model: String,
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "action", rename_all = "kebab-case")]
+#[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 enum WireRecipeFile {
     Write { path: String, content: String },
     Merge { path: String, content: String },
@@ -480,6 +478,7 @@ enum WireKind {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WireBinarySegment {
     part: String,
     locator: String,
@@ -491,6 +490,7 @@ struct WireBinarySegment {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct WireUnsupported {
     part: String,
     locator: Option<String>,
@@ -498,7 +498,7 @@ struct WireUnsupported {
 }
 
 #[derive(Deserialize)]
-#[serde(tag = "outcome", rename_all = "kebab-case")]
+#[serde(tag = "outcome", rename_all = "kebab-case", deny_unknown_fields)]
 enum WireOutcome {
     Extracted {
         segments: Vec<WireBinarySegment>,
@@ -699,10 +699,9 @@ impl BinaryExtractor for JsHook {
                 path: doc.path.as_deref(),
             },
         };
-        let outcome: WireOutcome =
-            self.call(&payload, Some(doc.bytes.clone()), ctx, || -> BinaryError {
-                fail_request()
-            })?;
+        let outcome: WireOutcome = self.call(&payload, Some(doc.bytes.clone()), ctx, || {
+            BinaryError::Failed
+        })?;
         Ok(outcome.into())
     }
 }
@@ -812,13 +811,11 @@ mod tests {
     }
 
     #[test]
-    fn a_stray_throw_in_a_binary_extractor_unwinds_to_the_driver() {
+    fn a_stray_throw_in_a_binary_extractor_fails_the_document() {
         let (js, _) = hook(Answer::Rejected(r#"{"kind":"internal"}"#.to_owned()));
         let doc = BinaryDocument::new("d", "docx", vec![1]);
-        let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            BinaryExtractor::extract(&js, &doc, &Context::for_test())
-        }));
-        assert!(unwound.is_err());
+        let failed = BinaryExtractor::extract(&js, &doc, &Context::for_test());
+        assert_eq!(failed, Err(BinaryError::Failed));
     }
 
     #[test]

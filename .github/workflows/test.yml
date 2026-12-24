@@ -550,6 +550,9 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           # The worktree's mise.toml is the checkout's, outside the directory mise-action trusts.
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}:${{ steps.hooks-tree.outputs.dir }}
+          # The TypeScript SDK's type check needs node_modules, which this worktree lacks. The
+          # required TypeScript SDK workflow (ts-sdk.yml) runs the same two checks.
+          SKIP: ts-sdk-typecheck
         run: |
           set -euo pipefail
           # HOOK_TOOLS is a list of mise tool names, so the word splitting is intended.
@@ -815,6 +818,19 @@ jobs:
           steps.rust.outcome == 'success' && steps.uv.outcome == 'success' &&
           steps.ts-generator.outcome == 'success' }}
         run: python3 scripts/generated.py
+
+      # Type-check the generated TypeScript: protocol.ts (through the package's tsconfig, strict)
+      # and every declaration file of api/ (tsconfig.api.json). The generated check above
+      # compares text only; this proves the committed files still compile.
+      - name: "generated: type-check the TypeScript SDK's generated files"
+        if: >-
+          ${{ !cancelled() && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs.generated == 'true') &&
+          steps.ts-generator.outcome == 'success' }}
+        working-directory: packages/slopvac-plugin-ts
+        run: |
+          node_modules/.bin/tsc -p tsconfig.json --noEmit
+          node_modules/.bin/tsc -p tsconfig.api.json
 
       # The stale-declaration test plants an obsolete file, which a regenerate-and-compare on a
       # clean checkout cannot see. It runs here, after the install above, and fails (never
@@ -1832,6 +1848,16 @@ jobs:
           uv sync --locked --extra dev --all-packages --no-install-package slopvac
           uv run --no-sync python -m pytest -n auto --dist loadfile --durations=50 \
             "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit-sdk.xml"
+
+      # basedpyright over the whole SDK package: the generated models, the native module's stub
+      # and the public API. The package's pyproject.toml holds the configuration.
+      - name: Type-check the Python SDK
+        if: >-
+          ${{ !cancelled() && github.event_name != 'push' && (
+          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-sdk'] == 'true') &&
+          steps.uv.outcome == 'success' && steps.python.outcome == 'success' &&
+          steps.node.outcome == 'success' && steps.not-root.outcome == 'success' }}
+        run: uv run --no-sync basedpyright --project packages/slopvac-plugin
 
       - name: Upload the sdk JUnit report
         if: ${{ always() && github.event_name != 'push' }}

@@ -61,9 +61,12 @@ cache-keys = [
 # so that the stub `_core.pyi` stands for the native module before maturin has built it. Every
 # use of `_core` is still checked against the stub. The root pyproject.toml says the same.
 [tool.pyright]
+typeCheckingMode = "standard"
 venvPath = "../.."
 venv = ".venv"
 stubPath = "src"
+# tests/test_models.py imports the generator from the repository's scripts folder.
+extraPaths = ["../../scripts"]
 # The invalid-call fixture holds intended errors, so a package-wide run skips it.
 # tests/test_typecheck.py checks it through tests/typecheck/pyrightconfig.json.
 exclude = ["tests/typecheck/invalid_core_calls.py"]

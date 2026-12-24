@@ -78,7 +78,7 @@ if mode == "scalar-after-exit":
 
 
 def read():
-    length = None
+    length = 0
     while True:
         line = inp.readline()
         if not line:

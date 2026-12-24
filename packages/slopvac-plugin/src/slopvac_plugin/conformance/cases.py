@@ -155,7 +155,8 @@ def host_params(
 
 def error_of(response: dict[str, Any], code: int, slug: str) -> dict[str, Any]:
     error = response.get("error")
-    require(error is not None, f"expected error {code} {slug}, got {response}")
+    if error is None:
+        raise CaseFailure(f"expected error {code} {slug}, got {response}")
     require(
         error["code"] == code and error["data"]["slopvac_code"] == slug,
         f"expected {code} {slug}, got {error['code']} {error['data']['slopvac_code']}",
