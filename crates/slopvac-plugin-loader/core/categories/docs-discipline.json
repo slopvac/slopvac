@@ -16,7 +16,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(under construction|work[- ]in[- ]progress|WIP|coming soon|Draft(?!\\s+(?-i:a|an|the|your)\\b)|being (specified|designed|implemented|built)|not yet (implemented|supported|available)|will (eventually|later|soon)\\b|to be (implemented|defined|determined)|TBD|TODO|for now|at the moment|currently(?! (running|active|open|connected|executing|loaded|mounted))|as of (now|writing|today)|planned( for)?|on the roadmap|in (a )?future (release|version)|stay tuned)\\b",
+        "pattern": "\\b(under construction|work[- ]in[- ]progress|WIP|coming soon|Draft(?!\\s+(?-i:a|an|the|your)\\b)|being (specified|designed|implemented|built)|not yet (implemented|supported|available)|will (eventually|later|soon)\\b|to be (implemented|defined|determined)|TBD|TODO|for now|at the moment|currently(?! (running|active|open|connected|executing|loaded|mounted))|as of (now|writing|today)|planned(?!\\s+for\\s+v?\\d+(?:\\.\\d+)*\\s*:)( for)?|on the roadmap|in (a )?future (release|version)|stay tuned)\\b",
         "ignore_case": true,
         "match_all_caps": true
       },
@@ -145,8 +145,9 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(\\bspecs?/|\\.specify/|\\bADRs?\\b|\\bADR[- ]?\\d+|\\bconstitution\\b|\\bdesign doc(ument)?\\b|per the spec\\b|as specified in\\b|extracted from\\b|mirrors (the )?\\w+ (package|repo)|aligned with\\b)",
-        "ignore_case": true
+        "pattern": "(\\bspecs?/|\\.specify/|\\bADRs?\\b(?![- ]?\\d)|\\bADR ?\\d+|\\b(?-i:adr|Adr)-\\d+|\\bconstitution\\b|\\bdesign doc(ument)?\\b|per the spec\\b|as specified in\\b|extracted from\\b|mirrors (the )?\\w+ (package|repo)|aligned with\\b)",
+        "ignore_case": true,
+        "match_all_caps": true
       },
       "exceptions": [
         {

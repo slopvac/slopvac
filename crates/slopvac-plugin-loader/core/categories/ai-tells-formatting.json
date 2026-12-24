@@ -244,7 +244,7 @@
       "scope": "raw",
       "match": {
         "kind": "pattern",
-        "pattern": "(?m)^[ \\t]*[-*+][ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]",
+        "pattern": "(?m)^[ \\t]*(?:[-*+]|\\d{1,9}[.)])[ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]",
         "ignore_case": false
       },
       "examples": [

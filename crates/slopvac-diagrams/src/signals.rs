@@ -437,6 +437,13 @@ fn meta_references(text: &str) -> Vec<Range<usize>> {
             && VERBS.contains(&at(2))
         {
             3
+        } else if at(0) == "see"
+            && DEMONSTRATIVES.contains(&at(1))
+            && NOUNS.contains(&at(2))
+            && !VERBS.contains(&at(3))
+        {
+            // "See the figure below" is left to the first branch, one word on.
+            3
         } else if at(0) == "as"
             && matches!(at(1), "shown" | "illustrated" | "depicted")
             && at(2) == "in"
@@ -882,6 +889,18 @@ mod tests {
             found[0].span,
             start..start + "as shown in the diagram".len()
         );
+    }
+
+    #[test]
+    fn meta_reference_reads_a_see_instruction() {
+        let text = "See the diagram for the components.";
+        let found = prose_rules("", &[], text);
+        assert_eq!(found.len(), 1, "{text}");
+        assert_eq!(found[0].signal, Signal::MetaReference);
+        assert_eq!(found[0].span, 100..100 + "See the diagram".len());
+        for text in ["See the docs for the components.", "See the diagrams team."] {
+            assert_eq!(prose_rules("", &[], text), Vec::new(), "{text}");
+        }
     }
 
     #[test]

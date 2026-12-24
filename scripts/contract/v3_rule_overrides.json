@@ -633,5 +633,41 @@
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern adds a quantified group noun (\"many developers say\"), claim, and a bare plural source that shows (\"studies show\") (slopvac-sc49.6).",
     "source_pattern_sha256": "538a164eceb8baf5436d468b19087d05b37abe05e692eda0c7d710020e60c681",
     "pattern": "\\b(?:(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists)|experts?|researchers?|analysts?|observers?|critics?|studies|surveys?|reports?|sources?|some|many|most)\\s+(?:agree|say|note|suggest|argue|believe|report|found|indicate|point out|warn|claim)\\b|(?<!\\bthe\\s)(?<!\\bthese\\s)(?<!\\bthose\\s)(?<!\\bour\\s)(?<!\\btheir\\s)(?<!\\bits\\s)(?<!\\bthis\\s)(?<!\\bthat\\s)\\b(?:(?:many|most|some|several|recent)\\s+)?(?:experts|researchers|analysts|critics|studies|surveys|reports|sources|(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists))\\s+(?:have\\s+)?(?:show|shown|claimed)\\b|\\b(?:industry|market|recent)\\s+(?:reports?|studies|research|analysis|data)\\s+(?:shows?|suggests?|indicates?|finds?)\\b|\\bit is (?:widely|generally|commonly) (?:known|believed|accepted|understood|reported)\\b"
+  },
+  "ste-verbs.passive-voice": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips the adjectives green, keen and brown after a form of be (\"the build is green\", slopvac-sc49.8, rule 133).",
+    "source_pattern_sha256": "a1821b455bce0ee3621e067a668ed6332c2f653830195975584d2c71e2b3f22c",
+    "pattern": "\\b(?:am|is|are|was|were|be|been|being)\\s+(?:(?:\\w+ly|often|also|always|never|still|then|now|already)\\s+)?(?:(?:\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\s+by\\b|(?!(?:unlimited|unbounded|unordered|unchanged|undefined|untracked|tired|dedicated|detailed|complicated|interested|involved|related|advanced|limited|fixed|mixed|varied|skilled|aged|red|used|decorrelated|deprecated|often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\b)"
+  },
+  "docs-discipline.status-language": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a plan label that names its target (\"Planned for 2.4:\"), the shape the vaporware-description fix asks for (slopvac-sc49.8, rules 144 and 238).",
+    "source_pattern_sha256": "a77a417b60ff51169f8d0bf4c36a40db4b156cfb602061003aadff9cc71c8511",
+    "pattern": "\\b(under construction|work[- ]in[- ]progress|WIP|coming soon|Draft(?!\\s+(?-i:a|an|the|your)\\b)|being (specified|designed|implemented|built)|not yet (implemented|supported|available)|will (eventually|later|soon)\\b|to be (implemented|defined|determined)|TBD|TODO|for now|at the moment|currently(?! (running|active|open|connected|executing|loaded|mounted))|as of (now|writing|today)|planned(?!\\s+for\\s+v?\\d+(?:\\.\\d+)*\\s*:)( for)?|on the roadmap|in (a )?future (release|version)|stay tuned)\\b"
+  },
+  "prose-craft.hyphens": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a word that ends in -ly but is not an adverb (\"family-owned\", \"supply-side\", \"early-stage\", slopvac-sc49.8, rule 174).",
+    "source_pattern_sha256": "0069440f07366f0e452d404e8e2e4ba02f64b5bd5223c361018afdb5deeeef7b",
+    "pattern": "\\b(?!(?i:family|supply|early|only|daily|weekly|monthly|quarterly|yearly|hourly|nightly|friendly|holy|ugly|reply|apply|rely|ally|fly|assembly|anomaly|poly|july|italy|elderly|costly|deadly|lively|lonely|lovely|orderly|timely|curly|silly|jelly|belly|bully|rally|lily|homely|likely|unlikely|unruly|worldly)-)[^\\s-]+ly-\\w+\\b"
+  },
+  "ai-tells-formatting.emoji-list-markers": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also reads a numbered list marker (\"1. 🚀 Install\", slopvac-sc49.8, rule 163).",
+    "source_pattern_sha256": "659746c575f93e8502d3e1252fb8b79c2f21693644caed0c4e5756e62b2fc858",
+    "pattern": "(?m)^[ \\t]*(?:[-*+]|\\d{1,9}[.)])[ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]"
+  },
+  "prose-craft.future-tense": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern reads a sentence-initial contraction (\"You'll need a token.\", slopvac-sc49.8, rule 172).",
+    "source_pattern_sha256": "73e64a4d140bc14d461e93fdffbb186664f1c171abd4e0359d832fad5f5c49cd",
+    "pattern": "\\b(?=(?:will|shall)\\s)(?!(?:(?<=\\bthat\\s{1,3})|(?<=\\b(?:which|where|when|what)(?:\\s{1,3}[\\w-]{1,40}){0,2}\\s{1,3}))(?:will|shall)\\s+(?:not\\s+)?be\\b)(?:will|shall)\\s+(?:not\\s+)?(?=[a-z])|\\b(?:[Ww]e|[Ii]t|[Tt]his|[Tt]hat|[Yy]ou|[Tt]hey)'ll\\b|\\b(?:is|are) going to\\s+(?=[a-z])"
+  },
+  "docs-discipline.internal-refs": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule reads an all-caps ADR (\"Read the ADR first.\", slopvac-sc49.8, rule 241); an all-caps numbered id (ADR-12) stays with history-internal-reference.",
+    "source_pattern_sha256": "bb5ba90d8d1a8b6bc19a78e333b13d04498be829574009f38fdafefecb91b3de",
+    "pattern": "(\\bspecs?/|\\.specify/|\\bADRs?\\b(?![- ]?\\d)|\\bADR ?\\d+|\\b(?-i:adr|Adr)-\\d+|\\bconstitution\\b|\\bdesign doc(ument)?\\b|per the spec\\b|as specified in\\b|extracted from\\b|mirrors (the )?\\w+ (package|repo)|aligned with\\b)",
+    "match_fields": {
+      "match_all_caps": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": true
+      }
+    }
   }
 }
