@@ -2,7 +2,7 @@
 //!
 //! `index::verify_index` checks the signature before anything else, so a fuzzed artifact never
 //! reaches the checks after it with the compiled plugins key. The target also trusts the first
-//! test key of `crates/slopvac-plugins/tests/signed_fixture/mod.rs`. Its secret key is in that
+//! test key of `crates/slopvac-plugins/tests/it/signed_fixture/mod.rs`. Its secret key is in that
 //! file and signs nothing outside this repository's tests, and the seeds named
 //! `crates-plugins-signed-fixture-primary-*` carry statements that it signed. Mutating one
 //! byte of a signed part breaks the signature, so the stages after it are reached by the
@@ -14,7 +14,7 @@ use slopvac_plugins::index::IndexKey;
 use slopvac_plugins::revoke::VerifiedRevocations;
 use slopvac_plugins::sign::PublicKey;
 
-/// `PRIMARY_PUBLIC` of `crates/slopvac-plugins/tests/signed_fixture/mod.rs`.
+/// `PRIMARY_PUBLIC` of `crates/slopvac-plugins/tests/it/signed_fixture/mod.rs`.
 pub const TEST_PUBLIC_KEY: &str = "RWRxKYFmhTOTlF4dZfQiksjUwa9hMA1yuN35jOIAQKIimPtv5bjRXTEY";
 
 /// The key of the test seeds, as a trusted index key.

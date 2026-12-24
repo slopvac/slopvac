@@ -142,4 +142,4 @@ The directory locations come from the shared resolver in `slopvac-fs`, the same 
 
 ## 5. Conformance
 
-The corpus is `schemas/v3/conformance/doctor-report/`. The binary tests in `crates/slopvac/tests/doctor.rs` validate every document they capture against the schema. They cover the rows `cmd:doctor`, `opt:doctor:--format`, `opt:doctor:--binary` and `opt:doctor:--config` of the compatibility matrix.
+The corpus is `schemas/v3/conformance/doctor-report/`. The binary tests in `crates/slopvac/tests/it/doctor.rs` validate every document they capture against the schema. They cover the rows `cmd:doctor`, `opt:doctor:--format`, `opt:doctor:--binary` and `opt:doctor:--config` of the compatibility matrix.

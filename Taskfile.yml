@@ -87,8 +87,8 @@ tasks:
             exit 2
         fi
         ACCURACY_RECORD=1 ACCURACY_COMMIT="$(git rev-parse HEAD)" \
-            cargo nextest run -p slopvac-engine --test accuracy --no-tests=fail \
-            -E 'test(=accuracy::no_rule_regressed_against_the_baseline)'
+            cargo nextest run -p slopvac-engine --test it --no-tests=fail \
+            -E 'test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)'
         EOF
 
   generated:

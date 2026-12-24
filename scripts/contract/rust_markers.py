@@ -40,10 +40,14 @@ without a tag is listed by `untagged_tests`. Every spec refuses a tag whose comm
 list holds an entry that is not an id, such as `N1, n2`, instead of crediting the ids it can
 read.
 
-Every spec counts a tag only in a Cargo test target that nextest can select by name: a
-top-level `crates/<crate>/tests/<name>.rs` file whose `[[test]]` entry, if any, keeps the default
-harness. Cargo compiles a file in a subdirectory of `tests/` only when a module declares it, so
-the reader cannot tell whether that file's tests run.
+Every spec counts a tag only in a file that a Cargo test target with the default harness
+compiles, because only then can nextest select its tests by name. That file is the root of a
+test target: a top-level `crates/<crate>/tests/<name>.rs` or `tests/<name>/main.rs` that Cargo
+discovers, or the `path` of a `[[test]]` entry. It may also be the file of a module that the
+target root declares with `mod <name>;` at its top level: `<name>.rs` or `<name>/mod.rs` beside
+the root. The declaration must carry no `#[path]` and its cfgs must admit Linux. A tag in any
+other file under `tests/`, such as an undeclared sibling, does not count, because Cargo never
+compiles it.
 """
 
 from __future__ import annotations
@@ -82,9 +86,11 @@ _MODULE = re.compile(r"^(?P<indent>\s*)(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>\
 NOT_A_TEST = "the tag is not on a test function"
 NO_ID = "the tag names no row id"
 BAD_ID = "the tag lists an entry that is not a row id"
-NOT_A_TARGET = "the file is not a top-level crates/<crate>/tests/<name>.rs test target"
+NOT_A_TARGET = (
+    "the file is neither the root of a crates/<crate>/tests test target nor a module its root declares"
+)
 NO_HARNESS = "the test target has no harness, so nextest cannot select its tests by name"
-NO_DISCOVERY = "the crate sets autotests = false, so the reader cannot tell which files are test targets"
+NO_DISCOVERY = "the crate sets autotests = false and no [[test]] entry builds the file"
 
 
 @dataclass(frozen=True)
@@ -439,21 +445,83 @@ def _marker(spec: TagSpec) -> re.Pattern[str]:
     return re.compile(rf"^\s*(?P<doc>///)\s*{spec.word}:(?P<rest>.*)$")
 
 
+_DECLARED = re.compile(r"^(?:pub(?:\([^)]*\))?\s+)?mod\s+(?P<name>\w+)\s*;")
+_PATH_ATTR = re.compile(r"#\[\s*path\s*=")
+
+
+def _targets(manifest: Path) -> tuple[dict[Path, bool], bool]:
+    """Each explicit `[[test]]` root of the crate with whether it keeps the harness, and autotests."""
+    crate = manifest.parent
+    data = tomllib.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() else {}
+    roots: dict[Path, bool] = {}
+    for target in data.get("test", []):
+        if "path" in target:
+            paths = [crate / target["path"]]
+        elif "name" in target:
+            name = target["name"]
+            paths = [crate / "tests" / f"{name}.rs", crate / "tests" / name / "main.rs"]
+        else:
+            continue
+        for path in paths:
+            roots[path.resolve()] = target.get("harness", True) is not False
+    return roots, data.get("package", {}).get("autotests") is not False
+
+
+def _nested(code: str, offset: int) -> bool:
+    """Whether `offset` in the blanked code sits inside any `{`, `(` or `[`, such as a macro body."""
+    head = code[:offset]
+    return sum(head.count(c) for c in "{([") > sum(head.count(c) for c in "})]")
+
+
+def declared_modules(root_file: Path) -> set[Path]:
+    """The files of the modules a test target root declares at its top level, resolved.
+
+    A declaration inside any delimiter, such as an uninvoked `macro_rules!` body, is left out.
+    A declaration with a `#[path]` or a cfg that the reader cannot show admits Linux is left out,
+    so a tag in its file does not count.
+    """
+    if not root_file.is_file():
+        return set()
+    src = _Source(root_file.read_text(encoding="utf-8"))
+    found: set[Path] = set()
+    for j, row in enumerate(src.code_lines):
+        decl = _DECLARED.match(row)
+        if not decl:
+            continue
+        offset = src.item_offset(j)
+        if _nested(src.code, offset):
+            continue
+        own = src.outer_attrs(offset)
+        if any(_PATH_ATTR.match(a.code) for a in own):
+            continue
+        if not admits_linux(*_join(_scope_attrs(src, None, offset) + own)):
+            continue
+        base = root_file.parent
+        found.add((base / f"{decl['name']}.rs").resolve())
+        found.add((base / decl["name"] / "mod.rs").resolve())
+    return found
+
+
 def target_problem(root: Path, path: Path) -> str:
     """Why nextest cannot select by name the tests of this file, or an empty string."""
     parts = path.relative_to(root).parts
-    if len(parts) != 4 or parts[0] != "crates" or parts[2] != "tests" or path.suffix != ".rs":
+    if len(parts) < 4 or parts[0] != "crates" or parts[2] != "tests" or path.suffix != ".rs":
         return NOT_A_TARGET
-    manifest = root / "crates" / parts[1] / "Cargo.toml"
-    if manifest.exists():
-        data = tomllib.loads(manifest.read_text(encoding="utf-8"))
-        if data.get("package", {}).get("autotests") is False:
-            return NO_DISCOVERY
-        for target in data.get("test", []):
-            same_path = "path" in target and (manifest.parent / target["path"]).resolve() == path.resolve()
-            if target.get("harness") is False and (target.get("name") == path.stem or same_path):
-                return NO_HARNESS
-    return ""
+    crate = root / "crates" / parts[1]
+    roots, autotests = _targets(crate / "Cargo.toml")
+    if autotests:
+        tests = crate / "tests"
+        for found in [*tests.glob("*.rs"), *tests.glob("*/main.rs")]:
+            roots.setdefault(found.resolve(), True)
+    here = path.resolve()
+    if here in roots:
+        return "" if roots[here] else NO_HARNESS
+    harnessed = [r for r, harness in roots.items() if harness]
+    if any(here in declared_modules(r) for r in harnessed):
+        return ""
+    if not autotests and len(parts) == 4:
+        return NO_DISCOVERY
+    return NOT_A_TARGET
 
 
 def _files(root: Path) -> list[Path]:

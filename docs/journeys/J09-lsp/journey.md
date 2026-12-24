@@ -214,7 +214,7 @@ grep -E '^(server-exit|stderr)' o.out
 ```
 
 - **Expect:** `client exit=0`. The server follows the LSP specification for `exit` without a prior `shutdown`: the client prints `server-exit=1` and `stderr (empty)`, with no error line.
-- **Trace:** the LSP specification (`exit`: the server exits with code 1 when `shutdown` was not received), `crates/slopvac/tests/cli.rs:1097` (`lsp_exit_without_shutdown_exits_1`). `docs/contract/policies.md` does not name this case (G3).
+- **Trace:** the LSP specification (`exit`: the server exits with code 1 when `shutdown` was not received), `crates/slopvac/tests/it/cli.rs:1097` (`lsp_exit_without_shutdown_exits_1`). `docs/contract/policies.md` does not name this case (G3).
 
 ### S11 -- Serve a session with egress denied {#S11}
 

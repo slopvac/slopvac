@@ -64,7 +64,7 @@ jobs:
 
       # The build runs without the token, so no build script or proc macro sees it.
       - name: Build the live tests
-        run: cargo nextest run -p slopvac-plugins --test ghcr_live --run-ignored only --locked --no-run
+        run: cargo nextest run -p slopvac-plugins --test it --run-ignored only --locked --no-run
 
       # The tests read GITHUB_TOKEN through the client's own credential chain. Each test
       # fails when the token or a run id is missing, so none passes by skipping.
@@ -73,13 +73,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           FIRST_PUBLICATION: ${{ inputs.first_publication }}
         run: |
-          args=()
+          args=(-E 'test(/^ghcr_live::/)')
           if [[ "$FIRST_PUBLICATION" == true ]]; then
             msg="first_publication is set: the anonymous pull test is skipped."
             echo "::warning::${msg} Make the package public, then run again without it."
-            args+=(-E 'not test(/^anonymous_pull/)')
+            args=(-E 'test(/^ghcr_live::/) & not test(/^ghcr_live::anonymous_pull/)')
           fi
-          cargo nextest run -p slopvac-plugins --test ghcr_live --run-ignored only --locked --no-fail-fast "${args[@]}"
+          cargo nextest run -p slopvac-plugins --test it --run-ignored only --locked --no-fail-fast "${args[@]}"
 
   cleanup:
     name: Delete old package versions

@@ -323,7 +323,9 @@ def test_a_tag_that_cannot_count_is_reported_at_its_file_and_line(tmp_path):
 
 # --- which files are test targets -------------------------------------------------------------
 
-_SUBDIR = "the file is not a top-level crates/<crate>/tests/<name>.rs test target"
+_SUBDIR = (
+    "the file is neither the root of a crates/<crate>/tests test target nor a module its root declares"
+)
 _NO_HARNESS = "the test target has no harness, so nextest cannot select its tests by name"
 
 
@@ -351,6 +353,70 @@ def test_a_conformance_marker_in_a_subdirectory_does_not_count(tmp_path):
     _write(tmp_path, {"crates/demo/tests/sub/a.rs": source})
     found = rust_markers.markers(tmp_path, rust_markers.CONFORMANCE)
     assert [(m.counts, m.why) for m in found] == [(False, _SUBDIR)]
+
+
+_IT_MANIFEST = '[package]\nname = "demo"\nautotests = false\n\n[[test]]\nname = "it"\npath = "tests/it/main.rs"\n'
+
+
+def _it_tree(tmp_path, main: str, files: dict[str, str]) -> None:
+    files = {f"crates/demo/tests/it/{rel}": text for rel, text in files.items()}
+    _write(tmp_path, {"crates/demo/Cargo.toml": _IT_MANIFEST, "crates/demo/tests/it/main.rs": main, **files})
+
+
+def test_a_module_an_explicit_target_declares_counts_and_an_undeclared_sibling_does_not(tmp_path):
+    main = "mod a;\nmod b;\nmacro_rules! later {\n    () => {\nmod c;\n    };\n}\nmacro_rules! paren (\n() => (\nmod d;\n)\n);\n"
+    files = {"a.rs": _NESTED, "b/mod.rs": _NESTED, "c.rs": _NESTED, "d.rs": _NESTED, "e.rs": _NESTED}
+    _it_tree(tmp_path, main, files)
+    found = {m.path.relative_to(tmp_path).as_posix(): (m.counts, m.why) for m in rust_markers.markers(tmp_path, COMPAT)}
+    assert found == {
+        "crates/demo/tests/it/a.rs": (True, ""),
+        "crates/demo/tests/it/b/mod.rs": (True, ""),
+        "crates/demo/tests/it/c.rs": (False, _SUBDIR),
+        "crates/demo/tests/it/d.rs": (False, _SUBDIR),
+        "crates/demo/tests/it/e.rs": (False, _SUBDIR),
+    }
+
+
+def test_the_root_of_an_explicit_target_counts(tmp_path):
+    _it_tree(tmp_path, _NESTED, {})
+    assert [m.counts for m in rust_markers.markers(tmp_path, COMPAT)] == [True]
+
+
+@pytest.mark.parametrize(
+    "main",
+    [
+        '#[path = "c.rs"]\nmod a;\n',
+        '#[cfg(windows)]\nmod a;\n',
+        "// mod a;\n",
+        "mod outer {\n    mod a;\n}\n",
+    ],
+    ids=["path-attribute", "cfg-not-linux", "commented-out", "nested-declaration"],
+)
+def test_a_module_declared_out_of_reach_does_not_count(tmp_path, main):
+    _it_tree(tmp_path, main, {"a.rs": _NESTED})
+    found = rust_markers.markers(tmp_path, COMPAT)
+    assert [(m.counts, m.why) for m in found] == [(False, _SUBDIR)]
+
+
+def test_a_module_of_a_target_without_a_harness_does_not_count(tmp_path):
+    manifest = _IT_MANIFEST + "harness = false\n"
+    _write(
+        tmp_path,
+        {
+            "crates/demo/Cargo.toml": manifest,
+            "crates/demo/tests/it/main.rs": "mod a;\n",
+            "crates/demo/tests/it/a.rs": _NESTED,
+        },
+    )
+    found = rust_markers.markers(tmp_path, COMPAT)
+    assert [(m.counts, m.why) for m in found] == [(False, _SUBDIR)]
+
+
+def test_an_unlisted_top_level_file_does_not_count_when_the_crate_turns_off_discovery(tmp_path):
+    _it_tree(tmp_path, "mod a;\n", {})
+    _write(tmp_path, {"crates/demo/tests/loose.rs": _NESTED})
+    found = rust_markers.markers(tmp_path, COMPAT)
+    assert [(m.counts, m.why) for m in found] == [(False, _NO_DISCOVERY)]
 
 
 # --- a test without a tag ---------------------------------------------------------------------
@@ -715,7 +781,7 @@ def test_a_tag_that_does_not_fit_is_reported(tag, message):
 
 # --- the second review round ------------------------------------------------------------------
 
-_NO_DISCOVERY = "the crate sets autotests = false, so the reader cannot tell which files are test targets"
+_NO_DISCOVERY = "the crate sets autotests = false and no [[test]] entry builds the file"
 
 _BOTH = (
     "mod conformance {\n    /// Conformance: N1\n\n    #[test]\n    fn t() {}\n}\n\n"

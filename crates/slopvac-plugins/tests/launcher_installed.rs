@@ -17,8 +17,11 @@
 )]
 #![cfg(unix)]
 
+#[path = "it/common/mod.rs"]
 mod common;
+#[path = "it/oci_server/mod.rs"]
 mod oci_server;
+#[path = "it/revocations/mod.rs"]
 mod revocations;
 
 use std::fs;

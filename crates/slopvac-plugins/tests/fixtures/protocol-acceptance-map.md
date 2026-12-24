@@ -1,6 +1,6 @@
 # Protocol acceptance map
 
-This page maps sentences of [plugin-protocol.md](../contract/plugin-protocol.md) to the cases of the protocol acceptance corpus. The corpus is the data under `crates/slopvac-plugins/tests/fixtures/protocol-acceptance/`. The harness is `crates/slopvac-plugins/tests/protocol_acceptance.rs`. Each case is a `.bin` file of raw bytes and a `.json` sidecar with the `kind`, the `expect` outcome and the quoted `contract` sentence.
+This page maps sentences of [plugin-protocol.md](../contract/plugin-protocol.md) to the cases of the protocol acceptance corpus. The corpus is the data under `crates/slopvac-plugins/tests/fixtures/protocol-acceptance/`. The harness is `crates/slopvac-plugins/tests/it/protocol_acceptance.rs`. Each case is a `.bin` file of raw bytes and a `.json` sidecar with the `kind`, the `expect` outcome and the quoted `contract` sentence.
 
 The corpus holds what the contract says a reader accepts and refuses. It checks that moving the protocol codec, the strict JSON reader, the wire types and the reply validators into the `slopvac-plugin` crate changes no behaviour. The harness runs each case through two readers, the host and the `slopvac-plugin` core, and fails when either one leaves the case's `expect` and `code`. The core reads the `frame`, `message`, `reply:error` and `requests` kinds. The other kinds stay host-only until bead `slopvac-8l4.9.216.19` moves their validators to the core, and the harness fails on a kind that is in neither list.
 

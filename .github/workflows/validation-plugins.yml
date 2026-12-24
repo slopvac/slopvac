@@ -25,7 +25,7 @@ on:
       - ".config/nextest.toml"
       - "examples/validation-plugins/**"
       - "scripts/validation-plugins/**"
-      - "crates/slopvac/tests/validation_plugins.rs"
+      - "crates/slopvac/tests/it/validation_plugins.rs"
       - "crates/slopvac-plugin/**"
       - "crates/slopvac-plugin-node/**"
       - "crates/slopvac-plugin-loader/**"
@@ -130,5 +130,5 @@ jobs:
         env:
           PROFILE: ${{ github.event_name == 'pull_request' && 'vp-pr' || 'vp' }}
         run: >-
-          cargo nextest run -p slopvac --test validation_plugins --locked
+          cargo nextest run -p slopvac --test it --locked
           --profile "$PROFILE"

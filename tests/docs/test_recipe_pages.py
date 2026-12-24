@@ -37,12 +37,12 @@ NEXTEST_REPORT = ROOT / "tests" / "docs" / "fixtures" / "nextest-junit.xml"
 
 def _junit(
     path: Path,
-    passed: Sequence[str] = (),
-    failed: Sequence[str] = (),
-    skipped: Sequence[str] = (),
+    passed: Sequence[host_gates.HostTest] = (),
+    failed: Sequence[host_gates.HostTest] = (),
+    skipped: Sequence[host_gates.HostTest] = (),
 ) -> Path:
-    def case(test: str, child: str = "") -> str:
-        classname, _, name = test.rpartition("::")
+    def case(test: host_gates.HostTest, child: str = "") -> str:
+        classname, name = test
         return f"<testcase classname={quoteattr(classname)} name={quoteattr(name)}>{child}</testcase>"
 
     cases = [case(t) for t in passed]
@@ -54,7 +54,7 @@ def _junit(
     return path
 
 
-def _all_tests() -> list[str]:
+def _all_tests() -> list[host_gates.HostTest]:
     return [t for tests in GATES.values() for t in tests]
 
 
@@ -95,14 +95,16 @@ def test_a_genuine_nextest_report_opens_every_gate() -> None:
 def test_a_genuine_nextest_failure_shuts_its_gate(tmp_path: Path) -> None:
     text = NEXTEST_REPORT.read_text()
     broken = text.replace(
-        'name="check_writes_nothing" classname="slopvac::hooks_s5_write" time="0"/>',
-        'name="check_writes_nothing" classname="slopvac::hooks_s5_write" time="0">'
+        'name="hooks_s5_write::check_writes_nothing" classname="slopvac::it" time="0"/>',
+        'name="hooks_s5_write::check_writes_nothing" classname="slopvac::it" time="0">'
         '<failure message="boom"/></testcase>',
     )
     assert broken != text
     report = tmp_path / "junit.xml"
     report.write_text(broken)
-    assert host_gates.open_gates(GATES, report) == frozenset(GATES) - {"recipe-preview-check"}
+    assert host_gates.open_gates(GATES, report) == frozenset(GATES) - {
+        "recipe-preview-check"
+    }
 
 
 @pytest.mark.parametrize("first", ["pass", "fail", "skip"])
@@ -112,7 +114,7 @@ def test_one_test_reported_twice_aborts_the_build_whatever_the_records(
 ) -> None:
     child = {"pass": "", "fail": "<failure/>", "skip": "<skipped/>"}
     cases = "".join(
-        f'<testcase classname="slopvac::hooks_s5_write" name="check_writes_nothing">{child[k]}</testcase>'
+        f'<testcase classname="slopvac::it" name="hooks_s5_write::check_writes_nothing">{child[k]}</testcase>'
         for k in (first, second)
     )
     report = tmp_path / "r.xml"
@@ -143,15 +145,65 @@ def test_the_ci_filter_selects_exactly_the_gate_tests() -> None:
     expression = host_gates.nextest_filter(GATES)
     assert expression.count("test(=") == len(_all_tests())
     for test in _all_tests():
-        binary, _, name = test.rpartition("::")
-        assert f"(binary_id({binary}) & test(={name}))" in expression
+        assert f"(binary_id({test.binary}) & test(={test.name}))" in expression
 
 
-def _nextest_list(tests: set[str]) -> dict[str, set[str]]:
-    binaries = sorted({t.rpartition("::")[0].removeprefix("slopvac::") for t in tests})
-    argv = ["cargo", "nextest", "list", "-p", "slopvac", "--message-format", "json"]
-    for binary in binaries:
-        argv += ["--test", binary]
+def test_the_ci_filter_keeps_the_binary_id_and_the_test_name_apart(tmp_path: Path) -> None:
+    """A library unit test has a one-part binary id; a nested test name holds `::` itself."""
+    gates = tmp_path / "gates.toml"
+    gates.write_text(
+        '[gate.g.tests]\n"slopvac" = ["top", "config::tests::nested"]\n'
+        '"slopvac::it" = ["cli::nested::case"]\n"slopvac::bin/slopvac" = ["main_case"]\n',
+        encoding="utf-8",
+    )
+    loaded = host_gates.load_gates(gates)
+    assert loaded == {
+        "g": (
+            host_gates.HostTest("slopvac", "top"),
+            host_gates.HostTest("slopvac", "config::tests::nested"),
+            host_gates.HostTest("slopvac::it", "cli::nested::case"),
+            host_gates.HostTest("slopvac::bin/slopvac", "main_case"),
+        )
+    }
+    assert host_gates.nextest_filter(loaded).split(" | ") == [
+        "(binary_id(slopvac) & test(=config::tests::nested))",
+        "(binary_id(slopvac) & test(=top))",
+        "(binary_id(slopvac::bin/slopvac) & test(=main_case))",
+        "(binary_id(slopvac::it) & test(=cli::nested::case))",
+    ]
+    report = tmp_path / "r.xml"
+    _junit(report, passed=loaded["g"])
+    assert host_gates.open_gates(loaded, report) == {"g"}
+    _junit(report, passed=loaded["g"][1:])
+    assert host_gates.open_gates(loaded, report) == frozenset()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'tests = ["slopvac::it::case"]\n',
+        "[gate.g.tests]\n",
+        '[gate.g.tests]\n"slopvac::it" = []\n',
+        '[gate.g.tests]\n"slopvac::it" = "case"\n',
+        '[gate.g.tests]\n"slopvac::it" = [1]\n',
+    ],
+    ids=["flat-list", "no-binary", "empty-binary", "names-not-a-list", "name-not-a-string"],
+)
+def test_a_gate_that_does_not_name_tests_by_binary_is_rejected(tmp_path: Path, body: str) -> None:
+    gates = tmp_path / "gates.toml"
+    gates.write_text(body if body.startswith("[") else "[gate.g]\n" + body, encoding="utf-8")
+    with pytest.raises(SystemExit, match="gate g needs"):
+        host_gates.load_gates(gates)
+
+
+def _nextest_list(tests: set[host_gates.HostTest]) -> dict[str, set[str]]:
+    argv = ["cargo", "nextest", "list", "--message-format", "json"]
+    for crate in sorted({t.binary.split("::", 1)[0] for t in tests}):
+        argv += ["-p", crate]
+    for binary in sorted({t.binary for t in tests}):
+        _, _, target = binary.partition("::")
+        kind, _, name = target.rpartition("/")
+        argv += ["--lib"] if not target else [f"--{kind or 'test'}", name]
     done = subprocess.run(
         argv, cwd=ROOT, capture_output=True, text=True, check=True, timeout=900
     )
@@ -162,7 +214,8 @@ def _nextest_list(tests: set[str]) -> dict[str, set[str]]:
 
 
 @pytest.mark.skipif(
-    shutil.which("cargo-nextest") is None and os.environ.get("SLOPVAC_REQUIRE_NEXTEST") != "1",
+    shutil.which("cargo-nextest") is None
+    and os.environ.get("SLOPVAC_REQUIRE_NEXTEST") != "1",
     reason="cargo-nextest is not installed (CI sets SLOPVAC_REQUIRE_NEXTEST=1)",
 )
 def test_each_gate_names_host_tests_that_nextest_lists() -> None:
@@ -170,8 +223,7 @@ def test_each_gate_names_host_tests_that_nextest_lists() -> None:
     listed = _nextest_list({t for tests in GATES.values() for t in tests})
     for gate, tests in GATES.items():
         for test in tests:
-            binary, _, name = test.rpartition("::")
-            assert name in listed.get(binary, set()), (gate, test)
+            assert test.name in listed.get(test.binary, set()), (gate, test)
 
 
 @pytest.mark.parametrize("sid", recipe_pages.SECTIONS)
@@ -181,7 +233,9 @@ def test_each_recipe_section_is_gated_by_the_gate_of_its_own_name(sid: str) -> N
 
 
 def test_every_gate_has_a_section_and_no_other_scenario_is_gated() -> None:
-    assert {s.id for s in ALL.values() if s.gate} == set(recipe_pages.SECTIONS) == set(GATES)
+    assert (
+        {s.id for s in ALL.values() if s.gate} == set(recipe_pages.SECTIONS) == set(GATES)
+    )
 
 
 # --- the page ---------------------------------------------------------------------
@@ -245,7 +299,9 @@ def test_an_executable_file_gets_the_execute_bit_and_runs_offline_with_no_namesp
 
     firewall = FakeFirewall(other=fake_run)
     monkeypatch.setattr(scenarios.subprocess, "run", firewall)
-    monkeypatch.setattr(egress.shutil, "which", lambda tool, path=None: f"/usr/sbin/{tool}")
+    monkeypatch.setattr(
+        egress.shutil, "which", lambda tool, path=None: f"/usr/sbin/{tool}"
+    )
     monkeypatch.setattr(egress, "external_open", lambda: [])
     egress.install(os.getuid())
     scenario = _load(tmp_path, 'executable = ["a.py"]')
@@ -297,9 +353,14 @@ def test_the_option_names_the_report_that_main_passes_to_the_build(
 
     monkeypatch.setattr(build_site, "build", fake_build)
     out = tmp_path / "out"
-    assert build_site.main(["--out", str(out), "--host-tests-junit", str(NEXTEST_REPORT)]) == 0
+    assert (
+        build_site.main(["--out", str(out), "--host-tests-junit", str(NEXTEST_REPORT)])
+        == 0
+    )
     assert seen["report"] == NEXTEST_REPORT
-    build_site.main(["--out", str(out), "--plugins-dir", str(tmp_path), "--host-tests-junit", "r.xml"])
+    build_site.main(
+        ["--out", str(out), "--plugins-dir", str(tmp_path), "--host-tests-junit", "r.xml"]
+    )
     assert seen["report"] == Path("r.xml")
     build_site.main(["--out", str(out)])
     assert seen["report"] is None

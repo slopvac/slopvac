@@ -489,7 +489,7 @@ impl Linter for Recording {
 }
 
 /// The documents `migrate` selects, and that `slopvac lint` selects after the migration
-/// (`crates/slopvac/tests/migrate.rs`): the root config excludes `fixtures/`, `vendored/` is
+/// (`crates/slopvac/tests/it/migrate.rs`): the root config excludes `fixtures/`, `vendored/` is
 /// a nested repository, and `sub/` has a nearer config that excludes nothing.
 const SELECTED: [&str; 3] = ["a.md", "docs/b.md", "sub/e.md"];
 

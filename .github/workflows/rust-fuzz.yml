@@ -264,9 +264,9 @@ jobs:
         id: build
         run: |
           set -euo pipefail
-          cargo test -p slopvac --test cli_args --locked --no-run --message-format=json \
+          cargo test -p slopvac --test it --locked --no-run --message-format=json \
             > "$RUNNER_TEMP/cli-args-build.json"
-          exe=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "cli_args"
+          exe=$(jq -r 'select(.reason == "compiler-artifact" and .target.name == "it"
             and .profile.test) | .executable' "$RUNNER_TEMP/cli-args-build.json")
           test -x "$exe"
           echo "exe=$exe" >> "$GITHUB_OUTPUT"
@@ -296,7 +296,7 @@ jobs:
         env:
           CLI_ARGS_EXE: ${{ steps.build.outputs.exe }}
           CLI_ARGS_LOGS: ${{ runner.temp }}/cli-args-logs
-          CLI_ARGS_TEST: every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case
+          CLI_ARGS_TEST: cli_args::every_invocation_exits_0_1_or_2_and_writes_nothing_outside_its_case
         run: |
           set -euo pipefail
           # proptest reads PROPTEST_CASES itself and falls back to its default of 256 when

@@ -1,7 +1,7 @@
 """Keep the in-package reporting registry aligned with GitHub issue forms.
 
 The help text of each field belongs to the Rust generator in
-`crates/slopvac/src/report/fields.rs`, which `crates/slopvac/tests/report_forms.rs` checks against
+`crates/slopvac/src/report/fields.rs`, which `crates/slopvac/tests/it/report_forms.rs` checks against
 the committed forms. This registry pins ids, labels, types, options and requirements only.
 """
 

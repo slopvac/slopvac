@@ -82,16 +82,14 @@ jobs:
           git fetch --no-tags --depth=50 origin "$BASE_SHA" "$GITHUB_SHA"
           if ! base=$(git merge-base HEAD "$BASE_SHA"); then echo "::error::no merge base"; exit 1; fi
           echo "SLOPVAC_DOCS_BASE_REF=$base" >> "$GITHUB_ENV"
-      # The action runs once, only to install the pinned lychee onto PATH. `--version` is the
-      # whole command, so the action's eval sees no glob and no config-derived path.
+      # scripts/ci/install_lychee.sh downloads the pinned release archive with curl's retries on
+      # transient errors, checks it against the SHA-256 it pins before tar reads it and fails on a
+      # mismatch. The version matches test.yml's `cargo binstall lychee@0.24.2`.
       - name: Install lychee
-        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
-        with:
-          args: --version
-          fail: false
-          failIfEmpty: false
-          jobSummary: false
-          output: lychee/install.md
+        run: |
+          set -euo pipefail
+          scripts/ci/install_lychee.sh "$RUNNER_TEMP/lychee-bin"
+          echo "$RUNNER_TEMP/lychee-bin" >> "$GITHUB_PATH"
       # The deploy build (docs-deploy.yml, upload set) needs nextest for the gate tests below.
       - name: Install cargo-nextest
         if: github.event_name != 'push' || inputs.upload
@@ -234,7 +232,7 @@ jobs:
       # subpath, which a fork or a preview without a custom domain still uses. `DOCS_BASE`
       # sets the base for the generator and for Astro. A symlink named after the subpath
       # gives lychee a root where /slopvac/... resolves.
-      # The pinned action only installs lychee (see "Install lychee"). The check itself is
+      # The install step only puts lychee on PATH (see "Install lychee"). The check itself is
       # scripts/ci/check_site_links.sh, which takes its paths from the environment and
       # builds the page list with find, so no glob goes through the action's eval.
       - name: Check internal links at the root base

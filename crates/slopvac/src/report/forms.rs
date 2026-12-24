@@ -9,7 +9,7 @@ use super::fields::INTRO;
 use super::{Category, Field, Kind};
 
 /// The comment at the top of every generated form.
-pub const HEADER: &str = "# Generated from crates/slopvac/src/report/fields.rs. Do not edit by hand.\n# Regenerate with: SLOPVAC_UPDATE_FORMS=1 cargo test -p slopvac --test report_forms\n";
+pub const HEADER: &str = "# Generated from crates/slopvac/src/report/fields.rs. Do not edit by hand.\n# Regenerate with: SLOPVAC_UPDATE_FORMS=1 cargo test -p slopvac --test it -- report_forms::\n";
 
 fn q(s: &str) -> String {
     serde_json::to_string(s).expect("a string serialises")

@@ -25,7 +25,7 @@ The checks mirror what the CLI accepts (``crates/slopvac-plugins/src/revoke.rs``
 ``RevocationList::verify``): strict canonical JSON (sorted keys, no white space),
 at most 1 MiB, ``schema_version`` 1, ``type`` ``revocations``, and ``expires`` later
 than ``issued`` by at most 30 days. The signature must be minisign's prehashed
-mode. A Rust test in ``crates/slopvac-plugins/tests/revoke.rs`` runs ``render`` and
+mode. A Rust test in ``crates/slopvac-plugins/tests/it/revoke.rs`` runs ``render`` and
 verifies the output with the real verifier, so the two cannot drift.
 
 ``issued`` is the current UTC time to the second, so each run orders after the last

@@ -1,4 +1,5 @@
 [package]
+autotests = false
 name = "slopvac"
 description = "Command-line prose linter for AI-generated text patterns."
 version.workspace = true
@@ -124,6 +125,10 @@ zip = { workspace = true, features = ["deflate-flate2"] }
 [[bench]]
 name = "plugin_host"
 harness = false
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [lints]
 workspace = true

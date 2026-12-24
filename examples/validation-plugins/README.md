@@ -68,10 +68,10 @@ section 8).
 
 ## What the tests check
 
-`crates/slopvac/tests/validation_plugins.rs` runs every case of every pack through the built
+`crates/slopvac/tests/it/validation_plugins.rs` runs every case of every pack through the built
 `slopvac`, and every SDK plugin through the conformance suite (`slopvac-plugin-conformance`,
 P1 to P24), which must give the statuses of the SDK examples of the same hook kind. Run it with
-`cargo nextest run -p slopvac --test validation_plugins`; the nextest setup scripts stage the
+`cargo nextest run -p slopvac --test it -E 'test(/^validation_plugins::/)'`; the nextest setup scripts stage the
 packs first. `.github/workflows/validation-plugins.yml` runs the fast data, Rust and Python cases
 on pull requests and every case nightly. The TypeScript cases run nightly only: a Bun-compiled plugin
 sometimes exits 0 where conformance cases P11 and P13 want 1, the SDK's own tagger example too.

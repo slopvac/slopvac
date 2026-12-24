@@ -2,7 +2,7 @@
 
 This page sets the conventions for tests in `crates/`. Behaviour tests go through the public interface. A refactor leaves them alone. Delete a test when the behaviour it covers is removed.
 
-Worked examples of each tool live in [`crates/slopvac/tests/testing_toolkit.rs`](../crates/slopvac/tests/testing_toolkit.rs).
+Worked examples of each tool live in [`crates/slopvac/tests/it/testing_toolkit.rs`](../crates/slopvac/tests/it/testing_toolkit.rs).
 
 ## Choose the tool
 
@@ -72,7 +72,7 @@ In the merge queue the `macos-arm64` leg runs in its own job, `rust-os-macos`, w
 
 ## Conformance tests
 
-The release gate runs every test whose name starts with `conformance::`. Put a test that checks a row of the [policies.md](contract/policies.md#4-conformance-tests) section 4 table, or a published conformance corpus, inside a `mod conformance { ... }` block in its test file. Begin the block with `use super::*;` when it needs the helpers of the file. Keep `mod` declarations of support files, such as `mod support;`, outside the block, because an inline module looks for its files in another directory.
+The release gate runs every test whose name starts with `conformance::`, or with `<file module>::conformance::` in a crate that links its integration tests into one `it` binary, where each former test file is a module. Put a test that checks a row of the [policies.md](contract/policies.md#4-conformance-tests) section 4 table, or a published conformance corpus, inside a `mod conformance { ... }` block in its test file. Begin the block with `use super::*;` when it needs the helpers of the file. Keep `mod` declarations of support files, such as `mod support;`, outside the block, because an inline module looks for its files in another directory.
 
 Mark each row test with the doc line `/// Conformance: <ID>`, for example `/// Conformance: N11`. One test can name more than one row: `/// Conformance: N11, N17`. A pytest, `tests/contract/test_policies_section4_rows.py`, reads the row IDs from the table. It fails in these cases:
 

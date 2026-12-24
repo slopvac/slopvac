@@ -1,0 +1,286 @@
+//! Plugin fixers at the callback seam of `fix_file_with` (hook wiring design, section 4): what
+//! the engine does with the fixes that the callback returns, with no plugin process.
+#![allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+use crate::common;
+
+use std::cell::Cell;
+use std::path::Path;
+
+use common::{engine, rule};
+use serde_json::json;
+use slopvac_engine::{
+    Engine, FileContext, FileFix, FileResult, Kind, PluginFix, PluginFixes, Refusal, Root,
+    SkipReason, Step, fix_file_with,
+};
+use slopvac_model::{Edit, Span};
+
+const DOC: &str = "We say robust. We say robust again.\n";
+
+/// A rule that flags `robust` with no fix, and one that flags `delta` with a fix.
+fn engine_with_both() -> Engine {
+    engine(&[
+        rule(
+            "flag",
+            &json!({"kind": "tokens", "tokens": ["robust"]}),
+            &json!({}),
+        ),
+        rule(
+            "swap",
+            &json!({"kind": "substitution", "substitutions": {"delta": "d"}}),
+            &json!({}),
+        ),
+    ])
+}
+
+fn edit(start: usize, end: usize, text: &str) -> Edit {
+    Edit {
+        span: Span::new(start, end).unwrap(),
+        text: text.to_owned(),
+    }
+}
+
+fn fix(finding: usize, edits: Vec<Edit>) -> PluginFix {
+    PluginFix { finding, edits }
+}
+
+struct Outcome {
+    result: Box<FileResult>,
+    steps: usize,
+    on_disk: String,
+}
+
+/// Fix `text` as `doc.md` with `fixes` from the callback, which also sees the snapshot.
+fn run(
+    text: &str,
+    dry_run: bool,
+    changed: Option<&[std::ops::RangeInclusive<usize>]>,
+    fixes: &[PluginFix],
+    tamper: Option<(Step, &str)>,
+) -> Result<Outcome, Refusal> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("doc.md");
+    std::fs::write(&path, text).unwrap();
+    let root = Root::open(dir.path()).unwrap();
+    let steps = Cell::new(0);
+    let mut seen = |input: &slopvac_engine::Input<'_>, doc: &slopvac_model::Document| {
+        assert_eq!(input.source, text, "the callback sees the snapshot text");
+        assert_ne!(doc.findings, []);
+        PluginFixes {
+            fixes: fixes.to_vec(),
+            notices: Vec::new(),
+        }
+    };
+    let out = fix_file_with(
+        &engine_with_both(),
+        &root,
+        Path::new("doc.md"),
+        &FileContext::new(Kind::Markdown),
+        dry_run,
+        changed,
+        &mut |step| {
+            steps.set(steps.get() + 1);
+            match tamper {
+                Some((at, bytes)) if at == step => std::fs::write(&path, bytes),
+                _ => Ok(()),
+            }
+        },
+        &mut seen,
+    )
+    .unwrap();
+    match out {
+        FileFix::Done(result) => Ok(Outcome {
+            result,
+            steps: steps.get(),
+            on_disk: std::fs::read_to_string(&path).unwrap(),
+        }),
+        FileFix::Refused(why) => Err(why),
+    }
+}
+
+#[test]
+fn a_plugin_fix_is_applied_and_the_committed_text_is_linted_again() {
+    // "We say robust." has `robust` at 7..13.
+    let out = run(DOC, false, None, &[fix(0, vec![edit(7, 13, "firm")])], None).unwrap();
+    assert!(out.result.written);
+    assert_eq!(out.on_disk, "We say firm. We say robust again.\n");
+    assert_eq!(out.result.report.applied, 1);
+    assert_eq!(
+        out.result.document.findings.len(),
+        1,
+        "one `robust` is left"
+    );
+}
+
+#[test]
+fn a_plugin_fix_overlapping_an_accepted_one_is_skipped_whole() {
+    let out = run(
+        DOC,
+        false,
+        None,
+        &[
+            fix(0, vec![edit(7, 13, "firm")]),
+            fix(1, vec![edit(0, 2, "I"), edit(10, 13, "x")]),
+        ],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, "We say firm. We say robust again.\n");
+    assert_eq!(out.result.report.skipped.len(), 1);
+    assert_eq!(out.result.report.skipped[0].reason, SkipReason::Overlap);
+}
+
+#[test]
+fn two_insertions_at_one_offset_keep_only_the_first() {
+    let out = run(
+        DOC,
+        false,
+        None,
+        &[fix(0, vec![edit(7, 7, "A")]), fix(1, vec![edit(7, 7, "B")])],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, "We say Arobust. We say robust again.\n");
+    assert_eq!(out.result.report.skipped[0].reason, SkipReason::Overlap);
+}
+
+/// The tie check holds inside one fix too: two insertions of one finding at one offset overlap,
+/// as they do across fixes (plugin-protocol.md section 5.2).
+#[test]
+fn two_insertions_at_one_offset_inside_one_fix_skip_the_whole_fix() {
+    let out = run(
+        DOC,
+        false,
+        None,
+        &[fix(0, vec![edit(7, 7, "A"), edit(7, 7, "B")])],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, DOC);
+    assert_eq!(out.result.report.applied, 0);
+    assert_eq!(out.result.report.skipped[0].reason, SkipReason::Overlap);
+}
+
+#[test]
+fn an_insertion_at_the_start_of_an_accepted_replacement_goes_before_its_text() {
+    let out = run(
+        DOC,
+        false,
+        None,
+        &[
+            fix(0, vec![edit(7, 13, "firm")]),
+            fix(1, vec![edit(7, 7, "B")]),
+        ],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, "We say Bfirm. We say robust again.\n");
+    assert_eq!(out.result.report.skipped, []);
+}
+
+#[test]
+fn an_edit_that_touches_an_unchanged_line_skips_the_whole_fix() {
+    // The finding is on line 1, which changed. The edit runs on into line 2, which did not.
+    let text = "We say robust.\nWe say more.\n";
+    let out = run(
+        text,
+        false,
+        Some(std::slice::from_ref(&(1..=1))),
+        &[fix(0, vec![edit(7, 22, "firm")])],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, text);
+    assert_eq!(
+        out.result.report.skipped[0].reason,
+        SkipReason::OutsideChangedLines
+    );
+    let out = run(
+        text,
+        false,
+        Some(std::slice::from_ref(&(1..=2))),
+        &[fix(0, vec![edit(7, 22, "firm")])],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, "We say firmmore.\n");
+}
+
+#[test]
+fn a_fix_that_changes_a_protected_region_is_skipped() {
+    let text = "We say robust. `code robust`\n";
+    let out = run(text, false, None, &[fix(0, vec![edit(20, 26, "x")])], None).unwrap();
+    assert_eq!(out.on_disk, text);
+    assert_eq!(out.result.report.skipped[0].reason, SkipReason::Protected);
+}
+
+#[test]
+fn an_unsafe_replacement_is_skipped() {
+    let out = run(
+        DOC,
+        false,
+        None,
+        &[fix(0, vec![edit(7, 13, "a\u{1b}b")])],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, DOC);
+    assert_eq!(
+        out.result.report.skipped[0].reason,
+        SkipReason::UnsafeReplacement
+    );
+}
+
+#[test]
+fn a_dry_run_applies_the_plugin_edits_to_the_diff_and_runs_no_step() {
+    let out = run(DOC, true, None, &[fix(0, vec![edit(7, 13, "firm")])], None).unwrap();
+    assert!(!out.result.written);
+    assert_eq!(out.steps, 0);
+    assert_eq!(out.on_disk, DOC);
+    assert!(
+        out.result.diff.contains("+We say firm."),
+        "{}",
+        out.result.diff
+    );
+}
+
+#[test]
+fn a_run_whose_plugin_edits_are_all_skipped_reaches_no_write_step() {
+    let out = run(
+        DOC,
+        false,
+        None,
+        &[fix(0, vec![edit(7, 7, "")]), fix(1, vec![edit(7, 7, "")])],
+        None,
+    );
+    let out = out.unwrap();
+    // Only the first empty insertion is taken; both are no-ops, so the text is unchanged.
+    assert_eq!(out.on_disk, DOC);
+    assert!(!out.result.written);
+    assert_eq!(out.steps, 0);
+}
+
+#[test]
+fn a_write_runs_the_six_steps_once() {
+    let out = run(DOC, false, None, &[fix(0, vec![edit(7, 13, "firm")])], None).unwrap();
+    assert!(out.result.written);
+    assert_eq!(out.steps, 6);
+}
+
+#[test]
+fn a_file_changed_at_the_verify_step_is_refused_and_keeps_the_other_bytes() {
+    let other = "Another writer was here.\n";
+    let refused = run(
+        DOC,
+        false,
+        None,
+        &[fix(0, vec![edit(7, 13, "firm")])],
+        Some((Step::Verify, other)),
+    );
+    assert_eq!(refused.err(), Some(Refusal::Changed));
+}

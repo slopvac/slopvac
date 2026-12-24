@@ -106,7 +106,7 @@ The 3.x run cannot emit the 12 rules of the STE categories, including the last t
 
 The scorer has no eligibility hook, so a listed rule still counts its seeded cases as misses in that run. Read a zero recall on a listed rule in that run as "not emitted", not as a rule defect. Tests derive both columns from data: the Python column from the profile mapping and the Python baseline, and the 3.x column from `STE_CATEGORIES` and `evals/eval.toml`, with no Cargo build. The table does not describe the Rust release ratchet (see Rust ratchet).
 
-The ratchet lints in process and scores defect-bank texts and adjudicated labels, not these generated seeded documents (`crates/slopvac-engine/tests/accuracy.rs`). Its `evals/baselines/rust.json` records hits for `ste-practices.gendered-or-exclusionary-language` and `ste-practices.latin-abbreviation`, but from that bank, not from seeded variants. The two rules are disabled in both default CLI runs. They keep their seeded variants for runs that explicitly enable the rules, and no default run or ratchet scores those variants. The other rules keep their seeded cases because one of the two CLI runs can still score them.
+The ratchet lints in process and scores defect-bank texts and adjudicated labels, not these generated seeded documents (`crates/slopvac-engine/tests/it/accuracy.rs`). Its `evals/baselines/rust.json` records hits for `ste-practices.gendered-or-exclusionary-language` and `ste-practices.latin-abbreviation`, but from that bank, not from seeded variants. The two rules are disabled in both default CLI runs. They keep their seeded variants for runs that explicitly enable the rules, and no default run or ratchet scores those variants. The other rules keep their seeded cases because one of the two CLI runs can still score them.
 
 The first draw gave 70 seeded documents, and they stay as they are. `build_derived` draws more variants under new seed keys, with ids such as `seeded.m1.<parent>` and `control.m1.<parent>`, and it records `generator_version` in their source. The Python run skips rst only when its converter (docutils) is not installed, and the manifest builder assumes it is not. Variants therefore come only from Markdown parents, and the floor counts only the formats that run reads. Each round picks the rules that are still short first and stops once every finding rule has 10. Tests read the manifest and fail if any finding rule falls under 10, over all formats and over the Python baseline's formats.
 
@@ -395,11 +395,11 @@ uv run python -m evals run --available --cache evals/.cache --out evals/.cache/r
 uv run python -m evals gate evals/.cache/results/latest.json --baseline evals/baselines/python.json --mode report   # or --mode enforce to fail
 ```
 
-Report mode is the default and prints the table. `task -x eval-ratchet MODE=enforce` (exit 1; plain `task` reports 201) or `--mode enforce` fails the run on a regression. The repository variable `SLOPVAC_EVALS_GATE` no longer has an effect in CI. Rule accuracy in CI is guarded by the Rust ratchet below: `crates/slopvac-engine/tests/accuracy.rs` against `evals/baselines/rust.json`, run by `task accuracy-baseline` to record it and `cargo nextest run -p slopvac-engine --test accuracy` to check it. The `ci-pr` nextest profile (`.config/nextest.toml:127`) excludes it, so an ordinary PR does not run it. It runs on a PR with the `ci:heavy` label (`heavy` job in `test.yml`, `--profile ci` in `heavy.yml`), nightly and at every release candidate. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
+Report mode is the default and prints the table. `task -x eval-ratchet MODE=enforce` (exit 1; plain `task` reports 201) or `--mode enforce` fails the run on a regression. The repository variable `SLOPVAC_EVALS_GATE` no longer has an effect in CI. Rule accuracy in CI is guarded by the Rust ratchet below: `crates/slopvac-engine/tests/it/accuracy.rs` against `evals/baselines/rust.json`, run by `task accuracy-baseline` to record it and `cargo nextest run -p slopvac-engine --test it -E 'test(/^accuracy::/)'` to check it. The `ci-pr` nextest profile (`.config/nextest.toml:127`) excludes it, so an ordinary PR does not run it. It runs on a PR with the `ci:heavy` label (`heavy` job in `test.yml`, `--profile ci` in `heavy.yml`), nightly and at every release candidate. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
 
 ### Rust ratchet
 
-The release gate runs a second ratchet in Rust, with no Python, uv or Vale: `crates/slopvac-engine/tests/accuracy.rs`, the `accuracy::` tests. It lints the committed corpus, `defect-bank.json` and `labels/rule-accuracy` in process with the core rules and compares per-rule counts with `evals/baselines/rust.json`. The file records the commit and the SHA-256 of `manifest.json` it came from.
+The release gate runs a second ratchet in Rust, with no Python, uv or Vale: `crates/slopvac-engine/tests/it/accuracy.rs`, the `accuracy::` tests. It lints the committed corpus, `defect-bank.json` and `labels/rule-accuracy` in process with the core rules and compares per-rule counts with `evals/baselines/rust.json`. The file records the commit and the SHA-256 of `manifest.json` it came from.
 
 It applies the rules above with these differences:
 
@@ -412,7 +412,7 @@ It applies the rules above with these differences:
 - Precision is gated for a rule with at least 20 adjudicated true positives, which is one rule.
 
 ```sh
-cargo nextest run -p slopvac-engine --test accuracy   # check against the baseline
+cargo nextest run -p slopvac-engine --test it -E 'test(/^accuracy::/)'   # check against the baseline
 task accuracy-baseline                                # record it again, from a clean checkout
 ```
 
@@ -479,7 +479,7 @@ Measured on 2026-11-16 after the engine counted every `<br>` form as a line brea
 The misses and false positives show the following:
 
 - Title-cased glosses after a line break cost gloss recall. The exemption for a list of names, such as `Istio Sidecar<br/>Envoy Pilot Proxy`, also skips `Ingest Service<br/>Validates Incoming Events`. Four labels are missed for this reason (two in a Mermaid sample, one each in a PlantUML and a draw.io sample), and without them recall is 10 of 10. The exemption still keeps the list of names quiet in two negative samples. A title-cased gloss after a colon is found.
-- `diagram.prose-restates-labels` fires on both hard negatives, where the prose names every label but adds a limit, a reason and a failure mode. It checks token overlap only, so it cannot tell a walk-through from prose that adds information. The rule is therefore a suggestion, and its message asks the writer to check that the text adds what the diagram cannot show. The engine tests in `crates/slopvac-engine/tests/skip_diagrams.rs` lint both hard negatives and expect that suggestion.
+- `diagram.prose-restates-labels` fires on both hard negatives, where the prose names every label but adds a limit, a reason and a failure mode. It checks token overlap only, so it cannot tell a walk-through from prose that adds information. The rule is therefore a suggestion, and its message asks the writer to check that the text adds what the diagram cannot show. The engine tests in `crates/slopvac-engine/tests/it/skip_diagrams.rs` lint both hard negatives and expect that suggestion.
 
 Each count is small, so every interval is wide. Treat the table as a sanity check on the severities, not a ranking.
 
