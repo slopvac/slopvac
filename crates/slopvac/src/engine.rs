@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use crate::lint_messages::{LintFixMessage, LintFixReason};
 use slopvac_comments::Language;
-use slopvac_config::{ConfigError, DirPruner, Discovery, LoadedConfig};
+use slopvac_config::{ConfigError, Discovery, Governing, LoadedConfig};
 use slopvac_engine::discover::{
-    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
+    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover_pruned,
+    resolve_target,
 };
 use slopvac_engine::{
     AclCheckFailed, BinaryInput, BinaryRead, Engine, EngineError, ExtractedInput, ExtractedSegment,
@@ -960,7 +961,9 @@ fn discover_targets(
     configs: &Configs<'_>,
 ) -> Vec<Result<TargetFiles, DiscoverError>> {
     let mapped = rules.extractor_suffixes();
-    let pruner = walk_pruner(request, configs);
+    // Each walk leaves out the default directories that the config governing their parent
+    // still lists: the nearest config of the directory, or the `--config` file.
+    let governs = |dir: &Path| Governing::of(configs.of(dir));
     let selection = if request.code_comments {
         Selection::CodeComments
     } else {
@@ -970,13 +973,13 @@ fn discover_targets(
         .targets
         .iter()
         .map(|target| {
-            let found = discover(
+            let found = discover_pruned(
                 &[target.to_string_lossy().into_owned()],
                 Options::default()
                     .with_selection(selection)
                     .with_binary(true)
-                    .with_extracted(mapped.clone())
-                    .with_pruner(Some(pruner.clone())),
+                    .with_extracted(mapped.clone()),
+                &governs,
             )?;
             Ok(TargetFiles {
                 files: found
@@ -991,24 +994,6 @@ fn discover_targets(
             })
         })
         .collect()
-}
-
-/// The pruner of the directory walks of a run: it leaves out a directory only where the config
-/// that governs it is known, as [`DirPruner`] says. A config named with `--config` governs every
-/// file. Otherwise each directory target contributes the config its files find; a target whose
-/// config fails to load contributes none, so its walk stays whole and the run reports the
-/// failure with the files. A glob target names its matches, so its walk is not pruned.
-fn walk_pruner(request: &LintRequest, configs: &Configs<'_>) -> DirPruner {
-    if let Some(config) = &configs.explicit {
-        return DirPruner::fixed(Arc::clone(config));
-    }
-    let known = request
-        .targets
-        .iter()
-        .map(|target| request.root.join(target))
-        .filter(|dir| dir.is_dir())
-        .filter_map(|dir| configs.of(&dir).ok().flatten());
-    DirPruner::new(known)
 }
 
 /// Check every config the run reaches against the catalogue, even when no input is left to

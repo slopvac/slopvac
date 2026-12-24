@@ -32,6 +32,38 @@ pub fn walk_admits(
             || file_type.is_dir() && SKIP_DIRS.contains(&name.to_string_lossy().as_ref()))
 }
 
+/// Note that a walk enters the directory `path`: it is about to list its entries. Both walks call
+/// this for every directory they yield, the walk root included. A test hook: with the
+/// `test-support` feature, [`record_opens`] collects the paths on its thread. Otherwise it does
+/// nothing.
+#[inline]
+pub fn note_open(path: &std::path::Path) {
+    #[cfg(any(test, feature = "test-support"))]
+    OPENS.with(|opens| {
+        if let Some(list) = opens.borrow_mut().as_mut() {
+            list.push(path.to_path_buf());
+        }
+    });
+    #[cfg(not(any(test, feature = "test-support")))]
+    let _ = path;
+}
+
+#[cfg(any(test, feature = "test-support"))]
+thread_local! {
+    static OPENS: std::cell::RefCell<Option<Vec<std::path::PathBuf>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` and return, with its result, every directory that a walk on this thread entered
+/// meanwhile, in walk order. A test hook: only the `test-support` feature compiles it.
+#[cfg(any(test, feature = "test-support"))]
+pub fn record_opens<R>(f: impl FnOnce() -> R) -> (R, Vec<std::path::PathBuf>) {
+    let previous = OPENS.with(|opens| opens.borrow_mut().replace(Vec::new()));
+    let result = f();
+    let opened = OPENS.with(|opens| std::mem::replace(&mut *opens.borrow_mut(), previous));
+    (result, opened.unwrap_or_default())
+}
+
 /// A prose document kind, classified from a file name. `lint` and `validate` share this
 /// classification; what else a caller filters on (gitignore, typed roots) is its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

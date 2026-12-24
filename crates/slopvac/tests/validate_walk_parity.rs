@@ -40,6 +40,7 @@ fn run(dir: &Path, args: &[&str]) -> String {
         .output()
         .unwrap();
     assert!(out.status.success(), "{args:?}: {out:?}");
+    assert!(out.stderr.is_empty(), "{args:?} stderr: {out:?}");
     String::from_utf8(out.stdout).unwrap()
 }
 
@@ -227,7 +228,8 @@ fn lint_paths_of_bad_tree(dir: &Path) -> BTreeSet<String> {
 }
 
 /// Directories that a walk must not enter are made unreadable, so entering one fails the walk:
-/// the probe needs no clock. Permissions return when the guard drops, so the temp dir cleans up.
+/// the probe needs no clock. It guards what the walk admits; `walk_prune_boundaries` counts the
+/// directories each walk opens. Permissions return when the guard drops, so the temp dir cleans up.
 #[cfg(unix)]
 struct Sealed(Vec<std::path::PathBuf>);
 

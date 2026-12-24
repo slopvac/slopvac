@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ignore::WalkBuilder;
-use slopvac_fs::{ProseKind, walk_admits};
+use slopvac_fs::ProseKind;
 use slopvac_messages::Catalog;
 
 use crate::diag::{Code, SourceFile, render};
@@ -210,8 +210,13 @@ pub fn validate(
     if let Some(c) = &config {
         once(c, &mut report);
     }
-    let pruner = walk_pruner(&discovery, config.as_ref(), explicit.is_some(), paths, cwd);
-    let files = collect(paths, cwd, &pruner, &mut report);
+    let governing = WalkGoverning {
+        discovery: &discovery,
+        fixed: config.clone().filter(|_| explicit.is_some()),
+        failures: std::cell::RefCell::default(),
+    };
+    let files = collect(paths, cwd, &governing, &mut report);
+    let walk_failures = governing.failures.into_inner();
     for file in files {
         let config = match (&config, explicit) {
             (Some(c), Some(_)) => Some(Arc::clone(c)),
@@ -235,6 +240,18 @@ pub fn validate(
             checks,
         };
         check_document(&file, cwd, &doc, &mut report);
+    }
+    // A config that the walk met and that failed to load is reported even when no document
+    // under it reached the check above.
+    for problem in walk_failures {
+        report.incomplete = true;
+        if !report
+            .problems
+            .iter()
+            .any(|p| p.file == problem.file && p.code == problem.code)
+        {
+            report.problems.push(problem);
+        }
     }
     report
 }
@@ -301,46 +318,32 @@ fn config_problem(e: &ConfigError) -> Problem {
     }
 }
 
-/// The pruner of the walks of `paths`: the config named with `--config` governs every file; else
-/// each directory path contributes the config its files find. A path whose config fails to load
-/// contributes none, so the walk under it prunes nothing and the failure is reported with the
-/// files.
-fn walk_pruner(
-    discovery: &Discovery<'_>,
-    config: Option<&Arc<LoadedConfig>>,
-    named: bool,
-    paths: &[PathBuf],
-    cwd: &Path,
-) -> crate::DirPruner {
-    if let (Some(config), true) = (config, named) {
-        return crate::DirPruner::fixed(Arc::clone(config));
-    }
-    let known = paths
-        .iter()
-        .map(|p| {
-            if p.is_absolute() {
-                p.clone()
-            } else {
-                cwd.join(p)
-            }
-        })
-        .filter(|p| p.is_dir())
-        .filter_map(|p| discovery.nearest(&p).ok().flatten());
-    crate::DirPruner::new(known)
+/// What governs the directories of the walks of `paths`, for the pruning of each walk
+/// ([`crate::prune`]): the config named with `--config`, else the nearest config of each
+/// directory the walk enters. A config that fails to load is kept to be reported.
+struct WalkGoverning<'d, 'p> {
+    discovery: &'d Discovery<'p>,
+    fixed: Option<Arc<LoadedConfig>>,
+    failures: std::cell::RefCell<Vec<Problem>>,
 }
 
-/// Whether the walk enters `entry`: the shared admission rule, and not a directory that
-/// `pruner` leaves out, as `lint` leaves it out.
-fn walk_admits_below(pruner: &crate::WalkPruner, entry: &ignore::DirEntry) -> bool {
-    let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
-    walk_admits(entry.depth(), entry.file_type(), entry.file_name())
-        && !(is_dir && pruner.prunes(entry.path()))
+impl WalkGoverning<'_, '_> {
+    fn of(&self, dir: &Path) -> crate::Governing {
+        let found = match &self.fixed {
+            Some(config) => Ok(Some(Arc::clone(config))),
+            None => self.discovery.nearest(dir),
+        };
+        if let Err(error) = &found {
+            self.failures.borrow_mut().push(config_problem(error));
+        }
+        crate::Governing::of(found)
+    }
 }
 
 fn collect(
     paths: &[PathBuf],
     cwd: &Path,
-    pruner: &crate::DirPruner,
+    governing: &WalkGoverning<'_, '_>,
     report: &mut Report,
 ) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -353,18 +356,20 @@ fn collect(
         let shown = shown_path(&p, cwd);
         if p.is_dir() {
             let mut found = Vec::new();
+            let pruner = crate::WalkPruner::new();
             for entry in WalkBuilder::new(&p)
                 .standard_filters(false)
                 .hidden(false)
                 .follow_links(false)
                 .filter_entry({
-                    let pruner = pruner.for_walk(&p);
-                    move |e| walk_admits_below(&pruner, e)
+                    let pruner = pruner.clone();
+                    move |e| pruner.admits(e)
                 })
                 .build()
             {
                 match entry {
                     Ok(e) => {
+                        pruner.entered(&e, &|dir| governing.of(dir));
                         let f = e.into_path();
                         if f.is_file() && prose_kind(&f).is_some() {
                             found.push(f);

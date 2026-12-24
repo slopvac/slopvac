@@ -1,10 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use slopvac_config::DirPruner;
+use slopvac_config::Governing;
 use tempfile::TempDir;
 
-use super::{DiscoverError, Excludes, FileKind, Options, Selection, discover};
+use super::{DiscoverError, Excludes, FileKind, Options, Selection, discover, discover_pruned};
 
 fn write(root: &Path, rel: &str, text: &str) -> PathBuf {
     let path = root.join(rel);
@@ -88,10 +88,12 @@ fn walk_skips_build_vendor_and_dependency_directories() {
     write(dir.path(), "image.bin", "");
     let opts = Options {
         selection: Selection::CodeComments,
-        pruner: Some(DirPruner::new(None)),
         ..Options::default()
     };
-    let found = discover(&[dir.path().to_str().unwrap()], opts).unwrap();
+    let found = discover_pruned(&[dir.path().to_str().unwrap()], opts, &|_| {
+        Governing::Defaults
+    })
+    .unwrap();
     let got = rel(
         dir.path(),
         &found.files.into_iter().map(|f| f.path).collect::<Vec<_>>(),

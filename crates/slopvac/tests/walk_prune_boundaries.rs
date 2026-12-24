@@ -1,7 +1,8 @@
-//! A walk may leave out a directory only where the config that governs it is known, and only
-//! when no nested config or repository boundary could change that config below it. `lint` and
-//! `validate` must check the documents that the unpruned walk plus the per-file `exclude`
-//! filter would check, and a config that fails to load must still be reported.
+//! Which directories a walk leaves out. Only a default directory of `exclude` (`node_modules`,
+//! `target` and the rest) is pruned, while the config that governs the walk where it meets one
+//! still lists that entry; the walk never opens it, so a config inside is not reached. A
+//! pattern the user adds never prunes: each file meets the `exclude` of its own nearest config.
+//! A config that fails to load prunes nothing and is reported. `lint` and `validate` agree.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -10,11 +11,38 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use rstest::rstest;
 use serde_json::Value;
+use slopvac_cli::engine::{EngineLinter, LintRequest, Linter};
+use slopvac_config::validate::{NoContentChecks, Report, validate};
 use snapbox::cmd::{Command, cargo_bin};
+
+/// A [`Presets`](slopvac_config::Presets) with no packs, for the in-process `validate` runs.
+struct NoPresets;
+
+impl slopvac_config::Presets for NoPresets {
+    fn style(&self, _name: &str) -> Option<Vec<slopvac_config::Setting>> {
+        None
+    }
+
+    fn genre_chain(&self, _name: &str) -> Vec<Vec<slopvac_config::Setting>> {
+        Vec::new()
+    }
+
+    fn pack_config(&self, _name: &str) -> Option<slopvac_config::PackFile> {
+        None
+    }
+}
+
+/// The code of the bad directive that [`write_bad`] writes.
+const DIRECTIVE: &str = "config-unknown-key";
+
+/// Whether a problem's file is a Markdown document rather than a config file.
+fn is_document(file: &str) -> bool {
+    Path::new(file).extension().is_some_and(|e| e == "md")
+}
 
 /// A document with an invalid directive: `validate` names it, and `lint` lists it as read.
 fn write_bad(root: &Path, rel: &str) {
@@ -27,6 +55,15 @@ fn config(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     fs::create_dir_all(path.parent().expect("parent")).expect("dirs");
     fs::write(path, text).expect("config");
+}
+
+/// A temporary project. The `.git` directory ends config discovery at its root, so no config
+/// above the temporary directory takes part.
+fn repo() -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = fs::canonicalize(dir.path()).expect("canonical");
+    fs::create_dir(root.join(".git")).expect("git");
+    (dir, root)
 }
 
 fn command(dir: &Path, args: &[&str]) -> std::process::Output {
@@ -54,15 +91,40 @@ fn linted(dir: &Path, target: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The documents `validate <target>` named: each carries a bad directive, so each is reported.
+/// The typed report of `validate <target>` run from `dir`.
+fn report(dir: &Path, target: &str) -> Report {
+    validate(
+        dir,
+        None,
+        &[PathBuf::from(target)],
+        &NoPresets,
+        &NoContentChecks,
+    )
+}
+
+/// The documents `validate <target>` named. Each carries a bad directive, so each is reported,
+/// and nothing else may be: every problem is a document problem.
 fn validated(dir: &Path, target: &str) -> BTreeSet<String> {
+    let report = report(dir, target);
+    let named: BTreeSet<String> = report
+        .problems
+        .iter()
+        .map(|p| p.file.strip_prefix("./").unwrap_or(&p.file).to_owned())
+        .collect();
+    let want = u8::from(!named.is_empty());
+    assert_eq!(report.exit_code(), want, "validate {target}: {report:?}");
+    // The bad directive is the only problem: one per document, none from a config file.
+    assert!(
+        report.problems.len() == named.len()
+            && report.problems.iter().all(|p| {
+                is_document(&p.file) && p.code.is_some_and(|c| c.as_str() == DIRECTIVE)
+            }),
+        "validate {target}: only document problems: {report:?}"
+    );
+    // The command agrees with the library on the exit status.
     let out = command(dir, &["validate", target]);
-    let text = String::from_utf8(out.stdout).expect("utf-8");
-    text.lines()
-        .filter_map(|l| l.trim_start().strip_prefix("--> "))
-        .filter_map(|l| l.split(':').next())
-        .map(|p| p.strip_prefix("./").unwrap_or(p).to_owned())
-        .collect()
+    assert_eq!(out.status.code(), Some(i32::from(want)), "{out:?}");
+    named
 }
 
 /// Both commands read `expected` for `target`, which is a path from `dir`.
@@ -75,27 +137,169 @@ fn both_read(dir: &Path, target: &str, expected: &[&str]) {
     );
 }
 
-/// The outer `exclude` covers `sandbox/**`, but a child config governs `sandbox`.
+/// The directories each command's walk opened, run in-process: `lint` through the engine and
+/// `validate` through the library. Both record through the walk crate's test hook.
+fn opened(root: &Path) -> [(&'static str, Vec<PathBuf>); 2] {
+    let request = LintRequest {
+        root: root.to_path_buf(),
+        targets: vec![root.to_path_buf()],
+        ..LintRequest::default()
+    };
+    let (outcome, lint) = slopvac_fs::record_opens(|| EngineLinter.lint(&request));
+    assert!(
+        outcome.incomplete.iter().all(|e| e.code == DIRECTIVE),
+        "{:?}",
+        outcome.incomplete
+    );
+    let (report, validate) = slopvac_fs::record_opens(|| report(root, "."));
+    assert!(report.exit_code() < 2, "{report:?}");
+    [("lint", lint), ("validate", validate)]
+}
+
+/// The directories at or below `dirs` among `opened`, relative to `root`.
+fn opened_below(root: &Path, opened: &[PathBuf], dirs: &[&str]) -> Vec<String> {
+    opened
+        .iter()
+        .filter_map(|p| {
+            let real = fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+            let below = real.strip_prefix(root).ok()?.to_path_buf();
+            dirs.iter()
+                .any(|d| below.starts_with(d))
+                .then(|| below.display().to_string())
+        })
+        .collect()
+}
+
+/// A configured repository that keeps the default `exclude`. Neither walk opens a directory at
+/// or below `node_modules` or `target`, however deep the tree inside is and whatever it holds.
+#[test]
+fn a_configured_walk_opens_no_default_directory() {
+    let (_dir, root) = repo();
+    config(&root, "slopvac.toml", "schema_version = 3\n");
+    write_bad(&root, "docs/a.md");
+    let defaults = [
+        "node_modules",
+        "target",
+        "docs/node_modules",
+        "docs/sub/target",
+    ];
+    for d in defaults {
+        write_bad(&root, &format!("{d}/one/two/three/four/x.md"));
+        config(
+            &root,
+            &format!("{d}/one/slopvac.toml"),
+            "schema_version = 3\nexclude = []\n",
+        );
+        fs::create_dir_all(root.join(d).join("one/two/.git")).expect("git");
+    }
+    for (command, opened) in opened(&root) {
+        let inside = opened_below(&root, &opened, &defaults);
+        eprintln!(
+            "{command}: opened {} directories, {} at or below the default ones",
+            opened.len(),
+            inside.len()
+        );
+        assert_eq!(inside, Vec::<String>::new(), "{command} opened {opened:?}");
+        // The hook saw the walk: the root, docs and docs/sub at least. An empty list proves
+        // nothing.
+        let seen = opened_below(&root, &opened, &["docs"]);
+        assert!(
+            opened.len() >= 3 && seen.len() >= 2,
+            "{command} opened {opened:?}"
+        );
+    }
+    both_read(&root, ".", &["docs/a.md"]);
+}
+
+/// A user pattern never prunes: the outer `exclude` covers `docs/**`, and the child config of
+/// `docs` (or of `sandbox`) re-admits its files, as before the list became a setting.
 #[rstest]
-#[case::project_root(".", "sandbox/a.md")]
-#[case::the_directory("sandbox", "sandbox/a.md")]
+#[case::docs_from_the_root("docs", ".")]
+#[case::docs_as_the_target("docs", "docs")]
+#[case::sandbox_from_the_root("sandbox", ".")]
+#[case::sandbox_as_the_target("sandbox", "sandbox")]
 fn a_child_config_governs_a_directory_the_outer_exclude_names(
+    #[case] name: &str,
     #[case] target: &str,
-    #[case] doc: &str,
 ) {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let (_dir, root) = repo();
     config(
-        dir.path(),
+        &root,
         "slopvac.toml",
-        "schema_version = 3\nexclude = [\"sandbox/**\"]\n",
+        &format!("schema_version = 3\nexclude = [\"{name}/**\"]\n"),
     );
     config(
-        dir.path(),
-        "sandbox/slopvac.toml",
+        &root,
+        &format!("{name}/slopvac.toml"),
         "schema_version = 3\nexclude = []\n",
     );
-    write_bad(dir.path(), "sandbox/a.md");
-    both_read(dir.path(), target, &[doc]);
+    write_bad(&root, &format!("{name}/a.md"));
+    write_bad(&root, &format!("{name}/deep/b.md"));
+    both_read(
+        &root,
+        target,
+        &[&format!("{name}/a.md"), &format!("{name}/deep/b.md")],
+    );
+}
+
+/// A config inside a default directory is not reached, with a config at the root or with none.
+#[rstest]
+#[case::configured(Some("schema_version = 3\n"))]
+#[case::configless(None)]
+fn a_config_inside_a_default_directory_is_not_reached(#[case] outer: Option<&str>) {
+    let (_dir, root) = repo();
+    if let Some(text) = outer {
+        config(&root, "slopvac.toml", text);
+    }
+    write_bad(&root, "a.md");
+    config(
+        &root,
+        "node_modules/pkg/slopvac.toml",
+        "schema_version = 3\nexclude = []\n",
+    );
+    write_bad(&root, "node_modules/pkg/b.md");
+    config(
+        &root,
+        "target/child/slopvac.toml",
+        "schema_version = 3\nexclude = [\n",
+    );
+    write_bad(&root, "target/a.md");
+    write_bad(&root, "target/child/b.md");
+    both_read(&root, ".", &["a.md"]);
+}
+
+/// A config that drops a default entry from its `exclude`, empties it, or adds a `!` pattern
+/// that reaches below the directory makes the walk enter it.
+#[rstest]
+#[case::the_entry_removed(
+    "exclude = [\"**/target/**\"]",
+    &["node_modules/pkg/a.md", "node_modules/keep/b.md"]
+)]
+#[case::an_empty_list("exclude = []", &["node_modules/pkg/a.md", "node_modules/keep/b.md"])]
+#[case::a_reaching_reinclude(
+    "exclude = [\"**/node_modules/**\", \"!node_modules/keep/**\"]",
+    &["node_modules/keep/b.md"]
+)]
+fn a_config_that_lets_go_of_a_default_directory_walks_it(
+    #[case] exclude: &str,
+    #[case] expected: &[&str],
+) {
+    let (_dir, root) = repo();
+    config(
+        &root,
+        "slopvac.toml",
+        &format!("schema_version = 3\n{exclude}\n"),
+    );
+    write_bad(&root, "node_modules/pkg/a.md");
+    write_bad(&root, "node_modules/keep/b.md");
+    for (command, opened) in opened(&root) {
+        let inside = opened_below(&root, &opened, &["node_modules"]);
+        assert!(
+            inside.iter().any(|d| d == "node_modules"),
+            "{command} opened {opened:?}"
+        );
+    }
+    both_read(&root, ".", expected);
 }
 
 /// The outer `exclude` covers `sandbox/**`, but `sandbox` is a nested repository with no config.
@@ -103,74 +307,137 @@ fn a_child_config_governs_a_directory_the_outer_exclude_names(
 #[case::project_root(".")]
 #[case::the_directory("sandbox")]
 fn a_nested_repository_is_a_boundary_for_the_outer_exclude(#[case] target: &str) {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let (_dir, root) = repo();
     config(
-        dir.path(),
+        &root,
         "slopvac.toml",
         "schema_version = 3\nexclude = [\"sandbox/**\"]\n",
     );
-    fs::create_dir_all(dir.path().join("sandbox/.git")).expect("git");
-    write_bad(dir.path(), "sandbox/a.md");
-    both_read(dir.path(), target, &["sandbox/a.md"]);
+    fs::create_dir_all(root.join("sandbox/.git")).expect("git");
+    write_bad(&root, "sandbox/a.md");
+    both_read(&root, target, &["sandbox/a.md"]);
 }
 
-/// A boundary or config deeper than the covered directory also stops the pruning of it.
+/// A user pattern does not prune, so a repository or config deep below it still governs.
 #[test]
-fn a_boundary_deep_below_a_covered_directory_stops_the_pruning() {
-    let dir = tempfile::tempdir().expect("tempdir");
+fn a_boundary_deep_below_a_user_excluded_directory_governs() {
+    let (_dir, root) = repo();
     config(
-        dir.path(),
+        &root,
         "slopvac.toml",
         "schema_version = 3\nexclude = [\"sandbox/**\"]\n",
     );
-    fs::create_dir_all(dir.path().join("sandbox/one/two/.git")).expect("git");
-    write_bad(dir.path(), "sandbox/one/two/a.md");
+    fs::create_dir_all(root.join("sandbox/one/two/.git")).expect("git");
+    write_bad(&root, "sandbox/one/two/a.md");
     config(
-        dir.path(),
+        &root,
         "sandbox/three/slopvac.toml",
         "schema_version = 3\nexclude = []\n",
     );
-    write_bad(dir.path(), "sandbox/three/b.md");
-    both_read(
-        dir.path(),
-        ".",
-        &["sandbox/one/two/a.md", "sandbox/three/b.md"],
-    );
+    write_bad(&root, "sandbox/three/b.md");
+    write_bad(&root, "sandbox/c.md");
+    both_read(&root, ".", &["sandbox/one/two/a.md", "sandbox/three/b.md"]);
 }
 
-/// The gitignore matcher trims trailing whitespace: `!drafts/keep ` re-includes `drafts/keep`.
+/// The gitignore matcher trims trailing whitespace: `!target/keep/** ` re-includes
+/// `target/keep`, so the walk enters `target`.
 #[test]
 fn a_reinclude_with_trailing_whitespace_keeps_its_directory_open() {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let (_dir, root) = repo();
     config(
-        dir.path(),
+        &root,
         "slopvac.toml",
-        "schema_version = 3\nexclude = [\"drafts\", \"!drafts/keep \"]\n",
+        "schema_version = 3\nexclude = [\"**/target/**\", \"!target/keep/** \"]\n",
     );
-    write_bad(dir.path(), "drafts/keep/a.md");
-    write_bad(dir.path(), "drafts/gone/b.md");
-    both_read(dir.path(), ".", &["drafts/keep/a.md"]);
+    write_bad(&root, "target/keep/a.md");
+    write_bad(&root, "target/gone/b.md");
+    both_read(&root, ".", &["target/keep/a.md"]);
+}
+
+/// The matcher trims trailing whitespace, so `"**/target/** "` is the default entry and still
+/// prunes `target`: neither walk opens it.
+#[test]
+fn a_default_entry_with_trailing_whitespace_still_prunes() {
+    let (_dir, root) = repo();
+    config(
+        &root,
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"**/target/**  \"]\n",
+    );
+    write_bad(&root, "a.md");
+    write_bad(&root, "target/b.md");
+    for (command, opened) in opened(&root) {
+        let inside = opened_below(&root, &opened, &["target"]);
+        assert_eq!(inside, Vec::<String>::new(), "{command} opened {opened:?}");
+    }
+    both_read(&root, ".", &["a.md"]);
+}
+
+/// The problems of a `validate` report that come from a config, as (file, code).
+fn config_problems(report: &Report) -> Vec<(String, &'static str)> {
+    report
+        .problems
+        .iter()
+        .filter(|p| !is_document(&p.file))
+        .map(|p| (p.file.clone(), p.code.map_or("", |c| c.as_str())))
+        .collect()
+}
+
+/// A config the walk reaches that fails to load prunes nothing and fails the run, whether a
+/// document sits below it or not.
+#[rstest]
+#[case::a_document_inside_its_default_directory(&["pkg/node_modules/a.md"])]
+#[case::no_document(&[])]
+fn a_malformed_config_reached_by_the_walk_fails_validate(#[case] docs: &[&str]) {
+    let (_dir, root) = repo();
+    config(&root, "slopvac.toml", "schema_version = 3\n");
+    config(
+        &root,
+        "pkg/slopvac.toml",
+        "schema_version = 3\nexclude = [\n",
+    );
+    for d in docs {
+        write_bad(&root, d);
+    }
+    let report = report(&root, ".");
+    assert_eq!(report.exit_code(), 2, "{report:?}");
+    let problems = config_problems(&report);
+    assert!(
+        !problems.is_empty()
+            && problems
+                .iter()
+                .all(|(file, code)| { file.ends_with("slopvac.toml") && *code == "config-parse" }),
+        "{report:?}"
+    );
+    let out = command(&root, &["validate", "."]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
 }
 
 /// A target whose config fails to load is reported, even when the default `exclude` would
 /// cover every document under it.
 #[test]
 fn a_failed_target_config_is_reported_and_never_prunes() {
-    let dir = tempfile::tempdir().expect("tempdir");
+    let (_dir, root) = repo();
     config(
-        dir.path(),
+        &root,
         "work/slopvac.toml",
         "schema_version = 3\nexclude = [\n",
     );
-    write_bad(dir.path(), "work/apm_modules/a.md");
+    write_bad(&root, "work/apm_modules/a.md");
 
-    let out = command(dir.path(), &["validate", "work"]);
-    let text = String::from_utf8(out.stdout).expect("utf-8");
-    assert_eq!(out.status.code(), Some(2), "{text}");
-    assert!(text.contains("config-parse"), "{text}");
-    assert!(text.contains("slopvac.toml"), "{text}");
+    let report = report(&root, "work");
+    assert_eq!(report.exit_code(), 2, "{report:?}");
+    let problems = config_problems(&report);
+    assert!(
+        problems
+            .iter()
+            .any(|(file, code)| file.ends_with("slopvac.toml") && *code == "config-parse"),
+        "{report:?}"
+    );
+    let out = command(&root, &["validate", "work"]);
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
 
-    let out = command(dir.path(), &["lint", "work", "--format", "json"]);
+    let out = command(&root, &["lint", "work", "--format", "json"]);
     let json: Value = serde_json::from_slice(&out.stdout).expect("json");
     assert_eq!(out.status.code(), Some(2), "{json}");
     let notices = json["notices"].to_string();

@@ -135,6 +135,9 @@ Run this to see where each value comes from:
 slopvac lint --explain-config README.md
 ```
 
+It prints the layer, the file, and the line for each value, and what the value overrode. Add `--format json` to print the same data as one JSON document. An unknown
+key in a user file is an error. Keys that start with `x-` are ignored.
+
 ### Which config applies
 
 A document uses its nearest `slopvac.toml`, found by walking up from the document, plus the files
@@ -145,6 +148,11 @@ The project terms file `.slopvac/terms.toml` is read from the directory of the n
 A directory that holds `.git` ends the walk up. A directory walk still enters a nested repository,
 and its documents use the nested repository's own config or the core defaults. The `exclude` of
 the outer project does not reach them.
+
+A directory walk does not enter `node_modules`, `target` or another directory of the default
+`exclude` list while the config that governs the walk there still lists that entry. A config or
+repository inside such a directory is not reached. Setting `exclude` replaces the default list,
+so list the default entries you keep; the walk enters the directories of the others.
 
 ### Genre profiles
 
@@ -160,9 +168,6 @@ ranks above the project config. `slopvac prime configure` prints the same rules.
 restore the 2.x levels of a profile for `slopvac migrate --preserve-behavior`, and `styles` accepts
 them by name. The core pack has no file for them, so `plugins list --format json` reports them in
 `core.compat_styles` and not in `provides.styles`.
-
-It prints the layer, the file, and the line for each value, and what the value overrode. Add `--format json` to print the same data as one JSON document. An unknown
-key in a user file is an error. Keys that start with `x-` are ignored.
 
 Terms live in `.slopvac/terms.toml`. Each term needs only `term`. A term sets the spelling that the casing rule checks. A term with an uppercase letter or a space, such as `HPE Synergy`, also hides the lexical findings inside it. A product name then raises no jargon finding. A lowercase single word such as `seamless` hides no lexical finding, but `slopvac lint` stops flagging it under the spelling rule unless the term is `case_sensitive`.
 
