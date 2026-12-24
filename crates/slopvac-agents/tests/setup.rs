@@ -62,26 +62,6 @@ fn install_is_idempotent() {
 }
 
 #[test]
-fn pi_installs_checks_and_removes_like_the_agents_harness() {
-    let dir = tempfile::tempdir().unwrap();
-    assert_eq!(check(dir.path(), "pi"), EXIT_FINDINGS);
-    execute(&opts(dir.path(), "pi")).unwrap();
-    assert_eq!(check(dir.path(), "pi"), EXIT_OK);
-    let skill = dir.path().join(".agents/skills").join(SKILL_NAME);
-    assert!(dir.path().join("AGENTS.md").is_file());
-    assert!(skill.is_dir());
-    // Same files as `agents`: that harness sees the pi install as current.
-    assert_eq!(check(dir.path(), "agents"), EXIT_OK);
-    execute(&Options {
-        remove: true,
-        ..opts(dir.path(), "pi")
-    })
-    .unwrap();
-    assert!(!skill.exists());
-    assert_eq!(check(dir.path(), "pi"), EXIT_FINDINGS);
-}
-
-#[test]
 fn install_keeps_surrounding_text_and_remove_restores_it() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("AGENTS.md");
@@ -346,7 +326,7 @@ fn list_names_every_harness() {
         ..opts(dir.path(), "x")
     })
     .unwrap();
-    assert_eq!(r.lines.len(), slopvac_agents::harness::names().len());
+    assert_eq!(r.lines.len(), 7);
     assert!(r.lines.iter().any(|l| l.starts_with("pi")));
     assert!(
         r.lines

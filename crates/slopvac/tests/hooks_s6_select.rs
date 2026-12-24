@@ -82,6 +82,27 @@ fn a_bare_name_that_a_built_in_harness_uses_never_reaches_the_plugin() {
     assert!(!w.exists("from-plugin.md"));
 }
 
+/// "A bare name works when exactly one listed recipe claims it" (boundary: `pi` is a built-in
+/// alias, and a listed recipe that claims it keeps the name; the plan stays read-only)
+#[test]
+fn a_listed_recipe_that_claims_pi_keeps_the_bare_name_over_the_built_in_alias() {
+    let w = World::new(
+        &[Plugin::new("acme").recipe("kit", &["pi"])],
+        &config(&["acme"], &["acme:kit"], ""),
+    );
+    w.plan("acme", "kit", &[write("from-plugin.md", "x\n")]);
+    let before = w.tree();
+    w.setup(&["pi"]).assert_ok();
+    assert_eq!(w.requests("acme").len(), 1, "the recipe was not asked");
+    assert_eq!(w.requests("acme")[0]["harness"], "pi");
+    assert_eq!(w.tree(), before, "a plan wrote files");
+    assert!(!w.exists("AGENTS.md") && !w.exists(".agents/skills"));
+    // The qualified form still plans through the recipe.
+    w.setup(&["acme:pi"]).assert_ok();
+    assert_eq!(w.requests("acme").len(), 2);
+    assert_eq!(w.tree(), before);
+}
+
 /// "`slopvac setup acme:zed` takes the qualified form." (boundary: the qualified form reaches
 /// a recipe whose harness a built-in also uses)
 #[test]

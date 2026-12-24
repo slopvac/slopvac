@@ -124,6 +124,16 @@ pub const HARNESSES: [Harness; 7] = [
     },
 ];
 
+/// Built-in names added after recipes could already claim them. A listed recipe that claims one
+/// keeps the name; the built-in applies only when none does.
+const ALIASES: [&str; 1] = ["pi"];
+
+/// Whether `name` is a built-in alias that a listed recipe may claim first.
+#[must_use]
+pub fn is_alias(name: &str) -> bool {
+    ALIASES.contains(&name)
+}
+
 /// Look up a harness by name.
 #[must_use]
 pub fn find(name: &str) -> Option<Harness> {

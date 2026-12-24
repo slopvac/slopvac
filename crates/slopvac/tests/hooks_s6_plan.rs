@@ -307,6 +307,76 @@ fn a_built_in_harness_prints_the_setup_document_for_install_check_and_remove() {
     assert_eq!(drift.json()["exit"], 1);
 }
 
+/// "A built-in harness prints the setup document" (`pi` shares `AGENTS.md` and `.agents/skills`
+/// with `agents`; remove restores an `AGENTS.md` that existed before)
+#[test]
+fn pi_installs_checks_and_removes_through_the_cli_and_restores_agents_md() {
+    let w = World::new(&[], &config(&[], &[], ""));
+    w.put("AGENTS.md", "# Mine\n\nKeep this.\n");
+    let skill = ".agents/skills/slopvac-prose/SKILL.md";
+    let rows = |doc: &serde_json::Value| -> Vec<(String, String, String)> {
+        doc["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                (
+                    f["path"].as_str().unwrap().to_owned(),
+                    f["action"].as_str().unwrap().to_owned(),
+                    f["state"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let row = |p: &str, a: &str, s: &str| (p.to_owned(), a.to_owned(), s.to_owned());
+
+    let run = w.setup(&["pi", "--format", "json"]);
+    run.assert_ok();
+    let doc = run.json();
+    assert_eq!(
+        (doc["mode"].as_str(), doc["exit"].as_u64()),
+        (Some("apply"), Some(0))
+    );
+    assert_eq!(
+        rows(&doc),
+        [
+            row("./AGENTS.md", "merge", "committed"),
+            row(&format!("./{skill}"), "write", "committed"),
+        ]
+    );
+    assert!(w.read("AGENTS.md").starts_with("# Mine\n\nKeep this.\n"));
+    assert!(w.exists(skill));
+
+    // The shared files are the `agents` harness's files: it sees them as current.
+    let agents = w.setup(&["agents", "--check", "--format", "json"]);
+    agents.assert_ok();
+    assert_eq!(agents.json()["mode"], "check");
+
+    let check = w.setup(&["pi", "--check", "--format", "json"]);
+    check.assert_ok();
+    assert_eq!(
+        rows(&check.json()),
+        [
+            row("./AGENTS.md", "merge", "current"),
+            row(&format!("./{skill}"), "write", "current"),
+        ]
+    );
+
+    let removed = w.setup(&["pi", "--remove", "--format", "json"]);
+    removed.assert_ok();
+    let doc = removed.json();
+    assert_eq!(
+        (doc["mode"].as_str(), doc["exit"].as_u64()),
+        (Some("remove"), Some(0))
+    );
+    assert!(!w.exists(skill));
+    assert_eq!(w.read("AGENTS.md"), "# Mine\n\nKeep this.\n");
+
+    let drift = w.setup(&["pi", "--check", "--format", "json"]);
+    assert_eq!(drift.code, Some(1), "{}", drift.stderr);
+    assert_eq!(drift.json()["exit"], 1);
+}
+
 /// "`--format json` prints the setup document" (boundary: an apply that deletes a managed file
 /// reports the deletion, not a write)
 #[test]

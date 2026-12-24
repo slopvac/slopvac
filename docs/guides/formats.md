@@ -6,7 +6,7 @@ label: Input and output formats
 
 # Input and output formats
 
-slopvac reads prose from documents, source comments, Office files and diagram images, and it writes one report per run in one of 12 formats. This page lists every input and every report format. Each section links to the page that holds the detail.
+slopvac reads prose from documents, source comments, Office files and diagram images, and it writes one report per run in one of 12 formats. A run that rejects its input, such as a usage error, exits without a report. This page lists every input and every report format. Each section links to the page that holds the detail.
 
 ## Input formats
 
@@ -17,11 +17,11 @@ slopvac reads prose from documents, source comments, Office files and diagram im
 | Markdown | `.md`, `.markdown` | |
 | MDX | `.mdx` | |
 | HTML | `.html` | |
-| reStructuredText | `.rst` | Read through a bundled docutils adapter, which may need Python. |
+| reStructuredText | `.rst` | Needs a trusted Python interpreter that can import docutils 0.21 or later. With none, the run is incomplete and exits 2. |
 | Plain text | `.txt` | |
-| Standard input | none | `--stdin` with `--language`. |
+| Standard input | none | `--stdin`. Prose defaults to Markdown, and `--language` picks another prose format. Comment mode (`--mode code-comments`) requires `--language`. |
 
-Every built-in format except reStructuredText needs no Python or other runtime.
+Every built-in format except reStructuredText needs no Python or other runtime. The [generated command reference](../reference/cli.md) lists the `lint` options.
 
 ### Source comments
 
@@ -47,14 +47,14 @@ You do not convert a file first. slopvac reports findings in these files and nev
 
 ### Diagrams
 
-- Labels in Mermaid and PlantUML fenced blocks inside a document.
-- PNG exports from draw.io (`.drawio.png`), Excalidraw (`.excalidraw.png`) and PlantUML that embed their source. slopvac lints the extracted labels as prose.
+- Labels in Mermaid and PlantUML fenced blocks inside a document. Diagram rules ship off, so by default each fence adds a `diagram-unchecked` entry, the labels stay unchecked and the run exits 2. A `categories` or `rules` entry turns a diagram rule on.
+- PNG exports from draw.io (`.drawio.png`), Excalidraw (`.excalidraw.png`) and PlantUML that embed their source. slopvac lints the extracted labels as prose. A directory walk selects only the `.drawio.png` and `.excalidraw.png` names. A plain `.png` is read when you name it on the command line, and a walk skips it.
 
 slopvac does not lint a standalone diagram file such as `.drawio`.
 
 ### Other formats
 
-A plugin extractor reads any other suffix through `[hooks.extractors]`. An AsciiDoc extractor for `.adoc` is one example, because no built-in format reads AsciiDoc. The [plugin protocol](../contract/plugin-protocol.md) describes the extractor hook.
+A plugin extractor reads a supported custom suffix through `[hooks.extractors]`. The key is a dot followed by lowercase letters and digits, at most 32 bytes, and its last segment is not a built-in or binary format. The [config contract](../contract/config.md) states the constraints, and an AsciiDoc extractor for `.adoc` is one example, because no built-in format reads AsciiDoc. The [plugin protocol](../contract/plugin-protocol.md) describes the extractor hook.
 
 slopvac does not read EPUB or PDF. Naming one on the command line reports `input-unsupported` and exits 2.
 
@@ -77,4 +77,4 @@ slopvac does not read EPUB or PDF. Naming one on the command line reports `input
 | `markdown` | A pull request comment or a job summary |
 | `html` | A report to open in a browser |
 
-With no `--format`, a terminal gets `pretty` and any other output gets `text`. A code plugin's `reporter` hook can render the report as any other text. [Choose an output format](output-formats.md) explains each format, and the [lint report contract](../contract/lint-report.md) defines the fields.
+A shorthand flag such as `--sarif` overrides the default like `--format` does. With neither, `--out` or `--open` selects `html`; otherwise a terminal gets `pretty` and any other output gets `text`. A code plugin's `reporter` hook can render the report as any other text. [Choose an output format](output-formats.md) explains each format, and the [lint report contract](../contract/lint-report.md) defines the fields.

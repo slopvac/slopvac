@@ -194,14 +194,14 @@ pub fn plugin_recipe(matches: &ArgMatches) -> Option<&str> {
         .filter(|h| h.contains(':'))
 }
 
-/// The harness argument when it is a bare name that no built-in harness uses. A plugin recipe
-/// may claim it (design, section 6.1).
+/// The harness argument when it is a bare name that no built-in harness uses, or a built-in alias
+/// (`pi`) that a listed recipe may claim before the alias applies (design, section 6.1).
 #[must_use]
 pub fn bare_name(matches: &ArgMatches) -> Option<&str> {
     matches
         .get_one::<String>("harness")
         .map(String::as_str)
-        .filter(|h| !h.contains(':') && harness::find(h).is_none())
+        .filter(|h| !h.contains(':') && (harness::find(h).is_none() || harness::is_alias(h)))
 }
 
 /// Whether `--format json` was given.
