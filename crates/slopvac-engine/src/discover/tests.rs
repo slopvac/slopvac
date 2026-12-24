@@ -1,10 +1,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use slopvac_config::Governing;
 use tempfile::TempDir;
 
-use super::{DiscoverError, Excludes, FileKind, Options, Selection, discover, discover_pruned};
+use super::{DiscoverError, Excludes, FileKind, Options, Selection, discover};
 
 fn write(root: &Path, rel: &str, text: &str) -> PathBuf {
     let path = root.join(rel);
@@ -86,29 +85,8 @@ fn walk_skips_build_vendor_and_dependency_directories() {
     write(dir.path(), "build/generated.py", "");
     write(dir.path(), "node_modules/pkg/index.js", "");
     write(dir.path(), "image.bin", "");
-    let opts = Options {
-        selection: Selection::CodeComments,
-        ..Options::default()
-    };
-    let found = discover_pruned(&[dir.path().to_str().unwrap()], opts, &|_| {
-        Governing::Defaults
-    })
-    .unwrap();
-    let got = rel(
-        dir.path(),
-        &found.files.into_iter().map(|f| f.path).collect::<Vec<_>>(),
-    );
-    assert_eq!(got, ["src/main.py"]);
-}
-
-#[test]
-fn walk_without_the_default_pruning_enters_dependency_directories_but_not_vcs_ones() {
-    let dir = TempDir::new().unwrap();
-    write(dir.path(), "src/main.py", "");
-    write(dir.path(), "vendor/third.py", "");
-    write(dir.path(), ".git/hook.py", "");
     let got = rel(dir.path(), &run(dir.path(), Selection::CodeComments));
-    assert_eq!(got, ["src/main.py", "vendor/third.py"]);
+    assert_eq!(got, ["src/main.py"]);
 }
 
 #[test]

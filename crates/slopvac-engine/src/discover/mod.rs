@@ -7,7 +7,7 @@
 //!
 //! Rules carried over from the 2.x reference (`_expand_paths` in `pipeline.py`):
 //!
-//! - Directory walks skip the version-control directories in [`SKIP_DIRS`] below the target, hidden directories are
+//! - Directory walks skip [`SKIP_DIRS`] below the target, hidden directories are
 //!   walked, and symlinks met during a walk are never followed or listed.
 //! - A symlink named *as a target* is accepted (2.x #253): only symlinks found by
 //!   walking are rejected.
@@ -44,7 +44,6 @@ use std::path::{Component, Path, PathBuf};
 
 use globset::GlobBuilder;
 use ignore::WalkBuilder;
-use slopvac_config::{Governing, WalkPruner};
 
 pub use exclude::{ExcludeError, Excludes};
 pub use kind::FileKind;
@@ -241,34 +240,6 @@ pub fn discover<S: AsRef<str>>(
     targets: &[S],
     options: Options,
 ) -> Result<Discovery, DiscoverError> {
-    discover_governed(targets, options, None)
-}
-
-/// Like [`discover`], but each directory walk leaves out the default directories (`node_modules`,
-/// `target` and the rest of the built-in `exclude` list) that the config governing their parent
-/// still lists, as [`slopvac_config::prunes`] decides. `governs` names that config for each
-/// directory the walk enters; `lint` passes the nearest config, or the `--config` file.
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "callers build `Options` inline"
-)]
-pub fn discover_pruned<S: AsRef<str>>(
-    targets: &[S],
-    options: Options,
-    governs: &dyn Fn(&Path) -> Governing,
-) -> Result<Discovery, DiscoverError> {
-    discover_governed(targets, options, Some(governs))
-}
-
-#[allow(
-    clippy::needless_pass_by_value,
-    reason = "callers build `Options` inline"
-)]
-fn discover_governed<S: AsRef<str>>(
-    targets: &[S],
-    options: Options,
-    governs: Governs<'_>,
-) -> Result<Discovery, DiscoverError> {
     let mut out = Discovery::default();
 
     for target in targets {
@@ -276,7 +247,7 @@ fn discover_governed<S: AsRef<str>>(
         let cleaned = syntax::resolve_target(Path::new(target));
         let path = cleaned.as_path();
         if path.is_dir() {
-            walk_dir(path, &options, governs, &mut out)?;
+            walk_dir(path, &options, &mut out)?;
         } else if path.is_file() {
             explicit(path, &options, &mut out)?;
         } else {
@@ -379,27 +350,15 @@ fn unsupported_message(name: &str) -> String {
     .to_string()
 }
 
-/// What governs the files of a directory a walk enters, for the pruning of default directories
-/// ([`slopvac_config::prunes`]). `None` walks every directory.
-type Governs<'g> = Option<&'g dyn Fn(&Path) -> Governing>;
-
-/// Every file the walk of `root` yields, in walk order. With `governs`, the walk leaves out the
-/// default directories that the config governing their parent still lists.
-fn walked_files(
-    root: &Path,
-    options: &Options,
-    governs: Governs<'_>,
-) -> Result<Vec<PathBuf>, DiscoverError> {
+fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), DiscoverError> {
     let mut builder = WalkBuilder::new(root);
     builder
         .standard_filters(false)
         .hidden(false)
         .follow_links(false);
     configure_gitignore(&mut builder, root, options.use_gitignore);
-    let pruner = WalkPruner::new();
-    builder.filter_entry({
-        let pruner = pruner.clone();
-        move |entry| pruner.admits(entry)
+    builder.filter_entry(|entry| {
+        slopvac_fs::walk_admits(entry.depth(), entry.file_type(), entry.file_name())
     });
     let mut files: Vec<PathBuf> = Vec::new();
     for entry in builder.build() {
@@ -407,23 +366,10 @@ fn walked_files(
             path: root.to_path_buf(),
             source,
         })?;
-        if let Some(governs) = governs {
-            pruner.entered(&entry, governs);
-        }
         if entry.file_type().is_some_and(|t| t.is_file()) {
             files.push(entry.into_path());
         }
     }
-    Ok(files)
-}
-
-fn walk_dir(
-    root: &Path,
-    options: &Options,
-    governs: Governs<'_>,
-    out: &mut Discovery,
-) -> Result<(), DiscoverError> {
-    let mut files = walked_files(root, options, governs)?;
     // Files of a directory come before its sub-directories, as in the 2.x walk.
     files.sort_by_key(|path| walk_order(path));
 

@@ -3,30 +3,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use slopvac_engine::discover::FileKind;
+use slopvac_engine::discover::{self, FileKind};
 
 use crate::Error;
 use crate::capped::Capped;
 use crate::limits::Budget;
 use crate::messages::MigrateText;
 use crate::plan::{BACKUPS_NAME, PROJECT_DIR};
-
-/// Directory names a 2.x project walk never enters: the version-control directories and the
-/// dependency and build directories that a 2.x run skipped.
-const SKIPPED_DIRS: &[&str] = &[
-    ".git",
-    ".hg",
-    ".svn",
-    ".jj",
-    ".venv",
-    "venv",
-    "node_modules",
-    "vendor",
-    "build",
-    "dist",
-    "target",
-    "__pycache__",
-];
 
 /// A directory the walk entered, with the 2.x config files it holds.
 #[derive(Debug)]
@@ -119,7 +102,7 @@ fn walk(
         if kind.is_dir() {
             // A backup directory, `.slopvac/migrate-backup`, at any depth.
             let backups = name == BACKUPS_NAME && dir.file_name().is_some_and(|n| n == PROJECT_DIR);
-            if !backups && !SKIPPED_DIRS.contains(&name.as_ref()) && !is_repository(&path) {
+            if !backups && !discover::SKIP_DIRS.contains(&name.as_ref()) && !is_repository(&path) {
                 subdirs.push(path);
             }
         } else if kind.is_symlink() {

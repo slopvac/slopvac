@@ -15,17 +15,13 @@ schema_version = 3
 # Ordered style presets.
 # styles = []
 
-# Files never linted, added to the built-in list that the default shows.
+# Files never linted.
 # exclude = [
 #   "**/node_modules/**",
 #   "**/apm_modules/**",
 #   "**/.venv/**",
 #   "**/dist/**",
 #   "**/build/**",
-#   "**/venv/**",
-#   "**/vendor/**",
-#   "**/target/**",
-#   "**/__pycache__/**",
 #   "**/CHANGELOG.md",
 #   "**/.git/**",
 # ]

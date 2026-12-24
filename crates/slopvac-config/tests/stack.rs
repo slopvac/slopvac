@@ -163,10 +163,7 @@ fn maps_merge_by_key_and_lists_replace() {
     let r = cfg.resolve(Path::new("docs/a.md"), &inputs(&NoPresets));
     assert_eq!(r.get(&["rules", "core:one"]), Some(&json!("off")));
     assert_eq!(r.get(&["rules", "core:two"]), Some(&json!("error")));
-    // A user `exclude` extends the built-in list, so the effective value starts with it.
-    let exclude = r.get(&["exclude"]).and_then(|v| v.as_array()).unwrap();
-    assert_eq!(exclude.last(), Some(&json!("a/**")));
-    assert_eq!(exclude.len(), 12);
+    assert_eq!(r.get(&["exclude"]), Some(&json!(["a/**"])));
     assert_eq!(
         r.to_json()["rules"],
         json!({
@@ -432,10 +429,6 @@ fn the_resolved_default_exclude_list_is_pinned_as_literals() {
             "**/.venv/**",
             "**/dist/**",
             "**/build/**",
-            "**/venv/**",
-            "**/vendor/**",
-            "**/target/**",
-            "**/__pycache__/**",
             "**/CHANGELOG.md",
             "**/.git/**",
         ]))
@@ -443,7 +436,7 @@ fn the_resolved_default_exclude_list_is_pinned_as_literals() {
 }
 
 #[test]
-fn exclude_extends_the_default_list_and_uses_gitignore_semantics() {
+fn exclude_replaces_the_default_list_and_uses_gitignore_semantics() {
     let fx = Fixture::new();
     fx.write("slopvac.toml", "schema_version = 3\n");
     let defaults = load_at(&fx, "slopvac.toml");
@@ -458,15 +451,7 @@ fn exclude_extends_the_default_list_and_uses_gitignore_semantics() {
     let custom = load_at(&fx, "slopvac.toml");
     assert!(custom.is_excluded(Path::new("vendor/x.md")));
     assert!(!custom.is_excluded(Path::new("vendor/ours/x.md")));
-    assert!(custom.is_excluded(Path::new("node_modules/x/readme.md")));
-
-    fx.write(
-        "slopvac.toml",
-        "schema_version = 3\nexclude = [\"!node_modules/\"]\n",
-    );
-    let reincluded = load_at(&fx, "slopvac.toml");
-    assert!(!reincluded.is_excluded(Path::new("node_modules/x/readme.md")));
-    assert!(reincluded.is_excluded(Path::new("target/x/readme.md")));
+    assert!(!custom.is_excluded(Path::new("node_modules/x/readme.md")));
 }
 
 #[test]

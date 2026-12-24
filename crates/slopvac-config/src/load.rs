@@ -93,9 +93,6 @@ pub struct LoadedConfig {
     pub files: Vec<Arc<ConfigFile>>,
     dependencies: Vec<PathBuf>,
     exclude: Gitignore,
-    /// The effective `exclude` patterns as the matcher reads them, trailing whitespace trimmed.
-    /// A walk prunes a default directory only while this list still names its entry.
-    patterns: Vec<String>,
 }
 
 impl LoadedConfig {
@@ -216,43 +213,20 @@ impl LoadedConfig {
             files: Vec::new(),
             dependencies: Vec::new(),
             exclude: Gitignore::empty(),
-            patterns: Vec::new(),
         }
     }
 
     /// The `exclude` pattern, as the config states it, that puts `rel` outside the lint run, or
-    /// `None` when none does. A path outside the root is never excluded. A default directory
-    /// entry is reported as the list shows it, `**/<name>/**`.
+    /// `None` when none does. A path outside the root is never excluded.
     #[must_use]
     pub fn excluded_by(&self, rel: &Path) -> Option<String> {
         if !is_under_root(rel) {
             return None;
         }
         match self.exclude.matched_path_or_any_parents(rel, false) {
-            ignore::Match::Ignore(glob) => Some(crate::prune::shown_pattern(glob)),
+            ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
             _ => None,
         }
-    }
-
-    /// Whether a walk leaves out the default directory `rel`, a path relative to the project
-    /// root: no `!` pattern of the effective `exclude` could match beneath it. The effective
-    /// list always holds the default entries. See [`crate::prune`] for the rule.
-    pub(crate) fn prunes_default_dir(&self, rel: &Path) -> bool {
-        is_under_root(rel)
-            && !self
-                .patterns
-                .iter()
-                .filter(|p| p.starts_with('!'))
-                .any(|p| crate::prune::may_reinclude(p, rel))
-    }
-
-    /// Whether a walk leaves out the directory `rel` under this config, as
-    /// [`crate::prune::prunes`] decides for a directory whose name is a default entry.
-    #[cfg(test)]
-    fn prunes_dir(&self, rel: &Path) -> bool {
-        rel.file_name()
-            .and_then(|n| crate::prune::default_entry(&n.to_string_lossy()))
-            .is_some_and(|_| self.prunes_default_dir(rel))
     }
 
     /// Whether `rel`, a path relative to the project root, is outside the lint run. A path
@@ -453,7 +427,7 @@ fn load_from(
     if let Err(error) = outcome {
         return Err(error.with_reads(loader.attempted));
     }
-    let (exclude, patterns) = build_exclude(&loader.files, &root);
+    let exclude = build_exclude(&loader.files, &root);
     let reads = loader.reads;
     let dependencies = loader.attempted;
     let files = loader.files.into_iter().map(|a| a.file).collect();
@@ -463,33 +437,37 @@ fn load_from(
             files,
             dependencies,
             exclude,
-            patterns,
         },
         reads,
     ))
 }
 
-fn build_exclude(files: &[Applied], root: &Path) -> (Gitignore, Vec<String>) {
-    // A user `exclude` extends the default list: the highest layer that sets one gives the
-    // patterns that follow the defaults.
-    let user = files
+fn build_exclude(files: &[Applied], root: &Path) -> Gitignore {
+    let patterns = files
         .iter()
         .flat_map(|a| a.file.settings.iter())
         .rfind(|s| s.path == ["exclude"])
-        .map(|s| s.value.clone());
-    let patterns = crate::prune::with_defaults(user.as_ref());
+        .map_or_else(
+            || {
+                crate::resolve::core_defaults()
+                    .into_iter()
+                    .find(|s| s.path == ["exclude"])
+                    .map(|s| s.value)
+            },
+            |s| Some(s.value.clone()),
+        );
     let mut builder = GitignoreBuilder::new(root);
-    let mut listed = Vec::new();
-    for (i, p) in patterns.iter().filter_map(Json::as_str).enumerate() {
-        listed.push(crate::prune::normalized(p).to_owned());
+    for p in patterns
+        .iter()
+        .filter_map(Json::as_array)
+        .flatten()
+        .filter_map(Json::as_str)
+    {
         // Patterns were validated as non-empty strings; a glob the matcher cannot compile is skipped
         // here and reported against its block or file by `compile`.
-        let _ = crate::prune::add_pattern(&mut builder, i, p);
+        let _ = builder.add_line(None, p);
     }
-    (
-        builder.build().unwrap_or_else(|_| Gitignore::empty()),
-        listed,
-    )
+    builder.build().unwrap_or_else(|_| Gitignore::empty())
 }
 
 /// Lexically normalise `path`, as every other part of slopvac does, so a path that a watcher
@@ -1270,7 +1248,6 @@ mod tests {
             None
         }
     }
-    use proptest::prelude::*;
     use rstest::rstest;
 
     #[test]
@@ -1342,32 +1319,6 @@ mod tests {
         assert!(config.is_excluded(Path::new("drafts/a.md")));
         assert!(!config.is_excluded(Path::new("a.md")));
         assert!(!path.exists());
-    }
-
-    /// A user `exclude` extends the default list, and a report names a default entry as the
-    /// list shows it. `!vendor/` brings back the files under `vendor`.
-    #[test]
-    fn a_user_exclude_extends_the_default_list_and_names_a_default_as_listed() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("slopvac.toml");
-        fs::write(
-            &path,
-            "schema_version = 3\nexclude = [\"drafts/**\", \"!vendor/\"]\n",
-        )
-        .unwrap();
-        let config = load(&path, &NoPresets).unwrap();
-        assert_eq!(
-            config
-                .excluded_by(Path::new("a/node_modules/b/c.md"))
-                .as_deref(),
-            Some("**/node_modules/**")
-        );
-        assert_eq!(
-            config.excluded_by(Path::new("drafts/a.md")).as_deref(),
-            Some("drafts/**")
-        );
-        assert_eq!(config.excluded_by(Path::new("vendor/lib/a.md")), None);
-        assert!(config.is_excluded(Path::new("CHANGELOG.md")));
     }
 
     #[test]
@@ -1446,120 +1397,6 @@ mod tests {
         let config = load(&path, &NoPresets).unwrap();
         assert!(config.is_excluded(Path::new("README.md")));
         assert!(!config.is_excluded(Path::new(rel)));
-    }
-
-    /// The rule of [`crate::prune`]: every default directory prunes, since a user `exclude`
-    /// extends the default list, unless a `!` pattern could match beneath the directory. A
-    /// pattern the user adds never prunes, even when it covers the whole directory.
-    #[rstest]
-    #[case::default_target(None, "target", true)]
-    #[case::default_nested_node_modules(None, "docs/node_modules", true)]
-    #[case::default_keeps_src(None, "src", false)]
-    #[case::the_changelog_entry_names_a_file(None, "CHANGELOG.md", false)]
-    #[case::a_user_list_keeps_vendor(Some(r#"["**/target/**"]"#), "vendor", true)]
-    #[case::the_restated_entry(Some(r#"["**/target/**"]"#), "target", true)]
-    #[case::an_empty_list(Some("[]"), "target", true)]
-    #[case::a_user_pattern_for_a_default_name(Some(r#"["vendor/"]"#), "vendor", true)]
-    #[case::a_user_glob_for_a_default_name(Some(r#"["**/target"]"#), "target", true)]
-    #[case::a_user_pattern_covering_all(Some(r#"["[!.]*"]"#), "docs", false)]
-    #[case::a_user_pattern_covering_a_directory(Some(r#"["/build"]"#), "build", true)]
-    #[case::the_entry_with_trailing_whitespace(Some(r#"["**/target/** "]"#), "target", true)]
-    #[case::reinclude_the_directory(Some(r#"["!vendor/"]"#), "vendor", false)]
-    #[case::reinclude_every_file(Some(r#"["!node_modules/**"]"#), "node_modules", false)]
-    #[case::an_anchored_reinclude_leaves_a_nested_one(
-        Some(r#"["!node_modules/**"]"#),
-        "docs/node_modules",
-        true
-    )]
-    #[case::reinclude_under_target(Some(r#"["**/target/**", "!target/keep/**"]"#), "target", false)]
-    #[case::reinclude_leaves_another_target_pruned(
-        Some(r#"["**/target/**", "!target/keep/**"]"#),
-        "x/target",
-        true
-    )]
-    #[case::reinclude_at_any_depth(Some(r#"["**/target/**", "!keep.md"]"#), "target", false)]
-    #[case::reinclude_by_glob(Some(r#"["**/target/**", "!**/keep/**"]"#), "target", false)]
-    #[case::reinclude_elsewhere(Some(r#"["**/target/**", "!docs/keep/**"]"#), "target", true)]
-    fn a_default_directory_is_pruned_unless_a_reinclude_reaches_it(
-        #[case] exclude: Option<&str>,
-        #[case] rel: &str,
-        #[case] pruned: bool,
-    ) {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("slopvac.toml");
-        let line = exclude.map_or_else(String::new, |e| format!("exclude = {e}\n"));
-        fs::write(&path, format!("schema_version = 3\n{line}")).unwrap();
-        let config = load(&path, &NoPresets).unwrap();
-        assert_eq!(config.prunes_dir(Path::new(rel)), pruned);
-    }
-
-    /// A pattern as written: names that sit on the paths below, with the glob forms, the
-    /// re-includes and the trailing whitespace that the matcher trims.
-    fn pattern() -> impl Strategy<Value = String> {
-        let name = prop::sample::select(vec!["a", "keep", "node_modules", "target", "*", "**"]);
-        let segments = prop::collection::vec(name, 1..=3).prop_map(|parts| parts.join("/"));
-        (
-            prop::sample::select(vec!["", "!", "/", "!/", "**/"]),
-            segments,
-            prop::sample::select(vec!["", "/", "/**", "/*", " ", "  ", "/ ", "\\ ", "/** "]),
-        )
-            .prop_map(|(head, body, tail)| format!("{head}{body}{tail}"))
-    }
-
-    /// Files at depth one to four, named from the same pool as the patterns.
-    fn files() -> impl Strategy<Value = Vec<PathBuf>> {
-        let name = prop::sample::select(vec!["a", "keep", "node_modules", "target", "x.md"]);
-        prop::collection::vec(
-            prop::collection::vec(name, 1..=4).prop_map(|parts| parts.iter().collect::<PathBuf>()),
-            1..=12,
-        )
-    }
-
-    proptest! {
-        /// Pruning never changes the file set of one config. A walk that skips every directory
-        /// `prunes_dir` names and then filters with `is_excluded` keeps the same files as a walk
-        /// that enters everything and filters, for any `exclude` and any tree.
-        #[test]
-        fn the_pruned_walk_and_the_filtered_walk_yield_the_same_files(
-            patterns in prop::collection::vec(pattern(), 0..=4),
-            files in files(),
-        ) {
-            let dir = tempfile::tempdir().unwrap();
-            let toml = dir.path().join("slopvac.toml");
-            let list = serde_json::to_string(&patterns).unwrap();
-            fs::write(&toml, format!("schema_version = 3\nexclude = {list}\n")).unwrap();
-            // A list the matcher rejects is a config error, which pruning has no part in.
-            let Ok(config) = load(&toml, &NoPresets) else { return Ok(()) };
-            let filtered: Vec<&PathBuf> =
-                files.iter().filter(|f| !config.is_excluded(f)).collect();
-            let pruned: Vec<&PathBuf> = files
-                .iter()
-                .filter(|f| {
-                    let mut parents: Vec<&Path> = f.ancestors().skip(1).collect();
-                    parents.retain(|p| !p.as_os_str().is_empty());
-                    !parents.iter().any(|p| config.prunes_dir(p))
-                })
-                .filter(|f| !config.is_excluded(f))
-                .collect();
-            prop_assert_eq!(pruned, filtered, "exclude = {}", list);
-        }
-    }
-
-    /// The matcher trims trailing whitespace from `!target/keep/** `, so the re-include names
-    /// `target/keep`. The pruner reads the same pattern, and so keeps `target` open.
-    #[rstest]
-    #[case::a_space("!target/keep/** ")]
-    #[case::two_spaces("!target/keep/**  ")]
-    #[case::a_tab("!target/keep/**\t")]
-    fn trailing_whitespace_does_not_hide_a_reinclude_from_the_pruner(#[case] reinclude: &str) {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("slopvac.toml");
-        let list = serde_json::to_string(&["**/target/**", reinclude]).unwrap();
-        fs::write(&path, format!("schema_version = 3\nexclude = {list}\n")).unwrap();
-        let config = load(&path, &NoPresets).unwrap();
-        assert!(!config.is_excluded(Path::new("target/keep/a.md")));
-        assert!(!config.prunes_dir(Path::new("target")));
-        assert!(config.prunes_dir(Path::new("docs/target")));
     }
 
     #[test]

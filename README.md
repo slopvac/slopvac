@@ -149,11 +149,6 @@ A directory that holds `.git` ends the walk up. A directory walk still enters a 
 and its documents use the nested repository's own config or the core defaults. The `exclude` of
 the outer project does not reach them.
 
-A directory walk does not enter `node_modules`, `target` or another directory of the default
-`exclude` list. A config or repository inside such a directory is not reached. Setting `exclude`
-extends the default list, so `exclude = ["drafts/**"]` still leaves those directories out. A `!`
-pattern re-includes one, as in gitignore: `exclude = ["!vendor/"]` lints `vendor`.
-
 ### Genre profiles
 
 Some genres set a profile: `reference`, `agent-instructions` and `security` use `strict`,

@@ -2,13 +2,23 @@
 //! and which file names count as prose. Gitignore filtering and the refusal of typed roots are
 //! caller-specific and live with the engine, not here.
 
-/// Version-control directory names a walk never enters (below the target itself). A walk also
-/// skips every symlink it meets below the target. `lint` and `validate` both use this list for
-/// entry admission. The other directories a walk leaves out by default (`node_modules`, `build`
-/// and the rest) are the built-in `exclude` list, which a config can replace. Gitignore
-/// filtering and typed-root refusal are not part of this list: the engine applies them for its
-/// own walk.
-pub const SKIP_DIRS: &[&str] = &[".git", ".hg", ".svn", ".jj"];
+/// Directory names a walk never enters (below the target itself). A walk also skips every
+/// symlink it meets below the target. `lint` and `validate` both use this list for entry
+/// admission. Gitignore filtering and typed-root refusal are not part of it: the engine applies
+/// them for its own walk.
+pub const SKIP_DIRS: &[&str] = &[
+    ".git",
+    ".hg",
+    ".svn",
+    ".venv",
+    "venv",
+    "node_modules",
+    "vendor",
+    "build",
+    "dist",
+    "target",
+    "__pycache__",
+];
 
 /// Whether a directory walk admits an entry. `depth` is 0 for the walk root. `file_type` is
 /// `None` when the entry could not be typed, which the walk refuses.
@@ -30,38 +40,6 @@ pub fn walk_admits(
     depth == 0
         || !(file_type.is_symlink()
             || file_type.is_dir() && SKIP_DIRS.contains(&name.to_string_lossy().as_ref()))
-}
-
-/// Note that a walk enters the directory `path`: it is about to list its entries. Both walks call
-/// this for every directory they yield, the walk root included. A test hook: with the
-/// `test-support` feature, [`record_opens`] collects the paths on its thread. Otherwise it does
-/// nothing.
-#[inline]
-pub fn note_open(path: &std::path::Path) {
-    #[cfg(any(test, feature = "test-support"))]
-    OPENS.with(|opens| {
-        if let Some(list) = opens.borrow_mut().as_mut() {
-            list.push(path.to_path_buf());
-        }
-    });
-    #[cfg(not(any(test, feature = "test-support")))]
-    let _ = path;
-}
-
-#[cfg(any(test, feature = "test-support"))]
-thread_local! {
-    static OPENS: std::cell::RefCell<Option<Vec<std::path::PathBuf>>> =
-        const { std::cell::RefCell::new(None) };
-}
-
-/// Run `f` and return, with its result, every directory that a walk on this thread entered
-/// meanwhile, in walk order. A test hook: only the `test-support` feature compiles it.
-#[cfg(any(test, feature = "test-support"))]
-pub fn record_opens<R>(f: impl FnOnce() -> R) -> (R, Vec<std::path::PathBuf>) {
-    let previous = OPENS.with(|opens| opens.borrow_mut().replace(Vec::new()));
-    let result = f();
-    let opened = OPENS.with(|opens| std::mem::replace(&mut *opens.borrow_mut(), previous));
-    (result, opened.unwrap_or_default())
 }
 
 /// A prose document kind, classified from a file name. `lint` and `validate` share this

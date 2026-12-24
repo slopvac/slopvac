@@ -181,9 +181,8 @@ runs:
 
         source = Path("slopvac.toml").read_text()
         original = tomllib.loads(source)
-        # A user `exclude` extends the built-in list, so `!*` re-includes every path instead.
-        audit_source, replaced = re.subn(r"(?ms)^exclude\s*=\s*\[.*?^\]", 'exclude = ["!*"]', source, count=1)
-        expected = dict(original, exclude=["!*"])
+        audit_source, replaced = re.subn(r"(?ms)^exclude\s*=\s*\[.*?^\]", "exclude = []", source, count=1)
+        expected = dict(original, exclude=[])
         assert replaced == 1 and tomllib.loads(audit_source) == expected
         audit_config = root / ".slopvac-markdown-audit.toml"
         audit_config.write_text(audit_source)
@@ -264,7 +263,7 @@ runs:
         # Routing: the repository config must resolve for every authored document that it
         # does not exclude. The run passes no `--config`, so discovery is under test too, and
         # the root `exclude` applies: `--explain-config` lists no excluded document, which the
-        # authored scan, with every path re-included, still holds. Failures print fixed text.
+        # authored scan, with `exclude` cleared, still holds. Failures print fixed text.
         routed = [path for path in authored_files if canonical[path] in configured]
         if authored_files and not routed:
             stop("routing: the repository config excludes every authored document")

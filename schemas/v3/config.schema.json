@@ -698,14 +698,10 @@
         "**/.venv/**",
         "**/dist/**",
         "**/build/**",
-        "**/venv/**",
-        "**/vendor/**",
-        "**/target/**",
-        "**/__pycache__/**",
         "**/CHANGELOG.md",
         "**/.git/**"
       ],
-      "description": "Files never linted, added to the built-in list that the default shows. A `!` pattern re-includes a path the built-in list covers, such as `!node_modules/**` or `!vendor/`, as in gitignore. A higher layer's list replaces a lower layer's list, and the built-in list always comes first.",
+      "description": "Files never linted. A list replaces the built-in list that the default shows.",
       "items": {
         "$ref": "#/$defs/Glob"
       },

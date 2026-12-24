@@ -12,10 +12,9 @@ use std::sync::Arc;
 
 use crate::lint_messages::{LintFixMessage, LintFixReason};
 use slopvac_comments::Language;
-use slopvac_config::{ConfigError, Discovery, Governing, LoadedConfig};
+use slopvac_config::{ConfigError, Discovery, LoadedConfig};
 use slopvac_engine::discover::{
-    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover_pruned,
-    resolve_target,
+    DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
 };
 use slopvac_engine::{
     AclCheckFailed, BinaryInput, BinaryRead, Engine, EngineError, ExtractedInput, ExtractedSegment,
@@ -860,7 +859,7 @@ fn prepare(
         .with_reporter(request.reporter.clone())
         .with_upgrade(request.upgrade.clone());
     let rules = Catalog::load_with(&plugins, &lint_settings::declared_contexts(), purpose)?;
-    let targets = discover_targets(request, &rules, &configs);
+    let targets = discover_targets(request, &rules);
     if purpose == Purpose::Match {
         run.refusal = out_names_input(request, &targets);
         if run.refusal.is_some() {
@@ -958,12 +957,8 @@ struct TargetFiles {
 fn discover_targets(
     request: &LintRequest,
     rules: &Catalog,
-    configs: &Configs<'_>,
 ) -> Vec<Result<TargetFiles, DiscoverError>> {
     let mapped = rules.extractor_suffixes();
-    // Each walk leaves out the default directories that the config governing their parent
-    // still lists: the nearest config of the directory, or the `--config` file.
-    let governs = |dir: &Path| Governing::of(configs.of(dir));
     let selection = if request.code_comments {
         Selection::CodeComments
     } else {
@@ -973,13 +968,12 @@ fn discover_targets(
         .targets
         .iter()
         .map(|target| {
-            let found = discover_pruned(
+            let found = discover(
                 &[target.to_string_lossy().into_owned()],
                 Options::default()
                     .with_selection(selection)
                     .with_binary(true)
                     .with_extracted(mapped.clone()),
-                &governs,
             )?;
             Ok(TargetFiles {
                 files: found
