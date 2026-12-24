@@ -1,7 +1,7 @@
 ---
 id: J03
 title: Choose a report format
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user, ci-maintainer]
@@ -358,6 +358,28 @@ test -e r.out && echo "REPORT WRITTEN" || echo "no report"
 - **Expect (negative):** no call starts a plugin or writes a report, and none exits 0 or 1.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`reporters` lists the reporter hooks that `--format plugin:<plugin>:<hook>` may select; a selector that names an unlisted hook exits 2 with `hook-not-allowed`; every hook is checked before the lint), `docs/reference/cli.md` (`--format`).
 
+### S16 -- Escape plugin text in JSON and SARIF {#S16}
+
+- **Do:** add and trust a data plugin whose rule message holds a right-to-left override (U+202E) and a C1 control (U+0085). Lint a file that the rule matches as `json` and as `sarif`, and count the raw characters and their `\u` escapes in each file.
+
+```sh
+cd "$JROOT/work/j03"; rm -rf san; mkdir -p san/sanit/categories; cd san; git init -q
+printf 'schema_version = 3\n' > slopvac.toml; printf 'The zorble is here.\n' > a.md
+printf 'schema_version = 3\nid = "sanit"\nversion = "1.0.0"\nslopvac_api = 1\nkind = "data"\ndescription = "Journey plugin whose message holds a bidi and a C1 control."\nlicense = "Apache-2.0"\n\n[provides]\ncategories = ["categories/s.json"]\n' > sanit/slopvac-plugin.toml
+"$VENV/bin/python" -c 'import json; json.dump({"schema_version": 3, "id": "s", "title": "Sanitizer", "description": "One rule.", "rules": [{"id": "hit", "name": "Hit", "message": "Found {match}\u202e reversed\u0085 next.", "severity": "warning", "match": {"kind": "tokens", "tokens": ["zorble"]}, "citation": {"source": "journey"}}]}, open("sanit/categories/s.json", "w"))'
+"$SLOPVAC" plugins add sanit --source ./sanit > /dev/null 2>&1; echo "add exit=$?"
+"$SLOPVAC" plugins trust sanit > /dev/null 2>&1; echo "trust exit=$?"
+for f in json sarif; do
+  rc=0; "$SLOPVAC" lint a.md --format $f --min-score 0 > o.$f 2> /dev/null || rc=$?; echo "$f exit=$rc"
+  "$VENV/bin/python" -c 'import sys; b = open("o." + sys.argv[1], "rb").read(); print(sys.argv[1], b.count("\u202e".encode()), b.count("\u0085".encode()), b.count(b"\\u202e") > 0, b.count(b"\\u0085") > 0)' $f
+done
+"$VENV/bin/python" -c 'import json; d = json.load(open("o.sarif")); print(any("\u202e" in r["message"]["text"] for r in d["runs"][0]["results"]))'
+```
+
+- **Expect:** `add exit=0`, `trust exit=0`, `json exit=0` and `sarif exit=0`. Then `json 0 0 True True` and `sarif 0 0 True True`: neither file holds the raw override or the raw C1 byte pair, and each holds both lowercase `\u` escapes. The last line is `True`: a JSON parser reads the override back from the SARIF message.
+- **Expect (negative):** neither the JSON report nor the SARIF report writes a raw bidirectional override or C1 control from plugin text.
+- **Trace:** `docs/contract/lint-report.md` ("JSON escapes": `lint --format json` and `sarif` spell C1 controls and bidirectional characters as `\uXXXX`), PR #1687.
+
 ## Success criteria
 
 - SC1: Steps S4 to S12 show `same bytes` for all 9 shorthand and format pairs, and each machine format parses as its consumer reads it.
@@ -365,6 +387,7 @@ test -e r.out && echo "REPORT WRITTEN" || echo "no report"
 - SC3: Step S13 gives `text` on a pipe, `html` with `--out` or `--open`, `pretty` on a terminal, and 4 usage errors with exit 2.
 - SC4: Step S14 gives exit 0 and an empty result for all 10 machine formats of the clean file.
 - SC5: Step S15 refuses all 4 plugin reporter calls with exit 2 before any report is written.
+- SC6: Step S16 gives 0 raw override characters and 0 raw C1 bytes in 2 of 2 files (`json`, `sarif`), and both escapes in each.
 
 ## Known gaps
 
@@ -381,6 +404,9 @@ test -e r.out && echo "REPORT WRITTEN" || echo "no report"
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 
+- **Δ3** 2026-12-24 · +S16 · behavior-change
+  SARIF output escapes C1 controls and bidirectional characters in plugin text, as the JSON report does.
+  Evidence: PR #1687, `docs/contract/lint-report.md` · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-22 · +S15 · behavior-change
   `lint --format` accepts `plugin:<plugin>:<hook>` for a reporter hook that `[hooks] reporters` lists, and refuses any other plugin selector with exit 2 before the lint.
   Evidence: PR #1616 (`5a98b13f`), `docs/contract/config.md` section 1.3.4 · by: journey author (intent-gated)

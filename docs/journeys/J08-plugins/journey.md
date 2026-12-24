@@ -1,7 +1,7 @@
 ---
 id: J08
 title: Add, trust and publish plugins
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user, plugin-author]
@@ -54,13 +54,15 @@ sv_run "" o.json "$SLOPVAC" plugins list --format json
 import json, sys
 d = json.load(open("o.json"))
 print(d["command"], d["result"]["core"]["version"] == sys.argv[1].split()[1], d["result"]["plugins"], d["result"]["not_locked"])
+core = d["result"]["core"]
+print(core["compat_styles"], [s for s in core["provides"]["styles"] if "legacy" in s])
 EOF
 test -e .slopvac && echo "LOCK DIR CREATED" || echo "no .slopvac"
 ```
 
-- **Expect:** `exit=0` and the line `list True [] []`: the core version equals the version of the binary, and the project lists no plugin. The last line is `no .slopvac`.
+- **Expect:** `exit=0` and the line `list True [] []`: the core version equals the version of the binary, and the project lists no plugin. Then `['core:legacy-strict', 'core:legacy-normal', 'core:legacy-relaxed', 'core:legacy-strict-vocabulary', 'core:legacy-normal-vocabulary', 'core:legacy-relaxed-vocabulary'] []`: the compat styles that restore the 2.x levels sit in `core.compat_styles`, and none sits in `provides.styles`. The last line is `no .slopvac`.
 - **Expect (negative):** a list run writes no lock file and no `.slopvac` directory.
-- **Trace:** `docs/contract/plugins.md` section 9 (the built-in core is never in the lockfile; `plugins list` shows it with the binary's version), `crates/slopvac-plugins/src/cli.rs:2018-2061`.
+- **Trace:** `docs/contract/plugins.md` section 9 (the built-in core is never in the lockfile; `plugins list` shows it with the binary's version), `crates/slopvac-plugins/src/cli.rs:2018-2061`, `docs/contract/plugins.md` (`list`: compat styles in `core.compat_styles`), PR #1690.
 
 ### S2 -- Create, validate and test a data plugin {#S2}
 
@@ -879,6 +881,9 @@ if [ -e cache.keep ]; then cp cache.keep "$CACHE"; else rm -f "$CACHE"; fi
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ5** 2026-12-24 · S1 · behavior-change
+  `plugins list` reports the compat styles of the core in `core.compat_styles`, not in `provides.styles`.
+  Evidence: PR #1690, `docs/contract/plugins.md` (`list`) · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-22 · +S21, +S22, +S23, +S28 · behavior-change A data plugin needs trust before
   its files load. `lint` exits 2 with `plugin-untrusted`, `plugins trust` and `untrust` take
   data plugins, and `plugins sync` notes each untrusted one. `[hooks]` lists the code hooks that

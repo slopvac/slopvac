@@ -1,7 +1,7 @@
 ---
 id: J19
 title: Learn slopvac from the documentation site
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-22
 actors: [new-user]
@@ -323,6 +323,61 @@ EOF
 - **Expect:** five lines `200 text/html`: the guides for writing and publishing a plugin, the validation plugin page, the Python SDK reference and the Rust SDK reference. Then `<n> <n>`: the validation plugin page names every pack of `examples/validation-plugins/index.toml`. <!-- 3.0: PR #1646 (`guides/validation-plugins.md`, rendered by `scripts/docs/validation_plugin_pages.py`), PR #1641 (the Python API reference at `/api/python/`) -->
 - **Trace:** `docs/site.md` (site sections), `packages/slopvac-plugin/README.md` (API reference address), `examples/validation-plugins/README.md`.
 
+### S10 -- Open the site for the first time in a browser {#S10}
+
+- **Do:** in the isolated browser of the `site-http` profile, with an OS preference for dark colors, open the home page with an empty store. Read the theme of the page and of the switcher, and read the stored choice. Then choose `dark` in the switcher, reload, and read the theme again.
+
+```sh
+J="$JROOT/work/j19"; cd "$J"
+cat > theme.py <<'EOF'
+import sys
+from playwright.sync_api import sync_playwright
+SITE = "https://slopvac.dev/"
+JS = "() => [document.documentElement.dataset.theme, document.querySelector('starlight-theme-select select').value, localStorage.getItem('starlight-theme')]"
+with sync_playwright() as pw:
+    browser = pw.chromium.launch()
+    page = browser.new_context(color_scheme="dark").new_page()
+    page.goto(SITE)
+    page.wait_for_function("() => customElements.get('starlight-theme-select') !== undefined")
+    print("first", page.evaluate(JS))
+    page.locator("starlight-theme-select select").and_(page.locator(":visible")).select_option("dark")
+    page.reload()
+    page.wait_for_function("() => customElements.get('starlight-theme-select') !== undefined")
+    print("reload", page.evaluate(JS))
+    browser.close()
+EOF
+CONTAINER=$(command -v podman || command -v docker || true)
+"${CONTAINER:?S10 needs an isolated browser}" run --rm -i --pull never --network bridge --read-only \
+  --tmpfs /tmp --shm-size 1g --cap-drop ALL --security-opt no-new-privileges --user pwuser -e HOME=/tmp \
+  slopvac-journey-browser:1 python3 - < theme.py
+echo "browser exit=$?"
+```
+
+- **Expect:** `first ['light', 'light', 'light']`: a first visit is light although the OS prefers dark, the switcher shows `light`, and the choice is stored. Then `reload ['dark', 'dark', 'dark']`: an explicit choice survives a reload.
+- **Expect (negative):** a first visit does not follow the OS preference into dark, and the reload does not fall back to light.
+- **Trace:** `site/src/components/ThemeProvider.astro`, `tests/docs/test_theme_default.py` (the same scenarios against a built page), PR #1696, PR #1688.
+- **Needs:** the `slopvac-journey-browser:1` image and a site that serves the theme code of PR #1696. Without the image, the line `needs: browser image` prints and the run records the reason kind `environment`.
+
+### S11 -- Read the input and output formats page {#S11}
+
+- **Do:** fetch the formats guide, read its table of contents and the number of report formats it names, and compare that number with the formats of `lint --help`.
+
+```sh
+J="$JROOT/work/j19"; cd "$J"
+F https://slopvac.dev/v3/guides/formats/ formats.html | cut -d' ' -f1,3
+"$VENV/bin/python" - <<'EOF'
+import re
+text = open("formats.html").read()
+print("12 formats" in re.sub(r"<[^>]+>", "", text), [h for h in re.findall(r'<h2[^>]*id="([^"]+)"', text)][:6])
+EOF
+"$SLOPVAC" lint --help | grep -o 'possible values: text[^]]*' | tr ',' '\n' | wc -l | tr -d ' '
+```
+
+- **Expect:** `200 text/html`, then `True` and a list of second-level heading ids that starts with `input-formats`. The last line is `12`: the 12 report formats that the page names are the possible values of `--format`.
+- **Expect (negative):** the page names no input suffix that `slopvac lint` refuses.
+- **Trace:** `docs/guides/formats.md`, `docs/site.md` (the guides are ordered by their `order` key), PR #1702, PR #1692.
+- **Needs:** the page published on `https://slopvac.dev/`. The site answered 404 for `/v3/guides/formats/` on 2026-12-24, before the deploy from `main` that follows PR #1702. The step stays unverified until that deploy, with the reason kind `candidate`.
+
 ## Success criteria
 
 - SC1: The install command of S2 agrees with the release that the site links: no pin for a final release, the same candidate for a candidate build.
@@ -332,6 +387,7 @@ EOF
 - SC5: 11 of 11 sections answer 200 at their own address with their media type, 0 links of `llms.txt` fail or leave `https://slopvac.dev/v3/`, and the `/slopvac/llms.txt` copy is byte-identical (S6).
 - SC7: The landing page shows 6 of 6 sections with 0 broken fragment links and 0 external resources (S1), and pins 1 version in 2 of 2 install commands with a wheel on PyPI. For the candidate's own release, it lists 1 family per category prefix and the candidate's rule total (S8).
 - SC8: 5 of 5 plugin and SDK pages answer 200, and the validation plugin page names every pack of the index (S9).
+- SC9: In S10 a first visit is light with the choice stored, and a chosen `dark` survives a reload: 2 of 2 reads. In S11 the formats page answers 200 and names the 12 formats of `--format`.
 - SC6: In the isolated browser the first search result for `slop lexicon` is the rule page of S4, and both old deep links end on the new page with the fragment `#exit-codes` (S7).
 
 ## Known gaps
@@ -341,6 +397,7 @@ EOF
 - G3: The site and the release are published separately. A run can meet a site built from a later `main`, so a difference between the release that S2 reads and the version under test needs the date of P4 before it is triaged. Unconfirmed.
 - G4: The README install line covers `uv tool install` only. J16 covers `uvx`, `pip` and the installers. Out of scope.
 - G5: The quick start uses `init --skip-agents` and `lint --format json` only. J06 covers `init --force`, `--path`, `--harness` and `--no-skills`. J04 covers `explain --config` and its text, Markdown, `--json` and `--md` forms. J17 covers `reference` to standard output, `--write` and `--check`. J02 and J03 cover the other `lint` options and formats, and J01 covers `--offline`, `--color` and `--no-color`. Out of scope.
+- G6: S10 and S11 have no run in this checkout: S10 needs the browser image of the `site-http` profile, and the formats page of S11 is not on the deployed site yet (404 on 2026-12-24). The theme code is covered by `tests/docs/test_theme_default.py`. Unconfirmed.
 
 ## Delta log
 
@@ -349,6 +406,9 @@ EOF
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
+- **Δ3** 2026-12-24 · +S10, +S11 · behavior-change
+  The site opens in the light theme on a first visit, and the guides have a page for input and output formats, in a reader-ordered navigation.
+  Evidence: PR #1688, PR #1692, PR #1696, PR #1702 · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-23 · S1, +S8, +S9 · behavior-change
   The site root is the 3.0 landing page, generated from `docs/landing.md`, the catalog and the workspace version. The site lists the validation plugins and the Python SDK reference.
   Evidence: PR #1635, PR #1646, PR #1641, `docs/site.md` · by: journey-scribe (intent-gated)
