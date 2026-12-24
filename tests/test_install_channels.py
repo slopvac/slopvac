@@ -192,49 +192,103 @@ def test_the_gate_check_catches_a_verification_that_cannot_block(change):
 # --- K17: the tap receives the signed formula bytes -----------------------------------
 
 PUBLISH_HOMEBREW = "sjors-agentic/ci-workflows/actions/publish-homebrew@"
-FORMULA_FILE = "dist/slopvac.rb"
+DOWNLOAD_ARTIFACT = "actions/download-artifact@"
+ARCHIVE = "slopvac-x86_64-unknown-linux-gnu.tar.gz"
+SIGNED_FORMULA = (
+    b'class Slopvac < Formula\n  desc "Prose linter"\n'
+    b'  version "3.0.0"\n'
+    b'  url "https://github.com/slopvac/slopvac/releases/download/v3.0.0/' + ARCHIVE.encode() + b'"\n'
+    b'  sha256 "' + b"ab" * 32 + b'"\n'
+    b'  def install\n    bin.install "slopvac"\n  end\nend\n'
+)
 
 
-def _tap_steps(path: Path) -> list[dict]:
-    return steps(load(path)["jobs"][TAP_JOB])
+class StepFailed(Exception):
+    pass
 
 
-def _formula_writers(job_steps: list[dict]) -> list[str]:
-    """Names of `run` steps that could change the downloaded formula."""
-    return [
-        s.get("name", "")
-        for s in job_steps
-        if "run" in s and re.search(r"slopvac\.rb|\bbrew\b|\bsed\b|\bperl\b", s["run"])
-    ]
+def formula_at_publish(tmp_path: Path, job_steps: list[dict], formula: bytes) -> bytes:
+    """Run the tap job up to publish-homebrew; return the formula bytes that step reads.
+
+    The fixture puts the signed formula and an archive checksum where the artifact
+    download puts them, then runs every `run` step in order. publish-homebrew is the
+    render boundary: its `formula-file` is read there. Any other action could change
+    the formula, so it fails the run.
+    """
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "slopvac.rb").write_bytes(formula)
+    (dist / f"{ARCHIVE}.sha256").write_text(f"{'ab' * 32}  {ARCHIVE}\n")
+    for step in job_steps:
+        uses = step.get("uses", "")
+        if uses.startswith(DOWNLOAD_ARTIFACT):
+            continue
+        if uses.startswith(PUBLISH_HOMEBREW):
+            return (tmp_path / step["with"]["formula-file"]).read_bytes()
+        assert not uses, f"an unexpected action may change the formula: {uses}"
+        done = subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            cwd=tmp_path,
+            env={"PATH": os.environ["PATH"], **step.get("env", {})},
+            capture_output=True,
+            check=False,
+        )
+        if done.returncode != 0:
+            raise StepFailed(step.get("name", ""))
+    raise AssertionError("the job has no publish-homebrew step")
 
 
-def test_the_tap_receives_the_signed_formula_bytes():
-    """K17: publish-homebrew gets the formula as downloaded; no step edits it first."""
-    job_steps = _tap_steps(RELEASE)
+def _tap_steps() -> list[dict]:
+    return copy.deepcopy(steps(load(RELEASE)["jobs"][TAP_JOB]))
+
+
+def _publish_index(job_steps: list[dict]) -> int:
+    return next(
+        i for i, s in enumerate(job_steps) if s.get("uses", "").startswith(PUBLISH_HOMEBREW)
+    )
+
+
+def test_the_tap_receives_the_signed_formula_bytes(tmp_path):
+    """K17: publish-homebrew reads the formula with the bytes the release signed."""
     job = load(RELEASE)["jobs"][TAP_JOB]
     assert downloads(job) == [
         {"pattern": "artifacts-*", "path": "dist/", "merge-multiple": True}
     ]
-    (publish,) = [s for s in job_steps if s.get("uses", "").startswith(PUBLISH_HOMEBREW)]
-    assert publish["with"]["formula-file"] == FORMULA_FILE
+    publish = _tap_steps()[_publish_index(_tap_steps())]
     assert publish["with"]["kind"] == "formula"
     assert "template" not in publish["with"]
-    assert job_steps.index(publish) > max(
-        i for i, s in enumerate(job_steps) if "download-artifact" in s.get("uses", "")
+    assert formula_at_publish(tmp_path, _tap_steps(), SIGNED_FORMULA) == SIGNED_FORMULA
+    assert (tmp_path / "dist" / "SHA256SUMS").read_text() == f"{'ab' * 32}  {ARCHIVE}\n"
+
+
+def test_a_formula_with_carriage_returns_is_refused_before_publish_homebrew(tmp_path):
+    """publish-homebrew reads the formula as text and writes LF, so CRLF would change it."""
+    crlf = SIGNED_FORMULA.replace(b"\n", b"\r\n")
+    with pytest.raises(StepFailed, match="Refuse a formula publish-homebrew would rewrite"):
+        formula_at_publish(tmp_path, _tap_steps(), crlf)
+
+
+def test_the_formula_check_catches_a_script_that_rewrites_the_formula(tmp_path):
+    """A rewrite through a path variable, not a known command, changes the bytes."""
+    job_steps = _tap_steps()
+    job_steps.insert(
+        _publish_index(job_steps),
+        {
+            "name": "Tidy",
+            "env": {"FORMULA": "dist/slopvac.rb"},
+            "run": f'{sys.executable} -c "import os, pathlib; '
+            "p = pathlib.Path(os.environ['FORMULA']); "
+            "p.write_bytes(p.read_bytes().replace(b'  ', b'\\t'))\"",
+        },
     )
-    assert _formula_writers(job_steps) == []
+    assert formula_at_publish(tmp_path, job_steps, SIGNED_FORMULA) != SIGNED_FORMULA
 
 
-def test_the_formula_check_catches_the_rewrite_in_the_generated_workflow():
-    """cargo-dist's own job runs `brew style --fix` on the formula after signing."""
-    assert _formula_writers(_tap_steps(GENERATED)) == ["Commit formula files"]
-
-
-def test_the_formula_check_catches_a_step_that_rewrites_the_formula():
-    """A script that edits the downloaded formula is found as well."""
-    job_steps = copy.deepcopy(_tap_steps(RELEASE))
-    job_steps.insert(1, {"name": "Tidy", "run": "sed -i 's/  /\\t/' dist/slopvac.rb"})
-    assert _formula_writers(job_steps) == ["Tidy"]
+def test_the_formula_check_rejects_an_action_between_download_and_publish(tmp_path):
+    job_steps = _tap_steps()
+    job_steps.insert(_publish_index(job_steps), {"uses": "example/tidy@v1"})
+    with pytest.raises(AssertionError, match="unexpected action"):
+        formula_at_publish(tmp_path, job_steps, SIGNED_FORMULA)
 
 
 # --- K18: the PyPI wheels are signed, and a failed signature blocks the upload -------

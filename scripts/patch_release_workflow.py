@@ -589,7 +589,8 @@ def _publish_without_dist(text: str) -> str:
 # a `ciwf/<name>-<version>` pull request. The job keeps dist's name, `needs` and `if`, so
 # `announce` and the signature gate see the same job. The formula is the signed one from
 # the artifacts, published as is; the action checks its version, URLs and digests against
-# SHA256SUMS, which the job builds from dist's per-archive `.sha256` files.
+# SHA256SUMS, which the job builds from dist's per-archive `.sha256` files. The action
+# rewrites line ends, so the job refuses a formula with a carriage return before it.
 _TAP_TOKEN_OLD = "          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}\n"
 _TAP_REPOSITORY = '          repository: "slopvac/homebrew-tap"\n'
 _TAP_JOB_DIST_SHA256 = "49b8113b287c1a1dfaf637af83bae8b8e8319c9e74d6d03d2afd556d933e2cee"
@@ -618,6 +619,17 @@ _TAP_JOB_NEW = (
           merge-multiple: true
       - name: Collect the archive checksums
         run: cat dist/*.tar.gz.sha256 > dist/SHA256SUMS
+      # publish-homebrew reads the formula as text and writes it with LF line ends, so a
+      # carriage return would change the signed bytes on the way to the tap. grep exits 1
+      # only when it read the file and found none; a match or a read error stops here.
+      - name: Refuse a formula publish-homebrew would rewrite
+        run: |
+          status=0
+          LC_ALL=C grep -q $'\\r' dist/slopvac.rb || status=$?
+          if [[ "$status" -ne 1 ]]; then
+            echo "::error::dist/slopvac.rb holds a carriage return or cannot be read; publish-homebrew would not publish its signed bytes"
+            exit 1
+          fi
       # The action mints a token for the tap alone (contents and pull requests: write)
       # and opens the pull request. This job holds no write permission here.
       - name: Open the formula pull request on the tap

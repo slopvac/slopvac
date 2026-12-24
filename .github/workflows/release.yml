@@ -534,6 +534,17 @@ jobs:
           merge-multiple: true
       - name: Collect the archive checksums
         run: cat dist/*.tar.gz.sha256 > dist/SHA256SUMS
+      # publish-homebrew reads the formula as text and writes it with LF line ends, so a
+      # carriage return would change the signed bytes on the way to the tap. grep exits 1
+      # only when it read the file and found none; a match or a read error stops here.
+      - name: Refuse a formula publish-homebrew would rewrite
+        run: |
+          status=0
+          LC_ALL=C grep -q $'\r' dist/slopvac.rb || status=$?
+          if [[ "$status" -ne 1 ]]; then
+            echo "::error::dist/slopvac.rb holds a carriage return or cannot be read; publish-homebrew would not publish its signed bytes"
+            exit 1
+          fi
       # The action mints a token for the tap alone (contents and pull requests: write)
       # and opens the pull request. This job holds no write permission here.
       - name: Open the formula pull request on the tap
