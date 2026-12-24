@@ -64,7 +64,7 @@ PROSE_RESTORE = find("actions/cache/restore@")
     if step.get("name") == "Cache cargo artifacts" and "rust-cache@" in step.get("uses", "")
 ]
 PROSE_BUILD = find("cargo build --locked -p slopvac")
-PROSE_GATE = find("target/debug/slopvac lint")
+PROSE_GATE = find('"$SLOPVAC_BIN" lint')
 
 # What each step needs: the inputs that select it and the earlier steps that must succeed.
 # The setup steps serve every part of the job, so they run whatever the classes; None marks it.

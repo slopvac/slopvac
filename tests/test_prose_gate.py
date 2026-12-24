@@ -14,6 +14,7 @@ not from the binary's current output.
 from __future__ import annotations
 
 import copy
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -142,7 +143,11 @@ def _run_gate(script: str, tmp_path: Path, code: int) -> int:
     stub.write_text(f"#!/bin/sh\nexit {code}\n", encoding="utf-8")
     stub.chmod(0o755)
     return subprocess.run(
-        ["bash", "-c", script], cwd=tmp_path, check=False, capture_output=True
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "SLOPVAC_BIN": str(stub)},
+        check=False,
+        capture_output=True,
     ).returncode
 
 
@@ -181,7 +186,11 @@ def _run_two(script: str, tmp_path: Path, docs: int, config: int) -> int:
     )
     stub.chmod(0o755)
     return subprocess.run(
-        ["bash", "-c", script], cwd=tmp_path, check=False, capture_output=True
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env={**os.environ, "SLOPVAC_BIN": str(stub)},
+        check=False,
+        capture_output=True,
     ).returncode
 
 

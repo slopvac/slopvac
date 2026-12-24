@@ -867,7 +867,7 @@ def test_a_starter_config_only_change_reaches_the_prose_gate():
     (prose,) = [
         s
         for s in JOBS["fast-checks"]["steps"]
-        if "target/debug/slopvac lint" in s.get("run", "")
+        if "\"$SLOPVAC_BIN\" lint" in s.get("run", "")
     ]
     ready = {
         "steps.scope.outcome": "success",
@@ -878,6 +878,188 @@ def test_a_starter_config_only_change_reaches_the_prose_gate():
     assert (
         evaluate_expr(prose["if"], {**ready, "steps.scope.outcome": "skipped"}) is False
     )
+
+
+# The path the prose gate and the audit read the restored binary from, and the one the
+# main-branch writer saves. It is outside target/, which rust-cache rewrites.
+PROSE_BIN = "${{ runner.temp }}/slopvac-bin/slopvac"
+
+
+@pytest.mark.parametrize(
+    "paths",
+    [
+        # The files of PR #1714, whose prose gate exited 127 (run 51649934902).
+        [
+            ".github/workflows/codspeed.yml",
+            "docs/testing-rust.md",
+            "scripts/ci/codspeed_plan.py",
+            "tests/test_codspeed_plan.py",
+        ],
+        ["scripts/ci/rust_test_filter.py", "docs/testing-rust.md"],
+    ],
+    ids=["pr-1714", "ci-script-and-doc"],
+)
+def test_rust_cache_after_the_restore_cannot_remove_the_prose_binary(paths):
+    outputs = classes_of(paths)
+    assert {"docs", "generated"} <= outputs
+    steps = JOBS["fast-checks"]["steps"]
+    names = [s.get("name") for s in steps]
+    restore = names.index("docs: restore the trusted-main debug binary")
+    (cache,) = [
+        i
+        for i, s in enumerate(steps)
+        if s.get("name") == "Cache cargo artifacts" and "rust-cache@" in s.get("uses", "")
+    ]
+    hit = {**steps_passed("fast-checks"), "steps.binary.outputs.cache-hit": "true"}
+    # On a cache hit both run, rust-cache second: the order that deleted the binary.
+    assert evaluate(steps[restore]["if"], outputs, extra=hit) is True
+    assert evaluate(steps[cache]["if"], outputs, extra=hit) is True
+    assert restore < cache
+    assert steps[restore]["with"]["path"] == PROSE_BIN
+    # No step that runs after rust-cache reads the binary from target/: none of its script
+    # lines, env values or inputs names the build output.
+    later = [s for s in steps[cache + 1 :] if evaluate(s.get("if", "true"), outputs, extra=hit)]
+    assert not [s["name"] for s in later if "target/debug/slopvac" in s.get("run", "")]
+    assert not [
+        s["name"]
+        for s in later
+        for value in (*s.get("env", {}).values(), *s.get("with", {}).values())
+        if "target/debug/slopvac" in str(value)
+    ]
+    gate = job_step("fast-checks", "prose: gate this repo's own docs")
+    audit = job_step("fast-checks", "markdown audit: audit tracked Markdown")
+    assert gate in later and audit in later
+    assert gate["env"]["SLOPVAC_BIN"] == PROSE_BIN
+    assert gate["run"].count('"$SLOPVAC_BIN" lint') == 2
+    assert audit["with"]["slopvac-bin"] == PROSE_BIN
+
+
+CONSUMERS = ["prose: gate this repo's own docs", "markdown audit: audit tracked Markdown"]
+
+
+@pytest.mark.parametrize(
+    ("cache_hit", "build", "runs"),
+    [
+        # A hit skips the build: both consumers must still run.
+        ("true", "skipped", True),
+        # A miss: neither runs before the build succeeds, or when it fails.
+        ("false", "skipped", False),
+        ("false", "failure", False),
+        ("false", "success", True),
+    ],
+    ids=["hit-build-skipped", "miss-build-pending", "miss-build-failed", "miss-build-passed"],
+)
+def test_the_binary_consumers_run_on_a_hit_and_after_a_successful_build(
+    cache_hit, build, runs
+):
+    outputs = {"docs"}
+    state = {
+        **steps_passed("fast-checks"),
+        "steps.binary.outputs.cache-hit": cache_hit,
+        "steps.build.outcome": build,
+    }
+    assert {
+        name: evaluate(job_step("fast-checks", name)["if"], outputs, extra=state)
+        for name in CONSUMERS
+    } == dict.fromkeys(CONSUMERS, runs)
+
+
+def run_fallback_build(script: str, tmp: Path) -> Path:
+    """Run a build step's `run` script with a stub `cargo`; return the runner temp dir.
+
+    The stub writes an executable at target/debug/slopvac, as `cargo build -p slopvac` does.
+    """
+    stub_dir = tmp / "stub"
+    stub_dir.mkdir()
+    stub = stub_dir / "cargo"
+    stub.write_text(
+        "#!/bin/sh\n"
+        "mkdir -p target/debug && printf '#!/bin/sh\\n' > target/debug/slopvac"
+        " && chmod 0755 target/debug/slopvac\n"
+    )
+    stub.chmod(0o755)
+    work, runner_temp = tmp / "work", tmp / "runner-temp"
+    work.mkdir()
+    runner_temp.mkdir()
+    env = {
+        "PATH": f"{stub_dir}:{os.environ['PATH']}",
+        "RUNNER_TEMP": str(runner_temp),
+        "HOME": str(tmp),
+    }
+    subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=work,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return runner_temp
+
+
+def fallback_builds() -> list:
+    """The three fallback build steps, each with the one restore step of its job."""
+    jobs = [
+        (JOBS["fast-checks"]["steps"], "docs: build the slopvac binary"),
+        (load("markdown-audit.yml")["jobs"]["warm-cache"]["steps"], "Build the slopvac binary"),
+        (
+            load("markdown-audit.yml")["jobs"]["inventory-and-audit"]["steps"],
+            "Build the slopvac binary",
+        ),
+    ]
+    found = []
+    for position, (steps, build_name) in enumerate(jobs):
+        (build,) = [s for s in steps if s.get("name") == build_name]
+        (restore,) = [
+            s for s in steps if s.get("uses", "").startswith("actions/cache/restore@")
+        ]
+        found.append(pytest.param(build, restore, id=f"build-{position}"))
+    return found
+
+
+def restore_path(runner_temp: Path, step: dict) -> Path:
+    declared = step["with"]["path"]
+    assert declared.startswith("${{ runner.temp }}/")
+    return runner_temp / declared.removeprefix("${{ runner.temp }}/")
+
+
+@pytest.mark.parametrize(("build", "restore"), fallback_builds())
+def test_a_fallback_build_leaves_an_executable_where_the_restore_reads_it(
+    build, restore, tmp_path
+):
+    runner_temp = run_fallback_build(build["run"], tmp_path)
+    binary = restore_path(runner_temp, restore)
+    assert binary.is_file()
+    assert os.access(binary, os.X_OK)
+
+
+@pytest.mark.parametrize(("build", "restore"), fallback_builds())
+def test_a_fallback_build_without_the_copy_leaves_no_binary(build, restore, tmp_path):
+    # The check above must be able to fail: the same script without its `install` line
+    # builds into target/ and leaves nothing at the restore path.
+    lines = build["run"].splitlines()
+    kept = [line for line in lines if not line.lstrip().startswith("install ")]
+    assert len(kept) == len(lines) - 1
+    runner_temp = run_fallback_build("\n".join(kept), tmp_path)
+    assert not restore_path(runner_temp, restore).exists()
+
+
+def test_the_main_writer_saves_the_binary_at_the_path_the_prose_gate_restores():
+    jobs = load("markdown-audit.yml")["jobs"]
+    for job, uses in [
+        ("warm-cache", "actions/cache/restore@"),
+        ("warm-cache", "actions/cache/save@"),
+        ("inventory-and-audit", "actions/cache/restore@"),
+    ]:
+        (step,) = [s for s in jobs[job]["steps"] if s.get("uses", "").startswith(uses)]
+        assert step["with"]["path"] == PROSE_BIN, (job, uses)
+    for job in ("warm-cache", "inventory-and-audit"):
+        (build,) = [s for s in jobs[job]["steps"] if s.get("name") == "Build the slopvac binary"]
+        assert build["run"].rstrip().endswith(
+            'target/debug/slopvac "$RUNNER_TEMP/slopvac-bin/slopvac"'
+        )
+    (audit,) = [s for s in jobs["inventory-and-audit"]["steps"] if "slopvac-bin" in s.get("with", {})]
+    assert audit["with"]["slopvac-bin"] == PROSE_BIN
 
 
 @pytest.mark.parametrize("path", ["docs/new-guide.md", "docs/design/x.md", "README.md"])
