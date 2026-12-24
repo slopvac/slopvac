@@ -121,7 +121,9 @@ jobs:
           SLOPVAC_REQUIRE_LYCHEE: "1"
           SLOPVAC_REQUIRE_NODE: "1"
           SLOPVAC_REQUIRE_NEXTEST: "1"
-        run: uv run --extra dev pytest tests/docs --ignore=tests/docs/test_scenarios.py
+        run: >-
+          uv run --extra dev pytest tests/docs --ignore=tests/docs/test_scenarios.py
+          --ignore=tests/docs/test_theme_default.py
       # The scenarios that run a code plugin cannot use `unshare -rn`: the host refuses a
       # plugin whose directories have an owner that the namespace cannot map (bead
       # slopvac-8l4.23.201). They run as the runner user instead, behind an egress deny:
@@ -195,6 +197,17 @@ jobs:
         run: |
           npm ci
           npm run build
+      # The theme test loads the built page in Chromium, so it runs after the build. It uses the
+      # Playwright package pinned in tests/a11y. The browser is installed with its system
+      # libraries, and SLOPVAC_REQUIRE_NODE makes a missing Node, build or package a failure.
+      - name: Test the default theme in a browser
+        env:
+          SLOPVAC_REQUIRE_NODE: "1"
+        run: |
+          set -euo pipefail
+          npm ci --prefix tests/a11y
+          npx --prefix tests/a11y playwright install --with-deps chromium
+          uv run --extra dev pytest tests/docs/test_theme_default.py
       # Starlight renders a card title as a paragraph, so the page builds its own headings;
       # the check reads the built page, and that OFL.txt sits beside the fonts. Lychee checks
       # the link fragments below.

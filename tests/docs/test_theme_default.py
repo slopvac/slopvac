@@ -1,51 +1,110 @@
-"""The docs site's first visit is light; an explicit switcher choice is kept."""
+"""The docs site's first visit is light, in a real browser, on a built docs page.
+
+A dark OS preference and no stored choice must give Light on the page and in the theme
+switcher, whether or not the browser lets the page use storage. An explicit choice is kept.
+The switcher then has to work: choosing Auto follows the OS.
+
+The test needs the built site (`SLOPVAC_THEME_SITE`, default `site/dist`), Node, and the
+Playwright package from `tests/a11y` with Chromium installed. `SLOPVAC_REQUIRE_NODE=1` turns a
+missing Node into a failure; CI sets it.
+"""
 
 from __future__ import annotations
 
+import functools
 import json
+import os
 import shutil
 import subprocess
+import threading
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPONENT = ROOT / "site" / "src" / "components" / "ThemeProvider.astro"
-RUNNER = Path(__file__).with_name("theme_default.mjs")
-CONFIG = ROOT / "site" / "astro.config.mjs"
+RUNNER = Path(__file__).with_name("theme_browser.mjs")
+PLAYWRIGHT = ROOT / "tests" / "a11y"
+ROUTE = "v3/cli/doctor/"
+LIGHT = {"theme": "light", "selector": "light"}
+DARK = {"theme": "dark", "selector": "auto"}
+LIGHT_AUTO = {"theme": "light", "selector": "auto"}
 
-pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+
+class _Quiet(SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        pass
 
 
-def _run(stored: str | None, os_light: bool, blocked: bool = False) -> dict:
-    state = {"stored": stored, "osLight": os_light, "blocked": blocked}
-    done = subprocess.run(
-        ["node", str(RUNNER), str(COMPONENT), json.dumps(state)],
-        capture_output=True, text=True, check=True, timeout=30,
-    )
+@pytest.fixture(scope="module")
+def results() -> dict[str, dict]:
+    """Runs every scenario once, in one Node process, against a local server of the build."""
+    node = shutil.which("node")
+    if node is None:
+        if os.environ.get("SLOPVAC_REQUIRE_NODE"):
+            pytest.fail("node is not on PATH and SLOPVAC_REQUIRE_NODE is set")
+        pytest.skip("node is not on PATH (CI sets SLOPVAC_REQUIRE_NODE)")
+    site = Path(os.environ.get("SLOPVAC_THEME_SITE", ROOT / "site" / "dist"))
+    page = site / ROUTE / "index.html"
+    if not page.is_file() or not (PLAYWRIGHT / "node_modules" / "playwright").is_dir():
+        message = f"needs the built site ({page}) and `npm ci --prefix tests/a11y`"
+        if os.environ.get("SLOPVAC_REQUIRE_NODE"):
+            pytest.fail(message)
+        pytest.skip(message)
+    handler = functools.partial(_Quiet, directory=str(site))
+    with ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_address[1]}/{ROUTE}"
+        try:
+            done = subprocess.run(
+                [node, str(RUNNER), str(PLAYWRIGHT), url],
+                capture_output=True,
+                text=True,
+                timeout=180,
+                check=False,
+            )
+        finally:
+            server.shutdown()
+    assert done.returncode == 0, done.stderr
     return json.loads(done.stdout)
 
 
-@pytest.mark.parametrize("os_light", [True, False])
-def test_no_stored_choice_is_light_whatever_the_os_prefers(os_light: bool) -> None:
-    assert _run(None, os_light) == {"theme": "light", "stored": "light"}
+@pytest.mark.parametrize(
+    "scenario", ["first_visit", "first_visit_os_light", "writes_denied", "reads_and_writes_denied"]
+)
+def test_a_first_visit_is_light_and_the_switcher_shows_it(results: dict, scenario: str) -> None:
+    assert results[scenario]["initial"] == LIGHT
+    assert results[scenario]["errors"] == []
 
 
-@pytest.mark.parametrize("os_light", [True, False])
-def test_blocked_storage_is_light(os_light: bool) -> None:
-    assert _run(None, os_light, blocked=True)["theme"] == "light"
+@pytest.mark.parametrize(
+    ("scenario", "after_auto", "after_os_change"),
+    [
+        # Dark OS: Auto is dark, then the OS turns light and the page follows.
+        ("first_visit", DARK, LIGHT_AUTO),
+        ("writes_denied", DARK, LIGHT_AUTO),
+        ("reads_and_writes_denied", DARK, LIGHT_AUTO),
+        # Light OS: Auto is light, then the OS turns dark.
+        ("first_visit_os_light", LIGHT_AUTO, DARK),
+    ],
+)
+def test_choosing_auto_follows_the_os(
+    results: dict, scenario: str, after_auto: dict, after_os_change: dict
+) -> None:
+    assert results[scenario]["auto"] == after_auto
+    assert results[scenario]["afterOsChange"] == after_os_change
+    assert results[scenario]["errors"] == []
 
 
-@pytest.mark.parametrize("choice", ["light", "dark"])
-def test_an_explicit_choice_is_kept(choice: str) -> None:
-    assert _run(choice, os_light=choice == "dark") == {"theme": choice, "stored": choice}
-
-
-@pytest.mark.parametrize(("os_light", "theme"), [(True, "light"), (False, "dark")])
-def test_an_explicit_auto_follows_the_os(os_light: bool, theme: str) -> None:
-    # The switcher stores "Auto" as the empty string.
-    assert _run("", os_light) == {"theme": theme, "stored": ""}
-
-
-def test_the_site_registers_the_provider() -> None:
-    assert "ThemeProvider: './src/components/ThemeProvider.astro'" in CONFIG.read_text()
+@pytest.mark.parametrize(
+    ("scenario", "initial"),
+    [
+        ("stored_dark", {"theme": "dark", "selector": "dark"}),
+        ("stored_light", LIGHT),
+        ("stored_auto_os_dark", DARK),
+        ("stored_auto_os_light", LIGHT_AUTO),
+    ],
+)
+def test_an_explicit_choice_is_kept(results: dict, scenario: str, initial: dict) -> None:
+    assert results[scenario]["initial"] == initial
+    assert results[scenario]["errors"] == []
