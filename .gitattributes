@@ -31,7 +31,7 @@ fuzz/seeds/config_load/rv-panic-* -text
 fuzz/seeds/frontmatter_spans_parse/rv-panic-* -text
 # A migrate_inputs crash input: lone CR line ends and NUL bytes, kept byte for byte.
 fuzz/seeds/migrate_inputs/rv-panic-* -text
-crates/frontmatter-spans/tests/fixtures/rv-panic-* -text
+crates/frontmatter-spans/src/testdata/rv-panic-* -text
 crates/slopvac-config/tests/fixtures/toml-panic/* -text
 
 # The source archive (git archive, used by the release job) leaves out the fuzz
