@@ -212,7 +212,7 @@ same keys.
 
 `rules-budget-exceeded` has the same three keys. Its `data.budget` names a plugin budget from policies.md, section 1.9. The budgets `plugin-files`, `plugin-entries`, `plugin-bytes` and `rule-entries` count one plugin. The budgets `plugin-run-bytes`, `plugin-run-rules` and `plugin-run-pattern-bytes` count every plugin of the run. Its `data.limit` is in the unit that section gives for the budget. Its `data.path` is the directory of the plugin whose load crossed the budget, or for `rule-entries` the rule file. The path is relative to the root, or `<external>/<name>` outside it, such as a plugin in the store. The built-in core has no directory, so its refusal can leave out `data.path`.
 
-The budget keys appear wherever the code appears: on a notice, on an `unchecked` entry and on an error. They are not only notice data. The rule loader fills them on its error, and the report carries them for `config-budget-exceeded`.
+The budget keys appear wherever the code appears: on a notice, on an `unchecked` entry and on an error. They are not only notice data. At present, the rule loader fills them on its error, and the report carries them for `config-budget-exceeded`.
 
 `config-unknown-rule` is a `warning` notice. It does not make the run incomplete and does not change its exit status. A config layer named a rule id that no rule has. This covers a rule that 3.0 removed. The notice has one entry for each place that names the id. Its `path` is the config file, relative to the root, or `<external>/<file name>` outside it. The notice has these keys:
 
