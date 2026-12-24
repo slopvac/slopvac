@@ -75,7 +75,7 @@ impl Document {
 
 /// The resolved config of one input.
 #[derive(Debug, Serialize, JsonSchema)]
-#[schemars(transform = x_extensions)]
+#[schemars(transform = x_extensions, transform = optional_plugin_set)]
 pub struct ExplainInput {
     /// The input as a report names it: relative to the working directory, `<external>/<file
     /// name>` outside it, `<stdin>` for standard input.
@@ -102,7 +102,20 @@ pub struct ExplainInput {
     /// when `[frontmatter] enabled = false` turns both off.
     front_matter_resolved: bool,
     /// The plugin set whose rules the input takes (config.md, section 1.3.5).
+    // Always printed, but optional in the schema: see `optional_plugin_set`.
     plugin_set: ExplainPluginSet,
+}
+
+/// Drop `plugin_set` from the required keys of the [`ExplainInput`] schema. The field came
+/// after v3 was published, and a v3 schema change is additive only (policies.md), so a v3
+/// document without it stays valid; the binary still prints it on every input.
+fn optional_plugin_set(schema: &mut Schema) {
+    if let Some(required) = schema
+        .get_mut("required")
+        .and_then(serde_json::Value::as_array_mut)
+    {
+        required.retain(|key| key != "plugin_set");
+    }
 }
 
 /// The plugin set of an input: the config whose `[[plugins]]` list loaded, and each plugin of
