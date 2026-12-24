@@ -254,7 +254,7 @@ tasks:
     cmds:
       - >-
         uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-        --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+        --from git+https://github.com/sjors-agentic/ci-workflows@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60
         ciwf-package-contents --mode {{.PACKAGE_CONTENTS | default "block" | shellQuote}}
         {{if .PACKAGE_CONTENTS_ALLOW}}--allow {{.PACKAGE_CONTENTS_ALLOW | shellQuote}}{{end}}
         {{if .PACKAGE_CONTENTS_PATHS}}--paths {{.PACKAGE_CONTENTS_PATHS | shellQuote}}{{end}}
@@ -265,7 +265,7 @@ tasks:
     cmds:
       - >-
         uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-        --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+        --from git+https://github.com/sjors-agentic/ci-workflows@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60
         ciwf-hygiene {{.ARGS}} --limit 15
         --exclude 'packages/slopvac-lint/**' --exclude 'tests/golden/**' --exclude '**/fixtures/**'
         --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_models.py'

@@ -24,10 +24,13 @@ on:
   # Draft pull requests do no work: the root jobs below skip, and the gate fails
   # so no required check turns green. Marking the PR ready starts the real run.
   # Converting a PR to a draft starts a draft run, which cancels the ready run in
-  # the same concurrency group. A label starts no run: the `ci:heavy` label is gone, because
-  # the heavy tier runs on a dispatch, in nightly.yml and on every release candidate only.
+  # the same concurrency group. `edited` and `labeled` also start a run, and that run
+  # is metadata-only when it is a body edit or a label other than `ci:heavy` (the
+  # predicate in the `ci-gate-carry` job): the plan and every lane skip, and
+  # `ci-gate-carry` reports `ci-gate / verdict` from the newest real run of the head.
+  # A title or base edit and the `ci:heavy` label run for real.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled]
   push:
     branches: [main]
   # The merge queue builds each entry on gh-readonly-queue/main/pr-N-<sha>. The
@@ -65,21 +68,39 @@ env:
     (binary_id(slopvac-plugins::it) &
     test(=trust::unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))
 
-# Pull requests key on their number, and a newer push cancels the older run. Every other
+# Pull requests key on their number, and a newer push cancels the older run. A metadata-only
+# event (the predicate in the `ci-gate-carry` job) gets a group of its own per run and is never
+# cancelled, so it never cancels a code run. Every other
 # event (a push to main, a merge-queue entry or a dispatch) gets a group of
 # its own run, so it is never cancelled and never drops a pending run of the same kind. This
-# is the shape of sjors-agentic/ci-workflows docs/test-tiers.md#triggers-and-concurrency.
+# is the shape of sjors-agentic/ci-workflows docs/test-tiers.md#triggers-and-concurrency and
+# docs/ci-gate-carry.md.
 concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' &&
-    format('ci-pr-{0}', github.event.pull_request.number) ||
+    format('ci-pr-{0}{1}', github.event.pull_request.number, (
+    github.event_name == 'pull_request' &&
+    !startsWith(github.head_ref, 'release-please--') && (
+    (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
+    (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')))
+    && format('-carry-{0}', github.run_id) || '') ||
     format('ci-{0}-{1}-{2}', github.event_name, github.sha, github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !(
+    github.event_name == 'pull_request' &&
+    !startsWith(github.head_ref, 'release-please--') && (
+    (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
+    (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
 
 jobs:
   changes:
     name: Classify changes
-    if: github.event.pull_request.draft != true
+    # A metadata-only event skips this job, so every job that needs it skips too.
+    if: >-
+      github.event.pull_request.draft != true && !(
+      github.event_name == 'pull_request' &&
+      !startsWith(github.head_ref, 'release-please--') && (
+      (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
+      (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -236,7 +257,7 @@ jobs:
       - name: List the changed files
         id: changed
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: sjors-agentic/ci-workflows/actions/changed-files@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+        uses: sjors-agentic/ci-workflows/actions/changed-files@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
 
       # Which platform legs `rust-os` runs: each leg whose surface units, a root config
       # file, a lockfile, a workflow or an unknown path the change touches. macOS never runs
@@ -2193,7 +2214,7 @@ jobs:
 
   # The shared static-checks block (sjors-agentic/ci-workflows docs/static-checks.md): the
   # supply-chain and workflow-security parts in one job, so a run pays for one runner and
-  # one checkout. Its secrets-scan part is on: ci-workflows v3.8.0 runs the gitleaks history
+  # one checkout. Its secrets-scan part is on: ci-workflows v3.10.0 runs the gitleaks history
   # scan first after the shared setup, then the supply-chain and security parts, so a
   # timeout in either cannot hide the secret-specific result. It runs on every pull request, merge-group entry and manual
   # dispatch; a push to main skips it, because the merge group scanned the same tree. The
@@ -2213,7 +2234,7 @@ jobs:
     name: Static checks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
     # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
       contents: read
@@ -2255,7 +2276,7 @@ jobs:
     name: Hygiene
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/hygiene.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/hygiene.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
     permissions:
       contents: read
     with:
@@ -2289,7 +2310,7 @@ jobs:
     if: >-
       ${{ !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
     permissions:
       contents: read
       security-events: write
@@ -2335,8 +2356,13 @@ jobs:
       - rust-os
       - action-contract
       - docs-site
-    if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+    if: >-
+      ${{ always() && github.event_name != 'push' && !(
+      github.event_name == 'pull_request' &&
+      !startsWith(github.head_ref, 'release-please--') && (
+      (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
+      (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy'))) }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}
@@ -2345,6 +2371,30 @@ jobs:
       stages: ${{ needs.changes.outputs.stages }}
       # The heavy tier verdict runs inside the verdict job, so a run starts no heavy-gate job.
       # No `bot-login`: no PR counts as a release PR here, because the heavy tier runs on a
-      # dispatch only and a release PR skips it. The PR title check stays in pr-title.yml: it
-      # must rerun on a retitle (`edited`), and test.yml must not.
+      # dispatch only and a release PR skips it. The title check is folded in: a title edit is
+      # a real run (one affected-only run per retitle), and a body edit or label carries the
+      # verdict through `ci-gate-carry`, which re-checks the title with the same inputs.
+      # pr-title.yml stays for now because the ruleset still requires `pr-title / check`.
       heavy-gate: true
+      pr-title: true
+      pr-title-scope-pattern: '[^()\s]+'
+
+  # The metadata-only twin of `ci-gate` (sjors-agentic/ci-workflows docs/ci-gate-carry.md). It
+  # runs on exactly the events where `ci-gate` does not, is named `ci-gate` so its context is
+  # `ci-gate / verdict`, and carries the newest real run's verdict for the head, with the
+  # title re-checked. Never rename it to `ci-gate / verdict`: a skipped job of that name would
+  # count as a pass. It alone gets `actions: read` and `pull-requests: read`.
+  ci-gate-carry:
+    name: ci-gate
+    if: >-
+      ${{ github.event_name == 'pull_request' &&
+      !startsWith(github.head_ref, 'release-please--') && (
+      (github.event.action == 'edited' && !github.event.changes.title && !github.event.changes.base) ||
+      (github.event.action == 'labeled' && github.event.label.name != 'ci:heavy')) }}
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate-carry.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
+    permissions:
+      actions: read
+      pull-requests: read
+    with:
+      pr-title: true
+      pr-title-scope-pattern: '[^()\s]+'

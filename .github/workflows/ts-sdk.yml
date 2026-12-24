@@ -71,7 +71,7 @@ jobs:
       - name: List the changed files
         id: changed
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: sjors-agentic/ci-workflows/actions/changed-files@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+        uses: sjors-agentic/ci-workflows/actions/changed-files@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
 
       # An SDK path is a root file, a workflow, an action, a script or a crate, package or
       # schema of the SDK (scripts/ci/ts_sdk_paths.py). An unreadable list runs the SDK jobs.

@@ -39,7 +39,7 @@ concurrency:
 jobs:
   diff:
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft != true }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/mutation.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/mutation.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
     permissions:
       contents: read
     with:
@@ -49,7 +49,7 @@ jobs:
 
   full:
     if: ${{ github.event_name != 'pull_request' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/mutation.yml@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf # v3.8.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/mutation.yml@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60 # v3.10.0
     permissions:
       contents: read
     with:

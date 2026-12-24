@@ -283,7 +283,7 @@ jobs:
       version: "0.14.0"
       enable-cache: false
 
-   # ci-workflows v3.8.0 package-contents (docs/package-contents.md): the same check the
+   # ci-workflows v3.10.0 package-contents (docs/package-contents.md): the same check the
    # publish-pypi action runs, on the built dist before the upload. It reads the archives only.
    - name: Check the distributions ship no agent or tooling path
      env:
@@ -292,7 +292,7 @@ jobs:
       PYTHONPATH: ""
      run: >-
       uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-      --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+      --from git+https://github.com/sjors-agentic/ci-workflows@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60
       python -m ciwf.package_contents dists
 
    - name: Publish
@@ -345,7 +345,7 @@ jobs:
       version: "0.14.0"
       enable-cache: false
 
-   # ci-workflows v3.8.0 package-contents (docs/package-contents.md): the same check the
+   # ci-workflows v3.10.0 package-contents (docs/package-contents.md): the same check the
    # publish-pypi action runs, on the built dist before the upload. It reads the archives only.
    - name: Check the distributions ship no agent or tooling path
      env:
@@ -354,7 +354,7 @@ jobs:
       PYTHONPATH: ""
      run: >-
       uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
-      --from git+https://github.com/sjors-agentic/ci-workflows@63a8cb9af0ad46cc45a2ea78c8176a1be8b8cbdf
+      --from git+https://github.com/sjors-agentic/ci-workflows@4ccdc9afefeb4928fd25af620fa42bf3f47bcd60
       python -m ciwf.package_contents dists
 
    - name: Publish
