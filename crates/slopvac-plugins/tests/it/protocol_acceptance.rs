@@ -37,12 +37,6 @@
 //! `the_corpus_is_well_formed`, so no case drops out of either run.
 #![cfg(unix)]
 
-#[expect(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "shared test support: a panic is a failed test"
-)]
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::BufReader;

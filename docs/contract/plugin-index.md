@@ -183,11 +183,11 @@ An entry in an index, in any index, is a claim. Adding an index leaves the key p
 These tests run the cases:
 
 - `tests/contract/test_schemas.py`, the schema harness: I1 and I2, and the check that the schema accepts each document of the `reader-only/` corpus.
-- `crates/slopvac-plugins/tests/index.rs`: I3 to I9, and I1 and I2 again against the reader, and I28 with the corpus directory `schemas/v3/conformance/plugin-index/reader-only/`. Its `cases.toml` maps each file to the exact pointer where the reader fails.
+- `crates/slopvac-plugins/tests/it/index.rs`: I3 to I9, and I1 and I2 again against the reader, and I28 with the corpus directory `schemas/v3/conformance/plugin-index/reader-only/`. Its `cases.toml` maps each file to the exact pointer where the reader fails.
 - `crates/slopvac-config` (`tests/index.rs`, `tests/index_load.rs` and the corpus): the config parts of I13, I23, I25 and I26.
-- `crates/slopvac-plugins/tests/index_signed.rs`: I10 to I12, with test keys in place of the compiled ones, and the cache and search parts of I11 and I12.
-- `crates/slopvac-plugins/tests/index_cache.rs`: I15 to I18 and I24.
-- `crates/slopvac-plugins/tests/index_fetch.rs`: I20 to I22 and I27.
-- `crates/slopvac/tests/plugins.rs`: I13, I14 and the offline cases of I21, through `slopvac plugins search`.
+- `crates/slopvac-plugins/tests/it/index_signed.rs`: I10 to I12, with test keys in place of the compiled ones, and the cache and search parts of I11 and I12.
+- `crates/slopvac-plugins/tests/it/index_cache.rs`: I15 to I18 and I24.
+- `crates/slopvac-plugins/tests/it/index_fetch.rs`: I20 to I22 and I27.
+- `crates/slopvac/tests/it/plugins.rs`: I13, I14 and the offline cases of I21, through `slopvac plugins search`.
 
 I19 has no test of its own, because no index code path reads or writes the key policy (section 10).

@@ -6,11 +6,9 @@
     reason = "test code: a panic is a failed test"
 )]
 
-#[path = "../../../slopvac-plugins/tests/it/signed_fixture/mod.rs"]
-mod signed_fixture;
+use crate::signed_fixture;
 
-#[path = "../../../slopvac-plugins/tests/it/plugins_output/mod.rs"]
-mod plugins_output;
+use crate::plugins_output;
 
 use assert_cmd::Command;
 use predicates::prelude::*;

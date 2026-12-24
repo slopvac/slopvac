@@ -19,6 +19,10 @@
 //! The `repo-config` fixture takes its config from `slopvac-migrate`'s copy of this repository's
 //! 2.x config, `crates/slopvac-migrate/tests/fixtures/repo-2x.toml`, so the two cannot drift.
 
+#[allow(
+    clippy::module_inception,
+    reason = "the release gate and the nextest profiles select these tests by the module name"
+)]
 mod migration_e2e {
     use std::collections::{BTreeMap, BTreeSet};
     use std::ffi::OsString;

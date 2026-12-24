@@ -21,8 +21,7 @@
     reason = "test code: a panic is a failed test, and a skip says why on the test output"
 )]
 
-#[path = "../../../slopvac-plugins/tests/it/pyenv/wheel_fixture/mod.rs"]
-mod wheel_fixture;
+use crate::wheel_fixture;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;

@@ -392,6 +392,36 @@ def test_the_agents_unit_selects_only_the_deep_project_test_of_its_binary():
     )
 
 
+# cargo metadata's test targets of slopvac-plugins: the consolidated `it` binary and the
+# harness-free `launcher_installed`, which brings its own `main` and lists two checks.
+PLUGIN_TARGETS = ["it", "launcher_installed"]
+
+
+@pytest.mark.parametrize("name", ["macos-arm64", "linux-x64-musl", "linux-arm64-musl"])
+def test_a_whole_package_unit_builds_every_real_target_and_selects_the_launcher_checks(name):
+    leg = SURFACE.LEGS[name]
+    assert SURFACE.Unit("slopvac-plugins") in leg.units
+    tests_of = {n: [] for n in EXPECTED_PACKAGES[name]} | {"slopvac-plugins": PLUGIN_TARGETS}
+    _, built, filterset = parse_selection(SURFACE.selection(leg, tests_of))
+    assert {"it", "launcher_installed"} <= set(built)
+    # `package()` matches every binary of the package, the launcher's two checks included.
+    assert "(package(slopvac-plugins))" in filterset.split(" | ")
+    assert "launcher_installed::" not in filterset
+
+
+def test_a_named_real_target_of_a_consolidated_crate_keeps_its_name():
+    real = PLUGIN_TARGETS
+    assert SURFACE.cargo_target("slopvac-plugins", "launcher_installed", real) == "launcher_installed"
+    assert SURFACE.binary_id("slopvac-plugins", "launcher_installed", real) == (
+        "binary_id(slopvac-plugins::launcher_installed)"
+    )
+    assert SURFACE.cargo_target("slopvac-plugins", "host", real) == "it"
+    assert SURFACE.binary_id("slopvac-plugins", "host", real) == (
+        "(binary_id(slopvac-plugins::it) & test(/^host::/))"
+    )
+    assert SURFACE.cargo_target("slopvac-agents", "setup_safety", ["setup_safety"]) == "setup_safety"
+
+
 def git(repo: Path, *args: str) -> str:
     env = {
         "GIT_AUTHOR_NAME": "t",

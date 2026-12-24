@@ -372,6 +372,8 @@ docs-site:
   - '.lychee.toml'
   - 'scripts/docs/**'
   - 'scripts/ci/check_site_links.sh'
+  # The lychee install that the link checks run.
+  - 'scripts/ci/install_lychee.sh'
   - 'tests/docs/**'
   # The theme test runs in the Playwright image that this pin and a11y.yml name.
   - 'tests/a11y/package.json'

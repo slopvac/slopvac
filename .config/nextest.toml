@@ -509,13 +509,13 @@ not test(/^perf_budget::/) & not (
   (binary_id(slopvac::it) & test(=conformance_versions::conformance::each_removed_2x_option_fails_with_an_error_and_exit_2)) |
   (binary_id(slopvac::it) & test(/^managed_python::live_/)) |
   ((binary_id(slopvac::it) & test(/^hooks_s3_reporter::/)) & not (
-    test(=a_listed_reporter_selected_by_format_renders_the_run_with_its_options) |
-    test(=an_unlisted_reporter_pick_stops_before_any_spawn) |
-    test(=a_listed_reporter_of_an_untrusted_plugin_stops_before_any_spawn) |
-    test(=standard_output_is_the_escaped_output) |
-    test(=out_writes_the_output_byte_for_byte) |
-    test(=open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
-    test(=a_failed_render_exits_2_and_creates_and_changes_no_out_file)
+    test(=hooks_s3_reporter::a_listed_reporter_selected_by_format_renders_the_run_with_its_options) |
+    test(=hooks_s3_reporter::an_unlisted_reporter_pick_stops_before_any_spawn) |
+    test(=hooks_s3_reporter::a_listed_reporter_of_an_untrusted_plugin_stops_before_any_spawn) |
+    test(=hooks_s3_reporter::standard_output_is_the_escaped_output) |
+    test(=hooks_s3_reporter::out_writes_the_output_byte_for_byte) |
+    test(=hooks_s3_reporter::open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
+    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file)
   )) |
   (binary_id(slopvac::it) & test(=doctor::stored_trust_text_is_validated_before_it_is_printed)) |
   (binary_id(slopvac::it) & test(=explain_config_json::an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |

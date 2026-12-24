@@ -212,8 +212,9 @@ jobs:
         run: >-
           cargo insta test --check --unreferenced=reject --test-runner nextest
           -p slopvac-engine -p slopvac-rules
-          --test it --test core_rules
-          -- -E 'binary_id(slopvac-rules::core_rules) | test(/^golden::/) | test(/^token_spans::/)'
+          --test it --test core_rules --test token_spans
+          -- -E 'binary_id(slopvac-rules::core_rules) | binary_id(slopvac-rules::token_spans) |
+          (binary_id(slopvac-engine::it) & test(/^golden::/))'
 
       - name: Upload JUnit report
         if: always()

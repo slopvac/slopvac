@@ -62,7 +62,7 @@ def test_a_change_to_crate_sources_selects_those_crates(paths, expected):
     [
         # Adding `features = ["preserve_order"]` to serde_json here unifies the feature into
         # every crate's build, so slopvac-plugins' reporter reorders its JSON keys and its
-        # raw-frame golden fails (crates/slopvac-plugins/tests/host_wire.rs), yet
+        # raw-frame golden fails (crates/slopvac-plugins/tests/it/host_wire.rs), yet
         # rdeps(=slopvac-schemas) leaves slopvac-plugins out.
         "crates/slopvac-schemas/Cargo.toml",
         "crates/slopvac-update/Cargo.toml",

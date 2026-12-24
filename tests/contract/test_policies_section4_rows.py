@@ -1,6 +1,7 @@
 """Every row of the policies.md section 4 conformance table has a marked Rust test.
 
-The release gate's `conformance` item runs `test(/^conformance::/)`. A row counts only when a
+The release gate's `conformance` item runs the tests under `conformance::`, after at most one
+leading module, the file module of an `it` binary (scripts/release_gate.py `_module_tests`). A row counts only when a
 test inside a `mod conformance { ... }` block carries the doc line `/// Conformance: <ID>`. The
 row IDs come from the section 4 table itself, so a new row needs a marked test at once, and a
 marker that names an ID the table does not have is stale. A row that no test proves yet is on
@@ -743,6 +744,26 @@ def test_a_tag_in_a_crate_without_test_discovery_does_not_count(tmp_path: Path) 
     manifest = '[package]\nname = "demo"\nautotests = false\n'
     files = {"crates/demo/Cargo.toml": manifest, "crates/demo/tests/demo.rs": _ONE}
     assert _target_tree(tmp_path, files).rows_without_a_test == ["N1"]
+
+
+def test_a_tag_in_a_declared_module_counts_and_one_in_an_undeclared_sibling_does_not(
+    tmp_path: Path,
+) -> None:
+    manifest = (
+        '[package]\nname = "demo"\nautotests = false\n\n'
+        '[[test]]\nname = "it"\npath = "tests/it/main.rs"\n'
+    )
+    files = {
+        "crates/demo/Cargo.toml": manifest,
+        "crates/demo/tests/it/main.rs": "mod a;\n",
+        "crates/demo/tests/it/a.rs": _ONE,
+        "crates/demo/tests/it/b.rs": _ONE,
+    }
+    problems = _target_tree(tmp_path, files)
+    assert problems.rows_without_a_test == []
+    assert problems.markers_that_do_not_count == [
+        f"crates/demo/tests/it/b.rs:4 t: {rust_markers.NOT_A_TARGET}"
+    ]
 
 
 def test_every_marker_in_the_repository_counts() -> None:

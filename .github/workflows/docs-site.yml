@@ -82,13 +82,14 @@ jobs:
           git fetch --no-tags --depth=50 origin "$BASE_SHA" "$GITHUB_SHA"
           if ! base=$(git merge-base HEAD "$BASE_SHA"); then echo "::error::no merge base"; exit 1; fi
           echo "SLOPVAC_DOCS_BASE_REF=$base" >> "$GITHUB_ENV"
-      # install-action downloads the release archive with its own retries on transient HTTP errors
-      # and checks the archive against the digest it pins, so a failed download is not a failed
-      # job. The version matches test.yml's `cargo binstall lychee@0.24.2`.
+      # scripts/ci/install_lychee.sh downloads the pinned release archive with curl's retries on
+      # transient errors, checks it against the SHA-256 it pins before tar reads it and fails on a
+      # mismatch. The version matches test.yml's `cargo binstall lychee@0.24.2`.
       - name: Install lychee
-        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
-        with:
-          tool: lychee@0.24.2
+        run: |
+          set -euo pipefail
+          scripts/ci/install_lychee.sh "$RUNNER_TEMP/lychee-bin"
+          echo "$RUNNER_TEMP/lychee-bin" >> "$GITHUB_PATH"
       # The deploy build (docs-deploy.yml, upload set) needs nextest for the gate tests below.
       - name: Install cargo-nextest
         if: github.event_name != 'push' || inputs.upload

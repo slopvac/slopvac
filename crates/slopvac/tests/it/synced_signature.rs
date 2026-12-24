@@ -7,8 +7,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
-#[path = "../../../slopvac-plugins/tests/it/signed_fixture/mod.rs"]
-mod signed_fixture;
+use crate::signed_fixture;
 
 use std::collections::BTreeMap;
 use std::fs;

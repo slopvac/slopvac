@@ -1,5 +1,5 @@
 # Generated from crates/slopvac/src/report/fields.rs. Do not edit by hand.
-# Regenerate with: SLOPVAC_UPDATE_FORMS=1 cargo test -p slopvac --test report_forms
+# Regenerate with: SLOPVAC_UPDATE_FORMS=1 cargo test -p slopvac --test it -- report_forms::
 name: "Slop tagged incorrectly"
 description: "Report a finding with the wrong rule, severity, or span."
 title: "[mis-tagged]: "

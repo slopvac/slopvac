@@ -1,7 +1,7 @@
 """The revocation-list publisher and its workflow.
 
 The script's output is also verified by the real verifier in
-``crates/slopvac-plugins/tests/revoke.rs``.
+``crates/slopvac-plugins/tests/it/revoke.rs``.
 """
 
 from __future__ import annotations

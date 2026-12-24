@@ -10,8 +10,7 @@
 )]
 #![cfg(unix)]
 
-#[path = "../../../../test-support/child_writer.rs"]
-mod child_writer;
+use crate::child_writer;
 
 use assert_cmd::Command;
 use predicates::prelude::*;

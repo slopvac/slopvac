@@ -11,12 +11,6 @@
     reason = "test code: a panic is a failed test"
 )]
 
-#[expect(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "shared test support: a panic is a failed test"
-)]
 use crate::common;
 
 use std::sync::{Arc, Barrier};

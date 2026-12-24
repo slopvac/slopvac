@@ -4,7 +4,7 @@
 //! The input is a `slopvac_fuzz::bundle::Bundle`. Its `document` file feeds `Index::parse`.
 //! Its `manifest` file is read as an OCI manifest, and its `statement`, `minisig` and
 //! `document` files feed `verify_index` with the first test key of
-//! `crates/slopvac-plugins/tests/signed_fixture/mod.rs` and with the compiled plugins key, each
+//! `crates/slopvac-plugins/tests/it/signed_fixture/mod.rs` and with the compiled plugins key, each
 //! under no floor, a low floor and a high floor, with a signed revocation list that revokes
 //! nothing. The seeds `crates-plugins-signed-fixture-primary-*` are signed by the test key, so
 //! the stages after the signature run. A mutation of a signed part breaks the signature, so

@@ -17,12 +17,6 @@
 //! a batch may add to the request, so it must equal the request with no documents exactly.
 #![cfg(unix)]
 
-#[expect(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "shared test support: a panic is a failed test"
-)]
 use crate::common;
 
 use std::fs;

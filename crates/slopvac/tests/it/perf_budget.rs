@@ -26,6 +26,10 @@
 )]
 
 // Owner exception 2026-12-21: the only wall-clock tests; release gate only (the nextest perf profile), never on pull requests.
+#[allow(
+    clippy::module_inception,
+    reason = "the release gate and the nextest profiles select these tests by the module name"
+)]
 mod perf_budget {
     use std::fmt::Write as _;
     use std::fs;

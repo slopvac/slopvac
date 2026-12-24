@@ -395,7 +395,7 @@ uv run python -m evals run --available --cache evals/.cache --out evals/.cache/r
 uv run python -m evals gate evals/.cache/results/latest.json --baseline evals/baselines/python.json --mode report   # or --mode enforce to fail
 ```
 
-Report mode is the default and prints the table. `task -x eval-ratchet MODE=enforce` (exit 1; plain `task` reports 201) or `--mode enforce` fails the run on a regression. The repository variable `SLOPVAC_EVALS_GATE` no longer has an effect in CI. Rule accuracy in CI is guarded by the Rust ratchet below: `crates/slopvac-engine/tests/it/accuracy.rs` against `evals/baselines/rust.json`, run by `task accuracy-baseline` to record it and `cargo nextest run -p slopvac-engine --test accuracy` to check it. The `ci-pr` nextest profile (`.config/nextest.toml:127`) excludes it, so an ordinary PR does not run it. It runs on a PR with the `ci:heavy` label (`heavy` job in `test.yml`, `--profile ci` in `heavy.yml`), nightly and at every release candidate. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
+Report mode is the default and prints the table. `task -x eval-ratchet MODE=enforce` (exit 1; plain `task` reports 201) or `--mode enforce` fails the run on a regression. The repository variable `SLOPVAC_EVALS_GATE` no longer has an effect in CI. Rule accuracy in CI is guarded by the Rust ratchet below: `crates/slopvac-engine/tests/it/accuracy.rs` against `evals/baselines/rust.json`, run by `task accuracy-baseline` to record it and `cargo nextest run -p slopvac-engine --test it -E 'test(/^accuracy::/)'` to check it. The `ci-pr` nextest profile (`.config/nextest.toml:127`) excludes it, so an ordinary PR does not run it. It runs on a PR with the `ci:heavy` label (`heavy` job in `test.yml`, `--profile ci` in `heavy.yml`), nightly and at every release candidate. The run is deterministic for a given engine and corpus, and a baseline from another manifest is rejected with exit 2. After a corpus or label change, rebuild the baseline in the same pull request and say why.
 
 ### Rust ratchet
 
@@ -412,7 +412,7 @@ It applies the rules above with these differences:
 - Precision is gated for a rule with at least 20 adjudicated true positives, which is one rule.
 
 ```sh
-cargo nextest run -p slopvac-engine --test accuracy   # check against the baseline
+cargo nextest run -p slopvac-engine --test it -E 'test(/^accuracy::/)'   # check against the baseline
 task accuracy-baseline                                # record it again, from a clean checkout
 ```
 

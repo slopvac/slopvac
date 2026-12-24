@@ -1,7 +1,7 @@
 """The ``guides/validation-plugins.md`` page, rendered from ``examples/validation-plugins/index.toml``.
 
 The table lists every validation plugin with its type, language, hook kind, sentinel, refusal and
-the walk-through cards it serves. ``crates/slopvac/tests/validation_plugins.rs`` runs the same
+the walk-through cards it serves. ``crates/slopvac/tests/it/validation_plugins.rs`` runs the same
 index entry by entry, so the page lists only what the tests run.
 """
 

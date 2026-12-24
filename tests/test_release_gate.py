@@ -21,20 +21,26 @@ sys.modules[SPEC.name] = gate
 SPEC.loader.exec_module(gate)
 
 NEXTEST = ["cargo", "nextest", "run", "--workspace", "--no-tests=fail", "-E"]
+
+
+def module_tests(prefix: str) -> str:
+    """The gate's filterset for a module prefix, after at most one leading module."""
+    return f"test(/^([a-z0-9_]+::)?{prefix}/)"
+
 COMMANDS = {
-    "golden": [*NEXTEST, "test(/^golden::/)"],
-    "accuracy": [*NEXTEST, "test(/^accuracy::/)"],
-    "compat-preserve": [*NEXTEST, "test(/^compat::preserve/)"],
+    "golden": [*NEXTEST, module_tests("golden::")],
+    "accuracy": [*NEXTEST, module_tests("accuracy::")],
+    "compat-preserve": [*NEXTEST, module_tests("compat::preserve")],
     "compat-preserve-python": ["python3", "-m", "pytest", "-q", "-m", "compat"],
-    "conformance": [*NEXTEST, "test(/^conformance::/)"],
+    "conformance": [*NEXTEST, module_tests("conformance::")],
     "conformance-sdk": ["python3", "-m", "pytest", "-q", "-m", "conformance"],
     "html-snapshots": [
         *NEXTEST,
         "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
     ],
     "conformance-contract": ["python3", "-m", "pytest", "-q", "tests/contract"],
-    "migration-e2e": [*NEXTEST, "test(/^migration_e2e::/)"],
-    "perf-budgets": [*NEXTEST, "test(/^perf_budget::/)"],
+    "migration-e2e": [*NEXTEST, module_tests("migration_e2e::")],
+    "perf-budgets": [*NEXTEST, module_tests("perf_budget::")],
     "perf-installed-binary": [
         "python3",
         "scripts/perf/binary_bench.py",
@@ -750,7 +756,7 @@ def test_commands_only_exits_two_when_a_tool_is_missing(commands_only_cli, monke
 
 def test_commands_only_still_rejects_a_tampered_command(commands_only_cli):
     shipped = (gate.REPO_ROOT / "scripts" / "release-gate.toml").read_text("utf-8")
-    tampered = shipped.replace('"test(/^golden::/)"', '"test(/^nothing::/)"')
+    tampered = shipped.replace(f'"{module_tests("golden::")}"', '"test(/^nothing::/)"')
     assert tampered != shipped
     code, rows, calls = commands_only_cli(config=tampered)
     statuses = {r["id"]: r["status"] for r in rows}

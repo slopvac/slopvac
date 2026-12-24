@@ -10,8 +10,7 @@
 )]
 #![cfg(unix)]
 
-#[path = "../../../../test-support/child_writer.rs"]
-mod child_writer;
+use crate::child_writer;
 
 use std::path::Path;
 use std::time::Duration;

@@ -13,12 +13,6 @@
 //! text is intended, and review the diff of the `.snap` file.
 #![cfg(unix)]
 
-#[expect(
-    clippy::expect_used,
-    clippy::panic,
-    clippy::unwrap_used,
-    reason = "shared test support: a panic is a failed test"
-)]
 use crate::acceptance;
 
 use std::collections::BTreeSet;

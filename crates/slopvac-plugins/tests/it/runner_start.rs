@@ -9,8 +9,7 @@
 
 use crate::common;
 
-#[path = "../../../../test-support/child_writer.rs"]
-mod child_writer;
+use crate::child_writer;
 
 use rstest::rstest;
 use slopvac_plugins::extract::{ExecSource, tree_hash_as};

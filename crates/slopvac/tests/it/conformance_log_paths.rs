@@ -81,40 +81,45 @@ mod conformance {
     /// Conformance: R3
     #[test]
     fn log_records_label_a_path_relative_to_the_root_or_as_external() {
-        let root = tempfile::tempdir().expect("project");
-        let outside = tempfile::tempdir().expect("outside");
-        let root_path = root.path().canonicalize().expect("canonical root");
-        let outside_path = outside.path().canonicalize().expect("canonical outside");
-        fs::write(root_path.join("slopvac.toml"), "schema_version = 3\n").unwrap();
-        fs::create_dir(root_path.join("docs")).unwrap();
-        fs::write(root_path.join("docs/in.md"), "# In\n").unwrap();
-        fs::write(outside_path.join("out.md"), "# Out\n").unwrap();
-        std::env::set_current_dir(&root_path).expect("enter the project");
+        // It changes the working directory, so it runs alone in a child process.
+        let name =
+            crate::test_name!("log_records_label_a_path_relative_to_the_root_or_as_external");
+        crate::own_process::in_own_process(name, || {
+            let root = tempfile::tempdir().expect("project");
+            let outside = tempfile::tempdir().expect("outside");
+            let root_path = root.path().canonicalize().expect("canonical root");
+            let outside_path = outside.path().canonicalize().expect("canonical outside");
+            fs::write(root_path.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+            fs::create_dir(root_path.join("docs")).unwrap();
+            fs::write(root_path.join("docs/in.md"), "# In\n").unwrap();
+            fs::write(outside_path.join("out.md"), "# Out\n").unwrap();
+            std::env::set_current_dir(&root_path).expect("enter the project");
 
-        let absolute_in = root_path.join("docs/in.md").display().to_string();
-        let absolute_out = outside_path.join("out.md").display().to_string();
-        let operands = ["docs/in.md", &absolute_in, "docs", &absolute_out];
-        let (documents, values) = trace_of(&operands);
+            let absolute_in = root_path.join("docs/in.md").display().to_string();
+            let absolute_out = outside_path.join("out.md").display().to_string();
+            let operands = ["docs/in.md", &absolute_in, "docs", &absolute_out];
+            let (documents, values) = trace_of(&operands);
 
-        // Each operand gets one record, in order, with the label the policy requires.
-        assert_eq!(
-            documents,
-            [
-                "\"docs/in.md\"",
-                "\"docs/in.md\"",
-                "\"docs\"",
-                "\"<external>/out.md\"",
-            ]
-        );
-        // No field of any record holds the absolute path of either directory.
-        for forbidden in [
-            root_path.display().to_string(),
-            outside_path.display().to_string(),
-        ] {
-            assert!(
-                values.iter().all(|v| !v.contains(&forbidden)),
-                "`{forbidden}` is in a record: {values:#?}"
+            // Each operand gets one record, in order, with the label the policy requires.
+            assert_eq!(
+                documents,
+                [
+                    "\"docs/in.md\"",
+                    "\"docs/in.md\"",
+                    "\"docs\"",
+                    "\"<external>/out.md\"",
+                ]
             );
-        }
+            // No field of any record holds the absolute path of either directory.
+            for forbidden in [
+                root_path.display().to_string(),
+                outside_path.display().to_string(),
+            ] {
+                assert!(
+                    values.iter().all(|v| !v.contains(&forbidden)),
+                    "`{forbidden}` is in a record: {values:#?}"
+                );
+            }
+        });
     }
 }

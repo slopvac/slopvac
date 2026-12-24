@@ -2,7 +2,6 @@
 //! `setup-output.schema.json`: every valid document passes, and every invalid one fails at the
 //! pointer that `invalid/cases.toml` names.
 
-#[expect(clippy::expect_used, reason = "test code: a panic is a failed test")]
 use crate::support;
 
 use std::collections::BTreeMap;

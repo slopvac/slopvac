@@ -233,11 +233,20 @@ mod conformance {
     }
 
     #[test]
-    fn stdout_is_flushed_before_the_notice_is_written() -> io::Result<()> {
+    fn stdout_is_flushed_before_the_notice_is_written() {
+        // `main_with_io` reads the working directory, and this test changes it. The crate's tests
+        // share one binary, which `cargo test` runs as threads of one process, so the body runs
+        // alone in a child process.
+        let name = crate::test_name!("stdout_is_flushed_before_the_notice_is_written");
+        crate::own_process::in_own_process(name, || {
+            flushed_before_the_notice().expect("the run completes");
+        });
+    }
+
+    #[expect(clippy::panic, reason = "test code: a panic is a failed test")]
+    fn flushed_before_the_notice() -> io::Result<()> {
         let cache = seeded_cache()?;
         let home = tempfile::tempdir()?;
-        // `main_with_io` reads the working directory. This is the only test here that runs in the
-        // test process rather than in the binary, so changing it cannot race another test.
         let fx = fixture()?;
         // Declared after `fx`, so it drops first and leaves the directory before it is removed.
         let _back = WorkingDir::enter(fx.work.path())?;

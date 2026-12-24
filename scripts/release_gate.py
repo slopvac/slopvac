@@ -60,6 +60,19 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 _PENDING = REPO_ROOT / "docs" / "contract" / "compat" / "pending.toml"
 
 _NEXTEST = ("cargo", "nextest", "run", "--workspace", "--no-tests=fail", "-E")
+
+
+def _module_tests(prefix: str) -> str:
+    """The nextest filterset for the tests whose name starts with `prefix`, in every crate.
+
+    A crate whose integration tests are one `it` binary names each test after its former file
+    first (`stdin::compat::preserve::...`), so the prefix may follow one module. Elsewhere it
+    starts the name, as before. The filter names no binary: nextest refuses a `binary()` that
+    matches none, as in a workspace without an `it` binary.
+    """
+    return f"test(/^([a-z0-9_]+::)?{prefix}/)"
+
+
 _PYTEST = ("python3", "-m", "pytest", "-q")
 # pytest's exit status when the selection matched no test.
 _PYTEST_NO_TESTS = 5
@@ -71,19 +84,19 @@ _SDK_CONFORMANCE = "conformance-sdk"
 # in a no-op, a looser filter or another runner. Items whose check does not
 # exist yet point at its future path and fail until it does.
 TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
-    "golden": (*_NEXTEST, "test(/^golden::/)"),
-    "accuracy": (*_NEXTEST, "test(/^accuracy::/)"),
-    "compat-preserve": (*_NEXTEST, "test(/^compat::preserve/)"),
+    "golden": (*_NEXTEST, _module_tests("golden::")),
+    "accuracy": (*_NEXTEST, _module_tests("accuracy::")),
+    "compat-preserve": (*_NEXTEST, _module_tests("compat::preserve")),
     _COMPAT_PYTHON: (*_PYTEST, "-m", "compat"),
-    "conformance": (*_NEXTEST, "test(/^conformance::/)"),
+    "conformance": (*_NEXTEST, _module_tests("conformance::")),
     _SDK_CONFORMANCE: (*_PYTEST, "-m", "conformance"),
     "html-snapshots": (
         *_NEXTEST,
         "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
     ),
     "conformance-contract": (*_PYTEST, "tests/contract"),
-    "migration-e2e": (*_NEXTEST, "test(/^migration_e2e::/)"),
-    "perf-budgets": (*_NEXTEST, "test(/^perf_budget::/)"),
+    "migration-e2e": (*_NEXTEST, _module_tests("migration_e2e::")),
+    "perf-budgets": (*_NEXTEST, _module_tests("perf_budget::")),
     "perf-installed-binary": (
         "python3",
         "scripts/perf/binary_bench.py",

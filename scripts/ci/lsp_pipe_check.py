@@ -82,7 +82,7 @@ SANDBOXES = ("bwrap", "none")
 # execute" and "not found", and 128 + n is how bubblewrap reports death by signal n.
 RESERVED_STATUS = 126
 # What `slopvac --version` prints starts with this (clap's `Command::new("slopvac")` and
-# `.version(...)` in `crates/slopvac/src/cli.rs`; `crates/slopvac/tests/output_failure.rs`
+# `.version(...)` in `crates/slopvac/src/cli.rs`; `crates/slopvac/tests/it/output_failure.rs`
 # asserts `slopvac ` in the output).
 VERSION_PREFIX = "slopvac "
 # Bytes of standard error quoted in a probe failure.

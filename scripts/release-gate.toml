@@ -5,6 +5,9 @@
 # nextest exit non-zero when a filter matches nothing, so an absent suite can't pass.
 # `run` must equal the trusted argv in `TRUSTED_COMMANDS` in the script, so a
 # change here needs the matching change there.
+# A module filter allows one leading module before its path. A crate whose integration tests
+# are one `it` binary names each test after its former file first
+# (`stdin::compat::preserve::...`); in every other binary the path starts the name.
 
 [beads]
 release_label = "release:3.0.0"
@@ -22,7 +25,7 @@ run = [
   "--workspace",
   "--no-tests=fail",
   "-E",
-  "test(/^golden::/)",
+  "test(/^([a-z0-9_]+::)?golden::/)",
 ]
 
 [[command]]
@@ -35,7 +38,7 @@ run = [
   "--workspace",
   "--no-tests=fail",
   "-E",
-  "test(/^accuracy::/)",
+  "test(/^([a-z0-9_]+::)?accuracy::/)",
 ]
 
 [[command]]
@@ -48,7 +51,7 @@ run = [
   "--workspace",
   "--no-tests=fail",
   "-E",
-  "test(/^compat::preserve/)",
+  "test(/^([a-z0-9_]+::)?compat::preserve/)",
 ]
 
 # pytest exits 5 when no test carries the marker. The gate allows that before a stable
@@ -70,7 +73,7 @@ run = [
   "--workspace",
   "--no-tests=fail",
   "-E",
-  "test(/^conformance::/)",
+  "test(/^([a-z0-9_]+::)?conformance::/)",
 ]
 
 # The Python SDK example plugin passes the conformance suite (policies.md section 4, V9).
@@ -108,7 +111,7 @@ run = [
   "--workspace",
   "--no-tests=fail",
   "-E",
-  "test(/^migration_e2e::/)",
+  "test(/^([a-z0-9_]+::)?migration_e2e::/)",
 ]
 
 [[command]]
@@ -121,7 +124,7 @@ run = [
   "--workspace",
   "--no-tests=fail",
   "-E",
-  "test(/^perf_budget::/)",
+  "test(/^([a-z0-9_]+::)?perf_budget::/)",
 ]
 
 [[command]]

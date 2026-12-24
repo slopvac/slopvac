@@ -1,16 +1,52 @@
 //! The integration tests of this crate, linked once: a module per former test file.
 //! A hoisted helper module is declared first.
 
+#[allow(
+    clippy::panic,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod binary_run;
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod gh_layout;
+#[allow(
+    clippy::format_push_string,
+    reason = "shared test support: it builds small fixture texts"
+)]
 mod hooks_s2_support;
 mod hooks_s4;
 mod hooks_s5;
 mod hooks_s6;
 mod isolated_home;
+mod own_process;
 mod review_plugin;
 mod stderr_mode;
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod support;
+
+// Shared with other crates' tests by path. Declared once here, so no module of the binary loads
+// the same file twice.
+#[path = "../../../../test-support/child_writer.rs"]
+mod child_writer;
+#[path = "../../../slopvac-plugins/tests/it/plugins_output/mod.rs"]
+#[allow(
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
+mod plugins_output;
+#[path = "../../../slopvac-plugins/tests/it/signed_fixture/mod.rs"]
+mod signed_fixture;
+#[path = "../../../slopvac-plugins/tests/it/pyenv/wheel_fixture/mod.rs"]
+mod wheel_fixture;
 
 mod agents_wire;
 mod characterize_lint_output;

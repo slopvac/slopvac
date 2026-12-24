@@ -5,7 +5,7 @@
 //! `crates/slopvac/src/report/fields.rs`:
 //!
 //! ```sh
-//! SLOPVAC_UPDATE_FORMS=1 cargo test -p slopvac --test report_forms
+//! SLOPVAC_UPDATE_FORMS=1 cargo test -p slopvac --test it -- report_forms::
 //! ```
 
 use std::fs;
@@ -35,7 +35,7 @@ fn committed_issue_forms_equal_the_generated_ones() {
     }
     assert!(
         stale.is_empty(),
-        "stale issue forms: {stale:?}. Regenerate with SLOPVAC_UPDATE_FORMS=1 cargo test -p slopvac --test report_forms"
+        "stale issue forms: {stale:?}. Regenerate with SLOPVAC_UPDATE_FORMS=1 cargo test -p slopvac --test it -- report_forms::"
     );
 }
 

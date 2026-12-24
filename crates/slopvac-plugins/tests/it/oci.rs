@@ -6,8 +6,7 @@
 )]
 
 #[cfg(unix)]
-#[path = "../../../../test-support/child_writer.rs"]
-mod child_writer;
+use crate::child_writer;
 use crate::log_capture;
 use crate::oci_server;
 #[cfg(unix)]

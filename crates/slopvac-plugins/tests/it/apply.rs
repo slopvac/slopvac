@@ -3,11 +3,6 @@
 //! and H22 (`docs/contract/plugin-protocol.md` section 12.1).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
-#[expect(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "shared test support: a panic is a failed test"
-)]
 use crate::common;
 use crate::support;
 

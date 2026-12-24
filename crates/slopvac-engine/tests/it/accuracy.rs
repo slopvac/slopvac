@@ -17,6 +17,10 @@
     reason = "test code: it prints diagnostics to the test log"
 )]
 
+#[allow(
+    clippy::module_inception,
+    reason = "the release gate and the nextest profiles select these tests by the module name"
+)]
 mod accuracy {
     mod stats;
 

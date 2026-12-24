@@ -317,25 +317,37 @@ def workspace_targets() -> dict[str, list[str]]:
 
 
 # Crates whose integration tests are one binary, `it`, with a module per former test file
-# (`tests/it/<file>.rs`). A unit still names the file; the binary and the test path follow.
+# (`tests/it/<file>.rs`). A unit may still name the former file; its binary is `it` and its
+# tests sit under the file's module. A real cargo target of the crate, such as the harness-free
+# `launcher_installed` of slopvac-plugins, keeps its own name.
 CONSOLIDATED = frozenset({"slopvac", "slopvac-engine", "slopvac-plugins"})
 
 
-def cargo_target(package: str, target: str) -> str:
-    """The cargo target that holds the unit's `target`: `it` for a consolidated crate."""
-    return "it" if package in CONSOLIDATED and target not in ("lib", "it") else target
+def cargo_target(package: str, target: str, real: Iterable[str] = ()) -> str:
+    """The cargo target that holds a unit's named `target`.
+
+    `real` is the package's test targets from cargo metadata. Only a name that is not one of
+    them, in a consolidated crate, is a former file and maps to `it`.
+    """
+    if target == "lib" or target in real or package not in CONSOLIDATED:
+        return target
+    return "it"
 
 
-def binary_id(package: str, target: str) -> str:
+def binary_id(package: str, target: str, real: Iterable[str] = ()) -> str:
     if target == "lib":
         return f"binary_id({package})"
-    if cargo_target(package, target) != target:
+    if cargo_target(package, target, real) != target:
         return f"(binary_id({package}::it) & test(/^{target}::/))"
     return f"binary_id({package}::{target})"
 
 
 def selection(leg: Leg, tests_of: Mapping[str, Iterable[str]]) -> list[str]:
-    """The cargo nextest arguments that build and run exactly the leg's units."""
+    """The cargo nextest arguments that build and run exactly the leg's units.
+
+    A unit with no targets builds every test target cargo metadata lists, unchanged. Only a
+    target a unit names can be a former file of a consolidated crate.
+    """
     args: list[str] = []
     for name in packages(leg):
         args += ["-p", name]
@@ -343,15 +355,16 @@ def selection(leg: Leg, tests_of: Mapping[str, Iterable[str]]) -> list[str]:
     terms: list[str] = []
     for unit in leg.units:
         if unit.targets:
-            names = list(unit.targets)
-            term = " | ".join(binary_id(unit.package, t) for t in names)
+            real = list(tests_of.get(unit.package, ()))
+            names = [cargo_target(unit.package, t, real) for t in unit.targets]
+            term = " | ".join(binary_id(unit.package, t, real) for t in unit.targets)
         else:
             names = ["lib", *tests_of[unit.package]]
             term = f"package({unit.package})"
         if unit.tests:
             term = f"({term}) & {unit.tests}"
         terms.append(f"({term})")
-        targets.update(dict.fromkeys(cargo_target(unit.package, n) for n in names))
+        targets.update(dict.fromkeys(names))
     for name in targets:
         args += ["--lib"] if name == "lib" else ["--test", name]
     args += ["-E", " | ".join(terms)]

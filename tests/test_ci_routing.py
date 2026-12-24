@@ -243,6 +243,7 @@ def test_rust_class_runs_the_user_text_literal_coverage_test(path):
         "docs/site-lint.toml",
         ".lychee.toml",
         "scripts/ci/check_site_links.sh",
+        "scripts/ci/install_lychee.sh",
         "scripts/docs/build_site.py",
         "tests/docs/test_build.py",
         "schemas/v3/common.schema.json",
@@ -277,12 +278,12 @@ def test_the_docs_site_checks_links_at_the_root_base_and_the_subpath_base():
     steps = _docs_site_steps()
     names = [s.get("name") for s in steps]
     actions = [s for s in steps if s.get("name") == "Install lychee"]
-    # The install goes through the pinned install-action (SHA pin enforced by pinact), which
-    # retries a transient download error and checks the archive digest; the action's own
-    # `eval` of a glob or config-derived path is gone with the lychee action.
+    # The install runs scripts/ci/install_lychee.sh with its own pins: no action and no override
+    # of the URL or the digest. tests/test_install_lychee.py proves what the script checks.
     assert len(actions) == 1
-    assert actions[0]["uses"].startswith("taiki-e/install-action@")
-    assert actions[0]["with"]["tool"] == "lychee@0.24.2"
+    assert "uses" not in actions[0] and "env" not in actions[0]
+    assert 'scripts/ci/install_lychee.sh "$RUNNER_TEMP/lychee-bin"' in actions[0]["run"]
+    assert "LYCHEE_" not in actions[0]["run"]
     assert not any(s.get("uses", "").startswith("lycheeverse/") for s in steps)
     checks = [s for s in steps if "check_site_links.sh" in s.get("run", "")]
     assert [s["name"] for s in checks] == [
@@ -921,7 +922,7 @@ def test_the_generated_error_codes_file_routes_to_rust():
 
 
 def test_the_generated_rules_reference_routes_to_rust():
-    # crates/slopvac/tests/reference.rs compares the committed file in the Rust job.
+    # crates/slopvac/tests/it/reference.rs compares the committed file in the Rust job.
     assert in_class("rust", "docs/reference/rules.md")
 
 

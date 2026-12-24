@@ -14,8 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-#[path = "../../../slopvac-plugins/tests/it/pyenv/wheel_fixture/mod.rs"]
-mod wheel_fixture;
+use crate::wheel_fixture;
 
 const TO: &str = "oci://ghcr.io/acme/slopvac-acme";
 const KEY_ID: &str = "0123456789abcdef";

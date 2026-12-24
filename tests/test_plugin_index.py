@@ -267,7 +267,7 @@ def test_the_statement_binds_the_document_and_the_start_time(tmp_path: Path) -> 
 
 
 def test_the_golden_fixture_is_what_the_producer_writes() -> None:
-    # crates/slopvac-plugins/tests/index_publish.rs reads these files back through the
+    # crates/slopvac-plugins/tests/it/index_publish.rs reads these files back through the
     # Rust reader and verifier.
     built = pi.build(FIXTURE / "tree", FIXTURE / "snapshot")
     assert built.document == (FIXTURE / "plugin-index.json").read_bytes()

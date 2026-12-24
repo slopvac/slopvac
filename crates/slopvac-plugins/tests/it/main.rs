@@ -1,15 +1,62 @@
 //! The integration tests of this crate, linked once: a module per former test file.
 //! A hoisted helper module is declared first.
 
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod acceptance;
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod common;
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod log_capture;
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod oci_server;
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod plugins_output;
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod revocations;
 mod signed_fixture;
 mod stand_in;
+#[allow(
+    clippy::expect_used,
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "shared test support: a panic is a failed test"
+)]
 mod support;
+
+// Shared with other crates' tests by path. Declared once here, so no module of the binary loads
+// it twice.
+#[path = "../../../../test-support/child_writer.rs"]
+mod child_writer;
 
 mod add;
 mod apply;
