@@ -31,8 +31,8 @@ on:
   # `ci-gate-carry` reports `ci-gate / verdict` from the newest real run of the head.
   # A title or base edit, either of those two labels and every removed label run for real:
   # the pinned carry fails an `unlabeled` event (ci-workflows ci-gate-carry.yml, not_metadata_only).
-  # A fork PR runs for real too: the carry looks up runs in the head repository and fails a run
-  # that names no PR, which is what a fork's run is.
+  # A fork PR runs for real too: the carry lists runs in GITHUB_REPOSITORY, filters them by
+  # head_repository and fails a run that names no PR, which is what a fork's run is.
   pull_request:
     types: [opened, edited, synchronize, reopened, ready_for_review, converted_to_draft, labeled, unlabeled]
   push:
