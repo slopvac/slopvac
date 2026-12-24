@@ -85,12 +85,411 @@ exit: Some(2)
           ]
         }
       ],
-      "results": [],
+      "results": [
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "ok.md"
+                },
+                "region": {
+                  "endColumn": 4,
+                  "endLine": 1,
+                  "startColumn": 1,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "first-person plural: We  -- name the artifact instead of the vendor"
+          },
+          "ruleId": "core:prose-craft.first-person-plural",
+          "ruleIndex": 0
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "ok.md"
+                },
+                "region": {
+                  "endColumn": 9,
+                  "endLine": 1,
+                  "startColumn": 4,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "future tense: will  -- describe what it does now"
+          },
+          "ruleId": "core:prose-craft.future-tense",
+          "ruleIndex": 1
+        },
+        {
+          "fixes": [
+            {
+              "artifactChanges": [
+                {
+                  "artifactLocation": {
+                    "uri": "ok.md"
+                  },
+                  "replacements": [
+                    {
+                      "deletedRegion": {
+                        "endColumn": 16,
+                        "endLine": 1,
+                        "startColumn": 9,
+                        "startLine": 1
+                      },
+                      "insertedContent": {
+                        "text": "use"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "description": {
+                "text": "wordy: use 'use' instead of 'utilize'"
+              }
+            }
+          ],
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "ok.md"
+                },
+                "region": {
+                  "endColumn": 16,
+                  "endLine": 1,
+                  "startColumn": 9,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "wordy: use 'use' instead of 'utilize'"
+          },
+          "ruleId": "core:prose-craft.wordiness",
+          "ruleIndex": 2
+        },
+        {
+          "fixes": [
+            {
+              "artifactChanges": [
+                {
+                  "artifactLocation": {
+                    "uri": "ok.md"
+                  },
+                  "replacements": [
+                    {
+                      "deletedRegion": {
+                        "endColumn": 44,
+                        "endLine": 1,
+                        "startColumn": 33,
+                        "startLine": 1
+                      },
+                      "insertedContent": {
+                        "text": "to"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "description": {
+                "text": "Use \"to\" rather than \"in order to\"."
+              }
+            }
+          ],
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "ok.md"
+                },
+                "region": {
+                  "endColumn": 44,
+                  "endLine": 1,
+                  "startColumn": 33,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Use \"to\" rather than \"in order to\"."
+          },
+          "ruleId": "core:orwell.compound-preposition",
+          "ruleIndex": 3
+        },
+        {
+          "fixes": [
+            {
+              "artifactChanges": [
+                {
+                  "artifactLocation": {
+                    "uri": "ok.md"
+                  },
+                  "replacements": [
+                    {
+                      "deletedRegion": {
+                        "endColumn": 44,
+                        "endLine": 1,
+                        "startColumn": 33,
+                        "startLine": 1
+                      },
+                      "insertedContent": {
+                        "text": "to"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "description": {
+                "text": "wordy: use 'to' instead of 'in order to'"
+              }
+            }
+          ],
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "ok.md"
+                },
+                "region": {
+                  "endColumn": 44,
+                  "endLine": 1,
+                  "startColumn": 33,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "wordy: use 'to' instead of 'in order to'"
+          },
+          "ruleId": "core:prose-craft.wordiness",
+          "ruleIndex": 2
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "ok.md"
+                },
+                "region": {
+                  "endColumn": 53,
+                  "endLine": 1,
+                  "startColumn": 45,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "slop lexicon: leverage -- delete it or replace it with a measurable claim"
+          },
+          "ruleId": "core:prose-inflation.slop-lexicon",
+          "ruleIndex": 4
+        },
+        {
+          "fixes": [
+            {
+              "artifactChanges": [
+                {
+                  "artifactLocation": {
+                    "uri": "dir/a.md"
+                  },
+                  "replacements": [
+                    {
+                      "deletedRegion": {
+                        "endColumn": 24,
+                        "endLine": 1,
+                        "startColumn": 13,
+                        "startLine": 1
+                      },
+                      "insertedContent": {
+                        "text": "to"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "description": {
+                "text": "Use \"to\" rather than \"in order to\"."
+              }
+            }
+          ],
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "dir/a.md"
+                },
+                "region": {
+                  "endColumn": 24,
+                  "endLine": 1,
+                  "startColumn": 13,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "Use \"to\" rather than \"in order to\"."
+          },
+          "ruleId": "core:orwell.compound-preposition",
+          "ruleIndex": 3
+        },
+        {
+          "fixes": [
+            {
+              "artifactChanges": [
+                {
+                  "artifactLocation": {
+                    "uri": "dir/a.md"
+                  },
+                  "replacements": [
+                    {
+                      "deletedRegion": {
+                        "endColumn": 24,
+                        "endLine": 1,
+                        "startColumn": 13,
+                        "startLine": 1
+                      },
+                      "insertedContent": {
+                        "text": "to"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "description": {
+                "text": "wordy: use 'to' instead of 'in order to'"
+              }
+            }
+          ],
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "dir/a.md"
+                },
+                "region": {
+                  "endColumn": 24,
+                  "endLine": 1,
+                  "startColumn": 13,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "wordy: use 'to' instead of 'in order to'"
+          },
+          "ruleId": "core:prose-craft.wordiness",
+          "ruleIndex": 2
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "dir/a.md"
+                },
+                "region": {
+                  "endColumn": 33,
+                  "endLine": 1,
+                  "startColumn": 25,
+                  "startLine": 1
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "slop lexicon: leverage -- delete it or replace it with a measurable claim"
+          },
+          "ruleId": "core:prose-inflation.slop-lexicon",
+          "ruleIndex": 4
+        }
+      ],
       "tool": {
         "driver": {
           "informationUri": "https://github.com/slopvac/slopvac",
           "name": "slopvac",
-          "rules": [],
+          "rules": [
+            {
+              "helpUri": "https://slopvac.dev/v3/rules/prose-craft/first-person-plural/",
+              "id": "core:prose-craft.first-person-plural",
+              "properties": {
+                "category": "prose-craft",
+                "plugin": "core"
+              },
+              "shortDescription": {
+                "text": "first-person plural: We  -- name the artifact instead of the vendor"
+              }
+            },
+            {
+              "helpUri": "https://slopvac.dev/v3/rules/prose-craft/future-tense/",
+              "id": "core:prose-craft.future-tense",
+              "properties": {
+                "category": "prose-craft",
+                "plugin": "core"
+              },
+              "shortDescription": {
+                "text": "future tense: will  -- describe what it does now"
+              }
+            },
+            {
+              "helpUri": "https://slopvac.dev/v3/rules/prose-craft/wordiness/",
+              "id": "core:prose-craft.wordiness",
+              "properties": {
+                "category": "prose-craft",
+                "plugin": "core"
+              },
+              "shortDescription": {
+                "text": "wordy: use 'use' instead of 'utilize'"
+              }
+            },
+            {
+              "helpUri": "https://slopvac.dev/v3/rules/orwell/compound-preposition/",
+              "id": "core:orwell.compound-preposition",
+              "properties": {
+                "category": "orwell",
+                "plugin": "core"
+              },
+              "shortDescription": {
+                "text": "Use \"to\" rather than \"in order to\"."
+              }
+            },
+            {
+              "helpUri": "https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/",
+              "id": "core:prose-inflation.slop-lexicon",
+              "properties": {
+                "category": "prose-inflation",
+                "plugin": "core"
+              },
+              "shortDescription": {
+                "text": "slop lexicon: leverage -- delete it or replace it with a measurable claim"
+              }
+            }
+          ],
           "version": "[VERSION]"
         }
       }

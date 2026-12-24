@@ -13,7 +13,7 @@ exit: Some(2)
 <a class="skip" href="#findings">Skip to findings</a>
 <main>
 <h1>slopvac report</h1>
-<p class="fail"><strong>FAIL</strong> &mdash; 7 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0. slopvac [VERSION].</p>
+<p class="fail"><strong>FAIL</strong> &mdash; 7 documents, 9 findings (2 errors, 7 warnings, 0 suggestions), score 68.2. slopvac [VERSION].</p>
 <section class="panel"><h2>Notices</h2>
 <ul>
 <li>warning <code>config-unknown-rule</code>: project slopvac.toml:3:1: unknown rule &quot;no-such-rule-aa&quot;; use a rule id from `slopvac rules`</li>
@@ -30,9 +30,9 @@ exit: Some(2)
 <thead><tr><th scope="col">Document</th><th scope="col">Verdict</th><th scope="col">Score</th><th scope="col">Findings</th></tr></thead>
 <tbody>
 <tr><th scope="row">zz/zz.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
-<tr><th scope="row">ok.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">ok.md</th><td>FAIL</td><td>30.0</td><td>6</td></tr>
 <tr><th scope="row">good.docx</th><td>PASS</td><td>100.0</td><td>0</td></tr>
-<tr><th scope="row">dir/a.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
+<tr><th scope="row">dir/a.md</th><td>FAIL</td><td>60.0</td><td>3</td></tr>
 <tr><th scope="row">dir/b.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
 <tr><th scope="row">walk/w.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
 <tr><th scope="row">aa/aa.md</th><td>PASS</td><td>100.0</td><td>0</td></tr>
@@ -40,14 +40,37 @@ exit: Some(2)
 <details class="panel"><summary>zz/zz.md &mdash; PASS</summary>
 <p class="muted">No findings.</p>
 </details>
-<details class="panel"><summary>ok.md &mdash; PASS</summary>
-<p class="muted">No findings.</p>
+<details class="panel" open><summary>ok.md &mdash; FAIL</summary>
+<ul>
+<li>1 error(s), limit 0</li>
+<li>score 30.0, minimum 70.0</li>
+</ul>
+<table><caption>Findings in ok.md</caption>
+<thead><tr><th scope="col">Location</th><th scope="col">Severity</th><th scope="col">Rule</th><th scope="col">Message</th></tr></thead>
+<tbody>
+<tr><td>1:1</td><td>warning</td><td><code>core:prose-craft.first-person-plural</code></td><td>first-person plural: We  -- name the artifact instead of the vendor</td></tr>
+<tr><td>1:4</td><td>warning</td><td><code>core:prose-craft.future-tense</code></td><td>future tense: will  -- describe what it does now</td></tr>
+<tr><td>1:9</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: use &#39;use&#39; instead of &#39;utilize&#39;</td></tr>
+<tr><td>1:33</td><td>warning</td><td><code>core:orwell.compound-preposition</code></td><td>Use &quot;to&quot; rather than &quot;in order to&quot;.</td></tr>
+<tr><td>1:33</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: use &#39;to&#39; instead of &#39;in order to&#39;</td></tr>
+<tr><td>1:45</td><td>error</td><td><code>core:prose-inflation.slop-lexicon</code></td><td>slop lexicon: leverage -- delete it or replace it with a measurable claim</td></tr>
+</tbody></table>
 </details>
 <details class="panel"><summary>good.docx &mdash; PASS</summary>
 <p class="muted">No findings.</p>
 </details>
-<details class="panel"><summary>dir/a.md &mdash; PASS</summary>
-<p class="muted">No findings.</p>
+<details class="panel" open><summary>dir/a.md &mdash; FAIL</summary>
+<ul>
+<li>1 error(s), limit 0</li>
+<li>score 60.0, minimum 70.0</li>
+</ul>
+<table><caption>Findings in dir/a.md</caption>
+<thead><tr><th scope="col">Location</th><th scope="col">Severity</th><th scope="col">Rule</th><th scope="col">Message</th></tr></thead>
+<tbody>
+<tr><td>1:13</td><td>warning</td><td><code>core:orwell.compound-preposition</code></td><td>Use &quot;to&quot; rather than &quot;in order to&quot;.</td></tr>
+<tr><td>1:13</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: use &#39;to&#39; instead of &#39;in order to&#39;</td></tr>
+<tr><td>1:25</td><td>error</td><td><code>core:prose-inflation.slop-lexicon</code></td><td>slop lexicon: leverage -- delete it or replace it with a measurable claim</td></tr>
+</tbody></table>
 </details>
 <details class="panel"><summary>dir/b.md &mdash; PASS</summary>
 <p class="muted">No findings.</p>

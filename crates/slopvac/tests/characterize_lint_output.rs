@@ -3,11 +3,27 @@
 //! Slice 1 splits the lint pipeline's functions and must change no observable byte. Each case
 //! builds a tree, runs the installed binary on it, and compares standard output, standard
 //! error and the exit code, and for `--fix` the bytes of the fixed files, with a golden under
-//! `tests/fixtures/characterize/`. The goldens came from `main`'s binary, in the commit that
-//! added this file, and slice 1 changes none of them. `SLOPVAC_BLESS=1` rewrites them.
+//! `tests/fixtures/characterize/`. The goldens came from `main`'s binary, and slice 1 changes
+//! none of them.
 //!
-//! The deterministic cases run at `RAYON_NUM_THREADS=1` and `8`, and both runs must equal the
-//! golden. The plugin case whose scorer fails on its second call runs at one thread only.
+//! The comparison is on raw bytes. The only substitutions are the temporary root, shown as
+//! `[ROOT]`, and the crate version, shown as `[VERSION]`; nothing is decoded.
+//!
+//! The deterministic cases run at `RAYON_NUM_THREADS=1` and `8`; the two runs must agree byte
+//! for byte, and then equal the golden. The plugin case whose scorer fails on its second call
+//! runs at one thread only.
+//!
+//! To regenerate the goldens from the baseline binary, make a detached worktree of
+//! `origin/main` with `git worktree add --detach <dir> origin/main`. Copy this file into its
+//! `crates/slopvac/tests/`, and `fixtures/characterize/` and `fixtures/hooks/s2/` into its
+//! `crates/slopvac/tests/fixtures/`. Run `SLOPVAC_BLESS=1 cargo nextest run -p slopvac --test
+//! characterize_lint_output` there, then copy `fixtures/characterize/` back. The bless path
+//! writes a golden only after both thread counts agree.
+//!
+//! Why not Snapbox (`docs/testing-rust.md`): `snapbox::assert_data_eq!` normalizes line endings
+//! of text data, so bytes that differ only in `\r\n` against `\n` compare equal, and its
+//! `SNAPSHOTS=overwrite` rewrites a file on each call, so it cannot hold the write back until
+//! both thread counts have agreed. Both are requirements of this gate.
 //! What each case pins, and the mutation of `main` that turns it red, is in the PR of slice 1.
 #![allow(
     clippy::expect_used,
@@ -23,6 +39,7 @@ mod hooks_s2_support;
 use std::ffi::OsString;
 use std::fs;
 use std::io::Write as _;
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -50,9 +67,10 @@ struct Invocation<'a> {
 }
 
 impl Invocation<'_> {
-    /// Run at `threads` with a cleared environment, and render what the run gave. `root`, the
-    /// directory of the tree, is shown as `[ROOT]`, and the crate version as `[VERSION]`.
-    fn render(&self, threads: u8, root: &Path) -> String {
+    /// Run at `threads` with a cleared environment, and render what the run gave as bytes.
+    /// `root`, the directory of the tree, is shown as `[ROOT]`, and the crate version as
+    /// `[VERSION]`.
+    fn render(&self, threads: u8, root: &Path) -> Vec<u8> {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_slopvac"));
         cmd.current_dir(self.cwd)
             .args(self.args)
@@ -92,42 +110,74 @@ impl Invocation<'_> {
             }
         }
         let out = child.wait_with_output().expect("wait for slopvac");
-        let text = format!(
-            "args: {}\nexit: {:?}\n--- stdout\n{}--- stderr\n{}",
+        let mut bytes = format!(
+            "args: {}\nexit: {:?}\n--- stdout\n",
             self.args.join(" "),
             out.status.code(),
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr),
-        );
-        redact(&text, root)
+        )
+        .into_bytes();
+        bytes.extend_from_slice(&out.stdout);
+        bytes.extend_from_slice(b"--- stderr\n");
+        bytes.extend_from_slice(&out.stderr);
+        redact(&bytes, root)
     }
 }
 
-/// `text` with every spelling of `root` shown as `[ROOT]` and the crate version as
+/// `haystack` with every occurrence of `needle` replaced by `with`.
+fn replace_bytes(haystack: &[u8], needle: &[u8], with: &[u8]) -> Vec<u8> {
+    assert!(!needle.is_empty(), "an empty needle");
+    let mut out = Vec::with_capacity(haystack.len());
+    let mut rest = haystack;
+    while let Some(at) = rest.windows(needle.len()).position(|w| w == needle) {
+        out.extend_from_slice(&rest[..at]);
+        out.extend_from_slice(with);
+        rest = &rest[at + needle.len()..];
+    }
+    out.extend_from_slice(rest);
+    out
+}
+
+/// `bytes` with every spelling of `root` shown as `[ROOT]` and the crate version as
 /// `[VERSION]`, so a golden holds neither a temporary path nor the release.
-fn redact(text: &str, root: &Path) -> String {
-    let mut out = text.to_owned();
+fn redact(bytes: &[u8], root: &Path) -> Vec<u8> {
+    let mut out = bytes.to_vec();
     let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     for spelling in [canonical, root.to_path_buf()] {
-        out = out.replace(&*spelling.to_string_lossy(), "[ROOT]");
+        out = replace_bytes(&out, spelling.as_os_str().as_bytes(), b"[ROOT]");
     }
-    out.replace(env!("CARGO_PKG_VERSION"), "[VERSION]")
+    replace_bytes(&out, env!("CARGO_PKG_VERSION").as_bytes(), b"[VERSION]")
 }
 
-/// Compare `actual` with the golden `name`, or write it with `SLOPVAC_BLESS=1`.
-fn golden(name: &str, actual: &str) {
+/// The runs of a case, one per thread count, each from `run(threads)`.
+fn at_each_thread_count(run: impl Fn(u8) -> Vec<u8>) -> Vec<Vec<u8>> {
+    THREADS.iter().map(|&threads| run(threads)).collect()
+}
+
+/// Compare the `runs` of a case with the golden `name`. The runs must agree byte for byte
+/// first; with `SLOPVAC_BLESS=1` the golden is then written, otherwise compared.
+fn golden(name: &str, runs: &[Vec<u8>]) {
+    let (actual, rest) = runs.split_first().expect("at least one run");
+    for other in rest {
+        assert!(
+            other == actual,
+            "{name} differs between thread counts\n--- first\n{}\n--- other\n{}",
+            String::from_utf8_lossy(actual),
+            String::from_utf8_lossy(other)
+        );
+    }
     let path = goldens().join(format!("{name}.txt"));
     if std::env::var_os("SLOPVAC_BLESS").is_some_and(|v| v == "1") {
         fs::create_dir_all(goldens()).unwrap();
         fs::write(&path, actual).unwrap();
         return;
     }
-    let expected =
-        fs::read_to_string(&path).unwrap_or_else(|err| panic!("golden {}: {err}", path.display()));
+    let expected = fs::read(&path).unwrap_or_else(|err| panic!("golden {}: {err}", path.display()));
     assert!(
-        expected == actual,
-        "{name} differs from its golden {}\n--- golden\n{expected}\n--- actual\n{actual}",
-        path.display()
+        &expected == actual,
+        "{name} differs from its golden {}\n--- golden\n{}\n--- actual\n{}",
+        path.display(),
+        String::from_utf8_lossy(&expected),
+        String::from_utf8_lossy(actual)
     );
 }
 
@@ -177,7 +227,7 @@ impl Tree {
     }
 
     /// Run `args` in the working directory and render the run at `threads`.
-    fn run(&self, args: &[&str], threads: u8) -> String {
+    fn run(&self, args: &[&str], threads: u8) -> Vec<u8> {
         Invocation {
             cwd: &self.work(),
             home: &self.home(),
@@ -216,7 +266,8 @@ fn docx(text: &str) -> Vec<u8> {
 
 /// C1: notices of every phase, interleaved. The root config is valid; `zz/` and `aa/` have
 /// configs with distinct unknown-rule warnings and are named in reverse lexical order; the
-/// other operands are an unsupported file, a file whose genre no registry holds, two files
+/// other operands are two files with distinct findings (`ok.md` has several, `dir/a.md`
+/// one), an unsupported file, a file whose genre no registry holds, two files
 /// and a container that cannot be opened, a missing directory, a directory and a link to a
 /// file in it, and a directory whose excluded file cannot be opened.
 fn interleaved() -> Tree {
@@ -227,8 +278,11 @@ fn interleaved() -> Tree {
     );
     tree.write("u.md", front_matter("  genre: nosuchgenre\n"));
     tree.write("n.xyz", "x");
-    tree.write("ok.md", "Hello there, this is fine.\n");
-    tree.write("dir/a.md", "Alpha text here.\n");
+    tree.write(
+        "ok.md",
+        "We will utilize the colour tool in order to leverage it.\n",
+    );
+    tree.write("dir/a.md", "Alpha text, in order to leverage it.\n");
     tree.write("dir/b.md", "Beta text here.\n");
     std::os::unix::fs::symlink("dir/a.md", tree.work().join("alias.md")).unwrap();
     tree.write("good.docx", docx("Hello from the container."));
@@ -283,9 +337,10 @@ fn interleaved_notices_keep_their_phase_order(
 ) {
     let tree = interleaved();
     let args = [&["lint", "--format", format][..], &INTERLEAVED].concat();
-    for threads in THREADS {
-        golden(&format!("interleaved.{format}"), &tree.run(&args, threads));
-    }
+    golden(
+        &format!("interleaved.{format}"),
+        &at_each_thread_count(|threads| tree.run(&args, threads)),
+    );
 }
 
 /// C1 with the unsupported operand after the refused one.
@@ -295,9 +350,10 @@ fn interleaved_notices_keep_their_order_when_the_operands_swap(
 ) {
     let tree = interleaved();
     let args = ["lint", "--format", format, "u.md", "n.xyz", "ok.md"];
-    for threads in THREADS {
-        golden(&format!("swapped.{format}"), &tree.run(&args, threads));
-    }
+    golden(
+        &format!("swapped.{format}"),
+        &at_each_thread_count(|threads| tree.run(&args, threads)),
+    );
 }
 
 /// C2: config failures and front matter errors. The root config makes `g2/` a second
@@ -344,12 +400,10 @@ fn config_failures_and_block_errors_keep_their_order(
     let args = [
         "lint", "--format", format, "g1a.md", "s1/", "g2/b.md", "empty/", "g1c.md",
     ];
-    for threads in THREADS {
-        golden(
-            &format!("config_errors.{format}"),
-            &tree.run(&args, threads),
-        );
-    }
+    golden(
+        &format!("config_errors.{format}"),
+        &at_each_thread_count(|threads| tree.run(&args, threads)),
+    );
 }
 
 /// C3: a fixable sentence in three files over two settings groups.
@@ -371,27 +425,25 @@ fn fixable() -> Tree {
 #[test]
 fn a_dry_run_shows_each_diff_in_settings_group_order() {
     let args = ["lint", "--fix", "--dry-run", "a.md", "g2/b.md", "c.md"];
-    for threads in THREADS {
-        let tree = fixable();
-        golden("fix_dry_run.text", &tree.run(&args, threads));
-    }
+    golden(
+        "fix_dry_run.text",
+        &at_each_thread_count(|threads| fixable().run(&args, threads)),
+    );
 }
 
 #[test]
 fn a_fix_writes_the_same_bytes() {
     let args = ["lint", "--fix", "a.md", "g2/b.md", "c.md"];
-    for threads in THREADS {
+    let runs = at_each_thread_count(|threads| {
         let tree = fixable();
         let mut shown = tree.run(&args, threads);
         for rel in ["a.md", "g2/b.md", "c.md"] {
-            let bytes = fs::read(tree.work().join(rel)).unwrap();
-            shown.push_str(&format!(
-                "--- file {rel}\n{}",
-                String::from_utf8_lossy(&bytes)
-            ));
+            shown.extend_from_slice(format!("--- file {rel}\n").as_bytes());
+            shown.extend_from_slice(&fs::read(tree.work().join(rel)).unwrap());
         }
-        golden("fix_write.text", &shown);
-    }
+        shown
+    });
+    golden("fix_write.text", &runs);
 }
 
 /// C4: standard input with a language the mode refuses, without the language that
@@ -407,17 +459,17 @@ fn standard_input_keeps_its_report(
 ) {
     let tree = Tree::new();
     let args = [&["lint", "--format", format, "--stdin"][..], extra].concat();
-    for threads in THREADS {
-        let shown = Invocation {
+    let runs = at_each_thread_count(|threads| {
+        Invocation {
             cwd: &tree.work(),
             home: &tree.home(),
             args: &args,
             stdin: Some(b"Hello there, from standard input.\n"),
             path: None,
         }
-        .render(threads, tree.root());
-        golden(&format!("stdin_{name}.{format}"), &shown);
-    }
+        .render(threads, tree.root())
+    });
+    golden(&format!("stdin_{name}.{format}"), &runs);
 }
 
 /// C5: `--explain-config` over the operands of C1.
@@ -429,9 +481,10 @@ fn explain_config_keeps_its_records(#[values("text", "json")] format: &str) {
         &INTERLEAVED,
     ]
     .concat();
-    for threads in THREADS {
-        golden(&format!("explain.{format}"), &tree.run(&args, threads));
-    }
+    golden(
+        &format!("explain.{format}"),
+        &at_each_thread_count(|threads| tree.run(&args, threads)),
+    );
 }
 
 /// C7: an RST file in a repository beside the working directory, whose `bin/python3` is the
@@ -459,7 +512,7 @@ fn an_interpreter_in_the_repository_of_an_input_is_never_started(
     )
     .unwrap();
     let args = ["lint", "--format", format, "../repo/docs/doc.rst"];
-    for threads in THREADS {
+    let runs = at_each_thread_count(|threads| {
         let shown = Invocation {
             cwd: &tree.work(),
             home: &tree.home(),
@@ -469,8 +522,9 @@ fn an_interpreter_in_the_repository_of_an_input_is_never_started(
         }
         .render(threads, tree.root());
         assert!(!marker.exists(), "the run started the repository's python3");
-        golden(&format!("rst.{format}"), &shown);
-    }
+        shown
+    });
+    golden(&format!("rst.{format}"), &runs);
 }
 
 /// A world whose scorer `s` scores each document by a word in it, with documents in two
@@ -497,7 +551,7 @@ fn scored() -> World {
 }
 
 /// Render a run of `args` in the project of `world` at `threads`.
-fn world_run(world: &World, args: &[&str], threads: u8) -> String {
+fn world_run(world: &World, args: &[&str], threads: u8) -> Vec<u8> {
     let project = world.project();
     let root = project.parent().unwrap();
     Invocation {
@@ -517,12 +571,10 @@ fn a_plugin_scorer_keeps_its_scores(#[values("text", "json")] format: &str) {
     let args = [
         "lint", "--format", format, "a.md", "g2/b.md", "c.md", "g2/d.md",
     ];
-    for threads in THREADS {
-        golden(
-            &format!("scorer.{format}"),
-            &world_run(&world, &args, threads),
-        );
-    }
+    golden(
+        &format!("scorer.{format}"),
+        &at_each_thread_count(|threads| world_run(&world, &args, threads)),
+    );
 }
 
 /// C6: the scorer's process exits on its second request, at one thread.
@@ -540,6 +592,6 @@ fn a_scorer_that_fails_on_its_second_call_keeps_its_notices(
     ];
     golden(
         &format!("scorer_fails.{format}"),
-        &world_run(&world, &args, 1),
+        &[world_run(&world, &args, 1)],
     );
 }

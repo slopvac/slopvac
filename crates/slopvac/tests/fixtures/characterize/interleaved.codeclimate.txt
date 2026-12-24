@@ -6,6 +6,159 @@ exit: Some(2)
     "categories": [
       "Style"
     ],
+    "check_name": "core:prose-craft.first-person-plural",
+    "description": "first-person plural: We  -- name the artifact instead of the vendor",
+    "fingerprint": "985d6250b5be1a50",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "ok.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:prose-craft.future-tense",
+    "description": "future tense: will  -- describe what it does now",
+    "fingerprint": "e0a25e7722a1e3b2",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "ok.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:prose-craft.wordiness",
+    "description": "wordy: use 'use' instead of 'utilize'",
+    "fingerprint": "3762a52abe41e067",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "ok.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:orwell.compound-preposition",
+    "description": "Use \"to\" rather than \"in order to\".",
+    "fingerprint": "fc46548e12f9db76",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "ok.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:prose-craft.wordiness",
+    "description": "wordy: use 'to' instead of 'in order to'",
+    "fingerprint": "7bebb61d6711bdc2",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "ok.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:prose-inflation.slop-lexicon",
+    "description": "slop lexicon: leverage -- delete it or replace it with a measurable claim",
+    "fingerprint": "8731a10e9636b0e7",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "ok.md"
+    },
+    "severity": "major",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:orwell.compound-preposition",
+    "description": "Use \"to\" rather than \"in order to\".",
+    "fingerprint": "9f1c7d1512f986eb",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "dir/a.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:prose-craft.wordiness",
+    "description": "wordy: use 'to' instead of 'in order to'",
+    "fingerprint": "66719ec52636dd21",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "dir/a.md"
+    },
+    "severity": "minor",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
+    "check_name": "core:prose-inflation.slop-lexicon",
+    "description": "slop lexicon: leverage -- delete it or replace it with a measurable claim",
+    "fingerprint": "53bc948062c5268c",
+    "location": {
+      "lines": {
+        "begin": 1,
+        "end": 1
+      },
+      "path": "dir/a.md"
+    },
+    "severity": "major",
+    "type": "issue"
+  },
+  {
+    "categories": [
+      "Style"
+    ],
     "check_name": "config-unknown-rule",
     "description": "project slopvac.toml:3:1: unknown rule \"no-such-rule-aa\"; use a rule id from `slopvac rules`",
     "fingerprint": "61cb62a82d460b7e",

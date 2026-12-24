@@ -2,18 +2,27 @@ args: lint --format junit zz/ n.xyz u.md locked.docx ok.md missing/ good.docx di
 exit: Some(2)
 --- stdout
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuites name="slopvac" tests="15" failures="0">
+<testsuites name="slopvac" tests="24" failures="2">
   <testsuite name="zz/zz.md" tests="1" failures="0">
     <testcase classname="zz/zz.md" name="gate"></testcase>
   </testsuite>
-  <testsuite name="ok.md" tests="1" failures="0">
-    <testcase classname="ok.md" name="gate"></testcase>
+  <testsuite name="ok.md" tests="7" failures="1">
+    <testcase classname="ok.md" name="core:prose-craft.first-person-plural 1:1"><system-out>1:1 warning core:prose-craft.first-person-plural: first-person plural: We  -- name the artifact instead of the vendor</system-out></testcase>
+    <testcase classname="ok.md" name="core:prose-craft.future-tense 1:4"><system-out>1:4 warning core:prose-craft.future-tense: future tense: will  -- describe what it does now</system-out></testcase>
+    <testcase classname="ok.md" name="core:prose-craft.wordiness 1:9"><system-out>1:9 warning core:prose-craft.wordiness: wordy: use &#39;use&#39; instead of &#39;utilize&#39;</system-out></testcase>
+    <testcase classname="ok.md" name="core:orwell.compound-preposition 1:33"><system-out>1:33 warning core:orwell.compound-preposition: Use &quot;to&quot; rather than &quot;in order to&quot;.</system-out></testcase>
+    <testcase classname="ok.md" name="core:prose-craft.wordiness 1:33"><system-out>1:33 warning core:prose-craft.wordiness: wordy: use &#39;to&#39; instead of &#39;in order to&#39;</system-out></testcase>
+    <testcase classname="ok.md" name="core:prose-inflation.slop-lexicon 1:45"><system-out>1:45 error core:prose-inflation.slop-lexicon: slop lexicon: leverage -- delete it or replace it with a measurable claim</system-out></testcase>
+    <testcase classname="ok.md" name="gate"><failure type="gate" message="1 error(s), limit 0; score 30.0, minimum 70.0">1 error(s), limit 0; score 30.0, minimum 70.0</failure></testcase>
   </testsuite>
   <testsuite name="good.docx" tests="1" failures="0">
     <testcase classname="good.docx" name="gate"></testcase>
   </testsuite>
-  <testsuite name="dir/a.md" tests="1" failures="0">
-    <testcase classname="dir/a.md" name="gate"></testcase>
+  <testsuite name="dir/a.md" tests="4" failures="1">
+    <testcase classname="dir/a.md" name="core:orwell.compound-preposition 1:13"><system-out>1:13 warning core:orwell.compound-preposition: Use &quot;to&quot; rather than &quot;in order to&quot;.</system-out></testcase>
+    <testcase classname="dir/a.md" name="core:prose-craft.wordiness 1:13"><system-out>1:13 warning core:prose-craft.wordiness: wordy: use &#39;to&#39; instead of &#39;in order to&#39;</system-out></testcase>
+    <testcase classname="dir/a.md" name="core:prose-inflation.slop-lexicon 1:25"><system-out>1:25 error core:prose-inflation.slop-lexicon: slop lexicon: leverage -- delete it or replace it with a measurable claim</system-out></testcase>
+    <testcase classname="dir/a.md" name="gate"><failure type="gate" message="1 error(s), limit 0; score 60.0, minimum 70.0">1 error(s), limit 0; score 60.0, minimum 70.0</failure></testcase>
   </testsuite>
   <testsuite name="dir/b.md" tests="1" failures="0">
     <testcase classname="dir/b.md" name="gate"></testcase>

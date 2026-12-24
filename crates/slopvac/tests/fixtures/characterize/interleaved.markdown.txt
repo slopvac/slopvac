@@ -3,7 +3,7 @@ exit: Some(2)
 --- stdout
 # slopvac report
 
-**FAIL**: 7 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0.
+**FAIL**: 7 documents, 9 findings (2 errors, 7 warnings, 0 suggestions), score 68.2.
 
 ## Notices
 
@@ -20,17 +20,38 @@ exit: Some(2)
 
 Score 100.0, 3 words, 0 findings.
 
-## ok.md PASS
+## ok.md FAIL
 
-Score 100.0, 5 words, 0 findings.
+Score 30.0, 11 words, 6 findings.
+
+- 1 error(s), limit 0
+- score 30.0, minimum 70.0
+
+| Location | Severity | Rule | Message |
+| --- | --- | --- | --- |
+| 1:1 | warning | core:prose-craft.first-person-plural | first-person plural: We  -- name the artifact instead of the vendor |
+| 1:4 | warning | core:prose-craft.future-tense | future tense: will  -- describe what it does now |
+| 1:9 | warning | core:prose-craft.wordiness | wordy: use 'use' instead of 'utilize' |
+| 1:33 | warning | core:orwell.compound-preposition | Use "to" rather than "in order to". |
+| 1:33 | warning | core:prose-craft.wordiness | wordy: use 'to' instead of 'in order to' |
+| 1:45 | error | core:prose-inflation.slop-lexicon | slop lexicon: leverage -- delete it or replace it with a measurable claim |
 
 ## good.docx PASS
 
 Score 100.0, 4 words, 0 findings.
 
-## dir/a.md PASS
+## dir/a.md FAIL
 
-Score 100.0, 3 words, 0 findings.
+Score 60.0, 7 words, 3 findings.
+
+- 1 error(s), limit 0
+- score 60.0, minimum 70.0
+
+| Location | Severity | Rule | Message |
+| --- | --- | --- | --- |
+| 1:13 | warning | core:orwell.compound-preposition | Use "to" rather than "in order to". |
+| 1:13 | warning | core:prose-craft.wordiness | wordy: use 'to' instead of 'in order to' |
+| 1:25 | error | core:prose-inflation.slop-lexicon | slop lexicon: leverage -- delete it or replace it with a measurable claim |
 
 ## dir/b.md PASS
 
