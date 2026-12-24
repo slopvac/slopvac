@@ -52,6 +52,16 @@ def test_no_what_or_why_holds_a_semicolon(field: str) -> None:
     assert offenders == []
 
 
+def test_no_judgement_rule_says_what_it_flags() -> None:
+    # A judgement rule produces no finding, so its `what` says what the reviewer checks.
+    offenders = [
+        rule_id
+        for rule_id, rule in _rules()
+        if rule["match"]["kind"] == "judgement" and rule.get("what", "").startswith("Flags")
+    ]
+    assert offenders == []
+
+
 def test_no_finding_message_outside_the_frozen_list_holds_a_semicolon() -> None:
     offenders = {rule_id for rule_id, rule in _rules() if ";" in rule["message"]}
     assert sorted(offenders - set(_frozen())) == []

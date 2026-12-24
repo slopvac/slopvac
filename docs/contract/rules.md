@@ -44,6 +44,7 @@ The schema enforces all three.
 
 A rule may state `what`, one sentence on what it flags, and `why`, one or two sentences on what the flagged text costs the reader.
 Both are optional, and a plugin rule may set them too.
+A judgement rule produces no finding, so its `what` says what the reviewer checks.
 Neither holds a semicolon.
 `slopvac explain` and the rule's page show them in the order what, why, examples, fix.
 A rule with neither field keeps its fix right after its message.

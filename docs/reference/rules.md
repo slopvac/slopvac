@@ -2836,7 +2836,7 @@ Give information gradually
 - **Ships as.** suggestion
 - **Scope.** paragraph
 - **Applies to.** descriptive text
-- **What.** Flags a paragraph where one sentence introduces more than one new idea, or uses a term before the sentence that introduces it.
+- **What.** Asks the reviewer whether each sentence of the paragraph introduces at most one new idea, and whether each term comes after the sentence that introduces it.
 - **Why.** A sentence that stacks new ideas makes the reader hold all of them before any one is complete. A non-native reader or a translator loses the thread first.
 - **Fix.** Split the paragraph so each sentence adds one idea in reading order.
 - **Question.** Does each sentence introduce at most one new idea, and does every term appear after the sentence that introduced it? If a reader must already know a later term to parse an earlier sentence, reorder.
@@ -2852,7 +2852,7 @@ Use key words to structure the text
 - **Ships as.** suggestion
 - **Scope.** paragraph
 - **Applies to.** descriptive text
-- **What.** Flags a paragraph where a later sentence calls something from an earlier sentence by a different word.
+- **What.** Asks the reviewer whether each sentence carries a key word forward from the sentence before it, written the same way each time.
 - **Why.** When a later sentence calls the same thing by a new name, the reader assumes a second thing. Repeating the key word keeps one referent across the paragraph.
 - **Fix.** Repeat the key word from the previous sentence rather than substituting a synonym.
 - **Question.** Does each sentence pick up a key word or key phrase from the sentence before it, and is that key word written the same way each time?
