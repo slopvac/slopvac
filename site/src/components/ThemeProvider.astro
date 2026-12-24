@@ -1,0 +1,26 @@
+---
+// Overrides Starlight's ThemeProvider so that a first visit is light. Starlight's own
+// provider falls back to the OS setting. The theme switcher stores "light" or "dark" for
+// an explicit choice and the empty string for "Auto", and never writes the key before a
+// choice. So a missing key means no choice yet: store light, which also makes the
+// switcher show "Light". The empty string still follows the OS. The landing page is a
+// light page with no switcher, so it agrees. The script is inline to avoid a flash.
+---
+<script is:inline>
+	(() => {
+		const key = 'starlight-theme';
+		let stored = null;
+		try {
+			stored = localStorage.getItem(key);
+			if (stored === null) {
+				stored = 'light';
+				localStorage.setItem(key, stored);
+			}
+		} catch {
+			// Storage is blocked: no choice can persist, so the default stays light.
+			stored = stored ?? 'light';
+		}
+		const theme = stored || (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+		document.documentElement.dataset.theme = theme === 'light' ? 'light' : 'dark';
+	})();
+</script>
