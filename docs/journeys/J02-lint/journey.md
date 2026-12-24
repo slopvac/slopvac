@@ -362,14 +362,14 @@ cmp f.md dry2.md && echo "file unchanged"; test -e dry.html && echo "REPORT WRIT
 cd "$JROOT/work/j02"; rm -rf s20; mkdir -p s20/lists; cd s20; git init -q
 printf 'The parser reads one file.\n' > a.md
 printf 'schema_version = 3\n\n[terms]\nfiles = ["https://user:hunter2@example.test:8443/a/list.toml", "lists/acme list.toml", "../outside/secret-token.toml", "my notes?draft.toml"]\nblocklists = ["https:///private/list.toml"]\n' > slopvac.toml
-rc=0; "$SLOPVAC" lint a.md --explain-config --format json > e.json || rc=$?; echo "json exit=$rc"
+rc=0; "$SLOPVAC" lint a.md --explain-config --format json > e.json 2> e.err || rc=$?; echo "json exit=$rc"
 "$VENV/bin/python" "$JREP" get e.json inputs.0.config_root
 "$VENV/bin/python" "$JREP" explain e.json | grep -E ' terms\.(files|blocklists) '
 sv_run "text" e.txt "$SLOPVAC" lint a.md --explain-config; grep -E '^terms\.(files|blocklists) ' e.txt
-grep -c -E 'hunter2|8443|secret-token|private' e.json e.txt
+for f in e.json e.err e.txt; do n=$(grep -c -E 'hunter2|8443|secret-token|private' "$f") || [ $? -eq 1 ]; echo "$f matches=$n"; done
 ```
 
-- **Expect:** `json exit=0` and `text exit=0` print. The `terms.files` value is `["https://example.test/...","lists/acme list.toml","<external>","<redacted>"]` from `project slopvac.toml:4:1`, in both forms: the URL keeps its scheme and host and takes the fixed suffix `/...`, the name inside the root shows as its alias, the path outside the root shows as `<external>` and the name with `?` shows as `<redacted>`. The `terms.blocklists` value is `["<redacted>"]`, because the empty authority makes the URL ambiguous. Both counts of the last line are `0`.
+- **Expect:** `json exit=0` and `text exit=0` print. The `terms.files` value is `["https://example.test/...","lists/acme list.toml","<external>","<redacted>"]` from `project slopvac.toml:4:1`, in both forms: the URL keeps its scheme and host and takes the fixed suffix `/...`, the name inside the root shows as its alias, the path outside the root shows as `<external>` and the name with `?` shows as `<redacted>`. The `terms.blocklists` value is `["<redacted>"]`, because the empty authority makes the URL ambiguous. The last three lines print `e.json matches=0`, `e.err matches=0` and `e.txt matches=0`: a match count of 0 is the zero-match status 1 of `grep -c`, which the loop accepts, while a read error (status 2) stops the `set -e` session.
 - **Expect (negative):** no output holds the password, the port, the file name outside the root or the path of the URL.
 - **Trace:** `docs/contract/config.md` section 1.4.1 (the four classes of a `terms.files` or `terms.blocklists` entry), PR #1669.
 
@@ -380,7 +380,7 @@ grep -c -E 'hunter2|8443|secret-token|private' e.json e.txt
 - SC3: Steps S6 to S10 change the selection or the gate as stated: each rule list and gate result named in an Expect is present, and no other rule id appears.
 - SC4: Steps S11 and S12 scope the report to the changed lines: S11 gives 1 file and 1 line, S12 gives 3 files and 3 lines.
 - SC5: Steps S13 to S19 change only `fix.md`, write files only at the paths that the steps name, and leave `dry.md`, `dry2.md` and the clean file byte for byte unchanged.
-- SC6: Step S20 shows each of the 5 `terms.files` and `terms.blocklists` entries as the label of its class, and 0 of the 4 secret strings of the config reach the JSON or the text.
+- SC6: Step S20 shows each of the 5 `terms.files` and `terms.blocklists` entries as the label of its class, and 0 of the 4 secret strings of the config reach the JSON, its standard error or the text.
 
 ## Known gaps
 
