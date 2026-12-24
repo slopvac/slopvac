@@ -21,7 +21,7 @@ use crate::messages::ConfigText;
 use crate::schema::DEFAULT_GENRE_SETTINGS;
 use crate::schema::REL_PATH_PATTERN;
 use crate::schema::{
-    BUDGET_NONE, DEFAULT_ALLOW, DEFAULT_FRONTMATTER_ENABLED, DEFAULT_GUIDANCE_DEPTH,
+    BUDGET_NONE, DEFAULT_ALLOW, DEFAULT_EXCLUDE, DEFAULT_FRONTMATTER_ENABLED, DEFAULT_GUIDANCE_DEPTH,
     DEFAULT_GUIDANCE_LEVEL, DEFAULT_GUIDANCE_REPORT, DEFAULT_GUIDANCE_REVIEW,
     DEFAULT_GUIDANCE_WRITE, DEFAULT_INDEX_DEFAULT, DEFAULT_LOCALE, DEFAULT_MODE, DEFAULT_OFFLINE,
     DEFAULT_UPDATE_CHECK, FIXER_RULE_PATTERN, GUIDANCE_DEPTHS, GUIDANCE_LEVELS, GUIDANCE_REPORT,
@@ -695,7 +695,8 @@ pub(crate) struct ConfigDocument {
     extends: Option<Vec<NonEmptyString>>,
     /// Ordered style presets. The last listed wins.
     styles: Option<Vec<Ref>>,
-    /// Files never linted.
+    /// Files never linted. A list replaces the default list; it does not add to it.
+    #[schemars(extend("default" = DEFAULT_EXCLUDE))]
     exclude: Option<Vec<Glob>>,
     /// Data plugins and code plugins the project uses, in one list. Each id appears once, and
     /// `core` is reserved for the built-in plugin. A code plugin also needs
