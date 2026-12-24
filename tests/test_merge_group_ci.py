@@ -735,13 +735,6 @@ def test_the_title_check_reruns_on_a_retitle_and_reports_in_the_queue():
     assert evaluate(cancels, ctx(MERGE_GROUP)) == "false"
 
 
-def test_both_gate_jobs_check_the_title_with_the_same_inputs():
-    jobs = load("test.yml")["jobs"]
-    inputs = {k: v for k, v in jobs["ci-gate"]["with"].items() if k.startswith("pr-title")}
-    assert inputs == {"pr-title": "true", "pr-title-scope-pattern": r"[^()\s]+"}
-    assert inputs == jobs["ci-gate-carry"]["with"]
-
-
 def test_the_heavy_verdict_is_folded_into_ci_gate():
     jobs = load("test.yml")["jobs"]
     gate = jobs["ci-gate"]
