@@ -68,7 +68,9 @@ slopvac-plugin-conformance --manifest slopvac-plugin.toml -- python plugin.py
 | `--env NAME` | Pass this environment variable to the plugin. Repeat for more names. |
 | `--format json` | Machine-readable report. |
 
-The suite treats the plugin as untrusted. It gets only `PATH` and `LANG` (and the variables Windows needs to start a process), plus the names you give with `--env`, so CI tokens and credentials stay out of it. The plugin runs in its own process group, and the suite ends the whole group when it closes the session. The suite also caps how much the plugin may print, ends a plugin that stops reading its input, and checks each reply against the 1 MiB limit before `initialize` and the negotiated `maxMessageBytes` after it. A plugin that declares more than 1,024 hooks, or a feature list longer than 1,024 entries, fails P1. The protocol sets no count, so the suite picks this bound to keep its own work linear. The suite also fails a plugin that sends any call, because protocol v1 has no plugin-to-host calls, and it does so before it validates the call's params.
+The suite treats the plugin as untrusted. It gets only `PATH` and `LANG` (and the variables Windows needs to start a process), plus the names you give with `--env`, so CI tokens and credentials stay out of it. The plugin runs in its own process group, and the suite ends the whole group when it closes the session. The suite also caps how much the plugin may print, ends a plugin that stops reading its input, and checks each reply against the 1 MiB limit before `initialize` and the negotiated `maxMessageBytes` after it.
+
+A plugin that declares more than 1,024 hooks, or a feature list longer than 1,024 entries, fails P1. The protocol sets no count, so the suite picks this bound to keep its own work linear. The suite also fails a plugin that sends any call, because protocol v1 has no plugin-to-host calls, and it does so before it validates the call's params.
 
 The case budget covers cleanup too:
 

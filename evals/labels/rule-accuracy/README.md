@@ -1,6 +1,6 @@
 # Rule accuracy labels
 
-Hand judgments of rule findings on the committed human eval corpus. One file per rule, named `<category>.<rule>.jsonl`. These are single-annotator labels: one person judged each finding once, with no second annotator and no model judge.
+Hand judgments of rule findings on the committed human eval corpus. One file per rule, named `<category>.<rule>.jsonl`. The labels are single-annotator labels: one person judged each finding once, with no second annotator and no model judge.
 
 ## Format
 
@@ -23,8 +23,8 @@ A finding is `tp` when the text tells the reader what the artifact was before, f
 
 Rows add `genre`, `contexts` (the context tags the engine reported on the finding) and `kept_after_change` (true when the finding still appears after the pattern was tightened and the rule skipped the `change-note` context). The change added no findings, so no row needed a new label.
 
-- Sample: every finding of the rule, ungated, on the committed `human` and `stated-llm` corpus documents (diagram, JSON and INI formats excluded). That is 188 findings, so no sampling applies and the sample needs no seed. The engine was the release build of the Rust engine at the commit that added these files.
-- Rubric: `tp` when the sentence is an instruction to the reader and its trailing `if`, `when`, `once`, `unless`, `after` or `before` clause is a condition or ordering of the action, so that moving the clause first reads naturally. `fp` when the sentence describes a change (a changelog or pull request line), describes how the software behaves rather than telling the reader what to do, starts with "Note that", uses the clause as an object or purpose ("select when you want"), or is not an instruction.
+- Sample: every finding of the rule, ungated, on the committed `human` and `stated-llm` corpus documents (diagram, JSON and INI formats excluded). The rule has 188 findings there, so no sampling applies and the sample needs no seed. The engine was the release build of the Rust engine at the commit that added these files.
+- Rubric: `tp` when the sentence is an instruction to the reader, and its trailing `if`, `when`, `once`, `unless`, `after` or `before` clause is a condition or ordering of the action. Moving such a clause first reads naturally. `fp` when the sentence describes a change (a changelog or pull request line), or describes how the software behaves rather than telling the reader what to do. It is also `fp` when the sentence starts with "Note that", uses the clause as an object or purpose ("select when you want"), or is not an instruction.
 - Labels do not depend on the context tags, so the same file scores any gate.
 
 | Slice | Findings | True | Precision |
