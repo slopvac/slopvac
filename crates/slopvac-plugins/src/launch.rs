@@ -817,42 +817,54 @@ mod linux {
 #[cfg(all(test, unix))]
 mod busy_tests {
     use std::io::{Error, ErrorKind, Result};
+    use std::time::Duration;
 
-    use super::{BUSY_ATTEMPTS, retry_busy};
+    use super::retry_busy;
 
-    /// Run [`retry_busy`] over `outcomes` in turn, then success, and return its result and the
-    /// calls made.
-    fn run(outcomes: &[ErrorKind]) -> (Result<()>, usize) {
+    /// The error a start of a file open for writing gets from the kernel.
+    fn busy() -> Error {
+        Error::from_raw_os_error(rustix::io::Errno::TXTBSY.raw_os_error())
+    }
+
+    /// Run [`retry_busy`] over `outcomes` in turn, then success. Returns its result, the
+    /// calls made and the waits asked for, in milliseconds; nothing sleeps.
+    fn run(outcomes: &[fn() -> Error]) -> (Result<()>, usize, Vec<(u32, u128)>) {
         let mut calls = 0;
-        let got = retry_busy(|_, _| {}, || {
-            calls += 1;
-            outcomes
-                .get(calls - 1)
-                .map_or(Ok(()), |&k| Err(Error::from(k)))
-        });
-        (got, calls)
+        let mut waits = Vec::new();
+        let got = retry_busy(
+            |attempt, wait: Duration| waits.push((attempt, wait.as_millis())),
+            || {
+                calls += 1;
+                outcomes.get(calls - 1).map_or(Ok(()), |e| Err(e()))
+            },
+        );
+        (got, calls, waits)
     }
 
     #[test]
     fn a_busy_file_is_tried_again_until_it_starts() {
-        let (got, calls) = run(&[ErrorKind::ExecutableFileBusy; 2]);
+        let (got, calls, waits) = run(&[busy, busy]);
         assert!(got.is_ok());
         assert_eq!(calls, 3);
+        assert_eq!(waits, [(1, 10), (2, 20)]);
     }
 
+    /// Six tries, with a wait that starts at 10 ms and doubles after each of the first five,
+    /// and none after the last: 310 ms of waits in all.
     #[test]
-    fn a_file_that_stays_busy_fails_after_the_last_attempt() {
-        let attempts = usize::try_from(BUSY_ATTEMPTS).unwrap();
-        let (got, calls) = run(&[ErrorKind::ExecutableFileBusy; 10]);
+    fn a_file_that_stays_busy_fails_after_the_sixth_try() {
+        let (got, calls, waits) = run(&[busy as fn() -> Error; 10]);
         assert_eq!(got.unwrap_err().kind(), ErrorKind::ExecutableFileBusy);
-        assert_eq!(calls, attempts);
+        assert_eq!(calls, 6);
+        assert_eq!(waits, [(1, 10), (2, 20), (3, 40), (4, 80), (5, 160)]);
     }
 
     #[test]
     fn another_failure_is_not_tried_again() {
-        let (got, calls) = run(&[ErrorKind::NotFound]);
+        let (got, calls, waits) = run(&[|| Error::from(ErrorKind::NotFound)]);
         assert_eq!(got.unwrap_err().kind(), ErrorKind::NotFound);
         assert_eq!(calls, 1);
+        assert!(waits.is_empty(), "{waits:?}");
     }
 }
 
