@@ -916,18 +916,102 @@ def test_rust_cache_after_the_restore_cannot_remove_the_prose_binary(paths):
     assert evaluate(steps[cache]["if"], outputs, extra=hit) is True
     assert restore < cache
     assert steps[restore]["with"]["path"] == PROSE_BIN
-    # No step that runs after rust-cache reads the binary from target/.
+    # No step that runs after rust-cache reads the binary from target/: none of its script
+    # lines, env values or inputs names the build output.
     later = [s for s in steps[cache + 1 :] if evaluate(s.get("if", "true"), outputs, extra=hit)]
-    assert not [s["name"] for s in later if "target/debug/slopvac" in json.dumps(s)]
+    assert not [s["name"] for s in later if "target/debug/slopvac" in s.get("run", "")]
+    assert not [
+        s["name"]
+        for s in later
+        for value in (*s.get("env", {}).values(), *s.get("with", {}).values())
+        if "target/debug/slopvac" in str(value)
+    ]
     gate = job_step("fast-checks", "prose: gate this repo's own docs")
     audit = job_step("fast-checks", "markdown audit: audit tracked Markdown")
     assert gate in later and audit in later
     assert gate["env"]["SLOPVAC_BIN"] == PROSE_BIN
     assert gate["run"].count('"$SLOPVAC_BIN" lint') == 2
     assert audit["with"]["slopvac-bin"] == PROSE_BIN
-    # A miss builds into target/ and copies the binary to the same path.
-    build = job_step("fast-checks", "docs: build the slopvac binary")
-    assert build["run"].rstrip().endswith('target/debug/slopvac "$RUNNER_TEMP/slopvac-bin/slopvac"')
+
+
+def run_fallback_build(script: str, tmp: Path) -> Path:
+    """Run a build step's `run` script with a stub `cargo`; return the runner temp dir.
+
+    The stub writes an executable at target/debug/slopvac, as `cargo build -p slopvac` does.
+    """
+    stub_dir = tmp / "stub"
+    stub_dir.mkdir()
+    stub = stub_dir / "cargo"
+    stub.write_text(
+        "#!/bin/sh\n"
+        "mkdir -p target/debug && printf '#!/bin/sh\\n' > target/debug/slopvac"
+        " && chmod 0755 target/debug/slopvac\n"
+    )
+    stub.chmod(0o755)
+    work, runner_temp = tmp / "work", tmp / "runner-temp"
+    work.mkdir()
+    runner_temp.mkdir()
+    env = {
+        "PATH": f"{stub_dir}:{os.environ['PATH']}",
+        "RUNNER_TEMP": str(runner_temp),
+        "HOME": str(tmp),
+    }
+    subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=work,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return runner_temp
+
+
+def fallback_builds() -> list:
+    """The three fallback build steps, each with the one restore step of its job."""
+    jobs = [
+        (JOBS["fast-checks"]["steps"], "docs: build the slopvac binary"),
+        (load("markdown-audit.yml")["jobs"]["warm-cache"]["steps"], "Build the slopvac binary"),
+        (
+            load("markdown-audit.yml")["jobs"]["inventory-and-audit"]["steps"],
+            "Build the slopvac binary",
+        ),
+    ]
+    found = []
+    for position, (steps, build_name) in enumerate(jobs):
+        (build,) = [s for s in steps if s.get("name") == build_name]
+        (restore,) = [
+            s for s in steps if s.get("uses", "").startswith("actions/cache/restore@")
+        ]
+        found.append(pytest.param(build, restore, id=f"build-{position}"))
+    return found
+
+
+def restore_path(runner_temp: Path, step: dict) -> Path:
+    declared = step["with"]["path"]
+    assert declared.startswith("${{ runner.temp }}/")
+    return runner_temp / declared.removeprefix("${{ runner.temp }}/")
+
+
+@pytest.mark.parametrize(("build", "restore"), fallback_builds())
+def test_a_fallback_build_leaves_an_executable_where_the_restore_reads_it(
+    build, restore, tmp_path
+):
+    runner_temp = run_fallback_build(build["run"], tmp_path)
+    binary = restore_path(runner_temp, restore)
+    assert binary.is_file()
+    assert os.access(binary, os.X_OK)
+
+
+@pytest.mark.parametrize(("build", "restore"), fallback_builds())
+def test_a_fallback_build_without_the_copy_leaves_no_binary(build, restore, tmp_path):
+    # The check above must be able to fail: the same script without its `install` line
+    # builds into target/ and leaves nothing at the restore path.
+    lines = build["run"].splitlines()
+    kept = [line for line in lines if not line.lstrip().startswith("install ")]
+    assert len(kept) == len(lines) - 1
+    runner_temp = run_fallback_build("\n".join(kept), tmp_path)
+    assert not restore_path(runner_temp, restore).exists()
 
 
 def test_the_main_writer_saves_the_binary_at_the_path_the_prose_gate_restores():
