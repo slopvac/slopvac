@@ -11,9 +11,9 @@ Every command and result on this page comes from a recorded run. When a pull req
 
 ## Before you start
 
-You need:
+Before you begin, make sure you have the following:
 
-- slopvac on your `PATH`. The [installation section of the README](../../README.md#install) lists the channels.
+- Slopvac on your `PATH`. The [installation section of the README](../../README.md#install) lists the channels.
 - A project directory with at least one Markdown file.
 
 To follow along exactly, create a file named `note.md` in an empty directory. It holds one sentence with the kind of padded wording that slopvac flags:
@@ -36,13 +36,13 @@ Running `init` a second time is safe. When `slopvac.toml` already exists, `init`
 
 ## Step 2: Lint a document
 
-Run `slopvac lint` with the files you want to check. In a terminal, slopvac groups the findings under their document, and long messages may wrap. For a document that fails, it then prints the reasons. The last line sums up the whole run. The recorded run asks for the JSON report with `--format json`, because the test suite checks fields of that report. Without `--format`, a terminal gets the `pretty` format, unless a shorthand flag, `--out` or `--open` selects another one. [Choose an output format](output-formats.md) describes the other formats.
+Run `slopvac lint` with the files you want to check. In a terminal, slopvac groups the findings under their document, and long messages may wrap. For a document that fails, it then prints the reasons, and the last line sums up the whole run. The recorded run asks for the JSON report with `--format json`, because the test suite checks fields of that report. Without `--format`, a terminal gets the `pretty` format, unless a shorthand flag, `--out` or `--open` selects another one. [Choose an output format](output-formats.md) describes the other formats.
 
 <!-- embed: scenario/quick-start/lint-the-note -->
 
 The note fails. Three rules report six findings in 13 words: five errors and one warning. The report also scores each document from 0 to 100, and this note scores 0.
 
-slopvac compares each document with the thresholds of the profile, and a document passes its gate only when it meets every threshold. The `normal` profile also sets limits for finding density and for Unicode dashes. The [threshold table](../contract/profiles.md#2-thresholds) lists them all. Two thresholds fail this note: it has errors, and its score is below 70. The report lists both reasons, so `slopvac lint` exits with code 1.
+Slopvac compares each document with the thresholds of the profile, and a document passes its gate only when it meets every threshold. The `normal` profile also sets limits for finding density and for Unicode dashes. The [threshold table](../contract/profiles.md#2-thresholds) lists them all. Two thresholds fail this note: it has errors, and its score is below 70. The report lists both reasons, so `slopvac lint` exits with code 1.
 
 ## Step 3: Read a finding
 
@@ -68,27 +68,27 @@ Some rules carry a safe replacement. `slopvac lint --fix` applies those replacem
 
 <!-- embed: scenario/quick-start/try-the-safe-fixes -->
 
-So rewrite the sentence by hand. Replace the padded wording with a concrete claim.
-
-Then lint the note again:
+Since no safe fix exists, rewrite the sentence by hand, and replace the padded wording with a concrete claim. Then lint the note again to confirm that the rewrite passes:
 
 <!-- embed: scenario/quick-start/fix-the-note-and-lint-again -->
 
-The rewritten note has no findings, the gate passes, and `slopvac lint` exits with code 0.
+The rewritten note has no findings, so the gate passes and `slopvac lint` exits with code 0. Your project is now ready to lint in CI or from an agent, as the next steps describe.
 
 ## Step 5: Understand the exit codes
 
-A script or CI job reads the exit code of `slopvac lint`, not its output. `slopvac lint` has three exit codes:
+A script or CI job reads the exit code of `slopvac lint`, not its output, to decide whether the run passed. `slopvac lint` has three exit codes:
 
 - Exit 0 means that every document passed its gate.
 - Exit 1 means that a gate failed, for example on the error count or the score.
 - Exit 2 means that the run was incomplete or the command was invalid. The report can lack documents, so treat exit 2 as a failure, never as a pass.
 
-A path that does not exist gives exit 2. The report records the problem as an `input-unreadable` notice:
+A path that does not exist gives exit 2, because slopvac cannot check a file it cannot read. The report records the problem as an `input-unreadable` notice:
 
 <!-- embed: scenario/quick-start/lint-a-path-that-does-not-exist -->
 
 ## Next steps
+
+Where you go next depends on what you want slopvac to do for you:
 
 - To run the same lint on every pull request, read [Lint in CI](ci.md).
 - To pick a report format for a person, an editor or a code-review tool, read [Choose an output format](output-formats.md).

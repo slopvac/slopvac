@@ -5,28 +5,30 @@ order: 40
 
 # Lint in CI
 
-The GitHub Action installs slopvac, lints the files you choose and reports the findings. The exit code of `slopvac lint` is the gate, whatever the reporters do. The full reference is [github-action.md](../ci/github-action.md).
+Running slopvac in CI checks every pull request with the same settings, so prose that fails the gate cannot merge unnoticed. The GitHub Action installs slopvac, lints the files you choose and reports the findings on the pull request. The job passes or fails on the exit code of `slopvac lint`, whatever the reporters do, so a reporter that cannot post never turns a failing run into a pass. The full reference for the Action is [github-action.md](../ci/github-action.md).
 
 ## A minimal workflow
 
-This workflow lints the files that a pull request changes and reports annotations. `paths` is ignored when `changed-files-only` is true, so the workflow sets only the latter. That mode needs full history, so the checkout uses `fetch-depth: 0`. Pin the action to a full commit SHA with the version as a trailing comment.
+The workflow below lints only the files that a pull request changes, and it reports the findings as annotations. It sets `changed-files-only` to true and does not set `paths`, because `paths` is ignored in that mode. Finding the changed files needs the full history, so the checkout uses `fetch-depth: 0`. Pin the action to a full commit SHA, with the version as a trailing comment, so that a moved tag cannot change the code your CI runs.
 
 <!-- embed: file/workflow-lint -->
 
+Copy the file into `.github/workflows/` and adjust the inputs to your project.
+
 ## Inputs
 
-The table comes from `action.yml`.
+The Action accepts the inputs in the following table, which comes from its `action.yml` file. Every input has a default, so you only set the ones you want to change.
 
 <!-- embed: action-inputs -->
 
 ## Forks and permissions
 
-A pull request from a fork gets a read-only token, so the Action falls back to annotations. For review comments on forks, use two workflows as [Report through reviewdog](reviewdog-setup.md) describes. Give the lint job read-only permissions and no secrets.
+A pull request from a fork gets a read-only token, so the Action cannot post review comments on it and falls back to annotations. If you want review comments on fork pull requests too, use two workflows, as [Report through reviewdog](reviewdog-setup.md) describes. Whichever setup you choose, give the lint job read-only permissions and no secrets, because it runs on text that the pull request author controls.
 
 ## What offline lint does not do
 
-The lint steps run with `--offline`. Offline is a launch policy: slopvac opens no connection of its own. It refuses to start a plugin that declares network use. A trusted plugin that does start is not confined by it. The threat model states this as "Trust is not containment" in [threat-model.md](../contract/threat-model.md). Review every plugin you trust.
+The Action runs its lint steps with `--offline`. Offline mode is a launch policy: Slopvac opens no network connection of its own, and it refuses to start a plugin that declares network use. It does not confine a trusted plugin that does start, so such a plugin can still reach the network. The threat model states this limit as "Trust is not containment" in [threat-model.md](../contract/threat-model.md). Review every plugin before you trust it.
 
 ## Exit codes
 
-Exit 0 passes, exit 1 means a gate failed and exit 2 means the run was incomplete. The job fails on exit 2 even with `fail-on-findings: false`.
+The job result follows the exit code of `slopvac lint`. Exit 0 means that every document passed, so the job succeeds. Exit 1 means that a gate failed, so the job fails, unless you set `fail-on-findings: false`. Exit 2 means that the run was incomplete, for example because a file could not be read. The job fails on exit 2 even with `fail-on-findings: false`, because an incomplete run proves nothing about the files it skipped.
