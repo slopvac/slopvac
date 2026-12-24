@@ -10,6 +10,7 @@
 //! failure; and the catalogue of each [`ConfigKey`], with that config's own failure. The loads of
 //! a run charge one rule-load budget.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,6 +21,7 @@ use slopvac_plugins::lock::Lockfile;
 
 use super::messages::EngineMessage;
 use crate::errors::CliError;
+use crate::lint_settings::Overrides;
 use crate::rule_catalog::{Catalog, Purpose, Refused, RunPlugins};
 
 /// The most configs whose plugins one run loads. The inputs of a later config are incomplete
@@ -135,6 +137,9 @@ pub(crate) struct PluginSets {
     /// Whether the catalogues hold the genres of each config only, with no `[formats]` route,
     /// as `slopvac validate` checks a document's genre.
     genres_only: bool,
+    /// Whether the run checked its `--category` and `--disable` names against every catalogue
+    /// ([`Self::check_selection`]).
+    selection_checked: bool,
 }
 
 /// Why a config's catalogue did not build: the error, and the id of the plugin whose store
@@ -178,6 +183,7 @@ impl PluginSets {
             upgrade: UpgradeHelp::default(),
             reserved: Vec::new(),
             genres_only: false,
+            selection_checked: false,
         }
     }
 
@@ -212,6 +218,7 @@ impl PluginSets {
             upgrade,
             reserved: crate::lint_settings::declared_contexts(),
             genres_only: false,
+            selection_checked: false,
         })
     }
 
@@ -327,6 +334,35 @@ impl PluginSets {
                     detail: "no catalogue was built for the config".to_owned(),
                 },
             )),
+        }
+    }
+
+    /// Check the `--category` and `--disable` names of `cli` against every catalogue of a
+    /// data-plugin run, once its configs are prepared: each name must select in one of them,
+    /// and then selects nothing in a catalogue that lacks it. A run with one catalogue checks
+    /// each name against it as it builds the settings.
+    ///
+    /// # Errors
+    /// As [`crate::lint_settings::check_selection`].
+    pub(crate) fn check_selection(&mut self, cli: &Overrides) -> Result<(), CliError> {
+        if self.single {
+            return Ok(());
+        }
+        crate::lint_settings::check_selection(&self.catalogs().collect::<Vec<_>>(), cli)?;
+        self.selection_checked = true;
+        Ok(())
+    }
+
+    /// `cli` as the settings of this run read it: with the selection checked when
+    /// [`Self::check_selection`] checked it.
+    pub(crate) fn overrides<'a>(&self, cli: &'a Overrides) -> Cow<'a, Overrides> {
+        if self.selection_checked {
+            Cow::Owned(Overrides {
+                selection_checked: true,
+                ..cli.clone()
+            })
+        } else {
+            Cow::Borrowed(cli)
         }
     }
 

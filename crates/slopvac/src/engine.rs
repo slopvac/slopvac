@@ -902,6 +902,8 @@ fn prepare(
             return Ok((sets, Vec::new()));
         }
     }
+    let mut sets = sets;
+    sets.check_selection(&request.overrides)?;
     let notices = validate_configs(request, &targets, &configs, &sets, run)?;
     run.notices.extend(notices);
     let items = collect(request, &targets, &configs, &sets, run)?;
@@ -2173,6 +2175,7 @@ fn preparse(request: &LintRequest, items: &[Item], sets: &PluginSets) -> Reads {
         detected: vec![None; items.len()],
         probes: Vec::new(),
     };
+    let overrides = sets.overrides(&request.overrides);
     let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
     for (index, item) in items.iter().enumerate() {
         let key = item.config.as_ref().map(|(c, _)| Arc::as_ptr(c) as usize);
@@ -2188,7 +2191,7 @@ fn preparse(request: &LintRequest, items: &[Item], sets: &PluginSets) -> Reads {
             None => (&none, PathBuf::from(&first.shown)),
         };
         // The probe shares the catalogue of its config, as the engines of the groups do.
-        let probe = probe_settings(rules, config, &rel, &request.overrides)
+        let probe = probe_settings(rules, config, &rel, &overrides)
             .ok()
             .and_then(|settings| {
                 crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
@@ -2325,6 +2328,7 @@ fn group_by_settings(
     let none = LoadedConfig::without_files(request.root.clone());
     let reads = preparse(request, items, sets);
     reads.skip_unreadable(items, run);
+    let overrides = sets.overrides(&request.overrides);
     for (index, item) in items.iter().enumerate() {
         if reads.unreadable(index) {
             continue;
@@ -2357,7 +2361,7 @@ fn group_by_settings(
             continue;
         }
         let (settings, terms, spelling, key) =
-            settings_for_resolved(rules, config, resolved, &request.overrides, &layers)?;
+            settings_for_resolved(rules, config, resolved, &overrides, &layers)?;
         groups
             .entry((key, catalog))
             .or_insert_with(|| (settings, terms, spelling, Vec::new()))

@@ -545,3 +545,39 @@ fn a_diff_scoped_run_takes_no_config_from_an_unchanged_subtree() {
         .collect();
     assert!(notices.is_empty(), "{report}");
 }
+
+/// `--disable` and `--category` select across the run's plugin sets: a qualified name that
+/// only `a/`'s plugin defines disables that rule in `a/x.md`, and leaves `b/y.md`, whose config
+/// lists no plugin, linted. `--category alpha:c` runs that category in `a/x.md` and no category
+/// in `b/y.md`. A name that no set defines is still a usage error.
+#[test]
+fn a_selector_of_one_plugin_set_leaves_the_inputs_of_another_linted() {
+    let tree = Tree::new();
+    tree.data_project("a", "alpha", "alphaword");
+    tree.write("b/slopvac.toml", "schema_version = 3\n");
+    let text = "# Title\n\nWe saw alphaword here. We think it's great.\n";
+    tree.write("a/x.md", text);
+    tree.write("b/y.md", text);
+
+    let disabled = tree.lint(".", &["--disable", "alpha:c.r0", "a/x.md", "b/y.md"]);
+    assert_eq!(disabled.code, Some(0), "{}", disabled.text);
+    assert!(disabled.has_doc("b/y.md"), "{}", disabled.report);
+    assert_eq!(found(&disabled, "a/x.md"), []);
+    let core_a = disabled.findings("a/x.md");
+    assert!(
+        !core_a.is_empty(),
+        "core rules still run: {}",
+        disabled.report
+    );
+    assert_eq!(core_a, disabled.findings("b/y.md"));
+
+    let only = tree.lint(".", &["--category", "alpha:c", "a/x.md", "b/y.md"]);
+    assert_eq!(only.code, Some(0), "{}", only.text);
+    assert_eq!(only.findings("a/x.md"), [pair("alpha:c.r0", "alpha 1.0.0")]);
+    assert_eq!(only.findings("b/y.md"), []);
+
+    let unknown = tree.lint(".", &["--disable", "nosuch:c.r0", "a/x.md", "b/y.md"]);
+    assert_eq!(unknown.code, Some(2), "{}", unknown.text);
+    assert!(!unknown.has_doc("a/x.md") && !unknown.has_doc("b/y.md"));
+    assert!(unknown.stderr.contains("nosuch:c.r0"), "{}", unknown.stderr);
+}

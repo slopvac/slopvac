@@ -1674,6 +1674,7 @@ fn lint_request(
                 .map_or_default(|v| v.cloned().collect()),
             locale: m.get_one::<String>("locale").cloned(),
             mode: Some(resolved.mode.mode),
+            selection_checked: false,
         },
         binary_clock: Some(console.env.clock()),
         diff_scope: resolved.diff_scope,

@@ -124,6 +124,8 @@ A run loads the plugins of at most 32 configs. The inputs of a later config are 
 
 `slopvac validate` checks the genre that a document names against the plugins of the document's own nearest config, and loads those plugins as a data-plugin run does: one rule-load budget for the run, and at most 32 configs whose plugins load. A document of a later config gets the `config-budget-exceeded` refusal as a problem, once for its config, and `validate` exits 2. Configs that list no plugin share the built-in genres and load nothing.
 
+In a data-plugin run, a `--category` or `--disable` value must name a category or rule of at least one plugin set of the run, else the run stops with the usage error and exit 2. In each input it selects what that input's set defines and nothing else: `--disable alpha:c.r0` leaves an input whose set lacks `alpha` linted in full, and `--category alpha:c` runs no category in it.
+
 **Migration.** Before 3.0.0, `slopvac lint` took `[[plugins]]`, `[hooks]`, `[formats]`, `[review]` and `[network]` from the config of the directory you ran it in, and ignored them in configs below it. Each file now uses its own nearest `slopvac.toml`, with what it extends, wherever you run the command. The lock is `.slopvac/plugins.lock` in the directory of each `slopvac.toml` that lists plugins or extends a list: run `slopvac plugins sync` in each of those directories and trust what it installs. Extending a shared list does not share its lock. Until hooks move per file, a run that uses code hooks or a plugin reporter still takes every plugin from the config of the directory you run it in.
 
 ### 1.4 Provenance
