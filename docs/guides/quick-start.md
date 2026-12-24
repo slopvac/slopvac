@@ -13,7 +13,7 @@ Every command and result on this page comes from a recorded run. When a pull req
 
 Before you begin, make sure you have the following:
 
-- Slopvac on your `PATH`. The [installation section of the README](../../README.md#install) lists the channels.
+- Slopvac on your `PATH`. The [Install page](install.md) lists the channels.
 - A project directory with at least one Markdown file.
 
 To follow along exactly, create a file named `note.md` in an empty directory. It holds one sentence with the kind of padded wording that slopvac flags:
