@@ -127,13 +127,17 @@ def _step(where: str, raw: dict) -> Step:
     )
 
 
-def load_scenario(path: Path) -> Scenario:
-    raw = tomllib.loads(path.read_text(encoding="utf-8"))
-    where = path.name
-    _unknown(where, set(raw), _TOP_KEYS)
-    if raw.get("id") != path.stem:
-        raise SystemExit(f"{where}: id must equal the file name {path.stem!r}")
-    steps = tuple(_step(f"{where}: step {n}", s) for n, s in enumerate(raw.get("steps", []), 1))
+def _check_comparison(where: str, steps: tuple[Step, ...], n: int) -> None:
+    """A step that compares findings names an earlier step that parses json."""
+    s = steps[n]
+    if s.same_findings_as is None:
+        return
+    earlier = {e.name: e for e in steps[:n]}
+    if s.parse != "json" or (target := earlier.get(s.same_findings_as)) is None or target.parse != "json":
+        raise SystemExit(f"{where}: {s.name!r} compares findings with an earlier step that parses json")
+
+
+def _check_steps(where: str, steps: tuple[Step, ...]) -> None:
     if not steps:
         raise SystemExit(f"{where}: a scenario needs at least one step")
     for n, s in enumerate(steps):
@@ -141,25 +145,35 @@ def load_scenario(path: Path) -> Scenario:
             raise SystemExit(f"{where}: step {s.name!r} needs an ASCII letter or digit for its embed name")
         if step_slug(s) in RESERVED_EMBED_NAMES:
             raise SystemExit(f"{where}: step {s.name!r} has the reserved embed name {step_slug(s)}")
-        if s.same_findings_as is not None:
-            if s.parse != "json" or s.same_findings_as not in {e.name for e in steps[:n]}:
-                raise SystemExit(f"{where}: {s.name!r} compares findings with an earlier step that parses json")
-            if next(e for e in steps if e.name == s.same_findings_as).parse != "json":
-                raise SystemExit(f"{where}: {s.name!r} compares findings with an earlier step that parses json")
+        _check_comparison(where, steps, n)
     slugs = [step_slug(s) for s in steps]
     if repeated := sorted({s for s in slugs if slugs.count(s) > 1}):
         raise SystemExit(f"{where}: two steps share the embed name {', '.join(repeated)}")
-    files = dict(raw.get("files", {}))
-    executable = tuple(raw.get("executable", []))
+
+
+def _check_inputs(where: str, files: dict, executable: tuple, binary_files: dict) -> None:
     if missing := sorted(set(executable) - files.keys()):
         raise SystemExit(f"{where}: executable names no input file: {', '.join(missing)}")
-    binary_files = dict(raw.get("binary_files", {}))
     for name, fixture in binary_files.items():
         if name in files:
             raise SystemExit(f"{where}: {name} is both a text and a binary input")
         source = (FIXTURES_DIR / fixture).resolve()
         if not source.is_relative_to(FIXTURES_DIR.resolve()) or not source.is_file():
             raise SystemExit(f"{where}: binary fixture {fixture!r} is not a file under fixtures/")
+
+
+def load_scenario(path: Path) -> Scenario:
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    where = path.name
+    _unknown(where, set(raw), _TOP_KEYS)
+    if raw.get("id") != path.stem:
+        raise SystemExit(f"{where}: id must equal the file name {path.stem!r}")
+    steps = tuple(_step(f"{where}: step {n}", s) for n, s in enumerate(raw.get("steps", []), 1))
+    _check_steps(where, steps)
+    files = dict(raw.get("files", {}))
+    executable = tuple(raw.get("executable", []))
+    binary_files = dict(raw.get("binary_files", {}))
+    _check_inputs(where, files, executable, binary_files)
     if raw.get("gate") and raw.get("example"):
         raise SystemExit(f"{where}: a gated scenario is not an example; its page waits for the gate")
     return Scenario(

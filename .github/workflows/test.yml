@@ -235,7 +235,7 @@ jobs:
       - name: List the changed files
         id: changed
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: sjors-agentic/ci-workflows/actions/changed-files@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+        uses: sjors-agentic/ci-workflows/actions/changed-files@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
 
       # Which platform legs `rust-os` runs: each leg whose surface units, a root config
       # file, a lockfile, a workflow or an unknown path the change touches. macOS never runs
@@ -323,7 +323,7 @@ jobs:
       # left out.
       HOOK_TOOLS: >-
         python uv rust actionlint shellcheck typos taplo ast-grep
-        aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort
+        aqua:EmbarkStudios/cargo-deny cargo:cargo-sort
     steps:
       # Installed before the checkout, so no file in the checkout reaches the install.
       - name: Install gitleaks
@@ -548,11 +548,13 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          # The `hygiene` job runs cargo-shear against the base; the unratcheted hook stays for
+          # a local commit and is not installed here. The TypeScript SDK's type check needs
+          # node_modules, which this worktree lacks; the required TypeScript SDK workflow
+          # (ts-sdk.yml) runs the same two checks.
+          SKIP: cargo-shear,ts-sdk-typecheck
           # The worktree's mise.toml is the checkout's, outside the directory mise-action trusts.
           MISE_TRUSTED_CONFIG_PATHS: ${{ github.workspace }}:${{ steps.hooks-tree.outputs.dir }}
-          # The TypeScript SDK's type check needs node_modules, which this worktree lacks. The
-          # required TypeScript SDK workflow (ts-sdk.yml) runs the same two checks.
-          SKIP: ts-sdk-typecheck
         run: |
           set -euo pipefail
           # HOOK_TOOLS is a list of mise tool names, so the word splitting is intended.
@@ -657,6 +659,19 @@ jobs:
           if failed:
               raise SystemExit("target complexity exceeded 15:\n" + "\n".join(failed))
           PY
+
+      # ci-workflows scores a Go file only inside a module, and unicode_tables.go has no go.mod,
+      # so the shared hygiene job never sees it. The retired task ran lizard on it at the same
+      # limit; keep that narrow check until ci-workflows reads standalone Go files. lizard
+      # exits 1 on a function over the limit, which fails the step.
+      - name: "complexity: Go tables generator"
+        if: >-
+          ${{ !cancelled() && steps.uv.outcome == 'success' && steps.checkout.outcome == 'success' &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
+          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.complexity == 'true') }}
+        run: >-
+          uvx --from lizard==1.26.2 lizard -l go -Ecognitive -C 1000 -L 100000 -T cognitive_complexity=15 -w
+          crates/slopvac-pos/tools/unicode_tables.go
 
       - name: "shell-lint: shellcheck"
         if: >-
@@ -1735,6 +1750,7 @@ jobs:
       - fast-checks
       - rust-static
       - static-checks
+      - hygiene
     if: >-
       ${{ !cancelled() && !failure() &&
       needs.changes.outputs.heavy == 'true' }}
@@ -2133,7 +2149,7 @@ jobs:
 
   # The shared static-checks block (sjors-agentic/ci-workflows docs/static-checks.md): the
   # supply-chain and workflow-security parts in one job, so a run pays for one runner and
-  # one checkout. Its secrets-scan part is on: ci-workflows v3.6.0 runs the gitleaks history
+  # one checkout. Its secrets-scan part is on: ci-workflows v3.7.0 runs the gitleaks history
   # scan first after the shared setup, then the supply-chain and security parts, so a
   # timeout in either cannot hide the secret-specific result. It runs on every pull request, merge-group entry and manual
   # dispatch; a push to main skips it, because the merge group scanned the same tree. The
@@ -2153,7 +2169,7 @@ jobs:
     name: Static checks
     needs: changes
     if: github.event_name != 'push'
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     # The shared job asks for actions: read (the security part's Scorecard); a call must grant it.
     permissions:
       contents: read
@@ -2165,6 +2181,43 @@ jobs:
       supply-chain-report-only: cargo-deny
       security-scorecard: false
 
+  # The shared hygiene block (sjors-agentic/ci-workflows docs/hygiene.md): cargo-shear for unused
+  # Rust dependencies, vulture at confidence 100 for dead Python and the cognitive-complexity
+  # ratchet, all enforced. It runs where static-checks does. A pull request fails only on a
+  # finding that its base lacks (`policy: ratchet`), and shear then runs only when the diff
+  # touches Rust. A merge-group entry and a dispatch run `mode: full`, so the queue judges every
+  # finding even when the entry changes no Rust; a push to main skips the job, because the merge
+  # group judged the same tree. The prek `cargo-shear` hook is skipped in `fast-checks` (`SKIP`),
+  # so shear runs once.
+  # `vulture-paths` lists the live Python roots, never `.`, and the RST driver that the Rust
+  # engine embeds and runs. Vulture still scans an excluded file inside a root and the helper
+  # drops its findings afterwards, so `exclude-paths` suppresses findings and does not narrow
+  # the scan. `exclude-paths` names the frozen 2.x reference, the generated files and the
+  # fixtures, for every check. vulture_allowlist.py names the fixtures that look unused.
+  hygiene:
+    name: Hygiene
+    needs: changes
+    if: github.event_name != 'push'
+    uses: sjors-agentic/ci-workflows/.github/workflows/hygiene.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
+    permissions:
+      contents: read
+    with:
+      policy: ratchet
+      mode: ${{ github.event_name == 'pull_request' && 'auto' || 'full' }}
+      checks: shear vulture complexity
+      enforce: shear vulture complexity
+      vulture-paths: >-
+        packages/slopvac-plugin scripts tests evals examples/validation-plugins/python
+        crates/slopvac-engine/src/rst/driver.py
+      vulture-whitelist: vulture_allowlist.py
+      exclude-paths: |
+        packages/slopvac-lint/**
+        tests/golden/**
+        **/fixtures/**
+        packages/slopvac-plugin/src/slopvac_plugin/_models.py
+        packages/slopvac-plugin/src/slopvac_plugin/_values.py
+        packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py
+
   # A manual dispatch of CI runs CodeQL too, as the old security.yml did; nightly.yml runs
   # it on its schedule. The shared codeql.yml runs on dispatch and the schedule only.
   # Like `heavy`, it waits for the fast jobs and runs only when none of them failed.
@@ -2175,10 +2228,11 @@ jobs:
       - fast-checks
       - rust-static
       - static-checks
+      - hygiene
     if: >-
       ${{ !cancelled() && !failure() &&
       github.event_name == 'workflow_dispatch' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
       security-events: write
@@ -2210,6 +2264,7 @@ jobs:
       - changes
       - fast-checks
       - static-checks
+      - hygiene
       - codeql
       - pytest
       - test-tools
@@ -2224,7 +2279,7 @@ jobs:
       - action-contract
       - docs-site
     if: ${{ always() && github.event_name != 'push' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/ci-gate.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions: {}
     with:
       needs: ${{ toJSON(needs) }}

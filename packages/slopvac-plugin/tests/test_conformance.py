@@ -343,7 +343,7 @@ def test_suite_accepts_a_thousand_edits_and_refuses_more_before_reading_any():
         def __len__(self) -> int:
             return 1001
 
-        def __getitem__(self, index):
+        def __getitem__(self, _index):
             raise AssertionError("the edits were read before the count was refused")
 
     doc = fixer_doc(100_000)

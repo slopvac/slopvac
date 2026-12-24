@@ -195,19 +195,55 @@ tasks:
           scripts/perf/perf.py check --idle-checked
 
   complexity:
-    desc: Cognitive-complexity ratchet; fails for a new function above 15 or a higher score.
+    desc: Complexity ratchet (ci-workflows hygiene), report only; `ENFORCE=complexity` or `task hygiene:ci` enforces.
     summary: |
-      Python uses the complexipy snapshot (`complexipy-snapshot.json`, config in
-      pyproject.toml). Rust, TypeScript, JavaScript and Go use lizard with `whitelizard.txt`.
-      A whitelist entry hides a function's score, so a rise in a listed function is not caught.
-      Shrink either file when you simplify a listed function; never add to it.
+      Runs the shared `ciwf-hygiene` helper at the pinned ci-workflows release, the code the
+      CI `hygiene` job runs. A local run reports and never fails (`--enforce none`); the same
+      holds for a prek hook. `task complexity ENFORCE=complexity` fails on a finding, and
+      `task hygiene:ci` reproduces CI. The
+      excludes below must equal the `exclude-paths` of the `hygiene` job in
+      `.github/workflows/test.yml`. Shrink the baseline with the steps in docs/engineering.md;
+      no task wraps the writer, which truncates the tracked file in place.
     cmds:
-      - uvx complexipy==9.0.0
+      - task: complexity-run
+        vars: {ARGS: 'local --mode full --checks complexity --enforce {{.ENFORCE | default "none"}}'}
+
+  hygiene:
+    desc: Shear, vulture and complexity as the CI hygiene job runs them, report only.
+    cmds:
+      - task: complexity-run
+        vars:
+          ARGS: >-
+            local --mode full --checks "shear vulture complexity"
+            --enforce none
+            --vulture-paths "packages/slopvac-plugin scripts tests evals
+            examples/validation-plugins/python crates/slopvac-engine/src/rst/driver.py"
+            --vulture-whitelist vulture_allowlist.py
+
+  hygiene:ci:
+    desc: Reproduce the CI hygiene job exactly (merge-group full mode); fails on any finding.
+    cmds:
+      - task: complexity-run
+        vars:
+          ARGS: >-
+            local --mode full --checks "shear vulture complexity"
+            --enforce "shear vulture complexity"
+            --vulture-paths "packages/slopvac-plugin scripts tests evals
+            examples/validation-plugins/python crates/slopvac-engine/src/rst/driver.py"
+            --vulture-whitelist vulture_allowlist.py
+
+  complexity-run:
+    internal: true
+    cmds:
       - >-
-        uvx lizard==1.26.2 -l rust -l typescript -l javascript -l go -Ecognitive -C 1000
-        -L 100000 -T cognitive_complexity=15 -w -x '*/fixtures/*' -x '*/target/*'
-        -x '*/node_modules/*' -x '*/.build/*'
-        crates packages/slopvac-plugin-ts examples tests/golden
+        uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
+        --from git+https://github.com/sjors-agentic/ci-workflows@544f376abd2b5c105f52408287f6cd5b649e809c
+        ciwf-hygiene {{.ARGS}} --limit 15
+        --exclude 'packages/slopvac-lint/**' --exclude 'tests/golden/**' --exclude '**/fixtures/**'
+        --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_models.py'
+        --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_values.py'
+        --exclude 'packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py'
+        {{.CLI_ARGS}}
 
   contract:
     desc: Validate the v3 contract schemas and conformance corpus offline.

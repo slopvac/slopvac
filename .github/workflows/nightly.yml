@@ -32,7 +32,7 @@ jobs:
   # `true`, so the heavy tier runs. The step summary lists the commit range to search
   # when the heavy tier fails.
   since:
-    uses: sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/nightly-since.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
       actions: read
@@ -159,7 +159,7 @@ jobs:
   # The security part runs actionlint, the SHA-pin check and the OpenSSF Scorecard (report-only).
   static-checks:
     name: Static checks
-    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/static-checks.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
       actions: read
@@ -171,7 +171,7 @@ jobs:
   sarif-supply-chain:
     needs: static-checks
     if: ${{ !cancelled() && needs.static-checks.outputs.supply-chain-sarif == 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
       security-events: write
@@ -183,7 +183,7 @@ jobs:
   sarif-security:
     needs: static-checks
     if: ${{ !cancelled() && needs.static-checks.outputs.security-sarif == 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
       security-events: write
@@ -195,7 +195,7 @@ jobs:
   sarif-secrets-scan:
     needs: static-checks
     if: ${{ !cancelled() && needs.static-checks.outputs.secrets-scan-sarif == 'true' }}
-    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/sarif-upload.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
       security-events: write
@@ -206,7 +206,7 @@ jobs:
 
   # CodeQL advanced setup, one leg per language, on hosted runners.
   codeql:
-    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@16834d4a6a9f9ac5842d8d380c5cdaac929750f2 # v3.6.0
+    uses: sjors-agentic/ci-workflows/.github/workflows/codeql.yml@544f376abd2b5c105f52408287f6cd5b649e809c # v3.7.0
     permissions:
       contents: read
       security-events: write

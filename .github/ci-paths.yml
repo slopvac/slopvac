@@ -466,6 +466,7 @@ complexity:
   - '.github/workflows/**'
   - 'packages/slopvac-lint/src/slopvac/cli.py'
   - 'packages/slopvac-lint/src/slopvac/score.py'
+  - 'crates/slopvac-pos/tools/unicode_tables.go'
 
 # Broad switch for the reusable lint workflow. Individual lint jobs use the more
 # specific classifications above.
@@ -503,3 +504,4 @@ lint:
   - '**/*.html'
   - '**/*.toml'
   - '**/*.sh'
+  - 'crates/slopvac-pos/tools/unicode_tables.go'

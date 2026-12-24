@@ -20,7 +20,7 @@ class _Raising(Sequence[str]):
     def __len__(self) -> int:
         return 1
 
-    def __getitem__(self, index):
+    def __getitem__(self, _index):
         raise LookupError("boom")
 
 

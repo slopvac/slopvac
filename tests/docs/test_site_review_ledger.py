@@ -35,9 +35,20 @@ def _row(ledger: dict, page: str, rule: str) -> dict:
     return rows[0]
 
 
-def _table_data_rows(text: str, first: int, last: int) -> int:
-    """Count the data rows of the pipe table in the 1-based line range."""
-    lines = text.splitlines()[first - 1 : last]
+def _section(text: str, heading: str) -> list[str]:
+    """Return the lines of the section under ``heading``, up to the next heading of its level."""
+    lines = text.splitlines()
+    start = lines.index(heading) + 1
+    level = heading.split(" ", 1)[0]
+    end = next(
+        (i for i in range(start, len(lines)) if lines[i].split(" ", 1)[0] == level),
+        len(lines),
+    )
+    return lines[start:end]
+
+
+def _table_data_rows(lines: list[str]) -> int:
+    """Count the data rows of the first pipe table in ``lines``."""
     pipe = [ln for ln in lines if ln.startswith("|")]
     assert len(pipe) >= 2, "no table in range"
     assert re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", pipe[1]), pipe[1]
@@ -92,8 +103,7 @@ def test_engineering_fabricated_citations_is_not_a_page_pass(ledger: dict) -> No
 def test_departures_table_is_not_a_one_sentence_table(ledger: dict) -> None:
     """The Approved departures table has many rows, so table-wrapping-one-sentence cannot fail on it."""
     text = (ROOT / ENGINEERING).read_text(encoding="utf-8")
-    assert text.splitlines()[DEPARTURES[0] - 1] == "## Approved departures"
-    assert _table_data_rows(text, *DEPARTURES) >= 2
+    assert _table_data_rows(_section(text, "## Approved departures")) >= 2
     row = _row(
         ledger, ENGINEERING, "core:ai-tells-formatting.table-wrapping-one-sentence"
     )
