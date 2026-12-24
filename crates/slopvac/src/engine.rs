@@ -333,6 +333,26 @@ impl Run {
         self.notices.extend(rules.settings_ignored());
     }
 
+    /// Record a named input that the config's `exclude` covers. A named file of a hook-mapped
+    /// kind is skipped with its reason (hook wiring design, section 2); any other gets an info
+    /// notice that names the pattern. A walked file is dropped silently.
+    fn named_excluded(&mut self, shown: &str, extracted: bool, config: &LoadedConfig, rel: &Path) {
+        if extracted {
+            self.skip_unsupported(shown, &slopvac_engine::discover::excluded_reason());
+        }
+        let Some(pattern) = config.excluded_by(rel) else {
+            return;
+        };
+        let text = EngineMessage::InputExcluded {
+            shown: shown.to_owned(),
+            pattern,
+        };
+        if let Ok(message) = NoticeMessage::try_from_catalog(&text) {
+            self.notices
+                .push(Notice::from_catalog(NoticeLevel::Info, message).with_path(shown));
+        }
+    }
+
     /// Record an input that no reader handles.
     fn skip_unsupported(&mut self, shown: &str, reason: &str) {
         let unsupported = EngineMessage::InputUnsupported {
@@ -1461,8 +1481,8 @@ impl Collector<'_> {
     }
 }
 
-/// Whether the config of `file` excludes it. A named file that `exclude` covers is skipped
-/// with its reason (hook wiring design, section 2). A walked one is dropped silently.
+/// Whether the config of `file` excludes it. A named file that `exclude` covers is recorded
+/// by [`Run::named_excluded`]. A walked one is dropped silently.
 fn excluded(
     config: Option<&(Arc<LoadedConfig>, PathBuf)>,
     file: &DiscoveredFile,
@@ -1475,8 +1495,8 @@ fn excluded(
     if !loaded.is_excluded(rel) {
         return false;
     }
-    if file.kind == FileKind::Extracted && file.named {
-        run.skip_unsupported(shown, &slopvac_engine::discover::excluded_reason());
+    if file.named {
+        run.named_excluded(shown, file.kind == FileKind::Extracted, loaded, rel);
     }
     true
 }

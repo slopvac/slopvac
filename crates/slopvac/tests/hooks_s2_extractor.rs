@@ -433,6 +433,41 @@ fn a_named_excluded_mapped_file_is_skipped_and_never_sent() {
     );
 }
 
+/// **Discovery.** A named mapped file that `exclude` covers keeps its skip reason and also gets
+/// the `input-excluded` info notice that names the pattern, as a named text file does.
+#[test]
+fn a_named_excluded_mapped_file_gets_the_input_excluded_notice() {
+    let world = World::new(
+        &[extractor("asciidoc", &[".adoc"])],
+        &adoc_cfg("exclude = [\"skip/**\"]\n"),
+    );
+    world.trust();
+    world.write("skip/gone.adoc", "excluded text\n");
+
+    let run = world.lint(&["skip/gone.adoc"]);
+
+    let notices = run.report["notices"].as_array().expect("notices");
+    let excluded: Vec<&Value> = notices
+        .iter()
+        .filter(|n| n["code"] == "input-excluded")
+        .collect();
+    assert_eq!(excluded.len(), 1, "{}", run.report);
+    assert_eq!(excluded[0]["level"], "info", "{}", run.report);
+    assert_eq!(excluded[0]["path"], "skip/gone.adoc", "{}", run.report);
+    let message = excluded[0]["message"].as_str().expect("message");
+    assert!(message.contains("skip/**"), "{message}");
+    let skipped = notices
+        .iter()
+        .filter(|n| n["code"] != "input-excluded")
+        .any(|n| n["path"] == "skip/gone.adoc");
+    assert!(skipped, "the skip reason stays: {}", run.report);
+    assert!(
+        world.requests("extractor/extract").is_empty(),
+        "{}",
+        run.report
+    );
+}
+
 /// **Diff scope.** `--diff` keeps a finding when its mapped span touches a changed line of
 /// the file.
 #[test]

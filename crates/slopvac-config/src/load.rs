@@ -216,6 +216,19 @@ impl LoadedConfig {
         }
     }
 
+    /// The `exclude` pattern, as the config states it, that puts `rel` outside the lint run, or
+    /// `None` when none does. A path outside the root is never excluded.
+    #[must_use]
+    pub fn excluded_by(&self, rel: &Path) -> Option<String> {
+        if !is_under_root(rel) {
+            return None;
+        }
+        match self.exclude.matched_path_or_any_parents(rel, false) {
+            ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
+            _ => None,
+        }
+    }
+
     /// Whether `rel`, a path relative to the project root, is outside the lint run. A path
     /// outside the root is never excluded.
     #[must_use]

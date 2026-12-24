@@ -223,6 +223,13 @@
         "^x-": true
       },
       "properties": {
+        "compat_styles": {
+          "description": "The compat styles of the core, qualified as `styles` lists them. They restore 2.x levels for `slopvac migrate --preserve-behavior`. No file of the core pack holds them, so `provides.styles` omits them. Absent when the binary lists none.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "provides": {
           "$ref": "#/$defs/ListedProvides",
           "description": "What the core provides, with the globs of its manifest expanded as the loader expands them. Absent when the loader cannot list the core."

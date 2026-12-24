@@ -692,7 +692,16 @@
   },
   "properties": {
     "exclude": {
-      "description": "Files never linted.",
+      "default": [
+        "**/node_modules/**",
+        "**/apm_modules/**",
+        "**/.venv/**",
+        "**/dist/**",
+        "**/build/**",
+        "**/CHANGELOG.md",
+        "**/.git/**"
+      ],
+      "description": "Files never linted. A list replaces the built-in list that the default shows.",
       "items": {
         "$ref": "#/$defs/Glob"
       },

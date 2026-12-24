@@ -227,6 +227,12 @@ pub(crate) enum ConfigText {
     #[code("config-key-project-wide-help")]
     #[text("set `{key}` in the project config")]
     ProjectWideHelp { key: String },
+    /// Help for a `root` key: a config has none, because the nearest config is the root.
+    #[code("config-key-root-help")]
+    #[text(
+        "there is no `root` key: the nearest `slopvac.toml` is the root for its files; to inherit from a parent config, list it in `extends`"
+    )]
+    RootKeyHelp,
     /// A `schema_version` below 3.
     #[code("config-schema-version-legacy")]
     #[text("`schema_version = {version}` marks a 2.x config")]

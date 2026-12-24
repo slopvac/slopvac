@@ -149,7 +149,7 @@ pub(crate) enum CommandResult {
 #[schemars(transform = x_extensions)]
 pub(crate) struct ListResult {
     /// The built-in core pack.
-    pub(crate) core: ListedCore,
+    pub(crate) core: Box<ListedCore>,
     /// One entry per locked plugin, in lock order.
     pub(crate) plugins: Vec<ListedPlugin>,
     /// The ids of the plugins that the config names and the lock does not pin, in config order.
@@ -172,6 +172,11 @@ pub(crate) struct ListedCore {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(transform = absent_not_null)]
     pub(crate) provides_failure: Option<ListedFailure>,
+    /// The compat styles of the core, qualified as `styles` lists them. They restore 2.x levels
+    /// for `slopvac migrate --preserve-behavior`. No file of the core pack holds them, so
+    /// `provides.styles` omits them. Absent when the binary lists none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) compat_styles: Vec<String>,
 }
 
 /// One locked plugin as `plugins list` shows it.

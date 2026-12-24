@@ -176,6 +176,12 @@ pub trait Inventory {
     /// # Errors
     /// The failure that kept the loader from listing the files.
     fn provides(&self, locked: &LockedPack) -> Result<ListedProvides, ListedFailure>;
+
+    /// The compat styles of the core, as `styles` names them. They have no file in the core
+    /// pack, so [`Inventory::core`] does not list them. The default lists none.
+    fn compat_styles(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// Why a plugin could not be loaded. The set is closed and each text comes from the catalog, so
@@ -2070,11 +2076,12 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
         .collect();
     let (provides, provides_failure) = split(runner.inventory.map(Inventory::core));
     Ok(ListResult {
-        core: ListedCore {
+        core: Box::new(ListedCore {
             version: line(&runner.core_version),
             provides,
             provides_failure,
-        },
+            compat_styles: runner.inventory.map_or_default(Inventory::compat_styles),
+        }),
         plugins,
         not_locked,
     })
@@ -2088,6 +2095,15 @@ fn run_list(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> {
             version: line(&runner.core_version),
         },
     )?;
+    let compat = runner.inventory.map_or_default(Inventory::compat_styles);
+    if !compat.is_empty() {
+        say(
+            out,
+            &CliText::ListCoreCompat {
+                styles: compat.join(", "),
+            },
+        )?;
+    }
     for s in statuses(runner, &lock)? {
         let Some(pack) = lock.get(&s.id) else {
             continue;

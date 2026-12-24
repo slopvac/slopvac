@@ -1306,6 +1306,15 @@ fn check_entry(ctx: &mut Ctx<'_>, e: &Entry, shape: &TableShape, path: &[String]
             .to_string(),
             Some(ConfigText::ProjectWideHelp { key: e.key.clone() }.to_string()),
         ),
+        _ if path.is_empty()
+            && e.key == "root"
+            && shape.fields.iter().any(|(n, _)| *n == "plugins") =>
+        {
+            (
+                ConfigText::UnknownKeyMessage { key: e.key.clone() }.to_string(),
+                Some(ConfigText::RootKeyHelp.to_string()),
+            )
+        }
         _ => (
             ConfigText::UnknownKeyMessage { key: e.key.clone() }.to_string(),
             closest(&e.key, shape.fields.iter().map(|(n, _)| *n)).map(|c| {

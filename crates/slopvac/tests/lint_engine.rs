@@ -981,6 +981,54 @@ fn an_excluded_file_is_never_read_so_bad_bytes_in_it_do_not_matter() {
         .stderr(predicate::str::is_empty());
 }
 
+/// A named input that `exclude` covers gets one `input-excluded` info notice that names the
+/// pattern. The same file found by a directory walk is dropped without one.
+#[test]
+fn a_named_excluded_file_gets_the_input_excluded_notice_and_a_walked_one_does_not() {
+    let config = "schema_version = 3\nexclude = [\"skip*.md\"]\n";
+    let (dir, _) = project("ok.md", CLEAN, Some(config));
+    fs::write(dir.path().join("skipped.md"), CLEAN).expect("write");
+    let report = |target: &std::path::Path| -> Value {
+        let out = slopvac()
+            .args(["lint", "--format", "json"])
+            .arg(target)
+            .output()
+            .expect("run");
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice(&out.stdout).expect("json report")
+    };
+    let excluded = |report: &Value| -> Vec<Value> {
+        report["notices"]
+            .as_array()
+            .expect("a notices array")
+            .iter()
+            .filter(|n| n["code"] == "input-excluded")
+            .cloned()
+            .collect()
+    };
+
+    let named = report(&dir.path().join("skipped.md"));
+    assert_eq!(named["documents"].as_array().expect("documents").len(), 0);
+    let notices = excluded(&named);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert_eq!(notices[0]["level"], "info", "{notices:?}");
+    let message = notices[0]["message"].as_str().expect("message");
+    assert!(message.contains("skipped.md"), "{message}");
+    assert!(message.contains("`skip*.md`"), "{message}");
+
+    let walked = report(dir.path());
+    let documents = walked["documents"].as_array().expect("documents");
+    assert_eq!(documents.len(), 1, "{documents:?}");
+    assert!(
+        documents[0]["path"]
+            .as_str()
+            .expect("path")
+            .ends_with("ok.md"),
+        "{documents:?}"
+    );
+    assert_eq!(excluded(&walked), Vec::<Value>::new());
+}
+
 #[test]
 fn a_local_file_named_like_a_renamed_external_identity_keeps_its_own_name_in_sarif() {
     let (a, _) = outside();

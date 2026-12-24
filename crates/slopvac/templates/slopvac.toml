@@ -16,7 +16,15 @@ schema_version = 3
 # styles = []
 
 # Files never linted.
-# exclude = []
+# exclude = [
+#   "**/node_modules/**",
+#   "**/apm_modules/**",
+#   "**/.venv/**",
+#   "**/dist/**",
+#   "**/build/**",
+#   "**/CHANGELOG.md",
+#   "**/.git/**",
+# ]
 
 # A built-in strictness tier, as a name or as a table that adds a severity
 # shift.
