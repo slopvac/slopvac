@@ -28,29 +28,40 @@ may need a Python runtime for its bundled docutils adapter. A plugin can need it
 
 ## Install
 
+slopvac 3.0 is still a release candidate, so every example here pins the newest published
+candidate, `3.0.0rc9`. The pin moves with each new candidate. Once 3.0.0 ships, drop
+the pin and install the plain package name.
+
+The pin matters because, until 3.0.0 ships, the stable release on PyPI is still 2.x. A plain
+`uv tool install slopvac` without a version therefore installs 2.18.1, not the 3.0 tool that the
+documentation describes.
+
+Pick a channel from the table. uv is the default, and it is the only channel that installs 3.0
+today.
+
 | Channel | Command |
 | --- | --- |
-| uv (default) | `uv tool install 'slopvac==3.0.0rc9'`, or run once with `uvx --from 'slopvac==3.0.0rc9' slopvac` |
-| Homebrew | Not available yet. The `slopvac/tap` repository gets its formula at the 3.0.0 release, and then `brew install slopvac/tap/slopvac` works |
-| Release archive or installer | Available from 3.0.0. Download from the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases). The rc9 release assets are source snapshots only, so use the pinned wheel until then |
+| uv (default) | `uv tool install 'slopvac==3.0.0rc9'` installs the tool. To run it once without installing, use `uvx --from 'slopvac==3.0.0rc9' slopvac` |
+| Homebrew | Not available yet. The `slopvac/tap` repository gets its formula at the 3.0.0 release, and from then on `brew install slopvac/tap/slopvac` works |
+| Release archive or installer | Available from 3.0.0, as downloads on the slopvac [GitHub releases](https://github.com/slopvac/slopvac/releases) page. The rc9 release assets are source snapshots only, so use the pinned wheel until then |
 
-Until 3.0.0 ships, the stable release on PyPI is 2.x, so a plain `uv tool install slopvac` installs
-2.18.1. This README teaches 3.0, so every example pins the newest published candidate,
-`3.0.0rc9`. The pin moves with each candidate. From 3.0.0, drop the pin. Release archives carry
-minisign signatures and GitHub attestations.
+Release archives carry minisign signatures and GitHub attestations, so you can check that a
+download came from the slopvac release pipeline before you run it.
 
-Release builds cover macOS (arm64) and Linux (arm64, x86_64). Windows is supported through
-WSL. Inside a WSL distribution, use the Linux build:
+Release builds cover macOS (arm64) and Linux (arm64 and x86_64). Windows is supported through
+WSL: inside a WSL distribution, install the Linux build through one of these channels.
 
-- the shell installer, available from 3.0.0. Until then, use the pinned wheel.
-- Homebrew on Linux, from the 3.0.0 release.
-- `uvx --from 'slopvac==3.0.0rc9' slopvac`.
+- The shell installer works from 3.0.0. Until then, use the pinned wheel.
+- Homebrew on Linux works from the 3.0.0 release.
+- `uvx --from 'slopvac==3.0.0rc9' slopvac` works today.
 
-Native Windows is a 3.x feature.
+Native Windows, outside WSL, is a 3.x feature and is not supported yet.
 
-`slopvac self update` updates an install that the slopvac installer made. For an install from a
-known channel, such as pip, uv, Homebrew or mise, it prints that channel's upgrade command. For an
-unmanaged or unknown install, it exits 2 and points to the releases page.
+To update later, run `slopvac self update`. It updates an install that the slopvac installer
+made. For an install from a known channel, such as pip, uv, Homebrew or mise, it does not update anything itself. It prints
+the upgrade command of that channel instead, so you run the update with the tool that owns the
+install. For an unmanaged or unknown install, it exits with status 2 and points you to the
+releases page, where you can download the new version yourself.
 
 ## Quick start
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -111,3 +112,10 @@ def test_the_install_section_refuses_relative_links_and_command_blocks(tmp_path:
     readme.write_text(f"## Install\n\n{body}\n")
     with pytest.raises(SystemExit, match="install section"):
         install_page.generate_install(readme)
+
+
+def test_the_generated_install_page_never_names_the_readme() -> None:
+    # The page is published on the site, where "this README" names the wrong document.
+    pages = install_page.generate_install(ROOT / "README.md")
+    assert list(pages) == ["guides/install.md"]
+    assert re.findall(r"\bREADME\b", pages["guides/install.md"], re.IGNORECASE) == []
