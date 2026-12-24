@@ -100,7 +100,7 @@ The run exits 2 with `plugin-tagger-collision`, and nothing from the plugin load
 
 ## 6. Terms and blocklists
 
-A terms entry needs `term`. The `term` must hold at least one character that is not white space. This rule does not apply to `variants`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label.
+A terms entry needs `term`. The `term` must hold at least one character that is not white space. This rule does not apply to `variants`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label. Any terms file, including one that a plugin ships, may hold any kebab-case `kind`. `slopvac terms add --kind` accepts only the kinds that the terms schema names and the built-in terms use: `acronym`, `database`, `format`, `framework`, `identifier`, `jargon`, `language`, `library`, `platform`, `product`, `proper-noun`, `protocol`, `runtime`, `tool` and `vendor`. Write another kind into the file by hand.
 
 Casing has three modes:
 

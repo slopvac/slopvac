@@ -52,36 +52,7 @@ pub fn command() -> Command {
                 .arg(Arg::new("query").required(true))
                 .arg(files_arg()),
         )
-        .subcommand(
-            Command::new("add")
-                .about(TermsPhrase::AddAbout.as_static())
-                .arg(Arg::new("term").required(true))
-                .arg(
-                    Arg::new("kind")
-                        .long("kind")
-                        .value_name("KIND")
-                        .value_parser(PossibleValuesParser::new(KNOWN_KINDS)),
-                )
-                .arg(
-                    Arg::new("variant")
-                        .long("variant")
-                        .value_name("SPELLING")
-                        .action(ArgAction::Append),
-                )
-                .arg(
-                    Arg::new("ignore-case")
-                        .long("ignore-case")
-                        .action(ArgAction::SetTrue)
-                        .conflicts_with("case-sensitive"),
-                )
-                .arg(
-                    Arg::new("case-sensitive")
-                        .long("case-sensitive")
-                        .action(ArgAction::SetTrue)
-                        .help(TermsPhrase::CaseSensitiveHelp.as_static()),
-                )
-                .arg(files_arg()),
-        )
+        .subcommand(add_command())
         .subcommand(
             Command::new("remove")
                 .about(TermsPhrase::RemoveAbout.as_static())
@@ -97,7 +68,12 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("suggest")
                 .about(TermsPhrase::SuggestAbout.as_static())
-                .arg(Arg::new("paths").required(true).num_args(1..))
+                .arg(
+                    Arg::new("paths")
+                        .required(true)
+                        .num_args(1..)
+                        .help(TermsPhrase::SuggestPathsHelp.as_static()),
+                )
                 .arg(
                     Arg::new("min")
                         .long("min")
@@ -126,6 +102,40 @@ pub fn command() -> Command {
                 .arg(Arg::new("file").required(true))
                 .arg(files_arg()),
         )
+}
+
+/// `terms add`: one entry, with its kind, variants and casing.
+fn add_command() -> Command {
+    Command::new("add")
+        .about(TermsPhrase::AddAbout.as_static())
+        .arg(Arg::new("term").required(true))
+        .arg(
+            Arg::new("kind")
+                .long("kind")
+                .value_name("KIND")
+                .value_parser(PossibleValuesParser::new(KNOWN_KINDS))
+                .hide_possible_values(true)
+                .help(TermsPhrase::KindHelp.as_static()),
+        )
+        .arg(
+            Arg::new("variant")
+                .long("variant")
+                .value_name("SPELLING")
+                .action(ArgAction::Append),
+        )
+        .arg(
+            Arg::new("ignore-case")
+                .long("ignore-case")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("case-sensitive"),
+        )
+        .arg(
+            Arg::new("case-sensitive")
+                .long("case-sensitive")
+                .action(ArgAction::SetTrue)
+                .help(TermsPhrase::CaseSensitiveHelp.as_static()),
+        )
+        .arg(files_arg())
 }
 
 fn term_files(m: &ArgMatches, cwd: &Path) -> Vec<PathBuf> {

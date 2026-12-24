@@ -664,17 +664,52 @@ fn add_refuses_an_unknown_kind_and_lists_the_valid_ones() {
     assert!(!valid.contains(&"bogus".to_owned()), "{valid:?}");
 }
 
+/// The kinds that `text` lists after `marker`, up to the full stop: `a, b and c`, or
+/// `a, b or c`.
+fn listed(text: &str, marker: &str) -> std::collections::BTreeSet<String> {
+    let (_, rest) = text.split_once(marker).unwrap();
+    let (list, _) = rest.split_once('.').unwrap();
+    list.split(", ")
+        .flat_map(|part| part.split(" and ").flat_map(|p| p.split(" or ")))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The values that `terms add --kind` accepts, from clap.
+fn accepted_kinds() -> std::collections::BTreeSet<String> {
+    let command = command();
+    let add = command.find_subcommand("add").unwrap();
+    let kind = add.get_arguments().find(|a| a.get_id() == "kind").unwrap();
+    kind.get_possible_values()
+        .iter()
+        .map(|v| v.get_name().to_owned())
+        .collect()
+}
+
+/// `--kind` accepts exactly the kinds that the terms schema names and the kinds the built-in
+/// terms use: no built-in kind is refused, and no kind outside the two is offered.
 #[test]
-fn add_accepts_every_kind_the_built_in_terms_use() {
-    let kinds: std::collections::BTreeSet<String> = slopvac_terms::TermsFile::builtin()
-        .terms
-        .into_iter()
-        .filter_map(|t| t.kind)
-        .collect();
-    for kind in kinds {
-        let m = command().try_get_matches_from(["terms", "add", "Acme", "--kind", &kind]);
-        assert!(m.is_ok(), "{kind}");
-    }
+fn add_accepts_the_schema_kinds_and_every_built_in_kind() {
+    let schema = include_str!("../../../schemas/v3/terms.schema.json");
+    let mut expected = listed(schema, "Known values: ");
+    assert!(expected.contains("proper-noun"), "{expected:?}");
+    expected.extend(
+        slopvac_terms::TermsFile::builtin()
+            .terms
+            .into_iter()
+            .filter_map(|t| t.kind),
+    );
+    assert_eq!(accepted_kinds(), expected);
+}
+
+/// The `--kind` help lists the accepted kinds, so the reference names every one.
+#[test]
+fn the_kind_help_names_every_accepted_kind() {
+    let command = command();
+    let add = command.find_subcommand("add").unwrap();
+    let kind = add.get_arguments().find(|a| a.get_id() == "kind").unwrap();
+    let help = kind.get_help().unwrap().to_string();
+    assert_eq!(listed(&help, "Kind of term: "), accepted_kinds());
 }
 
 /// A terms file with `text` and the path of it.

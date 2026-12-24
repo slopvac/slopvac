@@ -257,7 +257,7 @@ Add a term; lower-case terms default to ignoring case
 | Argument | Description |
 | --- | --- |
 | `<TERM>` |  |
-| `--kind` |  |
+| `--kind` | Kind of term: acronym, database, format, framework, identifier, jargon, language, library, platform, product, proper-noun, protocol, runtime, tool or vendor. A terms file may hold any kebab-case kind |
 | `--variant` |  |
 | `--ignore-case` |  |
 | `--case-sensitive` | Match only the exact spelling; other casings are different words |
@@ -296,7 +296,7 @@ List inferred proper nouns and acronyms that are not terms yet; nothing is writt
 
 | Argument | Description |
 | --- | --- |
-| `<PATHS>` |  |
+| `<PATHS>` | Files or directories to read; a directory is walked as lint walks it, with each file's own config exclude list |
 | `--min` | Only candidates seen at least N times |
 | `--accept` | Add this suggested spelling to the terms file |
 | `--files` | Terms file (default: .slopvac/terms.toml) |

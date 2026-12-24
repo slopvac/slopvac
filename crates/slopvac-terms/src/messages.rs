@@ -393,6 +393,22 @@ pub(crate) enum TermsPhrase {
     #[code("terms-case-sensitive-help")]
     #[text("Match only the exact spelling; other casings are different words")]
     CaseSensitiveHelp,
+    /// Help for the `--kind` option of `terms add`. It names every value that
+    /// `shape::KNOWN_KINDS` holds; a test keeps the two in step.
+    #[code("terms-kind-help")]
+    #[text(
+        "Kind of term: acronym, database, format, framework, identifier, jargon, language, \
+         library, platform, product, proper-noun, protocol, runtime, tool or vendor. A terms \
+         file may hold any kebab-case kind"
+    )]
+    KindHelp,
+    /// Help for the `PATHS` operand of `terms suggest`.
+    #[code("terms-suggest-paths-help")]
+    #[text(
+        "Files or directories to read; a directory is walked as lint walks it, with each file's \
+         own config exclude list"
+    )]
+    SuggestPathsHelp,
     /// Help for the `--min` option.
     #[code("terms-min-help")]
     #[text("Only candidates seen at least N times")]
