@@ -275,9 +275,10 @@ impl TermsDoc {
 /// Lay out an inline `terms` array one entry per line with two spaces of indent and a trailing
 /// comma, or as `[]` when it is empty. A comment in an entry's own decoration stays.
 fn tidy(a: &mut Array) {
+    // An unset decoration counts as plain, so a new entry gets an explicit layout rather than
+    // the `toml_edit` default, which keeps it on the line before.
     let plain = |s: Option<&toml_edit::RawString>| {
-        s.and_then(toml_edit::RawString::as_str)
-            .is_some_and(|t| !t.contains('#'))
+        s.is_none_or(|r| r.as_str().is_some_and(|t| !t.contains('#')))
     };
     if plain(a.decor().prefix()) {
         a.decor_mut().set_prefix(" ");

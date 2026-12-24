@@ -432,12 +432,12 @@ fn importing_zero_words_into_a_new_file_leaves_a_loadable_file() {
 }
 
 #[test]
-fn add_with_an_invalid_kind_fails_and_leaves_the_file_unchanged() {
+fn add_with_an_invalid_kind_fails_and_leaves_the_document_unchanged() {
     let dir = scratch("add-bad-kind");
     terms(&dir, &["add", "Acme"]);
-    let before = file(&dir);
     let path = dir.join(".slopvac/terms.toml");
     let mut doc = slopvac_terms::TermsDoc::open(&path).unwrap();
+    let before = doc.render();
     let entry = slopvac_terms::TermEntry {
         term: "Widget".to_owned(),
         variants: vec![],
@@ -447,7 +447,7 @@ fn add_with_an_invalid_kind_fails_and_leaves_the_file_unchanged() {
     };
     let e = doc.add(&entry).unwrap_err().to_string();
     assert!(e.contains("kebab-case"), "{e}");
-    assert_eq!(file(&dir), before);
+    assert_eq!(doc.render(), before);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -677,51 +677,106 @@ fn add_accepts_every_kind_the_built_in_terms_use() {
     }
 }
 
-/// The file after a run of adds and removes: one entry per line, normal spacing, comments and
-/// order kept, and `terms = []` once the last term is gone.
-#[test]
-fn add_and_remove_keep_the_file_readable() {
-    let dir = scratch("readable");
+/// A terms file with `text` and the path of it.
+fn terms_file(name: &str, text: &str) -> (PathBuf, PathBuf) {
+    let dir = scratch(name);
     std::fs::create_dir_all(dir.join(".slopvac")).unwrap();
     let path = dir.join(".slopvac/terms.toml");
-    std::fs::write(
-        &path,
-        "# Project terms.\nschema_version = 3\n\n# Add new terms below.\nterms = []\n",
-    )
-    .unwrap();
+    std::fs::write(&path, text).unwrap();
+    (dir, path)
+}
+
+const V: &str = "schema_version = 3\n";
+
+/// A terms file of `schema_version = 3` and then `text`.
+fn versioned(name: &str, text: &str) -> (PathBuf, PathBuf) {
+    terms_file(name, &format!("{V}{text}"))
+}
+
+/// The terms file after its `schema_version = 3` line.
+fn body(dir: &Path) -> String {
+    file(dir).strip_prefix(V).unwrap().to_owned()
+}
+
+const HEAD: &str = "# Project terms.\nschema_version = 3\n\n# Add new terms below.\n";
+
+/// Each add to an inline `terms` array writes the new entry on a line of its own, checked
+/// straight after the add.
+#[test]
+fn each_add_to_an_empty_inline_array_puts_the_entry_on_its_own_line() {
+    let (dir, _) = terms_file("add-own-line", &format!("{HEAD}terms = []\n"));
     terms(&dir, &["add", "Acme", "--kind", "product"]);
-    terms(&dir, &["add", "dbt"]);
-    terms(
-        &dir,
-        &[
-            "add",
-            "AcmeCloud",
-            "--variant",
-            "Acme Cloud",
-            "--case-sensitive",
-        ],
-    );
-    terms(&dir, &["remove", "dbt"]);
-    let text = file(&dir);
-    assert_eq!(
-        text,
-        "# Project terms.\nschema_version = 3\n\n# Add new terms below.\nterms = [\n  \
-         { term = \"Acme\", kind = \"product\" },\n  \
-         { term = \"AcmeCloud\", variants = [\"Acme Cloud\"], case_sensitive = true },\n]\n"
-    );
-    let parsed: toml::Value = toml::from_str(&text).unwrap();
-    let names: Vec<&str> = parsed["terms"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|t| t["term"].as_str().unwrap())
-        .collect();
-    assert_eq!(names, ["Acme", "AcmeCloud"]);
-    terms(&dir, &["remove", "Acme"]);
-    terms(&dir, &["remove", "AcmeCloud"]);
     assert_eq!(
         file(&dir),
-        "# Project terms.\nschema_version = 3\n\n# Add new terms below.\nterms = []\n"
+        format!("{HEAD}terms = [\n  {{ term = \"Acme\", kind = \"product\" }},\n]\n")
     );
+    terms(&dir, &["add", "dbt"]);
+    assert_eq!(
+        file(&dir),
+        format!(
+            "{HEAD}terms = [\n  {{ term = \"Acme\", kind = \"product\" }},\n  \
+             {{ term = \"dbt\", ignore_case = true }},\n]\n"
+        )
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A one-line array is laid out one entry per line by an add.
+#[test]
+fn an_add_to_a_one_line_array_puts_each_entry_on_its_own_line() {
+    let (dir, _) = versioned("add-one-line", "terms = [{ term = \"Acme\" }]\n");
+    terms(&dir, &["add", "Widget"]);
+    assert_eq!(
+        body(&dir),
+        "terms = [\n  { term = \"Acme\" },\n  { term = \"Widget\" },\n]\n"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Removing every entry leaves `terms = []`.
+#[test]
+fn removing_every_entry_leaves_an_empty_array() {
+    let text = format!("{HEAD}terms = [\n  {{ term = \"Acme\" }},\n  {{ term = \"Beta\" }},\n]\n");
+    let (dir, _) = terms_file("remove-all", &text);
+    terms(&dir, &["remove", "Acme"]);
+    assert_eq!(
+        file(&dir),
+        format!("{HEAD}terms = [\n  {{ term = \"Beta\" }},\n]\n")
+    );
+    terms(&dir, &["remove", "Beta"]);
+    assert_eq!(file(&dir), format!("{HEAD}terms = []\n"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A file with no final newline ends with one after an add: the array is no longer the last
+/// thing on its line.
+#[test]
+fn an_add_to_a_file_with_no_final_newline_ends_it_with_one() {
+    let (dir, _) = versioned("no-final-newline", "terms = []");
+    terms(&dir, &["add", "Acme"]);
+    assert_eq!(body(&dir), "terms = [\n  { term = \"Acme\" },\n]\n");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A duplicate add to an inline array is refused and changes nothing, in memory or on disk.
+#[test]
+fn a_duplicate_add_to_an_inline_array_changes_nothing() {
+    let text = "terms = [\n  { term = \"Acme\" },\n]\n";
+    let (dir, path) = versioned("dup-inline", text);
+    let mut doc = slopvac_terms::TermsDoc::open(&path).unwrap();
+    let entry = slopvac_terms::TermEntry {
+        term: "Acme".to_owned(),
+        variants: vec![],
+        kind: None,
+        ignore_case: false,
+        case_sensitive: false,
+    };
+    assert!(doc.add(&entry).is_err());
+    assert_eq!(doc.render(), format!("{V}{text}"));
+    let m = command()
+        .try_get_matches_from(["terms", "add", "Acme"])
+        .unwrap();
+    assert!(run(&m, &dir, &mut Vec::new()).is_err());
+    assert_eq!(body(&dir), text);
     std::fs::remove_dir_all(&dir).unwrap();
 }
