@@ -50,25 +50,6 @@ fn list_with_a_harness_or_a_write_flag_is_a_usage_error_that_spawns_and_writes_n
     }
 }
 
-/// "`--list` prints built-ins" (independent oracle: the exact names, in listing order)
-#[test]
-fn list_names_the_built_in_harnesses_exactly() {
-    let w = World::new(&[], &config(&[], &[], ""));
-    let run = w.setup(&["--list", "--format", "json"]);
-    run.assert_ok();
-    let doc = run.json();
-    let names: Vec<&str> = doc["harnesses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|r| r["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(
-        names,
-        ["agents", "codex", "pi", "omp", "kiro", "claude", "opencode"]
-    );
-}
-
 /// "`--list` prints built-ins, then each listed recipe from its manifest with its route
 /// status."
 #[test]
@@ -91,6 +72,11 @@ fn list_prints_the_built_ins_then_each_listed_recipe() {
         .map(|r| r["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, slopvac_agents::harness::names());
+    // Independent oracle: the exact names, in listing order.
+    assert_eq!(
+        names,
+        ["agents", "codex", "pi", "omp", "kiro", "claude", "opencode"]
+    );
     // The harness name is what a user types; the hook id is the plugin's own name for it.
     let recipes: Vec<(&str, &str, &str)> = rows[builtins..]
         .iter()

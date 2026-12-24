@@ -54,7 +54,7 @@ slopvac does not lint a standalone diagram file such as `.drawio`.
 
 ### Other formats
 
-A plugin extractor reads a supported custom suffix through `[hooks.extractors]`. The key is a dot followed by lowercase letters and digits, at most 32 bytes, and its last segment is not a built-in or binary format. The [config contract](../contract/config.md) states the constraints, and an AsciiDoc extractor for `.adoc` is one example, because no built-in format reads AsciiDoc. The [plugin protocol](../contract/plugin-protocol.md) describes the extractor hook.
+A plugin extractor reads a supported custom suffix through `[hooks.extractors]`. The key is a dot followed by one or more dot-separated segments of lowercase ASCII letters and digits, so `.guide.adoc` is valid. It is at most 32 bytes, and its last segment is not a built-in or binary format. The [config contract](../contract/config.md) states the constraints, and an AsciiDoc extractor for `.adoc` is one example, because no built-in format reads AsciiDoc. The [plugin protocol](../contract/plugin-protocol.md) describes the extractor hook.
 
 slopvac does not read EPUB or PDF. Naming one on the command line reports `input-unsupported` and exits 2.
 

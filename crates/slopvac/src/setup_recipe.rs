@@ -185,7 +185,8 @@ fn load_config(m: &ArgMatches) -> Result<Option<std::sync::Arc<LoadedConfig>>, C
 ///
 /// # Errors
 /// `setup-harness-collision` when two listed hooks claim it, within one plugin (refused at its
-/// load) or across plugins, before any process starts.
+/// load) or across plugins, before any process starts. A collision for another harness is not
+/// one for this name.
 pub(crate) fn resolve_bare(m: &ArgMatches, harness: &str) -> Result<Option<String>, CliError> {
     let Some(config) = load_config(m)? else {
         return Ok(None);
@@ -211,8 +212,14 @@ pub(crate) fn resolve_bare(m: &ArgMatches, harness: &str) -> Result<Option<Strin
                     }
                 }
             }
-            Err(e) if e.code == slopvac_plugin_loader::harness_collision_code() => return Err(e),
-            // Any other refusal is reported when the recipe runs; here it claims nothing.
+            Err(e)
+                if e.code == slopvac_plugin_loader::harness_collision_code()
+                    && slopvac_plugin_loader::harness_collision_concerns(&e.message, harness) =>
+            {
+                return Err(e);
+            }
+            // Any other refusal, including a collision for another harness, is reported when
+            // the recipe runs; here it claims nothing, and the plugin never starts.
             Err(_) => {}
         }
     }

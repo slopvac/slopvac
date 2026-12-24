@@ -35,7 +35,10 @@ pub use expand::{
     EXCLUDED_SCAN_BUDGET, EXCLUDED_SCAN_DEPTH, ExcludedInput, GLOB_MAX_ALTERNATIVES,
     GLOB_MAX_BYTES, GLOB_MAX_DEPTH, excluded_input,
 };
-pub use messages::{TooLargePart, harness_collision, harness_collision_code, message_entries};
+pub use messages::{
+    TooLargePart, harness_collision, harness_collision_code, harness_collision_concerns,
+    message_entries,
+};
 pub use pack::{LoadedPack, PackStyles, Packs, PrimeSnippet, expanded_provides, stem};
 pub use problem::{ArtifactFault, RuleFault, RuleProblem};
 pub use source::{

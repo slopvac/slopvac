@@ -244,7 +244,7 @@ The inventory covers every command, flag, output format, config path, plugin flo
 - `terms`: `list`, `search`, `add`, `remove`, `check`, `suggest` and `import`.
 - `plugins`: `list`, `add`, `search`, `sync`, `status`, `outdated`, `update`, `trust`, `untrust`, `pin`, `rotate`, `new`, `validate`, `test`, `build` and `publish`, with data plugins, code plugins, locks, indexes and the trust store.
 - The language server: `slopvac lsp` over standard input and output.
-- Agent flows: `prime` with each topic (`write`, `review`, `report`, `diagrams`, `configure`, `migrate`, `setup`, `rules`) and level, `setup` for each harness (`agents`, `codex`, `omp`, `kiro`, `claude`, `opencode`) with `--check` and `--remove`, `review` for each type, `claims` and `onboard`.
+- Agent flows: `prime` with each topic (`write`, `review`, `report`, `diagrams`, `configure`, `migrate`, `setup`, `rules`) and level, `setup` for each harness (`agents`, `codex`, `pi`, `omp`, `kiro`, `claude`, `opencode`; the J10 roster is authoritative) with `--check` and `--remove`, `review` for each type, `claims` and `onboard`.
 - `report` and `report consent` (`on`, `off`, `show`).
 - Diagrams: Mermaid, PlantUML, Excalidraw, draw.io, `.drawio.svg` and the three PNG forms.
 - Binary and office inputs: Word, PowerPoint, Excel and OpenDocument files, and PNG diagrams ([binary inputs](../guides/binary-inputs.md)).
