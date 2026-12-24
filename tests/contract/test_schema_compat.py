@@ -2599,3 +2599,86 @@ def test_schema_without_id_is_a_read_error(tmp_path, side):
     assert (
         compat.main(["--baseline-dir", str(baseline), "--schemas-dir", str(new)]) == 2
     )
+
+
+# Annotation-only edits inside a properties map that sits beside an unevaluated*
+# keyword must not be reported as a constraint change (slopvac-8l4.13.162).
+# _prop_schema nests the body under /properties/e.
+BESIDE = "/properties/e/properties"
+
+
+def _evaluated(props: dict) -> dict:
+    return _prop_schema({"unevaluatedProperties": False, "properties": props})
+
+
+ANNOTATION_ONLY = {
+    "description-changed": (
+        {"a": {"type": "string", "description": "old"}},
+        {"a": {"type": "string", "description": "new"}},
+    ),
+    "nested-title-and-examples": (
+        {"a": {"properties": {"b": {"type": "string"}}}},
+        {
+            "a": {
+                "title": "A",
+                "examples": [{}],
+                "properties": {"b": {"type": "string", "description": "b"}},
+            }
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new"), ANNOTATION_ONLY.values(), ids=ANNOTATION_ONLY
+)
+def test_annotation_only_change_in_properties_beside_unevaluated_passes(
+    tmp_path, direction, old, new
+):
+    found = run(tmp_path, _evaluated(old), _evaluated(new), direction=direction)
+    assert kinds(found) == []
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+def test_default_added_in_properties_beside_unevaluated_is_reported_once(
+    tmp_path, direction
+):
+    """A default stays `unverified` at its own pointer, with no opaque /properties finding."""
+    old = _evaluated({"a": {"type": "string"}})
+    new = _evaluated({"a": {"type": "string", "default": "x"}})
+    found = run(tmp_path, old, new, direction=direction)
+    assert kinds(found) == [(f"{BESIDE}/a/default", "unverified")]
+
+
+def test_property_named_like_an_annotation_is_still_compared(tmp_path):
+    old = _evaluated({"description": {"type": "string"}})
+    new = _evaluated({"description": {"type": "integer"}})
+    found = run(tmp_path, old, new, direction="both")
+    assert (BESIDE, "constraint-changed") in kinds(found)
+
+
+CONSTRAINT_CHANGES = {
+    "type-narrowed": (
+        {"a": {"type": ["string", "null"]}},
+        {"a": {"type": "string"}},
+        f"{BESIDE}/a/type",
+    ),
+    "enum-narrowed": (
+        {"a": {"enum": ["x", "y"]}},
+        {"a": {"enum": ["x"]}},
+        f"{BESIDE}/a/enum",
+    ),
+}
+
+
+@pytest.mark.parametrize("direction", ["input", "output", "both"])
+@pytest.mark.parametrize(
+    ("old", "new", "pointer"), CONSTRAINT_CHANGES.values(), ids=CONSTRAINT_CHANGES
+)
+def test_constraint_change_in_properties_beside_unevaluated_still_fails(
+    tmp_path, direction, old, new, pointer
+):
+    found = run(tmp_path, _evaluated(old), _evaluated(new), direction=direction)
+    assert (BESIDE, "constraint-changed") in kinds(found)
+    assert pointer in [f.pointer for f in found]

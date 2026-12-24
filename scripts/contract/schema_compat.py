@@ -542,6 +542,32 @@ def _allof_moved(o: dict, n: dict) -> bool:
     return old_c != new_c[: len(old_c)] and survive
 
 
+def _constraints_only(node: object) -> object:
+    """A schema with its exempt annotations removed at every schema position.
+
+    Names under a map such as ``properties`` are kept: a property may be called
+    ``description``. Values of keywords the walk does not know stay as they are.
+    """
+    if isinstance(node, list):
+        return [_constraints_only(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out: dict[str, object] = {}
+    for key, value in node.items():
+        if key in _CATCH_ALL_EXEMPT:
+            continue
+        if key in _SCHEMA_MAPS and isinstance(value, dict):
+            out[key] = {k: _constraints_only(v) for k, v in value.items()}
+        elif key in _SCHEMA_SINGLE or key in _SCHEMA_LISTS or key in (
+            "additionalProperties",
+            "additionalItems",
+        ):
+            out[key] = _constraints_only(value)
+        else:
+            out[key] = value
+    return out
+
+
 def _own_eff(node: dict | bool) -> Eff:
     if node is False:
         return Eff(nothing=True)
@@ -572,7 +598,7 @@ def _own_eff(node: dict | bool) -> Eff:
         contains=_contains_group(node),
         unevaluated=any(k in node for k in _UNEVALUATED),
         applicators={
-            k: frozenset({_canon(node[k])})
+            k: frozenset({_canon(_constraints_only({k: node[k]})[k])})
             for k in _EVALUATION_APPLICATORS
             if k in node
         },
