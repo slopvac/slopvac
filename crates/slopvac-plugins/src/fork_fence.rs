@@ -11,7 +11,11 @@
 //! the child has run `exec` or failed: it waits on a close-on-exec pipe, or `posix_spawn` waits
 //! for the `exec` itself. By then the child has closed every copied descriptor, which are all
 //! close-on-exec. So no spawn through [`spawn`] can copy a descriptor that [`writing`] covers.
-//! Writers do not wait for each other.
+//! Writers do not wait for each other. A writer waits while a spawn waits for the fence, so a
+//! stream of writes cannot hold a spawn off.
+//!
+//! [`spawn_by`] gives up at a deadline, for a caller with a time budget of its own, such as the
+//! process-table walk of a teardown.
 //!
 //! A spawn that does not go through [`spawn`], such as one in another crate of the same process,
 //! is outside the fence. For such a fork, the launcher tries the start of a busy file again for
@@ -19,15 +23,94 @@
 
 use std::io;
 use std::process::{Child, Command};
-use std::sync::{PoisonError, RwLock, RwLockReadGuard};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Instant;
 
-/// Shared while an executable file is open for writing, exclusive during a spawn. It guards no
-/// data, so a poisoned fence is still a fence.
-static FENCE: RwLock<()> = RwLock::new(());
+/// Who holds the fence. It guards no data of its own, so a poisoned lock is still a fence.
+struct Holders {
+    /// Executable files open for writing under [`writing`].
+    writing: usize,
+    /// Whether a spawn holds the fence.
+    spawning: bool,
+    /// Spawns waiting for the fence.
+    waiting: usize,
+}
+
+static HOLDERS: Mutex<Holders> = Mutex::new(Holders {
+    writing: 0,
+    spawning: false,
+    waiting: 0,
+});
+
+/// Signalled whenever the fence may have come free.
+static FREED: Condvar = Condvar::new();
+
+fn holders() -> MutexGuard<'static, Holders> {
+    HOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The fence held shared while an executable file is open for writing.
+pub(crate) struct Writing(());
+
+impl Drop for Writing {
+    fn drop(&mut self) {
+        let mut h = holders();
+        h.writing -= 1;
+        if h.writing == 0 {
+            FREED.notify_all();
+        }
+    }
+}
 
 /// Hold this while an executable file is open for writing, and drop it once the file is closed.
-pub(crate) fn writing() -> RwLockReadGuard<'static, ()> {
-    FENCE.read().unwrap_or_else(PoisonError::into_inner)
+pub(crate) fn writing() -> Writing {
+    let h = holders();
+    let mut h = FREED
+        .wait_while(h, |h| h.spawning || h.waiting > 0)
+        .unwrap_or_else(PoisonError::into_inner);
+    h.writing += 1;
+    Writing(())
+}
+
+/// The fence held exclusively for one spawn.
+struct Spawning(());
+
+impl Drop for Spawning {
+    fn drop(&mut self) {
+        holders().spawning = false;
+        FREED.notify_all();
+    }
+}
+
+/// Take the fence exclusively, or return `None` once `deadline` has passed.
+fn exclusive(deadline: Option<Instant>) -> Option<Spawning> {
+    let mut h = holders();
+    h.waiting += 1;
+    let busy = |h: &Holders| h.spawning || h.writing > 0;
+    let mut free = true;
+    while busy(&h) {
+        let Some(deadline) = deadline else {
+            h = FREED.wait(h).unwrap_or_else(PoisonError::into_inner);
+            continue;
+        };
+        let Some(left) = deadline.checked_duration_since(Instant::now()).filter(|d| !d.is_zero())
+        else {
+            free = false;
+            break;
+        };
+        h = FREED
+            .wait_timeout(h, left)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
+    }
+    h.waiting -= 1;
+    if !free {
+        // A writer may be waiting only for this spawn to stop waiting.
+        FREED.notify_all();
+        return None;
+    }
+    h.spawning = true;
+    Some(Spawning(()))
 }
 
 /// Spawn `cmd` while no executable file is open for writing under [`writing`].
@@ -35,6 +118,18 @@ pub(crate) fn writing() -> RwLockReadGuard<'static, ()> {
 /// # Errors
 /// The error of [`Command::spawn`].
 pub(crate) fn spawn(cmd: &mut Command) -> io::Result<Child> {
-    let _fenced = FENCE.write().unwrap_or_else(PoisonError::into_inner);
+    let _fenced = exclusive(None);
+    cmd.spawn()
+}
+
+/// Like [`spawn`], but give up once `deadline` passes while the fence is held.
+///
+/// # Errors
+/// [`io::ErrorKind::TimedOut`] when the fence stayed held until `deadline`, else the error of
+/// [`Command::spawn`].
+pub(crate) fn spawn_by(cmd: &mut Command, deadline: Instant) -> io::Result<Child> {
+    let Some(_fenced) = exclusive(Some(deadline)) else {
+        return Err(io::ErrorKind::TimedOut.into());
+    };
     cmd.spawn()
 }
