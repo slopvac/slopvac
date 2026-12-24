@@ -11,6 +11,7 @@ Three layers are exercised by behaviour, not by text:
 from __future__ import annotations
 
 import fnmatch
+import functools
 import importlib.util
 import json
 import os
@@ -4166,33 +4167,71 @@ def carry_context(extra: dict) -> dict:
     return {**PR, **extra}
 
 
+CARRY_FIXTURE = ROOT / "tests" / "fixtures" / "ci-gate-carry.4ccdc9afefeb4928fd25af620fa42bf3f47bcd60.txt"
+
+
+@functools.cache
+def carry_fixture() -> dict:
+    """The pinned carry's input defaults and event validator, from the offline excerpt in
+    `CARRY_FIXTURE` (ci-workflows ci-gate-carry.yml): the SHA in its header, the `inputs` block and
+    the code of `not_metadata_only` and `is_release_pr`."""
+    text = CARRY_FIXTURE.read_text(encoding="utf-8")
+    header = text.splitlines()[0]
+    (inputs_text, code) = re.split(r"^## validator\n", text.split("## inputs\n", 1)[1], flags=re.MULTILINE)
+    scope = {"Any": object, "glob_match": lambda pattern, name: fnmatch.fnmatchcase(name, pattern)}
+    body = [line for line in code.splitlines() if not line.startswith("from ciwf.")]  # glob_match is in scope
+    exec("from __future__ import annotations\n" + "\n".join(body), scope)
+    inputs = yaml.safe_load(inputs_text)
+    sha = re.findall(r"\b[0-9a-f]{40}\b", header)
+    return {"sha": sha[0] if sha else "", "inputs": inputs, "check": scope["not_metadata_only"]}
+
+
+def carry_effective_inputs() -> dict:
+    """What the called workflow sees: each input default, overridden by what the caller passes in
+    `with`. A caller value that is an expression (the bot login var) is unknown here and reads blank."""
+    inputs = {name: spec.get("default", "") for name, spec in carry_fixture()["inputs"].items()}
+    for name, value in CARRY.get("with", {}).items():
+        inputs[name] = "" if "${{" in str(value) else value
+    return inputs
+
+
 def callee_rejects(context: dict) -> str:
-    """Why the pinned carry fails this event, or "" when it carries it. A port of `not_metadata_only`
-    in ci-workflows .github/workflows/ci-gate-carry.yml at CI_WORKFLOWS_V3_10_0 (lines 129-155): it
-    accepts an `edited` with no title or base change and a `labeled` that names a label other than
-    the `heavy-label` input, and fails every other action, `unlabeled` among them. Its lookup
-    (`candidates` and `look`, lines 168-207) lists runs in the head repository and fails a run
-    that names no PR, which a fork PR's run does not, so a fork PR cannot carry."""
-    heavy = CARRY["with"].get("heavy-label", "")
+    """Why the pinned carry fails this event, or "" when it carries it. Runs the vendored
+    `not_metadata_only` (ci-workflows ci-gate-carry.yml at 4ccdc9af, lines 129-155) on the payload
+    the context describes, with the effective inputs: it keys the PRESENCE of `changes.title` and
+    `changes.base`, and a `labeled` event named `heavy-label` (default `ci:heavy`) fails. Its lookup
+    (`candidates` and `look`, lines 168-207) lists runs in GITHUB_REPOSITORY and filters them by
+    head_repository, and fails a run that names no PR, which a fork PR's run does not, so a fork
+    PR cannot carry."""
     if context.get("github.event.pull_request.head.repo.full_name") != context.get("github.repository"):
         return "the lookup finds no run of a fork PR that names the PR"
-    action = context.get("github.event.action")
-    if action == "edited":
-        changed = [k for k in ("title", "base") if context.get(f"github.event.changes.{k}")]
-        return f"the edit changes the {changed}" if changed else ""
-    if action == "labeled":
-        label = str(context.get("github.event.label.name") or "")
-        if not label.strip():
-            return "the labeled event names no label"
-        return f"the label is {heavy}" if heavy and label == heavy else ""
-    return f"the action is {action}, not edited or labeled"
+    effective = carry_effective_inputs()
+    payload = {
+        "action": context.get("github.event.action"),
+        "pull_request": {"head": {"ref": context.get("github.head_ref", "")}},
+        "changes": {k: v for k in ("title", "base") if (v := context.get(f"github.event.changes.{k}")) is not None},
+    }
+    if "github.event.label.name" in context:
+        payload["label"] = {"name": context["github.event.label.name"]}
+    return carry_fixture()["check"](
+        context.get("github.event_name", ""),
+        payload,
+        bot_login=effective["bot-login"],
+        release_pr_head_ref=effective["release-pr-head-ref"],
+        heavy_label=effective["heavy-label"],
+    )
 
 
 def carry_event_sweep() -> list[dict]:
     """Every pull_request event test.yml subscribes to, crossed with the labels and edits that
     decide the route. GitHub names a label on every `labeled` and `unlabeled` event."""
     labels = ["documentation", "ci:heavy", "no-hand-json-growth"]
-    changes = [{}, {"github.event.changes.title": {"from": "old"}}, {"github.event.changes.base": {"ref": {}}}]
+    changes = [
+        {},
+        {"github.event.changes.title": {"from": "old"}},
+        {"github.event.changes.base": {"ref": {}}},
+        {"github.event.changes.title": {}},
+    ]
     return [
         {**PR, "github.event.action": action, "github.event.label.name": label, **change, **head}
         for action in TEST["on"]["pull_request"]["types"]
@@ -4200,6 +4239,32 @@ def carry_event_sweep() -> list[dict]:
         for change in changes
         for head in [{}, FORK]
     ]
+
+
+def test_the_carry_fixture_is_the_sha_test_yml_pins():
+    # A new pin forces a refresh of the fixture: its excerpt is the pinned workflow or it is stale.
+    pin = CARRY["uses"].rsplit("@", 1)[1]
+    assert (CARRY["uses"].split("@")[0], carry_fixture()["sha"]) == (
+        "sjors-agentic/ci-workflows/.github/workflows/ci-gate-carry.yml",
+        pin,
+    )
+    assert len(pin) == 40
+
+
+def test_the_callee_default_makes_a_ci_heavy_label_addition_fail_the_carry():
+    # The caller omits `heavy-label`, so the callee default applies.
+    assert "heavy-label" not in CARRY.get("with", {})
+    assert carry_effective_inputs()["heavy-label"] == "ci:heavy"
+    heavy = {**PR, "github.event.action": "labeled", "github.event.label.name": "ci:heavy"}
+    assert callee_rejects(heavy) == "the label is ci:heavy, which starts the heavy tier"
+    # The control: the validator copy rejects it directly, whatever the caller's `if` does.
+    assert callee_rejects({**heavy, "github.event.label.name": "documentation"}) == ""
+
+
+def test_the_callee_keys_the_presence_of_a_title_or_base_change_not_its_truth():
+    empty_title = {**PR, "github.event.action": "edited", "github.event.changes.title": {}}
+    assert callee_rejects(empty_title) == "the edit changes the title"
+    assert not evaluate_expr(CARRY["if"], empty_title, status="success")
 
 
 def test_no_event_that_reaches_the_carry_is_one_the_pinned_carry_fails():
