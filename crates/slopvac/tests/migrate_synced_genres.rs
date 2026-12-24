@@ -240,12 +240,16 @@ fn migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config
     write(&project.join("sub/doc.md"), DOC);
 
     let lint = sandbox.run(&["lint", "--format", "json", "sub/doc.md"]);
-    assert_ne!(lint.status.code(), Some(2), "{}", text(&lint));
-    assert!(
-        !text(&lint).contains("plugin-name-ambiguous"),
-        "{}",
-        text(&lint)
-    );
+    assert_eq!(lint.status.code(), Some(0), "{}", text(&lint));
+    let report: serde_json::Value = serde_json::from_slice(&lint.stdout).expect("a JSON report");
+    let docs: Vec<&str> = report["documents"]
+        .as_array()
+        .expect("a document list")
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    assert_eq!(docs, ["sub/doc.md"], "{report}");
+    assert_eq!(report["notices"], serde_json::json!([]), "{report}");
 
     assert_stops_naming(&sandbox, "slopvac.toml");
 }
