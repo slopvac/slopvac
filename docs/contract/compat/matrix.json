@@ -8,10 +8,10 @@
       "detail": {
         "default": "true"
       },
-      "disposition": "preserve",
-      "note": "Stays; reviewdog is the new default.",
+      "disposition": "remove",
+      "note": "Errors at 3.0, exit 2. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Use `reporter` (`annotations` or `none`) instead.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": "n/a"
     },
     {
       "id": "action:input:changed-files-only",
@@ -140,10 +140,10 @@
       "detail": {
         "default": ""
       },
-      "disposition": "preserve",
-      "note": "Installs from a path or URL with the binary installer.",
+      "disposition": "remove",
+      "note": "Errors at 3.0, exit 2. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Build the binary in an earlier step and pass it as `binary`, or pin a released one with `version`.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": "n/a"
     },
     {
       "id": "action:input:upload-sarif",
@@ -152,10 +152,10 @@
       "detail": {
         "default": "true"
       },
-      "disposition": "preserve",
-      "note": "Stays.",
+      "disposition": "remove",
+      "note": "Errors at 3.0, exit 2. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set `sarif: false` to skip the SARIF write and upload. The 3.0 Action has no write-only mode.",
       "owner": "slopvac-8l4.13.6",
-      "test": "pending"
+      "test": "n/a"
     },
     {
       "id": "action:input:vale",

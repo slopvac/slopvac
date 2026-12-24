@@ -2,11 +2,11 @@
 
 # 2.x compatibility matrix
 
-Totals: migrate 3, preserve 107, remove 36, 146 rows.
+Totals: migrate 3, preserve 104, remove 39, 146 rows.
 
 | Row | Disposition | 3.0 note | Owner | Test |
 | --- | --- | --- | --- | --- |
-| `action:input:annotate` | preserve | Stays; reviewdog is the new default. | slopvac-8l4.13.6 | pending |
+| `action:input:annotate` | remove | Errors at 3.0, exit 2. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Use `reporter` (`annotations` or `none`) instead. | slopvac-8l4.13.6 | n/a |
 | `action:input:changed-files-only` | preserve | Stays. | slopvac-8l4.13.6 | pending |
 | `action:input:config` | preserve | Stays. | slopvac-8l4.13.6 | pending |
 | `action:input:fail-on-findings` | preserve | Stays. | slopvac-8l4.13.6 | pending |
@@ -17,8 +17,8 @@ Totals: migrate 3, preserve 107, remove 36, 146 rows.
 | `action:input:rules-dir` | remove | Errors at 3.0, exit 2. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Add the rules directory as a `plugins` entry in `slopvac.toml`. | slopvac-8l4.13.6 | n/a |
 | `action:input:sarif` | preserve | Stays. | slopvac-8l4.13.6 | pending |
 | `action:input:sarif-file` | preserve | Stays. | slopvac-8l4.13.6 | pending |
-| `action:input:source` | preserve | Installs from a path or URL with the binary installer. | slopvac-8l4.13.6 | pending |
-| `action:input:upload-sarif` | preserve | Stays. | slopvac-8l4.13.6 | pending |
+| `action:input:source` | remove | Errors at 3.0, exit 2. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Build the binary in an earlier step and pass it as `binary`, or pin a released one with `version`. | slopvac-8l4.13.6 | n/a |
+| `action:input:upload-sarif` | remove | Errors at 3.0, exit 2. Delete the input from the workflow by hand: `slopvac migrate` does not rewrite workflows. Set `sarif: false` to skip the SARIF write and upload. The 3.0 Action has no write-only mode. | slopvac-8l4.13.6 | n/a |
 | `action:input:vale` | remove | Errors at 3.0. | slopvac-8l4.13.6 | n/a |
 | `action:input:vale-version` | remove | Errors at 3.0. | slopvac-8l4.13.6 | n/a |
 | `action:input:version` | preserve | Pins the binary version. | slopvac-8l4.13.6 | pending |

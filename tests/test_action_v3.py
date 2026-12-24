@@ -1761,12 +1761,22 @@ def test_the_refusal_step_runs_before_anything_installs():
     assert _steps()[0]["name"] == REFUSE_STEP
 
 
+# The replacement each removed input's message names. Other removed inputs have none.
+REPLACEMENT = {
+    "annotate": "'reporter'",
+    "upload-sarif": "'sarif: false'",
+    "source": "'binary'",
+}
+
+
 @pytest.mark.parametrize("name", _removed_inputs())
 def test_a_removed_input_fails_with_exit_2_and_guidance(name):
     done = _refuse(**{name.replace("-", "_"): "x"})
     assert done.returncode == 2
     assert f"the input '{name}' was removed in 3.0" in done.stdout
     assert "docs/migrate-2-to-3.md#6-removed-in-30" in done.stdout
+    if name in REPLACEMENT:
+        assert REPLACEMENT[name] in done.stdout
 
 
 def test_no_removed_input_set_passes_the_refusal_step():

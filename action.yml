@@ -97,6 +97,18 @@ inputs:
     description: Removed in 3.0. Setting it fails the step; see the migration guide.
     required: false
     default: ""
+  annotate:
+    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    required: false
+    default: ""
+  upload-sarif:
+    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    required: false
+    default: ""
+  source:
+    description: Removed in 3.0. Setting it fails the step; see the migration guide.
+    required: false
+    default: ""
   binary:
     description: Use this slopvac binary instead of installing one from PyPI. For testing an unreleased build.
     required: false
@@ -146,12 +158,15 @@ runs:
         REMOVED_VALE: ${{ inputs.vale }}
         REMOVED_VALE_VERSION: ${{ inputs.vale-version }}
         REMOVED_RULES_DIR: ${{ inputs.rules-dir }}
+        REMOVED_ANNOTATE: ${{ inputs.annotate }}
+        REMOVED_UPLOAD_SARIF: ${{ inputs.upload-sarif }}
+        REMOVED_SOURCE: ${{ inputs.source }}
       run: |
         set -euo pipefail
         failed=0
         check() {
           if [[ -n "$2" ]]; then
-            echo "::error title=slopvac::the input '$1' was removed in 3.0; delete it from the workflow. See docs/migrate-2-to-3.md#6-removed-in-30"
+            echo "::error title=slopvac::the input '$1' was removed in 3.0; delete it from the workflow. See docs/migrate-2-to-3.md#6-removed-in-30 ${3:-}"
             failed=1
           fi
         }
@@ -159,6 +174,9 @@ runs:
         check vale "$REMOVED_VALE"
         check vale-version "$REMOVED_VALE_VERSION"
         check rules-dir "$REMOVED_RULES_DIR"
+        check annotate "$REMOVED_ANNOTATE" "Use 'reporter' (annotations or none)."
+        check upload-sarif "$REMOVED_UPLOAD_SARIF" "Set 'sarif: false' to skip the SARIF write and upload; no write-only mode."
+        check source "$REMOVED_SOURCE" "Pass a prebuilt binary as 'binary', or pin a release with 'version'."
         exit $(( failed * 2 ))
 
     - name: Install uv
