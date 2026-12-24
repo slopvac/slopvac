@@ -339,7 +339,6 @@ impl Run {
     fn named_excluded(&mut self, shown: &str, extracted: bool, config: &LoadedConfig, rel: &Path) {
         if extracted {
             self.skip_unsupported(shown, &slopvac_engine::discover::excluded_reason());
-            return;
         }
         let Some(pattern) = config.excluded_by(rel) else {
             return;
@@ -961,6 +960,7 @@ fn discover_targets(
     configs: &Configs<'_>,
 ) -> Vec<Result<TargetFiles, DiscoverError>> {
     let mapped = rules.extractor_suffixes();
+    let pruner = walk_pruner(request, configs);
     let selection = if request.code_comments {
         Selection::CodeComments
     } else {
@@ -976,7 +976,7 @@ fn discover_targets(
                     .with_selection(selection)
                     .with_binary(true)
                     .with_extracted(mapped.clone())
-                    .with_pruner(walk_pruner(request, configs, target)),
+                    .with_pruner(Some(pruner.clone())),
             )?;
             Ok(TargetFiles {
                 files: found
@@ -993,17 +993,22 @@ fn discover_targets(
         .collect()
 }
 
-/// The pruner of the walk of `target`, when it is a directory: the directories that the
-/// effective `exclude` covers, with no `!` pattern able to reach beneath them, are left out.
-/// The effective `exclude` is the nearest config's, else the built-in list. A config that fails
-/// to load gives no pruner: the run reports that failure and the walk stays whole.
-fn walk_pruner(request: &LintRequest, configs: &Configs<'_>, target: &Path) -> Option<DirPruner> {
-    let dir = request.root.join(target);
-    if !dir.is_dir() {
-        return None;
+/// The pruner of the directory walks of a run: it leaves out a directory only where the config
+/// that governs it is known, as [`DirPruner`] says. A config named with `--config` governs every
+/// file. Otherwise each directory target contributes the config its files find; a target whose
+/// config fails to load contributes none, so its walk stays whole and the run reports the
+/// failure with the files. A glob target names its matches, so its walk is not pruned.
+fn walk_pruner(request: &LintRequest, configs: &Configs<'_>) -> DirPruner {
+    if let Some(config) = &configs.explicit {
+        return DirPruner::fixed(Arc::clone(config));
     }
-    let config = configs.of(&dir).ok()?;
-    Some(DirPruner::new(config))
+    let known = request
+        .targets
+        .iter()
+        .map(|target| request.root.join(target))
+        .filter(|dir| dir.is_dir())
+        .filter_map(|dir| configs.of(&dir).ok().flatten());
+    DirPruner::new(known)
 }
 
 /// Check every config the run reaches against the catalogue, even when no input is left to

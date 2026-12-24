@@ -136,3 +136,20 @@ fn a_walked_file_that_exclude_covers_gets_no_notice() {
         "{report}"
     );
 }
+
+#[test]
+fn a_glob_names_its_matches_so_an_excluded_match_gets_the_notice() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\nexclude = [\"drafts/**\"]\n",
+    )
+    .expect("config");
+    write(dir.path(), "drafts/a.md");
+    write(dir.path(), "keep.md");
+    let report = report(dir.path(), &["**/*.md"]);
+    assert_eq!(linted(&report), ["keep.md"], "{report}");
+    let found = notices_with(&report, "input-excluded");
+    assert_eq!(found.len(), 1, "{report}");
+    assert_eq!(found[0]["path"], "drafts/a.md", "{report}");
+}

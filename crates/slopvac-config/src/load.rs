@@ -1266,6 +1266,7 @@ mod tests {
             None
         }
     }
+    use proptest::prelude::*;
     use rstest::rstest;
 
     #[test]
@@ -1459,76 +1460,74 @@ mod tests {
         assert_eq!(config.prunes_dir(Path::new(rel)), pruned);
     }
 
-    /// Lists every file under `dir`, entering only the directories that `enter` admits.
-    fn files_under(dir: &Path, root: &Path, enter: &dyn Fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
-        let mut entries: Vec<_> = fs::read_dir(dir)
-            .unwrap()
-            .map(|e| e.unwrap().path())
-            .collect();
-        entries.sort();
-        for path in entries {
-            let rel = path.strip_prefix(root).unwrap().to_path_buf();
-            if path.is_dir() {
-                if enter(&rel) {
-                    files_under(&path, root, enter, out);
-                }
-            } else {
-                out.push(rel);
-            }
+    /// A pattern as written: names that sit on the paths below, with the glob forms, the
+    /// re-includes and the trailing whitespace that the matcher trims.
+    fn pattern() -> impl Strategy<Value = String> {
+        let name = prop::sample::select(vec!["a", "b", "keep", "drafts", "target", "*", "**"]);
+        let segments = prop::collection::vec(name, 1..=3).prop_map(|parts| parts.join("/"));
+        (
+            prop::sample::select(vec!["", "!", "/", "!/", "**/"]),
+            segments,
+            prop::sample::select(vec!["", "/", "/**", "/*", " ", "  ", "/ ", "\\ ", "/** "]),
+        )
+            .prop_map(|(head, body, tail)| format!("{head}{body}{tail}"))
+    }
+
+    /// Files at depth one to four, named from the same pool as the patterns.
+    fn files() -> impl Strategy<Value = Vec<PathBuf>> {
+        let name = prop::sample::select(vec!["a", "b", "keep", "drafts", "target", "x.md"]);
+        prop::collection::vec(
+            prop::collection::vec(name, 1..=4).prop_map(|parts| parts.iter().collect::<PathBuf>()),
+            1..=12,
+        )
+    }
+
+    proptest! {
+        /// Pruning never changes the file set. A walk that skips every directory `prunes_dir`
+        /// names and then filters with `is_excluded` keeps the same files as a walk that
+        /// enters everything and filters, for any `exclude` and any tree.
+        #[test]
+        fn the_pruned_walk_and_the_filtered_walk_yield_the_same_files(
+            patterns in prop::collection::vec(pattern(), 0..=4),
+            files in files(),
+        ) {
+            let dir = tempfile::tempdir().unwrap();
+            let toml = dir.path().join("slopvac.toml");
+            let list = serde_json::to_string(&patterns).unwrap();
+            fs::write(&toml, format!("schema_version = 3\nexclude = {list}\n")).unwrap();
+            // A list the matcher rejects is a config error, which pruning has no part in.
+            let Ok(config) = load(&toml, &NoPresets) else { return Ok(()) };
+            let filtered: Vec<&PathBuf> =
+                files.iter().filter(|f| !config.is_excluded(f)).collect();
+            let pruned: Vec<&PathBuf> = files
+                .iter()
+                .filter(|f| {
+                    let mut parents: Vec<&Path> = f.ancestors().skip(1).collect();
+                    parents.retain(|p| !p.as_os_str().is_empty());
+                    !parents.iter().any(|p| config.prunes_dir(p))
+                })
+                .filter(|f| !config.is_excluded(f))
+                .collect();
+            prop_assert_eq!(pruned, filtered, "exclude = {}", list);
         }
     }
 
-    /// Pruning must never change the file set: the walk that skips pruned directories and the
-    /// walk that enters everything and filters with `is_excluded` yield the same files.
+    /// The matcher trims trailing whitespace from `!drafts/keep `, so the re-include names
+    /// `drafts/keep`. The pruner reads the same pattern.
     #[rstest]
-    #[case::defaults(None)]
-    #[case::only_markdown(Some(r#"["**/*.md"]"#))]
-    #[case::dotless_names(Some(r#"["[!.]*"]"#))]
-    #[case::dir_names(Some(r#"["docs/", "target/"]"#))]
-    #[case::anchored(Some(r#"["/build", "vendor/**"]"#))]
-    #[case::reinclude_under_target(Some(r#"["**/target/**", "!target/keep/**"]"#))]
-    #[case::reinclude_any_depth(Some(r#"["**/target/**", "!keep.md"]"#))]
-    #[case::reinclude_a_glob(Some(r#"["docs/**", "!**/*.rs"]"#))]
-    #[case::reinclude_elsewhere(Some(r#"["**/target/**", "!docs/keep/**"]"#))]
-    #[case::everything_but_src(Some(r#"["*", "!src", "!src/**"]"#))]
-    fn the_pruned_walk_and_the_filtered_walk_yield_the_same_files(#[case] exclude: Option<&str>) {
+    #[case::a_space("!drafts/keep ")]
+    #[case::two_spaces("!drafts/keep  ")]
+    #[case::a_tab("!drafts/keep\t")]
+    fn trailing_whitespace_does_not_hide_a_reinclude_from_the_pruner(#[case] reinclude: &str) {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        for file in [
-            "a.md",
-            "src/lib.rs",
-            "src/keep.md",
-            "docs/a.md",
-            "docs/b.rs",
-            "docs/sub/c.md",
-            "docs/keep/d.txt",
-            "target/x.rs",
-            "target/keep/y.rs",
-            "target/keep.md",
-            "target/other/z.rs",
-            "vendor/v.rs",
-            "vendor/deep/w.md",
-            "build/o.txt",
-            "node_modules/m.js",
-            "docs/node_modules/n.js",
-            ".hidden/h.md",
-        ] {
-            let path = root.join(file);
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, "x").unwrap();
-        }
-        let line = exclude.map_or_else(String::new, |e| format!("exclude = {e}\n"));
-        let toml = root.join("slopvac.toml");
-        fs::write(&toml, format!("schema_version = 3\n{line}")).unwrap();
-        let config = load(&toml, &NoPresets).unwrap();
-
-        let mut pruned = Vec::new();
-        files_under(root, root, &|rel| !config.prunes_dir(rel), &mut pruned);
-        pruned.retain(|rel| !config.is_excluded(rel));
-        let mut filtered = Vec::new();
-        files_under(root, root, &|_| true, &mut filtered);
-        filtered.retain(|rel| !config.is_excluded(rel));
-        assert_eq!(pruned, filtered);
+        let path = dir.path().join("slopvac.toml");
+        let list = serde_json::to_string(&["drafts", reinclude]).unwrap();
+        fs::write(&path, format!("schema_version = 3\nexclude = {list}\n")).unwrap();
+        let config = load(&path, &NoPresets).unwrap();
+        assert!(!config.is_excluded(Path::new("drafts/keep/a.md")));
+        assert!(!config.prunes_dir(Path::new("drafts/keep")));
+        assert!(!config.prunes_dir(Path::new("drafts")));
+        assert!(config.prunes_dir(Path::new("drafts/other")));
     }
 
     #[test]

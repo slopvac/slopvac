@@ -210,12 +210,8 @@ pub fn validate(
     if let Some(c) = &config {
         once(c, &mut report);
     }
-    let config_of = |dir: &Path| match (&config, explicit) {
-        (Some(c), Some(_)) => Some(Arc::clone(c)),
-        // A config that fails to load prunes nothing: the failure is reported with the file.
-        _ => discovery.nearest(dir).ok().flatten(),
-    };
-    let files = collect(paths, cwd, &config_of, &mut report);
+    let pruner = walk_pruner(&discovery, config.as_ref(), explicit.is_some(), paths, cwd);
+    let files = collect(paths, cwd, &pruner, &mut report);
     for file in files {
         let config = match (&config, explicit) {
             (Some(c), Some(_)) => Some(Arc::clone(c)),
@@ -305,6 +301,34 @@ fn config_problem(e: &ConfigError) -> Problem {
     }
 }
 
+/// The pruner of the walks of `paths`: the config named with `--config` governs every file; else
+/// each directory path contributes the config its files find. A path whose config fails to load
+/// contributes none, so the walk under it prunes nothing and the failure is reported with the
+/// files.
+fn walk_pruner(
+    discovery: &Discovery<'_>,
+    config: Option<&Arc<LoadedConfig>>,
+    named: bool,
+    paths: &[PathBuf],
+    cwd: &Path,
+) -> crate::DirPruner {
+    if let (Some(config), true) = (config, named) {
+        return crate::DirPruner::fixed(Arc::clone(config));
+    }
+    let known = paths
+        .iter()
+        .map(|p| {
+            if p.is_absolute() {
+                p.clone()
+            } else {
+                cwd.join(p)
+            }
+        })
+        .filter(|p| p.is_dir())
+        .filter_map(|p| discovery.nearest(&p).ok().flatten());
+    crate::DirPruner::new(known)
+}
+
 /// Whether the walk enters `entry`: the shared admission rule, and not a directory that
 /// `pruner` leaves out, as `lint` leaves it out.
 fn walk_admits_below(pruner: &crate::WalkPruner, entry: &ignore::DirEntry) -> bool {
@@ -316,7 +340,7 @@ fn walk_admits_below(pruner: &crate::WalkPruner, entry: &ignore::DirEntry) -> bo
 fn collect(
     paths: &[PathBuf],
     cwd: &Path,
-    config_of: &dyn Fn(&Path) -> Option<Arc<LoadedConfig>>,
+    pruner: &crate::DirPruner,
     report: &mut Report,
 ) -> Vec<PathBuf> {
     let mut out = Vec::new();
@@ -334,7 +358,7 @@ fn collect(
                 .hidden(false)
                 .follow_links(false)
                 .filter_entry({
-                    let pruner = crate::DirPruner::new(config_of(&p)).for_walk(&p);
+                    let pruner = pruner.for_walk(&p);
                     move |e| walk_admits_below(&pruner, e)
                 })
                 .build()

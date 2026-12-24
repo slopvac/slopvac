@@ -310,6 +310,25 @@ mod conformance {
         );
     }
 
+    /// The text listing prints the compat styles of the core on their own line, in the order of
+    /// the JSON listing.
+    #[test]
+    fn list_text_names_the_compat_styles_of_the_core() {
+        let sandbox = Sandbox::new();
+        let (exit, stdout, stderr) = ran(sandbox.slopvac().args(["--offline", "plugins", "list"]));
+        assert_eq!(exit, Some(0), "{stderr}");
+        let line = stdout
+            .lines()
+            .find(|l| l.starts_with("core compat styles:"))
+            .unwrap_or_else(|| panic!("a `core compat styles:` line: {stdout}"));
+        assert_eq!(
+            line,
+            "core compat styles: core:legacy-strict, core:legacy-normal, core:legacy-relaxed, \
+             core:legacy-strict-vocabulary, core:legacy-normal-vocabulary, \
+             core:legacy-relaxed-vocabulary"
+        );
+    }
+
     /// An empty inventory and an inventory that could not be produced differ in the document: a
     /// plugin that provides nothing has `provides` with empty lists and no failure, and one whose
     /// glob the loader refuses has no `provides` and a `provides_failure` with a registry code.

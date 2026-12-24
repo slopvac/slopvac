@@ -73,6 +73,8 @@ fn validated(dir: &Path) -> (usize, String) {
         .args(["validate", "."])
         .output()
         .unwrap();
+    assert!(out.status.success(), "validate exit status: {out:?}");
+    assert!(out.stderr.is_empty(), "validate stderr: {out:?}");
     let text = String::from_utf8(out.stdout).unwrap();
     let n: usize = text
         .lines()
@@ -267,10 +269,13 @@ fn a_configured_walk_never_enters_the_default_excluded_directories() {
         "docs/node_modules/z.md",
     ]);
     let sealed = Sealed::new(dir.path(), &["target", "node_modules", "docs/node_modules"]);
-    if !sealed.holds() {
-        return;
-    }
-    // `run` requires exit 0, which a walk error in a sealed directory would break.
+    // A seal that does not hold (a process that bypasses permissions) proves nothing: fail
+    // instead of passing without a check.
+    assert!(
+        sealed.holds(),
+        "the fixture directories must be unreadable for this test to mean anything"
+    );
+    // `run` and `validated` require exit 0, which a walk error in a sealed directory breaks.
     assert_eq!(linted(dir.path()), set(&["docs/a.md"]), "lint");
     assert_eq!(validated(dir.path()).0, 1, "validate");
 }
