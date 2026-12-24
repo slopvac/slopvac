@@ -52,6 +52,52 @@ def test_cargo_binstall_comes_from_the_digest_checked_script():
     assert (ROOT / "scripts" / "install_cargo_binstall.sh").is_file()
 
 
+# Cache off whenever wheels.yml is called with a version, which is the candidate publishing path.
+UNCACHED_WHEN_VERSIONED = {False, "false", "${{ inputs.version == '' }}"}
+
+
+@pytest.mark.parametrize(
+    ("where", "step"),
+    [
+        (where, step)
+        for where, step in steps_using("astral-sh/setup-uv")
+        if where.startswith(("wheels.yml:", "publish-pypi.yml:"))
+    ],
+)
+def test_setup_uv_cache_is_off_on_the_candidate_publishing_path(where, step):
+    assert step["with"].get("enable-cache") in UNCACHED_WHEN_VERSIONED, where
+
+
+def test_the_publishing_workflows_scan_finds_the_wheel_build():
+    names = [w for w, _ in steps_using("astral-sh/setup-uv") if w.startswith("wheels.yml:build:")]
+    assert names
+
+
+def _run_steps():
+    for path in WORKFLOW_FILES:
+        for job_id, job in (load(path.name).get("jobs") or {}).items():
+            for step in job.get("steps") or []:
+                if "run" in step:
+                    yield f"{path.name}:{job_id}:{step.get('name', '')}", step["run"]
+
+
+@pytest.mark.parametrize("tool", ["cargo-dist", "cargo-auditable"])
+def test_no_workflow_installs_a_release_build_tool_without_a_digest(tool):
+    # `cargo binstall` fetches an unpinned or version-only build with no sha256 check.
+    bad = [
+        where
+        for where, run in _run_steps()
+        if re.search(rf"cargo\s+binstall\b[^\n]*\b{tool}\b", run)
+    ]
+    assert bad == []
+
+
+def test_the_candidate_job_installs_both_tools_from_the_digest_checked_scripts():
+    runs = [run for where, run in _run_steps() if where.startswith("publish-pypi.yml:")]
+    for script in ("install_cargo_dist.sh", "install_cargo_auditable.sh"):
+        assert any(f"scripts/{script}" in run for run in runs), script
+
+
 def curl_commands(text: str) -> list[list[str]]:
     """The argument tokens of every `curl` invocation in `text`.
 
