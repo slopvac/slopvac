@@ -17,7 +17,7 @@ use crate::capped::{Capped, Listed};
 use crate::config::{Bounds, Layers};
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::MigrateText;
-use crate::walk::{discover, is_repository};
+use crate::walk::{discover, is_ceiling};
 use crate::{Error, Finding, Linter, Phase};
 
 /// The config file name that 3.0 reads.
@@ -410,7 +410,8 @@ fn nearest_config(base: &Path, path: &Path, configs: &HashMap<PathBuf, String>) 
 /// document: its directory and text. The search stops at a repository root and never starts
 /// when `base` is one, as the planner's does (`docs/contract/config.md`, section 2).
 fn config_above(base: &Path, budget: &mut Budget) -> Result<Option<(PathBuf, String)>, Error> {
-    if is_repository(base) {
+    let home = slopvac_config::discover::home_ceiling();
+    if is_ceiling(base, home.as_deref()) {
         return Ok(None);
     }
     for dir in base.ancestors().skip(1) {
@@ -428,7 +429,7 @@ fn config_above(base: &Path, budget: &mut Budget) -> Result<Option<(PathBuf, Str
         if target.is_ok_and(|m| m.is_file()) {
             return Ok(Some((dir.to_owned(), read_above(&config, base, budget)?)));
         }
-        if is_repository(dir) {
+        if is_ceiling(dir, home.as_deref()) {
             return Ok(None);
         }
     }

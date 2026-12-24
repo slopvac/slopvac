@@ -48,7 +48,7 @@ pub struct Severities {
     resolved: Resolved,
     /// The directory of the config the settings came from, which its terms paths are relative
     /// to. Empty when no config was found.
-    root: std::path::PathBuf,
+    root: Option<std::path::PathBuf>,
     /// The directory the command ran in, which diagnostics show paths relative to.
     cwd: std::path::PathBuf,
     /// Bare names that more than one plugin ships: category ids and local rule ids. A bare
@@ -142,7 +142,7 @@ impl Severities {
         };
         Self {
             resolved: config.resolve(Path::new(""), &inputs),
-            root: config.root.clone(),
+            root: Some(config.root.clone()),
             cwd: std::path::PathBuf::new(),
             shared: HashSet::new(),
             off_by_default: BTreeSet::new(),
@@ -159,7 +159,7 @@ impl Severities {
     pub fn unconfigured() -> Self {
         Self {
             resolved: Resolved::default(),
-            root: std::path::PathBuf::new(),
+            root: None,
             cwd: std::path::PathBuf::new(),
             shared: HashSet::new(),
             off_by_default: BTreeSet::new(),
@@ -184,10 +184,10 @@ impl Severities {
         &self.cwd
     }
 
-    /// The directory of the config, which its terms paths are relative to.
+    /// The directory of the config, which its terms paths are relative to; `None` with no config.
     #[must_use]
-    pub(crate) fn root(&self) -> &Path {
-        &self.root
+    pub(crate) fn root(&self) -> Option<&Path> {
+        self.root.as_deref()
     }
 
     /// Note which bare names more than one plugin of `rules` ships, so that a bare config

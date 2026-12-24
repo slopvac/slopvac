@@ -17,7 +17,7 @@ use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
 use crate::nesting::Refusal;
 use crate::provenance::{KeyLines, KeyPath, key_lines};
-use crate::walk::{Dir, discover, is_repository};
+use crate::walk::{Dir, discover, is_ceiling};
 use crate::{Dropped, Error, Options, RenameTable, rewrite_directives, rewrite_steering};
 
 /// Where `apply` keeps backups, relative to the project root. Each run writes its own
@@ -241,7 +241,8 @@ pub fn plan_with_limits(
 /// (`docs/contract/config.md`, section 5), and the errors of [`load_scope_file`].
 fn scope_above(bounds: &Bounds, budget: &mut Budget) -> Result<Option<LoadedConfig>, Error> {
     let base = &bounds.base;
-    if is_repository(base) {
+    let home = slopvac_config::discover::home_ceiling();
+    if is_ceiling(base, home.as_deref()) {
         return Ok(None);
     }
     for dir in base.ancestors().skip(1) {
@@ -259,7 +260,7 @@ fn scope_above(bounds: &Bounds, budget: &mut Budget) -> Result<Option<LoadedConf
         if target.is_ok_and(|m| m.is_file()) {
             return load_scope_file(&config, bounds, budget);
         }
-        if is_repository(dir) {
+        if is_ceiling(dir, home.as_deref()) {
             return Ok(None);
         }
     }

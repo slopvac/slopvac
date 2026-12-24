@@ -82,8 +82,18 @@ fn notice_codes(report: &Value) -> Vec<&str> {
         .collect()
 }
 
+fn notice_paths(report: &Value) -> Vec<&str> {
+    report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["path"].as_str().unwrap())
+        .collect()
+}
+
 /// A configless file takes the core defaults: neither working directory's
 /// `.slopvac/terms.toml` applies to it.
+/// PR-justified: the working directory is process state, so each case needs real subprocesses.
 #[test]
 fn a_configless_file_reads_no_terms_file_from_either_working_directory() {
     let guard = tempfile::tempdir().unwrap();
@@ -100,29 +110,35 @@ fn a_configless_file_reads_no_terms_file_from_either_working_directory() {
 /// Standard input without `--stdin-filename` walks from the working directory. When that walk
 /// finds no config, the input takes the core defaults, and the working directory's
 /// `.slopvac/terms.toml` does not apply to it.
+/// PR-justified: the working directory is process state, so each case needs real subprocesses.
 #[test]
 fn configless_standard_input_reads_no_terms_file_from_the_working_directory() {
     let guard = tempfile::tempdir().unwrap();
     let t = guard.path();
     write(t, "a/.slopvac/terms.toml", &terms("HPE Synergy"));
+    write(t, "b/.slopvac/terms.toml", &terms("Acme"));
     fs::create_dir(t.join("a/.git")).unwrap();
-    let out = Command::new(cargo_bin!("slopvac"))
-        .env("NO_COLOR", "1")
-        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-        .env("HOME", t.join("home"))
-        .current_dir(t.join("a"))
-        .args(["lint", "--format", "json", "--stdin"])
-        .stdin(DOC)
-        .output()
-        .unwrap();
-    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
-    assert_eq!(out.status.code(), Some(1), "{report}");
-    assert!(rules(&report).contains(&SLOP), "{report}");
-    assert!(!rules(&report).contains(&CASING), "{report}");
+    fs::create_dir(t.join("b/.git")).unwrap();
+    for dir in ["a", "b"] {
+        let out = Command::new(cargo_bin!("slopvac"))
+            .env("NO_COLOR", "1")
+            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+            .env("HOME", t.join("home"))
+            .current_dir(t.join(dir))
+            .args(["lint", "--format", "json", "--stdin"])
+            .stdin(DOC)
+            .output()
+            .unwrap();
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(out.status.code(), Some(1), "{dir}: {report}");
+        assert!(rules(&report).contains(&SLOP), "{dir}: {report}");
+        assert!(!rules(&report).contains(&CASING), "{dir}: {report}");
+    }
 }
 
 /// A file outside a repository, linted from inside it, gets neither the repository's settings
 /// nor its terms file.
+/// PR-justified: the working directory is process state, so each case needs real subprocesses.
 #[test]
 fn an_outside_repo_file_linted_from_inside_a_repo_gets_no_repo_settings_or_terms() {
     let guard = tempfile::tempdir().unwrap();
@@ -149,6 +165,7 @@ fn an_outside_repo_file_linted_from_inside_a_repo_gets_no_repo_settings_or_terms
 }
 
 /// A config above the home directory does not apply below it.
+/// PR-justified: `HOME` and the working directory are process state; one run per directory.
 #[test]
 fn a_config_above_home_does_not_apply_below_it() {
     let guard = tempfile::tempdir().unwrap();
@@ -169,6 +186,7 @@ fn a_config_above_home_does_not_apply_below_it() {
 /// A broken config at a ceiling (the root of a repository, or the home directory) is reported,
 /// even when a config above that ceiling excludes the file: the check of the enclosing
 /// `exclude` stops at the ceiling as the walk does.
+/// PR-justified: `HOME` and the working directory are process state; one run per directory.
 #[rstest]
 #[case::repository(".git")]
 #[case::home("")]
@@ -200,6 +218,13 @@ fn a_broken_config_at_a_ceiling_is_reported_despite_an_excluding_config_above_it
         "{}",
         run.report
     );
+    // The notice names the config that failed, not the enclosing one that excludes the file.
+    assert_eq!(
+        notice_paths(&run.report),
+        ["<external>/slopvac.toml"],
+        "{}",
+        run.report
+    );
 }
 
 /// Below the ceiling, the enclosing config's `exclude` still drops a file whose own config
@@ -225,4 +250,70 @@ fn a_broken_config_below_the_ceiling_stays_hidden_by_an_excluding_config_above_i
         run.report
     );
     assert_ne!(run.code, Some(2), "{}", run.report);
+}
+
+/// Run `slopvac <args>` from `cwd` with `home` as `HOME`.
+fn slopvac(cwd: &Path, home: &Path, args: &[&str]) -> std::process::Output {
+    Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("HOME", home)
+        .current_dir(cwd)
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// `explain` and `rules` with no config have no config directory, so no terms path is joined
+/// onto an empty root: a malformed `.slopvac/terms.toml` in the working directory is never
+/// read, and both working directories give the same output.
+/// PR-justified: the stray file sits in the process working directory, which only a real
+/// subprocess can change; two runs per case, one case per command.
+#[rstest]
+#[case::explain(&["explain", "core:prose-inflation.slop-lexicon"])]
+#[case::rules(&["rules"])]
+fn a_configless_inspection_reads_no_terms_file_from_the_working_directory(#[case] args: &[&str]) {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(t, "a/.slopvac/terms.toml", "garbage = [\n");
+    fs::create_dir(t.join("a/.git")).unwrap();
+    fs::create_dir_all(t.join("b/.git")).unwrap();
+    let home = t.join("home");
+    let stray = slopvac(&t.join("a"), &home, args);
+    let clean = slopvac(&t.join("b"), &home, args);
+    assert!(
+        clean.status.success(),
+        "{}",
+        String::from_utf8_lossy(&clean.stderr)
+    );
+    assert!(
+        stray.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stray.stderr)
+    );
+    assert_eq!(stray.stdout, clean.stdout);
+}
+
+/// A relative `HOME` is no home ceiling, in every working directory: it would resolve against
+/// the process working directory, so the same operand could stop below an outer config from one
+/// directory and apply it from another (config.md, section 2).
+/// PR-justified: `HOME` and the working directory are process state; one run per directory.
+#[test]
+fn a_relative_home_is_no_ceiling_from_any_working_directory() {
+    let guard = tempfile::tempdir().unwrap();
+    let t = guard.path();
+    write(
+        t,
+        "slopvac.toml",
+        "schema_version = 3\n[rules]\n\"prose-inflation.slop-lexicon\" = \"off\"\n",
+    );
+    write(t, "home/proj/x.md", DOC);
+    fs::create_dir(t.join("c2")).unwrap();
+    let operand = t.join("home/proj/x.md");
+    let operand = operand.to_str().unwrap();
+    // `home` exists below the first directory only.
+    let one = lint(t, Path::new("home"), operand);
+    let two = lint(&t.join("c2"), Path::new("home"), operand);
+    assert_eq!(rules(&one.report), rules(&two.report), "{}", one.report);
+    assert!(!rules(&one.report).contains(&SLOP), "{}", one.report);
 }

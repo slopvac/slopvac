@@ -57,6 +57,12 @@ pub(crate) fn is_repository(dir: &Path) -> bool {
     fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_dir() || m.is_file())
 }
 
+/// Whether a walk above the migration root ends at `dir`: a repository root, or the canonical
+/// home directory `home`, as for `slopvac lint` (`docs/contract/config.md`, section 2).
+pub(crate) fn is_ceiling(dir: &Path, home: Option<&Path>) -> bool {
+    is_repository(dir) || home == Some(dir)
+}
+
 /// Walk `root`. Every entry is charged to `budget` before it is stored. Symbolic links are
 /// never followed. A directory below `root` that is the root of a nested repository is not
 /// entered, so neither its configs nor its documents are read (`docs/contract/config.md`,

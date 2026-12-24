@@ -43,7 +43,7 @@ impl<'p> Discovery<'p> {
             failed: Mutex::default(),
             legacy: Mutex::default(),
             upgrade: UpgradeHelp::default(),
-            home: slopvac_fs::home_dir().and_then(|h| fs::canonicalize(h).ok()),
+            home: home_ceiling(),
         }
     }
 
@@ -169,6 +169,17 @@ impl<'p> Discovery<'p> {
         }
         Ok(result)
     }
+}
+
+/// The canonical home directory, where every config walk ends after checking it. `None` when
+/// `HOME` is unset, empty, relative or does not resolve: a relative value would resolve against
+/// the process cwd, so the same operand could stop at different directories in two invocations
+/// (`docs/contract/config.md`, section 2).
+#[must_use]
+pub fn home_ceiling() -> Option<PathBuf> {
+    slopvac_fs::home_dir()
+        .filter(|h| h.is_absolute())
+        .and_then(|h| fs::canonicalize(h).ok())
 }
 
 /// A copy of `error` for the cache of failed loads. An I/O error keeps its kind and OS code,
