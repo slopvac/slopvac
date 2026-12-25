@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -245,20 +245,6 @@ expression: project(&doc)
         "end": 1441,
         "start": 1437
       }
-    },
-    {
-      "column": 24,
-      "end_column": 46,
-      "end_line": 33,
-      "fix": null,
-      "line": 33,
-      "matched_text": "performs the following",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion",
-      "span": {
-        "end": 1543,
-        "start": 1521
-      }
     }
   ],
   "gate": {
@@ -266,10 +252,10 @@ expression: project(&doc)
     "reason_count": 4
   },
   "paragraphs": 3,
-  "score": 57.4,
+  "score": 58.6,
   "sentences": 27,
-  "suggestions": 11,
-  "total_findings": 17,
+  "suggestions": 10,
+  "total_findings": 16,
   "warnings": 2,
   "words": 181
 }

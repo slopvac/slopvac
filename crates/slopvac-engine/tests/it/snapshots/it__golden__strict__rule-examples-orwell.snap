@@ -1,9 +1,9 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 17,
+  "errors": 13,
   "findings": [
     {
       "column": 1,
@@ -196,39 +196,11 @@ expression: project(&doc)
       "fix": null,
       "line": 17,
       "matched_text": "robust",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 317,
-        "start": 311
-      }
-    },
-    {
-      "column": 3,
-      "end_column": 9,
-      "end_line": 17,
-      "fix": null,
-      "line": 17,
-      "matched_text": "robust",
       "rule_id": "core:prose-inflation.slop-lexicon",
       "severity": "error",
       "span": {
         "end": 317,
         "start": 311
-      }
-    },
-    {
-      "column": 22,
-      "end_column": 35,
-      "end_line": 17,
-      "fix": null,
-      "line": 17,
-      "matched_text": "comprehensive",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 343,
-        "start": 330
       }
     },
     {
@@ -290,39 +262,11 @@ expression: project(&doc)
       "fix": null,
       "line": 21,
       "matched_text": "seamless",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 426,
-        "start": 418
-      }
-    },
-    {
-      "column": 3,
-      "end_column": 11,
-      "end_line": 21,
-      "fix": null,
-      "line": 21,
-      "matched_text": "seamless",
       "rule_id": "core:prose-inflation.slop-lexicon",
       "severity": "error",
       "span": {
         "end": 426,
         "start": 418
-      }
-    },
-    {
-      "column": 13,
-      "end_column": 21,
-      "end_line": 21,
-      "fix": null,
-      "line": 21,
-      "matched_text": "powerful",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 436,
-        "start": 428
       }
     },
     {
@@ -348,7 +292,7 @@ expression: project(&doc)
   "score": 0.0,
   "sentences": 12,
   "suggestions": 0,
-  "total_findings": 21,
+  "total_findings": 17,
   "warnings": 4,
   "words": 87
 }

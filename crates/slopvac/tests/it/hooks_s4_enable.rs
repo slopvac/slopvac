@@ -13,11 +13,11 @@
 
 use crate::hooks_s4;
 
-use hooks_s4::{EVALUATIVE, INFLATION, Plugin, World, acme, fixer_entry, replace_robust};
+use hooks_s4::{INFLATION, MARKETING, Plugin, World, acme, fixer_entry, replace_effortless};
 use serde_json::json;
 
-/// A document with one `robust`, which two rules flag.
-const DOC: &str = "# T\n\nIt is robust.\n";
+/// A document with one `effortless`, which two rules flag.
+const DOC: &str = "# T\n\nIt is effortless.\n";
 /// `DOC` after the fixer replaced the word.
 const FIXED: &str = "# T\n\nIt is acmefixed.\n";
 
@@ -27,14 +27,14 @@ const FIXED: &str = "# T\n\nIt is acmefixed.\n";
 /// > The committed bytes are linted again (`file.rs:288`).
 #[test]
 fn lint_fix_runs_a_listed_fixer_and_the_relint_no_longer_flags_the_word() {
-    let world = acme(&[EVALUATIVE, INFLATION], "");
+    let world = acme(&[MARKETING, INFLATION], "");
     world.write("a.md", DOC);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     let run = world.fix("a.md", &[]);
     assert_eq!(world.text("a.md"), FIXED, "{}", run.stderr());
     assert_eq!(world.fix_requests("acme").len(), 1);
     assert_eq!(world.fix_requests("acme")[0]["fixer"], "fix");
-    assert!(!run.has_rule(EVALUATIVE), "{}", run.report());
+    assert!(!run.has_rule(MARKETING), "{}", run.report());
     assert_eq!(run.code(), Some(0), "{}", run.stderr());
 }
 
@@ -43,9 +43,9 @@ fn lint_fix_runs_a_listed_fixer_and_the_relint_no_longer_flags_the_word() {
 /// Absence case: without `--fix`, no fixer starts and nothing is written.
 #[test]
 fn lint_without_fix_never_starts_the_fixer() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     let run = world.run(&["lint", "--format", "json", "a.md"]);
     assert_eq!(run.code(), Some(1), "{}", run.stderr());
     assert_eq!(world.spawns("acme"), 0);
@@ -60,7 +60,7 @@ fn a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing() {
     let world = World::new(&[Plugin::fixers("acme", &["fix"])], "");
     world.trust();
     world.write("a.md", DOC);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(1), "{}", run.stderr());
     assert_eq!(world.spawns("acme"), 0);
@@ -74,10 +74,10 @@ fn a_listed_plugin_with_no_fixers_entry_never_starts_and_changes_nothing() {
 fn an_untrusted_fixer_plugin_exits_2_before_any_spawn_and_writes_nothing() {
     let world = World::new(
         &[Plugin::fixers("acme", &["fix"])],
-        &fixer_entry("acme:fix", &[EVALUATIVE]),
+        &fixer_entry("acme:fix", &[MARKETING]),
     );
     world.write("a.md", DOC);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
     run.expect_notice("plugin-untrusted", None);
@@ -93,7 +93,7 @@ fn an_untrusted_fixer_plugin_exits_2_before_any_spawn_and_writes_nothing() {
 fn a_fixer_entry_for_an_undeclared_hook_is_config_hook_unclaimed() {
     let world = World::new(
         &[Plugin::fixers("acme", &["fix"])],
-        &fixer_entry("acme:nope", &[EVALUATIVE]),
+        &fixer_entry("acme:nope", &[MARKETING]),
     );
     world.trust();
     world.write("a.md", DOC);
@@ -113,7 +113,7 @@ fn a_fixer_entry_for_a_hook_of_another_kind_is_config_hook_unclaimed() {
         id: "acme",
         hooks: vec![("tagger", "fix")],
     };
-    let world = World::new(&[plugin], &fixer_entry("acme:fix", &[EVALUATIVE]));
+    let world = World::new(&[plugin], &fixer_entry("acme:fix", &[MARKETING]));
     world.trust();
     world.write("a.md", DOC);
     let run = world.fix("a.md", &[]);
@@ -128,9 +128,9 @@ fn a_fixer_entry_for_a_hook_of_another_kind_is_config_hook_unclaimed() {
 /// The request holds the text the host read, and each finding's span indexes that text.
 #[test]
 fn the_fixer_request_holds_the_snapshot_text_and_findings_that_index_it() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     world.fix("a.md", &[]);
     let requests = world.fix_requests("acme");
     assert_eq!(requests.len(), 1);
@@ -139,7 +139,7 @@ fn the_fixer_request_holds_the_snapshot_text_and_findings_that_index_it() {
     assert_eq!(docs[0]["text"], DOC);
     assert_eq!(
         world.sent_findings("acme"),
-        vec![(EVALUATIVE.to_owned(), "robust".to_owned())]
+        vec![(MARKETING.to_owned(), "effortless".to_owned())]
     );
 }
 
@@ -150,14 +150,14 @@ fn the_fixer_request_holds_the_snapshot_text_and_findings_that_index_it() {
 /// reports `fix-changed`.
 #[test]
 fn a_file_changed_after_the_read_is_refused_and_keeps_the_other_writers_bytes() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
-    let other = "# T\n\nIt is robust.\n\nAnother writer was here.\n";
+    let other = "# T\n\nIt is effortless.\n\nAnother writer was here.\n";
     let path = world.project().join("a.md");
     world.script(
         "acme",
         &json!({ "fix": {
-            "edits": [{ "find": "robust", "with": "acmefixed" }],
+            "edits": [{ "find": "effortless", "with": "acmefixed" }],
             "mutate": { "path": path, "text": other },
         } }),
     );
@@ -173,11 +173,11 @@ fn a_file_changed_after_the_read_is_refused_and_keeps_the_other_writers_bytes() 
 /// text holds an unsafe character (`fix.rs`, the replacement-text rule) is skipped whole.
 #[test]
 fn a_plugin_fix_with_an_unsafe_replacement_character_is_skipped() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script(
         "acme",
-        &json!({ "fix": { "edits": [{ "find": "robust", "with": "acme\u{1b}[31mfixed" }] } }),
+        &json!({ "fix": { "edits": [{ "find": "effortless", "with": "acme\u{1b}[31mfixed" }] } }),
     );
     world.fix("a.md", &[]);
     assert_eq!(world.fix_requests("acme").len(), 1, "the fixer was asked");
@@ -191,11 +191,11 @@ fn a_plugin_fix_with_an_unsafe_replacement_character_is_skipped() {
 /// (protocol 5.2), and the file stays as it was.
 #[test]
 fn an_edit_that_names_no_finding_rejects_the_document_result() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script(
         "acme",
-        &json!({ "fix": { "edits": [{ "find": "robust", "with": "acmefixed", "finding": 99 }] } }),
+        &json!({ "fix": { "edits": [{ "find": "effortless", "with": "acmefixed", "finding": 99 }] } }),
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
@@ -207,9 +207,9 @@ fn an_edit_that_names_no_finding_rejects_the_document_result() {
 /// > outside its span, or an internal overlap.
 #[test]
 fn an_edit_outside_its_finding_span_rejects_the_document_result() {
-    let world = acme(&[EVALUATIVE], "");
-    world.write("a.md", "# T\n\nIt is robust.\n");
-    // The finding is `robust` at 10..16. The edit covers `It`.
+    let world = acme(&[MARKETING], "");
+    world.write("a.md", "# T\n\nIt is effortless.\n");
+    // The finding is `effortless` at 10..16. The edit covers `It`.
     world.script(
         "acme",
         &json!({ "fix": { "edits": [{ "span": [3, 5], "with": "X", "finding": 0 }] } }),
@@ -223,7 +223,7 @@ fn an_edit_outside_its_finding_span_rejects_the_document_result() {
 /// > ... or an internal overlap.
 #[test]
 fn two_overlapping_edits_in_one_result_reject_the_document_result() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.write("a.md", DOC);
     world.script(
         "acme",

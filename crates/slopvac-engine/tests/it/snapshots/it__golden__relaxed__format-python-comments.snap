@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -12,39 +12,11 @@ expression: project(&doc)
       "fix": null,
       "line": 1,
       "matched_text": "robust",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "suggestion",
-      "span": {
-        "end": 11,
-        "start": 5
-      }
-    },
-    {
-      "column": 6,
-      "end_column": 12,
-      "end_line": 1,
-      "fix": null,
-      "line": 1,
-      "matched_text": "robust",
       "rule_id": "core:prose-inflation.slop-lexicon",
       "severity": "warning",
       "span": {
         "end": 11,
         "start": 5
-      }
-    },
-    {
-      "column": 14,
-      "end_column": 27,
-      "end_line": 1,
-      "fix": null,
-      "line": 1,
-      "matched_text": "comprehensive",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "suggestion",
-      "span": {
-        "end": 26,
-        "start": 13
       }
     },
     {
@@ -151,10 +123,10 @@ expression: project(&doc)
     "reason_count": 0
   },
   "paragraphs": 5,
-  "score": 27.5,
+  "score": 32.5,
   "sentences": 5,
-  "suggestions": 5,
-  "total_findings": 10,
+  "suggestions": 3,
+  "total_findings": 8,
   "warnings": 4,
   "words": 33
 }

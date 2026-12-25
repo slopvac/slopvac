@@ -38,13 +38,6 @@
               }
             },
             {
-              "pointer": "/documents/0/findings",
-              "count": 0,
-              "where": {
-                "rule_id": "core:orwell.unsupported-evaluative"
-              }
-            },
-            {
               "pointer": "/documents/0/contexts_seen",
               "equals": [
                 "prose"

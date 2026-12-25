@@ -51,43 +51,6 @@
       }
     },
     {
-      "id": "word-sense-incorrect",
-      "name": "Use each word in its correct sense",
-      "message": "word used outside its recorded sense: {match} -- readers who know only the recorded meaning misread it. Pick the word whose recorded sense fits",
-      "what": "Checks for a vocabulary word used in a sense its entry doesn't record.",
-      "why": "A word used in an unrecorded sense misleads a reader who learned only the recorded one.",
-      "severity": "suggestion",
-      "scope": "sentence",
-      "match": {
-        "kind": "judgement",
-        "question": "For each vocabulary word in this sentence, does the sentence use the single sense the vocabulary entry records, rather than another common sense of the same spelling?"
-      },
-      "examples": [
-        {
-          "bad": "When the load goes down, the autoscaler removes a replica.",
-          "good": "When the load decreases, the autoscaler removes a replica.",
-          "note": "\"Go\" means \"move\"."
-        },
-        {
-          "bad": "The build runs into an error.",
-          "good": "The build fails with an error."
-        },
-        {
-          "bad": "The parser fires an event for each tag.",
-          "good": "The parser sends an event for each tag.",
-          "note": "\"Fire\" means \"start to burn\"."
-        }
-      ],
-      "fix": "Replace the word with one whose recorded sense is the one you mean.",
-      "ai_signal": "none",
-      "ai_signal_source": "unmeasured",
-      "citation": {
-        "source": "ASD-STE100",
-        "ste_ref": "9:9.2",
-        "note": "Near-duplicate of the word-sense rule in the words chapter; the specification states it twice from different angles (vocabulary definition versus writing practice) and we keep both entries so every rule number is traceable. A runtime should report only one. Needs the sense gloss in the vocabulary dataset, which is the largest remaining extraction job."
-      }
-    },
-    {
       "id": "phrasal-verb",
       "name": "Do not use a phrasal verb",
       "message": "phrasal verb \"{match}\" -- its meaning is idiomatic and readers misread it. Use \"{replacement}\"",

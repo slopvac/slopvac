@@ -20,6 +20,10 @@ EXPECTED = {
     "ste-sentences.vertical-list-item-punctuation",
     "ste-sentences.vertical-list-lead-in-missing-colon",
     "ste-words.inconsistent-term-for-same-thing",
+    # Merged into another rule (owner rule review 2026-12-25, slopvac-sc49.19).
+    "ste-practices.word-sense-incorrect",
+    "ste-verbs.nominalized-action",
+    "orwell.unsupported-evaluative",
 }
 
 
@@ -27,7 +31,7 @@ def _entries() -> list[dict]:
     return tomllib.loads(REMOVED_FILE.read_text(encoding="utf-8"))["rules"]
 
 
-def test_the_file_lists_the_five_removed_rules_once_each():
+def test_the_file_lists_each_removed_rule_once():
     ids = [entry["id"] for entry in _entries()]
     assert sorted(ids) == sorted(EXPECTED)
 

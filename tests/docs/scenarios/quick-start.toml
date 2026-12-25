@@ -29,16 +29,15 @@ argv = ["lint", "note.md", "--format", "json"]
 exit = 1
 parse = "json"
 rule_ids = [
-  "core:orwell.unsupported-evaluative",
   "core:prose-craft.first-person-plural",
   "core:prose-inflation.slop-lexicon",
 ]
 [steps.expect]
 "summary.passed" = false
 "summary.words" = 13
-"summary.errors" = 5
+"summary.errors" = 3
 "summary.warnings" = 1
-"summary.score" = 0.0
+"summary.score" = 30.0
 "documents.0.gate.passed" = false
 "documents.0.findings.1.rule_id" = "core:prose-inflation.slop-lexicon"
 "documents.0.findings.1.severity" = "error"
@@ -64,12 +63,11 @@ parse = "json"
 same_findings_as = "Lint the note"
 leaves_files = true
 rule_ids = [
-  "core:orwell.unsupported-evaluative",
   "core:prose-craft.first-person-plural",
   "core:prose-inflation.slop-lexicon",
 ]
 [steps.expect]
-"summary.errors" = 5
+"summary.errors" = 3
 "summary.passed" = false
 
 [[steps]]

@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -77,6 +77,20 @@ expression: project(&doc)
     },
     {
       "column": 10,
+      "end_column": 29,
+      "end_line": 9,
+      "fix": null,
+      "line": 9,
+      "matched_text": "provides validation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 207,
+        "start": 188
+      }
+    },
+    {
+      "column": 10,
       "end_column": 32,
       "end_line": 13,
       "fix": null,
@@ -87,6 +101,34 @@ expression: project(&doc)
       "span": {
         "end": 289,
         "start": 267
+      }
+    },
+    {
+      "column": 10,
+      "end_column": 32,
+      "end_line": 13,
+      "fix": null,
+      "line": 13,
+      "matched_text": "provide an explanation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 289,
+        "start": 267
+      }
+    },
+    {
+      "column": 32,
+      "end_column": 49,
+      "end_line": 15,
+      "fix": null,
+      "line": 15,
+      "matched_text": "provide migration",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 375,
+        "start": 358
       }
     },
     {
@@ -101,6 +143,48 @@ expression: project(&doc)
       "span": {
         "end": 415,
         "start": 394
+      }
+    },
+    {
+      "column": 11,
+      "end_column": 32,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "make a recommendation",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 415,
+        "start": 394
+      }
+    },
+    {
+      "column": 39,
+      "end_column": 55,
+      "end_line": 17,
+      "fix": null,
+      "line": 17,
+      "matched_text": "provide guidance",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 438,
+        "start": 422
+      }
+    },
+    {
+      "column": 36,
+      "end_column": 52,
+      "end_line": 19,
+      "fix": null,
+      "line": 19,
+      "matched_text": "provide guidance",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 503,
+        "start": 487
       }
     },
     {
@@ -306,8 +390,8 @@ expression: project(&doc)
   "paragraphs": 28,
   "score": 85.0,
   "sentences": 30,
-  "suggestions": 19,
-  "total_findings": 19,
+  "suggestions": 25,
+  "total_findings": 25,
   "warnings": 0,
   "words": 269
 }

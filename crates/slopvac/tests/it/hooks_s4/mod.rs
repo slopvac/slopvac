@@ -29,9 +29,9 @@ use std::process::Output;
 
 const PLUGIN: &str = include_str!("../../fixtures/hooks/s4/fixer_plugin.py");
 
-/// The prose rule with no built-in fix that flags "robust".
-pub(crate) const EVALUATIVE: &str = "core:orwell.unsupported-evaluative";
-/// A second rule that flags "robust", on the same span as [`EVALUATIVE`].
+/// The prose rule with no built-in fix that flags "effortless".
+pub(crate) const MARKETING: &str = "core:prose-discipline.marketing-lexicon";
+/// A second rule that flags "effortless", on the same span as [`MARKETING`].
 pub(crate) const INFLATION: &str = "core:prose-inflation.slop-lexicon";
 /// The rule that flags "We", with no built-in fix.
 pub(crate) const FIRST_PERSON: &str = "core:prose-craft.first-person-plural";
@@ -532,12 +532,12 @@ pub(crate) fn acme(rules: &[&str], extra: &str) -> World {
     world
 }
 
-/// Replace `"robust"` with `"acmefixed"` in every document: one edit for each occurrence.
-pub(crate) fn replace_robust() -> Value {
-    json!({ "fix": { "edits": [{ "find": "robust", "with": "acmefixed", "occurrence": "all" }] } })
+/// Replace `"effortless"` with `"acmefixed"` in every document: one edit for each occurrence.
+pub(crate) fn replace_effortless() -> Value {
+    json!({ "fix": { "edits": [{ "find": "effortless", "with": "acmefixed", "occurrence": "all" }] } })
 }
 
-/// `n` lines of `It is robust.`, one paragraph each.
-pub(crate) fn robust_lines(n: usize) -> String {
-    "It is robust.\n\n".repeat(n)
+/// `n` lines of `It is effortless.`, one paragraph each.
+pub(crate) fn effortless_lines(n: usize) -> String {
+    "It is effortless.\n\n".repeat(n)
 }

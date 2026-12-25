@@ -3,7 +3,7 @@ source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 44,
+  "errors": 43,
   "findings": [
     {
       "column": 1,
@@ -409,20 +409,6 @@ expression: project(&doc)
       "span": {
         "end": 1850,
         "start": 1817
-      }
-    },
-    {
-      "column": 35,
-      "end_column": 48,
-      "end_line": 69,
-      "fix": null,
-      "line": 69,
-      "matched_text": "battle-tested",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 1850,
-        "start": 1837
       }
     },
     {
@@ -1181,7 +1167,7 @@ expression: project(&doc)
   "score": 0.0,
   "sentences": 111,
   "suggestions": 4,
-  "total_findings": 84,
+  "total_findings": 83,
   "warnings": 36,
   "words": 818
 }

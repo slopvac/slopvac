@@ -2,7 +2,9 @@
 # reference to them (config entries, suppression directives).
 # Hand-written source of truth. Read by crates/slopvac-migrate/tests/fixtures/generate.py.
 # tests/contract/test_removed_rules.py checks that each id is a 2.x rule and not a 3.0 rule.
-# `reason` is one line. `source` names the decision.
+# `reason` is one line. `source` names the decision. A merged rule's `reason` names the rule
+# that holds its check now, and a 3.x config that names the merged rule's id is read as that
+# rule (`RENAMED_RULES` in crates/slopvac-model/src/ids.rs).
 
 [[rules]]
 id = "ste-practices.inconsistent-wording-for-same-step"
@@ -28,3 +30,18 @@ source = "user decision, 2026-11-16, see slopvac-8l4.3.43"
 id = "ste-words.inconsistent-term-for-same-thing"
 reason = "Structure rule with no check behind it; no engine can run it."
 source = "user decision, 2026-11-16, see slopvac-8l4.3.43"
+
+[[rules]]
+id = "ste-practices.word-sense-incorrect"
+reason = "Merged into ste-words.word-used-outside-permitted-sense, which asks the same question of each vocabulary word."
+source = "owner rule review 2026-12-25 (rule 43 into rule 11), see slopvac-sc49.19"
+
+[[rules]]
+id = "ste-verbs.nominalized-action"
+reason = "Merged into prose-inflation.nominalized-verb, which takes its light verbs and keeps the error level."
+source = "owner rule review 2026-12-25 (rule 31 into rule 78), see slopvac-sc49.19"
+
+[[rules]]
+id = "orwell.unsupported-evaluative"
+reason = "Merged into prose-inflation.slop-lexicon, which takes the words it did not already list."
+source = "owner rule review 2026-12-25 (rule 125 into rule 70), see slopvac-sc49.19"

@@ -20,7 +20,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(seamless(ly)?|effortless(ly)?|blazing(ly)?([- ]fast)?|cutting[- ]edge|state[- ]of[- ]the[- ]art|game[- ]chang\\w+|revolutioni[sz]\\w+|supercharg\\w+|unleash\\w*|empower\\w*|delve\\w*|elevat(e|ing) your|robust|powerful|comprehensive|best[- ]in[- ]class|world[- ]class|battle[- ]tested|production[- ]grade|feature[- ]rich|rich set of|leverag(e|es|ed|ing)|elegant(ly)?|streamlin\\w+|turbocharg\\w+|next[- ]generation|next[- ]gen)\\b",
+        "pattern": "\\b(seamless(ly)?|effortless(ly)?|blazing(ly)?([- ]fast)?|cutting[- ]edge|state[- ]of[- ]the[- ]art|game[- ]chang\\w+|revolutioni[sz]\\w+|supercharg\\w+|unleash\\w*|empower\\w*|delve\\w*|elevat(e|ing) your|robust|powerful|comprehensive|best[- ]in[- ]class|world[- ]class|lightning[- ]fast|enterprise[- ]grade|industry[- ]leading|battle[- ]tested|production[- ]grade|feature[- ]rich|rich set of|leverag(e|es|ed|ing)|elegant(ly)?|streamlin\\w+|turbocharg\\w+|next[- ]generation|next[- ]gen)\\b",
         "ignore_case": true
       },
       "exceptions": [
@@ -45,6 +45,10 @@
         {
           "bad": "A cutting-edge scheduler.",
           "good": "The scheduler places 10,000 pods a minute."
+        },
+        {
+          "bad": "An industry-leading, enterprise-grade cache.",
+          "good": "The cache serves 90% of reads from memory."
         }
       ],
       "fix": "Delete the word, or replace it with the number, benchmark or feature list that backs it.",
@@ -342,7 +346,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved)\\s+(?:a|an|the|any|some)?\\s*\\w*(?:ation|ations|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b",
+        "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|take|takes)\\s+(?:a|an|the|any|some)?\\s*\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b",
         "ignore_case": true
       },
       "exceptions": [
@@ -363,6 +367,10 @@
         {
           "bad": "The team conducted an investigation of the outage.",
           "good": "The team investigated the outage."
+        },
+        {
+          "bad": "Do a verification of the checksum after the download.",
+          "good": "Verify the checksum after the download."
         }
       ],
       "fix": "Move the action back into the verb slot.",
@@ -371,7 +379,7 @@
       "citation": {
         "source": "Retired Vale style — prose-inflation/NominalizedVerb.yml",
         "url": "https://github.com/srobroek/slopvac/blob/d4611bca5c1726d6d9308adce9ade7ac9a09905a/vale-styles/prose-inflation/NominalizedVerb.yml",
-        "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `run`, `do`, and `make` are NOT treated as light verbs: \"run the migration\" and \"make a backup\" name a real action on a real object, and excluding them is what keeps the false-positive rate usable. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. Advisory at relaxed: formal-report register is a genre."
+        "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. Advisory at relaxed: formal-report register is a genre."
       }
     },
     {

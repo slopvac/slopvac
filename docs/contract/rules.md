@@ -248,7 +248,7 @@ The 2.x engine resolves `quotation` itself and does not run `negated-antecedent`
 ### Built-in detectors
 
 The engine has five built-in detectors: `quotation`, `code-span`, `negated-antecedent`, `proper-noun` and `declared-term`.
-A built-in name takes precedence over a context tag of the same name.
+A built-in name wins over a context tag of the same name.
 A detector only removes a finding. It never changes the span or the message of the finding it keeps.
 When a detector cannot reach a verdict, the finding stays.
 

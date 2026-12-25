@@ -143,7 +143,7 @@ fn the_json_report_validates_against_the_published_schema() {
     assert!(errors.is_empty(), "{errors:#?}");
     assert_eq!(report["summary"]["passed"], false);
     assert_eq!(report["summary"]["documents"], 1);
-    assert_eq!(report["summary"]["errors"], 7);
+    assert_eq!(report["summary"]["errors"], 5);
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn sarif_results_carry_the_rule_id_and_a_location() {
         .clone();
     let log: Value = serde_json::from_slice(&out).expect("sarif json");
     let results = log["runs"][0]["results"].as_array().expect("results");
-    assert_eq!(results.len(), 9);
+    assert_eq!(results.len(), 7);
     let first_error = results
         .iter()
         .find(|r| r["ruleId"] == "core:prose-inflation.slop-lexicon")
@@ -187,7 +187,7 @@ fn the_out_file_holds_the_real_report() {
         .code(1);
     let written: Value =
         serde_json::from_str(&fs::read_to_string(&target).expect("report")).unwrap();
-    assert_eq!(written["summary"]["findings"], 9);
+    assert_eq!(written["summary"]["findings"], 7);
 }
 
 #[test]
@@ -200,7 +200,7 @@ fn a_rule_turned_off_in_slopvac_toml_does_not_report() {
         "{ids:?}"
     );
     assert!(
-        ids.contains(&"core:orwell.unsupported-evaluative".to_owned()),
+        ids.contains(&"core:prose-craft.first-person-plural".to_owned()),
         "{ids:?}"
     );
 }
@@ -266,7 +266,7 @@ fn relaxed_numeric_options_replace_the_profile_thresholds() {
     let (_dir, path) = project("bad.md", SLOPPY, None);
     let (_, reasons) = gate_with(&path, &["--min-score", "0", "--max-per-100-words", "1000"]);
     // Only the error-count limit of the profile is left.
-    assert_eq!(reasons, ["7 error(s), limit 0"]);
+    assert_eq!(reasons, ["5 error(s), limit 0"]);
 }
 
 #[test]
@@ -277,9 +277,9 @@ fn disable_and_category_select_rules() {
         !ids.iter().any(|id| id.contains("prose-inflation")),
         "{ids:?}"
     );
-    let only = rule_ids(&json_report(&path, &["--category", "orwell"]));
+    let only = rule_ids(&json_report(&path, &["--category", "prose-craft"]));
     assert!(
-        !only.is_empty() && only.iter().all(|id| id.starts_with("core:orwell.")),
+        !only.is_empty() && only.iter().all(|id| id.starts_with("core:prose-craft.")),
         "{only:?}"
     );
 }
@@ -499,7 +499,7 @@ fn a_rule_removed_in_3_0_is_an_unknown_rule_notice_not_an_error(#[case] removed:
 
 #[test]
 fn a_config_with_only_known_rule_ids_has_no_unknown_rule_notice() {
-    let config = "schema_version = 3\n\n[rules]\n\"core:orwell.unsupported-evaluative\" = \"off\"\n\"prose-inflation.slop-lexicon\" = \"warning\"\n\n[categories]\norwell = \"warning\"\n\n[[overrides]]\nfiles = [\"*.md\"]\n\n[overrides.rules]\n\"core:prose-inflation.slop-lexicon\" = \"error\"\n";
+    let config = "schema_version = 3\n\n[rules]\n\"core:orwell.stale-figure\" = \"off\"\n\"prose-inflation.slop-lexicon\" = \"warning\"\n\n[categories]\norwell = \"warning\"\n\n[[overrides]]\nfiles = [\"*.md\"]\n\n[overrides.rules]\n\"core:prose-inflation.slop-lexicon\" = \"error\"\n";
     let (dir, _) = project("ok.md", CLEAN, Some(config));
     let report = lint_clean_project(&dir);
     assert!(

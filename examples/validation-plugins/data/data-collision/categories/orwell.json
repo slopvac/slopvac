@@ -2,10 +2,10 @@
   "schema_version": 3,
   "id": "orwell",
   "title": "Collision",
-  "description": "Takes the local id of the built-in rule orwell.unsupported-evaluative.",
+  "description": "Takes the local id of the built-in rule orwell.stale-figure.",
   "rules": [
     {
-      "id": "unsupported-evaluative",
+      "id": "stale-figure",
       "name": "Collision",
       "message": "Found {match}.",
       "severity": "warning",

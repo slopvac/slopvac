@@ -194,20 +194,6 @@ expression: project(&doc)
       "fix": null,
       "line": 69,
       "matched_text": "battle-tested",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "suggestion",
-      "span": {
-        "end": 1850,
-        "start": 1837
-      }
-    },
-    {
-      "column": 35,
-      "end_column": 48,
-      "end_line": 69,
-      "fix": null,
-      "line": 69,
-      "matched_text": "battle-tested",
       "rule_id": "core:prose-inflation.slop-lexicon",
       "severity": "warning",
       "span": {
@@ -610,10 +596,10 @@ expression: project(&doc)
     "reason_count": 0
   },
   "paragraphs": 90,
-  "score": 87.1,
+  "score": 87.4,
   "sentences": 111,
-  "suggestions": 40,
-  "total_findings": 43,
+  "suggestions": 39,
+  "total_findings": 42,
   "warnings": 3,
   "words": 818
 }

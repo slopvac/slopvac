@@ -139,7 +139,7 @@ fn rules_lists_every_core_rule_with_a_count_line() {
 
 #[test]
 fn category_may_repeat() {
-    // The data has 1 ai-residue rule and 5 orwell rules.
+    // The data has 1 ai-residue rule and 4 orwell rules.
     let both = json(&[
         "rules",
         "--category",
@@ -149,7 +149,7 @@ fn category_may_repeat() {
         "--format",
         "json",
     ]);
-    assert_eq!(both["rules"].as_array().unwrap().len(), 6);
+    assert_eq!(both["rules"].as_array().unwrap().len(), 5);
 }
 
 #[test]
@@ -1166,7 +1166,7 @@ mod compat {
                 config("schema_version = 3\n\n[categories]\norwell = \"suggestion\"\n");
             let v = rule_json(&["rules", "--category", "orwell"], &file);
             let rules = v["rules"].as_array().unwrap();
-            assert_eq!(rules.len(), 5);
+            assert_eq!(rules.len(), 4);
             assert!(
                 rules
                     .iter()

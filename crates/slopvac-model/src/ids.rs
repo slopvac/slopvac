@@ -256,9 +256,38 @@ impl fmt::Display for RuleId {
 /// Rule ids from earlier in 3.0, each with the id that replaced it. A config, front matter, directive or
 /// command line that still names the old id is read as the new one, and a notice says so. The
 /// bare form of a renamed id is listed too, since a bare rule key is legal in config.
+///
+/// A rule merged into another one (owner rule review 2026-12-25) is read as the rule that holds
+/// its check now. Its old setting then applies to that rule, so the alias is a convenience and
+/// not a promise that the merged rule's level carries over: `slopvac migrate` drops a 2.x entry
+/// for it as a removed rule (`docs/contract/compat/removed-rules.toml`).
 pub const RENAMED_RULES: &[(&str, &str)] = &[
     ("core:ste-words.spelling", "core:spelling.locale-variant"),
     ("ste-words.spelling", "core:spelling.locale-variant"),
+    (
+        "core:ste-practices.word-sense-incorrect",
+        "core:ste-words.word-used-outside-permitted-sense",
+    ),
+    (
+        "ste-practices.word-sense-incorrect",
+        "core:ste-words.word-used-outside-permitted-sense",
+    ),
+    (
+        "core:ste-verbs.nominalized-action",
+        "core:prose-inflation.nominalized-verb",
+    ),
+    (
+        "ste-verbs.nominalized-action",
+        "core:prose-inflation.nominalized-verb",
+    ),
+    (
+        "core:orwell.unsupported-evaluative",
+        "core:prose-inflation.slop-lexicon",
+    ),
+    (
+        "orwell.unsupported-evaluative",
+        "core:prose-inflation.slop-lexicon",
+    ),
 ];
 
 /// The id that replaced `key`, or `None` when `key` is not an old id.
