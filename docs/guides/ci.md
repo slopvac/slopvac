@@ -31,9 +31,9 @@ The Action runs its lint steps with `--offline`. Offline mode is a launch policy
 
 ## Python plugins need uv in a trusted directory
 
-A plugin that runs on Python needs `uv` to build its environment. Slopvac takes `uv` only from a `PATH` directory that no user other than root and the current user can change, and it refuses a project that has none with `plugins-pyenv-uv-not-found`. It does not relax that rule for CI.
+A plugin that runs on Python needs `uv` when `plugins add` or `plugins sync` builds its environment. An environment that a sync built earlier and that still passes its checks is reused without `uv`. To build, Slopvac takes `uv` only from a `PATH` directory outside the project. No user other than root and the current user may be able to change that directory, the file `uv` resolves to after links, or any directory above either. With no such `uv`, a build is refused with `plugins-pyenv-uv-not-found`. Slopvac does not relax that rule for CI.
 
-On a GitHub-hosted runner, `astral-sh/setup-uv` can put `uv` below `/opt/hostedtoolcache`, which any user can write to, so the lookup skips it. Install `uv` into a directory that only the runner user owns, such as `$HOME/.local/bin`, and add that directory to `PATH` before the step that runs `plugins sync`.
+On a GitHub-hosted runner, `astral-sh/setup-uv` can put `uv` below `/opt/hostedtoolcache`, which any user can write to, so the lookup skips it. A link to that file from another directory is skipped too, because the lookup checks the file the link resolves to. Install the `uv` executable itself outside the checkout, in a directory such as `$HOME/.local/bin` that only the runner user and root can write to along its whole path. Add that directory to `PATH` before the step that runs `plugins sync`.
 
 ## Exit codes
 

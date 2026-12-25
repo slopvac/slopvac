@@ -613,8 +613,13 @@ fn sync_without_uv_fails_closed_for_a_python_pack() {
         assert_eq!(code, "plugins-pyenv-uv-not-found", "{message}");
         assert!(message.contains("plugin `acme`"), "{message}");
         assert!(
-            message
-                .contains("install uv in a `PATH` directory that only you and root can write to"),
+            message.contains("to build the plugin's Python environment"),
+            "{message}"
+        );
+        assert!(
+            message.contains(
+                "install the uv executable outside the project, in a `PATH` directory where only you and root can write to it, to the file uv resolves to and to every directory above them"
+            ),
             "{message}"
         );
     }
