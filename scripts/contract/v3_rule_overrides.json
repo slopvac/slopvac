@@ -8573,7 +8573,7 @@
     }
   },
   "docs-discipline.history-narration": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 239) sets the rule text, which the frozen 2.x YAML does not carry. The owner also asked for more history phrasing (owner request 2026-12-24, slopvac-sc49.3): originally, back in <version>, in earlier versions and until <version>. An `At first,` lead-in is left out: every form of it also reported current-behaviour prose, and slopvac-sc49.33 tracks the recall.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 239) sets the rule text, which the frozen 2.x YAML does not carry. The owner also asked for more history phrasing (owner request 2026-12-24, slopvac-sc49.3): originally, back in <version>, in earlier versions and until a marked version (until v3, until version 3, until release 3, until 3.1.0). An `At first,` lead-in is left out: every form of it also reported current-behaviour prose, and slopvac-sc49.33 tracks the recall.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -8626,7 +8626,7 @@
       }
     },
     "source_pattern_sha256": "86c27071391a770a6638c5524f552d307aa6855ded6c97a7a6595e2441ae4d6d",
-    "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old|(?<!\\bis )(?<!\\bare )originally|back in (?:v\\d+(?:\\.\\d+)*|\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b)|in (?:earlier|older|previous|prior) (?:versions|releases)|until (?:v?\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b))\\b"
+    "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old|(?<!\\bis )(?<!\\bare )originally|back in (?:v\\d+(?:\\.\\d+)*|\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b)|in (?:earlier|older|previous|prior) (?:versions|releases)|until (?:v\\d+(?:\\.\\d+)*|(?:version|release) \\d+(?:\\.\\d+)*|\\d+\\.\\d+\\.\\d+)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b))\\b"
   },
   "docs-discipline.no-longer-change": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 240) sets the rule text, which the frozen 2.x YAML does not carry.",

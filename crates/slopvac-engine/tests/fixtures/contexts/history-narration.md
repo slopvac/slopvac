@@ -94,6 +94,13 @@ Until version 3, the flag took a path.
 <!-- silent: example 7, good -->
 The flag takes a glob.
 
+<!-- silent: until a quantity is not a version -->
+The receiver buffers until 2.5 MiB of data is available.
+
+<!-- fires: until release and a number -->
+<!-- matches: Until release 3 -->
+Until release 3, the flag took a path.
+
 <!-- fires: originally at the start of a sentence, owner probe -->
 <!-- matches: Originally -->
 Originally, the loader read every file.
@@ -102,8 +109,7 @@ Originally, the loader read every file.
 <!-- matches: Back in 2.4 -->
 Back in 2.4, the gate had no score.
 
-<!-- fires: until a version series -->
-<!-- matches: Until 2.x -->
+<!-- silent: until a version series has no version marker -->
 Until 2.x, the flag took a path.
 
 <!-- silent: at first glance is not a delta -->
@@ -115,7 +121,7 @@ The key ends at first colon.
 <!-- silent: is originally sent is runtime state -->
 The resulting message might not be the same as what is originally sent.
 
-<!-- silent: until a dotted version names a version, so the change-note tag holds -->
+<!-- silent: until a bare dotted version has no version marker -->
 Until 2.4, the gate had no score.
 
 <!-- silent: until a count is not a version -->
