@@ -383,6 +383,9 @@ mod tests {
         let Some(PlanError::Same { first, second }) = conflict(&all) else {
             panic!("no Same conflict");
         };
-        assert_eq!((first.harness, second.harness), (Some("claude"), Some("opencode")));
+        assert_eq!(
+            (first.harness, second.harness),
+            (Some("claude"), Some("opencode"))
+        );
     }
 }
