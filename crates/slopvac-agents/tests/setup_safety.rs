@@ -432,20 +432,27 @@ mod shared_destinations {
 
     const SKILL: &str = ".agents/skills/slopvac-prose/SKILL.md";
 
-    fn snapshot(root: &Path) -> Vec<(String, Vec<u8>)> {
-        fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+    /// One entry of [`snapshot`]: the path, its type (`dir`, `link` or `file`) and its
+    /// contents (a link's target, a file's bytes, nothing for a directory).
+    type Entry = (String, &'static str, Vec<u8>);
+
+    /// Every entry under `root`, directories included, so an empty directory or a leftover
+    /// temporary file shows as well as changed bytes or a changed link.
+    fn snapshot(root: &Path) -> Vec<Entry> {
+        fn walk(dir: &Path, root: &Path, out: &mut Vec<Entry>) {
             let mut entries: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap()).collect();
             entries.sort_by_key(fs::DirEntry::file_name);
             for e in entries {
                 let rel = e.path().strip_prefix(root).unwrap().display().to_string();
                 let meta = fs::symlink_metadata(e.path()).unwrap();
                 if meta.is_dir() {
+                    out.push((rel, "dir", Vec::new()));
                     walk(&e.path(), root, out);
                 } else if meta.is_symlink() {
                     let to = fs::read_link(e.path()).unwrap();
-                    out.push((rel, to.display().to_string().into_bytes()));
+                    out.push((rel, "link", to.display().to_string().into_bytes()));
                 } else {
-                    out.push((rel, fs::read(e.path()).unwrap()));
+                    out.push((rel, "file", fs::read(e.path()).unwrap()));
                 }
             }
         }
@@ -598,9 +605,9 @@ mod shared_destinations {
         execute(&o).unwrap();
         let after = snapshot(project.path());
         let steering = "AGENTS.md".to_string();
-        let others = |v: &[(String, Vec<u8>)]| {
+        let others = |v: &[Entry]| {
             v.iter()
-                .filter(|(n, _)| *n != steering)
+                .filter(|(n, _, _)| *n != steering)
                 .cloned()
                 .collect::<Vec<_>>()
         };
@@ -952,13 +959,6 @@ mod shared_destinations {
                 )
                 .unwrap();
                 symlink("AGENTS.md", "AGENTS.md").unwrap();
-                let o = Options {
-                    remove: true,
-                    ..codex
-                };
-                execute(&o).unwrap();
-                assert_eq!(fs::read(over).unwrap(), b"keep me\n");
-                assert!(Path::new(SKILL).exists(), "a looping peer keeps the skill");
                 // The boundary the removal relies on: the lookup relative to the project meets the
                 // loop (ELOOP), while a lookup from the physical root, the old retry, passes
                 // PATH_MAX first (ENAMETOOLONG) and never reaches the link.
@@ -972,6 +972,13 @@ mod shared_destinations {
                     std::io::ErrorKind::InvalidFilename,
                     "{absolute:?}"
                 );
+                let o = Options {
+                    remove: true,
+                    ..codex
+                };
+                execute(&o).unwrap();
+                assert_eq!(fs::read(over).unwrap(), b"keep me\n");
+                assert!(Path::new(SKILL).exists(), "a looping peer keeps the skill");
             },
         );
     }
