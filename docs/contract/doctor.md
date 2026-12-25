@@ -166,7 +166,7 @@ Each reviewer whose `model_set` is false adds the warning `doctor-reviewer-model
 
 ### 2.8 Revocation list
 
-`revocations` reports the cached revocation list in the state directory (threat-model.md, section 5.3). Doctor reads the cache only and never fetches the list, so live reachability is not part of the report. The read verifies the signed list against the release root compiled into the binary, as every spawn does. Doctor's own check opens the cache without blocking first, so a path that is not a regular file is `invalid` and does not hang that check. The load of each installed plugin (section 2.4) runs before it and reads the cache as a run does. A report from an earlier 3.0 build can lack the section, so the schema keeps it optional; this build always gives it, as an object.
+`revocations` reports the cached revocation list in the state directory (threat-model.md, section 5.3). Doctor reads the cache only and never fetches the list, so live reachability is not part of the report. The read verifies the signed list against the release root compiled into the binary, as every spawn does. Doctor's own check opens the cache once, without blocking and without following a link, and reads the list from that open file, never from the path again. A path that is not a regular file, a symlink included, is `invalid` and does not hang that check. The load of each installed plugin (section 2.4) runs before it and reads the cache as a run does. A report from an earlier 3.0 build can lack the section, so the schema keeps it optional; this build always gives it, as an object.
 
 | Status | Meaning |
 |---|---|
