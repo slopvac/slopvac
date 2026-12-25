@@ -173,3 +173,17 @@ def test_the_tag_must_still_point_at_the_commit_right_before_upload(workflow: di
     }
     assert verify["run"] == 'python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"'
     assert names.index(verify["name"]) == names.index("Publish") - 1
+
+
+def test_the_release_is_published_only_after_the_pypi_upload(workflow: dict) -> None:
+    release = workflow["jobs"]["release"]
+    assert "pypi" in release["needs"]
+    assert release["if"] == "${{ needs.build.outputs.publish == 'true' }}"
+    assert release["permissions"] == {"contents": "read"}
+
+
+def test_the_assets_go_on_the_draft_before_it_is_published(workflow: dict) -> None:
+    run = _step(workflow["jobs"]["release"], "Publish the draft release")["run"]
+    assert run.index("gh release upload") < run.index("--draft=false")
+    assert "sha256sum" in run
+    assert "--latest=false" in run

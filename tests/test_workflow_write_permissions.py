@@ -90,6 +90,13 @@ MINTED_WRITERS = [
         (("Create the prerelease", "env", "GH_TOKEN"),),
     ),
     Writer(
+        "publish-plugin-sdk.yml",
+        "release",
+        "release-token",
+        ("contents",),
+        (("Publish the draft release", "env", "GH_TOKEN"),),
+    ),
+    Writer(
         "release-please.yml",
         "release-please",
         "app-token",
