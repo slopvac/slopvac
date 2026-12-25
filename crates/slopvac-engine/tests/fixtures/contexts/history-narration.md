@@ -178,3 +178,10 @@ At first, the loader skipped blank lines.
 <!-- fires: originally needs no verb, so a participial adjective after it changes nothing -->
 <!-- matches: Originally -->
 Originally, the cached file is stale.
+
+<!-- silent: at first before a participle and a two-word noun -->
+At first, the old cached index file is stale.
+
+<!-- fires: at first before an -ed verb and a relative clause -->
+<!-- matches: At first -->
+At first, the loader dropped rows that are empty.
