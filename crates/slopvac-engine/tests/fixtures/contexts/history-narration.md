@@ -51,3 +51,78 @@ Earlier releases fixed allow-all for the whole process with `--posture`.
 ## Sessions
 
 Earlier releases fixed allow-all for the whole process. Sessions previously started in `default`.
+
+<!-- fires: example 1, bad -->
+The loader was previously named the resolver.
+
+<!-- silent: example 1, good -->
+The loader resolves paths.
+
+<!-- fires: example 2, bad -->
+The config format used to be YAML.
+
+<!-- silent: example 2, good -->
+The config format is TOML.
+
+<!-- fires: example 3, bad -->
+We switched from polling to events.
+
+<!-- silent: example 3, good -->
+The loader listens for file events.
+
+<!-- fires: example 4, bad -->
+Originally, the loader read every file.
+
+<!-- silent: example 4, good -->
+The loader reads the files that changed.
+
+<!-- fires: example 5, bad -->
+At first, the importer kept empty rows.
+
+<!-- silent: example 5, good -->
+The importer skips empty rows.
+
+<!-- fires: example 6, bad -->
+Back in 2.4, the gate had no score.
+
+<!-- silent: example 6, good -->
+The gate reports a score from 0 to 100.
+
+<!-- fires: example 7, bad -->
+In earlier versions the cache sat in the home directory.
+
+<!-- silent: example 7, good -->
+The cache sits in the project directory.
+
+<!-- fires: example 8, bad -->
+Until version 3, the flag took a path.
+
+<!-- silent: example 8, good -->
+The flag takes a glob.
+
+<!-- fires: originally at the start of a sentence, owner probe -->
+<!-- matches: Originally -->
+Originally, the loader read every file.
+
+<!-- fires: back in a bare version, owner probe -->
+<!-- matches: Back in 2.4 -->
+Back in 2.4, the gate had no score.
+
+<!-- fires: until a version series -->
+<!-- matches: Until 2.x -->
+Until 2.x, the flag took a path.
+
+<!-- silent: at first glance is not a delta -->
+At first glance the two flags look alike.
+
+<!-- silent: at first without a comma is not a lead-in -->
+The key ends at first colon.
+
+<!-- silent: is originally sent is runtime state -->
+The resulting message might not be the same as what is originally sent.
+
+<!-- silent: until a dotted version names a version, so the change-note tag holds -->
+Until 2.4, the gate had no score.
+
+<!-- silent: until a count is not a version -->
+Wait until 5 retries fail.

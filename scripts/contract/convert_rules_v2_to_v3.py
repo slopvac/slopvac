@@ -28,6 +28,8 @@ DEFAULT_RULES_DIR = (
     Path(__file__).resolve().parents[2] / "packages/slopvac-lint/src/slopvac/rules"
 )
 RULE_OVERRIDES_FILE = Path(__file__).resolve().parent / "v3_rule_overrides.json"
+# Rules that 3.x ships and 2.x never had, as 2.x-shaped rules keyed by `<category>.<rule>`.
+ADDED_RULES_FILE = Path(__file__).resolve().parent / "v3_added_rules.json"
 SCHEMA_VERSION = 3
 # The rule-less category that 3.0 gives the generated spelling rule, and the 2.x category
 # whose weight, budgets and profiles it keeps.
@@ -64,6 +66,7 @@ def load_removed_rules(path: Path = REMOVED_RULES_FILE) -> frozenset[str]:
 
 REMOVED_RULES = load_removed_rules()
 RULE_OVERRIDES = json.loads(RULE_OVERRIDES_FILE.read_text(encoding="utf-8"))
+ADDED_RULES = json.loads(ADDED_RULES_FILE.read_text(encoding="utf-8"))
 
 CATEGORY_ID = re.compile(r"^[a-z][a-z0-9-]*$")
 
@@ -911,7 +914,7 @@ CITATION_NOTE_OVERRIDES = {
     ),
     "docs-discipline.history-internal-reference": (
         'Commit SHAs, PR and issue numbers, ticket ids and "we refactored" narrate how the code got here, which a reader of the released artifact cannot act on. Change communications exist to carry these references, so the rule is off there. The built-in genre definitions (crates/slopvac-context/src/builtin/genres.yaml) turn it off in change-comms, make it a suggestion in internal docs and keep it a warning in consumer and reference docs. The Python reference expresses only the profile tiers. The ticket-id alternative needs a prefix of three or more characters, so a document\'s own short ids such as the threat ids TM-12 do not match. It skips common standard prefixes (UTF, SHA, ISO, RFC, CVE and similar) and inline code, which the engine masks before matching.',
-        'Commit SHAs, PR and issue numbers, ticket ids and "we refactored" narrate how the code got here, which a reader of the released artifact cannot act on. Change communications exist to carry these references, so the rule is off there. The built-in genre definitions (the per-genre files under crates/slopvac-context/src/builtin/genres/) turn it off in change-comms, make it a suggestion in internal docs and keep it a warning in consumer and reference docs. The Python reference expresses only the profile tiers. The ticket-id alternative needs a prefix of three or more characters, so a document\'s own short ids such as the threat ids TM-12 do not match. It skips common standard prefixes (UTF, SHA, ISO, RFC, CVE and similar) and inline code, which the engine masks before matching.',
+        'Commit SHAs, PR and issue numbers, ticket ids and "we refactored" narrate how the code got here, which a reader of the released artifact cannot act on. Change communications exist to carry these references, so the rule is off there. The built-in genre definitions (the per-genre files under crates/slopvac-context/src/builtin/genres/) turn it off in change-comms, make it a suggestion in internal docs and keep it a warning in consumer and reference docs. The Python reference expresses only the profile tiers. The ticket-id alternative needs a prefix of three or more characters, so a document\'s own short ids such as the threat ids TM-12 do not match. It skips common standard prefixes (UTF, SHA, ISO, RFC, CVE and similar) and inline code, which the engine masks before matching. A lowercase tracker id needs a dotted child and a hash segment of three to eight characters that holds a letter and a digit (slopvac-8l4.13.153), so a package version such as lxml-4.4.1 or node-v20.1 stays silent. After a tracker noun (bead, issue, ticket, task, epic, bug) any dotted id matches (issue abc-12.3).',
     ),
     "prose-agency.false-agency": (
         'Enforced at every tier: a deleted actor is a defect in any register. Subject-anchored, not verb-anchored -- "the data tells us" is the tell, "tells" alone is not -- which keeps "the loader resolves paths" clean. The `allows you to` band (allows/enables/permits/empowers + you/users/ developers/teams/clients) was removed in human labelling, 2026-10: all 15 human-reviewed hits were false positives, because "the cache allows you to", or even "this change enables teams to", names the subject that acts, so no actor is deleted. The same labelling restricted `becomes` to a following determiner ("becomes a fix"): "the feedback becomes clearer" is a state change, not an abstraction acting. Also the mechanised half of the register catalog\'s "False agency" entry; see ai-tells-register.false-agency-remainder for the judgement remainder. .vale.ini keeps it at error for source comments.',
@@ -1205,7 +1208,7 @@ def _apply_fix_override(category_id: str, source: dict, rule: dict) -> dict:
 
 
 def convert_category(category: dict) -> dict:
-    """One 2.x category mapping to a v3 category instance."""
+    """One 2.x category mapping to a v3 category instance, with its 3.x-only rules last."""
     if not CATEGORY_ID.fullmatch(str(category.get("id", ""))):
         raise ConversionError(f"invalid category id {category.get('id')!r}")
     out: dict = {
@@ -1230,7 +1233,60 @@ def convert_category(category: dict) -> dict:
         for r in category["rules"]
         if f"{category['id']}.{r['id']}" not in REMOVED_RULES
     ]
+    out["rules"] += added_rules(category["id"], {r["id"] for r in category["rules"]})
     return out
+
+
+# The keys of an added rule that 2.x has no field for. The converter sets them after the
+# message, as it does for an override.
+ADDED_TEXT_FIELDS = ("what", "why")
+
+
+def added_rule_sources(category_id: str) -> list[dict]:
+    """The 2.x-shaped sources of the 3.x-only rules of ``category_id``, in file order.
+
+    Each value of ``v3_added_rules.json`` holds ``why`` (the reason 3.x adds the rule) and
+    ``rule``, a rule in the 2.x YAML shape plus ``what`` and ``why``. The key must be
+    ``<category>.<rule id>``.
+    """
+    found = []
+    for key, entry in ADDED_RULES.items():
+        category, _, rule_id = key.partition(".")
+        if category != category_id:
+            continue
+        rule = entry["rule"]
+        if rule.get("id") != rule_id:
+            raise ConversionError(f"{key}: the added rule's id is {rule.get('id')!r}")
+        if not (isinstance(entry.get("why"), str) and entry["why"].strip()):
+            raise ConversionError(f"{key}: an added rule needs a nonblank reason in `why`")
+        found.append(rule)
+    return found
+
+
+def added_rules(category_id: str, existing: set[str]) -> list[dict]:
+    """The converted 3.x-only rules of ``category_id``; ``existing`` holds its 2.x rule ids."""
+    out = []
+    for source in added_rule_sources(category_id):
+        key = f"{category_id}.{source['id']}"
+        if source["id"] in existing:
+            raise ConversionError(f"{key}: an added rule has the id of a 2.x rule")
+        texts = {name: source.get(name) for name in ADDED_TEXT_FIELDS}
+        for name, value in texts.items():
+            if not (isinstance(value, str) and value.strip()):
+                raise ConversionError(f"{key}: an added rule needs a nonblank {name}")
+        rule = convert_rule(
+            {k: v for k, v in source.items() if k not in ADDED_TEXT_FIELDS}
+        )
+        out.append(_reasons_after_message({**rule, **texts}))
+    return out
+
+
+def check_added_categories(categories: list[dict]) -> None:
+    """Fail when an added rule names a category that no 2.x or 3.0 category holds."""
+    known = {c["id"] for c in categories}
+    for key in ADDED_RULES:
+        if key.partition(".")[0] not in known:
+            raise ConversionError(f"{key}: an added rule names an unknown category")
 
 
 def extract_tiers(category: dict) -> dict[str, dict[str, str]]:
@@ -1280,7 +1336,9 @@ def added_in_3(categories: list[dict]) -> list[dict]:
 
 def convert_dir(rules_dir: Path) -> list[dict]:
     categories = load_categories(rules_dir)
-    return [convert_category(c) for c in [*categories, *added_in_3(categories)]]
+    categories = [*categories, *added_in_3(categories)]
+    check_added_categories(categories)
+    return [convert_category(c) for c in categories]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1294,6 +1352,11 @@ def main(argv: list[str] | None = None) -> int:
     categories = [*categories, *added_in_3(categories)]
     tiers: dict[str, dict[str, str]] = {}
     converted_all: list[dict] = []
+    try:
+        check_added_categories(categories)
+    except ConversionError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     for category in categories:
         try:
             converted_all.append(convert_category(category))

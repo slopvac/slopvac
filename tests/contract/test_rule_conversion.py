@@ -813,3 +813,89 @@ def test_a_pattern_only_override_leaves_the_note_alone(
     out = convert.apply_rule_override("cat", source, convert.convert_rule(source))
     assert out["match"]["pattern"] == "new"
     assert out["citation"]["note"] == "n"
+
+
+ADDED_PARAMS = [
+    pytest.param(key.partition(".")[0], key, id=key) for key in convert.ADDED_RULES
+]
+
+
+@pytest.mark.parametrize(("category_id", "key"), ADDED_PARAMS)
+def test_an_added_rule_validates_and_its_patterns_compile(
+    category_id: str, key: str
+) -> None:
+    rule = next(
+        r
+        for r in convert.added_rules(category_id, set())
+        if f"{category_id}.{r['id']}" == key
+    )
+    assert _errors(_validator("Rule"), rule) == []
+    for pattern in _patterns(rule):
+        pcre2.compile(pattern)
+
+
+def _added(
+    monkeypatch: pytest.MonkeyPatch, rule: dict[str, Any], key: str = "cat.rule-b"
+) -> None:
+    monkeypatch.setattr(
+        convert, "ADDED_RULES", {key: {"why": "3.x only: a test.", "rule": rule}}
+    )
+
+
+ADDED_SOURCE = {
+    "id": "rule-b",
+    "name": "Rule B",
+    "message": "b: {match} -- why. Fix.",
+    "what": "Flags b.",
+    "why": "B costs the reader.",
+    "kind": "pattern",
+    "pattern": r"\bb\b",
+    "provenance": {"source": "s"},
+}
+
+
+def test_an_added_rule_follows_the_2x_rules_with_its_what_and_why_after_the_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _added(monkeypatch, ADDED_SOURCE)
+    old = {k: v for k, v in ADDED_SOURCE.items() if k not in ("what", "why")}
+    category = {
+        "id": "cat",
+        "title": "Cat",
+        "description": "d",
+        "rules": [{**old, "id": "rule-a"}],
+    }
+    out = convert.convert_category(category)
+    assert [r["id"] for r in out["rules"]] == ["rule-a", "rule-b"]
+    assert list(out["rules"][1])[:5] == ["id", "name", "message", "what", "why"]
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"id": "rule-a"}, "added rule's id"),
+        ({"what": " "}, "nonblank what"),
+    ],
+)
+def test_a_malformed_added_rule_fails(
+    monkeypatch: pytest.MonkeyPatch, change: dict[str, str], message: str
+) -> None:
+    _added(monkeypatch, {**ADDED_SOURCE, **change})
+    with pytest.raises(convert.ConversionError, match=message):
+        convert.added_rules("cat", set())
+
+
+def test_an_added_rule_with_the_id_of_a_2x_rule_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _added(monkeypatch, ADDED_SOURCE)
+    with pytest.raises(convert.ConversionError, match="id of a 2.x rule"):
+        convert.added_rules("cat", {"rule-b"})
+
+
+def test_an_added_rule_in_an_unknown_category_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _added(monkeypatch, ADDED_SOURCE, key="nowhere.rule-b")
+    with pytest.raises(convert.ConversionError, match="unknown category"):
+        convert.check_added_categories([{"id": "cat"}])

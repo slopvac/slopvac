@@ -1,0 +1,55 @@
+<!-- rule: core:docs-discipline.superseded-document-reference -->
+
+<!-- fires: example 1, bad -->
+The old README described a different flag.
+
+<!-- silent: example 1, good -->
+The README lists each flag.
+
+<!-- fires: example 2, bad -->
+The 2.x docs said to pin the version.
+
+<!-- silent: example 2, good -->
+Pin the version in the config file.
+
+<!-- fires: example 3, bad -->
+The previous docs covered Linux only.
+
+<!-- silent: example 3, good -->
+The installer runs on Windows and Linux.
+
+<!-- fires: example 4, bad -->
+The archived design doc explains the cache layout.
+
+<!-- silent: example 4, good -->
+The cache stores one file per path.
+
+<!-- fires: example 5, bad -->
+An earlier version of this page listed the flags.
+
+<!-- silent: example 5, good -->
+The reference lists the flags.
+
+<!-- fires: the old README, owner probe -->
+<!-- matches: The old README -->
+The old README described a different flag.
+
+<!-- fires: the previous documentation -->
+<!-- matches: the previous documentation -->
+Read the previous documentation for the old flags.
+
+<!-- fires: a v-prefixed release docs -->
+<!-- matches: The v2 docs -->
+The v2 docs list the same flags.
+
+<!-- silent: the previous page of a tutorial series -->
+If the server from the previous page still runs, stop it.
+
+<!-- silent: the original documentation of an upstream project -->
+See the original documentation of the upstream library.
+
+<!-- silent: a version of a tool, not of the page -->
+An earlier version of the tool is still on the mirror.
+
+<!-- silent: an old file that is not a document -->
+The old config file stays in place.

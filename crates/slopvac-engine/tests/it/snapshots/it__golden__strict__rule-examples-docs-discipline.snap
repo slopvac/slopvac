@@ -3,7 +3,7 @@ source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 19,
+  "errors": 20,
   "findings": [
     {
       "column": 19,
@@ -202,6 +202,20 @@ expression: project(&doc)
       }
     },
     {
+      "column": 16,
+      "end_column": 25,
+      "end_line": 37,
+      "fix": null,
+      "line": 37,
+      "matched_text": "landed in",
+      "rule_id": "core:docs-discipline.history-internal-reference",
+      "severity": "error",
+      "span": {
+        "end": 679,
+        "start": 670
+      }
+    },
+    {
       "column": 26,
       "end_column": 40,
       "end_line": 37,
@@ -308,7 +322,7 @@ expression: project(&doc)
   "score": 0.0,
   "sentences": 28,
   "suggestions": 1,
-  "total_findings": 21,
+  "total_findings": 22,
   "warnings": 1,
   "words": 189
 }
