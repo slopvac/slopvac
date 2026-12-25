@@ -1082,11 +1082,17 @@ OVERRIDE_RULE_FIELDS = frozenset(
 OVERRIDE_TEXT_FIELDS = frozenset({"message", "what", "why"})
 # The match keys an override may set, each with the matcher kind that owns it. An override
 # never gives a matcher the payload of another kind (docs/contract/rules.md, the match kinds).
-OVERRIDE_MATCH_FIELDS = {"substitutions": "substitution", "tokens": "tokens"}
+OVERRIDE_MATCH_FIELDS = {
+    "substitutions": "substitution",
+    "tokens": "tokens",
+    "match_all_caps": "pattern",
+}
 
 
 def _match_value_is_wellformed(name: str, value: object) -> bool:
     """Whether ``value`` has the shape the schema gives the match field ``name``."""
+    if name == "match_all_caps":
+        return isinstance(value, bool)
     if name == "tokens":
         return (
             isinstance(value, list)

@@ -53,6 +53,7 @@ genres = [
   "genres/how-to.yaml",
   "genres/reference-page.yaml",
   "genres/explanation.yaml",
+  "genres/decision-record.yaml",
 ]
 taggers = [
   "taggers/change-note-heading.yaml",

@@ -165,6 +165,18 @@ config ranks above the genre profile, so it applies to every document. To use ge
 `profile` out of the project config. An `[[overrides]]` entry, front matter or `--profile` still
 ranks above the project config. `slopvac prime configure --level full` prints the same rules.
 
+### Decision records
+
+The `decision-record` genre extends `internal`. Slopvac detects it from a path under `adr/`,
+`adrs/`, `decisions/` or `decision-records/`, or from MADR and log4brains headings:
+`Context and Problem Statement` or `Decision Outcome` alone, or two of `Decision Drivers`,
+`Considered Options`, `Pros and Cons of the Options`, `Positive Consequences` and
+`Negative Consequences`. A record narrates the past and cites its sources on purpose, so the
+genre lowers `docs-discipline.history-narration`, `docs-discipline.history-internal-reference` and
+`prose-scope.implementation-leak` to `suggestion` and turns `docs-discipline.internal-refs` off.
+Set `genre: decision-record` in front matter, or list the file in a `[[genres]]` block, for a
+record that matches none of these.
+
 ### Compat styles
 
 `slopvac plugins list` names the compat styles of the core, such as `core:legacy-normal`. They

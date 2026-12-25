@@ -169,7 +169,8 @@
       "match": {
         "kind": "pattern",
         "pattern": "(\\bspecs?/|\\.specify/|\\bADRs?\\b|\\bADR[- ]?\\d+|\\bconstitution\\b|\\bdesign doc(ument)?\\b|per the spec\\b|as specified in\\b|extracted from\\b|mirrors (the )?\\w+ (package|repo)|aligned with\\b)",
-        "ignore_case": true
+        "ignore_case": true,
+        "match_all_caps": true
       },
       "exceptions": [
         {

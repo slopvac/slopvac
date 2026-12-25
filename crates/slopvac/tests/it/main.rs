@@ -68,6 +68,7 @@ mod conformance_output;
 mod conformance_versions;
 mod contract_codes;
 mod core_casing_id;
+mod decision_record_genre;
 mod doctor;
 mod doctor_corpus;
 mod doctor_text;
