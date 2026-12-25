@@ -6,7 +6,8 @@
 //! destination with no file yet up to its nearest existing ancestor (the rest of its path
 //! is plain names). It then refuses a plan where two destinations of different roles are one
 //! file, or where one destination lies under another, which must stay a regular file. Two
-//! harnesses may share a destination of one role, such as `AGENTS.md` or a skill. Names are
+//! harnesses may share a steering file, such as `AGENTS.md`, or a skill, since each harness
+//! writes the same text there; any other shared destination is refused. Names are
 //! compared case-folded, so a filesystem that folds case is covered; on one that does not,
 //! two names that differ only in case are refused as well, which errs on writing nothing.
 //!
@@ -132,7 +133,9 @@ fn conflict(all: &[Destination]) -> Option<PlanError> {
         for (j, b) in keys.iter().enumerate().skip(i + 1) {
             let (first, second) = (Box::new(all[i].clone()), Box::new(all[j].clone()));
             if a == b {
-                if first.role != second.role || first.role == Role::Config {
+                // Only a steering file or a skill takes the same text from every harness.
+                if first.role != second.role || !matches!(first.role, Role::Steering | Role::Skill)
+                {
                     return Some(PlanError::Same { first, second });
                 }
             } else if b.starts_with(a) {
@@ -368,5 +371,18 @@ mod tests {
             };
             assert_eq!((first.role, second.role), (Role::Steering, role));
         }
+    }
+
+    /// Reviewer agent files differ by harness dialect, so two that are one file conflict.
+    #[test]
+    fn two_agent_files_that_are_one_file_conflict() {
+        let all = destinations(&[
+            (Some("claude"), Role::Agent, "reviewer.md"),
+            (Some("opencode"), Role::Agent, "reviewer.md"),
+        ]);
+        let Some(PlanError::Same { first, second }) = conflict(&all) else {
+            panic!("no Same conflict");
+        };
+        assert_eq!((first.harness, second.harness), (Some("claude"), Some("opencode")));
     }
 }

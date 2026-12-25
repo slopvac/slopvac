@@ -136,10 +136,16 @@ fn publish_with(
 /// rolled back.
 fn planned(
     path: &Path,
-    config: init_plan::Config<'_>,
-    project: &Path,
+    config: &Path,
+    force: bool,
     harnesses: &[setup::Options],
 ) -> Result<init_plan::InitPlan, CliError> {
+    let project = config.parent().unwrap_or_else(|| Path::new("."));
+    let name = config.file_name().map_or_else(PathBuf::new, PathBuf::from);
+    let config = init_plan::Config {
+        name: &name,
+        written: force || !config.exists(),
+    };
     let shown_rel = |d: &init_plan::Destination| {
         if d.role == init_plan::Role::Config {
             return shown(path);
@@ -290,15 +296,7 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         None
     } else {
         let requested: Vec<_> = chosen.iter().map(|name| options(name)).collect();
-        let name = target
-            .path
-            .file_name()
-            .map_or_else(PathBuf::new, PathBuf::from);
-        let config = init_plan::Config {
-            name: &name,
-            written: force || !target.path.exists(),
-        };
-        Some(planned(&path, config, &project, &requested)?)
+        Some(planned(&path, &target.path, force, &requested)?)
     };
     match publish(&target.path, TEMPLATE, force).map_err(|e| io_error(&path, &e))? {
         Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
