@@ -22,7 +22,7 @@ To follow along exactly, create a file named `note.md` in an empty directory. It
 
 ## Step 1: Create a config
 
-Run `slopvac init` in the project directory. It writes a `slopvac.toml` that includes commented settings, each set to its default or to an example value, next to explanatory comments. The only active settings are the schema version and the `normal` profile.
+Run `slopvac init` in the project directory. It writes a `slopvac.toml` that includes commented settings, each set to its default or to an example value, next to explanatory comments. The only active setting is the schema version. `profile` stays unset, so each file's genre picks its strictness.
 
 With `--skip-agents`, `init` writes the config and nothing else. Without the flag, `init` also installs steering for an agent harness, which the [agent setup guide](agent-setup.md) describes.
 

@@ -27,9 +27,12 @@ schema_version = 3
 #   "**/.git/**",
 # ]
 
+# While `profile` is unset, each file's genre picks its strictness: strict for
+# reference docs and agent files, normal elsewhere. Uncomment it to apply one
+# tier everywhere.
 # A built-in strictness tier, as a name or as a table that adds a severity
 # shift.
-profile = "normal"
+# profile = "normal"
 
 # Spelling target.
 # locale = "en-US"

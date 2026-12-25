@@ -41,7 +41,7 @@ fn validate_flags_a_broken_value_in_the_written_config() {
     let text = fs::read_to_string(&path).unwrap();
     fs::write(
         &path,
-        text.replace("profile = \"normal\"", "profile = \"nope\""),
+        text.replace("# profile = \"normal\"", "profile = \"nope\""),
     )
     .unwrap();
     slopvac(dir.path())
@@ -495,7 +495,8 @@ mod compat {
                 .stdout("checked 1 file(s): 0 problem(s)\n");
             let text = fs::read_to_string(dir.path().join("slopvac.toml")).unwrap();
             assert!(text.contains("\nschema_version = 3\n"));
-            assert!(text.contains("\nprofile = \"normal\"\n"));
+            assert!(text.contains("\n# profile = \"normal\"\n"));
+            assert!(!text.contains("\nprofile = "));
         }
 
         /// Compat: opt:init:--force
@@ -598,4 +599,33 @@ fn lint_finds_nothing_in_the_files_init_wrote() {
     );
     assert_eq!(report["summary"]["findings"], 0, "{report}");
     assert_eq!(report["summary"]["errors"], 0, "{report}");
+}
+
+/// `init` leaves `profile` unset, so the genre of each file picks its strictness: strict for
+/// reference docs and agent files.
+#[test]
+fn fresh_init_lets_genres_pick_the_profile() {
+    let dir = tempfile::tempdir().unwrap();
+    slopvac(dir.path()).arg("init").assert().code(0);
+    fs::create_dir_all(dir.path().join("docs/reference")).unwrap();
+    fs::write(dir.path().join("docs/reference/api.md"), "# API\n\nRun it.\n").unwrap();
+    let out = slopvac(dir.path())
+        .args(["lint", ".", "--format", "json"])
+        .assert()
+        .code(predicate::in_iter([0, 1]))
+        .get_output()
+        .stdout
+        .clone();
+    let report: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    let profile_of = |path: &str| {
+        report["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["path"] == path)
+            .unwrap_or_else(|| panic!("{path} not linted: {report}"))["profile"]
+            .clone()
+    };
+    assert_eq!(profile_of("docs/reference/api.md"), "strict");
+    assert_eq!(profile_of("AGENTS.md"), "strict");
 }
