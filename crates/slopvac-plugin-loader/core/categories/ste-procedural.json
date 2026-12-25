@@ -99,7 +99,7 @@
           "good": "Stop the service. When the service stops, copy the data directory."
         }
       ],
-      "fix": "Give each instruction its own sentence or step, or join two in order with a comma and \"then\".",
+      "fix": "Give each instruction its own sentence or step.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

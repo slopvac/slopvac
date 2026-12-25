@@ -339,6 +339,56 @@ fn the_appositive_message_keeps_a_negation_only_as_a_limit() {
     );
 }
 
+const ONE_INSTRUCTION: &str = "multiple-instructions-per-sentence";
+
+/// An engine that runs only the shipped rule `ste-procedural.<rule>`.
+fn procedural_rule_engine(rule: &str) -> Engine {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../slopvac-plugin-loader/core/categories/ste-procedural.json");
+    let mut category: Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let rules = category["rules"].as_array_mut().unwrap();
+    rules.retain(|r| r["id"] == rule);
+    assert_eq!(rules.len(), 1, "no rule {rule}");
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        vec![(PathBuf::from("ste-procedural.json"), category.to_string())],
+        &CompileOptions {
+            trusted_patterns: true,
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    Engine::new(vec![set], settings()).unwrap()
+}
+
+/// The rule flags a comma and "then" between two commands, so its fix must not recommend that
+/// form: it recommends the two-sentence rewrite, which the rule does not flag.
+#[test]
+fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
+    let engine = procedural_rule_engine(ONE_INSTRUCTION);
+    let id = format!("core:ste-procedural.{ONE_INSTRUCTION}");
+    let count = |markdown: &str| {
+        engine
+            .lint(&Input::markdown("a.md", markdown))
+            .unwrap()
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == id)
+            .count()
+    };
+    assert_eq!(
+        count("Delete the stale branch, then push the new tag.\n"),
+        1
+    );
+    assert_eq!(
+        count("Delete the stale branch. Then push the new tag.\n"),
+        0
+    );
+    let (_, fix) = what_and_fix(&id);
+    assert_eq!(fix, "Give each instruction its own sentence or step.");
+}
+
 #[test]
 #[should_panic(expected = "a second `matches` directive")]
 fn a_second_matches_directive_is_rejected() {
