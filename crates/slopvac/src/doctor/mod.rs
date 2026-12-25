@@ -102,7 +102,7 @@ pub struct RawSource {
 /// What resolving the configuration found.
 #[derive(Debug, Clone, Default)]
 pub struct ConfigScan {
-    /// Sources in the order the resolution read them, ending at a failure.
+    /// Sources in the order the resolution read them, up to a failure.
     pub sources: Vec<RawSource>,
     /// The resolved `[network] offline` is on.
     pub offline: bool,

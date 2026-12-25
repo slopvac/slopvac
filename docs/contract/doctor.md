@@ -57,7 +57,7 @@ Each entry has a `layer`, a `file` and a `status`. The layer is `explicit` for t
 | `unreadable` | The path is not a regular file, is over 1 MiB, is not valid UTF-8, or cannot be read. |
 | `invalid` | The file is not valid TOML, has an unsupported `schema_version`, fails validation, or holds an `extends` entry that the resolution refuses. |
 
-Resolution stops at the first failure. The failing file is the last entry, and the files after it are not read or listed. Every entry before it is `ok`, because each file is checked before the files it extends are read. A file that an `extends` entry names and that cannot be read gets the status itself, and the file that names it stays `ok`. An `extends` entry that loops, that passes an `extends` budget (policies.md, section 1.9) or that names a plugin config that is not available makes the file that holds it `invalid`.
+Resolution stops at the first failure, and the files after it in the read order are not read or listed. Each entry keeps its place in the read order. The failing file is the one entry that is not `ok`. A file is checked before the files it extends are read, so every entry read before it is `ok`. A file whose later `extends` entry is refused has already loaded the files that its earlier entries name. Those files follow it in the list and are `ok`. A file that an `extends` entry names and that cannot be read gets the status itself, and the file that names it stays `ok`. An `extends` entry that loops, that passes an `extends` budget (policies.md, section 1.9) or that names a plugin config that is not available makes the file that holds it `invalid`.
 
 The `error` text is one of these fixed messages. It holds no file content. `<line>` is the one-based line of the first problem in the file.
 

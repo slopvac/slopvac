@@ -423,6 +423,32 @@ fn a_plugin_config_is_not_listed() {
     );
 }
 
+/// A file whose later `extends` entry is refused keeps its place in the read order, and the file
+/// that its earlier entry loaded stays listed after it.
+#[test]
+fn a_file_refused_on_a_later_extends_entry_keeps_the_file_it_already_loaded() {
+    let w = World::new();
+    w.write(
+        "slopvac.toml",
+        "schema_version = 3\nextends = [\"base.toml\", \"slopvac.toml\"]\n",
+    );
+    w.write("base.toml", "schema_version = 3\n");
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    assert_eq!(
+        doc["config"],
+        json!({"ok": false, "sources": [
+            source(
+                "project",
+                "slopvac.toml",
+                "invalid",
+                Some("the `extends` entries form a loop (line 2)")
+            ),
+            source("extends", "base.toml", "ok", None),
+        ]})
+    );
+}
+
 const EXTENDS_BASE: &str = "schema_version = 3\nextends = [\"base.toml\", \"never.toml\"]\n";
 
 #[rstest::rstest]

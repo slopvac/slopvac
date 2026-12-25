@@ -1126,7 +1126,7 @@ pub(crate) fn trust_env_error(
 }
 
 /// `slopvac doctor`: print the report, and exit 2 when something needs attention. The config
-/// sources are the files the preflight resolved, ending at a failure.
+/// sources are the files the preflight resolved, up to a failure.
 fn doctor(
     root: &ArgMatches,
     m: &ArgMatches,
