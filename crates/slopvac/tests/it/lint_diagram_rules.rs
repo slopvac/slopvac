@@ -116,19 +116,25 @@ fn a_categories_entry_of_off_turns_the_diagram_rules_off() {
     assert_eq!(code, 2, "{report}");
 }
 
-/// A `categories` entry, bare or qualified, turns the signal rules on: a long label is
-/// reported, and the fence adds no `diagram-unchecked`.
+/// A `categories` entry, bare or qualified, sets the level of the signal rules: the long label
+/// is reported at the entry's level, not the shipped `warning`, and the fence adds no
+/// `diagram-unchecked`.
 #[rstest]
 #[case::bare("diagram")]
 #[case::qualified("\"core:diagram\"")]
-fn a_categories_entry_turns_the_signal_rules_on(#[case] key: &str) {
-    let config = format!("{BASE}\n[categories]\n{key} = \"warning\"\n");
+fn a_categories_entry_sets_the_level_of_the_signal_rules(#[case] key: &str) {
+    let config = format!("{BASE}\n[categories]\n{key} = \"error\"\n");
     let (_dir, root) = project(&config, RUN_ON_DOC);
     let (_, report) = slopvac(&root, &["lint", "--format", "json", "a.md"]);
-    assert!(
-        finding_rules(&report).iter().any(|r| r == RUN_ON),
-        "{report}"
-    );
+    let levels: Vec<&str> = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["rule_id"] == RUN_ON)
+        .map(|f| f["severity"].as_str().expect("severity"))
+        .collect();
+    assert!(!levels.is_empty(), "{report}");
+    assert!(levels.iter().all(|l| *l == "error"), "{levels:?}");
     assert_eq!(unchecked_codes(&report), Vec::<String>::new(), "{report}");
 }
 
