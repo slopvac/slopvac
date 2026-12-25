@@ -189,5 +189,3 @@ def build_regions(blocks: list[list[str]]) -> list[tuple[frozenset[int], list[st
             )
         )
     return regions
-
-

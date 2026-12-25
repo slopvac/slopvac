@@ -238,4 +238,3 @@ RECORDED = SCENARIOS | {
 
 def load() -> dict:
     return json.loads(FROZEN.read_text(encoding="utf-8"))
-

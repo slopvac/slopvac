@@ -43,4 +43,3 @@ SPELLING_CATEGORY_3X = "spelling"
 
 def vocabulary_style_name(profile: str) -> str:
     return f"legacy-{profile}-vocabulary"
-
