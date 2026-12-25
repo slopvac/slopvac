@@ -142,12 +142,26 @@ fn listed_3x(root: &Path, genre: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The judgement rules of the diagram pack, which 3.0 added.
+/// The judgement rules of the diagram pack, which 3.0 added and ships on.
 const DIAGRAM_JUDGEMENT: [&str; 3] = [
     "core:diagram.note-needed",
     "core:diagram.over-explained",
     "core:diagram.prose-restates",
 ];
+
+/// A fresh 3.x config puts the diagram judgement rules on the `consumer` checklist. The legacy
+/// styles turn them off one by one, so the migrated checklists below stay the 2.x ones.
+#[test]
+fn a_fresh_config_puts_the_diagram_judgement_rules_on_the_consumer_checklist() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    let got = checklist_3x(dir.path(), "consumer");
+    let missing: Vec<&str> = DIAGRAM_JUDGEMENT
+        .into_iter()
+        .filter(|id| !got.contains(*id))
+        .collect();
+    assert_eq!(missing, Vec::<&str>::new(), "{got:?}");
+}
 
 #[test]
 fn each_genre_selects_the_2x_review_checklist_under_each_migrated_profile() {
@@ -176,12 +190,6 @@ fn each_genre_selects_the_2x_review_checklist_under_each_migrated_profile() {
                 listed_3x(project.path(), genre),
                 "{profile} {genre}: the md checklist differs from the json listing"
             );
-            // 2.x had no diagram pack. Its judgement rules ship on in 3.0, and the category
-            // is recommended for `consumer` only, so that checklist gains exactly them.
-            let mut want = want;
-            if genre == "consumer" {
-                want.extend(DIAGRAM_JUDGEMENT.map(str::to_owned));
-            }
             compared += want.len();
             if got != want {
                 wrong.push(format!(

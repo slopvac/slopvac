@@ -665,6 +665,11 @@ fn switch_layer(
             rules.insert(qid.clone(), level.clone());
             continue;
         }
+        if !legacy.knows(qid) {
+            // A 3.0-only judgement rule: every legacy style sets it `off`, so a profile
+            // switch has nothing to restate.
+            continue;
+        }
         let info = legacy.info(qid);
         let category = category_of(qid);
         if !info.judgement {

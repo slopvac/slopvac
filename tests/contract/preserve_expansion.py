@@ -415,6 +415,10 @@ def expand(config2: dict, ruleset) -> dict:
             if qid in top_rules:
                 sw_rules[qid] = top_rules[qid]
                 continue
+            if qid not in tier:
+                # A 3.0-only judgement rule (profile_mapping.added_judgement_rules): every
+                # legacy style sets it `off`, so a profile switch has nothing to restate.
+                continue
             rule = tier[qid]
             judgement = rule.kind.value == "judgement"
             if not judgement:
