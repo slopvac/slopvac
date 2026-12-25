@@ -12,6 +12,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::messages::RulesMessage;
+
 /// The `x-` keys an object accepts and ignores. Any other unknown key is an error.
 ///
 /// Embed it as `#[serde(flatten)] #[schemars(skip)]` and add `additionalProperties: false`
@@ -221,13 +223,17 @@ impl<T: Eq + Hash, const MIN: usize> UniqueVec<T, MIN> {
         if items.len() < MIN {
             return Err(ValueError::new(
                 "list length",
-                format!("{} items, at least {MIN} needed", items.len()),
+                RulesMessage::UniqueTooShort {
+                    count: items.len(),
+                    min: MIN,
+                }
+                .to_string(),
             ));
         }
         if let Some(i) = first_repeat(&items) {
             return Err(ValueError::new(
                 "list of unique items",
-                format!("item {i} repeats an earlier one"),
+                RulesMessage::UniqueRepeats { index: i }.to_string(),
             ));
         }
         Ok(Self(items))
@@ -269,15 +275,18 @@ impl<'de, T: Deserialize<'de> + Eq + Hash, const MIN: usize> Deserialize<'de>
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let items = Vec::<T>::deserialize(deserializer)?;
         if items.len() < MIN {
-            return Err(de::Error::custom(format!(
-                "expected at least {MIN} item(s), got {}",
-                items.len()
-            )));
+            return Err(de::Error::custom(
+                RulesMessage::ListTooShort {
+                    min: MIN,
+                    count: items.len(),
+                }
+                .to_string(),
+            ));
         }
         if let Some(i) = first_repeat(&items) {
-            return Err(de::Error::custom(format!(
-                "items must be unique, item {i} repeats an earlier one"
-            )));
+            return Err(de::Error::custom(
+                RulesMessage::ListRepeats { index: i }.to_string(),
+            ));
         }
         Ok(Self(items))
     }

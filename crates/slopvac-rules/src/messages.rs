@@ -141,6 +141,50 @@ pub(crate) enum RulesMessage {
         "a rule of the check `diagram-prose-restates-labels` cannot set `{field}`, because the check weighs whole paragraphs; remove it"
     )]
     RestatementField { field: String },
+    /// A list built in code has fewer items than it needs.
+    #[code("rules-list-too-short")]
+    #[message("{count} items, at least {min} needed")]
+    UniqueTooShort {
+        #[count]
+        count: usize,
+        #[count]
+        min: usize,
+    },
+    /// A list built in code repeats an item.
+    #[code("rules-list-item-repeats")]
+    #[message("item {index} repeats an earlier one")]
+    UniqueRepeats {
+        #[count]
+        index: usize,
+    },
+    /// A list in a file has fewer items than it needs.
+    #[code("rules-list-expected-minimum")]
+    #[message("expected at least {min} item(s), got {count}")]
+    ListTooShort {
+        #[count]
+        min: usize,
+        #[count]
+        count: usize,
+    },
+    /// A list in a file repeats an item.
+    #[code("rules-list-items-not-unique")]
+    #[message("items must be unique, item {index} repeats an earlier one")]
+    ListRepeats {
+        #[count]
+        index: usize,
+    },
+    /// A substitutions map names one pattern twice.
+    #[code("rules-substitution-key-twice")]
+    #[message("substitution key {key} appears twice")]
+    SubstitutionDuplicate { key: String },
+    /// A substitutions map is empty.
+    #[code("rules-substitutions-empty")]
+    #[message("substitutions must name at least one")]
+    SubstitutionsEmpty,
+    /// What the substitutions reader expects.
+    #[code("rules-substitutions-expected")]
+    #[message("a map from pattern to replacement")]
+    SubstitutionsExpected,
 }
 
 pub(crate) fn read_failed(reason: &str) -> RulesMessage {
@@ -296,5 +340,42 @@ mod tests {
             text.contains("subroutine call") && text.contains("byte 3"),
             "{text}"
         );
+    }
+}
+
+#[cfg(test)]
+mod literal_tests {
+    use super::RulesMessage::*;
+    use super::*;
+
+    /// The migrated literals keep their exact bytes.
+    #[test]
+    fn migrated_messages_render_their_former_text() {
+        let cases: Vec<(RulesMessage, &str)> = vec![
+            (
+                UniqueTooShort { count: 1, min: 2 },
+                "1 items, at least 2 needed",
+            ),
+            (UniqueRepeats { index: 3 }, "item 3 repeats an earlier one"),
+            (
+                ListTooShort { min: 2, count: 1 },
+                "expected at least 2 item(s), got 1",
+            ),
+            (
+                ListRepeats { index: 3 },
+                "items must be unique, item 3 repeats an earlier one",
+            ),
+            (
+                SubstitutionDuplicate {
+                    key: r#""a""#.into(),
+                },
+                r#"substitution key "a" appears twice"#,
+            ),
+            (SubstitutionsEmpty, "substitutions must name at least one"),
+            (SubstitutionsExpected, "a map from pattern to replacement"),
+        ];
+        for (message, text) in cases {
+            assert_eq!(message.to_string(), text);
+        }
     }
 }
