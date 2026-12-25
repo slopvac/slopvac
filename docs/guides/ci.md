@@ -29,6 +29,12 @@ A pull request from a fork gets a read-only token, so the Action cannot post rev
 
 The Action runs its lint steps with `--offline`. Offline mode is a launch policy: Slopvac opens no network connection of its own, and it refuses to start a plugin that declares network use. It does not confine a trusted plugin that does start, so such a plugin can still reach the network. The threat model states this limit as "Trust is not containment" in [threat-model.md](../contract/threat-model.md). Review every plugin before you trust it.
 
+## Python plugins need uv in a trusted directory
+
+A plugin that runs on Python needs `uv` to build its environment. Slopvac takes `uv` only from a `PATH` directory that no user other than root and the current user can change, and it refuses a project that has none with `plugins-pyenv-uv-not-found`. It does not relax that rule for CI.
+
+On a GitHub-hosted runner, `astral-sh/setup-uv` can put `uv` below `/opt/hostedtoolcache`, which any user can write to, so the lookup skips it. Install `uv` into a directory that only the runner user owns, such as `$HOME/.local/bin`, and add that directory to `PATH` before the step that runs `plugins sync`.
+
 ## Exit codes
 
 The job result follows the exit code of `slopvac lint`. Exit 0 means that every document passed, so the job succeeds. Exit 1 means that a gate failed, so the job fails, unless you set `fail-on-findings: false`. Exit 2 means that the run was incomplete, for example because a file could not be read. The job fails on exit 2 even with `fail-on-findings: false`, because an incomplete run proves nothing about the files it skipped.
