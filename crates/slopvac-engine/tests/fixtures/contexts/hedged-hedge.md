@@ -35,3 +35,9 @@ The archive may contain several invalid entries.
 
 <!-- silent: fp, "may" after a person states what is permitted -->
 You may use several fixtures in one test.
+
+<!-- silent: fp, one hedge whose cases are listed in brackets -->
+The full format falls back to a pretty row in some cases (wide lines, odd characters).
+
+<!-- fires: tp, one hedge that names no case -->
+The full format falls back to a pretty row in some cases.
