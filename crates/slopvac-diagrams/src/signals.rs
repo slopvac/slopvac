@@ -566,8 +566,8 @@ impl<'a> ProseAnalysis<'a> {
 /// Check the prose next to one diagram.
 ///
 /// `prose` holds the nearest paragraph before and after the diagram. A meta
-/// reference is reported per phrase. A restatement is reported once, on the
-/// first paragraph.
+/// reference is reported per phrase. A restatement is reported once, over the
+/// label words in the first paragraph that holds one: from the first label word to the last.
 ///
 /// Label text is split into words the way [`check_labels`] splits it, so a line break in a
 /// label written in `format` separates two words and is not a word itself.
@@ -621,21 +621,26 @@ pub fn check_prose_analysed(
         && prose_words >= MIN_PROSE_WORDS
     {
         let known = |t: &String| analyses.iter().any(|a| a.read().tokens.contains(t));
-        let mentioned = labels
+        let mentioned: Vec<&Vec<String>> = labels
             .iter()
             .filter(|tokens| {
                 !tokens.is_empty()
                     && count_f64(tokens.iter().filter(|t| known(t)).count())
                         >= MENTION_SHARE * count_f64(tokens.len())
             })
-            .count();
-        if count_f64(mentioned) >= COVERAGE * count_f64(labels.len()) {
+            .collect();
+        if count_f64(mentioned.len()) >= COVERAGE * count_f64(labels.len()) {
+            let words: HashSet<&str> = mentioned
+                .iter()
+                .flat_map(|tokens| tokens.iter())
+                .map(String::as_str)
+                .collect();
             out.push(SignalHit {
                 signal: Signal::ProseRestatesLabels,
-                span: first.span.clone(),
+                span: label_word_span(prose, &words).unwrap_or_else(|| first.span.clone()),
                 matched: None,
                 message: DiagramMessage::ProseRestatesLabels {
-                    mentioned,
+                    mentioned: mentioned.len(),
                     labels: labels.len(),
                 }
                 .to_string(),
@@ -643,6 +648,19 @@ pub fn check_prose_analysed(
         }
     }
     out
+}
+
+/// The source span from the first to the last word of a mentioned label, in the first paragraph
+/// that holds one: the overlap the restatement check measured. `None` when no paragraph holds
+/// a label word.
+fn label_word_span(prose: &[ProseBlock<'_>], words: &HashSet<&str>) -> Option<Range<usize>> {
+    prose.iter().find_map(|block| {
+        let found = spans(block.text);
+        let mut hits = found.iter().filter(|(_, w)| words.contains(w.as_str()));
+        let first = hits.next()?;
+        let last = hits.next_back().unwrap_or(first);
+        Some(block.span.start + first.0.start..block.span.start + last.0.end)
+    })
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -1005,7 +1023,11 @@ mod tests {
         let found = prose_rules(LABELS, &labels, RESTATING);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].signal, Signal::ProseRestatesLabels);
-        assert_eq!(found[0].span, 100..100 + RESTATING.len());
+        // The span runs from the first label word in the paragraph to the last one, so the
+        // sentence before the first label word and the tail after the last are left out.
+        let start = RESTATING.find("load balancer").unwrap();
+        let end = RESTATING.rfind("user").unwrap() + "user".len();
+        assert_eq!(found[0].span, 100 + start..100 + end);
     }
 
     #[test]
@@ -1063,12 +1085,11 @@ mod tests {
         #[case] brk: &str,
     ) {
         let newline = restatements(format, &broken_labels("\n"), NAMES_TWO_WORDS);
+        let start = NAMES_TWO_WORDS.find("load balancer").unwrap();
+        let end = NAMES_TWO_WORDS.rfind("gateway").unwrap() + "gateway".len();
         assert_eq!(
             newline,
-            [(
-                Signal::ProseRestatesLabels,
-                100..100 + NAMES_TWO_WORDS.len()
-            )]
+            [(Signal::ProseRestatesLabels, 100 + start..100 + end)]
         );
         assert_eq!(
             restatements(format, &broken_labels(brk), NAMES_TWO_WORDS),
