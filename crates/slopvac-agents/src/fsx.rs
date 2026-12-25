@@ -97,7 +97,10 @@ pub(crate) enum Identity {
     /// An existing file: device and inode.
     #[cfg_attr(not(unix), allow(dead_code, reason = "only unix has inodes"))]
     File(u64, u64),
-    /// A destination with no file yet, or any destination without inodes.
+    /// A destination with no file yet, or any destination without inodes. Two spellings of a
+    /// missing destination differ here even when a case-insensitive volume would make them one
+    /// file (`README.md` and `readme.md`), because no inode exists to compare. Once the first
+    /// write creates the file, the spellings share an inode.
     Path(PathBuf),
 }
 
@@ -192,7 +195,10 @@ impl Project {
     /// targets are one file. A file that exists is identified by device and inode, taken
     /// from the resolved path's metadata, so two spellings of one file are equal on a
     /// case-insensitive filesystem too. A path with no file yet, and every path on a
-    /// platform without inodes, is identified by its resolved path.
+    /// platform without inodes, is identified by its resolved path. That comparison is by
+    /// spelling: known limit, two case aliases of a destination that does not exist yet are
+    /// unequal on a case-insensitive volume, so setup cannot see them as one target before
+    /// the first write.
     pub(crate) fn identity(&self, rel: &Path) -> Result<Identity, AgentsError> {
         let dest = self.resolve(rel)?;
         #[cfg(unix)]
