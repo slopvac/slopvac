@@ -6,7 +6,6 @@ import copy
 import datetime
 import importlib.util
 import json
-import shlex
 import subprocess
 import sys
 import tomllib
@@ -23,7 +22,6 @@ golden = importlib.util.module_from_spec(_spec)
 sys.modules["golden"] = golden
 _spec.loader.exec_module(golden)
 
-REFERENCE = str(Path(sys.executable).parent / "slopvac")
 INPUTS = golden.load_inputs()
 IDS = [i["id"] for i in INPUTS]
 # The real ``deltas_for``, which the autouse fixture below wraps in a per-test cache.
@@ -57,7 +55,7 @@ def _validated_deltas_once_per_test(monkeypatch):
     monkeypatch.setattr(golden, "deltas_for", deltas_for)
 
 
-# --- inputs, golden files and pin ------------------------------------------
+# --- inputs and golden files ------------------------------------------
 
 
 def test_input_ids_are_unique():
@@ -73,12 +71,6 @@ def test_inputs_manifest_equals_regenerated_output():
     assert golden.INPUTS_TOML.read_text("utf-8") == golden.render_inputs(
         golden.input_entries()
     )
-
-
-def test_rule_example_inputs_equal_regenerated_output():
-    for doc_id, text in golden.rule_example_documents().items():
-        path = golden.RULE_EXAMPLES / f"{doc_id.removeprefix('rule-examples-')}.md"
-        assert path.read_text("utf-8") == text
 
 
 def test_format_fixtures_cover_mdx_html_rst_and_two_comment_languages():
@@ -154,226 +146,6 @@ def test_no_golden_file_lacks_an_input():
         assert stems == set(IDS)
 
 
-def test_pin_matches_the_reference_in_use():
-    assert golden.verify_pin() == []
-
-
-def test_pin_records_no_commit():
-    recorded = tomllib.loads(golden.PIN_TOML.read_text("utf-8"))
-    assert set(recorded) == {"python_src_sha256", "launcher_sha256", "vale"}
-
-
-def test_verify_pin_runs_no_subprocess(monkeypatch):
-    def refuse(*args, **kwargs):
-        raise AssertionError("a subprocess ran")
-
-    recorded = tomllib.loads(golden.PIN_TOML.read_text("utf-8"))
-    monkeypatch.setattr(golden, "vale_version", lambda: recorded["vale"])
-    monkeypatch.setattr(golden.subprocess, "run", refuse)
-    assert golden.verify_pin() == []
-
-
-def _tree(root, files):
-    for name, text in files.items():
-        path = root / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-    return root
-
-
-SOURCES = {"a.py": "x = 1\n", "rules/r.yml": "k: v\n", "rules/a-b.yml": "k: w\n"}
-
-
-def test_source_hash_ignores_creation_order(tmp_path):
-    forward = _tree(tmp_path / "f", SOURCES)
-    backward = _tree(tmp_path / "b", dict(reversed(SOURCES.items())))
-    assert golden.reference_tree_hash(forward) == golden.reference_tree_hash(backward)
-
-
-def test_source_hash_ignores_files_outside_the_reference_set(tmp_path):
-    base = golden.reference_tree_hash(_tree(tmp_path / "a", SOURCES))
-    extra = _tree(
-        tmp_path / "b",
-        {**SOURCES, "notes.md": "n", "__pycache__/a.py": "junk", ".git": "gitdir"},
-    )
-    assert golden.reference_tree_hash(extra) == base
-
-
-@pytest.mark.parametrize(
-    "change",
-    [
-        {"a.py": "x = 2\n"},
-        {"rules/r.yml": "k: other\n"},
-        {"new.json": "{}"},
-    ],
-    ids=["source-edit", "rule-data-edit", "added-file"],
-)
-def test_source_hash_changes_with_a_reference_file(tmp_path, change):
-    base = golden.reference_tree_hash(_tree(tmp_path / "a", SOURCES))
-    changed = golden.reference_tree_hash(_tree(tmp_path / "b", {**SOURCES, **change}))
-    assert changed != base
-
-
-def test_source_hash_changes_when_a_file_moves(tmp_path):
-    base = golden.reference_tree_hash(_tree(tmp_path / "a", {"a.py": "x"}))
-    moved = golden.reference_tree_hash(_tree(tmp_path / "b", {"sub/a.py": "x"}))
-    assert moved != base
-
-
-def test_source_hash_ignores_the_version_a_release_pr_sets(tmp_path):
-    line = '__version__ = "{}"  # x-release-please-version\n'
-    base = golden.reference_tree_hash(
-        _tree(tmp_path / "a", {"i.py": line.format("0.0.0")})
-    )
-    bumped = golden.reference_tree_hash(
-        _tree(tmp_path / "b", {"i.py": line.format("3.0.0-rc.4")})
-    )
-    unmarked = golden.reference_tree_hash(
-        _tree(tmp_path / "c", {"i.py": '__version__ = "3.0.0-rc.4"\n'})
-    )
-    assert bumped == base
-    assert unmarked != base
-
-
-def test_verify_pin_names_a_source_hash_mismatch(monkeypatch):
-    real = golden.current_pin
-    monkeypatch.setattr(
-        golden, "current_pin", lambda src: {**real(src), "python_src_sha256": "0" * 64}
-    )
-    assert any(p.startswith("python_src_sha256") for p in golden.verify_pin())
-
-
-def test_verify_pin_names_a_launcher_only_change(monkeypatch, tmp_path):
-    launcher = tmp_path / "golden_reference.py"
-    launcher.write_text(
-        golden.REFERENCE_LAUNCHER.read_text("utf-8") + "# no reference switch\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(golden, "REFERENCE_LAUNCHER", launcher)
-    problems = golden.verify_pin()
-    assert [p.split(":")[0] for p in problems] == ["launcher_sha256"]
-
-
-def test_verify_pin_names_a_vale_mismatch(monkeypatch):
-    monkeypatch.setattr(golden, "vale_version", lambda: "0.0.1")
-    assert any(p.startswith("vale") for p in golden.verify_pin())
-
-
-def test_record_refuses_a_checkout_that_does_not_match_the_pin(monkeypatch, capsys):
-    monkeypatch.setattr(
-        golden, "verify_pin", lambda: ["vale: pinned '3.24.0', checkout has '9'"]
-    )
-    ran = []
-    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
-    assert golden.main(["record", "--reference", REFERENCE]) == 2
-    assert ran == []
-    assert "does not match pin.toml" in capsys.readouterr().err
-
-
-def _stale_tree(root):
-    """A slopvac package other than the checkout, with the modules the launcher loads."""
-    stale = root / "slopvac"
-    stale.mkdir(parents=True)
-    for name in ("__init__.py", "cli.py", "pipeline.py"):
-        (stale / name).write_text("# an older build\n")
-    return stale
-
-
-def _marker_command(tmp_path):
-    marker = tmp_path / "ran"
-    script = tmp_path / "reference"
-    script.write_text(f"#!/bin/sh\ntouch {shlex.quote(str(marker))}\n")
-    script.chmod(0o755)
-    return str(script), marker
-
-
-@pytest.mark.pre30_2x
-def test_the_launcher_reports_the_slopvac_source_it_imports():
-    argv = [*shlex.split(golden.REFERENCE_COMMAND), "--print-slopvac-source"]
-    proc = golden.subprocess.run(argv, capture_output=True, text=True, check=True)
-    assert Path(proc.stdout.strip()) == golden.REFERENCE_SRC
-
-
-@pytest.mark.pre30_2x
-def test_the_default_reference_from_the_checkout_passes():
-    assert golden.installed_reference_problems(golden.REFERENCE_COMMAND) == []
-
-
-@pytest.mark.parametrize("safe_path", [None, "1"], ids=["plain", "safe-path"])
-def test_record_refuses_a_stale_slopvac_first_on_pythonpath(
-    monkeypatch, capsys, tmp_path, safe_path
-):
-    stale = _stale_tree(tmp_path)
-    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
-    if safe_path:
-        monkeypatch.setenv("PYTHONSAFEPATH", safe_path)
-    monkeypatch.setattr(golden, "verify_pin", list)
-    ran = []
-    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
-    assert golden.main(["record"]) == 2
-    assert ran == []
-    err = capsys.readouterr().err
-    assert "installed source" in err
-    assert str(stale) in err
-
-
-def test_a_slopvac_next_to_the_launcher_is_the_one_checked(monkeypatch, tmp_path):
-    launcher = tmp_path / "launch" / "golden_reference.py"
-    stale = _stale_tree(launcher.parent)
-    launcher.write_text(golden.REFERENCE_LAUNCHER.read_text("utf-8"))
-    command = shlex.join([sys.executable, str(launcher)])
-    problems = golden.installed_reference_problems(command)
-    assert len(problems) == 1
-    assert str(stale) in problems[0]
-
-
-@pytest.mark.parametrize("default", [False, True], ids=["other", "bad-pin-default"])
-def test_a_rejected_reference_starts_no_process(monkeypatch, tmp_path, default):
-    command, marker = _marker_command(tmp_path)
-    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ({}, {}))
-    if default:
-        monkeypatch.setattr(golden, "REFERENCE_COMMAND", command)
-        monkeypatch.setattr(golden, "verify_pin", lambda: ["vale: pinned 'x'"])
-        assert golden.main(["record"]) == 2
-    else:
-        monkeypatch.setattr(golden, "verify_pin", list)
-        assert golden.main(["record", "--reference", command]) == 2
-    assert not marker.exists()
-
-
-def test_a_reference_program_that_cannot_be_found_fails_closed(tmp_path):
-    problems = golden.installed_reference_problems(str(tmp_path / "no-such-slopvac"))
-    assert len(problems) == 1
-    assert "cannot report" in problems[0]
-
-
-@pytest.mark.parametrize(
-    "body", ["exit 3\n", "exit 0\n"], ids=["non-zero-exit", "empty-output"]
-)
-def test_a_reference_that_reports_no_source_fails_closed(tmp_path, body):
-    script = tmp_path / "reference"
-    script.write_text(f"#!/bin/sh\n{body}")
-    script.chmod(0o755)
-    problems = golden.installed_reference_problems(str(script))
-    assert len(problems) == 1
-    assert "cannot report" in problems[0]
-    assert str(script) in problems[0]
-
-
-def test_a_probe_that_times_out_fails_closed(monkeypatch):
-    timeouts = []
-
-    def stall(argv, **kwargs):
-        timeouts.append(kwargs.get("timeout"))
-        raise golden.subprocess.TimeoutExpired(argv, kwargs.get("timeout"))
-
-    monkeypatch.setattr(golden.subprocess, "run", stall)
-    problems = golden.installed_reference_problems(golden.REFERENCE_COMMAND)
-    assert len(timeouts) == 1
-    assert isinstance(timeouts[0], (int, float)) and 0 < timeouts[0] < float("inf")
-    assert len(problems) == 1
-    assert "timed out" in problems[0]
-    assert str(golden.REFERENCE_LAUNCHER) in problems[0]
 
 
 # --- how a binary is run ---------------------------------------------------
@@ -452,231 +224,6 @@ def test_staged_files_keep_their_real_extension(captured):
 
 
 # --- replay and runner -----------------------------------------------------
-
-
-@pytest.mark.parametrize("mode", ["parity"])
-@pytest.mark.pre30_2x
-def test_the_python_reference_matches_its_golden(mode):
-    assert golden.compare(mode, golden.REFERENCE_COMMAND, flavor="2x") == []
-
-
-def test_record_runs_the_golden_reference_by_default(monkeypatch, tmp_path):
-    monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
-    monkeypatch.setattr(golden, "golden_path", lambda p, i: tmp_path / p / f"{i}.json")
-    monkeypatch.setattr(golden, "runs_path", lambda p: tmp_path / f"{p}.json")
-    ran = []
-
-    def fake_run(command, mode, profile, inputs, flavor):
-        ran.append((command, flavor))
-        return {}, {}
-
-    monkeypatch.setattr(golden, "run_binary", fake_run)
-    assert golden.main(["record"]) == 0
-    assert ran == [(golden.REFERENCE_COMMAND, "2x")] * len(golden.PROFILES)
-
-
-def test_record_refuses_a_reference_other_than_the_golden_reference(
-    monkeypatch, capsys
-):
-    monkeypatch.setattr(golden, "verify_pin", list)
-    monkeypatch.setattr(golden, "installed_reference_problems", lambda command: [])
-    ran = []
-    monkeypatch.setattr(golden, "run_binary", lambda *a, **k: ran.append(a))
-    assert golden.main(["record", "--reference", "slopvac"]) == 2
-    assert ran == []
-    assert "hybrid reference" in capsys.readouterr().err
-
-
-def _rule(rule_id):
-    from slopvac.rules import load_ruleset
-
-    return next(r for r in load_ruleset().rules if r.qualified_id == rule_id)
-
-
-@pytest.mark.pre30_2x  # runs the live 2.x pipeline
-def test_the_reference_runs_metric_and_text_type_rules_natively():
-    from slopvac.model import RuleKind, TextType
-    from slopvac.pipeline import reference_native_rules
-
-    lexical = _rule("prose-craft.wordiness")
-    assert lexical.kind is not RuleKind.METRIC and lexical.text_type is TextType.ANY
-    metric = lexical.model_copy(
-        update={"id": "metric", "kind": RuleKind.METRIC, "metric": "sentence_words"}
-    )
-    typed = lexical.model_copy(update={"id": "typed", "text_type": TextType.PROCEDURAL})
-    assert reference_native_rules([lexical, metric, typed]) == {
-        metric.qualified_id,
-        typed.qualified_id,
-    }
-
-
-def _vale_finding(rule_id, matched):
-    from slopvac.enums import Severity
-    from slopvac.model import Finding
-
-    return Finding(
-        path="doc.md",
-        line=1,
-        column=1,
-        rule_id=rule_id,
-        category=rule_id.split(".")[0],
-        severity=Severity.ERROR,
-        message="m",
-        matched_text=matched,
-    )
-
-
-@pytest.mark.pre30_2x  # runs the live 2.x pipeline
-def test_the_reference_drops_vale_all_caps_matches_of_rules_that_skip_them():
-    from slopvac.pipeline import reference_vale_findings
-
-    rules = [
-        _rule("docs-discipline.internal-refs"),
-        _rule("docs-discipline.status-language"),
-    ]
-    assert not rules[0].match_all_caps and rules[1].match_all_caps
-    kept = reference_vale_findings(
-        [
-            _vale_finding("docs-discipline.internal-refs", "ADR"),
-            _vale_finding("docs-discipline.internal-refs", "adr"),
-            _vale_finding("docs-discipline.status-language", "TBD"),
-        ],
-        rules,
-    )
-    assert [(f.rule_id, f.matched_text) for f in kept] == [
-        ("docs-discipline.internal-refs", "adr"),
-        ("docs-discipline.status-language", "TBD"),
-    ]
-
-
-@pytest.mark.pre30_2x  # runs the live 2.x pipeline
-def test_the_reference_drops_vale_findings_of_natively_run_rules():
-    from slopvac.pipeline import reference_vale_findings
-
-    rules = [_rule("prose-craft.sentence-length"), _rule("prose-craft.wordiness")]
-    kept = reference_vale_findings(
-        [
-            _vale_finding("prose-craft.sentence-length", "We"),
-            _vale_finding("prose-craft.wordiness", "utilize"),
-        ],
-        rules,
-    )
-    assert [f.rule_id for f in kept] == ["prose-craft.wordiness"]
-
-
-# The mismatch tests below prove how `check` and `diff` report one kind of difference, not
-# what the reference prints, so they run on two small inputs; the full replay stays in
-# `test_the_python_reference_matches_its_golden`. The inputs are single-document groups of
-# different surfaces and languages, so each gets its own process and its own run record, and a
-# comparison that read only the first document would miss the second.
-SMALL_SUITE = ("format-mdx", "format-html")
-
-
-@pytest.fixture
-def small_suite(monkeypatch):
-    """Narrow the golden suite and its recorded runs to ``SMALL_SUITE``."""
-    inputs = [e for e in golden.load_inputs() if e["id"] in SMALL_SUITE]
-    assert [e["id"] for e in inputs] == list(SMALL_SUITE)
-    groups = {golden.group_key(e) for e in inputs}
-    assert len(groups) == len(inputs)
-    full_runs = golden.expected_runs
-    monkeypatch.setattr(golden, "load_inputs", lambda: inputs)
-    monkeypatch.setattr(
-        golden,
-        "expected_runs",
-        lambda *a, **k: {g: r for g, r in full_runs(*a, **k).items() if g in groups},
-    )
-    return inputs
-
-
-def _named(text):
-    """The small-suite input ids a report line names."""
-    return {i for i in SMALL_SUITE if f"/{i}:" in text}
-
-
-@pytest.mark.pre30_2x
-def test_the_small_suite_is_clean_for_the_reference(small_suite, capsys):
-    code = golden.main(["check", "--candidate", REFERENCE, "--flavor", "2x"])
-    assert code == 0, capsys.readouterr().err
-
-
-@pytest.mark.pre30_2x
-def test_diff_of_a_binary_with_itself_is_empty(small_suite):
-    assert (
-        golden.main(["diff", "--a", REFERENCE, "--b", REFERENCE, "--flavor", "2x"]) == 0
-    )
-
-
-def _shim(tmp_path, body):
-    shim = tmp_path / "shim.py"
-    shim.write_text(
-        "import json, subprocess, sys\n"
-        f"p = subprocess.run([*{shlex.split(golden.REFERENCE_COMMAND)!r}, *sys.argv[1:]], capture_output=True, text=True)\n"
-        "r = json.loads(p.stdout)\n" + body,
-        encoding="utf-8",
-    )
-    return f"{sys.executable} {shim}"
-
-
-@pytest.mark.pre30_2x
-def test_diff_reports_a_changed_severity(small_suite, tmp_path, capsys):
-    shim = _shim(
-        tmp_path,
-        "f = r['documents'][0]['findings'][0]\n"
-        "f['severity'] = 'suggestion' if f['severity'] == 'error' else 'error'\n"
-        "print(json.dumps(r))\n"
-        "sys.exit(p.returncode)\n",
-    )
-    code = golden.main(
-        ["diff", "--a", golden.REFERENCE_COMMAND, "--b", shim, "--flavor", "2x"]
-    )
-    out = capsys.readouterr().out
-    assert code == 1
-    assert "differs in" in out
-    assert _named(out) == set(SMALL_SUITE), out
-
-
-@pytest.mark.pre30_2x
-def test_check_fails_for_a_candidate_with_a_different_gate(
-    small_suite, tmp_path, capsys
-):
-    shim = _shim(
-        tmp_path,
-        "for d in r['documents']:\n    d['passed'] = not d['passed']\n"
-        "print(json.dumps(r))\n",
-    )
-    assert golden.main(["check", "--candidate", shim, "--flavor", "2x"]) == 1
-    err = capsys.readouterr().err
-    assert "differs in" in err
-    assert _named(err) == set(SMALL_SUITE), err
-
-
-@pytest.mark.pre30_2x
-def test_check_fails_when_only_the_run_summary_differs(small_suite, tmp_path, capsys):
-    shim = _shim(
-        tmp_path,
-        "r['summary']['score'] = r['summary']['score'] - 1\n"
-        "print(json.dumps(r))\n"
-        "sys.exit(p.returncode)\n",
-    )
-    assert golden.main(["check", "--candidate", shim, "--flavor", "2x"]) == 1
-    err = capsys.readouterr().err
-    assert "summary differs in ['score']" in err
-    assert "differs in ['" not in err.replace("summary differs in", "")
-    assert _named(err) == set()
-
-
-@pytest.mark.pre30_2x
-def test_check_fails_when_only_the_process_exit_status_differs(
-    small_suite, tmp_path, capsys
-):
-    shim = _shim(
-        tmp_path,
-        "print(json.dumps(r))\nsys.exit(0 if p.returncode == 1 else p.returncode)\n",
-    )
-    assert golden.main(["check", "--candidate", shim, "--flavor", "2x"]) == 1
-    assert "exit status 0, expected 1" in capsys.readouterr().err
 
 
 # --- projection ------------------------------------------------------------
@@ -1600,33 +1147,10 @@ def test_every_recorded_delta_has_a_reason_and_an_approver():
         assert set(delta.get("modes", ["policy"])) <= {"parity", "preserve", "policy"}
 
 
-def test_vale_is_resolved_on_the_path_a_run_uses(tmp_path, monkeypatch):
-    python_dir = tmp_path / "py"
-    other_dir = tmp_path / "other"
-    for directory, version in ((python_dir, "1.2.3"), (other_dir, "9.9.9")):
-        directory.mkdir()
-        vale = directory / "vale"
-        vale.write_text(f"#!/bin/sh\necho 'vale version {version}'\n", encoding="utf-8")
-        vale.chmod(0o755)
-    monkeypatch.setattr(sys, "executable", str(python_dir / "python"))
-    monkeypatch.setenv("PATH", f"{other_dir}:/usr/bin:/bin")
-    assert golden.vale_version() == "1.2.3"
-    assert golden.execution_env()["PATH"].split(":")[0] == str(python_dir)
-
-
-def test_vale_falls_back_to_the_original_path_when_the_python_dir_has_none(
-    tmp_path, monkeypatch
-):
-    python_dir = tmp_path / "py"
-    other_dir = tmp_path / "other"
-    python_dir.mkdir()
-    other_dir.mkdir()
-    vale = other_dir / "vale"
-    vale.write_text("#!/bin/sh\necho 'vale version 9.9.9'\n", encoding="utf-8")
-    vale.chmod(0o755)
-    monkeypatch.setattr(sys, "executable", str(python_dir / "python"))
-    monkeypatch.setenv("PATH", f"{other_dir}:/usr/bin:/bin")
-    assert golden.vale_version() == "9.9.9"
+def test_a_run_puts_the_python_directory_first_on_the_path(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "py" / "python"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    assert golden.execution_env()["PATH"].split(":")[0] == str(tmp_path / "py")
 
 
 # --- residue: classified check lines -----------------------------------------

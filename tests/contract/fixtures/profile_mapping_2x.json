@@ -3,8 +3,8 @@
   "about": "2.x engine results that `slopvac migrate --preserve-behavior` must reproduce. Recorded once; tests/contract/test_profile_mapping.py compares 3.0 against them.",
   "python_src_sha256": "03935a7af572d18ed0c8f54f0b54cc2258ec949e079d97f30ed7db6ead722ca2",
   "recorded": "2026-12-21",
-  "reference": "tests/golden/v3/pin.toml python_src_sha256",
-  "regenerate": "uv run --frozen --all-extras --all-packages python tests/contract/profile_mapping_2x.py"
+  "reference": "the 2.x engine at the v2.18.1 tag",
+  "regenerate": "Check out v2.18.1 in a worktree and record there (tests/golden/v3/README.md, section Regenerating from v2.18.1). The 2.x package is no longer in this tree."
  },
  "profiles": {
   "normal": {

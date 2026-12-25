@@ -1,4 +1,4 @@
-"""Record and check the slopvac 3.0 golden suite.
+"""Check the slopvac 3.0 golden suite against its recorded runs.
 
 The suite fixes what a 3.0 binary must reproduce. Three modes share one set of
 inputs and one projection of the lint report:
@@ -12,11 +12,9 @@ inputs and one projection of the lint report:
 - ``policy``: the 3.0 default styles. The expectation is the parity output plus the
   reviewed deltas in ``tests/golden/v3/policy/deltas.toml``.
 
-    python scripts/contract/golden.py record                                          # runs scripts/contract/golden_reference.py
     python scripts/contract/golden.py check  --candidate <command> [--mode parity]
     python scripts/contract/golden.py diff   --a <command> --b <command> [--mode parity]
     python scripts/contract/golden.py inputs        # rewrite the generated rule-example inputs
-    python scripts/contract/golden.py pin           # rewrite pin.toml for the current reference
 
 A ``<command>`` is a shell-split program prefix. The runner appends
 ``lint <file>... --config <config> --format json --mode <surface>``
@@ -45,7 +43,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 GOLDEN = ROOT / "tests" / "golden" / "v3"
 INPUTS_TOML = GOLDEN / "inputs.toml"
-PIN_TOML = GOLDEN / "pin.toml"
 DELTAS_TOML = GOLDEN / "policy" / "deltas.toml"
 RESIDUE_TOML = GOLDEN / "policy" / "residue.toml"
 RULE_EXAMPLES = GOLDEN / "inputs" / "rule-examples"
@@ -56,7 +53,7 @@ BOM = "\ufeff".encode()
 LINE_BREAK = re.compile(r"\r\n|\r|\n")
 
 # Fixture inputs that live outside tests/golden. Each is pinned by sha256 in inputs.toml.
-FIXTURE_ROOT = "packages/slopvac-lint/tests/fixtures/regression"
+FIXTURE_ROOT = "tests/golden/v3/inputs/regression"
 FIXTURE_FILES = {
     "stacklok-before": f"{FIXTURE_ROOT}/stacklok/permissions-and-posture.before.md",
     "stacklok-after": f"{FIXTURE_ROOT}/stacklok/permissions-and-posture.after.md",
@@ -95,34 +92,6 @@ CORPUS_EXCLUDED_GENRES = frozenset({"vendor-docs"})
 
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def rule_example_documents() -> dict[str, str]:
-    """One document per category: every rule's examples, one paragraph each."""
-    from slopvac.rules import load_ruleset
-
-    docs: dict[str, list[str]] = {}
-    for rule in load_ruleset().rules:
-        paragraphs = docs.setdefault(rule.category, [])
-        for example in rule.examples:
-            paragraphs.append(example.bad.strip())
-            if example.good:
-                paragraphs.append(example.good.strip())
-    return {
-        f"rule-examples-{category}": "\n\n".join(paras) + "\n"
-        for category, paras in sorted(docs.items())
-        if paras
-    }
-
-
-def write_rule_examples() -> None:
-    RULE_EXAMPLES.mkdir(parents=True, exist_ok=True)
-    for old in RULE_EXAMPLES.glob("*.md"):
-        old.unlink()
-    for doc_id, text in rule_example_documents().items():
-        (RULE_EXAMPLES / f"{doc_id.removeprefix('rule-examples-')}.md").write_text(
-            text, encoding="utf-8"
-        )
 
 
 def corpus_documents() -> list[dict]:
@@ -1173,35 +1142,7 @@ def apply_run_deltas(base: dict, profile: str, deltas: list[dict]) -> dict:
     return result
 
 
-# --- python source pin -----------------------------------------------------
-
-
-# A quoted version on a line that release-please rewrites; group 1 keeps the rest.
-_RELEASE_VERSION_LINE = re.compile(rb'"[^"\n]*"(\s*#\s*x-release-please-version)')
-
-
-def reference_tree_hash(src: Path) -> str:
-    """Hash of the Python reference: its source and rule data files, by content.
-
-    The file set is every ``.py``, ``.yml``, ``.yaml``, ``.toml`` and ``.json`` file
-    under ``src``, outside ``__pycache__``. Files are visited in order of their
-    path parts relative to ``src``. Each path enters the digest in POSIX form, so the
-    host separator does not matter. Git state, timestamps and file modes do not, and
-    neither does the version on a line marked ``x-release-please-version``: a release
-    PR sets it, and it changes no lint result.
-    """
-    digest = hashlib.sha256()
-    for path in sorted(src.rglob("*"), key=lambda p: p.relative_to(src).parts):
-        if (
-            path.is_file()
-            and path.suffix in {".py", ".yml", ".yaml", ".toml", ".json"}
-            and "__pycache__" not in path.parts
-        ):
-            digest.update(path.relative_to(src).as_posix().encode())
-            digest.update(b"\0")
-            digest.update(_RELEASE_VERSION_LINE.sub(rb"\1", path.read_bytes()))
-            digest.update(b"\0")
-    return digest.hexdigest()
+# --- run environment -------------------------------------------------------
 
 
 def execution_env() -> dict[str, str]:
@@ -1214,137 +1155,17 @@ def execution_env() -> dict[str, str]:
     return {**os.environ, "PATH": path}
 
 
-def vale_version() -> str:
-    """The version of the ``vale`` that a run would execute, found on the run PATH."""
-    env = execution_env()
-    binary = shutil.which("vale", path=env["PATH"])
-    if binary is None:
-        return ""
-    proc = subprocess.run(
-        [binary, "--version"], capture_output=True, text=True, check=False, env=env
-    )
-    return proc.stdout.strip().removeprefix("vale version ")
-
-
 # The launcher sets the reference switch, so a change to it changes what `record` writes.
-REFERENCE_LAUNCHER = ROOT / "scripts" / "contract" / "golden_reference.py"
 
 
-def current_pin(src: Path) -> dict:
-    # No package version: a release PR sets it, and the source hash already names the
-    # reference.
-    return {
-        "python_src_sha256": reference_tree_hash(src),
-        "launcher_sha256": hashlib.sha256(REFERENCE_LAUNCHER.read_bytes()).hexdigest(),
-        "vale": vale_version(),
-    }
-
-
-REFERENCE_SRC = ROOT / "packages" / "slopvac-lint" / "src" / "slopvac"
 
 # The reference `record` runs by default: the 2.x CLI with the metric and text-type
 # rules in the native engine, where Vale ignores their settings (slopvac-8l4.6.8).
-REFERENCE_COMMAND = shlex.join([sys.executable, str(REFERENCE_LAUNCHER)])
-
-
-def verify_pin(src: Path = REFERENCE_SRC) -> list[str]:
-    """What differs between pin.toml and this checkout.
-
-    Every field is a version or a content hash, so the check reads no git state and
-    gives the same answer in a full clone, a shallow clone and an exported tree.
-    """
-    recorded = tomllib.loads(PIN_TOML.read_text(encoding="utf-8"))
-    problems = []
-    for key, value in current_pin(src).items():
-        if recorded.get(key) != value:
-            problems.append(
-                f"{key}: pinned {recorded.get(key)!r}, checkout has {value!r}"
-            )
-    return problems
-
-
-def render_pin(pin: dict) -> str:
-    lines = [
-        "# Generated by scripts/contract/golden.py pin. Do not edit.",
-        "# The reference the parity golden was recorded from. Changing it needs an approved reason.",
-    ]
-    lines += [f'{k} = "{v}"' for k, v in pin.items()]
-    return "\n".join(lines) + "\n"
 
 
 # --- commands --------------------------------------------------------------
 
-
 # How long the reference may take to report its slopvac source.
-PROBE_TIMEOUT = 60
-
-
-def installed_reference_problems(command: str) -> list[str]:
-    """Why the slopvac package that the reference command runs is not the checkout.
-
-    `record` runs a separate reference command, so a stale virtualenv could record
-    goldens from other source than the checkout. The pin keeps no package version (a
-    release PR sets it), so this runs the reference command itself with
-    ``--print-slopvac-source`` and compares the source hash of the package it
-    imports with the checkout's.
-    """
-    with tempfile.TemporaryDirectory(prefix="golden-") as tmp:
-        try:
-            proc = subprocess.run(
-                [*shlex.split(command), "--print-slopvac-source"],
-                cwd=tmp,
-                capture_output=True,
-                text=True,
-                check=False,
-                env=execution_env(),
-                timeout=PROBE_TIMEOUT,
-            )
-        except subprocess.TimeoutExpired:
-            return [f"slopvac: {command} timed out after {PROBE_TIMEOUT} s"]
-        except OSError as error:
-            return [f"slopvac: {command} cannot report its slopvac source: {error}"]
-    if proc.returncode != 0 or not proc.stdout.strip():
-        exit_code = proc.returncode
-        return [
-            f"slopvac: {command} cannot report its slopvac source (exit {exit_code})"
-        ]
-    installed = Path(proc.stdout.strip())
-    if reference_tree_hash(installed) != reference_tree_hash(REFERENCE_SRC):
-        return [f"slopvac: installed source at {installed} differs from the checkout"]
-    return []
-
-
-def cmd_record(args: argparse.Namespace) -> int:
-    # Refuse a failed pin or another reference before the probe runs any program.
-    problems = verify_pin()
-    if not problems:
-        if args.reference != REFERENCE_COMMAND:
-            print(
-                "the golden is recorded from the default hybrid reference, not a plain"
-                " 2.x CLI; omit --reference",
-                file=sys.stderr,
-            )
-            return 2
-        problems = installed_reference_problems(args.reference)
-    if problems:
-        print("the reference checkout does not match pin.toml:", file=sys.stderr)
-        for line in problems:
-            print(f"  {line}", file=sys.stderr)
-        print(
-            "Run `golden.py pin` to move the pin, with an approved reason.",
-            file=sys.stderr,
-        )
-        return 2
-    inputs = load_inputs()
-    for profile in PROFILES:
-        results, runs = run_binary(args.reference, "parity", profile, inputs, "2x")
-        for input_id, value in results.items():
-            path = golden_path(profile, input_id)
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(render_golden(value), encoding="utf-8")
-        runs_path(profile).parent.mkdir(parents=True, exist_ok=True)
-        runs_path(profile).write_text(render_golden(runs), encoding="utf-8")
-    return 0
 
 
 def fingerprint(want: object, got: object) -> str:
@@ -2011,22 +1832,13 @@ def cmd_diff(args: argparse.Namespace) -> int:
 
 
 def cmd_inputs(_: argparse.Namespace) -> int:
-    write_rule_examples()
     INPUTS_TOML.write_text(render_inputs(input_entries()), encoding="utf-8")
-    return 0
-
-
-def cmd_pin(args: argparse.Namespace) -> int:
-    PIN_TOML.write_text(render_pin(current_pin(REFERENCE_SRC)), encoding="utf-8")
     return 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("record")
-    p.add_argument("--reference", default=REFERENCE_COMMAND)
-    p.set_defaults(func=cmd_record)
     p = sub.add_parser("check")
     p.add_argument("--candidate", required=True)
     p.add_argument("--mode", choices=MODES, default="parity")
@@ -2042,7 +1854,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--flavor", choices=FLAVORS, default="3x")
     p.set_defaults(func=cmd_diff)
     sub.add_parser("inputs").set_defaults(func=cmd_inputs)
-    sub.add_parser("pin").set_defaults(func=cmd_pin)
     args = parser.parse_args(argv)
     return args.func(args)
 

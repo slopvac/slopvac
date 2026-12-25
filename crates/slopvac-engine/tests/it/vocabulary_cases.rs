@@ -24,8 +24,7 @@ const OWNER: &str = "core:ste-words.word-outside-controlled-vocabulary";
 type Row = (usize, usize, usize, String);
 
 fn sweep(text: &str) -> Vec<Row> {
-    let blocklist =
-        Blocklist::load(&root().join("packages/slopvac-lint/examples/blocklist.toml")).unwrap();
+    let blocklist = Blocklist::load(&root().join("tests/fixtures/blocklist.toml")).unwrap();
     let engine = legacy_engine_with_blocklist("normal", &blocklist);
     let doc = engine.lint(&Input::markdown("case.md", text)).unwrap();
     let mut rows: Vec<Row> = doc

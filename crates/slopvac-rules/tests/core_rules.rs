@@ -81,7 +81,7 @@ fn removed_rule_ids() -> Vec<String> {
 /// rule has a four-space `kind: judgement` line. Rule ids are `<category>.<name>`, where the
 /// category is the file's top-level `id:`.
 fn yaml_counts() -> (usize, usize) {
-    let dir = manifest().join("../../packages/slopvac-lint/src/slopvac/rules");
+    let dir = manifest().join("../../tests/fixtures/rules-2x");
     let removed = removed_rule_ids();
     let (mut rules, mut judgement) = (0, 0);
     for entry in std::fs::read_dir(dir).unwrap() {
@@ -132,9 +132,9 @@ fn every_core_category_file_validates_against_both_schemas() {
     assert_eq!(n, 27);
 }
 
-/// Reads the 2.x rule YAML, so it runs once before 3.0 (the `pre30_2x_` prefix).
+/// Compares with the recorded 2.x rule YAML (`tests/fixtures/rules-2x`, from the `v2.18.1` tag).
 #[test]
-fn pre30_2x_the_core_pack_loads_every_category_and_rule() {
+fn the_core_pack_loads_every_category_and_rule() {
     let set = core();
     assert_eq!(set.categories().len(), 27);
     let (rules, judgement) = yaml_counts();

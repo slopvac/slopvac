@@ -1,6 +1,6 @@
 """Generate the 2.x compatibility matrix.
 
-Rows come from the 2.x click tree (``slopvac.cli:main``),
+Rows come from the recorded 2.x click tree (``sources/click-2x.json``),
 ``sources/action-2x.yml`` (a frozen copy of the 2.x Action) and
 ``sources/pre-commit-hooks-2x.yaml`` (a frozen copy of the 2.x hooks file). Behaviour
 rows exist only in ``dispositions.toml``. The Action rows keep the label ``action.yml``.
@@ -23,7 +23,6 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import NamedTuple
 
-import click
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,44 +37,11 @@ SOURCE_PREFIXES = ("cmd:", "opt:", "action:input:", "action:output:", "hook:")
 BEHAVIOR_PREFIX = "behavior:"
 
 
-def _param_row(command_path: str, param: click.Parameter) -> dict:
-    is_arg = isinstance(param, click.Argument)
-    key = param.name if is_arg else max(param.opts, key=len)
-    detail = {"kind": "argument" if is_arg else "option"}
-    if isinstance(param.type, click.Choice):
-        detail["choices"] = list(param.type.choices)
-    if not is_arg and getattr(param, "is_flag", False):
-        detail["flag"] = True
-    return {
-        "id": f"opt:{command_path}:{key}",
-        "source": "click",
-        "summary": " ".join([*param.opts, *param.secondary_opts]) or str(param.name),
-        "detail": detail,
-    }
-
-
 def click_rows() -> list[dict]:
-    from slopvac.cli import main
-
-    rows: list[dict] = []
-
-    def walk(command: click.Command, path: str) -> None:
-        rows.append(
-            {
-                "id": f"cmd:{path}",
-                "source": "click",
-                "summary": f"slopvac {path}".replace("slopvac root", "slopvac"),
-                "detail": {},
-            }
-        )
-        for param in command.params:
-            rows.append(_param_row(path, param))
-        if isinstance(command, click.Group):
-            for name, sub in command.commands.items():
-                walk(sub, name if path == "root" else f"{path} {name}")
-
-    walk(main, "root")
-    return rows
+    """The 2.x click tree, recorded from `slopvac.cli:main` at the `v2.18.1` tag."""
+    return json.loads(
+        (COMPAT / "sources" / "click-2x.json").read_text(encoding="utf-8")
+    )
 
 
 def action_rows() -> list[dict]:

@@ -1,25 +1,19 @@
 """The frozen 2.x results that `migrate --preserve-behavior` must reproduce.
 
-``record`` runs the 2.x reference engine once per profile and once per scenario file
-and returns, for each, the level of every rule and the dials of every category. The
-result is committed as ``fixtures/profile_mapping_2x.json``, so the recurring tests
-in ``test_profile_mapping.py`` compare 3.0 against data and never start 2.x.
-The test marked ``pre30_2x`` records again and compares, once before the 3.0 release.
-
-    uv run --frozen --all-extras --all-packages python tests/contract/profile_mapping_2x.py
+The 2.x engine results are data in ``fixtures/profile_mapping_2x.json``, recorded once
+from the `v2.18.1` tag (see ``fixtures/README`` in ``tests/golden/v3/README.md`` for how
+to record again from a checkout of that tag). This module holds the scenarios and the
+loader; ``test_preserve_behavior_frozen_2x.py`` compares the 3.0 binary with the data.
 """
 
 from __future__ import annotations
 
-import datetime
 import json
-import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 FROZEN = HERE / "fixtures" / "profile_mapping_2x.json"
-PIN = ROOT / "tests" / "golden" / "v3" / "pin.toml"
 PROFILES = ("strict", "normal", "relaxed")
 # Categories that the 2.x profile tables name but no 2.x rule belongs to.
 NO_RULE_CATEGORIES = frozenset(
@@ -242,78 +236,6 @@ RECORDED = SCENARIOS | {
 }
 
 
-def source_sha256() -> str:
-    """The 2.x reference source hash that the parity golden pins."""
-    return tomllib.loads(PIN.read_text(encoding="utf-8"))["python_src_sha256"]
-
-
-def _resolved(mapping, profile: str, config, path: str, removed: set[str]) -> dict:
-    ruleset, resolved, states = mapping.engine_states(profile, config, path)
-    weights = ruleset.weights
-    categories = {}
-    for name, settings in sorted(resolved.categories.items()):
-        if name in NO_RULE_CATEGORIES:
-            continue
-        # The weight the 2.x score used: the authored one, else the category's own, else 1.
-        weight = (
-            settings.weight if settings.weight is not None else weights.get(name, 1.0)
-        )
-        categories[name] = {
-            "severity": settings.severity.value,
-            "max_per_100_words": settings.max_per_100_words,
-            "weight": weight,
-        }
-    rules = {
-        qid: level for qid, (_, level) in sorted(states.items()) if qid not in removed
-    }
-    return {"categories": categories, "rules": rules}
-
-
-def record() -> dict:
-    """Run the 2.x reference and return the results, without the header."""
-    from preserve_expansion import mapping, to_2x_config
-
-    removed = set(mapping.load_removed_rules())
-    profiles = {}
-    for profile in PROFILES:
-        entry = _resolved(mapping, profile, None, DEFAULT_PATH, removed)
-        entry["thresholds"] = mapping.thresholds(profile)
-        profiles[profile] = entry
-    scenarios = {}
-    for name, (config2, paths) in sorted(RECORDED.items()):
-        config = to_2x_config(config2)
-        scenarios[name] = {
-            path: _resolved(mapping, config2["profile"], config, path, removed)
-            for path in paths
-        }
-    return {"profiles": profiles, "scenarios": scenarios}
-
-
 def load() -> dict:
     return json.loads(FROZEN.read_text(encoding="utf-8"))
 
-
-def main() -> int:
-    data = {
-        "_header": {
-            "about": "2.x engine results that `slopvac migrate --preserve-behavior` "
-            "must reproduce. Recorded once; tests/contract/test_profile_mapping.py "
-            "compares 3.0 against them.",
-            "reference": "tests/golden/v3/pin.toml python_src_sha256",
-            "python_src_sha256": source_sha256(),
-            "recorded": datetime.date.today().isoformat(),
-            "regenerate": "uv run --frozen --all-extras --all-packages python "
-            "tests/contract/profile_mapping_2x.py",
-        },
-        **record(),
-    }
-    FROZEN.parent.mkdir(parents=True, exist_ok=True)
-    FROZEN.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    return 0
-
-
-if __name__ == "__main__":
-    import sys
-
-    sys.path.insert(0, str(HERE))
-    raise SystemExit(main())

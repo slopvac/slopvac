@@ -1,0 +1,88 @@
+{
+ "_about": "The fields of the 2.x report models at the v2.18.1 tag (slopvac.report and slopvac.model).",
+ "models": {
+  "AiRegisterSummary": [
+   "errors",
+   "findings",
+   "per_100_words",
+   "warnings"
+  ],
+  "CategoryScore": [
+   "budget",
+   "category",
+   "errors",
+   "findings",
+   "gating_per_100_words",
+   "over_budget",
+   "per_100_words",
+   "score",
+   "suggestions",
+   "warnings"
+  ],
+  "CategorySummary": [
+   "category",
+   "errors",
+   "findings",
+   "per_100_words",
+   "score",
+   "suggestions",
+   "warnings"
+  ],
+  "DocumentScore": [
+   "ai_register",
+   "categories",
+   "errors",
+   "failure_reasons",
+   "findings",
+   "paragraphs",
+   "passed",
+   "path",
+   "per_100_words",
+   "profile",
+   "prose",
+   "score",
+   "sentences",
+   "suggestions",
+   "total_findings",
+   "unchecked",
+   "warnings",
+   "words"
+  ],
+  "Finding": [
+   "ai_signal",
+   "category",
+   "column",
+   "end_column",
+   "line",
+   "matched_text",
+   "message",
+   "orwell_ref",
+   "path",
+   "replacement",
+   "rule_id",
+   "severity",
+   "ste_ref"
+  ],
+  "LintReport": [
+   "documents",
+   "notes",
+   "schema_version",
+   "summary",
+   "version"
+  ],
+  "RunSummary": [
+   "ai_register",
+   "categories",
+   "documents",
+   "errors",
+   "findings",
+   "passed",
+   "per_100_words",
+   "prose",
+   "score",
+   "suggestions",
+   "warnings",
+   "words"
+  ]
+ }
+}

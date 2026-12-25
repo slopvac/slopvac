@@ -1,10 +1,9 @@
-"""The generated legacy styles and the reference expansion follow the 2.x engine.
+"""The generated legacy styles follow the frozen 2.x results.
 
-The reference resolver in ``preserve_expansion`` applies the 3.0 precedence to the
-generated ``core:legacy-<profile>`` styles, and its ``expand`` is the reference for
-``slopvac migrate --preserve-behavior``. The tests marked ``pre30_2x`` check both against
-the 2.x engine, once before the 3.0 release. The recurring check of the promise runs the
-3.0 binary against frozen 2.x results: ``test_preserve_behavior_frozen_2x.py``.
+The legacy styles under ``docs/contract/compat/profiles/`` came from the 2.x engine at the
+`v2.18.1` tag. These tests read them and the reference resolver in ``preserve_expansion``.
+The recurring check of the promise runs the 3.0 binary against frozen 2.x results:
+``test_preserve_behavior_frozen_2x.py``.
 """
 
 from __future__ import annotations
@@ -16,15 +15,12 @@ import pytest
 from jsonschema import Draft202012Validator
 from preserve_expansion import (
     ROOT,
-    category_dial,
-    expand,
     mapping,
     matches_files,
     resolve,
     style_layer,
-    to_2x_config,
 )
-from profile_mapping_2x import NO_RULE_CATEGORIES, SCENARIOS
+from profile_mapping_2x import SCENARIOS
 from referencing import Registry, Resource
 
 SCHEMAS = ROOT / "schemas" / "v3"
@@ -36,18 +32,6 @@ REMOVED = set(mapping.load_removed_rules())
 def _style(profile: str, suffix: str = "") -> dict:
     path = mapping.OUT / f"{mapping.style_name(profile)}{suffix}.toml"
     return tomllib.loads(path.read_text(encoding="utf-8"))
-
-
-@pytest.fixture(scope="module", params=PROFILES)
-def truth(request):
-    profile = request.param
-    ruleset, resolved, states = mapping.engine_states(profile)
-    return profile, ruleset, resolved, states
-
-
-@pytest.fixture(scope="module")
-def ruleset():
-    return mapping.engine_states("normal")[0]
 
 
 # --- generated files -------------------------------------------------------
@@ -76,72 +60,11 @@ def test_no_shipped_legacy_preset_sets_a_removed_rule():
 # --- default config, every rule -------------------------------------------
 
 
-@pytest.mark.pre30_2x
-def test_reference_resolver_gives_every_rule_its_2x_state(truth):
-    profile, ruleset, _, states = truth
-    layers = [style_layer(profile)]
-    wrong = {}
-    for rule in ruleset.all_rules:
-        if rule.qualified_id in REMOVED:
-            continue
-        got = resolve(
-            layers,
-            rule.category,
-            rule.qualified_id,
-            rule.severity.value,
-            rule.kind.value == "judgement",
-        )
-        if got != states[rule.qualified_id][1]:
-            wrong[rule.qualified_id] = (got, states[rule.qualified_id][1])
-    assert wrong == {}
-
-
-@pytest.mark.pre30_2x
-def test_the_catalogue_includes_judgement_rules(truth):
-    _, ruleset, _, states = truth
-    assert len(ruleset.judgement_rules) > 0
-    assert set(states) == {r.qualified_id for r in ruleset.all_rules}
-
-
-@pytest.mark.pre30_2x
-def test_judgement_level_follows_the_tier(truth):
-    profile, ruleset, _, _ = truth
-    style = _style(profile)
-    for rule in ruleset.judgement_rules:
-        want = {"enforced": "error", "advisory": "suggestion", "excluded": "off"}[
-            rule.tier_for(profile).value
-        ]
-        assert style["rules"][rule.qualified_id] == want
-
-
 def test_a_judgement_rule_in_an_off_category_keeps_its_tier_level():
     # prose-scope is off at relaxed, and code-change-prose-scope is advisory there.
     style = _style("relaxed")
     assert style["categories"]["prose-scope"]["severity"] == "off"
     assert style["rules"]["prose-scope.code-change-prose-scope"] == "suggestion"
-
-
-@pytest.mark.pre30_2x
-def test_checklist_selection_matches_2x(truth):
-    profile, ruleset, _, _ = truth
-    from slopvac.enums import Tier  # noqa: F401  (documents the tier source)
-    from slopvac.genres import GENRES
-
-    style = _style(profile)
-    for genre in GENRES:
-        want = {
-            r.qualified_id
-            for r in ruleset.judgement_rules
-            if genre.name in ruleset.categories[r.category].recommended_for
-            and r.tier_for(profile).value != "excluded"
-        }
-        got = {
-            r.qualified_id
-            for r in ruleset.judgement_rules
-            if genre.name in ruleset.categories[r.category].recommended_for
-            and style["rules"][r.qualified_id] != "off"
-        }
-        assert got == want, genre.name
 
 
 @pytest.mark.parametrize("category", ["diagram", "terms"])
@@ -152,24 +75,6 @@ def test_a_legacy_style_sets_a_3x_category_off(profile, category):
     entry = _style(profile).get("categories", {}).get(category)
     severity = entry.get("severity") if isinstance(entry, dict) else entry
     assert severity == "off", f"{profile}: categories.{category} is {entry!r}, not off"
-
-
-@pytest.mark.pre30_2x
-def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
-    profile, ruleset, resolved, _ = truth
-    style = _style(profile)
-    rule_ids = {rule.qualified_id for rule in ruleset.all_rules}
-    categories_with_rules = {rule.category for rule in ruleset.all_rules}
-    # No category without rules, and none of the categories with rules left out. The
-    # categories that 3.0 added come on top, set off.
-    assert set(style["categories"]) == (
-        categories_with_rules | set(mapping.ADDED_IN_3) | {mapping.SPELLING_CATEGORY_3X}
-    )
-    assert NO_RULE_CATEGORIES <= set(resolved.categories) - categories_with_rules
-    # A rule entry names a 2.x rule, or the 3.0 id of the spelling rule.
-    assert set(style["rules"]) - rule_ids <= {mapping.SPELLING_3X}
-    # The generated spelling rule is part of the catalogue, resolved like any rule.
-    assert "ste-words.spelling" in rule_ids
 
 
 @pytest.mark.parametrize(
@@ -191,37 +96,6 @@ def test_the_vocabulary_companion_keeps_the_2x_level_of_each_vocabulary_rule(
         "ste-words.word-outside-controlled-vocabulary": level,
         "ste-words.word-used-in-wrong-part-of-speech": level,
     }
-
-
-@pytest.mark.pre30_2x
-@pytest.mark.parametrize("profile", PROFILES)
-def test_a_legacy_style_turns_every_vocabulary_rule_off(profile):
-    # Vocabulary checking is opt-in: a style cannot set a blocklist, and an
-    # enabled vocabulary rule without one reports a notice on every document.
-    ruleset = mapping.engine_states(profile)[0]
-    vocabulary = {
-        rule.qualified_id
-        for rule in ruleset.all_rules
-        if rule.kind.value == "vocabulary"
-    } - REMOVED
-    assert vocabulary, "the rule data marks no vocabulary rule"
-    entries = _style(profile)["rules"]
-    assert {qid: entries.get(qid) for qid in vocabulary} == dict.fromkeys(
-        vocabulary, "off"
-    )
-
-
-@pytest.mark.pre30_2x
-@pytest.mark.parametrize(
-    ("profile", "level"), [("strict", None), ("normal", None), ("relaxed", "off")]
-)
-def test_spelling_follows_the_2x_tier(profile, level):
-    # 2.x tiers `spelling` enforced at strict and normal and excluded at relaxed.
-    entries = _style(profile)["rules"]
-    states = mapping.engine_states(profile)[2]
-    assert entries.get(mapping.SPELLING_3X) == level
-    assert "ste-words.spelling" not in entries
-    assert (states["ste-words.spelling"][1] == "off") is (profile == "relaxed")
 
 
 def test_per_rule_default_under_an_error_category_keeps_its_warning():
@@ -277,69 +151,6 @@ def test_generated_style_validates_against_the_style_schema(profile, name):
 
 
 # --- configs with overrides and authored settings -------------------------
-
-
-@pytest.mark.pre30_2x
-@pytest.mark.parametrize("name", sorted(SCENARIOS))
-def test_reference_expansion_reproduces_2x_for_each_file(name, ruleset):
-    config2, paths = SCENARIOS[name]
-    config3 = expand(config2, ruleset)
-    styles = {p: style_layer(p) for p in PROFILES}
-    config = to_2x_config(config2)
-    for path in paths:
-        _, resolved, states = mapping.engine_states(config2["profile"], config, path)
-        layers = [styles[config2["profile"]]]
-        layers.append({"categories": config3["categories"], "rules": config3["rules"]})
-        layers.extend(
-            {"categories": b.get("categories", {}), "rules": b.get("rules", {})}
-            for b in config3["overrides"]
-            if matches_files(b["files"], path)
-        )
-        wrong = {}
-        for rule in ruleset.all_rules:
-            if rule.qualified_id in REMOVED:
-                continue
-            got = resolve(
-                layers,
-                rule.category,
-                rule.qualified_id,
-                rule.severity.value,
-                rule.kind.value == "judgement",
-            )
-            if got != states[rule.qualified_id][1]:
-                wrong[rule.qualified_id] = (got, states[rule.qualified_id][1])
-        assert wrong == {}, path
-        for cat, settings in resolved.categories.items():
-            if settings.severity.value == "off" or cat in NO_RULE_CATEGORIES:
-                continue
-            budget = category_dial(layers, cat, "max_per_100_words")
-            assert budget == settings.max_per_100_words, (path, cat)
-            assert category_dial(layers, cat, "weight") == settings.weight, (path, cat)
-
-
-@pytest.mark.pre30_2x
-def test_ignored_2x_rule_entry_is_dropped(ruleset):
-    excluded = next(
-        r for r in ruleset.rules if r.tier_for("relaxed").value == "excluded"
-    )
-    config2 = {"profile": "relaxed", "rules": {excluded.qualified_id: "error"}}
-    assert excluded.qualified_id not in expand(config2, ruleset)["rules"]
-    _, _, states = mapping.engine_states("relaxed", to_2x_config(config2), "a.md")
-    assert states[excluded.qualified_id] == (False, "off")
-
-
-@pytest.mark.pre30_2x
-def test_a_profile_override_clears_a_budget_with_none(ruleset):
-    # ai-tells-agentic has a budget at normal and none at relaxed.
-    config3 = expand(
-        {
-            "profile": "normal",
-            "overrides": [{"files": ["docs/**"], "profile": "relaxed"}],
-        },
-        ruleset,
-    )
-    block = config3["overrides"][0]
-    assert block["categories"]["ai-tells-agentic"]["max_per_100_words"] == "none"
 
 
 # Hand-derived from the E3 rule, not generated by the reference: a profile switch folds into its
@@ -433,52 +244,6 @@ def test_every_hand_derived_layout_has_a_scenario():
     assert set(LAYOUTS) <= set(held)
 
 
-@pytest.mark.pre30_2x
-@pytest.mark.parametrize("name", sorted(LAYOUTS))
-def test_block_order_and_guard_folding_follow_the_e3_rule(name, ruleset):
-    config2 = LAYOUT_ONLY[name] if name in LAYOUT_ONLY else SCENARIOS[name][0]
-    got = [(b["files"], b.get("profile")) for b in expand(config2, ruleset)["overrides"]]
-    assert got == LAYOUTS[name]
-
-
-@pytest.mark.pre30_2x
-@pytest.mark.parametrize(
-    "files",
-    [
-        ["docs/*.md"],
-        ["docs/*/**"],
-        ["a.md"],
-        ["docs/**", "!docs/api/**"],
-        ["docs/[ab]/**"],
-        ["**/api/**"],
-        ["/docs/**"],
-        ["docs/../x/**"],
-    ],
-    ids=[
-        "wildcard",
-        "wildcard-before-tree",
-        "basename",
-        "negated",
-        "class",
-        "any-depth",
-        "leading-slash",
-        "dot-dot",
-    ],
-)
-def test_expansion_stops_on_globs_outside_the_grammar(ruleset, files):
-    from preserve_expansion import AmbiguousOverlap
-
-    config2 = {
-        "profile": "normal",
-        "overrides": [
-            {"files": files, "profile": "relaxed"},
-            {"files": ["docs/api/**"], "profile": "strict"},
-        ],
-    }
-    with pytest.raises(AmbiguousOverlap):
-        expand(config2, ruleset)
-
-
 def test_many_disjoint_blocks_expand_to_one_region_each_plus_the_root():
     from preserve_expansion import build_regions
 
@@ -501,7 +266,6 @@ REGION_PATHS = [
 ]
 
 
-@pytest.mark.pre30_2x
 @pytest.mark.parametrize(
     "blocks",
     [
@@ -522,7 +286,7 @@ REGION_PATHS = [
     ],
 )
 def test_each_path_falls_in_exactly_one_region_that_names_its_blocks(blocks):
-    from preserve_expansion import build_regions, matches_files
+    from preserve_expansion import build_regions
 
     regions = build_regions(blocks)
     for path in REGION_PATHS:

@@ -1,6 +1,6 @@
 """Convert 2.x rule YAML to v3 category instances.
 
-Reads ``packages/slopvac-lint/src/slopvac/rules/*.yml`` (or any directory of 2.x
+Reads ``tests/fixtures/rules-2x/*.yml`` (or any directory of 2.x
 rule files) and writes one ``<category>.json`` per category, valid against
 ``schemas/v3/category.schema.json``. Spec: docs/contract/rules.md.
 
@@ -25,7 +25,7 @@ from pathlib import Path
 import yaml
 
 DEFAULT_RULES_DIR = (
-    Path(__file__).resolve().parents[2] / "packages/slopvac-lint/src/slopvac/rules"
+    Path(__file__).resolve().parents[2] / "tests/fixtures/rules-2x"
 )
 RULE_OVERRIDES_FILE = Path(__file__).resolve().parent / "v3_rule_overrides.json"
 SCHEMA_VERSION = 3
