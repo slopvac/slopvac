@@ -6,6 +6,8 @@ Run it on the built site after rustdoc is copied in. It reads ``docs/site.toml``
 and changes only the directory it is given:
 
 - ``CNAME`` names the host of ``site_url``, so the artifact carries the custom domain.
+- ``api/index.html`` lists the crates under ``api/``, because rustdoc writes an index per
+  crate and none for the directory, so ``/api/`` would answer 404.
 - Under the base path of ``legacy_url`` (``/slopvac/``, the base before the move), each schema and
   each ``llms`` text file is a byte-for-byte copy, and each HTML page is a small page
   that redirects to the same page under ``site_url``. GitHub Pages has no server
@@ -151,11 +153,48 @@ def legacy_dir(dist: Path, site: Site) -> Path | None:
     return target
 
 
+# Directories that rustdoc and the Python reference put under ``api/`` that are not crates.
+_API_SKIP = frozenset(
+    {"python", "src", "static.files", "implementors", "trait.impl", "type.impl"}
+)
+
+
+def api_index(api: Path) -> str | None:
+    """A page that links each crate below ``api``, or None when ``api`` has no crate."""
+    crates = sorted(
+        d.name
+        for d in api.iterdir()
+        if d.is_dir() and d.name not in _API_SKIP and (d / "index.html").is_file()
+    )
+    if not crates:
+        return None
+    items = [
+        f'<li><a href="{html.escape(c, quote=True)}/">{html.escape(c)}</a></li>'
+        for c in crates
+    ]
+    if (api / "python" / "index.html").is_file():
+        items.append('<li><a href="python/">Python plugin SDK</a></li>')
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n'
+        '<head><meta charset="utf-8"><title>API reference</title></head>\n'
+        "<body><h1>API reference</h1>\n"
+        "<p>Rustdoc for the workspace crates, and the Python plugin SDK.</p>\n"
+        f"<ul>\n{chr(10).join(items)}\n</ul></body>\n"
+        "</html>\n"
+    )
+
+
 def finish(dist: Path, site: Site) -> dict[str, Entry]:
-    """Write ``CNAME`` and the legacy tree into ``dist``; return the legacy plan."""
+    """Write ``CNAME``, the API index and the legacy tree into ``dist``; return the legacy plan."""
     legacy = legacy_dir(dist, site)
     if legacy is not None and legacy.exists():
         shutil.rmtree(legacy)
+    api = dist / "api"
+    if api.is_dir() and not (api / "index.html").exists():
+        page = api_index(api)
+        if page is not None:
+            (api / "index.html").write_text(page)
     plan = legacy_plan(files_below(dist), site)
     (dist / "CNAME").write_text(cname(site))
     for path, entry in plan.items():

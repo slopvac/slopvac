@@ -108,6 +108,33 @@ def test_the_artifact_carries_cname_for_the_site_host(dist: Path) -> None:
     assert (dist / "CNAME").read_text().strip() == urlsplit(SITE.url).hostname == "slopvac.dev"
 
 
+class _Links(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self.hrefs.append(dict(attrs).get("href") or "")
+
+
+def test_the_api_directory_has_an_index_that_links_each_crate(dist: Path) -> None:
+    (dist / "api/python").mkdir()
+    (dist / "api/python/index.html").write_text("<html>py</html>")
+    (dist / "api/static.files").mkdir()
+    (dist / "api/static.files/index.html").write_text("x")
+    pages_artifact.finish(dist, SITE)
+    links = _Links()
+    links.feed((dist / "api/index.html").read_text())
+    assert links.hrefs == ["slopvac/", "python/"]
+
+
+def test_an_api_index_from_rustdoc_is_kept(dist: Path) -> None:
+    (dist / "api/index.html").write_text("<html>mine</html>")
+    pages_artifact.finish(dist, SITE)
+    assert (dist / "api/index.html").read_text() == "<html>mine</html>"
+
+
 def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> None:
     pages_artifact.finish(dist, SITE)
     copies = {
@@ -117,6 +144,7 @@ def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> 
     }
     redirects = {
         "slopvac/index.html": "https://slopvac.dev/",
+        "slopvac/api/index.html": "https://slopvac.dev/api/",
         "slopvac/api/slopvac/index.html": "https://slopvac.dev/api/slopvac/",
         "slopvac/api/slopvac/struct.Thing.html": "https://slopvac.dev/api/slopvac/struct.Thing.html",
         "slopvac/v3/rules/ai-residue/chat-leakage/index.html": (
@@ -132,12 +160,13 @@ def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> 
         assert head.refresh == head.canonical == target, path
 
 
-def test_a_site_without_a_legacy_url_gets_only_cname(dist: Path) -> None:
+def test_a_site_without_a_legacy_url_gets_cname_and_the_api_index(dist: Path) -> None:
     site = build_site.Site(url=SITE.url, api_version="v3", schema_base=SITE.schema_base)
     before = {p: (dist / p).read_bytes() for p in _files(dist)}
     pages_artifact.finish(dist, site)
     after = {p: (dist / p).read_bytes() for p in _files(dist)}
-    assert after == {**before, "CNAME": b"slopvac.dev\n"}
+    assert set(after) - set(before) == {"CNAME", "api/index.html"}
+    assert {p: after[p] for p in before} == before
 
 
 @pytest.mark.parametrize("base", ["/../outside/", "/a/../../outside/", "/./", "/a/../"])
