@@ -6,6 +6,7 @@
 //! test after it, or race one that runs beside it. Such a test runs its body here instead: the
 //! parent starts this binary again with `--exact <test>`, and only that child runs the body.
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::process::Command;
 
 /// Set in the child to the name of the test whose body it runs.
@@ -48,7 +49,7 @@ pub(crate) fn in_own_process(test: &str, body: impl FnOnce()) {
     let out = Command::new(exe)
         .args(["--exact", test, "--nocapture", "--test-threads=1"])
         .env(CHILD, test)
-        .output()
+        .output_fenced()
         .expect("start this test binary again");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);

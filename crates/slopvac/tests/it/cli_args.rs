@@ -54,6 +54,7 @@
 
 mod tree_snapshot;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -676,7 +677,7 @@ fn prove_sandbox(base: &Path) -> Result<(), String> {
     let out = Command::new("bwrap")
         .args(sandbox_args(dir.path()))
         .arg("true")
-        .output()
+        .output_fenced()
         .map_err(|e| format!("{NO_SANDBOX} ({e})"))?;
     if out.status.success() {
         Ok(())
@@ -1014,7 +1015,7 @@ fn run_bounded(mut cmd: Command, stdin: Vec<u8>, limit: Duration) -> std::io::Re
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let start = Instant::now();
-    let mut child = cmd.spawn()?;
+    let mut child = cmd.spawn_fenced()?;
     if let Some(mut input) = child.stdin.take() {
         // A process that never reads its input must not block the case.
         std::thread::spawn(move || {

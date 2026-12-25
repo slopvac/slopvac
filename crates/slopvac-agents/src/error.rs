@@ -448,6 +448,7 @@ pub(crate) fn notice(level: NoticeLevel, message: &AgentsMessage) -> Result<Noti
 
 #[cfg(all(test, unix))]
 mod tests {
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::os::unix::fs::symlink;
 
     use super::*;
@@ -529,7 +530,7 @@ mod tests {
             .args(["--exact", name, "--test-threads=1", "--nocapture"])
             .current_dir(cwd.path())
             .env(LINK_CHILD, "1")
-            .output()
+            .output_fenced()
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{text}");

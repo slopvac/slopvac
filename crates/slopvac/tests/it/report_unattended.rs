@@ -17,6 +17,7 @@
 
 use crate::child_writer;
 use crate::gh_layout;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -973,7 +974,7 @@ fn a_slot_that_cannot_be_restored_reaches_standard_error_through_main_with_io() 
             .args(["--exact", ROLLBACK_TEST, "--test-threads=1", "--nocapture"])
             .env(ROLLBACK_CHILD, "1")
             .env("PATH", bin.path())
-            .output()
+            .output_fenced()
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{text}");
@@ -1079,7 +1080,7 @@ fn both_recovery_logs_name_the_failure_without_a_path() {
                 "--nocapture",
             ])
             .env(RECOVERY_LOG_CHILD, "1")
-            .output()
+            .output_fenced()
             .unwrap();
         let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
         assert!(out.status.success(), "{text}");

@@ -46,6 +46,7 @@
 //! only its standard streams. It then lists its open descriptors, and on Linux
 //! reads the flags of each one; when it cannot, it starts no plugin.
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::{OsStr, OsString};
 #[cfg(unix)]
 use std::path::Path;
@@ -465,10 +466,10 @@ const BUSY_FIRST_WAIT: Duration = Duration::from_millis(10);
 ///
 /// The plugin runs from a run copy that the host has just written. A process the host forks
 /// while a file of the copy is open for writing holds that descriptor until its own `exec`,
-/// and starting the file meanwhile fails with `ETXTBSY`. The host's fence keeps its own
-/// spawns apart from those writes. This retry covers a fork outside the fence, such as one
-/// in another crate of the same process. Such a child reaches its `exec` within
-/// milliseconds.
+/// and starting the file meanwhile fails with `ETXTBSY`. The shared fork fence of
+/// `slopvac_fs` keeps every spawn of the workspace apart from those writes. This retry covers
+/// a fork that the workspace's lint cannot see, such as one inside a dependency. Such a child
+/// reaches its `exec` within milliseconds.
 #[cfg(unix)]
 fn retry_busy<T>(
     mut wait: impl FnMut(u32, Duration),
@@ -520,7 +521,7 @@ fn start(mut cmd: Command, sweep: Duration, wait: impl FnMut(u32, Duration)) -> 
             .to_string(),
         );
     }
-    let child = match retry_busy(wait, || cmd.spawn()) {
+    let child = match retry_busy(wait, || cmd.spawn_fenced()) {
         Ok(c) => c,
         Err(e) => fail(
             &HostText::RunFailed {

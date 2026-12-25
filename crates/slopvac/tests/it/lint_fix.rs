@@ -8,6 +8,7 @@
     reason = "test code: the shared support module panics on a broken fixture"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 
 use assert_cmd::Command;
@@ -377,7 +378,10 @@ fn an_out_that_standard_input_reads_is_refused() -> TestResult {
         .env_remove("FORCE_COLOR")
         .args(["lint", "--stdin", "--out", "a.md"])
         .stdin(fs::File::open(dir.path().join("a.md"))?)
-        .output()?;
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn_fenced()?
+        .wait_with_output()?;
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr)?;
     assert!(stderr.contains("error[out-names-input]"), "{stderr}");
@@ -427,7 +431,10 @@ fn fix_with_stdin_is_a_usage_error_before_the_out_collision(
             "lint", "--fix", "--stdin", "--format", "json", "--out", "a.md",
         ])
         .stdin(fs::File::open(dir.path().join("a.md"))?)
-        .output()?;
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn_fenced()?
+        .wait_with_output()?;
     assert_eq!(output.status.code(), Some(2));
     assert!(output.stdout.is_empty(), "{:?}", output.stdout);
     let stderr = String::from_utf8(output.stderr)?;

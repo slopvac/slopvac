@@ -23,7 +23,7 @@ impl Contained {
         #[cfg(unix)]
         crate::process::leader::lead(cmd);
         Ok(Self {
-            child: crate::fork_fence::spawn(cmd)?,
+            child: slopvac_fs::fork_fence::spawn(cmd)?,
             #[cfg(not(unix))]
             status: None,
         })
@@ -70,9 +70,12 @@ impl Contained {
         // reader. Job objects close this gap.
         #[cfg(not(unix))]
         if self.status.is_none() {
-            let _ = Command::new(taskkill_path())
-                .args(["/T", "/F", "/PID", &self.child.id().to_string()])
-                .output();
+            let _ = slopvac_fs::fork_fence::output(Command::new(taskkill_path()).args([
+                "/T",
+                "/F",
+                "/PID",
+                &self.child.id().to_string(),
+            ]));
         }
         let _ = self.child.kill();
         let _ = self.child.wait();

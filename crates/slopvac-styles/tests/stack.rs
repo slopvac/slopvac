@@ -8,6 +8,7 @@
 
 mod common;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
@@ -213,7 +214,7 @@ fn a_fifo_style_fails_the_config_load_instead_of_vanishing() {
     assert!(
         std::process::Command::new("mkfifo")
             .arg(&fifo)
-            .status()
+            .status_fenced()
             .unwrap()
             .success()
     );

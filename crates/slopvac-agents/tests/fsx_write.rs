@@ -101,6 +101,7 @@ fn a_write_to_a_directory_is_an_unsafe_target_and_leaves_no_temporary_file() {
 #[cfg(unix)]
 mod special_files {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     /// A write over the entry made by the closure must be an unsafe target and leave no file.
     ///
@@ -135,7 +136,7 @@ mod special_files {
         refuses(&tmp, |path| {
             let made = std::process::Command::new("mkfifo")
                 .arg(path)
-                .status()
+                .status_fenced()
                 .unwrap();
             assert!(made.success(), "mkfifo failed");
         });

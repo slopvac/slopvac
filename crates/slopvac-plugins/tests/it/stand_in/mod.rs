@@ -7,6 +7,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -41,7 +42,7 @@ fn compile(dir: &Path, source: &str) -> PathBuf {
         .arg("-o")
         .arg(&tool)
         .arg(&c)
-        .status()
+        .status_fenced()
         .expect("a C compiler (`cc`, which Rust links with) builds the stand-in");
     assert!(built.success(), "cc failed: {built:?}");
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();

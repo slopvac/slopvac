@@ -3,6 +3,7 @@
 //! what a user reads.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::ExitCode;
@@ -335,7 +336,7 @@ fn a_malformed_frame_after_the_handshake_is_an_io_failure() {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .spawn()
+            .spawn_fenced()
             .expect("spawn"),
     );
     let mut stdin = child.0.stdin.take().expect("stdin");

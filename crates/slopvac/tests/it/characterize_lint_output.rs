@@ -35,6 +35,7 @@
 #![cfg(unix)]
 
 use crate::hooks_s2_support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::ffi::OsString;
 use std::fs;
@@ -97,7 +98,7 @@ impl Invocation<'_> {
             })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = cmd.spawn().expect("spawn slopvac");
+        let mut child = cmd.spawn_fenced().expect("spawn slopvac");
         if let Some(bytes) = self.stdin {
             // A run refused before it reads standard input can exit first, which closes it.
             let written = child.stdin.take().unwrap().write_all(bytes);

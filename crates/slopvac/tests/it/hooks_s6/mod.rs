@@ -22,6 +22,7 @@
 )]
 #![cfg(unix)]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -173,7 +174,7 @@ fn python() -> PathBuf {
             Command::new(cand)
                 .env_clear()
                 .args(["-c", "import json"])
-                .status()
+                .status_fenced()
                 .is_ok_and(|s| s.success())
         })
         .expect("a python3 on PATH that runs with an empty environment")
@@ -331,7 +332,7 @@ impl World {
             let trust = world
                 .slopvac()
                 .args(["--offline", "plugins", "trust", &p.id])
-                .output()
+                .output_fenced()
                 .unwrap();
             assert!(
                 trust.status.success() || p.try_trust,
@@ -393,7 +394,7 @@ impl World {
                 .slopvac()
                 .arg("setup")
                 .args(args)
-                .output()
+                .output_fenced()
                 .expect("run"),
         )
     }

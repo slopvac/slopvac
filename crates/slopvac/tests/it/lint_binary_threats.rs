@@ -14,6 +14,7 @@
 #[path = "../../../slopvac-office/tests/fixture/mod.rs"]
 mod fixture;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -201,7 +202,7 @@ impl Canary {
         use std::io::Write as _;
         let made = std::process::Command::new("mkfifo")
             .arg(path)
-            .status()
+            .status_fenced()
             .expect("mkfifo runs");
         assert!(made.success(), "mkfifo {}", path.display());
         let mut pipe = fs::OpenOptions::new()
@@ -245,7 +246,7 @@ fn the_canary_sees_a_read_from_another_process(#[case] bytes: Option<usize>, #[c
             .args(["-c", &bytes.to_string()])
             .arg(&canary.path)
             .stdout(std::process::Stdio::null())
-            .spawn()
+            .spawn_fenced()
             .expect("head runs");
         let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let status = loop {

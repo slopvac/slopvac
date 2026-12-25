@@ -3,6 +3,7 @@
 //! `slopvac-fs` departure).
 #![cfg(unix)]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::Path;
@@ -36,7 +37,7 @@ fn run(dir: &Path, args: &[&str], var: &str) -> (Option<i32>, String) {
         cmd.env("HOME", dir.join("home"));
     }
     cmd.env(var, OsString::from_vec(b"/tmp/\xff".to_vec()));
-    let output = cmd.output().expect("run slopvac");
+    let output = cmd.output_fenced().expect("run slopvac");
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     (output.status.code(), stderr)
 }
@@ -139,7 +140,7 @@ fn self_update(var: &str) -> (Option<i32>, String) {
         cmd.env("HOME", dir.path().join("home"));
     }
     cmd.env(var, OsString::from_vec(b"/tmp/\xff".to_vec()));
-    let output = cmd.output().expect("run slopvac");
+    let output = cmd.output_fenced().expect("run slopvac");
     let stderr = String::from_utf8(output.stderr).expect("stderr is UTF-8");
     (output.status.code(), stderr)
 }

@@ -10,6 +10,7 @@
     reason = "shared test support: not every test binary that declares `mod support;` uses git"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,7 +46,7 @@ pub struct Repo {
 impl Repo {
     /// A new repository with an identity and no signing, or `None` when git is missing.
     pub fn new() -> Option<Self> {
-        Command::new("git").arg("--version").output().ok()?;
+        Command::new("git").arg("--version").output_fenced().ok()?;
         let dir = tempfile::tempdir_in(super::neutral_dir()).expect("tempdir");
         let base = fs::canonicalize(dir.path()).expect("canonical tempdir");
         let root = base.join("repo");
@@ -83,7 +84,7 @@ impl Repo {
             .env("GIT_CONFIG_GLOBAL", &self.config)
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("HOME", self.private("home"))
-            .output()
+            .output_fenced()
             .expect("run git");
         assert!(
             output.status.success(),

@@ -46,6 +46,7 @@ pub(crate) fn signal_group(leader: Pid, signal: Signal) {
 
 #[cfg(test)]
 mod tests {
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::io::Read as _;
     use std::process::Stdio;
     use std::time::{Duration, Instant};
@@ -63,7 +64,7 @@ mod tests {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut child = lead(&mut command).spawn().unwrap();
+        let mut child = lead(&mut command).spawn_fenced().unwrap();
         let mut stdout = child.stdout.take().unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -111,7 +112,7 @@ mod tests {
     #[test]
     fn has_exited_errors_for_a_reaped_child() {
         let mut command = Command::new("true");
-        let mut child = lead(&mut command).spawn().unwrap();
+        let mut child = lead(&mut command).spawn_fenced().unwrap();
         child.wait().unwrap();
         assert!(has_exited(&child).is_err());
     }

@@ -6,6 +6,7 @@
 //! binary writes it raw.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -46,7 +47,7 @@ fn python_relay(inputs: &[Vec<u8>]) -> Option<Vec<String>> {
         .arg(&relay)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .spawn()
+        .spawn_fenced()
         .ok()?;
     let input = serde_json::to_vec(inputs).expect("inputs as JSON");
     child
@@ -184,7 +185,7 @@ fn child_panic(backtrace: &str) -> String {
         .env(PANIC_CHILD, "1")
         .env("RUST_BACKTRACE", backtrace)
         .env_remove("RUST_LIB_BACKTRACE")
-        .output()
+        .output_fenced()
         .expect("the child runs");
     assert!(!out.status.success(), "the child did not panic");
     String::from_utf8_lossy(&out.stderr).into_owned()

@@ -24,6 +24,7 @@
     reason = "bench code: a panic is a failed run"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -82,7 +83,7 @@ impl Scenario {
 
     /// Run `args` once and fail unless the exit code is 0.
     fn run(&self, args: &[&str]) -> io::Result<Output> {
-        let output = self.command(args).output()?;
+        let output = self.command(args).output_fenced()?;
         if output.status.success() {
             Ok(output)
         } else {
@@ -170,7 +171,7 @@ fn lint_corpus_directory(bencher: Bencher<'_, '_>) {
         let output = scenario
             .command(&["lint", "--config", "slopvac.toml", "docs"])
             .current_dir(&scenario.corpus)
-            .output()
+            .output_fenced()
             .expect("start slopvac lint");
         assert!(
             matches!(output.status.code(), Some(0 | 1)),

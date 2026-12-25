@@ -13,6 +13,7 @@
 
 use crate::common;
 use crate::log_capture;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::collections::HashSet;
 use std::fs;
@@ -2535,7 +2536,7 @@ mod unix_only {
         fs::remove_file(&path).unwrap();
         let made = std::process::Command::new("mkfifo")
             .arg(&path)
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(made.success());
         let err = g.check(&spec).unwrap_err();
@@ -2631,11 +2632,12 @@ mod unix_only {
     /// Add the ACL `entry` to `path` with `chmod +a`; false when the host cannot.
     #[cfg(target_os = "macos")]
     fn chmod_acl(entry: &str, path: &Path) -> bool {
-        std::process::Command::new("/bin/chmod")
-            .args(["+a", entry])
-            .arg(path)
-            .status()
-            .is_ok_and(|s| s.success())
+        slopvac_fs::fork_fence::status(
+            std::process::Command::new("/bin/chmod")
+                .args(["+a", entry])
+                .arg(path),
+        )
+        .is_ok_and(|s| s.success())
     }
 
     /// Removes every ACL entry from its directory on drop, also when the test panics.
@@ -2646,10 +2648,11 @@ mod unix_only {
     impl Drop for AclGuard {
         fn drop(&mut self) {
             // Best effort: a failure leaves the scratch teardown to report it.
-            let _ = std::process::Command::new("/bin/chmod")
-                .arg("-N")
-                .arg(&self.0)
-                .status();
+            let _ = slopvac_fs::fork_fence::status(
+                std::process::Command::new("/bin/chmod")
+                    .arg("-N")
+                    .arg(&self.0),
+            );
         }
     }
 
@@ -3391,7 +3394,7 @@ mod unix_only {
             "fifo" => assert!(
                 std::process::Command::new("mkfifo")
                     .arg(odd.join("lock"))
-                    .status()
+                    .status_fenced()
                     .unwrap()
                     .success()
             ),
@@ -3479,7 +3482,7 @@ mod unix_only {
             .env(RELATIVE_CACHE_CHILD, "1")
             .env("SLOPVAC_CACHE_DIR", "relative-cache")
             .current_dir(&s.0)
-            .output()
+            .output_fenced()
             .unwrap();
         let shown = format!(
             "{}{}",
@@ -3646,7 +3649,7 @@ mod unix_only {
             _ => assert!(
                 std::process::Command::new("mkfifo")
                     .arg(&guard)
-                    .status()
+                    .status_fenced()
                     .unwrap()
                     .success()
             ),
@@ -3816,7 +3819,7 @@ mod unix_only {
             ])
             .env(FILL_FAILURE_CHILD, "1")
             .current_dir(&s.0)
-            .output()
+            .output_fenced()
             .unwrap();
         let shown = format!(
             "{}{}",
@@ -3847,7 +3850,7 @@ mod unix_only {
             ])
             .env(UMASK_CACHE_CHILD, "1")
             .current_dir(&s.0)
-            .output()
+            .output_fenced()
             .unwrap();
         let shown = format!(
             "{}{}",
@@ -3979,7 +3982,7 @@ mod unix_only {
             ])
             .env(NOT_UTF8_CACHE_CHILD, "1")
             .env("SLOPVAC_CACHE_DIR", std::ffi::OsStr::from_bytes(value))
-            .output()
+            .output_fenced()
             .unwrap();
         let shown = format!(
             "{}{}",
@@ -4064,7 +4067,7 @@ fn within_deadline<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) ->
 fn fifo(path: &std::path::Path) {
     let status = std::process::Command::new("mkfifo")
         .arg(path)
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(status.success());
 }

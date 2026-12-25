@@ -13,6 +13,7 @@
 #![cfg(unix)]
 
 use crate::hooks_s5;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;
 
@@ -521,7 +522,7 @@ fn apply_asks_no_question() {
         .slopvac()
         .args(["setup", "acme:zed", "--apply"])
         .stdin(std::process::Stdio::null())
-        .output()
+        .output_fenced()
         .unwrap();
 
     assert_eq!(out.status.code(), Some(0));
@@ -678,7 +679,7 @@ fn a_cloned_checkout_owns_nothing() {
         .arg("-a")
         .arg(world.project())
         .arg(&clone)
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(status.success());
     // The clone is a checkout of its own, so the user trusts the plugin there too.

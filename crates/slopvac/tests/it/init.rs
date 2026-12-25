@@ -11,6 +11,7 @@
 
 use assert_cmd::Command;
 use predicates::prelude::*;
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::path::Path;
 
@@ -400,7 +401,7 @@ fn init_with_umask(dir: &Path, umask: &str, extra: &[&str]) {
         .args(extra)
         .current_dir(dir)
         .env("NO_COLOR", "1")
-        .status()
+        .status_fenced()
         .expect("run");
     assert!(status.success());
 }
@@ -574,7 +575,7 @@ fn lint_finds_nothing_in_the_files_init_wrote() {
     let git = std::process::Command::new("git")
         .args(["init", "-q"])
         .current_dir(dir.path())
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(git.success());
     slopvac(dir.path()).arg("init").assert().code(0);

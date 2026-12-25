@@ -5,6 +5,7 @@
 //! file it printed. `GH_HOST` and `GH_REPO` are cleared from the child's environment, so nothing
 //! in the caller's environment can send the issue elsewhere.
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::unix::process::CommandExt as _;
@@ -388,7 +389,9 @@ fn run(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let mut child = lead(&mut command).spawn().map_err(|_| GhError::Missing)?;
+    let mut child = lead(&mut command)
+        .spawn_fenced()
+        .map_err(|_| GhError::Missing)?;
     let Some(stdout) = child.stdout.take() else {
         kill_group(&child);
         let _ = child.kill();
@@ -771,7 +774,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             // `-ww` keeps the whole line: without it `ps` cuts the arguments at the width of the
             // terminal, and with captured output that width can come from `COLUMNS`.
             .args(["-ww", "-o", "stat=", "-o", "args=", "-p", pid])
-            .output()
+            .output_fenced()
             .map_err(|e| format!("probe: ps did not run: {e}"))?;
         let text = String::from_utf8_lossy(&out.stdout);
         let line = text.trim();
@@ -1051,7 +1054,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         let marker = nonce();
         let mut live = Command::new("sleep")
             .arg(format!("301.{marker}"))
-            .spawn()
+            .spawn_fenced()
             .unwrap();
         let pid = live.id().to_string();
         // Same pid, other arguments: what a reused pid looks like.

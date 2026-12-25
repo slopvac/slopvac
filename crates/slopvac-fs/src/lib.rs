@@ -1,5 +1,6 @@
 //! Filesystem and path primitives that every crate shares: normalise, display, redact, locate,
-//! find a program in trusted `PATH` directories, read within a cap and write atomically.
+//! find a program in trusted `PATH` directories, read within a cap, write atomically, and start
+//! a child process behind the fork fence that keeps it from an executable file being written.
 //!
 //! The crate is a leaf. It knows no slopvac domain types and depends only on the standard
 //! library, `cap-std`, `cap-fs-ext`, `etcetera`, `rustix` and `thiserror`. It targets Unix; 3.0
@@ -26,6 +27,7 @@ mod dirs;
 mod error;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fault;
+pub mod fork_fence;
 mod io;
 pub mod owned;
 mod path;

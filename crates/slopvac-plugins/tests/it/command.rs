@@ -17,6 +17,7 @@ use crate::plugins_output;
 use crate::revocations;
 use crate::signed_fixture;
 use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use std::collections::BTreeMap;
@@ -694,7 +695,7 @@ fn pin_refuses_a_key_path_that_is_a_fifo_at_once() {
         let fifo = f.base.path().join("acme.fifo");
         let made = std::process::Command::new("mkfifo")
             .arg(&fifo)
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(made.success(), "mkfifo");
         let (fp, key) = (
@@ -2032,11 +2033,12 @@ fn trust_refuses_a_key_with_an_acl_and_says_why() {
         0
     );
     let key = f.state().join("trust.key");
-    let added = std::process::Command::new("/bin/chmod")
-        .args(["+a", "everyone allow read"])
-        .arg(&key)
-        .status()
-        .is_ok_and(|s| s.success());
+    let added = slopvac_fs::fork_fence::status(
+        std::process::Command::new("/bin/chmod")
+            .args(["+a", "everyone allow read"])
+            .arg(&key),
+    )
+    .is_ok_and(|s| s.success());
     assert!(
         added
             || (std::env::var_os("CI").is_none()
@@ -3997,7 +3999,7 @@ fn rotate_with_a_signature_file_that_is_a_fifo_is_refused_at_once() {
         fs::remove_file(&sig).unwrap();
         let made = std::process::Command::new("mkfifo")
             .arg(&sig)
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(made.success(), "mkfifo");
         let words: Vec<&str> = args.iter().map(String::as_str).collect();

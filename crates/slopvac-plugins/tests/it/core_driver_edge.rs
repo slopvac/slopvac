@@ -6,6 +6,8 @@
 //! reads the features Cargo resolves for the `slopvac` binary's normal and build graph, not the
 //! manifests: an SDK elsewhere in the workspace may enable `driver` for its own build.
 
+use slopvac_fs::fork_fence::FencedCommand as _;
+
 const CORE: &str = "slopvac-plugin";
 
 /// The features Cargo resolves for the core when it builds `package` for production.
@@ -34,7 +36,7 @@ fn core_features(package: &str) -> Vec<String> {
             "{p}|{f}",
         ])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .output()
+        .output_fenced()
         .expect("run cargo tree");
     assert!(
         out.status.success(),

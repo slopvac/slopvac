@@ -5,6 +5,7 @@
 //! project directories, an empty private working directory, a time limit and a cap on the
 //! output.
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -112,7 +113,7 @@ pub(super) fn probe(interpreter: &Path) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_fenced()
     else {
         return false;
     };
@@ -157,7 +158,7 @@ pub(super) fn run(
         source,
     })?;
     let mut cmd = command(interpreter, cwd.path(), DRIVER);
-    let mut child = cmd.spawn().map_err(|source| RstError::Spawn {
+    let mut child = cmd.spawn_fenced().map_err(|source| RstError::Spawn {
         converter: interpreter.to_owned(),
         source,
     })?;

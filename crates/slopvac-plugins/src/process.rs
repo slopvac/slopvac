@@ -523,15 +523,16 @@ fn taskkill(pid: u32) -> Option<i32> {
     let program = std::path::Path::new(&root)
         .join("System32")
         .join("taskkill.exe");
-    let mut child = Command::new(program)
-        .args(["/T", "/F", "/PID", &pid.to_string()])
-        .env_clear()
-        .env("SystemRoot", &root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
+    let mut child = slopvac_fs::fork_fence::spawn(
+        Command::new(program)
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .env_clear()
+            .env("SystemRoot", &root)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+    )
+    .ok()?;
     let deadline = Instant::now() + WALK_DEADLINE;
     loop {
         match child.try_wait() {
@@ -1063,7 +1064,7 @@ mod unix {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        crate::fork_fence::spawn_by(super::leader::lead(&mut command), deadline).ok()
+        slopvac_fs::fork_fence::spawn_by(super::leader::lead(&mut command), deadline).ok()
     }
 
     /// Collect the output of a helper from [`spawn_bounded`] by `deadline`,
@@ -1224,6 +1225,7 @@ pub(crate) use unix::proc_ppid;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     #[cfg(unix)]
     #[test]
@@ -1273,7 +1275,7 @@ mod tests {
         use rustix::process::{Pid, PidfdFlags, pidfd_open};
         let mut child = std::process::Command::new("/bin/sleep")
             .arg("300")
-            .spawn()
+            .spawn_fenced()
             .unwrap();
         let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
         let fd = pidfd_open(pid, PidfdFlags::empty()).unwrap();
@@ -1301,7 +1303,7 @@ mod tests {
         use std::collections::HashSet;
         let mut child = std::process::Command::new("/bin/sleep")
             .arg("300")
-            .spawn()
+            .spawn_fenced()
             .unwrap();
         let e = Entry {
             pid: child.id(),
@@ -1467,16 +1469,18 @@ mod tests {
         use std::os::unix::process::ExitStatusExt as _;
         let mut cmd = std::process::Command::new("/bin/sleep");
         cmd.arg("60");
-        let mut child = leader::lead(&mut cmd).spawn().expect("start the leader");
+        let mut child = leader::lead(&mut cmd)
+            .spawn_fenced()
+            .expect("start the leader");
         let (held_tx, held) = crossbeam_channel::bounded(0);
         let (release, release_rx) = crossbeam_channel::bounded::<()>(0);
         let writer = std::thread::spawn(move || {
-            let _writing = crate::fork_fence::writing();
+            let _writing = slopvac_fs::fork_fence::writing();
             held_tx.send(()).unwrap();
             let _ = release_rx.recv();
         });
         held.recv().unwrap();
-        let timed_out = || crate::fork_fence::TIMED_OUT.load(std::sync::atomic::Ordering::Relaxed);
+        let timed_out = slopvac_fs::fork_fence::timed_out;
         let before = timed_out();
         let table = TableSource {
             program: PathBuf::from("/bin/ps"),
@@ -1500,6 +1504,7 @@ mod tests {
 
     #[cfg(unix)]
     mod helper {
+        use slopvac_fs::fork_fence::FencedCommand as _;
         use std::io::Read;
         use std::path::Path;
         use std::time::{Duration, Instant};
@@ -1569,7 +1574,7 @@ mod tests {
             loop {
                 let out = std::process::Command::new("/bin/ps")
                     .args(["-o", "stat=", "-p", pid])
-                    .output()
+                    .output_fenced()
                     .unwrap();
                 let stat = String::from_utf8_lossy(&out.stdout).trim().to_owned();
                 if stat.is_empty() || stat.starts_with('Z') {
@@ -1665,7 +1670,7 @@ mod tests {
             let fifo = dir.join("pid");
             let made = std::process::Command::new("/usr/bin/mkfifo")
                 .arg(&fifo)
-                .status()
+                .status_fenced()
                 .unwrap();
             assert!(made.success(), "mkfifo failed");
             fifo

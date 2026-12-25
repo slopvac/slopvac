@@ -24,6 +24,7 @@ mod oci_server;
 #[path = "it/revocations/mod.rs"]
 mod revocations;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -95,7 +96,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .env("GIT_AUTHOR_DATE", "2026-11-01T00:00:00Z")
         .env("GIT_COMMITTER_DATE", "2026-11-01T00:00:00Z")
         .args(args)
-        .output()
+        .output_fenced()
         .expect("git runs");
     assert!(
         out.status.success(),

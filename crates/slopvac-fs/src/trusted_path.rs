@@ -257,6 +257,7 @@ fn group_gid(groups: &str, name: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fork_fence::FencedCommand as _;
 
     fn find(path: &OsStr, project: &Path) -> Option<PathBuf> {
         find_in("tool", path, project, &SystemHost)
@@ -507,7 +508,7 @@ mod tests {
             .env(CWD_CHILD, "1")
             .env("TMPDIR", temp)
             .current_dir(work.path())
-            .output()
+            .output_fenced()
             .unwrap();
         assert!(
             out.status.success(),

@@ -12,6 +12,7 @@
 //! `pyo3-introspection`, and `src/lib.rs` needs `pyo3::inspect`, which exists only with
 //! `experimental-inspect`, so dropping either from the feature breaks that build.
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::error::Error;
 use std::path::Path;
 use std::process::Command;
@@ -36,7 +37,7 @@ fn normal_graph(features: &[&str]) -> Result<Graph, Box<dyn Error>> {
     for feature in features {
         command.args(["--features", feature]);
     }
-    let output = command.output()?;
+    let output = command.output_fenced()?;
     assert!(
         output.status.success(),
         "cargo tree failed: {}",

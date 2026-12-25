@@ -8,6 +8,7 @@
 
 mod common;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
@@ -1609,7 +1610,7 @@ fn repeating_a_large_file_two_hundred_times_is_refused_without_applying_it() {
 fn mkfifo(path: &Path) {
     let made = std::process::Command::new("mkfifo")
         .arg(path)
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(made.success());
 }

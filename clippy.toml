@@ -13,4 +13,11 @@ allow-dbg-in-tests = true
 disallowed-methods = [
   { path = "slopvac_text::sentences::split_sentences", reason = "builds every sentence with no limit; use `split_sentences_within` with the document's remaining sentence budget" },
   { path = "slopvac_context::view::split_sentences", reason = "builds every sentence with no limit; use `split_sentences_within` with the document's remaining sentence budget" },
+  # A child that forks while another thread holds an executable file open for writing keeps
+  # that descriptor until its `exec`, and an `exec` of the file meanwhile fails with ETXTBSY.
+  # Every spawn takes the shared fork fence, which holds such writes off until the child's
+  # `exec` (`slopvac_fs::fork_fence`).
+  { path = "std::process::Command::spawn", reason = "spawn outside the fork fence; use `slopvac_fs::fork_fence::spawn` or `FencedCommand::spawn_fenced`" },
+  { path = "std::process::Command::output", reason = "spawn outside the fork fence; use `slopvac_fs::fork_fence::output` or `FencedCommand::output_fenced`" },
+  { path = "std::process::Command::status", reason = "spawn outside the fork fence; use `slopvac_fs::fork_fence::status` or `FencedCommand::status_fenced`" },
 ]

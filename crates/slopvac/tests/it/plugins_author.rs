@@ -7,6 +7,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -863,7 +864,7 @@ fn new_files_follow_the_umask_in_a_directory_with_a_default_acl() {
     let set = std::process::Command::new("setfacl")
         .args(["-d", "-m", "u::rwx,g::rwx,o::rwx"])
         .arg(dir.path())
-        .output();
+        .output_fenced();
     if !set.is_ok_and(|out| out.status.success()) {
         eprintln!("skipped: setfacl is unavailable or the file system has no ACLs");
         return;
@@ -872,7 +873,7 @@ fn new_files_follow_the_umask_in_a_directory_with_a_default_acl() {
     let witness = std::process::Command::new("sh")
         .args(["-c", "umask 077; : > witness"])
         .current_dir(dir.path())
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(witness.success());
     {

@@ -12,6 +12,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::fs;
@@ -203,7 +204,7 @@ impl Tree {
 
     /// `slopvac <args>` in `cwd`.
     pub(crate) fn run(&self, cwd: &str, args: &[&str]) -> Run {
-        let out = self.slopvac(cwd).args(args).output().unwrap();
+        let out = self.slopvac(cwd).args(args).output_fenced().unwrap();
         Run {
             code: out.status.code(),
             report: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),

@@ -8,6 +8,7 @@
 )]
 #![cfg(unix)]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::path::Path;
 
 use rstest::rstest;
@@ -26,7 +27,7 @@ fn plant(kind: Plant, path: &Path, valid: &str) {
         Plant::Fifo => {
             let status = std::process::Command::new("mkfifo")
                 .arg(path)
-                .status()
+                .status_fenced()
                 .expect("mkfifo runs");
             assert!(status.success());
         }

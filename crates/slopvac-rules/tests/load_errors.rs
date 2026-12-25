@@ -13,6 +13,7 @@
 
 mod common;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -1013,7 +1014,7 @@ fn a_fifo_pack_file_is_refused_as_a_read_failure() {
     assert!(
         std::process::Command::new("mkfifo")
             .arg(&fifo)
-            .status()
+            .status_fenced()
             .unwrap()
             .success()
     );

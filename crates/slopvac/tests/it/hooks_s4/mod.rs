@@ -20,6 +20,7 @@
 )]
 
 use serde_json::{Value, json};
+use slopvac_fs::fork_fence::FencedCommand as _;
 use snapbox::cmd::{Command, cargo_bin};
 use std::fmt::Write as _;
 use std::fs;
@@ -94,7 +95,7 @@ pub(crate) fn python() -> PathBuf {
             std::process::Command::new(cand)
                 .env_clear()
                 .args(["-c", "import json"])
-                .status()
+                .status_fenced()
                 .is_ok_and(|s| s.success())
         })
         .expect("a python3 on PATH that runs with an empty environment")
@@ -492,7 +493,7 @@ impl World {
                 "init.defaultBranch=main",
             ])
             .args(args)
-            .status()
+            .status_fenced()
             .expect("run git");
         assert!(status.success(), "git {args:?}");
     }

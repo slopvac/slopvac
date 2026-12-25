@@ -177,11 +177,12 @@ fn a_file_at_the_size_cap_is_still_read() {
 #[cfg(unix)]
 mod unix {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::os::unix::fs::symlink;
     use std::process::Command;
 
     fn mkfifo(path: &std::path::Path) {
-        let status = Command::new("mkfifo").arg(path).status().unwrap();
+        let status = Command::new("mkfifo").arg(path).status_fenced().unwrap();
         assert!(status.success());
     }
 

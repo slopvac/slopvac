@@ -63,6 +63,7 @@ pub fn read_bounded(path: &Path, cap: u64) -> Result<Option<String>, ReadProblem
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     #[test]
     fn missing_is_none_and_text_is_returned() {
@@ -100,7 +101,7 @@ mod tests {
         assert!(
             std::process::Command::new("mkfifo")
                 .arg(&fifo)
-                .status()
+                .status_fenced()
                 .unwrap()
                 .success()
         );

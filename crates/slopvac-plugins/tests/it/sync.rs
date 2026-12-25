@@ -16,6 +16,7 @@ use crate::oci_server;
 use crate::revocations;
 use crate::signed_fixture;
 use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -1839,7 +1840,7 @@ fn run_umask_child(spec: &str) {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "sync::umask_child", "--nocapture"])
         .env(UMASK_CHILD, spec)
-        .output()
+        .output_fenced()
         .unwrap();
     let shown = format!(
         "{}{}",
@@ -4359,7 +4360,7 @@ mod cache_reads {
                     fs::remove_file(&copy).unwrap();
                     let made = std::process::Command::new("mkfifo")
                         .arg(&copy)
-                        .status()
+                        .status_fenced()
                         .unwrap();
                     assert!(made.success());
                 }

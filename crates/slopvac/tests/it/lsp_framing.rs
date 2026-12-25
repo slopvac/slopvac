@@ -5,6 +5,7 @@
 #![allow(clippy::panic, reason = "test code: a timeout fails the test")]
 
 use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -50,7 +51,7 @@ fn run_within(mut cmd: Command, input: Vec<u8>, limit: Duration) -> Ran {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .spawn_fenced()
         .expect("child starts");
     let mut stdin = child.stdin.take().expect("piped stdin");
     let mut stdout = child.stdout.take().expect("piped stdout");

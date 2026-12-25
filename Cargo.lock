@@ -3493,6 +3493,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "slopvac-fs",
  "thiserror",
  "unicode-normalization",
 ]
@@ -3536,6 +3537,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "slopvac-fs",
  "slopvac-plugin",
 ]
 
@@ -3547,6 +3549,7 @@ dependencies = [
  "pyo3-build-config",
  "pyo3-introspection",
  "serde_json",
+ "slopvac-fs",
  "slopvac-plugin",
 ]
 

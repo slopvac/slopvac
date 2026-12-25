@@ -16,6 +16,7 @@
 #![cfg(unix)]
 
 use crate::hooks_s2_support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::process::Command;
 
@@ -491,7 +492,7 @@ fn diff_keeps_a_finding_whose_mapped_span_touches_a_changed_line() {
                 "commit.gpgsign=false",
             ])
             .args(args)
-            .output()
+            .output_fenced()
             .expect("git");
         assert!(
             out.status.success(),

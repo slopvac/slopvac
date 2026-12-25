@@ -420,6 +420,7 @@ fn a_hard_linked_steering_file_is_refused_and_left_unchanged() {
 mod shared_destinations {
     use super::*;
     use slopvac_agents::AgentsError;
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::os::unix::fs::symlink;
 
     fn plain(root: &Path) -> Options {
@@ -864,7 +865,7 @@ mod shared_destinations {
                 .args(["--exact", &format!("shared_destinations::{DEEP_TEST}")])
                 .args(["--test-threads=1", "--nocapture"])
                 .env(DEEP_CHILD, "1")
-                .output()
+                .output_fenced()
                 .unwrap();
             let text = String::from_utf8_lossy(&out.stdout) + String::from_utf8_lossy(&out.stderr);
             assert!(out.status.success(), "{text}");

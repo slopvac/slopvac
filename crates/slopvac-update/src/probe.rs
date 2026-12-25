@@ -7,6 +7,7 @@
 //! strict semantic version out of the document. Any failure is an error: the caller treats an
 //! unknown version as a reason to refuse, never as a version.
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -98,7 +99,7 @@ pub(crate) fn installed_version(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_fenced()
         .map_err(ProbeError::Spawn)?;
     let stdout = child
         .stdout

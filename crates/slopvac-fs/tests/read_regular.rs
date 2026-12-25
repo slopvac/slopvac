@@ -1,6 +1,7 @@
 //! Confined and plain reads of regular files, through the public API.
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
@@ -41,7 +42,7 @@ fn tree() -> tempfile::TempDir {
     std::fs::hard_link(p.join("a.txt"), p.join("hard")).unwrap();
     let made = std::process::Command::new("mkfifo")
         .arg(p.join("fifo"))
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(made.success());
     drop(std::os::unix::net::UnixListener::bind(p.join("sock")).unwrap());

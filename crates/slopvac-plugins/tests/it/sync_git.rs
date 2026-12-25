@@ -17,6 +17,7 @@ use crate::oci_server;
 use crate::revocations;
 use crate::signed_fixture;
 use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,7 +61,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .env("GIT_AUTHOR_DATE", "2026-11-01T00:00:00Z")
         .env("GIT_COMMITTER_DATE", "2026-11-01T00:00:00Z")
         .args(args)
-        .output()
+        .output_fenced()
         .expect("git runs");
     assert!(
         out.status.success(),
@@ -898,7 +899,7 @@ fn umask_sync_digest(umask: &str) -> Result<String, String> {
     let out = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "sync_git::umask_sync_child", "--nocapture"])
         .env(UMASK_CHILD, umask)
-        .output()
+        .output_fenced()
         .unwrap();
     let shown = format!(
         "{}{}",
@@ -1234,7 +1235,7 @@ impl Recorder {
     fn probe(&self) {
         let status = std::process::Command::new(&self.program)
             .arg("probe")
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(status.success(), "the recorder cannot append: {status}");
     }
@@ -1640,7 +1641,7 @@ fn run_child(name: &str) {
     let out = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", &format!("sync_git::{name}"), "--nocapture"])
         .env(UMASK_GIT_CHILD, "1")
-        .output()
+        .output_fenced()
         .unwrap();
     let shown = format!(
         "{}{}",

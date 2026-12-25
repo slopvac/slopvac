@@ -44,6 +44,7 @@
 //! process group and the whole group is killed, so a filter it started does not outlive
 //! it. A helper thread whose pipe a survivor still holds open is left to finish by itself.
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::Path;
@@ -195,7 +196,7 @@ pub(super) fn run(cwd: &Path, args: &[&str], options: &Options) -> Result<Vec<u8
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
 
-    let mut child = command.spawn().map_err(DiffError::Spawn)?;
+    let mut child = command.spawn_fenced().map_err(DiffError::Spawn)?;
     let group = child.id();
     let exceeded = Arc::new(AtomicBool::new(false));
     let stdout = spawn_reader(

@@ -12,6 +12,7 @@
 
 use crate::revocations;
 use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;
 use std::io::Write as _;
@@ -484,7 +485,7 @@ fn a_floor_that_is_not_a_regular_file_fails_with_a_floor_only_recovery_and_no_bl
         if kind == "fifo" {
             let made = std::process::Command::new("mkfifo")
                 .arg(&floor)
-                .status()
+                .status_fenced()
                 .unwrap();
             assert!(made.success(), "mkfifo failed");
         } else {
@@ -1609,7 +1610,7 @@ fn rendered_by_the_publisher(now: &str, days: u32) -> Vec<u8> {
     let out = std::process::Command::new("python3")
         .arg(script)
         .args(["render", "--now", now, "--days", &days.to_string()])
-        .output()
+        .output_fenced()
         .expect("python3 runs the publisher script");
     assert!(
         out.status.success(),
@@ -2088,7 +2089,7 @@ where
         fs::remove_file(path).unwrap();
         let made = std::process::Command::new("mkfifo")
             .arg(path)
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(made.success(), "mkfifo");
     }
@@ -2516,7 +2517,7 @@ fn k18_rotate_refuses_a_fifo_without_waiting_for_a_writer(#[case] name: &str) {
     fs::remove_file(&path).unwrap();
     let status = std::process::Command::new("mkfifo")
         .arg(&path)
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(status.success());
     let revocations = r.cache(&[]);

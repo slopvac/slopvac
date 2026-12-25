@@ -22,6 +22,7 @@
 #![cfg(unix)]
 
 use crate::hooks_s5;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;
 use std::os::unix::fs::symlink;
@@ -221,7 +222,7 @@ fn a_non_regular_target_is_refused(#[case] kind: &str) {
         "fifo" => {
             let status = std::process::Command::new("mkfifo")
                 .arg(&target)
-                .status()
+                .status_fenced()
                 .expect("mkfifo");
             assert!(status.success());
         }

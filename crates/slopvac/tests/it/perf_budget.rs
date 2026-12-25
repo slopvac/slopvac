@@ -31,6 +31,7 @@
     reason = "the release gate and the nextest profiles select these tests by the module name"
 )]
 mod perf_budget {
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::fmt::Write as _;
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -62,7 +63,7 @@ mod perf_budget {
             .args(["-O2", "-o"])
             .arg(&shim)
             .arg(&source)
-            .output()
+            .output_fenced()
             .unwrap_or_else(|e| panic!("cannot run cc to build {}: {e}", source.display()));
         assert!(
             out.status.success(),
@@ -89,7 +90,7 @@ mod perf_budget {
             .env("NO_COLOR", "1")
             .env("SLOPVAC_NO_UPDATE_CHECK", "1")
             .env_remove("SLOPVAC_LOG")
-            .output()
+            .output_fenced()
             .expect("run the shim");
         let report = String::from_utf8_lossy(&out.stdout);
         assert!(

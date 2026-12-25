@@ -49,6 +49,7 @@
 )]
 #![cfg(unix)]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
@@ -114,7 +115,7 @@ fn python() -> PathBuf {
             Command::new(cand)
                 .env_clear()
                 .args(["-c", "import json"])
-                .status()
+                .status_fenced()
                 .is_ok_and(|s| s.success())
         })
         .expect("a python3 on PATH that runs with an empty environment")
@@ -398,11 +399,11 @@ impl World {
         let sync = self
             .command_in(cwd)
             .args(["--offline", "plugins", "sync"])
-            .output();
+            .output_fenced();
         let trust = self
             .command_in(cwd)
             .args(["--offline", "plugins", "trust", "acme"])
-            .output();
+            .output_fenced();
         sync.is_ok_and(|o| o.status.success()) && trust.is_ok_and(|o| o.status.success())
     }
 
@@ -441,7 +442,7 @@ impl World {
         if let Some(hook) = hook {
             cmd.env("SLOPVAC_TEST_SETUP_HOOK", self.write_hook(hook));
         }
-        Run::new(&cmd.output().expect("run"))
+        Run::new(&cmd.output_fenced().expect("run"))
     }
 
     /// `slopvac setup acme:zed <args>` in the project, with the stage hook `hook`.

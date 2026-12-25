@@ -30,6 +30,7 @@
 //! them before the first test of this binary. In CI a missing pack fails the test; elsewhere,
 //! such as under plain `cargo test`, the test skips with a note.
 #![cfg(unix)]
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
@@ -277,7 +278,7 @@ impl World {
     /// Run one setup command and require exit 0.
     #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
     fn must(&self, args: &[&str]) {
-        let out = self.slopvac().args(args).output().unwrap();
+        let out = self.slopvac().args(args).output_fenced().unwrap();
         assert!(
             out.status.success(),
             "`slopvac {}` failed: {}",
@@ -364,7 +365,7 @@ impl World {
                 cmd.env(key, value.as_str().unwrap());
             }
         }
-        let out = cmd.args(&args).output().unwrap();
+        let out = cmd.args(&args).output_fenced().unwrap();
         (args, out)
     }
 
@@ -667,7 +668,7 @@ fn uv_python_dir() -> &'static Path {
         }
         let out = Command::new(find_uv())
             .args(["python", "dir"])
-            .output()
+            .output_fenced()
             .unwrap();
         PathBuf::from(String::from_utf8(out.stdout).unwrap().trim())
     })
@@ -723,7 +724,7 @@ fn managed_via_cli(e: &Entry) {
     let trust = world
         .slopvac()
         .args(["--offline", "plugins", "trust", id])
-        .output()
+        .output_fenced()
         .unwrap();
     assert!(
         trust.status.success(),
@@ -801,7 +802,7 @@ mod suite {
             .args(&python[1..])
             .args(["-c", PROBE])
             .current_dir(ROOT)
-            .output()
+            .output_fenced()
             .map_err(|e| e.to_string())?;
         if out.status.success() {
             Ok(())
@@ -895,7 +896,7 @@ mod suite {
                 "PYTHONPATH",
                 Path::new(ROOT).join("packages/slopvac-plugin/src"),
             )
-            .output()
+            .output_fenced()
             .unwrap();
         let report: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|err| {
             panic!(

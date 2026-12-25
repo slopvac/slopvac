@@ -9,6 +9,7 @@
 
 use assert_cmd::Command;
 use predicates::prelude::*;
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::path::Path;
 
@@ -788,7 +789,7 @@ fn genre_refuses_a_fifo_without_blocking() {
     let work = tempfile::tempdir().unwrap();
     let made = std::process::Command::new("mkfifo")
         .arg(work.path().join("trap.md"))
-        .status()
+        .status_fenced()
         .expect("mkfifo runs");
     assert!(made.success());
     slopvac(work.path())
@@ -845,7 +846,7 @@ fn genre_escapes_a_hostile_name_in_the_unreadable_refusal(#[case] which: usize) 
     let work = tempfile::tempdir().unwrap();
     let made = std::process::Command::new("mkfifo")
         .arg(work.path().join(name))
-        .status()
+        .status_fenced()
         .expect("mkfifo runs");
     assert!(made.success());
     let out = slopvac(work.path())

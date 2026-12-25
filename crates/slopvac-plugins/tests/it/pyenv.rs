@@ -871,6 +871,7 @@ fn wheels_that_would_expand_past_the_environment_bounds_are_refused_before_the_i
 /// whose `bin/python` links to a real interpreter, so plugins run.
 #[cfg(unix)]
 mod unix_only {
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::os::unix::fs::PermissionsExt;
     use std::process::Command;
     use std::time::Duration;
@@ -1030,7 +1031,7 @@ mod unix_only {
         for (k, v) in vars {
             cmd.env(k, v);
         }
-        let child = cmd.output().unwrap();
+        let child = cmd.output_fenced().unwrap();
         let stdout = String::from_utf8_lossy(&child.stdout);
         assert!(
             child.status.success() && stdout.contains("1 passed"),
@@ -1438,7 +1439,11 @@ mod unix_only {
         };
         let uv = fake_uv(&s.dir("bin"), &fake);
         let env = s.dir("env");
-        let venv = Command::new(&uv).arg("venv").arg(&env).status().unwrap();
+        let venv = Command::new(&uv)
+            .arg("venv")
+            .arg(&env)
+            .status_fenced()
+            .unwrap();
         assert!(venv.success());
         let req = s.dir("req.txt");
         fs::write(&req, "").unwrap();
@@ -1447,7 +1452,7 @@ mod unix_only {
             .arg(env.join("bin/python"))
             .arg("-r")
             .arg(&req)
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(pip.success());
         assert!(
@@ -1668,7 +1673,7 @@ mod unix_only {
                 "-c",
                 "import site; print(site.ENABLE_USER_SITE); print(site.getusersitepackages())",
             ])
-            .output()
+            .output_fenced()
             .unwrap();
         assert!(
             probe.status.success(),
@@ -1698,7 +1703,7 @@ mod unix_only {
                 .env_clear()
                 .env(k, v)
                 .args(["-c", "pass"])
-                .status()
+                .status_fenced()
                 .unwrap();
             assert!(marker.exists(), "the {k} hook did not load in the control");
         }
@@ -2538,6 +2543,7 @@ mod unix_only {
 /// Real uv. See the module documentation for when these skip.
 #[cfg(unix)]
 mod live {
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::process::Command;
 
     use super::*;
@@ -2570,14 +2576,17 @@ mod live {
         let ok = Command::new(&uv)
             .env_clear()
             .arg("--version")
-            .status()
+            .status_fenced()
             .is_ok_and(|s| s.success());
         assert!(ok, "{} is present but `uv --version` fails", uv.display());
         Some(uv)
     }
 
     fn installer(uv: PathBuf) -> Installer {
-        let dir = Command::new(&uv).args(["python", "dir"]).output().unwrap();
+        let dir = Command::new(&uv)
+            .args(["python", "dir"])
+            .output_fenced()
+            .unwrap();
         assert!(dir.status.success(), "uv python dir failed");
         Installer {
             uv,
@@ -2628,7 +2637,7 @@ mod live {
             .env_clear()
             .args(["-I", "-B", "-c"])
             .arg(format!("import {module}; print({module}.VALUE)"))
-            .output()
+            .output_fenced()
             .unwrap();
         assert!(
             out.status.success(),

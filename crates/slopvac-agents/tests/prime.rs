@@ -750,6 +750,7 @@ fn a_project_root_that_is_a_file_is_refused_as_unreadable() {
 #[cfg(unix)]
 mod unix {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::os::unix::fs::symlink;
 
     #[test]
@@ -804,7 +805,7 @@ mod unix {
         fs::create_dir(dir.path().join(".slopvac")).unwrap();
         let made = std::process::Command::new("mkfifo")
             .arg(dir.path().join(".slopvac/PRIME.md"))
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(made.success());
         assert_refused(

@@ -2476,7 +2476,7 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         .stderr(Stdio::piped());
     #[cfg(unix)]
     crate::process::leader::lead(&mut cmd);
-    let child = crate::fork_fence::spawn(&mut cmd).map_err(spawn_failed)?;
+    let child = slopvac_fs::fork_fence::spawn(&mut cmd).map_err(spawn_failed)?;
     let group = Group::register(child.id(), cfg.process_table.clone());
     let mut leader = Leader::new(child);
     let (Some(stdin), Some(stdout), Some(stderr)) = leader.take_pipes() else {

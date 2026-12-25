@@ -528,6 +528,7 @@ pub(crate) fn case_twin(parent: &Dir, name: &OsStr) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     fn dir(path: &Path) -> Dir {
         Dir::open_ambient_dir(path, ambient_authority()).unwrap()
@@ -777,7 +778,7 @@ mod tests {
                     std::fs::remove_file(&target).unwrap();
                     let made = std::process::Command::new("mkfifo")
                         .arg(&target)
-                        .status()
+                        .status_fenced()
                         .unwrap();
                     assert!(made.success());
                 }

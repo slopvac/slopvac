@@ -8,6 +8,7 @@
 
 use crate::stderr_mode;
 use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use assert_cmd::Command;
 use predicates::prelude::*;
@@ -516,7 +517,7 @@ fn copy_binary_into(bin: &Path) -> std::path::PathBuf {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn();
+            .spawn_fenced();
         match spawned {
             Err(e) if e.raw_os_error() == Some(26) => {}
             Err(e) => panic!("the copied binary did not run: {e}"),
@@ -884,7 +885,7 @@ fn a_directory_or_fifo_named_slopvac_toml_is_not_a_config() {
         let fifo_case = tempfile::tempdir().unwrap();
         let status = std::process::Command::new("mkfifo")
             .arg(fifo_case.path().join("slopvac.toml"))
-            .status()
+            .status_fenced()
             .expect("mkfifo");
         assert!(status.success());
         cases.push(fifo_case);
@@ -1084,7 +1085,7 @@ impl LspChild {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::piped())
-            .spawn()
+            .spawn_fenced()
             .expect("spawn slopvac");
         let stdin = child.stdin.take();
         let mut stdout = std::io::BufReader::new(child.stdout.take().expect("piped stdout"));
@@ -1426,7 +1427,7 @@ fn lsp_stops_on_a_fatal_error_while_stdin_stays_open() {
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
-        .spawn()
+        .spawn_fenced()
         .expect("spawn slopvac");
     let mut stdin = child.stdin.take().expect("piped stdin");
     stdin.write_all(frame(bad).as_bytes()).expect("write");
@@ -1498,7 +1499,7 @@ fn stopped_reader_run(documents: usize) -> Stopped {
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
-        .spawn()
+        .spawn_fenced()
         .expect("spawn slopvac");
     let mut stdin = child.stdin.take().expect("piped stdin");
     let mut stdout = std::io::BufReader::new(child.stdout.take().expect("piped stdout"));

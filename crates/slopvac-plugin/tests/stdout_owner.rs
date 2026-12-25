@@ -4,6 +4,7 @@
 //! process's descriptors 1 and 2 at pipes.
 #![cfg(unix)]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::io::{Read, Write};
 use std::os::fd::AsFd;
 use std::process::Command;
@@ -23,7 +24,7 @@ fn after_take_stdout_only_frames_reach_the_original_stdout() {
     std::io::stdout().flush().unwrap();
     let child = Command::new("sh")
         .args(["-c", "echo from a child"])
-        .status()
+        .status_fenced()
         .unwrap();
     frames.write_all(b"FRAME").unwrap();
     drop(frames);
