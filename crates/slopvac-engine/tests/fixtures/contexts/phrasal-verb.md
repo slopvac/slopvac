@@ -29,3 +29,14 @@ This section unpacks the retry logic.
 
 <!-- silent: the clean case of a former rule example -->
 This section explains the retry logic.
+
+<!-- silent: fp, "level" is a noun and "up" an adverb (docs/contract/lint-report.md:271) -->
+A warning notice takes the next level up.
+
+<!-- fires: tp, "level up" as a verb -->
+<!-- matches: level up -->
+You level up after the review.
+
+<!-- fires: tp, "to level up" as an infinitive -->
+<!-- matches: level up -->
+The guide helps teams to level up their tests.
