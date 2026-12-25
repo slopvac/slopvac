@@ -151,7 +151,9 @@ The data directory is the plugin store, and the state directory holds the trust 
 
 ### 2.6 Reviewer agents
 
-`reviewers` lists each reviewer agent file that `slopvac setup` wrote and still marks as its own, in harness order. A file without the slopvac marker belongs to the user and is not listed, and a file over 1 MiB is skipped unread. Each entry has the `harness`, the `file`, `model_set` and `model`. `model_set` is false when the `model:` line is absent, commented out or `inherit`, so the harness picks the model. `model` is the value when it is a printable model name (`^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}$`), and null otherwise. Doctor reads the files through the agents library and changes none. When the agents library returns an error for the project root, such as an unsafe root, the list is empty. A reviewer agent path that holds something the library cannot read, such as a link, a file that is not regular or a file a read fails on, is not listed and hides no other reviewer.
+`reviewers` lists each reviewer agent file that `slopvac setup` wrote and still marks as its own, in harness order. A file without the slopvac marker belongs to the user and is not listed, and a file over 1 MiB is skipped unread. Each entry has the `harness`, the `file`, `model_set` and `model`. `model_set` is false when the `model:` line is absent, commented out or `inherit`, so the harness picks the model. `model` is the value when it is a printable model name (`^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}$`), and null otherwise. Doctor reads the files through the agents library and changes none.
+
+When the agents library returns an error for the project root, such as an unsafe root, the list is empty. Doctor does not list a reviewer path that the library cannot read, such as a link or a file that is not regular. That path hides no other reviewer.
 
 Each reviewer whose `model_set` is false adds the warning `doctor-reviewer-model-unset`, and each path that cannot be read adds `doctor-reviewer-unreadable`. Neither makes `ok` false.
 
