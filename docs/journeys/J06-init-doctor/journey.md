@@ -49,7 +49,7 @@ find "$HOME" -type f | wc -l | tr -d ' '
 
 - **Expect:** `init exit=0` prints. The file list is exactly `./.agents/skills/slopvac-prose/SKILL.md`, `./AGENTS.md` and `./slopvac.toml`. The config has `schema_version = 3` and no active `profile` line. `AGENTS.md` holds one managed block, and the block names `slopvac prime` at least once. `validate exit=0` and `lint exit=0` print, with `S passed=true`. The file count under `$HOME` is `0`.
 - **Expect (negative):** `init` writes no file outside those three, and it writes nothing outside the project directory, such as in `$HOME`.
-- **Trace:** `README.md` (`init` creates `slopvac.toml` with `profile` unset, so each file's genre picks its profile; without `--harness` it writes generic `AGENTS.md` steering), `docs/reference/cli.md`.
+- **Trace:** `docs/guides/quick-start.md` (`init` creates `slopvac.toml` with `profile` unset, so each file's genre picks its profile), `README.md` (without `--harness` it writes generic `AGENTS.md` steering), `docs/reference/cli.md`.
 
 ### S2 -- Run init again and keep what exists {#S2}
 
