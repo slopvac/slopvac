@@ -382,10 +382,11 @@ pub struct Report {
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions)]
 struct RevocationSection {
-    /// `ok`: a list the compiled release root signed, before its `expires`. `expired`: such a
-    /// list past its `expires`, which a run uses with a notice. `absent`: no list was ever
-    /// fetched. `invalid`: the cache does not hold a list the root signed, so every plugin
-    /// spawn and every offline sync exits 2.
+    /// `ok`: a list the compiled release root signed, up to and including its `expires`.
+    /// `expired`: such a list after its `expires`, which a run uses with a notice. `absent`: no
+    /// list was ever fetched. `invalid`: the cache does not hold a list the root signed, so
+    /// every plugin spawn and every offline sync exits 2, or it is not a regular file, which
+    /// doctor refuses even where a run follows a symlink to a valid list.
     #[schemars(schema_with = "schema::revocations_status")]
     status: &'static str,
     #[schemars(schema_with = "schema::nullable_message")]
