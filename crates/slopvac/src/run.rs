@@ -540,7 +540,7 @@ impl PythonEnvs {
     pub(crate) fn new(env: &dyn Env, dirs: &slopvac_plugins::Dirs) -> Self {
         let search = env.var_os("PATH");
         let uv = slopvac_fs::find_trusted("uv", search.as_deref(), &dirs.project_root);
-        let data_home = dirs.cache_dir.parent().unwrap_or(&dirs.cache_dir);
+        let data_home = dirs.data_dir.parent().unwrap_or(&dirs.data_dir);
         let python_install_dir = env
             .var_os("UV_PYTHON_INSTALL_DIR")
             .map(PathBuf::from)
@@ -548,7 +548,7 @@ impl PythonEnvs {
             .unwrap_or_else(|| data_home.join("uv").join("python"));
         Self {
             store: slopvac_plugins::pyenv::EnvStore::open(
-                dirs.cache_dir.join(PYTHON_ENVS_DIR),
+                dirs.data_dir.join(PYTHON_ENVS_DIR),
                 &dirs.project_root,
             ),
             uv,
@@ -856,7 +856,7 @@ pub(crate) fn with_plugin_runner<T>(
     let offline = offline::project(offline, env, config);
     let dirs = plugin_dirs(env, root.clone())?;
     let dirs_state = dirs.state_dir.clone();
-    let store_dir = dirs.cache_dir.clone();
+    let store_dir = dirs.data_dir.clone();
     let mut configured = Vec::new();
     let declaring_dir = plugins_dir(config, &root);
     if let Some(serde_json::Value::Array(entries)) =
@@ -2166,9 +2166,9 @@ mod plugin_dir_tests {
         );
         let dirs = plugin_dirs(&env, PathBuf::from("/project")).unwrap();
         assert!(
-            dirs.cache_dir.starts_with("/xdg/data"),
+            dirs.data_dir.starts_with("/xdg/data"),
             "{:?}",
-            dirs.cache_dir
+            dirs.data_dir
         );
         assert!(
             dirs.state_dir.starts_with("/xdg/state"),

@@ -159,13 +159,6 @@ pub enum SyncedError {
         /// The plugin id.
         id: String,
     },
-    /// A code plugin's tree differs from the one that was trusted, so none of its files load.
-    /// The run exits 2.
-    #[error("{}", PluginError::HashMismatch(String::from(.id)))]
-    ChangedAfterTrust {
-        /// The plugin id.
-        id: String,
-    },
     /// The trust store could not answer for a code plugin, or could not give the pins that the
     /// signature check of a signed entry reads at the load, so none of its files load. A store
     /// failure is not a missing approval. The run exits 2.
@@ -209,8 +202,6 @@ pub enum Trust {
     /// program is missing or breaks the code plugin contract. `plugins trust` refuses it too, so
     /// unlike [`Self::Untrusted`] no approval clears it.
     NoTrustableLaunch,
-    /// Trust is recorded for this plugin at another tree hash: its files changed after trust.
-    Changed,
     /// The revocation list names this plugin, so its trust records are inert. The refusal comes
     /// from the read that found the match, and the load reports it as it is, with no second
     /// read of the list.
@@ -379,9 +370,6 @@ impl SyncedError {
             Self::Untrusted { id } | Self::NoTrustableLaunch { id } => {
                 return host_code(&PluginError::Untrusted(id.clone()));
             }
-            Self::ChangedAfterTrust { id } => {
-                return host_code(&PluginError::HashMismatch(id.clone()));
-            }
             // A store that cannot answer reports the code of a trust store failure.
             Self::TrustUnchecked { .. } => RunError::store_failed(String::new()).code(),
             Self::Revoked(refusal) => slopvac_messages::Catalog::code(refusal),
@@ -517,7 +505,6 @@ fn check_trust(
         Ok(Trust::Trusted) => Ok(()),
         Ok(Trust::Untrusted) => Err(SyncedError::Untrusted { id }),
         Ok(Trust::NoTrustableLaunch) => Err(SyncedError::NoTrustableLaunch { id }),
-        Ok(Trust::Changed) => Err(SyncedError::ChangedAfterTrust { id }),
         // The store confirmed the match and carries its refusal. The cache is not read again,
         // so a cache that changes afterwards cannot turn the refusal into another code (threat
         // model TM-26).
@@ -619,9 +606,8 @@ fn check_requirement(
 /// ([`SyncedError::NotLocked`]), a signing key
 /// with no pin in `policy` for the entry ([`SyncedError::Signature`]), a tree that is
 /// absent or differs from its digest, an unsupported extension API, a manifest that disagrees
-/// with the lock, a code plugin that `trust` does not trust ([`SyncedError::Untrusted`]),
-/// that changed after trust ([`SyncedError::ChangedAfterTrust`]) or that `trust` cannot answer
-/// for ([`SyncedError::TrustUnchecked`]), an unmet requirement, a
+/// with the lock, a code plugin that `trust` does not trust ([`SyncedError::Untrusted`]) or that
+/// `trust` cannot answer for ([`SyncedError::TrustUnchecked`]), an unmet requirement, a
 /// `requires` cycle, or a file that does not load.
 #[expect(
     clippy::too_many_arguments,

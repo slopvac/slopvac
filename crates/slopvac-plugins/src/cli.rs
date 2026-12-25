@@ -92,7 +92,7 @@ pub struct Dirs {
     /// The project root, which holds `.slopvac/plugins.lock`.
     pub project_root: PathBuf,
     /// The plugin store: the per-user data directory that holds installed plugin trees.
-    pub cache_dir: PathBuf,
+    pub data_dir: PathBuf,
     /// The per-user directory that holds the trust store.
     pub state_dir: PathBuf,
 }
@@ -102,12 +102,12 @@ impl Dirs {
     #[must_use]
     pub fn new(
         project_root: impl Into<PathBuf>,
-        cache_dir: impl Into<PathBuf>,
+        data_dir: impl Into<PathBuf>,
         state_dir: impl Into<PathBuf>,
     ) -> Self {
         Self {
             project_root: project_root.into(),
-            cache_dir: cache_dir.into(),
+            data_dir: data_dir.into(),
             state_dir: state_dir.into(),
         }
     }
@@ -1651,7 +1651,7 @@ fn state_part(s: &PackStatus) -> CliText {
 }
 
 fn statuses(runner: &Runner<'_>, lock: &Lockfile) -> Result<Vec<PackStatus>, RunError> {
-    let store = Store::new(&runner.dirs.cache_dir);
+    let store = Store::new(&runner.dirs.data_dir);
     let root = &runner.dirs.project_root;
     match runner.envs {
         Some((envs, manifests)) => status_with_python(&store, envs, manifests, root, lock),
@@ -2524,7 +2524,7 @@ fn run_add(
     // Refuse a file that cannot take the entry before anything goes over the network.
     append(version.as_deref())?;
 
-    let store = Store::new(&runner.dirs.cache_dir);
+    let store = Store::new(&runner.dirs.data_dir);
     let mut written: Option<(String, String)> = None;
     let provenance = runner.provenance_store();
     let mut raised = Vec::new();
@@ -2808,7 +2808,7 @@ fn run_sync(
         .map_err(|e| sync_provenance_failed(&e))?;
     held.check(root, lock.packs(), allow_downgrade)
         .map_err(|e| sync_provenance_failed(&e))?;
-    let store = Store::new(&runner.dirs.cache_dir);
+    let store = Store::new(&runner.dirs.data_dir);
     // The revocation notices, once the sync has collected them, for a failure after that.
     let mut raised = Vec::new();
     let report = syncer(runner, &store)
@@ -2906,7 +2906,7 @@ fn run_update(
         );
     }
     let ranges = runner.ranges();
-    let store = Store::new(&runner.dirs.cache_dir);
+    let store = Store::new(&runner.dirs.data_dir);
     let provenance = runner.provenance_store();
     let mut result = UpdateResult::default();
     // The revocation notices, once the update has collected them, for a failure after that.
@@ -3160,7 +3160,7 @@ fn run_trust_code(
     }
     // The cache is not trusted (threat model E8), so the signature is checked again, from the
     // cached files only, before a person's trust is recorded for what they hold.
-    let store = Store::new(&runner.dirs.cache_dir);
+    let store = Store::new(&runner.dirs.data_dir);
     let verify_cached = || {
         Syncer::new(
             &store,
@@ -3320,7 +3320,7 @@ fn verify_data_tree(runner: &Runner<'_>, pack: &LockedPack) -> Result<(), RunErr
     let failed = |e: &SyncError| RunError::Failed {
         source: cause::sync(root, e),
     };
-    let store = Store::new(&runner.dirs.cache_dir);
+    let store = Store::new(&runner.dirs.data_dir);
     let tree = match store.installed_tree(root, pack, crate::extract::Limits::default()) {
         Ok(Some(tree)) => tree,
         Ok(None) | Err(SyncError::DigestMismatch { .. }) => return Err(not_installed()),
