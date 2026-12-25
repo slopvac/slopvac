@@ -196,8 +196,17 @@ impl LoadedConfig {
 
     /// `source` with its file shown as [`LoadedConfig::file_labels`] labels it, else as policies
     /// section 1.7 shows a path: relative to the root under it, else `<external>/<file name>`.
+    /// A `front-matter` or `directive` source keeps its file: it names the document as the
+    /// caller showed it when it read the block.
     #[must_use]
     pub fn labeled_source(&self, source: &ConfigSource) -> ConfigSource {
+        use slopvac_model::ConfigLayer;
+        if matches!(
+            source.layer,
+            ConfigLayer::FrontMatter | ConfigLayer::Directive
+        ) {
+            return source.clone();
+        }
         let mut shown = source.clone();
         shown.file = source.file.as_deref().map(|file| {
             self.label_of(file).unwrap_or_else(|| {

@@ -777,6 +777,7 @@ impl Linter for EngineLinter {
             let detected = reads.detected[index].clone();
             explainer.explain_input(item, detected, (&mut text, &mut inputs), &mut run);
         }
+        excluded_lines(&run.notices, &mut text);
         let content_not_applied = not_applied_once(&sets);
         content_lines(&content_not_applied, &mut text);
         // A mapped extractor that read an input shuts down before the exit code is settled: what
@@ -801,6 +802,18 @@ struct Explainer<'a> {
 }
 
 impl Explainer<'_> {
+    /// How the record of `item` names it. A file elsewhere in the repository shows relative to
+    /// the working directory with `..`, as its config files do (config.md, section 1.4.1),
+    /// where a lint report shows `<external>`.
+    fn shown(&self, item: &Item) -> String {
+        match &item.path {
+            Some(path) if item.shown.starts_with(slopvac_fs::EXTERNAL) => {
+                redact::shown_in_repository(path, &self.request.root)
+            }
+            _ => item.shown.clone(),
+        }
+    }
+
     /// Append the text and the record of `item`, whose genre the probe detected as
     /// `detected`, or record in `run` why the input has none.
     fn explain_input(
@@ -818,9 +831,16 @@ impl Explainer<'_> {
             Some((config, rel)) => (config.as_ref(), rel.clone()),
             None => (&self.none, PathBuf::from(&item.shown)),
         };
+        let shown = self.shown(item);
         // The same document inputs as the lint of the file takes, and the same errors in
-        // them: a block that a lint run refuses makes the explanation incomplete.
-        let mut blocks = read_block(item);
+        // them: a block that a lint run refuses makes the explanation incomplete. The block's
+        // origins name the input as the record's heading does.
+        let mut blocks = if item.extracted.is_some() {
+            read_block(item)
+        } else {
+            let under = item.config.as_ref().map(|(config, _)| &**config);
+            read_block_under(&item.text, &shown, item.kind, under)
+        };
         for e in block_errors(&item.shown, &item.text, &blocks) {
             run.incomplete.push(CliError::from_text(e.code, e.escaped));
         }
@@ -843,11 +863,11 @@ impl Explainer<'_> {
             lint_settings::explain(&resolved, catalog, self.request.run_mode.as_ref()),
             config,
         );
-        let root = redact::shown_path(&config.root, &self.request.root);
+        let root = redact::shown_in_repository(&config.root, &self.request.root);
         if !text.is_empty() {
             text.push('\n');
         }
-        text.push_str(&slopvac_sanitize::line(&item.shown));
+        text.push_str(&slopvac_sanitize::line(&shown));
         text.push('\n');
         text.push_str(&slopvac_config::render_explain(
             config,
@@ -864,13 +884,7 @@ impl Explainer<'_> {
         ) {
             Ok((settings, origins)) => inputs.push(
                 crate::explain_config::ExplainInput::new(
-                    &item.shown,
-                    &root,
-                    config,
-                    &settings,
-                    &explained,
-                    &origins,
-                    catalog,
+                    &shown, &root, config, &settings, &explained, &origins, catalog,
                 )
                 .with_front_matter_resolved(front_matter_resolved(
                     item.config.as_ref().map(|(c, _)| &**c),
@@ -904,6 +918,23 @@ fn content_lines(
             text.push('\n');
         }
         text.push_str(&crate::rule_catalog::content_message(data));
+        text.push('\n');
+    }
+}
+
+/// A line of the text form for each named input that an `exclude` pattern covers, with the
+/// text of its `input-excluded` notice: the input and the pattern. The input has no record.
+fn excluded_lines(notices: &[Notice], text: &mut String) {
+    let code = EngineMessage::InputExcluded {
+        shown: String::new(),
+        pattern: String::new(),
+    }
+    .code();
+    for notice in notices.iter().filter(|n| n.code.as_str() == code) {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&slopvac_sanitize::line(notice.message.as_str()));
         text.push('\n');
     }
 }

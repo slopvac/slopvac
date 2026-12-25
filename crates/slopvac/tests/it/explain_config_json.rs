@@ -270,6 +270,59 @@ fn explain_config_shows_a_config_root_above_the_working_directory_as_external() 
     assert!(!doc.to_string().contains(parent.as_ref()), "{doc}");
 }
 
+/// An input and a config root above the working directory, in the repository that holds the
+/// working directory, show relative to it with `..` (config.md, section 1.4.1).
+#[test]
+fn explain_config_shows_an_input_and_a_root_above_the_working_directory_in_the_repository_with_dots()
+ {
+    let dir = project();
+    fs::create_dir(dir.path().join(".git")).expect("git dir");
+    let guides = dir.path().join("docs/guides");
+    fs::create_dir(&guides).expect("guides dir");
+    fs::write(
+        dir.path().join("a.md"),
+        "---\nslopvac:\n  v: 3\n  locale: en-US\n---\n# Title\n\nText.\n",
+    )
+    .expect("write document");
+    let doc = explained(&guides, &["../../a.md"]);
+    let input = only_input(&doc);
+    assert_eq!(input["path"], json!("../../a.md"), "{doc}");
+    assert_eq!(input["config_root"], json!("../.."), "{doc}");
+    assert_eq!(
+        setting(input, "locale")["source"]["file"],
+        json!("../../a.md"),
+        "{doc}"
+    );
+}
+
+/// A named input that `exclude` covers has no record. The text form prints the line of its
+/// `input-excluded` notice, the one a lint run reports, and the run exits 0.
+/// Two runs keep it under the one-second budget: the JSON form, which leaves the input out of
+/// `inputs`, is unchanged by this fix.
+#[test]
+fn explain_config_says_that_an_excluded_input_is_excluded() {
+    let dir = project_with("schema_version = 3\nexclude = [\"docs/**\"]\n");
+    let lint = slopvac(dir.path())
+        .args(["lint", "--format", "json", "docs/a.md"])
+        .assert()
+        .code(0);
+    let report: Value =
+        serde_json::from_slice(&lint.get_output().stdout).expect("stdout is one JSON document");
+    let notice = &report["notices"][0];
+    assert_eq!(notice["code"], json!("input-excluded"), "{report}");
+    let message = notice["message"].as_str().expect("a message");
+
+    let explain = slopvac(dir.path())
+        .args(["lint", "--explain-config", "docs/a.md"])
+        .assert()
+        .code(0)
+        .stderr_eq("");
+    assert_eq!(
+        String::from_utf8_lossy(&explain.get_output().stdout),
+        format!("{message}\n")
+    );
+}
+
 #[test]
 fn explain_config_shows_a_nested_config_root_relative_to_the_working_directory() {
     let dir = project();
