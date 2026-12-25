@@ -657,7 +657,13 @@ fn switch_layer(
     let mut keys: BTreeSet<&String> = BTreeSet::new();
     for p in crate::legacy::PROFILES {
         // A 3.x-only rule: 2.x had none, and the legacy styles keep it off.
-        keys.extend(legacy.style(p).rules.keys().filter(|q| legacy.get(q).is_some()));
+        keys.extend(
+            legacy
+                .style(p)
+                .rules
+                .keys()
+                .filter(|q| legacy.get(q).is_some()),
+        );
     }
     keys.extend(config.layer.rules.keys());
     let mut rules = BTreeMap::new();
