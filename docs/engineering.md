@@ -97,7 +97,8 @@ Each heading names the crate or edge that a rule covers.
 
 - `slopvac-plugin-loader` loads the core plugin and the synced plugins.
 - It reads the lock and the store from `slopvac-plugins`, so it sits above that crate.
-- It finds each tree through `Store::installed_tree`: a directory that sync used in place is read from the project, with the hash the lock pins, and every other source from the store.
+- It finds each tree through `Store::installed_tree`: a directory that sync used in place is read from the project, and every other source from the store.
+- The lock pins the path of that directory and not its content, so the hash is that of the tree as it is now.
 - A path that does not exist, or that names something other than a directory, goes to the store.
 - A path that cannot be read is refused with `plugin-store-unreadable`.
 
