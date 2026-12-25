@@ -296,7 +296,7 @@ List inferred proper nouns and acronyms that are not terms yet; nothing is writt
 
 | Argument | Description |
 | --- | --- |
-| `<PATHS>` | Files or directories to read; a directory is walked as lint walks it, with each file's own config exclude list |
+| `<PATHS>` | Files or directories to read. A directory is walked as lint walks it, with each file's own config exclude list. The walk takes only Markdown, MDX, HTML, reStructuredText and plain text, not the binary containers or configured extensions that lint also reads |
 | `--min` | Only candidates seen at least N times |
 | `--accept` | Add this suggested spelling to the terms file |
 | `--files` | Terms file (default: .slopvac/terms.toml) |
