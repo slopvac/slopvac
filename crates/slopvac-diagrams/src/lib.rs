@@ -97,7 +97,7 @@ pub use signals::{
 };
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
-pub use signals::{paragraph_splits, prose_analyses};
+pub use signals::{label_word_reads, paragraph_splits, prose_analyses};
 pub use sink::{MAX_FRAGMENTS, MAX_IDENT_CHARS, MAX_RETAINED_BYTES};
 
 use std::ops::Range;
