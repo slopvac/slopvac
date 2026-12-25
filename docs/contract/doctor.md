@@ -83,7 +83,7 @@ The `error` text is one of these fixed messages. It holds no file content. `<lin
 | An `extends` budget is passed. | ``the `extends` chain is over its budget (line <line>)`` |
 | An `extends` entry names a plugin config that is not available. | ``an `extends` entry names a plugin config that is not available (line <line>)`` |
 
-A file that an `extends` entry names and that cannot be read for any reason but its size shows `cannot read the file`. An entry that is not `ok` also has a `code`: the code a run reports for the same failure, such as `config-invalid-type` or `config-extends-cycle`. It names the cause that the fixed message leaves out, holds no file content, and is absent from an `ok` entry. The text line ends with the code in brackets. `config.ok` is true when every source has status `ok`. A project with no source runs on the defaults, and `config.ok` is true.
+A file that an `extends` entry names and that cannot be read shows `file not found` when it does not exist, the size message when it is too large, and `cannot read the file` for any other cause. An entry that is not `ok` also has a `code`: the code a run reports for the same failure, such as `config-invalid-type` or `config-extends-cycle`. It names the cause that the fixed message leaves out, holds no file content, and is absent from an `ok` entry. A report from an earlier 3.0 build can lack it, so the schema keeps it optional; this build gives it on every entry that is not `ok`. The text line ends with the code in brackets. `config.ok` is true when every source has status `ok`. A project with no source runs on the defaults, and `config.ok` is true.
 
 ### 2.4 Plugins and trust
 
@@ -166,14 +166,14 @@ Each reviewer whose `model_set` is false adds the warning `doctor-reviewer-model
 
 ### 2.8 Revocation list
 
-`revocations` reports the cached revocation list in the state directory (threat-model.md, section 5.3). Doctor reads the cache only and never fetches the list, so live reachability is not part of the report. The read verifies the signed list against the release root compiled into the binary, as every spawn does. Doctor opens the cache without blocking first, so a path that is not a regular file is `invalid` and does not hang the report.
+`revocations` reports the cached revocation list in the state directory (threat-model.md, section 5.3). Doctor reads the cache only and never fetches the list, so live reachability is not part of the report. The read verifies the signed list against the release root compiled into the binary, as every spawn does. Doctor's own check opens the cache without blocking first, so a path that is not a regular file is `invalid` and does not hang that check. The load of each installed plugin (section 2.4) runs before it and reads the cache as a run does. A report from an earlier 3.0 build can lack the section, so the schema keeps it optional; this build always gives it, as an object.
 
 | Status | Meaning |
 |---|---|
 | `ok` | A list the release root signed, before its signed `expires`. |
 | `expired` | Such a list past its `expires`. A run uses it and prints a notice. |
 | `absent` | No list was ever fetched, or no state directory can be derived. |
-| `invalid` | The cache does not hold a list the release root signed, or is not a regular file. Every plugin spawn and every offline sync exits 2 until an online `slopvac plugins sync` replaces it, so it makes `ok` false. |
+| `invalid` | The cache does not hold a list the release root signed, or is not a regular file. Every plugin spawn and every offline sync exits 2 until a verified online refresh replaces it, so it makes `ok` false. The refresh refuses a damaged cache whose rollback floor is unusable too; `revocation-cache-invalid` in policies.md, section 3.5, gives the recovery. |
 
 `issued` and `expires` are the signed times of the list. `fetched_at` is the time of the fetch, which the cache keeps beside the list unsigned, for display only. `days_left` is the whole days from the run to `expires`, rounded down and negative once it has passed. All four are null without a list. `error` is a fixed message for `invalid` and null otherwise. The set of statuses can grow.
 

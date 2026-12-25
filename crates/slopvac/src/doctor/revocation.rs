@@ -38,6 +38,10 @@ impl CachedRevocations {
         // The cache reader of the plugins library opens the file as it stands, so a FIFO there
         // would block it. Doctor's bounded reader opens it without blocking first and stops
         // at anything but a regular file.
+        // A state path below a file is a cache the library cannot read, not a missing one.
+        if below_a_file(state_dir) {
+            return RevocationFacts::invalid();
+        }
         match super::read::read_bounded(&revocations.cache_file(), MAX_CACHE_PROBE_BYTES) {
             Ok(None) => return RevocationFacts::absent(),
             Ok(Some(_)) => {}
@@ -65,6 +69,14 @@ impl CachedRevocations {
     }
 }
 
+/// Whether the nearest existing ancestor of `dir`, `dir` included, is something other than a
+/// directory, so no file below it can be read.
+fn below_a_file(dir: &Path) -> bool {
+    dir.ancestors()
+        .find_map(|a| std::fs::metadata(a).ok())
+        .is_some_and(|meta| !meta.is_dir())
+}
+
 /// Whole days from `now` to `end`, both `YYYY-MM-DDTHH:MM:SSZ`, rounded down, so negative once
 /// `end` has passed. `None` when either is not such a time.
 fn days_until(end: &str, now: &str) -> Option<i64> {
@@ -89,6 +101,20 @@ mod tests {
         assert_eq!(days_until(end, "2026-12-11T23:59:59Z"), Some(0));
         assert_eq!(days_until(end, "2026-12-12T00:00:01Z"), Some(-1));
         assert_eq!(days_until("garbage", "2026-12-05T00:00:00Z"), None);
+    }
+
+    /// A state directory below a file holds no readable cache: `invalid`, as the plugins
+    /// library reads it, not `absent`.
+    #[test]
+    fn a_state_directory_below_a_file_is_an_invalid_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("file");
+        std::fs::write(&file, b"x").unwrap();
+        let probe = CachedRevocations::at("2026-12-05T00:00:00Z".to_owned());
+        let facts = probe.facts(Some(&file.join("slopvac"))).unwrap();
+        assert_eq!(facts.status, "invalid");
+        let missing = dir.path().join("missing/slopvac");
+        assert_eq!(probe.facts(Some(&missing)).unwrap().status, "absent");
     }
 
     #[test]

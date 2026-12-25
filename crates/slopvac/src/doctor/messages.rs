@@ -355,7 +355,7 @@ pub(super) enum Doctor {
     /// The revocation list cache does not verify or is not a regular file.
     #[code("cli-doctor-revocations-invalid")]
     #[text(
-        "the cached revocation list does not verify: run `slopvac plugins sync` online to replace it"
+        "the cached revocation list does not verify: run `slopvac plugins sync` online, and see `revocation-cache-invalid` in the error codes if it refuses"
     )]
     RevocationsInvalid,
     /// The revocation line with no list.
