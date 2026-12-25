@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import re
+import shlex
 import tomllib
 
 from tests.test_ci_routing import ROOT, load
@@ -51,13 +52,35 @@ def disagreements(pin_text: str, pyproject: dict, lock: dict) -> set[str]:
     return {name for name, version in found.items() if version != wanted or not wanted}
 
 
-def has_hashed_install(run: str) -> bool:
-    """True when one install command, joined across `\\` continuations, takes both flags."""
+def pip_install_commands(run: str) -> list[list[str]]:
+    """Each `pip install` command of a run script, split into arguments.
+
+    A `\\` continuation joins lines; a newline, `;`, `&&`, `||` or `|` ends a command.
+    """
     joined = re.sub(r"\\\n", " ", run)
-    return any(
-        f"-r {PIN_FILE}" in line and "--require-hashes" in line
-        for line in joined.splitlines()
-    )
+    commands = []
+    for part in re.split(r"\n|;|&&|\|\|?", joined):
+        try:
+            words = shlex.split(part)
+        except ValueError:
+            continue
+        for i in range(len(words) - 1):
+            if words[i].endswith("pip") and words[i + 1] == "install":
+                commands.append(words[i + 2 :])
+                break
+    return commands
+
+
+def has_hashed_install(run: str) -> bool:
+    """True when one install command takes `--require-hashes` and `-r <pin file>` exactly."""
+    for args in pip_install_commands(run):
+        wants_file = any(
+            flag in ("-r", "--requirement") and value == PIN_FILE
+            for flag, value in zip(args, args[1:])
+        )
+        if wants_file and "--require-hashes" in args:
+            return True
+    return False
 
 
 def jobs_without_hashed_install(workflow: dict, jobs: list[str]) -> list[str]:
@@ -123,10 +146,25 @@ def test_a_job_without_the_install_step_is_reported():
     assert jobs_without_hashed_install(unhashed, ["rust"]) == ["rust"]
 
 
+def _workflow_running(run: str) -> dict:
+    return {"jobs": {"rust": {"steps": [{"run": run}]}}}
+
+
 def test_the_two_flags_must_share_one_install_command():
-    split = f"pip install -r {PIN_FILE}\npip install --require-hashes other"
-    assert not has_hashed_install(split)
-    assert has_hashed_install(f"pip install --require-hashes \\\n  -r {PIN_FILE}")
+    first = f"pip install -r {PIN_FILE}"
+    second = "pip install --require-hashes other"
+    both = f"pip install --require-hashes \\\n  -r {PIN_FILE}"
+    split_runs = {
+        "newline": f"{first}\n{second}",
+        "semicolon": f"{first}; {second}",
+        "and-and": f"{first} && {second}",
+    }
+    for label, run in split_runs.items():
+        assert jobs_without_hashed_install(_workflow_running(run), ["rust"]) == ["rust"], label
+    assert jobs_without_hashed_install(_workflow_running(both), ["rust"]) == []
+    # A flag value is an exact argument, not a substring of another path.
+    lookalike = f"pip install --require-hashes -r {PIN_FILE}.bak"
+    assert jobs_without_hashed_install(_workflow_running(lookalike), ["rust"]) == ["rust"]
 
 
 def test_no_workflow_pins_docutils_inline():

@@ -114,7 +114,7 @@ To promote `X.Y.Z`:
 
 8. After the `vX.Y.Z` release publishes, test the Homebrew install before you announce the release. The Homebrew job of `release.yml` ends by opening the `ciwf/slopvac-X.Y.Z` pull request on the tap, and the tap serves the new version only once that pull request merges:
    1. Land the tap pull request with `delivery_land`, for a release the owner cut.
-   2. Dispatch the smoke test with the tag, and replace `vX.Y.Z` with the stable tag:
+   2. Dispatch the smoke test with the tag. The tap does not send its merge event yet, so no run starts on its own; once it does, use that run and dispatch only when none appears. Replace `vX.Y.Z` with the stable tag:
 
       ```sh
       gh workflow run release-smoke-homebrew.yml -f tag=vX.Y.Z
