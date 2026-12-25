@@ -93,6 +93,8 @@ pub struct LoadedConfig {
     pub files: Vec<Arc<ConfigFile>>,
     dependencies: Vec<PathBuf>,
     exclude: Gitignore,
+    /// The `exclude` of each config that encloses this one, nearest first, with its root.
+    outer: Vec<(PathBuf, Gitignore)>,
 }
 
 impl LoadedConfig {
@@ -225,20 +227,41 @@ impl LoadedConfig {
             files: Vec::new(),
             dependencies: Vec::new(),
             exclude: Gitignore::empty(),
+            outer: Vec::new(),
         }
     }
 
-    /// The `exclude` pattern, as the config states it, that puts `rel` outside the lint run, or
-    /// `None` when none does. A path outside the root is never excluded.
+    /// This config with the `exclude` of `enclosing` and of every config that encloses it, so
+    /// an exclusion of an outer config reaches the files under this one.
+    #[must_use]
+    pub fn with_enclosing(mut self, enclosing: &LoadedConfig) -> Self {
+        self.outer.push((enclosing.root.clone(), enclosing.exclude.clone()));
+        self.outer.extend(enclosing.outer.iter().cloned());
+        self
+    }
+
+    /// The `exclude` pattern, as a config states it, that puts `rel` outside the lint run, or
+    /// `None` when none does. The config itself is asked first, then each enclosing config,
+    /// nearest first: an enclosing exclusion cannot be undone from below. A path outside the
+    /// root is never excluded.
     #[must_use]
     pub fn excluded_by(&self, rel: &Path) -> Option<String> {
         if !is_under_root(rel) {
             return None;
         }
-        match self.exclude.matched_path_or_any_parents(rel, false) {
+        let hit = |matcher: &Gitignore, rel: &Path| match matcher
+            .matched_path_or_any_parents(rel, false)
+        {
             ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
             _ => None,
-        }
+        };
+        hit(&self.exclude, rel).or_else(|| {
+            let absolute = self.root.join(rel);
+            self.outer.iter().find_map(|(root, matcher)| {
+                let inner = absolute.strip_prefix(root).ok()?;
+                hit(matcher, inner)
+            })
+        })
     }
 
     /// The directory of the project config, which its project files such as
@@ -249,15 +272,12 @@ impl LoadedConfig {
         (!self.files.is_empty()).then_some(self.root.as_path())
     }
 
-    /// Whether `rel`, a path relative to the project root, is outside the lint run. A path
-    /// outside the root is never excluded.
+    /// Whether `rel`, a path relative to the project root, is outside the lint run, by this
+    /// config's `exclude` or by that of an enclosing config. A path outside the root is never
+    /// excluded.
     #[must_use]
     pub fn is_excluded(&self, rel: &Path) -> bool {
-        is_under_root(rel)
-            && self
-                .exclude
-                .matched_path_or_any_parents(rel, false)
-                .is_ignore()
+        self.excluded_by(rel).is_some()
     }
 }
 
@@ -457,6 +477,7 @@ fn load_from(
             files,
             dependencies,
             exclude,
+            outer: Vec::new(),
         },
         reads,
     ))

@@ -21,6 +21,8 @@ pub struct Discovery<'p> {
     presets: &'p dyn Presets,
     found: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
     loaded: Mutex<HashMap<PathBuf, Arc<LoadedConfig>>>,
+    /// The configs that discovery found, each with the `exclude` of its enclosing configs.
+    enclosed: Mutex<HashMap<PathBuf, Arc<LoadedConfig>>>,
     /// The loads that failed, by config path, so a rejected config and its `extends` chain are
     /// read once per run however many documents sit under it.
     failed: Mutex<HashMap<PathBuf, ConfigError>>,
@@ -40,6 +42,7 @@ impl<'p> Discovery<'p> {
             presets,
             found: Mutex::default(),
             loaded: Mutex::default(),
+            enclosed: Mutex::default(),
             failed: Mutex::default(),
             legacy: Mutex::default(),
             upgrade: UpgradeHelp::default(),
@@ -68,7 +71,18 @@ impl<'p> Discovery<'p> {
         let label = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        self.load_cached(path, &label).map(Some)
+        let config = self.load_cached(path.clone(), &label)?;
+        if let Some(wrapped) = lock(&self.enclosed).get(&path) {
+            return Ok(Some(Arc::clone(wrapped)));
+        }
+        // The `exclude` of every enclosing config reaches this config's files. An enclosing
+        // config that fails to load has no known `exclude`, so it adds none.
+        let wrapped = match self.enclosing(&path) {
+            Ok(Some(outer)) => Arc::new(config.as_ref().clone().with_enclosing(&outer)),
+            _ => config,
+        };
+        lock(&self.enclosed).insert(path, Arc::clone(&wrapped));
+        Ok(Some(wrapped))
     }
 
     /// The path of the config that applies to files in `dir`, found as [`Discovery::nearest`]

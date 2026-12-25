@@ -196,7 +196,7 @@ The JSON form is the document of `explain-config.schema.json`:
 5. Only the nearest config applies. A parent config does not merge in on its own. Use `extends` to inherit.
 6. `--config <path>` skips discovery and applies that one file to every file in the run. Its directory is the root for globs.
 7. Input from `--stdin` uses the nearest config of the working directory.
-8. A config pattern in `exclude`, `files` or a negated form matches the path relative to the directory of the nearest config. A file outside that directory matches no override. The 2.x fallback to the bare file name is removed.
+8. A config pattern in `exclude`, `files` or a negated form matches the path relative to the directory of the nearest config. A file outside that directory matches no override. The 2.x fallback to the bare file name is removed. The `exclude` of every config that encloses the nearest config (the nearest config of each directory above it, up to the ceiling of rule 3) also applies, matched against the path relative to that config's own directory. An enclosing `exclude` reaches the files under a nested config, including a directory that holds its own `slopvac.toml`, and the nested config cannot undo it: a `!` pattern or a longer `exclude` in the nested config removes only what that config's own list excluded.
 9. Path values for files (`terms.files`, `terms.blocklists`, a local `plugins` source, `extends`) are relative to the file that holds the value.
 10. The walk finds only `slopvac.toml`. A `.slopvac.toml` file or a `[tool.slopvac]` table that the walk meets is a 2.x config and is rejected (section 5).
 11. A `pyproject.toml` that the walk meets is parsed to look for `[tool.slopvac]`. When the TOML parser itself fails on it, whatever the file holds, the walk stops with a `config-parse` error: slopvac cannot tell whether the file holds a 2.x config. The error is a parser failure, not a syntax error in the file. A `pyproject.toml` that is malformed TOML is still ignored and the walk goes on, so a parent `slopvac.toml` still applies.
@@ -218,7 +218,7 @@ Resolution is cached per directory, so a run over many files reads each config o
 - An entry is a path relative to the extending file, or `<plugin>:<name>` for a config that a plugin ships.
 - An extended file is a v3 config. It must carry `schema_version = 3`. It may extend others.
 - A cycle is an error that names the chain: `config-extends-cycle`.
-- The nearest config decides `exclude` globs and override globs, wherever the pattern was written.
+- The nearest config decides override globs, wherever the pattern was written. It decides `exclude` globs together with every enclosing config (section 2, rule 8): a file is excluded when any of them excludes it.
 
 ### 2.2 Command preflight
 

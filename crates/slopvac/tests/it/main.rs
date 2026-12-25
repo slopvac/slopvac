@@ -157,6 +157,7 @@ mod migrate_sanitize;
 mod migrate_settings;
 mod migrate_synced_genres;
 mod migration_e2e;
+mod enclosing_exclude;
 mod nested_config_failure;
 mod network_sandbox;
 mod no_internal_ids;
