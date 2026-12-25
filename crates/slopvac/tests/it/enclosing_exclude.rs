@@ -125,3 +125,16 @@ fn a_root_exclude_reaches_a_nested_config_linked_from_outside() {
     let named = report(dir.path(), "sub/e.md");
     assert_named_excluded(&named, "sub/e.md");
 }
+
+/// A named file whose nearest config fails to load, dropped by an exclusion above a valid
+/// config between, gets the same `input-excluded` notice as when its config loads.
+#[test]
+fn a_named_file_under_a_failed_config_gets_the_notice_of_the_root_exclude() {
+    let dir = project("schema_version = 3\n");
+    let deep = dir.path().join("sub/deep");
+    fs::create_dir(&deep).unwrap();
+    fs::write(deep.join("slopvac.toml"), "schema_version = = 3\n").unwrap();
+    fs::write(deep.join("e.md"), "# E\n\nText here.\n").unwrap();
+    let named = report(dir.path(), "sub/deep/e.md");
+    assert_named_excluded(&named, "sub/deep/e.md");
+}

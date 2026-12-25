@@ -102,10 +102,9 @@ impl<'a> Walk<'a> {
             },
             Ok(None) => return false,
         };
-        let Ok(Some(config)) = self.discovery.enclosing(&nearest) else {
-            return false;
-        };
-        excludes(&config, absolute)
+        self.discovery
+            .enclosing_excluded_by(&nearest, absolute)
+            .is_some()
     }
 }
 

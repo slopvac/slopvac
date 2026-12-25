@@ -120,25 +120,24 @@ impl<'p> Discovery<'p> {
         chain
     }
 
+    /// The `exclude` pattern of a config that encloses the config file at `nearest` and covers
+    /// `document`, an absolute path, or `None` when none does. It decides the files of a
+    /// `nearest` that fails to load, whose own `exclude` is unknown: each config above it is
+    /// asked, nearest first, past any that fails to load too.
+    #[must_use]
+    pub fn enclosing_excluded_by(&self, nearest: &Path, document: &Path) -> Option<String> {
+        self.enclosing_chain(nearest).iter().find_map(|config| {
+            let rel = document.strip_prefix(&config.root).ok()?;
+            config.excluded_by(rel)
+        })
+    }
+
     /// The path of the config that applies to files in `dir`, found as [`Discovery::nearest`]
     /// finds it but not loaded.
     pub fn nearest_path(&self, dir: &Path) -> Result<Option<PathBuf>, ConfigError> {
         let dir = fs::canonicalize(dir)
             .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
         self.find(&dir)
-    }
-
-    /// The config that encloses the config file at `nearest`: the nearest config of the
-    /// directory above it, found by the walk that found `nearest`. `None` when the directory of
-    /// `nearest` is a ceiling, where that walk ends, so no lookup crosses it.
-    pub fn enclosing(&self, nearest: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
-        let Some(dir) = nearest.parent() else {
-            return Ok(None);
-        };
-        match dir.parent() {
-            Some(outer) if !self.is_ceiling(dir) => self.nearest(outer),
-            _ => Ok(None),
-        }
     }
 
     /// Whether the walk ends at `dir`, a canonical directory.

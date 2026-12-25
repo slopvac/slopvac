@@ -354,16 +354,13 @@ impl Run {
         self.notices.extend(ignored);
     }
 
-    /// Record a named input that the config's `exclude` covers. A named file of a hook-mapped
-    /// kind is skipped with its reason (hook wiring design, section 2); any other gets an info
-    /// notice that names the pattern. A walked file is dropped silently.
-    fn named_excluded(&mut self, shown: &str, extracted: bool, config: &LoadedConfig, rel: &Path) {
+    /// Record a named input that the `exclude` pattern `pattern` covers. A named file of a
+    /// hook-mapped kind is skipped with its reason (hook wiring design, section 2); any other
+    /// gets an info notice that names the pattern. A walked file is dropped silently.
+    fn named_excluded(&mut self, shown: &str, extracted: bool, pattern: String) {
         if extracted {
             self.skip_unsupported(shown, &slopvac_engine::discover::excluded_reason());
         }
-        let Some(pattern) = config.excluded_by(rel) else {
-            return;
-        };
         let text = EngineMessage::InputExcluded {
             shown: shown.to_owned(),
             pattern,
@@ -674,12 +671,16 @@ impl Configs<'_> {
         }
     }
 
-    /// The config that encloses the config file `nearest`, below the walk's ceiling; the
-    /// `--config` file when one is given.
-    fn enclosing(&self, nearest: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
+    /// The `exclude` pattern of a config that encloses the config file `nearest`, below the
+    /// walk's ceiling, that covers the absolute `document`; of the `--config` file when one is
+    /// given.
+    fn enclosing_excluded_by(&self, nearest: &Path, document: &Path) -> Option<String> {
         match &self.explicit {
-            Some(config) => Ok(Some(Arc::clone(config))),
-            None => self.discovery.enclosing(nearest),
+            Some(config) => document
+                .strip_prefix(&config.root)
+                .ok()
+                .and_then(|rel| config.excluded_by(rel)),
+            None => self.discovery.enclosing_excluded_by(nearest, document),
         }
     }
 }
@@ -1677,7 +1678,7 @@ impl Collector<'_> {
     ) -> Option<Item> {
         let canonical = resolved.path.clone();
         let shown = self.shower.shown(&file.path, resolved.canonical.as_deref());
-        let config = config_or_skip(self.configs, self.request, &canonical, run).ok()?;
+        let config = config_or_skip(self.configs, self.request, &canonical, file, &shown, run).ok()?;
         // Exclusions apply first, whether the config was found or named with `--config`,
         // so an excluded file is never read, parsed or reported.
         if excluded(config.as_ref(), file, &shown, run) {
@@ -1714,11 +1715,11 @@ fn excluded(
     let Some((loaded, rel)) = config else {
         return false;
     };
-    if !loaded.is_excluded(rel) {
+    let Some(pattern) = loaded.excluded_by(rel) else {
         return false;
-    }
+    };
     if file.named {
-        run.named_excluded(shown, file.kind == FileKind::Extracted, loaded, rel);
+        run.named_excluded(shown, file.kind == FileKind::Extracted, pattern);
     }
     true
 }
@@ -1839,20 +1840,27 @@ fn config_for(
     config_for_file(configs, root, file).map_err(|e| config_error(&e, root))
 }
 
-/// The config of `file`, or `Err` when its config does not load: that failure stops the
-/// documents under the config, not the run. The enclosing config's `exclude` still drops them
-/// first, as it drops them when the config loads, and a dropped file reports nothing.
+/// The config of `path`, the canonical path of `file`, or `Err` when its config does not load:
+/// that failure stops the documents under the config, not the run. The enclosing configs'
+/// `exclude` still drops them first, as it drops them when the config loads: a dropped file
+/// reports no failure, and a named one gets the notice of [`Run::named_excluded`].
 fn config_or_skip(
     configs: &Configs<'_>,
     request: &LintRequest,
-    file: &Path,
+    path: &Path,
+    file: &DiscoveredFile,
+    shown: &str,
     run: &mut Run,
 ) -> Result<Option<(Arc<LoadedConfig>, PathBuf)>, ()> {
-    match config_for_file(configs, &request.root, file) {
+    match config_for_file(configs, &request.root, path) {
         Ok(config) => Ok(config),
         Err(err) => {
-            if !excluded_by_enclosing(configs, &request.root, file) {
-                run.config_failed(&err, &request.root);
+            match excluded_by_enclosing(configs, &request.root, path) {
+                Some(pattern) if file.named => {
+                    run.named_excluded(shown, file.kind == FileKind::Extracted, pattern);
+                }
+                Some(_) => {}
+                None => run.config_failed(&err, &request.root),
             }
             Err(())
         }
@@ -1880,12 +1888,13 @@ fn config_for_file(
     }))
 }
 
-/// Whether the config that encloses the nearest config of `file` excludes `file`. It is the
-/// fallback for a nearest config that fails to load: that config's own `exclude` is unknown,
-/// so only the enclosing one can drop the file. The lookup stops at the ceiling of the walk
-/// (config.md, section 2, rule 3): a failed config at a repository root or at the home
-/// directory has no enclosing config, so its failure is reported.
-fn excluded_by_enclosing(configs: &Configs<'_>, root: &Path, file: &Path) -> bool {
+/// The `exclude` pattern of a config that encloses the nearest config of `file` and covers
+/// `file`, or `None` when none does. It is the fallback for a nearest config that fails to
+/// load: that config's own `exclude` is unknown, so only the enclosing ones can drop the file.
+/// The lookup stops at the ceiling of the walk (config.md, section 2, rule 3): a failed config
+/// at a repository root or at the home directory has no enclosing config, so its failure is
+/// reported.
+fn excluded_by_enclosing(configs: &Configs<'_>, root: &Path, file: &Path) -> Option<String> {
     let absolute = if file.is_absolute() {
         file.to_path_buf()
     } else {
@@ -1896,16 +1905,11 @@ fn excluded_by_enclosing(configs: &Configs<'_>, root: &Path, file: &Path) -> boo
         Ok(Some(nearest)) => nearest,
         Err(err) => match err.source_file() {
             Some(file) => file.to_path_buf(),
-            None => return false,
+            None => return None,
         },
-        Ok(None) => return false,
+        Ok(None) => return None,
     };
-    let Ok(Some(config)) = configs.enclosing(&nearest) else {
-        return false;
-    };
-    absolute
-        .strip_prefix(&config.root)
-        .is_ok_and(|rel| config.is_excluded(rel))
+    configs.enclosing_excluded_by(&nearest, &absolute)
 }
 
 /// One problem in a document's `slopvac:` block, worded without the document's values.
