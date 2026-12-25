@@ -98,7 +98,6 @@ mod sanitize;
 mod scratch;
 mod sdk_hooks;
 mod sign;
-mod spawn_lint;
 mod sync;
 mod sync_git;
 mod teardown;
