@@ -17,7 +17,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use cap_std::ambient_authority;
 use signed_fixture::Key;
+use slopvac_plugins::author::{self, Subject};
+use slopvac_plugins::sync::ARTIFACT_TYPE_DATA;
 
 const TO: &str = "oci://ghcr.io/acme/slopvac-acme";
 /// 2023-11-14T22:13:20Z.
@@ -120,6 +123,45 @@ impl Sandbox {
             .code(0);
         let statement = fs::read(self.work().join("acme/target/plugin/statement.json")).unwrap();
         fs::write(self.work().join("acme.minisig"), signer.sign(&statement)).unwrap();
+    }
+
+    /// The layout of a data plugin `acme` 1.0.0 whose manifest declares `slopvac_api = api`,
+    /// signed by `key`. `plugins build` refuses such a manifest, so the layout is written with
+    /// the library that builds it, as a publisher outside slopvac would write it.
+    fn signed_with_api(&self, key: &Key, api: u64) {
+        let manifest = format!(
+            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = {api}\nkind = \"data\"\n"
+        );
+        let files: std::collections::BTreeMap<String, Vec<u8>> = [
+            ("slopvac-plugin.toml", manifest.as_bytes()),
+            ("pack.toml", b"id = \"acme\"\n"),
+        ]
+        .into_iter()
+        .map(|(path, data)| (path.to_owned(), data.to_vec()))
+        .collect();
+        let key_id = key.public().key_id();
+        let unsigned = author::unsigned(
+            &Subject::new(
+                "acme",
+                "1.0.0",
+                "acme",
+                ARTIFACT_TYPE_DATA,
+                &key_id,
+                "2023-11-14T22:13:20Z",
+            ),
+            author::pack_layer(&files).unwrap(),
+        );
+        fs::create_dir_all(self.work().join("acme")).unwrap();
+        let plugin =
+            cap_std::fs::Dir::open_ambient_dir(self.work().join("acme"), ambient_authority())
+                .unwrap();
+        let written = unsigned.write_layout(&plugin, "1.0.0", TO).unwrap();
+        assert_eq!(written.leftover, None);
+        fs::write(
+            self.work().join("acme.minisig"),
+            key.sign(&unsigned.statement),
+        )
+        .unwrap();
     }
 
     /// Pin `key` for the namespace `acme` on the default registry.
@@ -231,6 +273,44 @@ fn a_signature_that_a_consumer_accepts_gets_as_far_as_the_network() {
         .stderr_starts("error[offline-network-needed]: ")
         .stderr_has("plugins publish");
     assert!(ran.out.is_empty(), "{}", ran.out);
+}
+
+/// A signed artifact whose manifest declares a `slopvac_api` past the largest value a lock holds
+/// is refused with `plugin-api-unsupported`, whose text names the API and says that nothing was
+/// published, and an online run opens no connection. The text is the publish sentence, not the
+/// path-free fallback that withholds the detail behind the code.
+#[test]
+fn publish_of_an_api_over_the_cap_names_the_api_and_opens_no_connection() {
+    let sandbox = Sandbox::new();
+    let key = Key::primary();
+    sandbox.signed_with_api(&key, 4_294_967_296);
+    sandbox.pin(&key);
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    proxy.set_nonblocking(true).unwrap();
+    let url = format!("http://{}", proxy.local_addr().unwrap());
+    let ran = sandbox.slopvac_with(
+        &[
+            "plugins",
+            "publish",
+            "acme",
+            "--to",
+            TO,
+            "--signature",
+            "acme.minisig",
+        ],
+        &[
+            ("HTTPS_PROXY", &url),
+            ("https_proxy", &url),
+            ("ALL_PROXY", &url),
+        ],
+    );
+    let ran = ran
+        .code(2)
+        .stderr_starts("error[plugin-api-unsupported]: ")
+        .stderr_has("extension API 4294967296")
+        .stderr_has("nothing was published");
+    assert!(ran.out.is_empty(), "{}", ran.out);
+    assert!(proxy.accept().is_err(), "publish opened a connection");
 }
 
 /// The layout's own record of its repository is not trusted, because the signature does not

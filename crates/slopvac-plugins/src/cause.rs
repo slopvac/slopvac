@@ -159,6 +159,8 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
         | SyncError::ManifestMismatch { .. }
         | SyncError::ManifestNoKind { .. }
         | SyncError::ManifestNotUtf8 { .. }
+        // The id, the version and the API number that the publisher's own manifest declares.
+        | SyncError::ApiUnsupportedPublish { .. }
         | SyncError::DigestMismatch { .. }
         | SyncError::Revoked { .. }
         | SyncError::LockMismatch(_)
