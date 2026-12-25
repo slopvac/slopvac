@@ -601,11 +601,12 @@ pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
 /// budget (`rules-budget-exceeded`), the same way [`budget_data`] reports them for a config
 /// budget. `None` for any other [`slopvac_plugin_loader::SyncedError`].
 ///
-/// `data.path` is the plugin tree the load read, shown through [`redact::shown_path`]: relative
-/// to `root` when the tree sits under it, as a directory that sync used in place does, or as a
+/// `data.path` is the directory or file the refusal names, shown through [`redact::shown_path`]:
+/// relative to `root` when it sits under it, as a directory that sync used in place does, or as a
 /// plugin store under `XDG_DATA_HOME` does when that points inside the project; otherwise
-/// `<external>/<directory name>`, as for a store tree in the default data directory. A refusal
-/// with no tree, which only a pack no directory holds can give, writes none.
+/// `<external>/<name>`, where the name is the directory's own for a store tree in the default
+/// data directory, or the file name for a rule-entries refusal that points at a rule file. A
+/// refusal with no tree, which only a pack no directory holds can give, writes none.
 pub(crate) fn synced_budget_data(
     err: &slopvac_plugin_loader::SyncedError,
     root: &Path,
