@@ -16,7 +16,7 @@ exit: Some(2)
               },
               "level": "warning",
               "message": {
-                "text": "not valid TOML: unclosed table, expected `]`\n --> empty/slopvac.toml:2:7"
+                "text": "not valid TOML: unclosed table, expected `]` --> empty/slopvac.toml:2:7"
               }
             },
             {
@@ -25,7 +25,7 @@ exit: Some(2)
               },
               "level": "warning",
               "message": {
-                "text": "not valid TOML: unclosed table, expected `]`\n --> s1/slopvac.toml:2:7"
+                "text": "not valid TOML: unclosed table, expected `]` --> s1/slopvac.toml:2:7"
               }
             },
             {

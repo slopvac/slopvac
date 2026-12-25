@@ -511,14 +511,17 @@ fn redact_quoted(text: &str, root: &Path) -> String {
 /// the user's own text, paths included.
 ///
 /// `esc` escapes the untrusted parts: the message and help quote the user's own values, and
-/// the pointer holds the file's name. The layout newlines and the `error[..]` prefixes are
-/// ours and stay.
+/// the pointer holds the file's name. The layout separators and the `error[..]` prefixes are
+/// ours and stay: `layout` puts each part on its own line for stderr, or on one line for a
+/// report notice.
 fn describe_rejected(
     rejected: &slopvac_config::Rejected,
     file: &str,
     root: &Path,
     esc: &dyn Fn(&str) -> String,
+    layout: Layout,
 ) -> String {
+    let (pointer, help, next) = layout.separators();
     rejected
         .diagnostics
         .iter()
@@ -543,22 +546,47 @@ fn describe_rejected(
                 None => SeverityMessage::LocationFile { file: esc(file) },
             };
             text.push_str(&esc(&redact_quoted(&d.message, root)));
-            text.push_str("\n ");
+            text.push_str(pointer);
             text.push_str(&slopvac_messages::render(&place));
-            if let Some(help) = &d.help {
-                text.push('\n');
+            if let Some(help_text) = &d.help {
+                text.push_str(help);
                 text.push_str(&slopvac_messages::render(&SeverityMessage::Help));
                 text.push(' ');
-                text.push_str(&esc(&redact_quoted(help, root)));
+                text.push_str(&esc(&redact_quoted(help_text, root)));
             }
             text
         })
         .collect::<Vec<_>>()
-        .join("\n")
+        .join(next)
+}
+
+/// Where the parts of a refused config's description go.
+#[derive(Clone, Copy)]
+enum Layout {
+    /// Each pointer and help on a line of its own, as stderr shows a diagnostic.
+    Lines,
+    /// Everything on one line, as a report notice carries it: the notice's `path` names the
+    /// file, and a text report prints the notice on one line (lint-report.md).
+    Flat,
+}
+
+impl Layout {
+    /// The separators before the pointer, before the help and between two diagnostics.
+    fn separators(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Layout::Lines => ("\n ", "\n", "\n"),
+            Layout::Flat => (" ", "; ", "; "),
+        }
+    }
 }
 
 /// The text of a refused config, with `esc` applied to every untrusted part.
-fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) -> String {
+fn config_message(
+    err: &ConfigError,
+    root: &Path,
+    esc: &dyn Fn(&str) -> String,
+    layout: Layout,
+) -> String {
     match err {
         ConfigError::Rejected(rejected) => {
             // The label inside the error is relative to the config's own directory, which
@@ -566,7 +594,7 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
             let file = err
                 .source_file()
                 .map_or_else(|| rejected.file.clone(), |f| redact::shown_path(f, root));
-            describe_rejected(rejected, &file, root, esc)
+            describe_rejected(rejected, &file, root, esc, layout)
         }
         ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } => {
             // The path is the label the caller gave, which may be absolute. Discovery labels
@@ -586,8 +614,10 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
 }
 
 pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
-    let message = config_message(err, root, &|text| line(text));
-    let raw = config_message(err, root, &str::to_owned);
+    let message = config_message(err, root, &|text| line(text), Layout::Lines);
+    // The notice is one line: a text report prints it as `notice[<code>]: <message>`, where
+    // a newline would show as an escape.
+    let raw = config_message(err, root, &str::to_owned, Layout::Flat);
     let mut error = CliError::from_text(err.code().as_str(), message).with_report_message(&raw);
     // The notice names the config file as a user can find it: relative to the root, or
     // `<external>/<name>` outside it (config.md, section 1.4.1).

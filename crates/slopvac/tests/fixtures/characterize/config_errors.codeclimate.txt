@@ -7,8 +7,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "config-parse",
-    "description": "not valid TOML: unclosed table, expected `]`  --> empty/slopvac.toml:2:7",
-    "fingerprint": "1cc456a0eaf306ff",
+    "description": "not valid TOML: unclosed table, expected `]` --> empty/slopvac.toml:2:7",
+    "fingerprint": "aa7d3b2d71d61631",
     "location": {
       "lines": {
         "begin": 1,
@@ -24,8 +24,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "config-parse",
-    "description": "not valid TOML: unclosed table, expected `]`  --> s1/slopvac.toml:2:7",
-    "fingerprint": "0602b87ce61290f7",
+    "description": "not valid TOML: unclosed table, expected `]` --> s1/slopvac.toml:2:7",
+    "fingerprint": "0ec866466b94d787",
     "location": {
       "lines": {
         "begin": 1,

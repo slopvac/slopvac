@@ -16,10 +16,8 @@ exit: Some(2)
 <p class="fail"><strong>FAIL</strong> &mdash; 3 documents, 0 findings (0 errors, 0 warnings, 0 suggestions), score 100.0. slopvac [VERSION].</p>
 <section class="panel"><h2>Notices</h2>
 <ul>
-<li>warning <code>config-parse</code>: not valid TOML: unclosed table, expected `]`
- --&gt; empty/slopvac.toml:2:7</li>
-<li>warning <code>config-parse</code>: not valid TOML: unclosed table, expected `]`
- --&gt; s1/slopvac.toml:2:7</li>
+<li>warning <code>config-parse</code>: not valid TOML: unclosed table, expected `]` --&gt; empty/slopvac.toml:2:7</li>
+<li>warning <code>config-parse</code>: not valid TOML: unclosed table, expected `]` --&gt; s1/slopvac.toml:2:7</li>
 <li>warning <code>config-unknown-key</code>: g1a.md:4:3: /slopvac</li>
 <li>warning <code>config-unknown-key</code>: g1c.md:4:3: /slopvac</li>
 <li>warning <code>config-unknown-key</code>: g2/b.md:4:3: /slopvac</li>
