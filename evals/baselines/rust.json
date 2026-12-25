@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "345fa557646c9b8cccb247f6a0c3f4a7aac38106",
+  "commit": "23658a8ab8d08140a0c2c3f2a8997ea1c1687b9b",
   "manifest_sha256": "b6f5450e4a569f257a9d11343071b4d0be303f9317e7aa2d98094b9307f40596",
   "human_words": 395045,
   "rules": {
@@ -208,7 +208,7 @@
       "human_findings": 14
     },
     "core:ai-tells-formatting.title-case-heading": {
-      "human_findings": 511
+      "human_findings": 452
     },
     "core:ai-tells-register.anthropomorphised-justification-core": {
       "recall": {
@@ -446,7 +446,7 @@
       "human_findings": 0
     },
     "core:docs-discipline.history-internal-reference": {
-      "human_findings": 466
+      "human_findings": 37
     },
     "core:docs-discipline.history-narration": {
       "recall": {
@@ -497,7 +497,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 90
+      "human_findings": 91
     },
     "core:orwell.not-un": {
       "recall": {
@@ -637,13 +637,13 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 1333
+      "human_findings": 1148
     },
     "core:prose-craft.gerund-heading": {
       "human_findings": 74
     },
     "core:prose-craft.hyphens": {
-      "human_findings": 21
+      "human_findings": 19
     },
     "core:prose-craft.latinisms": {
       "recall": {
@@ -657,7 +657,7 @@
       "human_findings": 384
     },
     "core:prose-craft.link-text": {
-      "human_findings": 156
+      "human_findings": 50
     },
     "core:prose-craft.misnomer": {
       "human_findings": 2
@@ -671,7 +671,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 16
+      "human_findings": 11
     },
     "core:prose-craft.optional-plural": {
       "human_findings": 23
@@ -688,7 +688,7 @@
       "human_findings": 41
     },
     "core:prose-craft.plural-abbreviation": {
-      "human_findings": 9
+      "human_findings": 3
     },
     "core:prose-craft.politeness": {
       "recall": {
@@ -699,7 +699,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 173
+      "human_findings": 151
     },
     "core:prose-craft.redundancy": {
       "human_findings": 5
@@ -727,7 +727,7 @@
       "human_findings": 55
     },
     "core:prose-craft.sentence-length": {
-      "human_findings": 432
+      "human_findings": 420
     },
     "core:prose-craft.spacing": {
       "recall": {
@@ -744,10 +744,10 @@
       "human_findings": 224
     },
     "core:prose-craft.versions": {
-      "human_findings": 23
+      "human_findings": 14
     },
     "core:prose-craft.wordiness": {
-      "human_findings": 269
+      "human_findings": 266
     },
     "core:prose-discipline.bidirectional-hedge": {
       "human_findings": 13
@@ -772,7 +772,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 52
+      "human_findings": 50
     },
     "core:prose-discipline.marketing-lexicon": {
       "recall": {
@@ -951,7 +951,7 @@
       "human_findings": 0
     },
     "core:prose-inflation.vague-quantifier": {
-      "human_findings": 269
+      "human_findings": 240
     },
     "core:prose-promotion.promotional-adjective-noun": {
       "recall": {
@@ -1030,7 +1030,7 @@
       "human_findings": 18
     },
     "core:ste-descriptive.sentence-too-long-descriptive": {
-      "human_findings": 1407
+      "human_findings": 1386
     },
     "core:ste-nouns.multiword-noun-too-long": {
       "human_findings": 670
@@ -1077,7 +1077,7 @@
         "hits": 0,
         "n": 5
       },
-      "human_findings": 120
+      "human_findings": 105
     },
     "core:ste-practices.phrasal-verb": {
       "recall": {
@@ -1119,13 +1119,13 @@
       "human_findings": 64
     },
     "core:ste-procedural.instruction-not-imperative": {
-      "human_findings": 490
+      "human_findings": 492
     },
     "core:ste-procedural.multiple-instructions-per-sentence": {
       "human_findings": 70
     },
     "core:ste-procedural.sentence-too-long-procedural": {
-      "human_findings": 158
+      "human_findings": 157
     },
     "core:ste-punctuation.colon-terminates-sentence-for-count": {
       "human_findings": 218
@@ -1167,7 +1167,7 @@
       "human_findings": 2
     },
     "core:ste-sentences.complex-text-not-in-vertical-list": {
-      "human_findings": 440
+      "human_findings": 439
     },
     "core:ste-sentences.missing-article-or-determiner": {
       "human_findings": 35
@@ -1185,7 +1185,7 @@
       "human_findings": 106
     },
     "core:ste-verbs.passive-voice": {
-      "human_findings": 3202
+      "human_findings": 3201
     },
     "core:ste-verbs.verb-form-not-listed": {
       "recall": {

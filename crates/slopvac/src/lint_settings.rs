@@ -1088,29 +1088,19 @@ impl DocumentBlocks {
     #[must_use]
     pub fn read(text: &str, shown: &str, kind: Kind, config: Option<&LoadedConfig>) -> Self {
         let policy = config.map_or_else(Policy::core, Policy::from_config);
-        let front_matter = if kind == Kind::Html {
-            FrontMatterRead::default()
-        } else {
-            slopvac_config::frontmatter::read(text, shown, &policy)
-        };
+        let front_matter = kind != Kind::Html;
+        let blocks = slopvac_config::document::Blocks::read(text, shown, front_matter, &policy);
         Self {
-            front_matter,
-            directives: slopvac_config::directives::read(text, shown, &policy),
+            front_matter: blocks.front_matter,
+            directives: blocks.directives,
         }
     }
 
-    /// The genre the document declares for itself. An inline directive outranks the front
-    /// matter, as the layers do (docs/contract/config.md, section 1.1).
+    /// The genre the document declares for itself
+    /// ([`slopvac_config::document::declared_genre`]).
     #[must_use]
     pub fn declared_genre(&self) -> Option<String> {
-        [&self.directives, &self.front_matter]
-            .iter()
-            .find_map(|read| {
-                read.settings
-                    .iter()
-                    .rfind(|s| s.path == ["genre"])
-                    .and_then(|s| s.value.as_str().map(str::to_owned))
-            })
+        slopvac_config::document::declared_genre(&self.front_matter, &self.directives)
     }
 }
 
