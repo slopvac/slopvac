@@ -1,8 +1,9 @@
 //! The `config` section of `slopvac doctor`: every file the command preflight resolved, each
 //! with a status and a fixed message (docs/contract/doctor.md, section 2.3).
 //!
-//! The loader checks each file in full before it reads the files that file extends, so every
-//! file it reached before a failure is `ok`, and the list ends at the failure. The loader's own
+//! The loader checks each file before it reads the files that file extends, and stops at the
+//! first failure. The files it read before the failure are `ok`, in read order; the failing file
+//! keeps its place, so the files its earlier `extends` entries loaded follow it. The loader's own
 //! diagnostics can quote keys and values, so each failure class maps to a fixed text here.
 
 use std::path::{Path, PathBuf};
@@ -204,7 +205,7 @@ fn failed(
     }
 }
 
-/// The sources of a refused load: the files it reached, ending at the one that failed.
+/// The sources of a refused load: the files it reached, in read order, with the one that failed.
 fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<RawSource> {
     let reads = &rejected.reads;
     let Some(first) = rejected.diagnostics.first() else {
@@ -231,24 +232,31 @@ fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<Ra
     let Some(path) = rejected.path.as_deref() else {
         return Vec::new();
     };
-    let failing = reads.iter().position(|p| p == path);
-    let mut sources: Vec<RawSource> = failing
-        .map_or(&[][..], |at| &reads[..at])
-        .iter()
-        .enumerate()
-        .map(|(i, p)| ok(layer(i), p))
-        .collect();
+    // Every file the load read keeps its place in the read order. The files after the failing
+    // one are the files its earlier `extends` entries loaded before a later entry was refused,
+    // so they are `ok`. The file that the refused entry names was recorded but not loaded, so it
+    // is not listed. A failing file the load never recorded as read goes last.
+    let skipped = refused_entry_target(rejected, first, path);
     let (status, error) = classify(rejected, first);
-    sources.push(source(layer(sources.len()), path, status, &error));
+    let mut sources: Vec<RawSource> = Vec::with_capacity(reads.len());
+    for p in reads.iter().filter(|p| Some(*p) != skipped) {
+        let i = sources.len();
+        sources.push(if p == path {
+            source(layer(i), p, status, &error)
+        } else {
+            ok(layer(i), p)
+        });
+    }
+    if !reads.iter().any(|p| p == path) {
+        sources.push(source(layer(sources.len()), path, status, &error));
+    }
     sources
 }
 
-/// The extended file whose read failed, when that is the refusal: the last file the load
-/// reached, named by a path entry and not by a plugin config.
-fn unread_target<'a>(rejected: &'a Rejected, first: &Diagnostic) -> Option<&'a PathBuf> {
-    if first.path != ["extends"]
-        || !matches!(first.code, Code::TooLarge | Code::ExtendsMissing | Code::Io)
-    {
+/// The file name of the `extends` entry that the first diagnostic points at, when the entry
+/// names a file and not a plugin config.
+fn extends_entry(rejected: &Rejected, first: &Diagnostic) -> Option<String> {
+    if first.path != ["extends"] {
         return None;
     }
     let entry = rejected.text.get(first.span.clone())?;
@@ -261,8 +269,33 @@ fn unread_target<'a>(rejected: &'a Rejected, first: &Diagnostic) -> Option<&'a P
     if name.contains(':') && !Path::new(&name).is_absolute() {
         return None;
     }
+    Some(name)
+}
+
+/// The extended file whose read failed, when that is the refusal: the last file the load
+/// reached, named by a path entry and not by a plugin config.
+fn unread_target<'a>(rejected: &'a Rejected, first: &Diagnostic) -> Option<&'a PathBuf> {
+    if !matches!(first.code, Code::TooLarge | Code::ExtendsMissing | Code::Io) {
+        return None;
+    }
+    extends_entry(rejected, first)?;
     let target = rejected.reads.last()?;
     (rejected.path.as_ref() != Some(target)).then_some(target)
+}
+
+/// The file that the refused `extends` entry of `holder` names, when the load recorded it last
+/// and did not load it, as it does when the entry passes a budget.
+fn refused_entry_target<'a>(
+    rejected: &'a Rejected,
+    first: &Diagnostic,
+    holder: &Path,
+) -> Option<&'a PathBuf> {
+    let name = extends_entry(rejected, first)?;
+    let target = slopvac_fs::lexical_normalize(&holder.parent()?.join(name));
+    rejected
+        .reads
+        .last()
+        .filter(|last| **last == target && last.as_path() != holder)
 }
 
 /// The status and text of the file that holds the first problem.
