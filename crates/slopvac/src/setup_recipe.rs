@@ -21,7 +21,7 @@ use slopvac_plugins::hooks::RecipeFile;
 
 use crate::env::Env;
 use crate::errors::CliError;
-use crate::plugin_host::{self, RouteKind};
+use crate::plugin_host::{self, ExpectedLaunch, RouteKind};
 use crate::rule_catalog::messages::RuleCatalogError;
 
 /// The refusal of a `--apply` or `--allow-path` given to a built-in harness.
@@ -82,9 +82,9 @@ pub(crate) fn run(
             .map_err(|e| crate::owners::agents_error(&e, &root))?;
         recipe.remove()
     } else {
-        let hook =
+        let (hook, expected) =
             routed_hook(&config, plugin, harness, offline_flag).ok_or_else(not_allowed)??;
-        let (files, trust_hash) = plan(&config, plugin, &hook, harness, offline_flag)?;
+        let (files, trust_hash) = plan(&config, (plugin, &hook, &expected), harness, offline_flag)?;
         owner.trust_hash = trust_hash;
         let recipe = Recipe::new(&root, &state_dir, owner, policy)
             .map_err(|e| crate::owners::agents_error(&e, &root))?;
@@ -336,21 +336,22 @@ pub(crate) fn list(
 /// with the claim `harness`: loaded, declared with that kind and claim, locked, installed,
 /// trusted and allowed offline. `None` when the allowlist lists no recipe of the plugin, and the
 /// refusal of the last listed hook when none passes: a listed sibling that does not claim the
-/// harness refuses with `config-hook-unclaimed`, whatever an unlisted hook claims.
+/// harness refuses with `config-hook-unclaimed`, whatever an unlisted hook claims. With the hook
+/// comes the lock entry and the launch that the check approved, which the plan's start pins.
 fn routed_hook(
     config: &LoadedConfig,
     plugin: &str,
     harness: &str,
     offline_flag: bool,
-) -> Option<Result<String, CliError>> {
-    let mut last: Option<Result<String, CliError>> = None;
+) -> Option<Result<(String, ExpectedLaunch), CliError>> {
+    let mut last: Option<Result<(String, ExpectedLaunch), CliError>> = None;
     for mut route in plugin_host::hook_routes(config)
         .into_iter()
         .filter(|r| r.kind == RouteKind::Recipe && r.plugin == plugin)
     {
         route.claim = Some(harness.to_owned());
         match plugin_host::check_route(&route, Some(config), offline_flag) {
-            Ok(()) => return Some(Ok(route.hook)),
+            Ok(expected) => return Some(Ok((route.hook, expected))),
             Err(e) => last = Some(Err(e)),
         }
     }
@@ -408,11 +409,12 @@ fn insert_leaf(
 }
 
 /// Start the plugin, ask the recipe `hook` for its plan for `harness`, and shut it down. The
-/// plan and the locked trust hash of the plugin.
+/// plan and the locked trust hash of the plugin. The start is pinned to `expected`, what the
+/// route check approved: a lock entry that changed since refuses with `plugin-lock-changed`,
+/// and a launch with another trust hash with `plugin-launch-changed`.
 fn plan(
     config: &LoadedConfig,
-    plugin: &str,
-    hook: &str,
+    (plugin, hook, expected): (&str, &str, &ExpectedLaunch),
     harness: &str,
     offline_flag: bool,
 ) -> Result<(Vec<RecipeFile>, String), CliError> {
@@ -424,14 +426,22 @@ fn plan(
         runner
             .require_trust_env()
             .map_err(|e| refused(e.code(), e.to_string()))?;
-        let locked = runner
-            .locked_code(plugin)
+        let entry = runner
+            .lock_entry(plugin)
             .map_err(|e| refused(e.code(), e.to_string()))?;
+        let locked = expected
+            .unchanged(plugin, entry)
+            .map_err(|e| refused(e.slopvac_code(), e.to_string()))?;
         let (loaded, spec) = loader
             .try_load(&locked)
             .map_err(|e| refused(e.code(), e.to_string()))?;
         let started = runner
-            .start(&loaded, spec, &plugin_host::host_config(offline))
+            .start_pinned(
+                &loaded,
+                spec,
+                &plugin_host::host_config(offline),
+                expected.launch(),
+            )
             .map_err(|e| refused(e.code(), e.to_string()))?;
         let planned = if started.offers(HookKind::Recipe, hook) {
             started
@@ -442,9 +452,16 @@ fn plan(
                 hook: slopvac_sanitize::line(&format!("{plugin}:{hook}")),
             }))
         };
-        // The plan is final, so the outcome of the shutdown changes nothing.
-        drop(started.shutdown());
-        Ok((planned?, locked.digest.to_string()))
+        // The plan holds only once the plugin shut down within its caps: what the final drain
+        // finds, such as output past a cap, refuses the plan, so nothing is written (threat
+        // model P3). A failure of the request itself comes first.
+        let name = started.name().to_owned();
+        let drained = plugin_host::finished(started.shutdown().run_failure(&name), None);
+        let planned = planned?;
+        if let Some(failure) = drained.into_iter().next() {
+            return Err(failure);
+        }
+        Ok((planned, locked.digest.to_string()))
     })
 }
 
@@ -502,4 +519,45 @@ fn finish(
         }
     }
     Err(last)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+mod tests {
+    use super::*;
+
+    /// A `plugins sync` between the route check and the plan's start changes the lock entry:
+    /// the plan refuses with `plugin-lock-changed` before anything starts, as a lint run does,
+    /// rather than start the entry it reads then.
+    #[test]
+    fn a_lock_entry_changed_after_the_route_check_refuses_the_plan() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".slopvac")).unwrap();
+        std::fs::write(
+            root.join(".slopvac/plugins.lock"),
+            format!(
+                "schema_version = 3\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\n\
+                 version = \"2.0.0\"\nslopvac_api = 1\n\
+                 source = \"oci://registry.example/acme/acme:1.0.0\"\n\
+                 digest = \"sha256:{}\"\n",
+                "1".repeat(64)
+            ),
+        )
+        .unwrap();
+        let config = slopvac_config::load_text(
+            &root.join("slopvac.toml"),
+            "slopvac.toml",
+            "schema_version = 3\n[[plugins]]\nid = \"acme\"\n\
+             source = \"oci://registry.example/acme/acme:1.0.0\"\n"
+                .to_owned(),
+            crate::lint_settings::presets(),
+        )
+        .expect("the config loads");
+        let expected = ExpectedLaunch::unstarted("acme");
+
+        let planned = plan(&config, ("acme", "r", &expected), "h", true);
+
+        assert_eq!(planned.err().map(|e| e.code), Some("plugin-lock-changed"));
+    }
 }

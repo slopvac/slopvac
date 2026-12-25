@@ -701,6 +701,11 @@ impl Linter for EngineLinter {
                 run.content_not_applied(&sets);
                 let mut outcome = lint_items(request, root.as_ref(), items, &sets, run);
                 outcome.reporter = sets.first().reporter();
+                // The plugins shut down before the verdict: what their final drain finds, such
+                // as a breach of the whole-run budget, makes the run incomplete.
+                let finished = sets.finish();
+                outcome.report.summary.passed &= finished.is_empty();
+                outcome.incomplete.extend(finished);
                 outcome
             }
             Err(err) => failed(request, run, &err),
@@ -740,6 +745,9 @@ impl Linter for EngineLinter {
         }
         let content_not_applied = not_applied_once(&sets);
         content_lines(&content_not_applied, &mut text);
+        // A mapped extractor that read an input shuts down before the exit code is settled: what
+        // its final drain finds makes the explanation incomplete, as it makes `lint`.
+        run.incomplete.extend(sets.finish());
         ExplainOutcome {
             text,
             inputs,
@@ -890,11 +898,14 @@ fn prepare(
     let root_config = configs
         .of(&request.root)
         .map_err(|err| config_error(&err, &request.root))?;
+    // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
+    // extractor to read a binary input, so the limit on routed code plugins applies to both.
     let plugins = RunPlugins::of(root_config.as_deref())?
         .offline(request.offline)
         .with_reporter(request.reporter.clone())
-        .with_upgrade(request.upgrade.clone());
-    let (sets, targets) =
+        .with_upgrade(request.upgrade.clone())
+        .calling_hooks();
+    let (sets, Discovered { targets, dirs }) =
         plugin_sets(request, &configs, root_config.as_deref(), &plugins, purpose)?;
     if purpose == Purpose::Match {
         run.refusal = out_names_input(request, &targets);
@@ -904,7 +915,9 @@ fn prepare(
     }
     let mut sets = sets;
     sets.check_selection(&request.overrides)?;
-    let notices = validate_configs(request, &targets, &configs, &sets, run)?;
+    #[cfg(test)]
+    before_validation::run();
+    let notices = validate_configs(request, &dirs, &configs, &sets, run)?;
     run.notices.extend(notices);
     let items = collect(request, &targets, &configs, &sets, run)?;
     Ok((sets, items))
@@ -930,6 +943,27 @@ fn configs_of(request: &LintRequest) -> Result<Configs<'static>, CliError> {
     Ok(configs)
 }
 
+/// What discovery found for a run: each target's files, and the directories whose configs the
+/// run checks. The directories are computed once, from the one metadata read of each operand,
+/// so the configs that load plugins and the configs that validation checks are the same set,
+/// even when an operand is renamed between the two phases.
+struct Discovered {
+    /// What each target reached, in operand order.
+    targets: Vec<Result<TargetFiles, DiscoverError>>,
+    /// The output of [`config_dirs`] for `targets`.
+    dirs: ConfigDirs,
+}
+
+impl Discovered {
+    fn of(request: &LintRequest, targets: Vec<Result<TargetFiles, DiscoverError>>) -> Self {
+        let dirs = config_dirs(request, &targets);
+        Self { targets, dirs }
+    }
+}
+
+/// Each directory whose config the run checks, in path order, and whether the run names it.
+type ConfigDirs = BTreeMap<PathBuf, bool>;
+
 /// What each target reaches, and the catalogues of the run (config.md, section 1.3.5). A run
 /// whose root config names a code route, or which selects a plugin reporter, or in which any
 /// reached config names a code route, takes every plugin, hook and format from the root config
@@ -945,7 +979,7 @@ fn plugin_sets(
     root: Option<&LoadedConfig>,
     plugins: &RunPlugins,
     purpose: Purpose,
-) -> Result<(PluginSets, Vec<Result<TargetFiles, DiscoverError>>), CliError> {
+) -> Result<(PluginSets, Discovered), CliError> {
     let root_sets = || -> Result<PluginSets, CliError> {
         let (rules, lock) =
             Catalog::load_with_lock(plugins, &lint_settings::declared_contexts(), purpose)?;
@@ -956,14 +990,17 @@ fn plugin_sets(
     };
     if plugins.has_routes() || request.reporter.is_some() {
         let sets = root_sets()?;
-        let targets = discover_targets(request, &sets.first().extractor_suffixes());
-        return Ok((sets, targets));
+        let found = Discovered::of(
+            request,
+            discover_targets(request, &sets.first().extractor_suffixes()),
+        );
+        return Ok((sets, found));
     }
     // Only a `[hooks]` route maps a suffix to an extractor, and the root config names none.
-    let targets = discover_targets(request, &[]);
-    let reached = reached_configs(request, &targets, configs);
+    let found = Discovered::of(request, discover_targets(request, &[]));
+    let reached = reached_configs(request, &found, configs);
     if reached.iter().any(|config| names_code_route(config)) {
-        return Ok((root_sets()?, targets));
+        return Ok((root_sets()?, found));
     }
     let mut sets = PluginSets::per_config(purpose, request.offline, request.upgrade.clone())?;
     let shown = |path: &Path| redact::shown_path(path, &request.root);
@@ -971,7 +1008,7 @@ fn plugin_sets(
     for config in &reached {
         sets.prepare(Some(config), &shown);
     }
-    Ok((sets, targets))
+    Ok((sets, found))
 }
 
 /// Whether `config` names a `[hooks]` route or a `[formats]` mapping to a plugin hook.
@@ -982,13 +1019,13 @@ fn names_code_route(config: &LoadedConfig) -> bool {
 /// Each config that loads and that an input or a named directory of the run reaches, once, in
 /// the order of its first contributor: standard input, then the files of each target in order,
 /// skipping a file that its config excludes or that the diff scope leaves out, then each named
-/// directory (see `config_dirs`). The directory of a discovered file contributes through that
+/// directory of `found.dirs`. The directory of a discovered file contributes through that
 /// file only, so a config whose files the diff scope leaves out loads no plugin. Under a diff
 /// scope a named directory contributes nothing either: a config counts only through the
 /// inputs that the scope keeps (config.md, section 1.3.5).
 fn reached_configs(
     request: &LintRequest,
-    targets: &[Result<TargetFiles, DiscoverError>],
+    found: &Discovered,
     configs: &Configs<'_>,
 ) -> Vec<Arc<LoadedConfig>> {
     let mut seen = HashSet::new();
@@ -1003,7 +1040,12 @@ fn reached_configs(
     {
         add(config);
     }
-    for (_, resolved) in targets.iter().flatten().flat_map(|found| &found.files) {
+    for (_, resolved) in found
+        .targets
+        .iter()
+        .flatten()
+        .flat_map(|found| &found.files)
+    {
         if let Ok(Some((config, rel))) = config_for_file(configs, &request.root, &resolved.path)
             && !config.is_excluded(&rel)
             && crate::diff_scope::in_scope(request, &resolved.path)
@@ -1014,8 +1056,8 @@ fn reached_configs(
     if request.diff_scope.is_some() {
         return out;
     }
-    for (dir, named) in config_dirs(request, targets) {
-        if named && let Ok(Some(config)) = configs.of(&dir) {
+    for (dir, named) in &found.dirs {
+        if *named && let Ok(Some(config)) = configs.of(dir) {
             add(config);
         }
     }
@@ -1140,11 +1182,11 @@ fn discover_targets(
 }
 
 /// Check every config the run reaches against the catalogue, even when no input is left to
-/// lint: the config of each target, of standard input and the one named with `--config`.
+/// lint: the config of each directory of `dirs`, which the run computed once at discovery.
 /// Returns the warning notice of each unknown rule id.
 fn validate_configs(
     request: &LintRequest,
-    targets: &[Result<TargetFiles, DiscoverError>],
+    dirs: &ConfigDirs,
     configs: &Configs<'_>,
     sets: &PluginSets,
     run: &mut Run,
@@ -1152,8 +1194,8 @@ fn validate_configs(
     let mut seen = HashSet::new();
     let mut pairs = HashSet::new();
     let mut notices = Vec::new();
-    for (dir, named) in config_dirs(request, targets) {
-        let found = match configs.of(&dir) {
+    for (dir, &named) in dirs {
+        let found = match configs.of(dir) {
             Ok(found) => found,
             Err(err) => {
                 if named {
@@ -1193,7 +1235,7 @@ fn validate_configs(
 fn config_dirs(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
-) -> BTreeMap<PathBuf, bool> {
+) -> ConfigDirs {
     let mut dirs: BTreeMap<PathBuf, bool> = BTreeMap::new();
     let mut add = |dir: PathBuf, named: bool| {
         *dirs.entry(dir).or_insert(false) |= named;
@@ -3096,6 +3138,30 @@ mod after_discovery {
     }
 }
 
+/// A test seam: code that runs after discovery computed the run's config directories and the
+/// plugin sets loaded, before validation checks the configs, so a test can rename an operand in
+/// that window deterministically.
+#[cfg(test)]
+mod before_validation {
+    use std::cell::RefCell;
+
+    type Hook = Box<dyn FnOnce()>;
+
+    thread_local! {
+        static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn set(hook: Hook) {
+        HOOK.with(|h| *h.borrow_mut() = Some(hook));
+    }
+
+    pub(super) fn run() {
+        if let Some(hook) = HOOK.with(|h| h.borrow_mut().take()) {
+            hook();
+        }
+    }
+}
+
 /// A test hook that runs on this thread before or after the probe reads the items.
 #[cfg(test)]
 mod around_probe {
@@ -4157,5 +4223,84 @@ mod parser_failure_tests {
             "{located_pointer}"
         );
         assert!(!unplaced_pointer.contains(':'), "{unplaced_pointer}");
+    }
+}
+
+#[cfg(test)]
+mod config_dirs_tests {
+    use super::*;
+
+    /// How many `code` notices the run reported, with a path or without.
+    fn notice_count(run: &Run, code: &str) -> usize {
+        run.notices
+            .iter()
+            .filter(|notice| notice.code.as_str() == code)
+            .count()
+    }
+
+    /// `outer/` warns on an unknown rule; the named operand `outer/child/` has its own config,
+    /// which does not extend it. Returns the root and the request that lints `outer/child`.
+    fn tree(dir: &Path) -> (PathBuf, LintRequest) {
+        let root = std::fs::canonicalize(dir).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        std::fs::create_dir_all(root.join("outer/child")).expect("dirs");
+        std::fs::write(
+            root.join("outer/slopvac.toml"),
+            "schema_version = 3\n[rules]\n\"core:nope.outer\" = \"off\"\n",
+        )
+        .expect("outer config");
+        std::fs::write(
+            root.join("outer/child/slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .expect("child config");
+        std::fs::write(root.join("outer/child/x.md"), "# Title\n").expect("doc");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("outer/child")],
+            ..LintRequest::default()
+        };
+        (root, request)
+    }
+
+    /// Review r4, P1 #1: the directories are computed once. A named child directory renamed
+    /// after the plugin sets loaded and before validation does not make validation check its
+    /// parent, whose warning would then reach a report the parent never took part in.
+    #[test]
+    fn validation_checks_the_directories_that_discovery_froze() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (root, request) = tree(dir.path());
+        let mut run = Run::default();
+        let (from, to) = (root.join("outer/child"), root.join("outer/moved"));
+        let renamed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let seen = std::rc::Rc::clone(&renamed);
+        before_validation::set(Box::new(move || {
+            std::fs::rename(&from, &to).expect("rename the operand");
+            seen.set(true);
+        }));
+
+        let _ = prepare(&request, &mut run, Purpose::Match);
+
+        assert!(renamed.get(), "preparation reached validation");
+        assert_eq!(
+            notice_count(&run, "config-unknown-rule"),
+            0,
+            "{:?}",
+            run.notices
+        );
+    }
+
+    /// The control: without the rename, `outer/`'s config is not checked either, so the test
+    /// above tells the frozen map from a recomputed one.
+    #[test]
+    fn a_named_child_directory_does_not_check_its_parent_config() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let (_root, request) = tree(dir.path());
+        let mut run = Run::default();
+
+        let (_, items) = prepare(&request, &mut run, Purpose::Match).expect("the run prepares");
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(notice_count(&run, "config-unknown-rule"), 0);
     }
 }

@@ -254,7 +254,7 @@ pub fn deliver_with(
 ) -> Result<(), CliError> {
     let open = m.get_flag("open");
     if plugin_format(m).is_some() {
-        return deliver_plugin(m, outcome, out);
+        return deliver_plugin(m, outcome, out, err_out);
     }
     let format = resolve_format(m, console.env);
     if open && format != Format::Html {
@@ -351,12 +351,16 @@ pub fn refuse_open_with_plugin(m: &ArgMatches) -> Result<(), CliError> {
 ///
 /// # Errors
 /// The plugin's own code (`plugin-timeout`, `plugin-exited`, `plugin-output-invalid`) when the
-/// reporter fails, and `output-failed` or `render-failed` when the report cannot be written. A
-/// failure leaves standard output empty and writes no file.
+/// reporter fails, the failure that the shutdown of the reporter's plugin finds after it
+/// rendered, such as `plugin-protocol-violation` for a breach of the whole-run budget, and
+/// `output-failed` or `render-failed` when the report cannot be written. A failure leaves
+/// standard output empty and writes no file. Every shutdown failure but the last goes to
+/// `err_out`.
 fn deliver_plugin(
     m: &ArgMatches,
     outcome: &RunOutcome,
     out: &mut dyn std::io::Write,
+    err_out: &mut dyn std::io::Write,
 ) -> Result<(), CliError> {
     let Some(reporter) = &outcome.reporter else {
         tracing::debug!("no reporter ran: the run stopped before it linted");
@@ -378,6 +382,16 @@ fn deliver_plugin(
     let report: serde_json::Value =
         serde_json::from_str(&json).map_err(|err| IoMessage::render_failed(err.to_string()))?;
     let rendered = reporter.render(&report)?;
+    // The reporter's plugin shuts down before its output goes anywhere: a failure that its
+    // final drain finds, such as a breach of the whole-run budget, withholds the output, so a
+    // run that exits 2 never publishes a report that says it passed (lint-report.md).
+    let mut failures = reporter.finish();
+    if let Some(last) = failures.pop() {
+        for err in failures {
+            let _ = writeln!(err_out, "{err}");
+        }
+        return Err(last);
+    }
     match m.get_one::<PathBuf>("out") {
         Some(path) => {
             let written = write_out(
@@ -643,11 +657,13 @@ mod tests {
     }
 
     /// A reporter plugin in process: it answers each render with `output`, or with the code of
-    /// `failure`, and keeps the report it received.
+    /// `failure`, and keeps the report it received. At shutdown its final output charges
+    /// `drained` bytes of standard output to the run's budget `budget`.
     struct Canned {
         output: &'static str,
         failure: Option<&'static str>,
         seen: std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+        drained: Option<(std::sync::Arc<slopvac_plugins::RunBudget>, u64)>,
     }
 
     impl crate::plugin_host::Hosted for Canned {
@@ -707,15 +723,32 @@ mod tests {
             Err("plugin-hook-missing")
         }
 
-        fn shutdown(self: Box<Self>) {}
+        fn shutdown(self: Box<Self>) -> Option<String> {
+            if let Some((budget, n)) = &self.drained {
+                // Within this plugin's own caps: only the run's shared budget can refuse it.
+                let _ = budget.charge_stdout(*n);
+            }
+            None
+        }
     }
 
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>;
 
     /// An outcome whose reporter answers `output`, or fails with `failure`.
     fn outcome_with(output: &'static str, failure: Option<&'static str>) -> (RunOutcome, Seen) {
+        outcome_draining(output, failure, None)
+    }
+
+    /// [`outcome_with`] whose reporter draws on the run's budget `drained.0` and charges it
+    /// `drained.1` bytes at shutdown.
+    fn outcome_draining(
+        output: &'static str,
+        failure: Option<&'static str>,
+        drained: Option<(std::sync::Arc<slopvac_plugins::RunBudget>, u64)>,
+    ) -> (RunOutcome, Seen) {
         let seen = Seen::default();
         let kept = std::sync::Arc::clone(&seen);
+        let budget = drained.as_ref().map(|(b, _)| std::sync::Arc::clone(b));
         let host = crate::plugin_host::PluginHost::new(
             vec![(slopvac_plugins::HookKind::Reporter, "html".to_owned())],
             Box::new(move || {
@@ -723,16 +756,21 @@ mod tests {
                     output,
                     failure,
                     seen: std::sync::Arc::clone(&kept),
+                    drained: drained.clone(),
                 }))
             }),
         );
+        let mut reporter = crate::plugin_host::Reporter::new(
+            std::sync::Arc::new(host),
+            "acme",
+            "html",
+            serde_json::Value::Object(serde_json::Map::new()),
+        );
+        if let Some(budget) = budget {
+            reporter = reporter.with_budget(budget);
+        }
         let outcome = RunOutcome {
-            reporter: Some(crate::plugin_host::Reporter::new(
-                std::sync::Arc::new(host),
-                "acme",
-                "html",
-                serde_json::Value::Object(serde_json::Map::new()),
-            )),
+            reporter: Some(reporter),
             ..RunOutcome::default()
         };
         (outcome, seen)
@@ -750,8 +788,61 @@ mod tests {
     fn deliver_plugin_to(m: &ArgMatches, outcome: &RunOutcome) -> (Result<(), CliError>, Vec<u8>) {
         let mut out = Vec::new();
         assert!(plugin_format(m).is_some(), "a plugin format");
-        let result = deliver_plugin(m, outcome, &mut out);
+        let result = deliver_plugin(m, outcome, &mut out, &mut Vec::new());
         (result, out)
+    }
+
+    /// The reporter renders a report that says the run passed, then its final drain crosses the
+    /// run's shared standard output cap, though not its own. The delivery fails with the breach
+    /// and publishes nothing: standard output stays empty and `--out` writes no file, so a run
+    /// that exits 2 never reports `summary.passed: true` (lint-report.md).
+    #[test]
+    fn a_breach_by_the_reporter_s_final_drain_withholds_its_output() {
+        let passed = r#"{"summary":{"passed":true}}"#;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let target = dir.path().join("r.out");
+        for args in [
+            vec![],
+            vec![
+                "--out".to_owned(),
+                target.to_str().expect("utf-8").to_owned(),
+            ],
+        ] {
+            let budget = std::sync::Arc::new(slopvac_plugins::RunBudget::new(
+                slopvac_plugins::BudgetCaps {
+                    stdout_bytes: 100,
+                    ..slopvac_plugins::BudgetCaps::default()
+                },
+            ));
+            let (outcome, _) = outcome_draining(passed, None, Some((budget, 101)));
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
+            let (result, out) = deliver_plugin_to(&lint_matches(&args), &outcome);
+
+            assert_eq!(
+                result.expect_err("the breach fails it").code,
+                "plugin-protocol-violation"
+            );
+            assert_eq!(out, Vec::<u8>::new());
+            assert!(!target.exists(), "no file");
+        }
+    }
+
+    /// The control: a final drain within the shared cap delivers the output.
+    #[test]
+    fn a_final_drain_within_the_run_budget_delivers_the_output() {
+        let budget = std::sync::Arc::new(slopvac_plugins::RunBudget::new(
+            slopvac_plugins::BudgetCaps {
+                stdout_bytes: 100,
+                ..slopvac_plugins::BudgetCaps::default()
+            },
+        ));
+        let (outcome, _) = outcome_draining("ok", None, Some((budget, 100)));
+
+        let (result, out) = deliver_plugin_to(&lint_matches(&[]), &outcome);
+
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(out, b"ok");
     }
 
     #[rstest::rstest]

@@ -636,6 +636,31 @@ impl<'a> Runner<'a> {
         locked_code_in(&read_lock(self, false)?, id)
     }
 
+    /// The lock entry of the code plugin `id` in `lock`, a lock the caller already read, so a
+    /// run checks the entry of the lock its catalogue checked and reads no second one.
+    ///
+    /// # Errors
+    /// As [`Self::locked_code`], after the read.
+    pub fn locked_code_of(&self, lock: &Lockfile, id: &str) -> Result<LockedPack, RunError> {
+        locked_code_in(lock, id)
+    }
+
+    /// The entry of the plugin `id` in the project's lock, read once, whatever its kind: `None`
+    /// when the lock has no such entry. A start compares it with the entry its run checked
+    /// before it classifies the kind, so an entry that was removed or turned into a data plugin
+    /// reads as a changed lock.
+    ///
+    /// # Errors
+    /// The lock cannot be read or is invalid (`plugins-lock-unreadable`,
+    /// `plugins-lock-invalid`).
+    pub fn lock_entry(&self, id: &str) -> Result<Option<LockedPack>, RunError> {
+        let lock = read_lock(self, false)?;
+        Ok(id
+            .parse::<PackId>()
+            .ok()
+            .and_then(|pack_id| lock.get(&pack_id).cloned()))
+    }
+
     /// Whether a run loads the plugin `id`: the config lists it, or a plugin that a run loads
     /// requires it, as the lock records. A plugin that is locked but no longer listed or
     /// required is not loaded, so no route can reach it.
@@ -661,7 +686,8 @@ impl<'a> Runner<'a> {
     /// The trust state of a loaded code plugin, from the gate that [`Runner::start`] spawns
     /// through: the same trust store, `SLOPVAC_TRUST` hashes, revocation cache and managed
     /// Python launch. Nothing is spawned, so a run can refuse an untrusted or revoked plugin
-    /// before it lints anything (plugin-protocol.md, section 1).
+    /// before it lints anything (plugin-protocol.md, section 1). The digest is the trust hash
+    /// of the prepared launch, which [`Runner::start_pinned`] takes as the launch's pin.
     ///
     /// # Errors
     /// `SLOPVAC_TRUST` does not parse (`trust-env-invalid`), the plugin needs a managed
@@ -670,14 +696,13 @@ impl<'a> Runner<'a> {
         &self,
         vp: &VerifiedPlugin,
         spec: PluginSpec,
-    ) -> Result<TrustState, RunError> {
+    ) -> Result<(Digest, TrustState), RunError> {
         const SPAWN_FAILED: &str = "plugin-spawn-failed";
         let env = self.trusted_hashes()?;
         let (gate, spec) = self
             .prepared(env, vp, spec, SPAWN_FAILED)
             .map_err(|text| Reported::new(SPAWN_FAILED, text))?;
         gate.state(vp, &spec)
-            .map(|(_, state)| state)
             .map_err(|e| store_failed(&self.dirs.project_root, &e))
     }
 
@@ -696,11 +721,41 @@ impl<'a> Runner<'a> {
         spec: PluginSpec,
         cfg: &HostConfig,
     ) -> Result<Plugin, RunError> {
+        self.start_with(vp, spec, cfg, None)
+    }
+
+    /// [`Runner::start`] with the launch pinned to `launch`, the trust hash that
+    /// [`Runner::trust_state`] returned for this plugin before the run linted. A prepared launch
+    /// that hashes to another value is refused with `plugin-launch-changed` before the spawn.
+    ///
+    /// # Errors
+    /// `plugin-launch-changed`, or the failures of [`Runner::start`].
+    pub fn start_pinned(
+        &self,
+        vp: &VerifiedPlugin,
+        spec: PluginSpec,
+        cfg: &HostConfig,
+        launch: Digest,
+    ) -> Result<Plugin, RunError> {
+        self.start_with(vp, spec, cfg, Some(launch))
+    }
+
+    fn start_with(
+        &self,
+        vp: &VerifiedPlugin,
+        spec: PluginSpec,
+        cfg: &HostConfig,
+        launch: Option<Digest>,
+    ) -> Result<Plugin, RunError> {
         const SPAWN_FAILED: &str = "plugin-spawn-failed";
         let env = self.trusted_hashes()?;
         let (gate, spec) = self
             .prepared(env, vp, spec, SPAWN_FAILED)
             .map_err(|text| Reported::new(SPAWN_FAILED, text))?;
+        let gate = match launch {
+            Some(launch) => gate.with_expected_launch(&vp.name, launch),
+            None => gate,
+        };
         Plugin::start(&spec, cfg, &gate).map_err(|e| {
             let code = e.error.slopvac_code();
             let text = if e.error.text_is_host_only() {

@@ -28,7 +28,7 @@ use slopvac_plugin_loader::{
 };
 use slopvac_plugins::hooks::{Document, FindingsDocument, FixEdit, Segment, Tag as PluginTag};
 use slopvac_plugins::trust::TrustState;
-use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, StderrLog};
+use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, RunBudget, StderrLog};
 
 use crate::errors::CliError;
 use crate::rule_catalog::messages::{
@@ -508,10 +508,69 @@ impl RouteStatus {
     }
 }
 
+/// What a run checked for a code plugin before it linted: the lock entry it read and the trust
+/// hash of the launch it prepared. The plugin's host starts only when the lock still holds that
+/// entry, refusing the start with `plugin-lock-changed`, and the spawn gate refuses a launch with
+/// another hash with `plugin-launch-changed` (config.md, section 1.3.5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExpectedLaunch {
+    /// The lock entry of the plugin, as the preflight read it.
+    entry: slopvac_plugins::lock::LockedPack,
+    /// The trust hash of the launch that the preflight prepared.
+    launch: slopvac_plugins::oci::Digest,
+}
+
+impl ExpectedLaunch {
+    /// The lock entry of the plugin `id` that a start read, `entry`, when it is the entry that
+    /// the run's check read; else `plugin-lock-changed`, because a `plugins sync` ran in between.
+    /// The comparison comes before any check of the entry's kind, so an entry that was removed
+    /// or turned into a data plugin is a changed lock too, not `plugins-unknown-plugin` or
+    /// `plugin-not-code`. The check read a code entry, so an equal entry is one.
+    ///
+    /// # Errors
+    /// `plugin-lock-changed` for another entry or none.
+    pub(crate) fn unchanged(
+        &self,
+        id: &str,
+        entry: Option<slopvac_plugins::lock::LockedPack>,
+    ) -> Result<slopvac_plugins::lock::LockedPack, PluginError> {
+        match entry {
+            Some(locked) if locked == self.entry => Ok(locked),
+            _ => Err(PluginError::LockChanged(id.to_owned())),
+        }
+    }
+
+    /// The trust hash of the launch that the check prepared, which the spawn gate pins.
+    pub(crate) fn launch(&self) -> slopvac_plugins::oci::Digest {
+        self.launch.clone()
+    }
+}
+
+#[cfg(test)]
+impl ExpectedLaunch {
+    /// A pin for a test that never starts the plugin `id`.
+    pub(crate) fn unstarted(id: &str) -> Self {
+        let lock = slopvac_plugins::lock::Lockfile::parse(&format!(
+            "schema_version = 3\n[[plugins]]\nid = \"{id}\"\nkind = \"code\"\nversion = \"1.0.0\"\n\
+             slopvac_api = 1\nsource = \"oci://registry.example/acme/{id}:1.0.0\"\n\
+             digest = \"sha256:{}\"\n",
+            "1".repeat(64)
+        ))
+        .expect("the stub lock parses");
+        Self {
+            entry: lock.packs()[0].clone(),
+            launch: slopvac_plugins::oci::Digest::of(id.as_bytes()),
+        }
+    }
+}
+
 /// Check that the code plugin `id` may start for a run over `config`, without starting it: it
-/// is locked and installed, offline mode allows its launch, and the trust gate that a spawn
-/// goes through authorizes its hash. Only a hash that `plugins trust` recorded or that
-/// `SLOPVAC_TRUST` names passes.
+/// is locked in `lock` and installed, offline mode allows its launch, and the trust gate that a
+/// spawn goes through authorizes its hash. Only a hash that `plugins trust` recorded or that
+/// `SLOPVAC_TRUST` names passes. `lock` is the lock that the run's catalogue checked the
+/// plugin's manifest against, so the routes approved from that manifest and the launch checked
+/// here come from one entry: the project's lock is not read again. Returns that entry and the
+/// launch hash it checked, which the plugin's host pins.
 ///
 /// # Errors
 /// The refusal under its own code, such as `plugins-unknown-plugin`, `plugin-not-installed`,
@@ -519,14 +578,17 @@ impl RouteStatus {
 /// `trust-env-invalid`.
 pub(crate) fn preflight(
     id: &str,
+    lock: &slopvac_plugins::lock::Lockfile,
     config: Option<&LoadedConfig>,
     offline_flag: bool,
-) -> Result<(), CliError> {
-    inspect(id, config, offline_flag, None).map(drop)
+) -> Result<ExpectedLaunch, CliError> {
+    inspect(id, Some(lock), config, offline_flag, None)
 }
 
 /// The checks of a run for the one route `route`: the plugin is one the run loads and declares
 /// the hook with the kind and claim the route needs, then the checks of [`preflight`].
+///
+/// Returns the lock entry and the launch hash it checked, which a start of the plugin pins.
 ///
 /// # Errors
 /// `config-hook-unclaimed`, or the refusals of [`preflight`].
@@ -534,8 +596,8 @@ pub(crate) fn check_route(
     route: &Route,
     config: Option<&LoadedConfig>,
     offline_flag: bool,
-) -> Result<(), CliError> {
-    inspect(&route.plugin, config, offline_flag, Some(route))
+) -> Result<ExpectedLaunch, CliError> {
+    inspect(&route.plugin, None, config, offline_flag, Some(route))
 }
 
 /// Where the route `route` of a run over `config` stands, for `slopvac doctor`, checked in the
@@ -547,66 +609,100 @@ pub(crate) fn route_status(
     config: Option<&LoadedConfig>,
     offline_flag: bool,
 ) -> RouteStatus {
-    match inspect(&route.plugin, config, offline_flag, Some(route)) {
+    match inspect(&route.plugin, None, config, offline_flag, Some(route)) {
         Err(error) => RouteStatus::of_code(error.code),
-        Ok(()) if !route.kind.is_called() => RouteStatus::Unsupported,
-        Ok(()) => RouteStatus::Ready,
+        Ok(_) if !route.kind.is_called() => RouteStatus::Unsupported,
+        Ok(_) => RouteStatus::Ready,
     }
 }
 
-/// The checks of [`preflight`]. With `route`, the route's claim is checked first, as a run
-/// checks it: a plugin that the run does not load, or whose declaration lacks the hook, fails
-/// with `config-hook-unclaimed`.
+/// The checks of [`preflight`], on the entry of `lock` when given, else of the project's lock,
+/// read once. With `route`, the route's claim is checked first, as a run checks it: a plugin
+/// that the run does not load, or whose declaration lacks the hook, fails with
+/// `config-hook-unclaimed`.
 fn inspect(
     id: &str,
+    lock: Option<&slopvac_plugins::lock::Lockfile>,
     config: Option<&LoadedConfig>,
     offline_flag: bool,
     route: Option<&Route>,
-) -> Result<(), CliError> {
+) -> Result<ExpectedLaunch, CliError> {
     let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
-    let env = crate::env::SystemEnv;
-    let offline = crate::offline::project(offline_flag, &env, config);
-    crate::run::with_plugin_runner(true, &env, &root, config, |runner, loader| {
-        let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
-        if let Some(route) = route
-            && !runner.loads(id).map_err(|e| refused(&e))?
-        {
+    with_run_env(|env| {
+        let offline = crate::offline::project(offline_flag, env, config);
+        crate::run::with_plugin_runner(true, env, &root, config, |runner, loader| {
+            inspect_with(runner, loader, id, lock, offline, route)
+        })
+    })
+}
+
+/// The environment that the plugin checks and starts of a run read: the process's, or under a
+/// unit test the one that `crate::rule_catalog::test_seam` gives this thread, so a test can
+/// run them with per-user directories and a `SLOPVAC_TRUST` of its own.
+fn with_run_env<T>(f: impl FnOnce(&dyn crate::env::Env) -> T) -> T {
+    #[cfg(test)]
+    if let Some(env) = crate::rule_catalog::test_seam::env() {
+        return f(&env);
+    }
+    f(&crate::env::SystemEnv)
+}
+
+/// [`inspect`] with the runner and loader built.
+fn inspect_with(
+    runner: &slopvac_plugins::Runner<'_>,
+    loader: &crate::plugin_loader::InstalledPlugins<'_>,
+    id: &str,
+    lock: Option<&slopvac_plugins::lock::Lockfile>,
+    offline: bool,
+    route: Option<&Route>,
+) -> Result<ExpectedLaunch, CliError> {
+    let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
+    if let Some(route) = route
+        && !runner.loads(id).map_err(|e| refused(&e))?
+    {
+        return Err(unclaimed(route));
+    }
+    runner.require_trust_env().map_err(|e| refused(&e))?;
+    let locked = match lock {
+        Some(lock) => runner.locked_code_of(lock, id),
+        None => runner.locked_code(id),
+    }
+    .map_err(|e| refused(&e))?;
+    let (plugin, spec) = loader
+        .try_load(&locked)
+        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    if let Some(route) = route {
+        let hooks = spec
+            .declaration
+            .hooks
+            .iter()
+            .map(|h| (h.kind.as_str(), h.id.as_str(), declared_claims(h)));
+        if !claims_route(route, hooks) {
             return Err(unclaimed(route));
         }
-        runner.require_trust_env().map_err(|e| refused(&e))?;
-        let locked = runner.locked_code(id).map_err(|e| refused(&e))?;
-        let (plugin, spec) = loader
-            .try_load(&locked)
-            .map_err(|e| CliError::new(e.code(), e.to_string()))?;
-        if let Some(route) = route {
-            let hooks = spec
-                .declaration
-                .hooks
-                .iter()
-                .map(|h| (h.kind.as_str(), h.id.as_str(), declared_claims(h)));
-            if !claims_route(route, hooks) {
-                return Err(unclaimed(route));
-            }
+    }
+    if offline && spec.declaration.network {
+        let refusal = PluginError::Offline(slopvac_sanitize::line(id));
+        return Err(CliError::new(refusal.slopvac_code(), refusal.to_string()));
+    }
+    let (launch, state) = runner.trust_state(&plugin, spec).map_err(|e| refused(&e))?;
+    match state {
+        TrustState::Trusted | TrustState::TrustedByEnv => Ok(ExpectedLaunch {
+            entry: locked,
+            launch,
+        }),
+        TrustState::Revoked => {
+            let refusal = slopvac_plugins::sync::revoked_refusal(&locked);
+            Err(CliError::new(
+                slopvac_messages::Catalog::code(&refusal),
+                refusal.to_string(),
+            ))
         }
-        if offline && spec.declaration.network {
-            let refusal = PluginError::Offline(slopvac_sanitize::line(id));
-            return Err(CliError::new(refusal.slopvac_code(), refusal.to_string()));
+        TrustState::Untrusted { .. } => {
+            let refusal = PluginError::Untrusted(slopvac_sanitize::line(id));
+            Err(CliError::new(refusal.slopvac_code(), refusal.to_string()))
         }
-        match runner.trust_state(&plugin, spec).map_err(|e| refused(&e))? {
-            TrustState::Trusted | TrustState::TrustedByEnv => Ok(()),
-            TrustState::Revoked => {
-                let refusal = slopvac_plugins::sync::revoked_refusal(&locked);
-                Err(CliError::new(
-                    slopvac_messages::Catalog::code(&refusal),
-                    refusal.to_string(),
-                ))
-            }
-            TrustState::Untrusted { .. } => {
-                let refusal = PluginError::Untrusted(slopvac_sanitize::line(id));
-                Err(CliError::new(refusal.slopvac_code(), refusal.to_string()))
-            }
-        }
-    })
+    }
 }
 
 /// The recipe hooks that the manifest of the plugin `id` declares, each with the harnesses it
@@ -702,8 +798,10 @@ pub(crate) trait Hosted: Send {
     /// The code of the failure, such as `plugin-timeout` or `plugin-output-invalid`.
     fn fix(&self, hook: &str, doc: FindingsDocument) -> Result<Vec<FixEdit>, &'static str>;
 
-    /// The run is over, or the plugin is no longer used.
-    fn shutdown(self: Box<Self>);
+    /// The run is over, or the plugin is no longer used. What its shutdown adds to the run's
+    /// verdict: the protocol violation that ended the plugin during its shutdown, such as output
+    /// past a cap that its final drain read, or output that the drain could not finish counting.
+    fn shutdown(self: Box<Self>) -> Option<String>;
 }
 
 /// The one outcome of a request that held one document.
@@ -763,9 +861,9 @@ impl Hosted for Plugin {
         only(Self::fix(self, hook, &[doc]))
     }
 
-    fn shutdown(self: Box<Self>) {
-        // The run's result is already final, so the outcome of the shutdown changes nothing.
-        drop((*self).shutdown());
+    fn shutdown(self: Box<Self>) -> Option<String> {
+        let name = self.name().to_owned();
+        (*self).shutdown().run_failure(&name)
     }
 }
 
@@ -800,18 +898,20 @@ impl PluginHost {
     }
 
     /// A host for the code plugin `id` of a run over `config` with the `--offline` flag
-    /// `offline`. The plugin starts through the verified-copy launch of the trust gate, which
-    /// hashes the tree again, so a tree that changed after the run's preflight fails with
-    /// `plugin-hash-mismatch`.
+    /// `offline`, pinned to `expected`, what the run's preflight checked. The plugin starts
+    /// through the verified-copy launch of the trust gate, which hashes the tree again, so a
+    /// tree that changed after the run's preflight fails with `plugin-hash-mismatch`.
     pub(crate) fn for_plugin(
         id: String,
         routed: Vec<(HookKind, String)>,
         config: Option<Arc<LoadedConfig>>,
         offline: bool,
+        expected: ExpectedLaunch,
+        budget: Arc<RunBudget>,
     ) -> Self {
         Self::new(
             routed,
-            Box::new(move || start_plugin(&id, config.as_deref(), offline)),
+            Box::new(move || start_plugin(&id, config.as_deref(), offline, &expected, &budget)),
         )
     }
 
@@ -847,7 +947,8 @@ impl PluginHost {
                 if let State::Started(plugin) =
                     std::mem::replace(&mut *state, State::Failed(TIMEOUT))
                 {
-                    plugin.shutdown();
+                    // The timeout already fails the hook, so the shutdown adds nothing.
+                    drop(plugin.shutdown());
                 }
                 Err(HookFailure::new(TIMEOUT))
             }
@@ -896,6 +997,8 @@ pub(crate) struct Reporter {
     hook: String,
     label: String,
     options: serde_json::Value,
+    /// The whole-run budget that the host draws on, read when the reporter finishes.
+    budget: Option<Arc<RunBudget>>,
 }
 
 impl std::fmt::Debug for Reporter {
@@ -919,7 +1022,26 @@ impl Reporter {
             hook: hook.to_owned(),
             label: slopvac_sanitize::line(&format!("{plugin}:{hook}")),
             options,
+            budget: None,
         }
+    }
+
+    /// This reporter, whose host draws on the whole-run budget `budget`.
+    #[must_use]
+    pub(crate) fn with_budget(mut self, budget: Arc<RunBudget>) -> Self {
+        self.budget = Some(budget);
+        self
+    }
+
+    /// Whether `host` serves this reporter.
+    pub(crate) fn served_by(&self, host: &Arc<PluginHost>) -> bool {
+        Arc::ptr_eq(&self.host, host)
+    }
+
+    /// The run delivered its report: shut the reporter's plugin down and drain its output, then
+    /// the failures of the run that the shutdown found ([`finished`]).
+    pub(crate) fn finish(&self) -> Vec<CliError> {
+        finished(self.host.finish(), self.budget.as_deref())
     }
 
     /// Render `report`, the schema-3 report that `--format json` writes, and return the
@@ -1057,15 +1179,59 @@ impl PluginHost {
     }
 }
 
+impl PluginHost {
+    /// The run is over: a started plugin gets `shutdown` and `exit`, and its output is drained
+    /// and counted. The protocol violation that ended it during the shutdown, if any. A later
+    /// request fails as one to a plugin that shut down; the host does not start it again.
+    pub(crate) fn finish(&self) -> Option<String> {
+        let state = std::mem::replace(
+            &mut *self.state.lock().unwrap_or_else(PoisonError::into_inner),
+            State::Failed(shut_down_code()),
+        );
+        match state {
+            State::Started(plugin) => plugin.shutdown(),
+            State::Idle | State::Failed(_) => None,
+        }
+    }
+}
+
+/// The failures of a run that the shutdown of its plugins found: each protocol violation in
+/// `violations`, such as output past a plugin's cap read by its final drain, then the breach of
+/// `budget`, the whole-run budget, unless a violation already reports it. A breach found only
+/// while a plugin's output drained still makes the run incomplete (threat model P3).
+pub(crate) fn finished(
+    violations: impl IntoIterator<Item = String>,
+    budget: Option<&RunBudget>,
+) -> Vec<CliError> {
+    let code = PluginError::ProtocolViolation(String::new().into()).slopvac_code();
+    let mut out: Vec<CliError> = violations
+        .into_iter()
+        .map(|v| CliError::new(code, slopvac_sanitize::line(&v)))
+        .collect();
+    if let Some(breach) = budget.and_then(RunBudget::breach) {
+        let breach = slopvac_sanitize::line(&breach);
+        if !out.iter().any(|e| e.message.contains(&breach)) {
+            out.push(CliError::new(code, breach));
+        }
+    }
+    out
+}
+
+/// The code of a request to a plugin that the run shut down.
+fn shut_down_code() -> &'static str {
+    PluginError::Usage(String::new()).slopvac_code()
+}
+
 impl Drop for PluginHost {
-    /// The run is over: a started plugin gets `shutdown` and `exit`.
+    /// A host that the run did not finish: a started plugin gets `shutdown` and `exit`. Only a
+    /// run that [`PluginHost::finish`]es its hosts reads the outcome of the shutdown.
     fn drop(&mut self) {
         let state = std::mem::replace(
             self.state.get_mut().unwrap_or_else(PoisonError::into_inner),
             State::Idle,
         );
         if let State::Started(plugin) = state {
-            plugin.shutdown();
+            drop(plugin.shutdown());
         }
     }
 }
@@ -1083,24 +1249,41 @@ fn start_plugin(
     id: &str,
     config: Option<&LoadedConfig>,
     offline_flag: bool,
+    expected: &ExpectedLaunch,
+    budget: &Arc<RunBudget>,
 ) -> Result<Box<dyn Hosted>, &'static str> {
     let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
-    let env = crate::env::SystemEnv;
-    let offline = crate::offline::project(offline_flag, &env, config);
-    crate::run::with_plugin_runner(true, &env, &root, config, |runner, loader| {
-        let started = runner
-            .locked_code(id)
-            .and_then(|locked| runner.require_trust_env().map(|()| locked))
-            .map_err(|e| e.code())
-            .and_then(|locked| loader.try_load(&locked).map_err(|e| e.code()))
-            .and_then(|(plugin, spec)| {
-                runner
-                    .start(&plugin, spec, &host_config(offline))
-                    .map_err(|e| e.code())
-            });
-        Ok(started.map(|plugin| Box::new(plugin) as Box<dyn Hosted>))
+    with_run_env(|env| {
+        let offline = crate::offline::project(offline_flag, env, config);
+        crate::run::with_plugin_runner(true, env, &root, config, |runner, loader| {
+            let started = runner
+                .lock_entry(id)
+                .map_err(|e| e.code())
+                .and_then(|entry| expected.unchanged(id, entry).map_err(|e| e.slopvac_code()))
+                .and_then(|locked| {
+                    runner
+                        .require_trust_env()
+                        .map(|()| locked)
+                        .map_err(|e| e.code())
+                })
+                .and_then(|locked| loader.try_load(&locked).map_err(|e| e.code()))
+                .and_then(|(plugin, spec)| {
+                    runner
+                        .start_pinned(
+                            &plugin,
+                            spec,
+                            &HostConfig {
+                                budget: Arc::clone(budget),
+                                ..host_config(offline)
+                            },
+                            expected.launch(),
+                        )
+                        .map_err(|e| e.code())
+                });
+            Ok(started.map(|plugin| Box::new(plugin) as Box<dyn Hosted>))
+        })
+        .unwrap_or_else(|e: CliError| Err(e.code))
     })
-    .unwrap_or_else(|e: CliError| Err(e.code))
 }
 
 /// The host settings for a plugin of a lint run: its standard error reaches the debug log by
@@ -1130,6 +1313,141 @@ mod tests {
     use slopvac_extract::Failure;
 
     use super::*;
+
+    /// A project at `dir` whose config lists the code plugin `acme` and whose lock records
+    /// `acme` at `version`.
+    fn locked_project(dir: &std::path::Path, version: &str) -> Arc<LoadedConfig> {
+        project_locking(dir, "acme", "code", version)
+    }
+
+    /// A project at `dir` whose config lists the code plugin `acme` and whose lock records the
+    /// plugin `id` of kind `kind` at `version`.
+    fn project_locking(
+        dir: &std::path::Path,
+        id: &str,
+        kind: &str,
+        version: &str,
+    ) -> Arc<LoadedConfig> {
+        std::fs::create_dir_all(dir.join(".slopvac")).unwrap();
+        std::fs::write(
+            dir.join(".slopvac/plugins.lock"),
+            format!(
+                "schema_version = 3\n[[plugins]]\nid = \"{id}\"\nkind = \"{kind}\"\n\
+                 version = \"{version}\"\nslopvac_api = 1\n\
+                 source = \"oci://registry.example/acme/{id}:1.0.0\"\n\
+                 digest = \"sha256:{}\"\n",
+                "1".repeat(64)
+            ),
+        )
+        .unwrap();
+        let text = "schema_version = 3\n[[plugins]]\nid = \"acme\"\n\
+                    source = \"oci://registry.example/acme/acme:1.0.0\"\n\
+                    [hooks]\nreporters = [\"acme:html\"]\n";
+        Arc::new(
+            slopvac_config::load_text(
+                &dir.join("slopvac.toml"),
+                "slopvac.toml",
+                text.to_owned(),
+                crate::lint_settings::presets(),
+            )
+            .expect("the config loads"),
+        )
+    }
+
+    /// A `plugins sync` between the preflight and the first hook call changes the lock entry:
+    /// the host refuses the start with `plugin-lock-changed`, and a later call fails the same
+    /// way without a second start.
+    #[test]
+    fn a_lock_entry_changed_after_the_preflight_refuses_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let config = locked_project(&root, "2.0.0");
+        let host = PluginHost::for_plugin(
+            "acme".to_owned(),
+            vec![(HookKind::Reporter, "html".to_owned())],
+            Some(config),
+            true,
+            ExpectedLaunch::unstarted("acme"),
+            Arc::default(),
+        );
+        let options = serde_json::json!({});
+
+        let first = host.render("html", &serde_json::json!({}), &options);
+        let second = host.render("html", &serde_json::json!({}), &options);
+
+        assert_eq!(
+            first.err().map(HookFailure::code),
+            Some("plugin-lock-changed")
+        );
+        assert_eq!(
+            second.err().map(HookFailure::code),
+            Some("plugin-lock-changed")
+        );
+    }
+
+    /// A valid lock written between the preflight and the start that no longer holds the code
+    /// entry the preflight checked, because the entry went or turned into a data plugin, is a
+    /// changed lock: the comparison comes before the kind is classified.
+    #[rstest::rstest]
+    #[case::entry_removed("other", "code")]
+    #[case::entry_turned_data("acme", "data")]
+    fn a_lock_entry_removed_or_turned_data_after_the_preflight_is_a_changed_lock(
+        #[case] id: &str,
+        #[case] kind: &str,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let config = project_locking(&root, id, kind, "1.0.0");
+        let host = PluginHost::for_plugin(
+            "acme".to_owned(),
+            vec![(HookKind::Reporter, "html".to_owned())],
+            Some(config),
+            true,
+            ExpectedLaunch::unstarted("acme"),
+            Arc::default(),
+        );
+
+        let code = host
+            .render("html", &serde_json::json!({}), &serde_json::json!({}))
+            .err()
+            .map(HookFailure::code);
+
+        assert_eq!(code, Some("plugin-lock-changed"));
+    }
+
+    /// The control: the same lock entry passes the comparison, and the start goes on to the
+    /// install check, which finds no installed tree, so the refusal above comes from the
+    /// comparison alone.
+    #[test]
+    fn the_lock_entry_the_preflight_read_passes_the_start_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let config = locked_project(&root, "1.0.0");
+        let host = PluginHost::for_plugin(
+            "acme".to_owned(),
+            vec![(HookKind::Reporter, "html".to_owned())],
+            Some(config),
+            true,
+            ExpectedLaunch::unstarted("acme"),
+            Arc::default(),
+        );
+        let (data, state) = (root.join("home/data"), root.join("home/state"));
+        let env = crate::env::MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+
+        let code = crate::rule_catalog::test_seam::with(env, None, || {
+            host.render("html", &serde_json::json!({}), &serde_json::json!({}))
+                .err()
+                .map(HookFailure::code)
+        });
+
+        assert_eq!(code, Some("plugin-not-installed"));
+    }
 
     /// A started plugin that offers `offered` and answers each extract with the next code of
     /// `answers`, or a reply once they run out.
@@ -1189,7 +1507,9 @@ mod tests {
             Err("plugin-hook-missing")
         }
 
-        fn shutdown(self: Box<Self>) {}
+        fn shutdown(self: Box<Self>) -> Option<String> {
+            None
+        }
     }
 
     /// A host over [`Fake`] with `answers`, routed `routed` and offering `offered`, and the

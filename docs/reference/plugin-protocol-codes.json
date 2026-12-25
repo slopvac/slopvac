@@ -21,6 +21,14 @@
       "slopvac_code": "plugin-hash-mismatch"
     },
     {
+      "cause": "The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock that no longer holds the entry, or holds it as a data plugin, counts as changed.",
+      "slopvac_code": "plugin-lock-changed"
+    },
+    {
+      "cause": "The trust hash of the prepared launch differs from the one the run checked before it linted. The program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.",
+      "slopvac_code": "plugin-launch-changed"
+    },
+    {
       "cause": "A command that would start a plugin process named a data plugin, which runs no code.",
       "slopvac_code": "plugin-not-code"
     },

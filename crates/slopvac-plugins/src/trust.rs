@@ -1727,6 +1727,8 @@ pub struct TrustGate {
     python: HashMap<String, ManagedEnv>,
     launches: HashMap<String, PythonRuntime>,
     plugins: HashMap<String, VerifiedPlugin>,
+    /// The trust hash each pinned plugin's launch must have at spawn, by plugin name.
+    expected: HashMap<String, Digest>,
     /// The absolute run directory, or the reason it could not be resolved.
     run_dir: Result<PathBuf, Cause>,
     /// What a test runs after a spawn resolved a tree read in place and before it takes the
@@ -1755,6 +1757,7 @@ impl TrustGate {
             python: HashMap::new(),
             launches: HashMap::new(),
             plugins: plugins.into_iter().map(|p| (p.name.clone(), p)).collect(),
+            expected: HashMap::new(),
             run_dir: absolute_run_dir(
                 slopvac_fs::cache_dir()
                     .map(|cache| cache.join(RUN_DIR))
@@ -1763,6 +1766,15 @@ impl TrustGate {
             #[cfg(feature = "test-support")]
             resolve_hook: None,
         }
+    }
+
+    /// Pin the launch of the plugin `name` to the trust hash `launch`, the hash its preflight
+    /// computed. A spawn whose prepared launch hashes to another value is refused with
+    /// `plugin-launch-changed`, before its trust state is read.
+    #[must_use]
+    pub fn with_expected_launch(mut self, name: &str, launch: Digest) -> Self {
+        self.expected.insert(name.to_owned(), launch);
+        self
     }
 
     /// Call `hook` with the verified root of a tree read in place once a spawn has resolved it
@@ -2031,6 +2043,28 @@ impl SpawnGate for TrustGate {
                 &e.unescaped(),
             )));
         }
+        let (hash, state) = self.spawn_state(vp, spec)?;
+        match state {
+            TrustState::Trusted | TrustState::TrustedByEnv => self.launch(vp, spec, &snapshot),
+            TrustState::Revoked | TrustState::Untrusted { .. } => Err(PluginError::Untrusted(
+                messages::name_with(name, &hash.to_string()),
+            )),
+        }
+    }
+}
+
+impl TrustGate {
+    /// The trust hash and state of a spawn of `spec`, with each failure of [`TrustGate::state`]
+    /// as the refusal a spawn reports. A pinned plugin whose launch hashes to another value than
+    /// its pin is refused with `plugin-launch-changed`, whatever state the trust store gives
+    /// that hash: the state is read with the hash, and a new hash that is trusted too is still
+    /// refused.
+    fn spawn_state(
+        &self,
+        vp: &VerifiedPlugin,
+        spec: &PluginSpec,
+    ) -> Result<(Digest, TrustState), PluginError> {
+        let name = &spec.name;
         let (hash, state) = match self.state(vp, spec) {
             Ok(x) => x,
             // Raw payloads: `PluginError`'s `Display` escapes the whole message once.
@@ -2064,12 +2098,10 @@ impl SpawnGate for TrustGate {
             }
             Err(_) => return Err(PluginError::Untrusted(name.clone())),
         };
-        match state {
-            TrustState::Trusted | TrustState::TrustedByEnv => self.launch(vp, spec, &snapshot),
-            TrustState::Revoked | TrustState::Untrusted { .. } => Err(PluginError::Untrusted(
-                messages::name_with(name, &hash.to_string()),
-            )),
+        if self.expected.get(name).is_some_and(|pin| *pin != hash) {
+            return Err(PluginError::LaunchChanged(name.clone()));
         }
+        Ok((hash, state))
     }
 }
 

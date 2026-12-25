@@ -646,6 +646,38 @@ fn plugins(
     json_failure(m, ran, out)
 }
 
+/// `slopvac --offline plugins <args>` in `cwd`, with `env` as the process environment, for a
+/// unit test that syncs and trusts the plugins of a project as a user would, through the
+/// production commands, without the process's working directory.
+#[cfg(test)]
+pub(crate) fn plugins_in_dir(args: &[&str], env: &dyn Env, cwd: &std::path::Path) -> u8 {
+    let command_line = ["slopvac", "--offline", "plugins"]
+        .into_iter()
+        .chain(args.iter().copied());
+    let matches = crate::cli::command()
+        .try_get_matches_from(command_line)
+        .expect("the arguments parse");
+    let Some(("plugins", m)) = matches.subcommand() else {
+        unreachable!("the arguments select `plugins`");
+    };
+    let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+        .nearest(cwd)
+        .expect("the project config loads");
+    let (mut out, mut err_out) = (Vec::new(), Vec::new());
+    let mut printed = false;
+    let ran = plugins_in(
+        m,
+        true,
+        env,
+        cwd,
+        config.as_deref(),
+        &mut out,
+        &mut err_out,
+        &mut printed,
+    );
+    ran.unwrap_or_else(|e| panic!("{e}\n{}", String::from_utf8_lossy(&err_out)))
+}
+
 /// Whether the subcommand of `plugins` that `m` selects prints the JSON document (plugins.md,
 /// section 8.1). Only the subcommands of `JSON_COMMANDS` declare `--format`.
 fn json_wanted(m: &ArgMatches) -> bool {
@@ -1758,6 +1790,8 @@ fn lint_with(
         // The diff holds source lines, which can carry terminal controls: escape at delivery.
         write_stdout(out, slopvac_sanitize::terminal(&outcome.diff).as_bytes())?;
     }
+    // The selected reporter's plugin shuts down inside the delivery, after it rendered and
+    // before its output is written: what its final drain finds fails the delivery.
     output::deliver(m, &outcome, console, out, err_out)?;
     tracing::info!(documents = outcome.documents, "lint done");
     Ok(if !outcome.incomplete.is_empty() {

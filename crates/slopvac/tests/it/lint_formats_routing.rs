@@ -249,6 +249,56 @@ fn a_failure_of_the_mapped_hook_leaves_its_document_unchecked(
     assert!(!all.contains("PLUGIN-SECRET"), "plugin text leaked: {all}");
 }
 
+/// `lint --explain-config` reads a binary input through the extractor that `[formats]` maps it
+/// to, so it shuts that plugin down and counts its last output before it settles its exit code,
+/// as `lint` does (threat model P3). The extraction succeeds in both cases; at `shutdown` the
+/// plugin sends `noise` unsolicited messages. 1,000 is its cap and leaves the explanation
+/// complete; 1,001 crosses it during the final drain only, which makes the explanation
+/// incomplete with the protocol violation.
+#[rstest]
+#[case::at_the_cap(1000, 0, &[][..])]
+#[case::past_the_cap(1001, 2, &["plugin-protocol-violation"][..])]
+fn an_explanation_counts_the_final_drain_of_the_mapped_extractor(
+    #[case] noise: usize,
+    #[case] want_code: i32,
+    #[case] want_errors: &[&str],
+) {
+    let world = world("docx = \"provider:office\"\n");
+    world.script(&json!({
+        "offer_hooks": [{"kind": "binary-extractor", "id": "office", "formats": ["docx", "pptx"]}],
+        "shutdown_noise": noise,
+    }));
+    fs::write(world.project().join("guide.docx"), docx("Plain words.")).unwrap();
+
+    let out = world
+        .slopvac()
+        .args(["lint", "--explain-config", "--format", "json", "guide.docx"])
+        .output()
+        .expect("run");
+
+    let err = stderr(&out);
+    assert_eq!(world.spawns(), 1, "{err}");
+    assert!(
+        !extracts(&world).is_empty(),
+        "the extractor got no request: {err}"
+    );
+    let explained: Value = serde_json::from_slice(&out.stdout).expect("an explanation on stdout");
+    let inputs: Vec<&Value> = explained["inputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|input| &input["path"])
+        .collect();
+    assert_eq!(inputs, ["guide.docx"], "{explained}");
+    let codes: Vec<&str> = err
+        .lines()
+        .filter_map(|l| l.strip_prefix("error[")?.split_once(']'))
+        .map(|(code, _)| code)
+        .collect();
+    assert_eq!(codes, want_errors, "{err}");
+    assert_eq!(out.status.code(), Some(want_code), "{err}");
+}
+
 /// A mapped plugin that is not trusted never starts: the run's preflight refuses it under the
 /// trust gate's code before any document is linted, and the run exits 2.
 #[test]

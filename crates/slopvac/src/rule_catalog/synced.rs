@@ -29,6 +29,8 @@ pub(crate) struct RunPlugins {
     formats: super::formats::FormatMap,
     /// The help of a refusal for a plugin terms file newer than this build.
     upgrade: UpgradeHelp,
+    /// The run calls the hooks that the config routes ([`Self::calling_hooks`]).
+    calls_hooks: bool,
 }
 
 impl RunPlugins {
@@ -66,6 +68,7 @@ impl RunPlugins {
             ids,
             formats: super::formats::FormatMap::of(Some(config)),
             upgrade: UpgradeHelp::default(),
+            calls_hooks: false,
         })
     }
 
@@ -77,6 +80,7 @@ impl RunPlugins {
             ids,
             formats: super::formats::FormatMap::default(),
             upgrade: UpgradeHelp::default(),
+            calls_hooks: false,
         }
     }
 
@@ -85,6 +89,16 @@ impl RunPlugins {
     #[must_use]
     pub(crate) fn with_upgrade(mut self, upgrade: UpgradeHelp) -> Self {
         self.upgrade = upgrade;
+        self
+    }
+
+    /// These plugins for a run that calls the hooks the config routes: `lint`, and
+    /// `lint --explain-config`, which starts a mapped extractor to read a binary input. The
+    /// limit on the code plugins a config routes applies to such a run ([`Self::check_hosts`]),
+    /// whatever its [`Purpose`].
+    #[must_use]
+    pub(crate) fn calling_hooks(mut self) -> Self {
+        self.calls_hooks = true;
         self
     }
 
@@ -170,6 +184,7 @@ impl RunPlugins {
         built_in: &[&RuleSet],
         purpose: Purpose,
     ) -> Result<(Synced, Option<Lockfile>), Refused> {
+        self.check_hosts()?;
         if self.ids.is_empty() {
             return Ok((self.synced_from(None, purpose)?, None));
         }
@@ -180,10 +195,28 @@ impl RunPlugins {
             built_in,
             &mut Budget::new(purpose.limits()),
         )?;
-        Ok((
-            self.synced_from(Some(Arc::new(packs)), purpose)?,
-            Some(lock),
-        ))
+        #[cfg(test)]
+        test_seam::loaded();
+        let synced = self.synced_from(Some((Arc::new(packs), &lock)), purpose)?;
+        Ok((synced, Some(lock)))
+    }
+
+    /// The limit on the code plugins whose hooks a config routes, for a run that calls hooks
+    /// ([`Self::calling_hooks`]), checked from the config alone, before any lock, manifest or
+    /// install is read. A run that calls no hook, such as `rules` or `inspect`, starts no host,
+    /// so it is not limited.
+    ///
+    /// # Errors
+    /// `config-budget-exceeded` with `data.budget = "plugin-hosts"` past
+    /// [`MAX_LIVE_HOSTS`](crate::engine::plugin_sets::MAX_LIVE_HOSTS).
+    pub(crate) fn check_hosts(&self) -> Result<(), CliError> {
+        if !self.calls_hooks {
+            return Ok(());
+        }
+        crate::engine::plugin_sets::check_live_hosts(
+            self.formats.config(),
+            self.formats.lint_hosts(),
+        )
     }
 
     /// The lock under the root of these plugins, read once by the bounded lock reader.
@@ -213,19 +246,21 @@ impl RunPlugins {
         self.checked(lock, reserved, LoadFor::Run(built_in), budget)
     }
 
-    /// What `packs`, the checked load of these plugins, adds to the built-in catalogue, with
-    /// the routes of these plugins' `[formats]` for `purpose`. With no load, no plugin claims
-    /// a format, so a mapping can name a built-in extractor only.
+    /// What `loaded`, the checked load of these plugins with the lock it checked them against,
+    /// adds to the built-in catalogue, with the routes of these plugins' `[formats]` for
+    /// `purpose`. The preflight of each routed plugin reads its entry from that lock, so the run
+    /// reads no second lock. With no load, no plugin claims a format, so a mapping can name a
+    /// built-in extractor only.
     ///
     /// # Errors
     /// As [`RunPlugins::load_typed`], after the load.
     pub(crate) fn synced_from(
         &self,
-        packs: Option<Arc<Packs>>,
+        loaded: Option<(Arc<Packs>, &Lockfile)>,
         purpose: Purpose,
     ) -> Result<Synced, Refused> {
-        let Some(packs) = packs else {
-            super::formats::Routing::new(None, &self.formats, purpose)?;
+        let Some((packs, lock)) = loaded else {
+            super::formats::Routing::new(None, None, &self.formats, purpose)?;
             return Ok(Synced::default());
         };
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
@@ -233,7 +268,7 @@ impl RunPlugins {
         let ignored = packs.ignored_settings();
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
-        let context = RunContext::of(packs, &self.ids, &self.formats, purpose)?;
+        let context = RunContext::of(packs, lock, &self.ids, &self.formats, purpose)?;
         Ok(Synced {
             sets,
             not_applied,
@@ -476,6 +511,7 @@ pub(crate) mod test_seam {
     thread_local! {
         static ENV: RefCell<Option<MapEnv>> = const { RefCell::new(None) };
         static AFTER_SNAPSHOT: RefCell<Option<Step>> = const { RefCell::new(None) };
+        static AFTER_LOAD: RefCell<Option<Step>> = const { RefCell::new(None) };
     }
 
     /// Clears both overrides when the test's closure returns or unwinds.
@@ -485,6 +521,7 @@ pub(crate) mod test_seam {
         fn drop(&mut self) {
             ENV.with_borrow_mut(|v| *v = None);
             AFTER_SNAPSHOT.with_borrow_mut(|v| *v = None);
+            AFTER_LOAD.with_borrow_mut(|v| *v = None);
         }
     }
 
@@ -498,8 +535,24 @@ pub(crate) mod test_seam {
         f()
     }
 
-    pub(super) fn env() -> Option<MapEnv> {
+    /// Run `f` with `env` as in [`with`], and `after_load` run once after the checked load of
+    /// a run's listed plugins returned, before its routes are checked against the lock that
+    /// the load read, so a test can commit another lock there as a `plugins sync` would.
+    pub(crate) fn with_after_load<T>(env: MapEnv, after_load: Step, f: impl FnOnce() -> T) -> T {
+        let _reset = Reset;
+        ENV.with_borrow_mut(|v| *v = Some(env));
+        AFTER_LOAD.with_borrow_mut(|v| *v = Some(after_load));
+        f()
+    }
+
+    pub(crate) fn env() -> Option<MapEnv> {
         ENV.with_borrow(Clone::clone)
+    }
+
+    pub(super) fn loaded() {
+        if let Some(step) = AFTER_LOAD.with_borrow_mut(Option::take) {
+            step();
+        }
     }
 
     pub(super) fn after_snapshot() {
@@ -535,6 +588,9 @@ pub(crate) mod test_trust {
     }
 }
 
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+mod lock_handoff_tests;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 mod tests;

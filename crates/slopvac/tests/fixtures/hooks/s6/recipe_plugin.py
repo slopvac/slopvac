@@ -10,6 +10,8 @@ before each run, under the key PLUGIN_ID:
 
 - "plans": a map from the recipe hook id to the `files` of its plan.
 - "offer_hooks": the hooks the `initialize` reply offers, in place of HOOKS_JSON.
+- "shutdown_noise": n sends n unsolicited notifications when the plugin receives `shutdown`,
+  before its answer, so the host's final drain reads them.
 
 The plugin never writes a project file: the host applies the plan.
 """
@@ -80,6 +82,8 @@ while True:
         files = script().get("plans", {}).get(params.get("recipe"), [])
         send({"jsonrpc": "2.0", "id": id_, "result": {"files": files}})
     elif method == "shutdown":
+        for _ in range(script().get("shutdown_noise", 0)):
+            send({"jsonrpc": "2.0", "method": "noise", "params": {}})
         send({"jsonrpc": "2.0", "id": id_, "result": None})
     elif method == "exit":
         sys.exit(0)

@@ -228,6 +228,7 @@ cli-panic text
 cli-panic-at text
 cli-panic-backtrace text
 cli-panic-backtrace-note text
+cli-plugin-hosts-exceeded text
 cli-plugin-sets-exceeded text
 cli-plugins-author-output-failed text
 cli-plugins-author-problem text
@@ -1203,6 +1204,7 @@ plugin-input-scan-limit error
 plugin-invalid error
 plugin-key-id-invalid error
 plugin-kind-unsupported error
+plugin-launch-changed error
 plugin-layer-refused error
 plugin-loader-command-unsafe text
 plugin-loader-manifest-invalid text
@@ -1210,6 +1212,7 @@ plugin-loader-manifest-unreadable text
 plugin-loader-not-code text
 plugin-loader-phrase-source-invalid text
 plugin-loader-phrase-source-unusable text
+plugin-lock-changed error
 plugin-manifest-mismatch error
 plugin-manifest-schema-version text
 plugin-name-ambiguous error
@@ -1522,6 +1525,7 @@ plugins-host-bytes-exceed text
 plugins-host-closed text
 plugins-host-complete-model-missing text
 plugins-host-cpu-limit text
+plugins-host-drain-incomplete text
 plugins-host-dropped text
 plugins-host-encode-message text
 plugins-host-feature-not-optional text
@@ -1541,6 +1545,7 @@ plugins-host-network-differs text
 plugins-host-no-method-or-id text
 plugins-host-no-slot text
 plugins-host-not-object text
+plugins-host-output-withheld text
 plugins-host-reply-duplicate text
 plugins-host-reply-unmatched text
 plugins-host-result-or-error text

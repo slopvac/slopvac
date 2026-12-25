@@ -20,6 +20,8 @@ use slopvac_config::LoadedConfig;
 use slopvac_engine::{BinaryExtractor, CodeScorer, CodeTagger, Engine, EngineError, HookFailure};
 use slopvac_extract::{BinaryFormat, Deadline, Extractor, Failure, Family, Reply};
 use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
+use slopvac_plugins::RunBudget;
+use slopvac_plugins::lock::Lockfile;
 
 use super::Purpose;
 use super::messages::{ClaimantLabel, RuleCatalogError};
@@ -27,7 +29,7 @@ use crate::errors::CliError;
 use crate::output::PluginFormat;
 use crate::plugin_fixers::{Fixers, PluginFixer};
 use crate::plugin_hooks::{PluginScorer, PluginTagger};
-use crate::plugin_host::{self, PluginHost, Reporter, Route, RouteKind};
+use crate::plugin_host::{self, ExpectedLaunch, PluginHost, Reporter, Route, RouteKind};
 
 /// The plugin id that names a built-in extractor in a mapping. It is reserved for the
 /// built-in plugin, so no synced plugin takes it.
@@ -190,6 +192,17 @@ impl FormatMap {
         self.config.as_deref()
     }
 
+    /// The code plugins that a route of this map reaches through `lint`, each once. A plugin
+    /// that only the selected reporter reaches does not count: its host starts at delivery.
+    pub(crate) fn lint_hosts(&self) -> usize {
+        self.routes()
+            .iter()
+            .filter(|route| route.kind.lint_calls())
+            .map(|route| route.plugin.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    }
+
     /// The run's `--offline` flag.
     pub(crate) const fn is_offline(&self) -> bool {
         self.offline
@@ -217,6 +230,10 @@ pub(crate) struct Routing {
     extractors: Vec<ExtractorRoute>,
     reporter: Option<Reporter>,
     fixers: Arc<Fixers>,
+    /// Every host of the run's routes, finished when the run ends.
+    hosts: Vec<Arc<PluginHost>>,
+    /// The whole-run budget that the hosts draw on.
+    budget: Option<Arc<RunBudget>>,
 }
 
 /// One key of `[hooks.extractors]`: the suffix, and the hook of its plugin's host that reads
@@ -242,6 +259,8 @@ impl std::fmt::Debug for Routing {
             .field("extractors", &self.extractors.len())
             .field("reporter", &self.reporter)
             .field("fixers", &self.fixers.entries.len())
+            .field("hosts", &self.hosts.len())
+            .field("budget", &self.budget.as_ref().map(|b| b.breach()))
             .finish()
     }
 }
@@ -297,13 +316,24 @@ impl Routing {
     /// refusal of a routed plugin's preflight, such as `plugin-untrusted` or `plugin-revoked`;
     /// then, for a [`Purpose::Match`] run, `config-hook-unsupported` for a `[hooks]` route of a
     /// kind that slopvac does not call yet.
+    ///
+    /// `lock` is the lock that the load of `packs` checked their manifests against. Each
+    /// preflight reads the plugin's entry from it, not from the project's lock again, so the
+    /// manifest whose declarations approved the routes and the launch that the host pins come
+    /// from one lock entry (config.md, section 1.3.5).
     pub(crate) fn new(
         packs: Option<&Packs>,
+        lock: Option<&Lockfile>,
         map: &FormatMap,
         purpose: Purpose,
     ) -> Result<Self, CliError> {
-        Self::with_preflight(packs, map, purpose, &|plugin| {
-            plugin_host::preflight(plugin, map.config(), map.is_offline())
+        Self::with_preflight(packs, map, purpose, &|plugin| match lock {
+            Some(lock) => plugin_host::preflight(plugin, lock, map.config(), map.is_offline()),
+            // A route reaches a plugin only through a loaded manifest, and a load reads a lock,
+            // so this is a defect: the route is refused rather than checked against another read.
+            None => Err(CliError::from(RuleCatalogError::RulesUnavailable {
+                detail: "no lock was checked for a routed plugin".to_owned(),
+            })),
         })
     }
 
@@ -313,7 +343,7 @@ impl Routing {
         packs: Option<&Packs>,
         map: &FormatMap,
         purpose: Purpose,
-        preflight: &dyn Fn(&str) -> Result<(), CliError>,
+        preflight: &dyn Fn(&str) -> Result<ExpectedLaunch, CliError>,
     ) -> Result<Self, CliError> {
         let claims = claims(packs);
         let mut routing = Self::default();
@@ -334,11 +364,13 @@ impl Routing {
                 return Err(unclaimed(mapped, &claimants));
             }
         }
-        let hosts = hosts(map, preflight)?;
+        let (hosts, budget) = hosts(map, preflight)?;
         if purpose == Purpose::Match {
             plugin_host::check_called(&map.hooks)?;
         }
-        routing.reporter = reporter(map, &hosts);
+        routing.reporter = reporter(map, &hosts).map(|r| r.with_budget(Arc::clone(&budget)));
+        routing.hosts = hosts.values().cloned().collect();
+        routing.budget = Some(budget);
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())
@@ -428,6 +460,19 @@ impl Routing {
             .max_by_key(|r| r.suffix.len())
     }
 
+    /// The run is over: shut down and drain every host of these routes but the selected
+    /// reporter's, which renders after the run and finishes then ([`Reporter::finish`]). The
+    /// failures that the shutdowns found, the whole-run budget's breach included.
+    pub(crate) fn finish(&self) -> Vec<CliError> {
+        let violations = self
+            .hosts
+            .iter()
+            .filter(|host| !self.reporter.as_ref().is_some_and(|r| r.served_by(host)))
+            .filter_map(|host| host.finish())
+            .collect::<Vec<_>>();
+        plugin_host::finished(violations, self.budget.as_deref())
+    }
+
     /// The reporter that the run's `--format` selected, ready to render.
     pub(crate) fn reporter(&self) -> Option<Reporter> {
         self.reporter.clone()
@@ -480,7 +525,7 @@ fn unclaimed(mapped: &Mapped, claimants: &[&Claimant]) -> CliError {
 
 /// The reporter that `--format plugin:<plugin>:<hook>` selects, with its options, when its
 /// plugin has a host.
-fn reporter(map: &FormatMap, hosts: &BTreeMap<String, Arc<PluginHost>>) -> Option<Reporter> {
+fn reporter(map: &FormatMap, hosts: &Hosts) -> Option<Reporter> {
     let selected = map.reporter.as_ref()?;
     let host = hosts.get(&selected.plugin)?;
     let options = map.config().map_or_else(
@@ -506,16 +551,22 @@ fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
     }
 }
 
+/// The host of each plugin of a run's routes, by plugin id.
+type Hosts = BTreeMap<String, Arc<PluginHost>>;
+
 /// One host for each plugin that a route of the run reaches through `lint`, after its
-/// preflight: the routes of a plugin share its host, so it starts once per run at most. A plugin
+/// preflight: the routes of a plugin share its host, so it starts once per run at most. Every
+/// host draws on one whole-run output budget, so what all plugins of the run send is bounded
+/// together, and a breach by one stops the others (threat model P3). A plugin
 /// whose routes `lint` never calls, such as a reporter, is checked when its command selects it.
 ///
 /// # Errors
-/// The first preflight refusal, in plugin order.
+/// The first preflight refusal, in plugin order. The limit on the hosts of a config is checked
+/// before the plugins' load ([`FormatMap::lint_hosts`]).
 fn hosts(
     map: &FormatMap,
-    preflight: &dyn Fn(&str) -> Result<(), CliError>,
-) -> Result<BTreeMap<String, Arc<PluginHost>>, CliError> {
+    preflight: &dyn Fn(&str) -> Result<ExpectedLaunch, CliError>,
+) -> Result<(Hosts, Arc<RunBudget>), CliError> {
     let mut routed: BTreeMap<String, Vec<(slopvac_plugins::HookKind, String)>> = BTreeMap::new();
     let every = map.routes();
     for route in every
@@ -528,12 +579,20 @@ fn hosts(
             .push((route.kind.hook_kind(), route.hook.clone()));
     }
     let mut hosts = BTreeMap::new();
+    let budget: Arc<RunBudget> = Arc::default();
     for (plugin, hooks) in routed {
-        preflight(&plugin)?;
-        let host = PluginHost::for_plugin(plugin.clone(), hooks, map.config.clone(), map.offline);
+        let expected = preflight(&plugin)?;
+        let host = PluginHost::for_plugin(
+            plugin.clone(),
+            hooks,
+            map.config.clone(),
+            map.offline,
+            expected,
+            Arc::clone(&budget),
+        );
         hosts.insert(plugin, Arc::new(host));
     }
-    Ok(hosts)
+    Ok((hosts, budget))
 }
 
 /// One mapped format of a [`PluginHost`], as the engine's extractor for that format.
@@ -650,10 +709,12 @@ mod tests {
     }
 
     /// A preflight that passes and records the plugins it saw.
-    fn passing(seen: &RefCell<Vec<String>>) -> impl Fn(&str) -> Result<(), CliError> + '_ {
+    fn passing(
+        seen: &RefCell<Vec<String>>,
+    ) -> impl Fn(&str) -> Result<ExpectedLaunch, CliError> + '_ {
         move |plugin| {
             seen.borrow_mut().push(plugin.to_owned());
-            Ok(())
+            Ok(ExpectedLaunch::unstarted(plugin))
         }
     }
 

@@ -22,7 +22,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
@@ -302,6 +302,17 @@ pub struct HostConfig {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub cancel_hook: Option<DrainHook>,
+    /// Test seam: called by the writer with the size of each frame it takes from the queue,
+    /// before its first write, so a test can hold a frame there. A production build has no
+    /// such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub write_hook: Option<ReadHook>,
+    /// Test seam: called by the writer with the number of bytes of each write that reached the
+    /// plugin's standard input. A production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub written_hook: Option<ReadHook>,
 }
 
 impl Default for HostConfig {
@@ -340,6 +351,10 @@ impl Default for HostConfig {
             wait_hook: None,
             #[cfg(any(test, feature = "test-support"))]
             cancel_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            write_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            written_hook: None,
         }
     }
 }
@@ -509,11 +524,18 @@ impl Drop for Registration<'_> {
     }
 }
 
+/// The failure that ended a plugin, and whether its reason quotes the plugin's own output, as
+/// the refusal of a malformed frame or message does, so a report shows it without the reason.
+struct Ended {
+    error: PluginError,
+    quotes_output: bool,
+}
+
 struct Shared {
     name: String,
     group: Arc<Group>,
     pending: Mutex<HashMap<u64, Arc<Call>>>,
-    dead: Mutex<Option<PluginError>>,
+    dead: Mutex<Option<Ended>>,
     max_body: AtomicUsize,
     shutting_down: AtomicBool,
     frames: Mutex<Option<Sender<Outgoing>>>,
@@ -576,9 +598,19 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Shared {
     /// First failure wins. Kills the plugin and fails every pending request.
     fn fail(&self, err: PluginError) -> PluginError {
+        self.fail_as(err, false)
+    }
+
+    /// `fail` with `err`, whose reason quotes the plugin's output when `quotes_output` is set.
+    fn fail_as(&self, err: PluginError, quotes_output: bool) -> PluginError {
         let first = {
             let mut dead = lock(&self.dead);
-            dead.get_or_insert_with(|| err).clone()
+            dead.get_or_insert_with(|| Ended {
+                error: err,
+                quotes_output,
+            })
+            .error
+            .clone()
         };
         self.group.kill();
         lock(&self.frames).take();
@@ -694,24 +726,29 @@ impl Shared {
     }
 
     fn violation(&self, msg: impl Into<String>) {
-        self.violation_at(Refusal::new(msg));
+        self.violation_at(Refusal::new(msg), false);
     }
 
-    /// `violation` for a refusal that keeps the pointer to the refused value.
-    fn violation_at(&self, refusal: Refusal) {
-        self.fail(PluginError::ProtocolViolation(Refusal {
-            reason: messages::named(&self.name, &refusal.reason),
-            pointer: refusal.pointer,
-        }));
+    /// `violation` for a refusal that keeps the pointer to the refused value. `quotes_output`
+    /// marks a refusal of the plugin's own frame or message, whose reason can quote it.
+    fn violation_at(&self, refusal: Refusal, quotes_output: bool) {
+        self.fail_as(
+            PluginError::ProtocolViolation(Refusal {
+                reason: messages::named(&self.name, &refusal.reason),
+                pointer: refusal.pointer,
+            }),
+            quotes_output,
+        );
     }
 
-    /// Route one message. `Ok(true)` means a pending request got its reply.
-    fn dispatch(
-        &self,
-        msg: &Value,
-        overflow: &Overflow,
-        unsolicited: &mut u32,
-    ) -> Result<bool, Refusal> {
+    /// The refusal of the plugin's own frame or message: its reason can quote the output.
+    fn malformed(&self, refusal: impl Into<Refusal>) {
+        self.violation_at(refusal.into(), true);
+    }
+
+    /// Route one message, whose envelope passed its checks. `Ok(true)` means a pending request
+    /// got its reply; an error is a cap that the message crossed.
+    fn dispatch(&self, envelope: Envelope, unsolicited: &mut u32) -> Result<bool, Refusal> {
         let unmatched = |n: &mut u32| {
             *n += 1;
             // Counts even when the message also crosses the plugin's own cap.
@@ -726,7 +763,7 @@ impl Shared {
             }
             .map_err(Refusal::new)
         };
-        let (id, reply) = match read_envelope(msg, overflow)? {
+        let (id, reply) = match envelope {
             Envelope::Unsolicited => return unmatched(unsolicited),
             Envelope::Reply { id, reply } => (id, reply),
         };
@@ -899,7 +936,7 @@ fn reader_loop(shared: &Shared, stdout: impl Read, limits_ready: &Receiver<()>) 
         }
         match frame {
             Ok(None) | Err(FrameError::Io(_)) => return shared.on_stream_end(),
-            Err(FrameError::Framing(m)) => return shared.violation(m),
+            Err(FrameError::Framing(m)) => return shared.malformed(m),
             Ok(Some(body)) => {
                 // Bytes buffered for the next frame are not consumed yet.
                 let total = r.get_ref().read - r.buffer().len() as u64;
@@ -907,23 +944,32 @@ fn reader_loop(shared: &Shared, stdout: impl Read, limits_ready: &Receiver<()>) 
                 if total > shared.caps.stdout_bytes {
                     return shared.violation(HostPhrase::StdoutCap.as_static());
                 }
-                let (msg, overflow) = match strict::parse_wire(&body) {
-                    Ok(v) => v,
-                    Err(m) => return shared.violation_at(m),
-                };
-                match shared.dispatch(&msg, &overflow, &mut unsolicited) {
-                    Err(m) => return shared.violation_at(m),
-                    Ok(true) if !negotiated => {
+                match route(shared, &body, &mut unsolicited) {
+                    None => return,
+                    Some(true) if !negotiated => {
                         if limits_ready.recv().is_err() {
                             return;
                         }
                         negotiated = true;
                     }
-                    Ok(_) => {}
+                    Some(_) => {}
                 }
             }
         }
     }
+}
+
+/// Parse and route one frame `body`. `Some(true)` means a pending request got its reply; `None`
+/// means the body ended the plugin: a malformed body, or a message past a cap.
+fn route(shared: &Shared, body: &[u8], unsolicited: &mut u32) -> Option<bool> {
+    let envelope = strict::parse_wire(body)
+        .and_then(|(msg, overflow)| read_envelope(&msg, &overflow))
+        .map_err(|m| shared.malformed(m))
+        .ok()?;
+    shared
+        .dispatch(envelope, unsolicited)
+        .map_err(|m| shared.violation_at(m, false))
+        .ok()
 }
 
 /// Splits stderr into lines for the debug log (plugin-protocol.md section 7).
@@ -1241,7 +1287,7 @@ impl Call {
 
 impl Conn {
     fn dead(&self) -> Option<PluginError> {
-        lock(&self.shared.dead).clone()
+        lock(&self.shared.dead).as_ref().map(|e| e.error.clone())
     }
 
     /// Encode `msg`, capped at the negotiated limit, and queue it for the writer.
@@ -1353,6 +1399,14 @@ impl Conn {
             }
             if let Some(e) = lock(&self.shared.released).clone() {
                 return Err(e);
+            }
+            // A breach of the whole-run budget by any plugin of the run ends this one too, so no
+            // request reaches a live plugin after it (threat model P3).
+            if let Some(m) = self.shared.budget.breach() {
+                drop(pending);
+                return Err(self.shared.fail(PluginError::ProtocolViolation(
+                    messages::named(&self.shared.name, &m).into(),
+                )));
             }
             pending.insert(id.get(), Arc::clone(&call));
         }
@@ -2028,8 +2082,20 @@ impl Plugin {
             shared.stderr_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
         let stdout_drained =
             shared.reader_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
+        // A refusal of the plugin's own output is named without its reason, which can quote
+        // the document; the host's own reasons, such as a crossed cap, are shown.
         let violation = match lock(&shared.dead).as_ref() {
-            Some(PluginError::ProtocolViolation(r)) => Some(r.reason.clone()),
+            Some(Ended {
+                error: PluginError::ProtocolViolation(_),
+                quotes_output: true,
+            }) => Some(messages::named(
+                &shared.name,
+                HostPhrase::OutputWithheld.as_static(),
+            )),
+            Some(Ended {
+                error: PluginError::ProtocolViolation(r),
+                quotes_output: false,
+            }) => Some(r.reason.clone()),
             _ => None,
         };
         if left_unanswered {
@@ -2080,7 +2146,9 @@ pub struct Shutdown {
     /// What the teardowns left undone.
     pub teardown: Teardown,
     /// The protocol violation that ended the plugin, such as output past a
-    /// cap that arrived after the shutdown acknowledgement.
+    /// cap that arrived after the shutdown acknowledgement. A refused frame
+    /// or message of the plugin is named without its reason, which can quote
+    /// the document.
     pub violation: Option<String>,
     /// A standard output or standard error reader was still running when the
     /// drain wait ended, for example because a descendant holds the pipe, so
@@ -2100,6 +2168,18 @@ impl Shutdown {
             && self.left
             && self.status.is_some_and(|s| s.success())
             && self.teardown.is_complete()
+    }
+
+    /// What the shutdown of the plugin `plugin` adds to the verdict of a run that counts the
+    /// plugin's output: the protocol violation that ended it, such as output past a cap that
+    /// the final drain read, or, when a reader outlasted the drain wait, that some of the
+    /// output went uncounted. `None` when the run counted all of it within the caps.
+    #[must_use]
+    pub fn run_failure(&self, plugin: &str) -> Option<String> {
+        self.violation.clone().or_else(|| {
+            self.accounting_incomplete
+                .then(|| messages::named(plugin, HostPhrase::DrainIncomplete.as_static()))
+        })
     }
 }
 
@@ -2295,6 +2375,88 @@ fn plugin_command(
     }
 }
 
+/// The most bytes that one write to a plugin's standard input hands over, so a write that the
+/// run budget admits is short.
+const WRITE_CHUNK: usize = 64 << 10;
+
+/// How long the writer waits for room in a full pipe before it asks the run budget again.
+#[cfg(target_os = "linux")]
+const WRITE_WAIT: Duration = Duration::from_millis(20);
+
+/// Why the writer stopped a frame.
+enum WriteStop {
+    /// The whole-run budget broke, before this write or while the writer waited.
+    Breach(String),
+    /// The pipe broke or the plugin closed it.
+    Failed,
+}
+
+/// Put the writer's end of the plugin's standard input in nonblocking mode.
+#[cfg(unix)]
+fn set_nonblocking(stdin: &ChildStdin) -> io::Result<()> {
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+    let flags = fcntl_getfl(stdin)?;
+    fcntl_setfl(stdin, flags | OFlags::NONBLOCK)?;
+    Ok(())
+}
+
+/// Write `bytes` to the plugin, in writes of at most [`WRITE_CHUNK`] bytes. The run budget
+/// admits each write under the lock that publishes a breach ([`RunBudget::admit`]), so a byte
+/// is written only while no plugin of the run has broken it. On Unix the pipe is nonblocking,
+/// so the lock is held for one short system call and never while the plugin does not read: a
+/// full pipe is waited on outside the lock, and the budget is asked again. On other systems the
+/// pipe blocks, so each write is admitted just before it, outside the lock. `written`, a test
+/// seam, hears the size of each write.
+fn write_admitted(
+    stdin: &mut ChildStdin,
+    bytes: &[u8],
+    budget: &RunBudget,
+    written: Option<&ReadHook>,
+) -> Result<(), WriteStop> {
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let chunk = &rest[..rest.len().min(WRITE_CHUNK)];
+        #[cfg(unix)]
+        let attempt = budget.admit(|| stdin.write(chunk));
+        #[cfg(not(unix))]
+        let attempt = budget.admit(|| ()).map(|()| stdin.write(chunk));
+        match attempt.map_err(WriteStop::Breach)? {
+            Ok(0) => return Err(WriteStop::Failed),
+            Ok(n) => {
+                if let Some(hook) = written {
+                    (hook.0)(n as u64);
+                }
+                rest = &rest[n..];
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            #[cfg(unix)]
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => wait_writable(stdin),
+            Err(_) => return Err(WriteStop::Failed),
+        }
+    }
+    Ok(())
+}
+
+/// Wait up to [`WRITE_WAIT`] for room in the plugin's standard input.
+#[cfg(target_os = "linux")]
+fn wait_writable(stdin: &ChildStdin) {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::new(stdin, PollFlags::OUT)];
+    let wait = Timespec {
+        tv_sec: 0,
+        tv_nsec: i64::from(WRITE_WAIT.subsec_nanos()),
+    };
+    // A failed poll only shortens the wait: the next write finds what changed.
+    let _ = poll(&mut fds, Some(&wait));
+}
+
+/// Wait before the next write to a full pipe. This build has no poll call, so the wait is a
+/// short sleep.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn wait_writable(_stdin: &ChildStdin) {
+    thread::sleep(Duration::from_millis(1));
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the catalog calls take more lines than the former literals; the body is unchanged"
@@ -2327,6 +2489,16 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
             teardown: group.teardown(),
         });
     };
+    // Each write to the plugin is admitted by the run budget under its lock, so the write must
+    // return at once rather than wait for the plugin to read.
+    #[cfg(unix)]
+    if let Err(e) = set_nonblocking(&stdin) {
+        group.finish(leader, || {});
+        return Err(StartError {
+            error: PluginError::SpawnFailed(messages::named(&spec.name, &e.to_string())),
+            teardown: group.teardown(),
+        });
+    }
     let (frames_tx, frames_rx) = bounded::<Outgoing>(2 * cfg.max_in_flight + 4);
     let (stderr_done_tx, stderr_done) = bounded::<()>(0);
     let (reader_done_tx, reader_done) = bounded::<()>(0);
@@ -2380,21 +2552,40 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         cfg.timeouts.stalled_frame,
     );
     let writer = Arc::clone(&shared);
+    #[cfg(any(test, feature = "test-support"))]
+    let hooks = (cfg.write_hook.clone(), cfg.written_hook.clone());
     thread::spawn(move || {
         let mut stdin = stdin;
         // Each frame goes once the writer writes it. A binary frame first gives its reservation
         // back and tells its caller.
         for frame in &frames_rx {
-            if stdin
-                .write_all(&frame.header)
-                .and_then(|()| stdin.write_all(&frame.body))
-                .and_then(|()| stdin.flush())
-                .is_err()
-            {
-                // The end is latched while the frame and its receipt still exist, so a caller
-                // that waits on the write finds that end, not a closed connection.
-                writer.on_write_failed();
-                break;
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(hook) = &hooks.0 {
+                (hook.0)((frame.header.len() + frame.body.len()) as u64);
+            }
+            #[cfg(any(test, feature = "test-support"))]
+            let written = hooks.1.as_ref();
+            #[cfg(not(any(test, feature = "test-support")))]
+            let written = None;
+            let sent = write_admitted(&mut stdin, &frame.header, &writer.budget, written)
+                .and_then(|()| write_admitted(&mut stdin, &frame.body, &writer.budget, written));
+            match sent {
+                Ok(()) => {}
+                // A breach of the whole-run budget, by any plugin of the run, stops the frame
+                // at once: no byte goes after it, even of a frame that has started, and the
+                // plugin is ended, so it never holds a whole request sent after the breach.
+                Err(WriteStop::Breach(m)) => {
+                    writer.fail(PluginError::ProtocolViolation(
+                        messages::named(&writer.name, &m).into(),
+                    ));
+                    break;
+                }
+                Err(WriteStop::Failed) => {
+                    // The end is latched while the frame and its receipt still exist, so a
+                    // caller that waits on the write finds that end, not a closed connection.
+                    writer.on_write_failed();
+                    break;
+                }
             }
             if let Some(written) = frame.written {
                 written.finish();

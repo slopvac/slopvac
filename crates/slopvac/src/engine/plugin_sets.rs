@@ -288,12 +288,14 @@ impl PluginSets {
     ) -> Result<usize, Failure> {
         let plugins = match self.formats {
             Formats::Ignored => plugins.without_formats(),
-            Formats::Routed { offline } => plugins.offline(offline),
+            // A routed run calls hooks: `lint`, or `lint --explain-config`.
+            Formats::Routed { offline } => plugins.offline(offline).calling_hooks(),
         }
         .with_upgrade(self.upgrade.clone());
         if plugins.is_empty() && !plugins.maps_formats() {
             return Ok(0);
         }
+        plugins.check_hosts()?;
         let core = Arc::clone(&self.catalogs[0].0);
         let (packs, lock) = if plugins.is_empty() {
             (None, None)
@@ -301,7 +303,8 @@ impl PluginSets {
             let (packs, lock) = self.load(&plugins, &core, &shown(&config_file(config)))?;
             (Some(packs), Some(lock))
         };
-        let synced = plugins.synced_from(packs, self.purpose)?;
+        let checked = packs.zip(lock.as_deref());
+        let synced = plugins.synced_from(checked, self.purpose)?;
         let catalog = core.share_core().with_synced(synced);
         let info = SetInfo::of(Some(config), &plugins, lock.as_deref());
         self.catalogs.push((Arc::new(catalog), info));
@@ -435,6 +438,22 @@ impl PluginSets {
         &self.catalogs[0].0
     }
 
+    /// The run is over: shut down the code plugins of every catalogue but the selected
+    /// reporter's, and return the failures that their shutdowns found, each once. A breach of
+    /// the whole-run budget that only a final drain reads is one of them, so it makes the run
+    /// incomplete.
+    pub(crate) fn finish(&self) -> Vec<CliError> {
+        let mut out: Vec<CliError> = Vec::new();
+        for (catalog, _) in &self.catalogs {
+            for error in catalog.finish() {
+                if !out.iter().any(|e| e.message == error.message) {
+                    out.push(error);
+                }
+            }
+        }
+        out
+    }
+
     /// Take `n` set slots, as `n` loads of other configs would, so a test reaches the
     /// plugin-sets limit without building `n` plugins.
     #[cfg(test)]
@@ -453,6 +472,49 @@ impl PluginSets {
     pub(crate) fn catalogs(&self) -> impl Iterator<Item = &Catalog> {
         self.catalogs.iter().map(|(catalog, _)| catalog.as_ref())
     }
+}
+
+/// The code plugins whose hooks one config may route for `lint`, each with its own host
+/// process. Provisional: task M4 of the per-file config design measures it on the slice-4
+/// branch and sets the value before 3.0.0.
+pub(crate) const MAX_LIVE_HOSTS: usize = 8;
+
+/// `config-budget-exceeded` with `data.budget = "plugin-hosts"` when `config` routes the hooks
+/// of more than [`MAX_LIVE_HOSTS`] code plugins, `routed` of them, before any of them is
+/// checked or started.
+pub(crate) fn check_live_hosts(
+    config: Option<&LoadedConfig>,
+    routed: usize,
+) -> Result<(), CliError> {
+    if routed <= MAX_LIVE_HOSTS {
+        return Ok(());
+    }
+    let shown = config.map_or_else(|| "slopvac.toml".to_owned(), shown_nearest);
+    let message = EngineMessage::PluginHostsExceeded {
+        path: shown.clone(),
+        limit: MAX_LIVE_HOSTS,
+        routed,
+    };
+    Err(CliError::new(
+        "config-budget-exceeded",
+        slopvac_sanitize::line(&slopvac_messages::render(&message)),
+    )
+    .with_data(slopvac_model::NoticeData::config_budget_exceeded(
+        "plugin-hosts",
+        MAX_LIVE_HOSTS as u64,
+        &shown,
+    )))
+}
+
+/// The report label of the nearest config file of `config` (see [`config_file`]).
+fn shown_nearest(config: &LoadedConfig) -> String {
+    let nearest = config_file(config);
+    config
+        .files
+        .iter()
+        .zip(config.file_labels())
+        .find(|(file, _)| file.resolved.as_deref() == Some(nearest.as_path()))
+        .map_or_else(|| "slopvac.toml".to_owned(), |(_, label)| label)
 }
 
 /// The refusal of a config past [`MAX_PLUGIN_SETS`], naming its config file `shown`.

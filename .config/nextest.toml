@@ -284,7 +284,8 @@ not test(/^perf_budget::/) & not (
     test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
-    test(=engine::plugin_sets::tests::two_sets_past_the_run_jit_allowance_still_lint)
+    test(=engine::plugin_sets::tests::two_sets_past_the_run_jit_allowance_still_lint) |
+    test(/^rule_catalog::synced::lock_handoff_tests::/)
   )) |
   (binary_id(slopvac-agents) & (
     test(=claims::align::tests::the_index_pairs_what_the_original_all_pairs_pass_paired) |
@@ -557,6 +558,7 @@ not test(/^perf_budget::/) & not (
   )) |
   (binary_id(slopvac::it) & test(=lint_formats::every_format_carries_the_finding_and_the_root_notice)) |
   (binary_id(slopvac::it) & test(=lint_formats_routing::a_failure_of_the_mapped_hook_leaves_its_document_unchecked::case_3_timed_out_at_the_start)) |
+  (binary_id(slopvac::it) & test(/^lint_formats_routing::an_explanation_counts_the_final_drain_of_the_mapped_extractor::/)) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
     test(=lint_settings_layers::front_matter_category_and_rule_levels_reach_lint) |
@@ -594,7 +596,9 @@ not test(/^perf_budget::/) & not (
   (binary_id(slopvac::it) & test(=migrate_synced_genres::migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config)) |
   (binary_id(slopvac::it) & (
     test(=per_file_plugins::a_selector_of_one_plugin_set_leaves_the_inputs_of_another_linted) |
-    test(=per_file_plugins::a_typo_qualified_with_a_loaded_plugin_is_an_unknown_selector)
+    test(=per_file_plugins::a_named_config_failure_precedes_the_config_warnings) |
+    test(=per_file_plugins::a_typo_qualified_with_a_loaded_plugin_is_an_unknown_selector) |
+    test(=per_file_plugins::the_plugin_hosts_limit_is_checked_before_any_plugin_is_read::case_2_at_the_limit)
   )) |
   (binary_id(slopvac::it) & (
     test(=migrate_blocklist::a_later_off_category_over_an_earlier_vocabulary_rule_migrates_at_the_2x_level) |
@@ -666,7 +670,8 @@ not test(/^perf_budget::/) & not (
   (binary_id(slopvac::it) & (
     test(=hooks_s6_plan::the_setup_lifecycle_runs_plan_apply_check_edit_and_remove) |
     test(=hooks_s6_plan::a_write_to_a_file_another_plugin_owns_is_refused_with_recipe_target_exists) |
-    test(=hooks_s6_plan::remove_handles_only_the_entries_of_its_plugin_and_harness)
+    test(=hooks_s6_plan::remove_handles_only_the_entries_of_its_plugin_and_harness) |
+    test(/^hooks_s6_plan::a_cap_crossed_by_the_final_drain_refuses_the_plan::/)
   )) |
   (binary_id(slopvac::it) & (
     test(=hooks_s5_write::a_cloned_checkout_owns_nothing) |
@@ -674,6 +679,8 @@ not test(/^perf_budget::/) & not (
     test(=hooks_s5_write::check_of_a_merge_target_needs_the_block)
   )) |
   ((binary_id(slopvac::it) & test(/^hooks_s4_caps::/))) |
+  ((binary_id(slopvac::it) & test(/^hooks_s4_shutdown::/))) |
+  ((binary_id(slopvac::it) & test(/^hooks_s4_lock_swap::/))) |
   ((binary_id(slopvac::it) & test(/^hooks_s4_enable::/)) & not test(=hooks_s4_enable::lint_fix_runs_a_listed_fixer_and_the_relint_no_longer_flags_the_word)) |
   ((binary_id(slopvac::it) & test(/^hooks_s4_merge::/)) & not test(=hooks_s4_merge::a_plugin_edit_and_a_built_in_edit_apply_together)) |
   ((binary_id(slopvac::it) & test(/^hooks_s4_preview::/)) & not test(=hooks_s4_preview::a_dry_run_prints_the_plugin_diff_and_writes_nothing)) |

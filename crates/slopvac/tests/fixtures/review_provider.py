@@ -25,6 +25,8 @@ the test writes before each run:
   the framing after every request has been answered. "error" answers it with a JSON-RPC error
   object, "exit" leaves without an answer, and "not_null" answers it with a value that is not
   null.
+- "shutdown_noise": n sends n unsolicited notifications when the plugin receives `shutdown`,
+  before its usual answer, so the host's final drain reads them.
 - "init": how `initialize` fails. {"error": code} answers with a JSON-RPC error object, and
   {"error": code, "supported": text} adds `data.supported`. "exit" writes PLUGIN-SECRET-MESSAGE
   to standard error and leaves. "hang" never answers, so the host ends the plugin when the
@@ -262,6 +264,8 @@ while True:
             })
         send({"jsonrpc": "2.0", "id": id_, "result": {"results": results}})
     elif method == "shutdown":
+        for _ in range(script().get("shutdown_noise", 0)):
+            send({"jsonrpc": "2.0", "method": "noise", "params": {}})
         how = script().get("shutdown")
         if how == "garbage":
             out.write(b"no colon in this header\r\n\r\n")

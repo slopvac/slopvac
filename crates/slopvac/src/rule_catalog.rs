@@ -203,13 +203,15 @@ impl RunContext {
     /// and each plugin's under `<plugin>:<genre>`, then the built-in taggers and the plugins'.
     /// The plugin genres follow `listed`, the order the root config lists the plugins in, so
     /// a detection tie goes to the plugin listed last. The run's presets keep `packs`, and its
-    /// routes are those of `formats` for `purpose` ([`formats::Routing::new`]).
+    /// routes are those of `formats` for `purpose` ([`formats::Routing::new`]), checked against
+    /// `lock`, the lock that the load of `packs` read.
     ///
     /// # Errors
     /// `engine-unavailable` when a registry refuses what the load accepted, and the refusal of a
     /// route.
     pub(crate) fn of(
         packs: Arc<Packs>,
+        lock: &slopvac_plugins::lock::Lockfile,
         listed: &[PackId],
         formats: &formats::FormatMap,
         purpose: Purpose,
@@ -221,7 +223,12 @@ impl RunContext {
             genres: Arc::new(packs.genre_registry(listed).map_err(unavailable)?),
             tagger: Arc::new(packs.tag_registry().map_err(unavailable)?),
             names: Arc::new(packs.genre_names()),
-            binary: Arc::new(formats::Routing::new(Some(&packs), formats, purpose)?),
+            binary: Arc::new(formats::Routing::new(
+                Some(&packs),
+                Some(lock),
+                formats,
+                purpose,
+            )?),
             presets: Arc::new(ShippedPresets::new(packs)),
         })
     }
@@ -578,6 +585,15 @@ impl Catalog {
     /// The reporter that the run's `--format` selected, or `None` for a built-in format.
     pub(crate) fn reporter(&self) -> Option<crate::plugin_host::Reporter> {
         self.context.as_ref().and_then(|c| c.binary.reporter())
+    }
+
+    /// The run is over: shut down the code plugins of this catalogue's routes but the selected
+    /// reporter's, with the failures that their shutdowns found
+    /// ([`formats::Routing::finish`]).
+    pub(crate) fn finish(&self) -> Vec<CliError> {
+        self.context
+            .as_ref()
+            .map_or_else(Vec::new, |c| c.binary.finish())
     }
 
     /// The genres and taggers of the run's synced plugins, or `None` when the engines use

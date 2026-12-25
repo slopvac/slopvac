@@ -86,7 +86,7 @@ impl Plugin {
 }
 
 /// A Python 3 that runs with an empty environment, as a plugin child does.
-fn python() -> PathBuf {
+pub(crate) fn python() -> PathBuf {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path)
         .map(|dir| dir.join("python3"))
@@ -298,6 +298,63 @@ impl World {
         self.write_config(&full);
     }
 
+    /// Install a second version of the plugin `id` at `plugins/<dir>`, whose manifest offers the
+    /// hook `hook.1` in place of `hook.0`, record the user's trust in it, and return the lock
+    /// that pins it in place of the first. The lock and the config on disk stay as they were.
+    pub(crate) fn second_version(&self, id: &str, dir: &str, hook: (&str, &str)) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        let project = self.project();
+        let (first, second) = (
+            project.join("plugins").join(id),
+            project.join("plugins").join(dir),
+        );
+        fs::create_dir_all(second.join("bin")).unwrap();
+        let manifest = fs::read_to_string(first.join("slopvac-plugin.toml"))
+            .unwrap()
+            .replace(&format!(":{}'", hook.0), &format!(":{}'", hook.1))
+            .replace(
+                &format!("id = \"{}\" }}", hook.0),
+                &format!("id = \"{}\" }}", hook.1),
+            );
+        fs::write(second.join("slopvac-plugin.toml"), manifest).unwrap();
+        fs::copy(first.join("bin/plugin"), second.join("bin/plugin")).unwrap();
+        fs::set_permissions(second.join("bin/plugin"), fs::Permissions::from_mode(0o755)).unwrap();
+        fs::copy(first.join(".slopvac-exec"), second.join(".slopvac-exec")).unwrap();
+        let digest = |root: &Path| {
+            slopvac_plugins::extract::tree_hash_as(
+                root,
+                slopvac_plugins::extract::ExecSource::Modes,
+            )
+            .unwrap()
+            .to_string()
+        };
+        let (lock_path, config_path) = (
+            project.join(".slopvac/plugins.lock"),
+            project.join("slopvac.toml"),
+        );
+        let (lock, config) = (
+            fs::read_to_string(&lock_path).unwrap(),
+            fs::read_to_string(&config_path).unwrap(),
+        );
+        let (from, to) = (
+            format!("source = \"plugins/{id}\""),
+            format!("source = \"plugins/{dir}\""),
+        );
+        let swapped = lock
+            .replace(&from, &to)
+            .replace(&digest(&first), &digest(&second));
+        assert_ne!(swapped, lock, "the lock pins the second version");
+        fs::write(&lock_path, &swapped).unwrap();
+        fs::write(&config_path, config.replace(&from, &to)).unwrap();
+        self.slopvac()
+            .args(["--offline", "plugins", "trust", id])
+            .assert()
+            .success();
+        fs::write(&lock_path, lock).unwrap();
+        fs::write(&config_path, config).unwrap();
+        swapped
+    }
+
     /// Run `slopvac <args>` in the project.
     pub(crate) fn run(&self, args: &[&str]) -> Run {
         let out = self.slopvac().args(args).output().expect("run");
@@ -348,6 +405,36 @@ impl World {
         fs::write(
             self.logs(plugin).join("script.json"),
             json!({ "hooks": hooks }).to_string(),
+        )
+        .unwrap();
+    }
+
+    /// Make the plugin send `n` unsolicited notifications when it receives `shutdown`, and
+    /// answer its hooks with no edits.
+    pub(crate) fn shutdown_noise(&self, plugin: &str, n: usize) {
+        fs::write(
+            self.logs(plugin).join("script.json"),
+            json!({ "hooks": {}, "shutdown_noise": n }).to_string(),
+        )
+        .unwrap();
+    }
+
+    /// Make the plugin send one frame with the body `body`, as is, when it receives `shutdown`,
+    /// and answer its hooks with no edits.
+    pub(crate) fn shutdown_raw(&self, plugin: &str, body: &str) {
+        fs::write(
+            self.logs(plugin).join("script.json"),
+            json!({ "hooks": {}, "shutdown_raw": body }).to_string(),
+        )
+        .unwrap();
+    }
+
+    /// Make the plugin pass its output pipes at `shutdown` to the process that listens on the
+    /// Unix socket `socket`, so the pipes outlast the plugin.
+    pub(crate) fn shutdown_hand_off(&self, plugin: &str, socket: &Path) {
+        fs::write(
+            self.logs(plugin).join("script.json"),
+            json!({ "hooks": {}, "shutdown_hand_off": socket }).to_string(),
         )
         .unwrap();
     }

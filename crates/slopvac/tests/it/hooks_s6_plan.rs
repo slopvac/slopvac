@@ -141,6 +141,33 @@ fn diff_prints_the_content_through_the_terminal_escape() {
     );
 }
 
+/// The plugin's shutdown is part of the plan: at `shutdown` it sends `noise` unsolicited
+/// messages. 1,000 is its cap, so the plan applies; 1,001 crosses the cap during the final drain
+/// only, so `--apply` refuses with the protocol violation and writes nothing (threat model P3).
+#[rstest::rstest]
+#[case::at_the_cap(1000, None)]
+#[case::past_the_cap(1001, Some("plugin-protocol-violation"))]
+fn a_cap_crossed_by_the_final_drain_refuses_the_plan(
+    #[case] noise: usize,
+    #[case] refused: Option<&str>,
+) {
+    let w = acme();
+    w.plan("acme", "kit", &[write("docs/plain.md", "a\n")]);
+    w.shutdown_noise("acme", noise);
+
+    let run = w.setup(&["acme:zed", "--apply"]);
+
+    assert_eq!(w.spawns("acme"), 1, "{}", run.stderr);
+    if let Some(code) = refused {
+        assert_eq!(run.code, Some(2), "{}", run.stderr);
+        assert_eq!(run.codes, [code], "{}", run.stderr);
+        assert!(!w.exists("docs"));
+    } else {
+        run.assert_ok();
+        assert_eq!(w.read("docs/plain.md"), "a\n");
+    }
+}
+
 /// "A `write` to an existing file is refused with `recipe-target-exists`, unless a `done`
 /// journal entry of the same plugin and harness owns it." (another harness of the same plugin
 /// owns it)

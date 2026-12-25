@@ -62,6 +62,24 @@ pub(crate) enum HostMessage {
         /// Plugin name, escaped.
         plugin: String,
     },
+    /// The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock that no longer holds the entry, or holds it as a data plugin, counts as changed.
+    #[code("plugin-lock-changed")]
+    #[message(
+        "the lock entry of plugin {plugin} changed after the run checked it; run the command again"
+    )]
+    LockChanged {
+        /// Plugin name, escaped.
+        plugin: String,
+    },
+    /// The trust hash of the prepared launch differs from the one the run checked before it linted. The program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.
+    #[code("plugin-launch-changed")]
+    #[message(
+        "the launch of plugin {plugin} changed after the run checked it; run the command again"
+    )]
+    LaunchChanged {
+        /// Plugin name, escaped.
+        plugin: String,
+    },
     /// A timer of the protocol expired.
     #[code("plugin-timeout")]
     #[message("plugin {plugin} timed out: {what}")]
@@ -863,6 +881,17 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-budget-exceeded")]
     #[text("whole-run budget exceeded")]
     BudgetExceeded,
+    /// A reader of the plugin's output was still running when the shutdown's drain wait ended.
+    #[code("plugins-host-drain-incomplete")]
+    #[text("its output was still being read when its shutdown ended, so not all of it was counted")]
+    DrainIncomplete,
+    /// Output that breaks the protocol, named without its content because it can quote the
+    /// document.
+    #[code("plugins-host-output-withheld")]
+    #[text(
+        "its output breaks the protocol; the output is withheld because it can quote the document"
+    )]
+    OutputWithheld,
     /// The standard output volume cap was reached.
     #[code("plugins-host-stdout-cap")]
     #[text("standard output volume cap reached")]
@@ -1122,6 +1151,20 @@ pub(crate) fn trust_key_mismatch(plugin: &str) -> String {
 
 pub(crate) fn trust_key_unusable(plugin: &str) -> String {
     HostMessage::TrustKeyUnusable {
+        plugin: esc(plugin),
+    }
+    .to_string()
+}
+
+pub(crate) fn lock_changed(plugin: &str) -> String {
+    HostMessage::LockChanged {
+        plugin: esc(plugin),
+    }
+    .to_string()
+}
+
+pub(crate) fn launch_changed(plugin: &str) -> String {
+    HostMessage::LaunchChanged {
         plugin: esc(plugin),
     }
     .to_string()
