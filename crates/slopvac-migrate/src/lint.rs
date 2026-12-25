@@ -463,6 +463,28 @@ fn covering_dir(
     }
 }
 
+/// The directories of the configs at or below `base` that enclose the config of `near`,
+/// nearest first: the walk that found `near` goes on up from it, as lint's does, and ends at a
+/// repository root or the home directory. A config above `base` is read only for a document
+/// that no config at or below `base` covers, so it adds no `exclude` here.
+fn enclosing_config_dirs(
+    base: &Path,
+    near: &Path,
+    home: Option<&Path>,
+    configs: &HashMap<PathBuf, String>,
+) -> Vec<PathBuf> {
+    let mut chain = Vec::new();
+    let mut current = near.to_owned();
+    while !is_ceiling(&current, home) {
+        let Some(next) = nearest_config(base, &current, home, configs) else {
+            break;
+        };
+        current.clone_from(&next);
+        chain.push(next);
+    }
+    chain
+}
+
 /// The directory that gives the settings of `path` when no config covers it: the home
 /// directory when the lookup for `path` ended there, else `base`.
 fn uncovered_dir(base: &Path, path: &Path, home: Option<&Path>) -> PathBuf {
@@ -719,23 +741,24 @@ impl EngineLinter {
             let home = self.home.as_deref();
             let dir = covering_dir(&base, &path, home, &mut above, &mut configs, &mut budget)?;
             // A document that its config excludes is never read: it cannot fail the lint or
-            // count against the run's limits.
-            if let Some(dir) = &dir {
-                if let Entry::Vacant(slot) = exclude_fns.entry(dir.clone()) {
-                    let config = config_text(&configs, dir, true, phase);
-                    slot.insert(self.configure.exclude_fn(
-                        dir,
-                        config,
-                        &mut Layers::new(&bounds, &mut budget),
-                    )?);
-                }
-                let rel = path.strip_prefix(dir).unwrap_or(&path);
-                if exclude_fns[dir]
-                    .as_ref()
-                    .is_some_and(|excluded| excluded(rel))
-                {
-                    continue;
-                }
+            // count against the run's limits. The `exclude` of every config that encloses its
+            // config reaches it too, as for lint (`docs/contract/config.md`, section 2, rule 8),
+            // and is asked first: a nested config cannot undo it.
+            let mut asked = match &dir {
+                Some(dir) => enclosing_config_dirs(&base, dir, home, &configs),
+                None => Vec::new(),
+            };
+            asked.extend(dir.iter().cloned());
+            let mut layers = Layers::new(&bounds, &mut budget);
+            if self.excluded(
+                &asked,
+                &path,
+                &configs,
+                phase,
+                &mut exclude_fns,
+                &mut layers,
+            )? {
+                continue;
             }
             let text = document_text(&replaced, &path, &shown, &mut budget)?;
             let fallback = uncovered_dir(&base, &path, home);
@@ -758,6 +781,30 @@ impl EngineLinter {
             &mut Layers::new(&bounds, &mut budget),
         )?;
         self.lint_groups(&base, &docs, settings, &replaced, budget)
+    }
+
+    /// Whether the `exclude` of a config in `dirs`, each a directory that holds one, leaves out
+    /// the document at `path`. Each config's matcher is built once per run, in `fns`.
+    fn excluded<'a>(
+        &'a self,
+        dirs: &[PathBuf],
+        path: &Path,
+        configs: &HashMap<PathBuf, String>,
+        phase: Phase,
+        fns: &mut HashMap<PathBuf, Option<ExcludeFn<'a>>>,
+        layers: &mut Layers<'_>,
+    ) -> Result<bool, Error> {
+        for dir in dirs {
+            if let Entry::Vacant(slot) = fns.entry(dir.clone()) {
+                let config = config_text(configs, dir, true, phase);
+                slot.insert(self.configure.exclude_fn(dir, config, layers)?);
+            }
+            let rel = path.strip_prefix(dir).unwrap_or(path);
+            if fns[dir].as_ref().is_some_and(|excluded| excluded(rel)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Lint `docs` with one engine per distinct settings and engine key, as `slopvac lint`

@@ -521,3 +521,31 @@ fn the_command_compares_exactly_the_selected_documents() {
         [(Phase::Before, selected.clone()), (Phase::After, selected)]
     );
 }
+
+/// The `exclude` of an enclosing config drops a document under a nested config before the plan
+/// reads it, as lint drops it (`docs/contract/config.md`, section 2, rule 8): a bad directive
+/// there does not stop the plan, and the 2.x config beside it still migrates.
+#[test]
+fn a_root_exclude_drops_a_document_under_a_nested_config_from_the_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"sub/**\"]\n",
+    );
+    write(dir.path(), "sub/slopvac.toml", "schema_version = 3\n");
+    write(dir.path(), "sub/a.md", BAD_DIRECTIVE);
+    write(dir.path(), "other/.slopvac.toml", "profile = \"strict\"\n");
+    write(dir.path(), "other/doc.md", "Text\n");
+    let p = plan_of(dir.path()).unwrap();
+    assert_eq!(p.documents, [PathBuf::from("other/doc.md")]);
+    let mut changed: Vec<&Path> = p.changes.iter().map(|c| c.path.as_path()).collect();
+    changed.sort();
+    assert_eq!(
+        changed,
+        [
+            Path::new("other/.slopvac.toml"),
+            Path::new("other/slopvac.toml")
+        ]
+    );
+}

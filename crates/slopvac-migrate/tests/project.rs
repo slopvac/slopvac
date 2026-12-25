@@ -821,12 +821,17 @@ fn over_skip_guard_a_document_outside_the_exclude_list_is_still_scanned() {
     assert!(matches!(plan_of(dir.path()), Err(Error::Dropped(_))));
 }
 
-/// Over-skip guard: only the nearest config decides, so a parent's `exclude` does not reach
-/// the documents of a nearer config.
+/// Over-skip guard: a parent's `exclude` reaches the documents of a nearer config only where
+/// its patterns match, relative to the parent, so a document of `sub/` that `sub/drafts/**`
+/// leaves out is still read.
 #[test]
-fn over_skip_guard_a_parent_exclude_does_not_reach_a_nearer_config() {
+fn over_skip_guard_a_parent_exclude_drops_only_what_it_matches_under_a_nearer_config() {
     let dir = tempfile::tempdir().unwrap();
-    write(dir.path(), ".slopvac.toml", "exclude = [\"sub/**\"]\n");
+    write(
+        dir.path(),
+        ".slopvac.toml",
+        "exclude = [\"sub/drafts/**\"]\n",
+    );
     write(dir.path(), "sub/.slopvac.toml", "profile = \"strict\"\n");
     write(dir.path(), "sub/bad.md", BAD_DIRECTIVE);
     assert!(matches!(plan_of(dir.path()), Err(Error::Dropped(_))));

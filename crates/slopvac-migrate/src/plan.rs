@@ -79,10 +79,11 @@ pub struct Plan {
     /// there, and [`Plan::warnings`] says why.
     pub approximate: Vec<String>,
     /// The Markdown and MDX documents the migration reads, relative to the project root, in
-    /// walk order: every document of the walk that the `exclude` list of its nearest config
-    /// does not exclude, as `slopvac lint` selects them under the migrated configs. The plan
-    /// rewrites only these, and the comparison lints only these
-    /// ([`crate::Linter::lint_selected`]), so an excluded document is never read.
+    /// walk order: every document of the walk that neither the `exclude` list of its nearest
+    /// config nor that of a config under the root that encloses it excludes, as `slopvac lint`
+    /// selects them under the migrated configs. The plan rewrites only these, and the
+    /// comparison lints only these ([`crate::Linter::lint_selected`]), so an excluded document
+    /// is never read.
     pub documents: Vec<PathBuf>,
 }
 
@@ -226,7 +227,9 @@ pub fn plan_in_home(
     for (doc, kind) in &tree.docs {
         sink.refuse_linked_config(root, doc)?;
         let nearest = select_config(&sink, doc, &bounds, home, &mut above, &mut budget)?;
-        if is_excluded(root, &bounds.base, nearest, doc) {
+        if is_excluded(root, &bounds.base, nearest, doc)
+            || sink.enclosing_excludes(root, &bounds.base, doc)
+        {
             continue;
         }
         sink.documents.push(rel(root, doc));
@@ -506,6 +509,17 @@ impl Sink {
     /// The 3.0 config of the nearest directory of `doc` at or below `root` that holds a
     /// config, or `None` when no directory there holds one. The walk never enters a nested
     /// repository, so no repository root lies between.
+    /// Whether a config at or below the root that encloses the nearest config of `doc`
+    /// excludes it, as lint decides (`docs/contract/config.md`, section 2, rule 8): the
+    /// `exclude` of every config on the way up reaches `doc`, and a config there that could
+    /// not be built or loaded adds none. The walk ends where [`Sink::nearest`]'s does; the plan
+    /// enters no nested repository, so no ceiling lies between.
+    fn enclosing_excludes(&self, root: &Path, base: &Path, doc: &Path) -> bool {
+        enclosing_dirs(doc, &self.root, self.ceiling.as_deref())
+            .filter_map(|dir| self.scopes.get(dir))
+            .any(|config| is_excluded(root, base, config.as_ref(), doc))
+    }
+
     fn nearest(&self, doc: &Path) -> Option<&Option<LoadedConfig>> {
         enclosing_dirs(doc, &self.root, self.ceiling.as_deref())
             .find_map(|dir| self.scopes.get(dir))
