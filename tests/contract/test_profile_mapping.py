@@ -295,3 +295,30 @@ def test_each_path_falls_in_exactly_one_region_that_names_its_blocks(blocks):
         )
         hit = [scope for scope, files in regions if matches_files(files, path)]
         assert hit == [matching], path
+
+
+CHECKLIST_2X = ROOT / "tests" / "contract" / "fixtures" / "checklist_2x.json"
+CORE_CATEGORIES = ROOT / "crates" / "slopvac-plugin-loader" / "core" / "categories"
+
+
+def _checklist(profile: str, genre: str) -> set[str]:
+    """The 3.0 checklist: the judgement rules of a category that recommends the genre, not off."""
+    rules = _style(profile)["rules"]
+    found = set()
+    for path in CORE_CATEGORIES.glob("*.json"):
+        category = json.loads(path.read_text(encoding="utf-8"))
+        if genre not in category["recommended_for"]:
+            continue
+        for rule in category["rules"]:
+            qualified = f"{category['id']}.{rule['id']}"
+            if rule["match"]["kind"] == "judgement" and rules.get(qualified, "off") != "off":
+                found.add(qualified)
+    return found
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_checklist_selection_matches_the_recorded_2x_selection(profile):
+    recorded = json.loads(CHECKLIST_2X.read_text(encoding="utf-8"))["selection"][profile]
+    assert recorded, profile
+    for genre, want in recorded.items():
+        assert _checklist(profile, genre) == set(want), genre
