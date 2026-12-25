@@ -17,8 +17,10 @@ A 3.0 binary takes its profile from the config, because `--profile` is removed i
 Review a changed snapshot with `cargo insta review`, and say in the pull request why the output moved. Check every tier with:
 
 ```sh
-cargo insta test --check --test-runner nextest -p slopvac-engine --test it -- -E 'test(/^golden::/)'
+cargo insta test --check --test-runner nextest -p slopvac-engine --test it -- golden::
 ```
+
+The arguments after `--` reach nextest as test-name filters, so a nextest filterset (`-E`) there fails.
 
 The RST sample needs a docutils on `PATH` that the adapter accepts (the 0.21 series or later). Without a usable interpreter the test skips the sample, unless `SLOPVAC_RST_LIVE` is set.
 

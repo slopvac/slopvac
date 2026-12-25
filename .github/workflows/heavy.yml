@@ -209,12 +209,14 @@ jobs:
 
       - name: Snapshot tier (nightly)
         if: matrix.name == 'linux-x64' && matrix.part == '1'
+        # The `snapshots` nextest profile (.config/nextest.toml) selects the snapshot tests:
+        # cargo-insta passes the arguments after `--` to the test binaries, not to nextest, so
+        # a filterset there fails with "arguments are unsupported".
         run: >-
           cargo insta test --check --unreferenced=reject --test-runner nextest
+          --nextest-profile snapshots
           -p slopvac-engine -p slopvac-rules
           --test it --test core_rules --test token_spans
-          -- -E 'binary_id(slopvac-rules::core_rules) | binary_id(slopvac-rules::token_spans) |
-          (binary_id(slopvac-engine::it) & test(/^golden::/))'
 
       - name: Upload JUnit report
         if: always()
