@@ -259,6 +259,25 @@ pub(crate) struct Plan {
     agent_text: Option<String>,
     /// The reviewer agent is wanted but its model is unset.
     reviewer_model_unset: bool,
+    /// The name to report for a destination given as the path it resolved to, `(resolved,
+    /// named)`; empty when every destination is given as named.
+    names: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Plan {
+    /// This plan with `names` to report for its resolved destinations.
+    pub(crate) fn named(mut self, names: Vec<(PathBuf, PathBuf)>) -> Self {
+        self.names = names;
+        self
+    }
+
+    /// The name to report for destination `path`.
+    fn name_of<'a>(&'a self, path: &'a Path) -> &'a Path {
+        self.names
+            .iter()
+            .find(|(resolved, _)| resolved == path)
+            .map_or(path, |(_, named)| named.as_path())
+    }
 }
 
 pub(crate) type Paths = (PathBuf, Option<PathBuf>, Option<PathBuf>);
@@ -377,6 +396,7 @@ pub(crate) fn plan_at(opts: &Options, harness: Harness, project: Project, paths:
             .map(|fmt| content::reviewer_agent(fmt, model)),
         reviewer_model_unset: opts.agent && model.is_none(),
         harness,
+        names: Vec::new(),
     }
 }
 
@@ -693,8 +713,9 @@ pub(crate) fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, Age
                     expected: Option<&str>,
                     run: &dyn Fn() -> Result<bool, AgentsError>| match run() {
         Ok(changed) => {
+            let named = p.name_of(path);
             if changed {
-                changed_files.push(path.display().to_string());
+                changed_files.push(named.display().to_string());
             }
             // A managed file with no expected text is deleted, not written.
             let deleting = path != p.steering && expected.is_none();
@@ -703,14 +724,14 @@ pub(crate) fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, Age
             } else {
                 Verb::Updated
             };
-            lines.push(status(project, verb, changed, path));
+            lines.push(status(project, verb, changed, named));
             files.push(BuiltinFile {
                 action: if deleting {
                     FileAction::Remove
                 } else {
                     file_action(p, path)
                 },
-                path: project.display(path),
+                path: project.display(named),
                 state: match (changed, deleting) {
                     (false, _) => FileState::Unchanged,
                     (true, true) => FileState::Removed,

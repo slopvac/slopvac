@@ -50,6 +50,9 @@ pub struct Destination {
     pub path: PathBuf,
     /// The path a write reaches, relative to the project, with no link left in it.
     pub resolved: PathBuf,
+    /// Whether init writes the file. A skill that `--no-skills` keeps is not written, but it
+    /// is still compared with the files that are.
+    pub written: bool,
 }
 
 /// Why the files of an init run cannot all be written.
@@ -68,6 +71,15 @@ pub enum PlanError {
         file: Box<Destination>,
         /// The destination that needs it as a directory.
         inside: Box<Destination>,
+    },
+    /// `link`, on the way to `path` of a harness, is a symlink whose target is missing, so
+    /// where a write lands, and what the harness reads afterwards, depends on the order of
+    /// the writes.
+    Dangling {
+        /// The symlink, relative to the project.
+        link: PathBuf,
+        /// The harness file whose path it lies on, relative to the project.
+        path: PathBuf,
     },
     /// A harness refused before any write, as `setup` refuses it.
     Setup(AgentsError),
@@ -171,18 +183,37 @@ fn override_nonempty_after(
     config: Config<'_>,
     planned: &[Destination],
 ) -> Result<bool, AgentsError> {
-    let over = harness::override_path()?;
-    let key = folded(&resolved(project, &over)?);
-    let written_by_init = planned
+    let over = resolved(project, &harness::override_path()?)?;
+    for d in planned
         .iter()
-        .filter(|d| d.role != Role::Config || config.written)
-        .any(|d| folded(&d.resolved) == key);
-    if written_by_init {
-        return Ok(true);
+        .filter(|d| d.written && (d.role != Role::Config || config.written))
+    {
+        if one_file(project, &over, &d.resolved)? {
+            return Ok(true);
+        }
     }
     Ok(match project {
         Some(p) => p.read(&over)?.is_some_and(|b| !b.trim_ascii().is_empty()),
         None => false,
+    })
+}
+
+/// Whether the resolved paths `a` and `b` name one file on the filesystem as it is, not by
+/// a conservative key: two existing files by their identity, so a case-insensitive
+/// filesystem matches two spellings and a case-sensitive one keeps them apart. Two missing
+/// files that differ only in case count as one, which the case check in [`conflict`] then
+/// refuses, and so does a project directory that does not exist yet.
+fn one_file(project: Option<&Project>, a: &Path, b: &Path) -> Result<bool, AgentsError> {
+    if folded(a) != folded(b) {
+        return Ok(false);
+    }
+    let Some(p) = project else {
+        return Ok(true);
+    };
+    Ok(match (p.retained_identity(a)?, p.retained_identity(b)?) {
+        (Some(x), Some(y)) => x == y,
+        (None, None) => true,
+        _ => false,
     })
 }
 
@@ -224,8 +255,24 @@ fn harness_plan(
             role,
             path: path.clone(),
             resolved: to.clone(),
+            written: true,
         });
         resolved_paths.push((path, to));
+    }
+    // A kept skill is not written, but a planned write must not make it another file's
+    // alias. One that resolves out of the project, or loops, is no file the plan writes.
+    if let Some(kept) = paths.1.as_ref().filter(|_| opts.no_skill) {
+        match resolved(project, kept) {
+            Ok(to) => all.push(Destination {
+                harness: Some(harness.name),
+                role: Role::Skill,
+                path: kept.clone(),
+                resolved: to,
+                written: false,
+            }),
+            Err(AgentsError::UnsafeTarget(_)) => {}
+            Err(e) => return Err(e),
+        }
     }
     Ok(HarnessPlan {
         opts: opts.clone(),
@@ -233,6 +280,28 @@ fn harness_plan(
         paths,
         resolved: resolved_paths,
     })
+}
+
+/// Refuse a symlink with a missing target on the way to any file a harness of `plans`
+/// writes, keeps or reads: its steering file (for Codex both `AGENTS.md` and
+/// `AGENTS.override.md`), its skill and its reviewer agent file. Such a link names no file
+/// now and the file one of init's own writes creates, so no check of the tree before init
+/// can tell which file each harness ends up with.
+fn refuse_dangling(project: &Project, plans: &[HarnessPlan]) -> Result<(), PlanError> {
+    for h in plans {
+        let mut paths = vec![h.harness.steering_given(false)?];
+        if h.harness.reads_override() {
+            paths.push(harness::override_path()?);
+        }
+        paths.extend(h.harness.skill_path()?);
+        paths.extend(h.harness.agent_path()?);
+        for path in paths {
+            if let Some(link) = project.dangling_link(&path)? {
+                return Err(PlanError::Dangling { link, path });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Plan the harnesses of `harnesses` in the project `root`, next to `config`, and check every
@@ -252,6 +321,7 @@ pub fn plan(root: &Path, config: Config<'_>, harnesses: &[Options]) -> Result<In
         role: Role::Config,
         path: config.name.to_owned(),
         resolved: config.name.to_owned(),
+        written: true,
     }];
     if harnesses.iter().any(|o| o.list || o.remove || o.check) {
         return Err(
@@ -280,6 +350,9 @@ pub fn plan(root: &Path, config: Config<'_>, harnesses: &[Options]) -> Result<In
     if let Some(e) = conflict(&all) {
         return Err(e);
     }
+    if let Some(p) = &project {
+        refuse_dangling(p, &plans)?;
+    }
     if project.is_some() {
         for h in &plans {
             let p = setup::plan_at(&h.opts, h.harness, Project::open(root)?, h.paths.clone());
@@ -301,7 +374,27 @@ pub fn install(plan: &HarnessPlan) -> Result<Outcome, AgentsError> {
             return Err(AgentsError::Conflict(path.clone()));
         }
     }
-    let p = setup::plan_at(&plan.opts, plan.harness, project, plan.paths.clone());
+    install_checked(plan, project)
+}
+
+/// Install `plan` in `project` once its destinations are checked: setup gets the resolved
+/// paths, so a link changed after the check is not followed again to another file, and
+/// reports each file by the name the harness gives it.
+fn install_checked(plan: &HarnessPlan, project: Project) -> Result<Outcome, AgentsError> {
+    let to = |path: &PathBuf| {
+        plan.resolved
+            .iter()
+            .find(|(named, _)| named == path)
+            .map_or_else(|| path.clone(), |(_, to)| to.clone())
+    };
+    let (steering, skill, agent) = &plan.paths;
+    let paths = (to(steering), skill.as_ref().map(to), agent.as_ref().map(to));
+    let names = plan
+        .resolved
+        .iter()
+        .map(|(named, to)| (to.clone(), named.clone()))
+        .collect();
+    let p = setup::plan_at(&plan.opts, plan.harness, project, paths).named(names);
     setup::install(&p, Unrequested::Keep)
 }
 
@@ -317,6 +410,7 @@ mod tests {
                 role: *role,
                 path: PathBuf::from(f),
                 resolved: PathBuf::from(f),
+                written: true,
             })
             .collect()
     }
@@ -387,5 +481,46 @@ mod tests {
             (first.harness, second.harness),
             (Some("claude"), Some("opencode"))
         );
+    }
+
+    /// The install writes the file it checked: a link retargeted after the check is not
+    /// followed again to another file in the project.
+    #[cfg(unix)]
+    #[test]
+    fn an_install_writes_the_checked_file_after_its_link_moves()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let work = tempfile::tempdir()?;
+        let root = work.path();
+        std::fs::write(root.join("a.md"), "# a\n")?;
+        std::fs::write(root.join("b.md"), "# b\n")?;
+        std::os::unix::fs::symlink("a.md", root.join("AGENTS.md"))?;
+        let opts = Options {
+            harness: Some("agents".to_owned()),
+            list: false,
+            remove: false,
+            check: false,
+            root: root.to_owned(),
+            block: crate::content::BlockKind::Standard,
+            no_skill: true,
+            agent: false,
+            reviewer_model: None,
+        };
+        let config = Config {
+            name: Path::new("slopvac.toml"),
+            written: true,
+        };
+        let planned = plan(root, config, &[opts]).map_err(|e| format!("{e:?}"))?;
+        let [harness] = planned.harnesses.as_slice() else {
+            return Err("one harness planned".into());
+        };
+        std::fs::remove_file(root.join("AGENTS.md"))?;
+        std::os::unix::fs::symlink("b.md", root.join("AGENTS.md"))?;
+        let outcome = install_checked(harness, Project::open(root)?)?;
+        assert_eq!(std::fs::read_to_string(root.join("b.md"))?, "# b\n");
+        let a = std::fs::read_to_string(root.join("a.md"))?;
+        assert!(a.starts_with("# a\n") && a.contains("slopvac:begin"), "{a}");
+        let shown: Vec<_> = outcome.files.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(shown, [root.join("AGENTS.md").display().to_string()]);
+        Ok(())
     }
 }
