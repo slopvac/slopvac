@@ -265,10 +265,10 @@ fn slice3_a_nested_data_plugin_applies_in_a_data_plugin_run() {
     assert_eq!(found(&run, "doc.md"), [pair("alpha:c.r0", "alpha 1.0.0")]);
 }
 
-/// Slice-3 boundary: `lint` keeps its strict preflight, so a config in the working directory
-/// that does not parse stops the run, though it governs no input.
+/// `lint` reads no config in its preflight (config.md, section 2.2), so a config in the working
+/// directory that does not parse and governs no input does not stop the run.
 #[test]
-fn slice3_a_broken_cwd_config_still_stops_lint() {
+fn a_broken_cwd_config_does_not_stop_lint() {
     let tree = Tree::new();
     tree.write("cwd/slopvac.toml", "schema_version = 3\nbogus = [\n");
     tree.data_project("p", "beta", "betaword");
@@ -276,14 +276,18 @@ fn slice3_a_broken_cwd_config_still_stops_lint() {
 
     let run = tree.lint("cwd", &["../p/doc.md"]);
 
-    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(
-        run.report["documents"],
-        serde_json::json!([]),
+        found(&run, "<external>/doc.md"),
+        [pair("beta:c.r0", "beta 1.0.0")],
         "{}",
         run.report
     );
-    assert_eq!(run.codes(), ["config-parse"], "{}", run.report);
+    assert!(
+        !run.codes().contains(&"config-parse".to_owned()),
+        "{}",
+        run.report
+    );
 }
 
 /// `--explain-config` names the plugin set of each input: the config whose list loaded, with

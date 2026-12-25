@@ -1529,7 +1529,7 @@ fn lint(
             offline: globals.offline,
             diff_scope: context.diff_scope.clone(),
             upgrade: context.preflight.upgrade().clone(),
-            mode: run_mode(m, strict_config(context.preflight).as_deref()),
+            mode: run_mode(m, mode_config(m, context.preflight).as_deref()),
             network: std::rc::Rc::clone(&context.lint_network),
         },
         &mut std::io::stdin().lock(),
@@ -1538,6 +1538,22 @@ fn lint(
         out,
         err_out,
     )
+}
+
+/// The config whose `mode` key a `lint` run reads: the `--config` file, else the nearest config
+/// of the working directory. The preflight of `lint` reads no config, and a config that does
+/// not load here sets no mode: the run reports it for the inputs under it.
+fn mode_config(
+    m: &ArgMatches,
+    preflight: &Preflight,
+) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
+    let cwd = std::env::current_dir().ok()?;
+    let discovery = slopvac_config::Discovery::new(lint_settings::presets())
+        .with_upgrade(preflight.upgrade().clone());
+    match m.get_one::<PathBuf>("config") {
+        Some(given) => discovery.explicit_in(&cwd, given).ok(),
+        None => discovery.nearest(&cwd).ok().flatten(),
+    }
 }
 
 /// The mode of a `lint` run: `--mode`, else the `mode` of the root config, else prose. Read once,

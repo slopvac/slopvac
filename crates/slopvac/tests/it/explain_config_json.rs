@@ -534,8 +534,8 @@ fn outcome(dir: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     )
 }
 
-/// A config that cannot be read or parsed stops `--explain-config --format json` the way it
-/// stops `lint --format json`: same exit code, same stdout, same stderr.
+/// A `--config` file that cannot be read or parsed stops `--explain-config --format json` the
+/// way it stops `lint --format json`: same exit code, same stdout, same stderr.
 #[rstest]
 #[case::invalid_toml("slopvac.toml", b"schema_version = 3\nlocale = \n".as_slice())]
 #[case::not_utf8("slopvac.toml", [0xff, 0xfe, 0x00].as_slice())]
@@ -546,10 +546,21 @@ fn an_unreadable_config_stops_explain_config_as_it_stops_lint_with_json(
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(dir.path().join(name), bytes).expect("write config");
     fs::write(dir.path().join("a.md"), "# Title\n\nText.\n").expect("write document");
-    let lint = outcome(dir.path(), &["lint", "--format", "json", "a.md"]);
+    let lint = outcome(
+        dir.path(),
+        &["lint", "--config", name, "--format", "json", "a.md"],
+    );
     let explain = outcome(
         dir.path(),
-        &["lint", "--explain-config", "--format", "json", "a.md"],
+        &[
+            "lint",
+            "--config",
+            name,
+            "--explain-config",
+            "--format",
+            "json",
+            "a.md",
+        ],
     );
     assert_eq!(lint.0, Some(2), "{lint:?}");
     assert!(lint.2.starts_with("error["), "{lint:?}");
@@ -557,7 +568,7 @@ fn an_unreadable_config_stops_explain_config_as_it_stops_lint_with_json(
 }
 
 /// The same holds for a config in a directory below the working directory, which only the
-/// engine reads (the working directory's own config is read before any command runs).
+/// engine reads.
 #[test]
 fn an_unreadable_nested_config_leaves_out_only_the_inputs_under_it_in_both_commands() {
     let dir = project();
@@ -707,11 +718,11 @@ fn explain_config_shows_an_extended_config_in_the_same_repository_relative_to_th
     );
 }
 
-/// A `slopvac.toml` above the working directory that cannot be read is found by the command
-/// preflight, which runs before any command. It stops `--explain-config` as it stops `lint`,
-/// and both print the lint report (config.md, section 2.2).
+/// A `slopvac.toml` above the working directory that cannot be read is the nearest config of
+/// `a.md`: it makes that input incomplete in `lint` and in `--explain-config`, and the lint
+/// report names it (config.md, section 2, rule 12). The preflight of `lint` reads no config.
 #[test]
-fn an_unreadable_parent_config_stops_explain_config_as_it_stops_lint_with_json() {
+fn an_unreadable_parent_config_leaves_its_input_out_of_both_commands() {
     let outer = tempfile::tempdir().expect("tempdir");
     fs::write(outer.path().join("slopvac.toml"), [0xff, 0xfe, 0x00]).expect("write config");
     let sub = outer.path().join("sub");
@@ -725,13 +736,12 @@ fn an_unreadable_parent_config_stops_explain_config_as_it_stops_lint_with_json()
     assert_eq!(lint.0, Some(2), "{lint:?}");
     let report: Value = serde_json::from_str(&lint.1).expect("lint prints its report");
     assert_eq!(report["notices"][0]["code"], "config-io", "{lint:?}");
-    assert!(
-        lint.2
-            .starts_with("error[config-io]: cannot read <external>/slopvac.toml: "),
-        "{lint:?}"
-    );
-    assert_eq!(explain, lint);
+    assert_eq!(report["documents"], serde_json::json!([]), "{lint:?}");
+    assert_eq!(explain.0, Some(2), "{explain:?}");
+    let explained: Value = serde_json::from_str(&explain.1).expect("an explanation");
+    assert_eq!(explained["inputs"], serde_json::json!([]), "{explain:?}");
 }
+
 /// The layers of every origin in the record `input`: its settings, the values they replaced and
 /// its configured rules.
 fn origin_layers(input: &Value) -> Vec<String> {
