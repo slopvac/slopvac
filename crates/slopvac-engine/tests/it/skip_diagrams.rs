@@ -666,31 +666,20 @@ fn prose_that_names_the_labels_and_adds_reasons_is_an_overlap_suggestion(#[case]
     let doc = diagram_engine(settings())
         .lint(&Input::markdown("a.md", &source))
         .unwrap();
-    let found: Vec<_> = doc
-        .findings
-        .iter()
-        .map(|f| {
-            (
-                f.rule_id().as_str(),
-                f.severity(),
-                f.message().as_str().to_owned(),
-            )
-        })
-        .collect();
     let [finding] = doc.findings.as_slice() else {
-        panic!("{found:?}")
+        panic!("{:?}", doc.findings)
     };
     assert_eq!(
-        found,
-        [(
-            "core:diagram.prose-restates-labels",
-            Severity::Suggestion,
-            format!(
-                "text restates the diagram labels: {} -- the text repeats the diagram. Say what \
-                 the diagram cannot show, such as reasons, limits, numbers and failure modes.",
-                finding.matched_text()
-            )
-        )]
+        (finding.rule_id().as_str(), finding.severity()),
+        ("core:diagram.prose-restates-labels", Severity::Suggestion)
+    );
+    assert_eq!(
+        finding.message().as_str(),
+        format!(
+            "text restates the diagram labels: {} -- the text repeats the diagram. Say what \
+             the diagram cannot show, such as reasons, limits, numbers and failure modes.",
+            finding.matched_text()
+        )
     );
 }
 
