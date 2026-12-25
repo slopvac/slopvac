@@ -343,13 +343,19 @@ fn bounded(
     }
 
     let start = Instant::now();
-    let mut child = crate::fork_fence::spawn(
+    // The fence wait spends the same budget: a writer that holds the fence past it refuses
+    // the lookup before the child starts.
+    let mut child = crate::fork_fence::spawn_by(
         command
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped()),
+        start + deadline,
     )
-    .map_err(Refusal::Io)?;
+    .map_err(|e| match e.kind() {
+        io::ErrorKind::TimedOut => Refusal::Deadline,
+        _ => Refusal::Io(e),
+    })?;
     let out_over = Arc::new(AtomicBool::new(false));
     let err_over = Arc::new(AtomicBool::new(false));
     let readers = (
@@ -779,6 +785,35 @@ mod tests {
         #[test]
         fn a_failing_exit_is_refused() {
             assert_eq!(refusal(&bounded(&mut sh("exit 3"), LONG, CAP)), "exit");
+        }
+
+        /// A fence held for writing does not stretch the budget. With the fence held and the
+        /// budget spent, the runner refuses at its deadline before the fence is released, and
+        /// the child never starts. A runner that waits on the fence shows as a waiting spawn and
+        /// fails the loop below; one that starts the child past the fence gives up on no fence.
+        #[test]
+        fn a_held_fence_and_a_spent_budget_refuse_without_starting_the_child() {
+            let dir = tempfile::tempdir().unwrap();
+            let marker = dir.path().join("started");
+            let mut cmd = sh(": > \"$1\"");
+            cmd.arg("sh").arg(&marker);
+            let before = crate::fork_fence::timed_out();
+            let writer = crate::fork_fence::writing();
+            let runner =
+                std::thread::spawn(move || refusal(&bounded(&mut cmd, Duration::ZERO, CAP)));
+            while !runner.is_finished() {
+                assert_eq!(
+                    crate::fork_fence::waiting(),
+                    0,
+                    "the runner waits on the held fence past its budget"
+                );
+                std::thread::yield_now();
+            }
+            let got = runner.join().unwrap();
+            drop(writer);
+            assert_eq!(got, "deadline");
+            assert_eq!(crate::fork_fence::timed_out() - before, 1);
+            assert!(!marker.exists(), "the child started");
         }
 
         #[test]

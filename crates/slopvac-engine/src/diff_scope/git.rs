@@ -44,7 +44,6 @@
 //! process group and the whole group is killed, so a filter it started does not outlive
 //! it. A helper thread whose pipe a survivor still holds open is left to finish by itself.
 
-use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::path::Path;
@@ -196,7 +195,16 @@ pub(super) fn run(cwd: &Path, args: &[&str], options: &Options) -> Result<Vec<u8
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
 
-    let mut child = command.spawn_fenced().map_err(DiffError::Spawn)?;
+    // The fence wait spends the same budget: a writer that holds the fence past it times the
+    // run out before git starts.
+    let deadline = Instant::now() + limits.timeout;
+    let mut child = slopvac_fs::fork_fence::spawn_by(&mut command, deadline).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::TimedOut {
+            DiffError::TimedOut(limits.timeout)
+        } else {
+            DiffError::Spawn(e)
+        }
+    })?;
     let group = child.id();
     let exceeded = Arc::new(AtomicBool::new(false));
     let stdout = spawn_reader(
@@ -206,7 +214,6 @@ pub(super) fn run(cwd: &Path, args: &[&str], options: &Options) -> Result<Vec<u8
     );
     let stderr = spawn_reader(child.stderr.take(), limits.max_stderr, None);
 
-    let deadline = Instant::now() + limits.timeout;
     let status = loop {
         if Instant::now() >= deadline {
             stop(&mut child);
@@ -439,5 +446,43 @@ mod tests {
         assert_eq!(plain(r"\\?\C:\Users\x\repo"), r"C:\Users\x\repo");
         assert_eq!(plain(r"\\?\UNC\server\share"), r"\\?\UNC\server\share");
         assert_eq!(plain(r"C:\Users\x"), r"C:\Users\x");
+    }
+
+    /// A fence held for writing does not stretch a git call's budget. With the fence held and
+    /// the budget spent, the call times out before the fence is released, and git never
+    /// starts. A spawn past the fence would report the missing program instead. On a call that
+    /// waits for the fence, this test hangs until the runner's timeout ends it.
+    #[cfg(unix)]
+    #[test]
+    fn a_held_fence_and_a_spent_budget_time_out_without_starting_git() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("started");
+        let program = dir.path().join("git");
+        std::fs::write(&program, format!("#!/bin/sh\n: > '{}'\n", marker.display())).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let options = |program: &Path| {
+            let mut options = Options::default();
+            options.limits.timeout = Duration::ZERO;
+            options.program = program.as_os_str().to_owned();
+            options
+        };
+        let writer = slopvac_fs::fork_fence::writing();
+        let started = run(dir.path(), &["status"], &options(&program));
+        let refused = run(
+            dir.path(),
+            &["status"],
+            &options(&dir.path().join("missing")),
+        );
+        drop(writer);
+        assert!(
+            matches!(started, Err(DiffError::TimedOut(_))),
+            "{started:?}"
+        );
+        assert!(
+            matches!(refused, Err(DiffError::TimedOut(_))),
+            "{refused:?}"
+        );
+        assert!(!marker.exists(), "git started");
     }
 }

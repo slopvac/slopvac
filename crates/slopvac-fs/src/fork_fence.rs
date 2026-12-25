@@ -20,8 +20,10 @@
 //! hold the fence for the spawn only and wait for the child after they let it go, so no
 //! caller holds the fence across a wait on a child.
 //!
-//! [`spawn_by`] gives up at a deadline, for a caller with a time budget of its own, such as the
-//! process-table walk of a teardown.
+//! [`spawn_by`] gives up at a deadline. A caller with a time budget of its own spawns through
+//! it with that budget's deadline, so a writer that holds the fence cannot stretch the budget:
+//! the process-table walk of a teardown, the ACL lookup, the version probe, the RST converter,
+//! git, `gh` and the Python environment's build steps.
 
 use std::io;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
@@ -61,6 +63,13 @@ pub fn timed_out() -> usize {
 
 fn holders() -> MutexGuard<'static, Holders> {
     HOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How many spawns wait for the fence now. A spawn whose deadline has passed counts itself and
+/// gives up without letting go of the lock, so a count seen here is a spawn that waits.
+#[cfg(test)]
+pub(crate) fn waiting() -> usize {
+    holders().waiting
 }
 
 /// The fence held shared while an executable file is open for writing.

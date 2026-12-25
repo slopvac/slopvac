@@ -523,7 +523,9 @@ fn taskkill(pid: u32) -> Option<i32> {
     let program = std::path::Path::new(&root)
         .join("System32")
         .join("taskkill.exe");
-    let mut child = slopvac_fs::fork_fence::spawn(
+    // The fence wait spends the same deadline.
+    let deadline = Instant::now() + WALK_DEADLINE;
+    let mut child = slopvac_fs::fork_fence::spawn_by(
         Command::new(program)
             .args(["/T", "/F", "/PID", &pid.to_string()])
             .env_clear()
@@ -531,9 +533,9 @@ fn taskkill(pid: u32) -> Option<i32> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null()),
+        deadline,
     )
     .ok()?;
-    let deadline = Instant::now() + WALK_DEADLINE;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.code(),

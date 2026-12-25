@@ -5,7 +5,6 @@
 //! project directories, an empty private working directory, a time limit and a cap on the
 //! output.
 
-use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -109,15 +108,17 @@ pub(super) fn probe(interpreter: &Path) -> bool {
     let Ok(cwd) = tempfile::tempdir() else {
         return false;
     };
-    let Ok(mut child) = command(interpreter, cwd.path(), PROGRAM)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn_fenced()
-    else {
+    // The fence wait spends the probe's budget too.
+    let deadline = Instant::now() + PROBE_TIMEOUT;
+    let Ok(mut child) = slopvac_fs::fork_fence::spawn_by(
+        command(interpreter, cwd.path(), PROGRAM)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null()),
+        deadline,
+    ) else {
         return false;
     };
-    let deadline = Instant::now() + PROBE_TIMEOUT;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.success(),
@@ -158,9 +159,21 @@ pub(super) fn run(
         source,
     })?;
     let mut cmd = command(interpreter, cwd.path(), DRIVER);
-    let mut child = cmd.spawn_fenced().map_err(|source| RstError::Spawn {
-        converter: interpreter.to_owned(),
-        source,
+    // The fence wait spends the conversion's budget too: a writer that holds the fence past it
+    // times the conversion out before the interpreter starts.
+    let deadline = Instant::now() + timeout;
+    let mut child = slopvac_fs::fork_fence::spawn_by(&mut cmd, deadline).map_err(|source| {
+        if source.kind() == io::ErrorKind::TimedOut {
+            RstError::Timeout {
+                converter: interpreter.to_owned(),
+                timeout,
+            }
+        } else {
+            RstError::Spawn {
+                converter: interpreter.to_owned(),
+                source,
+            }
+        }
     })?;
     let (Some(mut stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
@@ -172,7 +185,6 @@ pub(super) fn run(
             stderr: String::new(),
         });
     };
-    let deadline = Instant::now() + timeout;
 
     // Dedicated threads do the blocking I/O so this thread can enforce the deadline.
     // A write error means the interpreter stopped reading, which its exit status reports.
@@ -189,7 +201,7 @@ pub(super) fn run(
         let _ = err_tx.send(read_stderr(stderr));
     });
 
-    let bytes = match out_rx.recv_timeout(timeout) {
+    let bytes = match out_rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(ReadFailure::TooLarge)) => {
             kill(&mut child);
@@ -312,4 +324,44 @@ fn read_stderr(mut reader: impl Read) -> Vec<u8> {
         kept.extend_from_slice(&chunk[..n.min(room)]);
     }
     kept
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::time::Duration;
+
+    use super::{RstError, run};
+
+    /// A fence held for writing does not stretch the conversion's budget. With the fence held
+    /// and the budget spent, the conversion times out before the fence is released, and the
+    /// interpreter never starts. A spawn past the fence would fail on the missing interpreter
+    /// instead of timing out. On a conversion that waits for the fence, this test hangs until
+    /// the runner's timeout ends it.
+    #[test]
+    fn a_held_fence_and_a_spent_budget_time_out_without_starting_the_interpreter() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("started");
+        let interpreter = dir.path().join("python");
+        std::fs::write(
+            &interpreter,
+            format!("#!/bin/sh\n: > '{}'\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&interpreter, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let missing = dir.path().join("missing");
+        let writer = slopvac_fs::fork_fence::writing();
+        let started = run(&interpreter, b"", Duration::ZERO, 64);
+        let refused = run(&missing, b"", Duration::ZERO, 64);
+        drop(writer);
+        assert!(
+            matches!(started, Err(RstError::Timeout { .. })),
+            "{started:?}"
+        );
+        assert!(
+            matches!(refused, Err(RstError::Timeout { .. })),
+            "{refused:?}"
+        );
+        assert!(!marker.exists(), "the interpreter started");
+    }
 }
