@@ -387,6 +387,8 @@ fn refresh(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Canned {
@@ -824,7 +826,7 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("c")).unwrap();
         let status = std::process::Command::new("mkfifo")
             .arg(cache.path())
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(status.success());
         assert!(cache.read().is_none());

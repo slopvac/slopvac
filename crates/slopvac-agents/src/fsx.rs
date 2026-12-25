@@ -446,6 +446,8 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
+    #[cfg(unix)]
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     use super::*;
 
@@ -507,7 +509,7 @@ mod tests {
     fn mkfifo(path: &Path) {
         let made = std::process::Command::new("mkfifo")
             .arg(path)
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(made.success(), "mkfifo failed");
     }

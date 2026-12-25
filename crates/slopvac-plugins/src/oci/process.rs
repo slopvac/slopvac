@@ -2,10 +2,11 @@
 //!
 //! Unix: the helper leads its own process group, and the group is signalled
 //! before the helper is reaped, so the group id cannot have been recycled.
-//! Windows: `taskkill /T /F` on the helper's pid, as the plugin host does,
-//! resolved from the system directory rather than `PATH`. A descendant that has
-//! already left the helper's tree cannot be reached without job objects, which
-//! need `unsafe`; that is deferred (see `kill_tree`).
+//! Windows: `taskkill /T /F` on the helper's pid, through the plugin host's
+//! `taskkill`, which is resolved from the system directory rather than `PATH`
+//! and ends at a deadline. A descendant that has already left the helper's
+//! tree cannot be reached without job objects, which need `unsafe`; that is
+//! deferred (see `kill_tree`).
 
 use std::io;
 use std::process::{Child, Command, ExitStatus};
@@ -23,7 +24,7 @@ impl Contained {
         #[cfg(unix)]
         crate::process::leader::lead(cmd);
         Ok(Self {
-            child: crate::fork_fence::spawn(cmd)?,
+            child: slopvac_fs::fork_fence::spawn(cmd)?,
             #[cfg(not(unix))]
             status: None,
         })
@@ -70,21 +71,12 @@ impl Contained {
         // reader. Job objects close this gap.
         #[cfg(not(unix))]
         if self.status.is_none() {
-            let _ = Command::new(taskkill_path())
-                .args(["/T", "/F", "/PID", &self.child.id().to_string()])
-                .output();
+            // Bounded, and outside the fork fence: a writer that holds the
+            // fence can neither skip the tree kill nor delay the direct kill
+            // below past the deadline.
+            let _ = crate::process::taskkill(self.child.id());
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
-}
-
-/// `%SystemRoot%\System32\taskkill.exe`, so a `taskkill` earlier on `PATH`
-/// (or in the working directory) is never run in its place.
-#[cfg(not(unix))]
-fn taskkill_path() -> std::path::PathBuf {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    std::path::Path::new(&root)
-        .join("System32")
-        .join("taskkill.exe")
 }

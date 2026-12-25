@@ -4,6 +4,8 @@
 //! the raw text, which each report format escapes for itself.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
+#[cfg(unix)]
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -195,7 +197,7 @@ fn a_fifo_target_is_refused_without_blocking_and_with_an_escaped_name(
             assert!(
                 std::process::Command::new("mkfifo")
                     .arg(dir.join(&file))
-                    .status()
+                    .status_fenced()
                     .expect("mkfifo runs")
                     .success()
             );

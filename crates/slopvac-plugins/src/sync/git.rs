@@ -764,6 +764,8 @@ fn check_status(what: &str, status: ExitStatus, stderr: &[u8]) -> Result<(), Git
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     /// Set in the child that runs the working-directory lookup check.
     #[cfg(unix)]
@@ -794,7 +796,7 @@ mod tests {
             .args([TEST, "--exact", "--nocapture", "--test-threads=1"])
             .env(CWD_CHILD, "1")
             .current_dir(work.path())
-            .output()
+            .output_fenced()
             .unwrap();
         assert!(
             out.status.success(),
@@ -926,7 +928,7 @@ mod tests {
             .arg("-o")
             .arg(&tool)
             .arg(&c)
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(built.success());
         let link = dir.path().join("git");

@@ -3655,6 +3655,7 @@ simply works. The flag was added by the team \u{2014} it is newly-added.\n\n- Fi
 mod read_tests {
     use super::*;
     use crate::lint_settings::Overrides;
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     fn request(root: &Path, target: &Path) -> LintRequest {
         LintRequest {
@@ -3761,7 +3762,7 @@ mod read_tests {
                 assert!(
                     std::process::Command::new("mkfifo")
                         .arg(&swap)
-                        .status()
+                        .status_fenced()
                         .unwrap()
                         .success()
                 );
@@ -3792,7 +3793,7 @@ mod read_tests {
                 assert!(
                     std::process::Command::new("mkfifo")
                         .arg(&swap)
-                        .status()
+                        .status_fenced()
                         .unwrap()
                         .success()
                 );

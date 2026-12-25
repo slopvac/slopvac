@@ -89,6 +89,8 @@ rstest.workspace = true
 rustls.workspace = true
 # The built-in extractors that the wire conformance test runs through the plugin host.
 slopvac-engine.workspace = true
+# `test-support` counts the spawns that gave up on the fork fence, for the teardown tests.
+slopvac-fs = { workspace = true, features = ["test-support"] }
 # Enables `test-support` for this package's own test and doc builds. `fuzzing` exports the envelope
 # check that `tests/protocol_acceptance.rs` runs the corpus through.
 slopvac-plugins = { workspace = true, features = ["test-support", "fuzzing"] }

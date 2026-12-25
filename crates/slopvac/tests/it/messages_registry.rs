@@ -293,6 +293,7 @@ mod lock_rules {
 /// its final, so a tagged candidate never compares against its own lock.
 mod conformance {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     #[test]
     fn the_registry_passes_the_audit() {
@@ -432,7 +433,7 @@ mod conformance {
             let out = std::process::Command::new("git")
                 .args(args)
                 .current_dir(env!("CARGO_MANIFEST_DIR"))
-                .output()
+                .output_fenced()
                 .map_err(|e| format!("git did not run: {e}"))?;
             if !out.status.success() {
                 return Err(String::from_utf8_lossy(&out.stderr).into_owned());

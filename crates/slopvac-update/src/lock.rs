@@ -504,6 +504,8 @@ impl UpdateLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     fn v(s: &str) -> semver::Version {
         semver::Version::parse(s).unwrap()
@@ -587,7 +589,7 @@ mod tests {
                 &format!("#!/bin/sh\n{body}\n"),
             ])
             .arg(exe)
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(status.success(), "writing the fake binary failed: {status}");
     }

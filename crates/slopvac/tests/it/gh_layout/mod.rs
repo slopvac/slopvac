@@ -2,6 +2,7 @@
 //! stand-in `gh` in a trusted directory, and one in each kind of untrusted directory.
 #![allow(dead_code, reason = "each test binary uses part of the layouts")]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::OsString;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -98,7 +99,7 @@ impl Layout {
             .arg("-o")
             .arg(&tool)
             .arg(&source)
-            .status()
+            .status_fenced()
             .expect("a C compiler (`cc`, which Rust links with) builds the stand-in");
         assert!(built.success(), "cc failed: {built:?}");
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();

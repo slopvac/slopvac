@@ -11,6 +11,8 @@
 )]
 
 use crate::support;
+#[cfg(unix)]
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1038,7 +1040,7 @@ fn a_fifo_trust_file_does_not_hang_doctor() {
     assert!(
         std::process::Command::new("mkfifo")
             .arg(w.state_root().join("trust.json"))
-            .status()
+            .status_fenced()
             .unwrap()
             .success()
     );
@@ -1275,7 +1277,7 @@ fn the_text_report_points_a_cargo_install_at_the_releases_page_when_an_update_is
 fn fifo(path: &Path) {
     let status = std::process::Command::new("mkfifo")
         .arg(path)
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(status.success());
 }

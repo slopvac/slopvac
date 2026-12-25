@@ -17,6 +17,7 @@
     reason = "test code: the measured numbers go to the test log"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::alloc::System;
 use std::io::{self, BufRead, Read};
 use std::process::Command;
@@ -59,7 +60,7 @@ fn isolated(case: &str, measure: fn()) {
         .args([case, "--exact", "--nocapture", "--test-threads=1"])
         .env(CHILD_VAR, "1")
         .env(CASE_VAR, case)
-        .output()
+        .output_fenced()
         .expect("child starts");
     let stdout = String::from_utf8_lossy(&out.stdout);
     let stderr = String::from_utf8_lossy(&out.stderr);

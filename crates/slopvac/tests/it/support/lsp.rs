@@ -6,6 +6,7 @@
               language server"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
@@ -48,7 +49,7 @@ impl Server {
             cmd.stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
-                .spawn()?,
+                .spawn_fenced()?,
         );
         let stdin = child.0.stdin.take().ok_or("the child has no stdin")?;
         let stdout = child.0.stdout.take().ok_or("the child has no stdout")?;

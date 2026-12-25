@@ -17,6 +17,7 @@
 //! (`slopvac-plugins` `hooks.rs`). Nothing in the binary is replaced.
 #![cfg(unix)]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Output;
@@ -56,7 +57,7 @@ fn python() -> PathBuf {
             std::process::Command::new(cand)
                 .env_clear()
                 .args(["-c", "import json"])
-                .status()
+                .status_fenced()
                 .is_ok_and(|s| s.success())
         })
         .expect("a python3 on PATH that runs with an empty environment")

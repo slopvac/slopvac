@@ -1388,13 +1388,14 @@ mod windows_helpers {
     fn compile(source: &str, out: &std::path::Path) {
         let src = out.with_extension("rs");
         std::fs::write(&src, source).unwrap();
-        let status = std::process::Command::new("rustc")
-            .arg("--edition=2021")
-            .arg("-o")
-            .arg(out)
-            .arg(&src)
-            .status()
-            .unwrap();
+        let status = slopvac_fs::fork_fence::status(
+            std::process::Command::new("rustc")
+                .arg("--edition=2021")
+                .arg("-o")
+                .arg(out)
+                .arg(&src),
+        )
+        .unwrap();
         assert!(status.success(), "rustc failed for {}", out.display());
     }
 
@@ -1410,9 +1411,12 @@ mod windows_helpers {
     fn pid_is_gone(pid: u32) -> bool {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
         loop {
-            let listing = std::process::Command::new("tasklist")
-                .args(["/FI", &format!("PID eq {pid}"), "/NH"])
-                .output()
+            let listing =
+                slopvac_fs::fork_fence::output(std::process::Command::new("tasklist").args([
+                    "/FI",
+                    &format!("PID eq {pid}"),
+                    "/NH",
+                ]))
                 .unwrap();
             if !String::from_utf8_lossy(&listing.stdout).contains(&pid.to_string()) {
                 return true;
@@ -1482,6 +1486,7 @@ mod windows_helpers {
 
 #[cfg(unix)]
 mod helpers {
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
     use std::time::{Duration, Instant};
@@ -1667,7 +1672,7 @@ mod helpers {
         let alive = || {
             let out = std::process::Command::new("/bin/ps")
                 .args(["-o", "stat=", "-p", &pid.to_string()])
-                .output()
+                .output_fenced()
                 .unwrap();
             let stat = String::from_utf8_lossy(&out.stdout).trim().to_owned();
             !(stat.is_empty() || stat.starts_with('Z'))

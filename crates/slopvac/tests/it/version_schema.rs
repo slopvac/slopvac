@@ -6,6 +6,7 @@
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;
 use std::path::Path;
@@ -41,7 +42,7 @@ fn slopvac(cache: &Path) -> Command {
 }
 
 fn run(cmd: &mut Command) -> Value {
-    let out = cmd.output().expect("run slopvac");
+    let out = cmd.output_fenced().expect("run slopvac");
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     serde_json::from_slice(&out.stdout).expect("stdout is one JSON document")
 }

@@ -9,6 +9,8 @@
 )]
 
 use assert_cmd::Command;
+#[cfg(unix)]
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::path::Path;
 
@@ -370,7 +372,7 @@ fn a_fifo_at_a_terms_path_makes_the_check_incomplete() {
     fs::remove_file(root.join("terms.toml")).unwrap();
     let made = std::process::Command::new("mkfifo")
         .arg(root.join("terms.toml"))
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(made.success());
     let (code, out) = validate(root);

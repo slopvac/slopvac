@@ -1,6 +1,7 @@
 //! Deliver a lint report: `--format` picks the renderer, `--out` the destination
 //! (compat rows `opt:lint:--format`, `opt:lint:--out`, `behavior:report-out-open`).
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -43,7 +44,7 @@ impl Opener for SystemOpener {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status()?;
+            .status_fenced()?;
         if status.success() {
             Ok(())
         } else {

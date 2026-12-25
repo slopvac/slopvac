@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -101,7 +102,7 @@ mod referee {
         let out = cargo
             .args(["--profile", &profile(), "--message-format=json"])
             .current_dir(ROOT)
-            .output()
+            .output_fenced()
             .unwrap();
         assert!(
             out.status.success(),
@@ -137,7 +138,7 @@ mod referee {
             .env("UV_PROJECT_ENVIRONMENT", env)
             .env("PATH", path)
             .current_dir(ROOT)
-            .output()
+            .output_fenced()
             .unwrap_or_else(|e| {
                 panic!("the conformance suite runs on a uv environment and uv did not start: {e}")
             });
@@ -205,7 +206,7 @@ mod referee {
                 "PYTHONPATH",
                 Path::new(ROOT).join("packages/slopvac-plugin/src"),
             )
-            .output()
+            .output_fenced()
             .unwrap();
         let stderr = || String::from_utf8_lossy(&out.stderr).into_owned();
         if !out.status.success() {
@@ -264,7 +265,7 @@ mod referee {
         let (python3, trapped) = trap(&scratch.path().join("trap"), &base, stubs, env);
         let imported = Command::new(&python3)
             .args(["-c", IMPORTS])
-            .output()
+            .output_fenced()
             .unwrap();
         assert!(
             imported.status.success(),
@@ -318,7 +319,7 @@ mod referee {
                 "PYTHONPATH",
                 Path::new(ROOT).join("packages/slopvac-plugin/src"),
             )
-            .output()
+            .output_fenced()
             .unwrap();
         let report: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
             panic!(

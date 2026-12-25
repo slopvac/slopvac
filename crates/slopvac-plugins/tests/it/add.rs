@@ -13,6 +13,7 @@ use crate::plugins_output;
 use crate::revocations;
 use crate::signed_fixture;
 use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -710,7 +711,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .env("GIT_COMMITTER_NAME", "t")
         .env("GIT_COMMITTER_EMAIL", "t@example.invalid")
         .args(args)
-        .output()
+        .output_fenced()
         .unwrap();
     assert!(out.status.success(), "git {args:?} failed");
     String::from_utf8(out.stdout).unwrap().trim().to_owned()

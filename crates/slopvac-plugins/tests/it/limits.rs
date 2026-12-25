@@ -9,6 +9,7 @@
 #![cfg(unix)]
 
 use crate::common;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -182,7 +183,7 @@ fn tm5_an_allocation_loop_ends_at_the_wall_clock_cap_with_a_diagnostic() {
 fn members(pgid: i32) -> Vec<i32> {
     let out = std::process::Command::new("/bin/ps")
         .args(["-A", "-o", "pid=,pgid="])
-        .output()
+        .output_fenced()
         .expect("cannot run ps");
     assert!(out.status.success(), "ps failed: {}", out.status);
     String::from_utf8_lossy(&out.stdout)
@@ -263,7 +264,7 @@ fn a_manifest_loader_hook_runs_in_the_plugin_under_its_limits_and_never_in_the_l
         .args(["-shared", "-fPIC", "-o"])
         .arg(&so)
         .arg(dir.join("hook.c"))
-        .status()
+        .status_fenced()
         .expect("a C compiler (`cc`) builds the test's loader hook");
     assert!(built.success(), "cc failed: {built:?}");
     let log = dir.join("loaded");

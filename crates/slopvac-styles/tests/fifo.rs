@@ -7,6 +7,7 @@
 
 mod common;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use slopvac_styles::{DirSource, StyleError, StyleSource};
 
 #[test]
@@ -14,7 +15,7 @@ fn a_fifo_style_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let made = std::process::Command::new("mkfifo")
         .arg(dir.path().join("loud.toml"))
-        .status()
+        .status_fenced()
         .expect("mkfifo runs");
     assert!(made.success());
     let source = DirSource::new(dir.path());

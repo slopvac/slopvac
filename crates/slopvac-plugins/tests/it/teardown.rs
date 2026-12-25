@@ -15,6 +15,7 @@
 #![cfg(unix)]
 
 use crate::common;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex, mpsc};
@@ -236,7 +237,7 @@ fn a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it() {
     // The walk failed, so the child that left the group is the test's to end.
     let _ = std::process::Command::new("kill")
         .args(["-9", &pids[1].to_string()])
-        .status();
+        .status_fenced();
     guard.disarm();
     drop(p);
     assert!(
@@ -312,7 +313,7 @@ fn a_row_that_lies_about_a_process_parent_does_not_reach_that_process() {
     let mut victim = OwnedChild::new(
         std::process::Command::new("/bin/sleep")
             .arg("300")
-            .spawn()
+            .spawn_fenced()
             .unwrap(),
     );
     let vid = victim.get_mut().id();

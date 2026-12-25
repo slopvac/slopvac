@@ -362,6 +362,7 @@ pub fn detect(exe: &Path, var: &dyn Fn(&str) -> Option<String>) -> InstallMethod
 #[cfg(test)]
 mod tests {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::collections::HashMap;
 
     fn env(pairs: &[(&str, String)]) -> impl Fn(&str) -> Option<String> + use<> {
@@ -609,7 +610,7 @@ mod tests {
             assert!(
                 std::process::Command::new("mkfifo")
                     .arg(path)
-                    .status()
+                    .status_fenced()
                     .unwrap()
                     .success()
             );
@@ -734,7 +735,7 @@ mod tests {
             Special::Fifo => assert!(
                 std::process::Command::new("mkfifo")
                     .arg(&path)
-                    .status()
+                    .status_fenced()
                     .unwrap()
                     .success()
             ),

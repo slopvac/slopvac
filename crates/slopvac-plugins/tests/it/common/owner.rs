@@ -362,9 +362,14 @@ fn environment_of(pid: i32) -> Option<Vec<String>> {
 #[cfg(not(target_os = "linux"))]
 fn environments() -> io::Result<Vec<(i32, Vec<String>)>> {
     let uid = rustix::process::getuid().as_raw().to_string();
-    let out = Command::new("/bin/ps")
-        .args(["-E", "-ww", "-U", &uid, "-o", "pid=,command="])
-        .output()?;
+    let out = slopvac_fs::fork_fence::output(Command::new("/bin/ps").args([
+        "-E",
+        "-ww",
+        "-U",
+        &uid,
+        "-o",
+        "pid=,command=",
+    ]))?;
     if !out.status.success() {
         return Err(io::Error::other(format!("ps exited with {}", out.status)));
     }
@@ -381,10 +386,15 @@ fn environments() -> io::Result<Vec<(i32, Vec<String>)>> {
 /// The words of the command line and environment of `pid`, from `ps -E`.
 #[cfg(not(target_os = "linux"))]
 fn environment_of(pid: i32) -> Option<Vec<String>> {
-    let out = Command::new("/bin/ps")
-        .args(["-E", "-ww", "-o", "command=", "-p", &pid.to_string()])
-        .output()
-        .ok()?;
+    let out = slopvac_fs::fork_fence::output(Command::new("/bin/ps").args([
+        "-E",
+        "-ww",
+        "-o",
+        "command=",
+        "-p",
+        &pid.to_string(),
+    ]))
+    .ok()?;
     out.status.success().then(|| {
         String::from_utf8_lossy(&out.stdout)
             .split_ascii_whitespace()

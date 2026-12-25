@@ -8,6 +8,8 @@
 )]
 
 use serde_json::Value;
+#[cfg(unix)]
+use slopvac_fs::fork_fence::FencedCommand as _;
 use snapbox::cmd::{Command, cargo_bin};
 use std::collections::BTreeMap;
 use std::fs;
@@ -739,7 +741,7 @@ fn build_leaves_out_an_entry_that_is_not_a_regular_file_or_a_directory() {
     let plugin = sandbox.new_plugin("acme");
     let made = std::process::Command::new("mkfifo")
         .arg(plugin.join("pipe"))
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(made.success());
     sandbox.build("acme").code(0);

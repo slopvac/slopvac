@@ -2,6 +2,7 @@
 //! sections 7 and 8, conformance I15 to I18 and I24).
 #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
@@ -547,7 +548,7 @@ fn a_lock_that_is_a_fifo_is_refused_without_blocking() {
     let dir = private_dir();
     let made = std::process::Command::new("mkfifo")
         .arg(dir.path().join(".lock"))
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(made.success(), "mkfifo");
     let cache = IndexCache::new(dir.path());

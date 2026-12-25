@@ -93,13 +93,20 @@ pub(crate) fn installed_version(
     timeout: Duration,
 ) -> Result<semver::Version, ProbeError> {
     let deadline = Instant::now() + timeout;
-    let mut child = Command::new(exe)
-        .args(["--offline", "--version", "--json"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(ProbeError::Spawn)?;
+    // The fence wait spends the same budget, so a writer that holds the fence cannot keep the
+    // update lock past it.
+    let mut child = slopvac_fs::fork_fence::spawn_by(
+        Command::new(exe)
+            .args(["--offline", "--version", "--json"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null()),
+        deadline,
+    )
+    .map_err(|e| match e.kind() {
+        std::io::ErrorKind::TimedOut => ProbeError::Timeout(timeout),
+        _ => ProbeError::Spawn(e),
+    })?;
     let stdout = child
         .stdout
         .take()
@@ -350,5 +357,26 @@ mod tests {
         std::fs::write(&exe, b"binary").unwrap();
         let err = installed_version(&exe, LONG).unwrap_err();
         assert!(matches!(err, ProbeError::Spawn(_)), "{err}");
+    }
+
+    /// The probe runs under the update lock, so a fence held for writing must not stretch its
+    /// budget. With the fence held and the budget spent, the probe times out before the fence
+    /// is released, and the executable never starts. A spawn past the fence would fail on the
+    /// file that is not executable instead of timing out. On a probe that waits for the fence,
+    /// this test hangs until the runner's timeout ends it.
+    #[test]
+    fn a_held_fence_and_a_spent_budget_time_out_without_starting_the_probe() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("started");
+        let (_exe_dir, exe) = script(&format!(": > '{}'", marker.display()));
+        let not_executable = dir.path().join("slopvac");
+        std::fs::write(&not_executable, b"binary").unwrap();
+        let writer = slopvac_fs::fork_fence::writing();
+        let started = installed_version(&exe, Duration::ZERO).unwrap_err();
+        let refused = installed_version(&not_executable, Duration::ZERO).unwrap_err();
+        drop(writer);
+        assert!(matches!(started, ProbeError::Timeout(_)), "{started}");
+        assert!(matches!(refused, ProbeError::Timeout(_)), "{refused}");
+        assert!(!marker.exists(), "the probe started");
     }
 }

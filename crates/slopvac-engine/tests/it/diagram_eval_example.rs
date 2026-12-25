@@ -7,6 +7,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -75,7 +76,7 @@ fn build_example() -> PathBuf {
             "--manifest-path",
             concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
         ])
-        .output()
+        .output_fenced()
         .expect("run cargo build of diagram_eval");
     assert!(
         output.status.success(),
@@ -110,7 +111,7 @@ fn remove_ended_runs(runs: &Path, mine: &Path) {
         let owner_alive = std::fs::read_to_string(dir.join("owner")).is_ok_and(|pid| {
             Command::new("/bin/sh")
                 .args(["-c", "kill -0 \"$1\" 2>/dev/null", "sh", pid.trim()])
-                .status()
+                .status_fenced()
                 .is_ok_and(|s| s.success())
         });
         if owner_alive {
@@ -128,7 +129,7 @@ fn remove_ended_runs(runs: &Path, mine: &Path) {
 fn run(arg: &std::ffi::OsStr) -> Output {
     Command::new(example())
         .arg(arg)
-        .output()
+        .output_fenced()
         .expect("run diagram_eval")
 }
 
@@ -146,7 +147,7 @@ fn stderr_escapes_control_characters_in_a_path() {
 fn a_fifo_is_refused_instead_of_read() {
     let dir = tempfile::tempdir().unwrap();
     let fifo = dir.path().join("pipe.md");
-    let status = Command::new("mkfifo").arg(&fifo).status().unwrap();
+    let status = Command::new("mkfifo").arg(&fifo).status_fenced().unwrap();
     assert!(status.success());
     let out = run(fifo.as_os_str());
     assert_eq!(out.status.code(), Some(2), "{out:?}");

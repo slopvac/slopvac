@@ -6,6 +6,7 @@
     reason = "test support: each test binary uses a subset of the helpers; test support: items are shared across test binaries; test crate: nothing public to document"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -109,7 +110,7 @@ pub fn python() -> PathBuf {
         let ok = Command::new(&cand)
             .env_clear()
             .args(["-c", "import json, subprocess"])
-            .status()
+            .status_fenced()
             .is_ok_and(|s| s.success());
         if ok {
             return cand;
@@ -130,7 +131,7 @@ pub fn sdk_python() -> Option<PathBuf> {
     let out = Command::new(&py)
         .env_clear()
         .args(["-c", "import sys; print(*sys.version_info[:2])"])
-        .output()
+        .output_fenced()
         .unwrap_or_else(|e| panic!("running {}: {e}", py.display()));
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(
@@ -184,7 +185,7 @@ pub fn installed_sdk() -> Option<PathBuf> {
         let venv = root.join(".venv/bin/python");
         let out = Command::new(&venv)
             .args(["-c", probe])
-            .output()
+            .output_fenced()
             .unwrap_or_else(|e| panic!("the setup script built no {}: {e}", venv.display()));
         assert!(
             out.status.success(),
@@ -198,7 +199,7 @@ pub fn installed_sdk() -> Option<PathBuf> {
             .args(["run", "-q", "--locked", "--extra", "dev", "--all-packages"])
             .args(["python", "-c", probe])
             .current_dir(&root)
-            .output()
+            .output_fenced()
             .ok()
             .filter(|o| o.status.success());
         let Some(out) = out else {
@@ -425,7 +426,9 @@ pub fn wait_gone_within(pids: &[i32], limit: Duration) -> bool {
 /// Kill processes the host leaves running on purpose, so no test leaks them.
 pub fn end(pids: &[i32]) {
     for p in pids {
-        let _ = Command::new("kill").args(["-9", &p.to_string()]).status();
+        let _ = Command::new("kill")
+            .args(["-9", &p.to_string()])
+            .status_fenced();
     }
 }
 

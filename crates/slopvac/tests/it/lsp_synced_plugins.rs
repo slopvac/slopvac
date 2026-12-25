@@ -9,6 +9,7 @@
 )]
 
 use crate::signed_fixture;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -90,7 +91,7 @@ impl Sandbox {
 
     /// Run the binary with `args` and expect success.
     fn ok(&self, args: &[&str]) {
-        let out = self.command().args(args).output().unwrap();
+        let out = self.command().args(args).output_fenced().unwrap();
         assert!(
             out.status.success(),
             "{args:?}: {}",
@@ -191,7 +192,7 @@ impl Sandbox {
         let out = self
             .command()
             .args(["lint", "--format", "json", "doc.md"])
-            .output()
+            .output_fenced()
             .unwrap();
         let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
         report["documents"]
@@ -484,7 +485,7 @@ fn pin(sandbox: &Sandbox, key: &signed_fixture::Key) {
         .arg("--key")
         .arg(&file)
         .args(["--registry", SIGNED_REGISTRY])
-        .output()
+        .output_fenced()
         .unwrap();
     assert!(
         out.status.success(),

@@ -5,6 +5,8 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[cfg(unix)]
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::io::Write;
 use std::path::Path;
@@ -603,7 +605,7 @@ fn a_git_file_staged_under_a_restrictive_umask_keeps_its_execute_bit() {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "extract::restrictive_umask_child", "--nocapture"])
         .env("SLOPVAC_TEST_RESTRICTIVE_UMASK_CHILD", "1")
-        .output()
+        .output_fenced()
         .unwrap();
     let shown = format!(
         "{}{}",
@@ -1459,7 +1461,7 @@ fn umask_extract_hash(umask: &str) -> Result<String, String> {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "extract::umask_extract_child", "--nocapture"])
         .env(UMASK_CHILD, umask)
-        .output()
+        .output_fenced()
         .unwrap();
     let shown = format!(
         "{}{}",

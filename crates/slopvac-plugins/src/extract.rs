@@ -3313,6 +3313,8 @@ pub fn clean_staging(store: &Path, max_age: Duration) -> Result<StagingReport, E
 #[cfg(test)]
 mod open_regular_tests {
     use super::*;
+    #[cfg(unix)]
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::sync::mpsc;
 
     /// Run `f` on a thread and fail the test if it does not return in ten seconds, which is what
@@ -3362,7 +3364,7 @@ mod open_regular_tests {
         assert!(
             std::process::Command::new("mkfifo")
                 .arg(&fifo)
-                .status()
+                .status_fenced()
                 .unwrap()
                 .success()
         );
@@ -3378,6 +3380,8 @@ mod open_regular_tests {
 #[cfg(test)]
 mod single_read_tests {
     use super::*;
+    #[cfg(unix)]
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     /// A tree with one executable file and the sidecar that lists it.
     fn tree(root: &Path) {
@@ -3505,7 +3509,9 @@ mod single_read_tests {
             fs::read(copy.tree().join(EXEC_SIDECAR).join("x")).unwrap(),
             b"x\n"
         );
-        let status = std::process::Command::new(&launched).status().unwrap();
+        let status = std::process::Command::new(&launched)
+            .status_fenced()
+            .unwrap();
         assert!(status.success(), "{status:?}");
     }
 
@@ -4556,6 +4562,7 @@ mod sweep_listing_tests {
 #[cfg(all(test, unix))]
 mod descriptor_tests {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     const WIDE_TREE_CHILD: &str = "SLOPVAC_TEST_WIDE_TREE_CHILD";
 
@@ -4577,7 +4584,7 @@ mod descriptor_tests {
                 "--test-threads=1",
             ])
             .env(WIDE_TREE_CHILD, "1")
-            .output()
+            .output_fenced()
             .unwrap();
         let shown = format!(
             "{}{}",

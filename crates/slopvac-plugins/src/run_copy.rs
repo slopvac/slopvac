@@ -303,7 +303,7 @@ fn fill(
             .create_parents(true);
         // The plugin may run this file, so no spawn of this process may copy its descriptor
         // while it is open for writing. `write_atomic` has closed it when it returns.
-        let fenced = is_executable.then(crate::fork_fence::writing);
+        let fenced = is_executable.then(slopvac_fs::fork_fence::writing);
         write_atomic(&tree, rel, bytes, opts).map_err(|e| copy_failed(fs_kind(&e)))?;
         drop(fenced);
         dirs.extend(
@@ -912,6 +912,8 @@ fn grant_owner(dir: &Dir, name: &OsStr, _: Unseal<'_>) -> io::Result<()> {
 mod tests {
     use super::acl_passes;
     use slopvac_fs::acl::parse_ls;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::fmt::Write as _;
     use std::io;
 
@@ -1209,7 +1211,7 @@ mod tests {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
-            .spawn()
+            .spawn_fenced()
             .expect("a child process");
         let ready = std::io::BufReader::new(child.stdout.take().expect("a pipe"))
             .lines()

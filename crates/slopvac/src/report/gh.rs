@@ -351,6 +351,25 @@ struct Answer {
     overflow: bool,
 }
 
+/// Start `gh` as the leader of its own group, or `None` when the fence was not free by
+/// `deadline`.
+fn start(command: &mut Command, deadline: Instant) -> Result<Option<std::process::Child>, GhError> {
+    match slopvac_fs::fork_fence::spawn_by(lead(command), deadline) {
+        Ok(child) => Ok(Some(child)),
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Ok(None),
+        Err(_) => Err(GhError::Missing),
+    }
+}
+
+/// The answer of a run that passed its deadline: no exit code and no output.
+fn timed_out() -> Answer {
+    Answer {
+        code: None,
+        out: Vec::new(),
+        overflow: false,
+    }
+}
+
 /// Read standard output to its end, so the child never blocks on a full pipe. Keep the first
 /// `cap` bytes, and say whether there were more.
 fn drain(mut stdout: impl Read, cap: usize) -> std::io::Result<(Vec<u8>, bool)> {
@@ -388,7 +407,12 @@ fn run(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    let mut child = lead(&mut command).spawn().map_err(|_| GhError::Missing)?;
+    // The fence wait spends the run's budget too: a writer that holds the fence past it ends
+    // the run as a timeout, before `gh` starts.
+    let deadline = Instant::now() + timeout;
+    let Some(mut child) = start(&mut command, deadline)? else {
+        return Ok(timed_out());
+    };
     let Some(stdout) = child.stdout.take() else {
         kill_group(&child);
         let _ = child.kill();
@@ -409,6 +433,8 @@ fn run(
         let _ = child.wait();
         panic!("{why}");
     }
+    // A test arms the deadline once its fixture is ready, so the fixture's setup is not charged.
+    #[cfg(test)]
     let deadline = Instant::now() + timeout;
     loop {
         match has_exited(&child) {
@@ -429,11 +455,7 @@ fn run(
                 // Every holder of the pipe is dead, so the reader ends at once. The wait is
                 // bounded anyway, and the answer is not needed.
                 let _ = receiver.recv_timeout(Duration::from_secs(1));
-                return Ok(Answer {
-                    code: None,
-                    out: Vec::new(),
-                    overflow: false,
-                });
+                return Ok(timed_out());
             }
         }
     }
@@ -512,6 +534,8 @@ mod tests {
     #[cfg(unix)]
     use super::child_writer;
     use super::*;
+    #[cfg(unix)]
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     #[test]
     fn quoting_is_safe_for_a_posix_shell() {
@@ -586,6 +610,29 @@ mod tests {
             gh.create("t", Path::new("/tmp/b")),
             Err(GhError::Failed(None))
         );
+    }
+
+    /// A fence held for writing does not stretch the run's budget. With the fence held and the
+    /// budget spent, the run ends as one killed at its deadline before the fence is released,
+    /// and `gh` never starts. A spawn past the fence would report the missing program instead.
+    /// On a run that waits for the fence, this test hangs until the runner's timeout ends it.
+    #[cfg(unix)]
+    #[test]
+    fn a_held_fence_and_a_spent_budget_time_out_without_starting_gh() {
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("started");
+        let started = SystemGh::at(
+            script(dir.path(), &format!(": > '{}'", marker.display())),
+            Duration::ZERO,
+        );
+        let missing = SystemGh::at(dir.path().join("missing"), Duration::ZERO);
+        let writer = slopvac_fs::fork_fence::writing();
+        let ran = started.create("t", Path::new("/tmp/b"));
+        let refused = missing.create("t", Path::new("/tmp/b"));
+        drop(writer);
+        assert_eq!(ran, Err(GhError::Failed(None)));
+        assert_eq!(refused, Err(GhError::Failed(None)));
+        assert!(!marker.exists(), "gh started");
     }
 
     #[cfg(unix)]
@@ -771,7 +818,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
             // `-ww` keeps the whole line: without it `ps` cuts the arguments at the width of the
             // terminal, and with captured output that width can come from `COLUMNS`.
             .args(["-ww", "-o", "stat=", "-o", "args=", "-p", pid])
-            .output()
+            .output_fenced()
             .map_err(|e| format!("probe: ps did not run: {e}"))?;
         let text = String::from_utf8_lossy(&out.stdout);
         let line = text.trim();
@@ -1051,7 +1098,7 @@ head -c 70000 /dev/zero | tr '\0' ' '";
         let marker = nonce();
         let mut live = Command::new("sleep")
             .arg(format!("301.{marker}"))
-            .spawn()
+            .spawn_fenced()
             .unwrap();
         let pid = live.id().to_string();
         // Same pid, other arguments: what a reused pid looks like.

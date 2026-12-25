@@ -19,6 +19,7 @@
 #[path = "../../../../test-support/child_writer.rs"]
 mod child_writer;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::OsStr;
 use std::fs;
 use std::ops::RangeInclusive;
@@ -47,7 +48,7 @@ struct Repo {
 
 impl Repo {
     fn new() -> Option<Self> {
-        Command::new("git").arg("--version").output().ok()?;
+        Command::new("git").arg("--version").output_fenced().ok()?;
         let dir = tempfile::tempdir().unwrap();
         let base = fs::canonicalize(dir.path()).unwrap();
         let root = base.join("repo");
@@ -89,7 +90,7 @@ impl Repo {
             .current_dir(&self.work)
             .env("GIT_CONFIG_GLOBAL", &self.config)
             .env("GIT_CONFIG_NOSYSTEM", "1")
-            .output()
+            .output_fenced()
             .unwrap();
         assert!(
             output.status.success(),
@@ -408,7 +409,11 @@ fn a_base_that_is_not_a_commit_is_an_error() {
 
 #[test]
 fn a_directory_outside_a_repository_is_an_error() {
-    if Command::new("git").arg("--version").output().is_err() {
+    if Command::new("git")
+        .arg("--version")
+        .output_fenced()
+        .is_err()
+    {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -900,7 +905,7 @@ mod runaway {
     fn listed(pid: &str) -> bool {
         let out = Command::new("ps")
             .args(["-o", "stat=", "-p", pid])
-            .output()
+            .output_fenced()
             .unwrap();
         !String::from_utf8_lossy(&out.stdout).trim().is_empty()
     }
@@ -1100,7 +1105,7 @@ mod replaced {
         fs::remove_file(repo.path("doc.md")).unwrap();
         let made = Command::new("mkfifo")
             .arg(repo.path("doc.md"))
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(made.success());
 

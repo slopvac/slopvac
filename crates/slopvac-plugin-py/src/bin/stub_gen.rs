@@ -13,6 +13,7 @@ use std::{env, fs};
 
 use pyo3_introspection::{introspect_cdylib, module_stub_files};
 use serde_json::Value;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 const MODULE: &str = "_core";
 
@@ -61,7 +62,7 @@ fn build_cdylib() -> Result<PathBuf> {
             "--lib",
         ])
         .stdout(Stdio::piped())
-        .spawn()?;
+        .spawn_fenced()?;
     let stdout = child
         .stdout
         .take()

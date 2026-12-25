@@ -198,6 +198,8 @@ fn refs(v: &[String]) -> Vec<&str> {
 
 mod conformance {
     use super::*;
+    #[cfg(unix)]
+    use slopvac_fs::fork_fence::FencedCommand as _;
     /// Conformance: N9
     #[test]
     fn a_plain_run_previews_and_prints_the_form_url_without_calling_gh() {
@@ -516,7 +518,7 @@ mod conformance {
         assert!(
             std::process::Command::new("mkfifo")
                 .arg(&fifo)
-                .status()
+                .status_fenced()
                 .unwrap()
                 .success()
         );
@@ -2181,7 +2183,7 @@ mod conformance {
             .current_dir(work)
             .env("PATH", bin_dir);
         isolate(&mut cmd);
-        cmd.output().unwrap()
+        cmd.output_fenced().unwrap()
     }
 
     /// While the config does not resolve, `report` takes no network action (config.md, section

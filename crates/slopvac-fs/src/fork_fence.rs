@@ -3,26 +3,30 @@
 //! A child process starts with a copy of every descriptor of its parent, and keeps the copies
 //! until its `exec` closes the close-on-exec ones. While any process holds a descriptor open for
 //! writing on a file, an `exec` of that file fails with `ETXTBSY` ("Text file busy"). So a spawn
-//! on one thread while another thread writes an executable of a run copy can stop the plugin of
-//! that copy from starting, even though the writer closed its descriptor before its own spawn.
+//! on one thread while another thread writes an executable file can stop that file from
+//! starting, even though the writer closed its descriptor before its own spawn.
 //!
-//! [`writing`] holds the fence shared while an executable file is open for writing, and [`spawn`]
-//! holds it exclusively until the standard library's spawn returns. That spawn returns only once
-//! the child has run `exec` or failed: it waits on a close-on-exec pipe, or `posix_spawn` waits
-//! for the `exec` itself. By then the child has closed every copied descriptor, which are all
-//! close-on-exec. So no spawn through [`spawn`] can copy a descriptor that [`writing`] covers.
-//! Writers do not wait for each other. A writer waits while a spawn waits for the fence, so a
-//! stream of writes cannot hold a spawn off.
+//! [`writing`] holds the fence shared while an executable file is open for writing, and
+//! [`spawn`] holds it exclusively until the standard library's spawn returns. That spawn returns
+//! only once the child has run `exec` or failed: it waits on a close-on-exec pipe, or
+//! `posix_spawn` waits for the `exec` itself. By then the child has closed every copied
+//! descriptor, which are all close-on-exec. So no spawn through this module can copy a
+//! descriptor that [`writing`] covers. Writers do not wait for each other. A writer waits while
+//! a spawn waits for the fence, so a stream of writes cannot hold a spawn off.
 //!
-//! [`spawn_by`] gives up at a deadline, for a caller with a time budget of its own, such as the
-//! process-table walk of a teardown.
+//! The fence is process-wide, so it covers every crate of the process only when every spawn
+//! goes through it. The workspace's `clippy.toml` disallows [`Command::spawn`],
+//! [`Command::output`] and [`Command::status`] everywhere but here. [`output`] and [`status`]
+//! hold the fence for the spawn only and wait for the child after they let it go, so no
+//! caller holds the fence across a wait on a child.
 //!
-//! A spawn that does not go through [`spawn`], such as one in another crate of the same process,
-//! is outside the fence. For such a fork, the launcher tries the start of a busy file again for
-//! a short while.
+//! [`spawn_by`] gives up at a deadline. A caller with a time budget of its own spawns through
+//! it with that budget's deadline, so a writer that holds the fence cannot stretch the budget:
+//! the process-table walk of a teardown, the ACL lookup, the version probe, the RST converter,
+//! git, `gh` and the Python environment's build steps.
 
 use std::io;
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -45,18 +49,32 @@ static HOLDERS: Mutex<Holders> = Mutex::new(Holders {
 /// Signalled whenever the fence may have come free.
 static FREED: Condvar = Condvar::new();
 
-/// How many spawns gave up on the fence at their deadline, for tests that must show a spawn
-/// met a held fence.
-#[cfg(test)]
-pub(crate) static TIMED_OUT: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
+/// How many spawns gave up on the fence at their deadline.
+#[cfg(any(test, feature = "test-support"))]
+static TIMED_OUT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many spawns have given up on the fence at their deadline so far, for a test that must
+/// show a spawn met a held fence.
+#[cfg(any(test, feature = "test-support"))]
+#[must_use]
+pub fn timed_out() -> usize {
+    TIMED_OUT.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 fn holders() -> MutexGuard<'static, Holders> {
     HOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// How many spawns wait for the fence now. A spawn whose deadline has passed counts itself and
+/// gives up without letting go of the lock, so a count seen here is a spawn that waits.
+#[cfg(all(test, unix))]
+pub(crate) fn waiting() -> usize {
+    holders().waiting
+}
+
 /// The fence held shared while an executable file is open for writing.
-pub(crate) struct Writing(());
+#[must_use = "the fence is held only while this value lives"]
+pub struct Writing(());
 
 impl Drop for Writing {
     fn drop(&mut self) {
@@ -69,7 +87,7 @@ impl Drop for Writing {
 }
 
 /// Hold this while an executable file is open for writing, and drop it once the file is closed.
-pub(crate) fn writing() -> Writing {
+pub fn writing() -> Writing {
     let h = holders();
     let mut h = FREED
         .wait_while(h, |h| h.spawning || h.waiting > 0)
@@ -119,7 +137,7 @@ fn exclusive(deadline: Option<Instant>) -> Option<Spawning> {
     if !free {
         // A writer may be waiting only for this spawn to stop waiting.
         FREED.notify_all();
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-support"))]
         TIMED_OUT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return None;
     }
@@ -131,8 +149,9 @@ fn exclusive(deadline: Option<Instant>) -> Option<Spawning> {
 ///
 /// # Errors
 /// The error of [`Command::spawn`].
-pub(crate) fn spawn(cmd: &mut Command) -> io::Result<Child> {
+pub fn spawn(cmd: &mut Command) -> io::Result<Child> {
     let _fenced = exclusive(None);
+    #[expect(clippy::disallowed_methods, reason = "the one fenced spawn")]
     cmd.spawn()
 }
 
@@ -141,11 +160,67 @@ pub(crate) fn spawn(cmd: &mut Command) -> io::Result<Child> {
 /// # Errors
 /// [`io::ErrorKind::TimedOut`] when `deadline` passed before the fence was free, else the error
 /// of [`Command::spawn`].
-pub(crate) fn spawn_by(cmd: &mut Command, deadline: Instant) -> io::Result<Child> {
+pub fn spawn_by(cmd: &mut Command, deadline: Instant) -> io::Result<Child> {
     let Some(_fenced) = exclusive(Some(deadline)) else {
         return Err(io::ErrorKind::TimedOut.into());
     };
+    #[expect(clippy::disallowed_methods, reason = "the one fenced spawn")]
     cmd.spawn()
+}
+
+/// Run `cmd` to its end, as [`Command::status`] does: the child inherits the standard streams
+/// that `cmd` does not set. The fence is held for the spawn only, not while the child runs.
+///
+/// # Errors
+/// The error of the spawn, or of the wait for the child.
+pub fn status(cmd: &mut Command) -> io::Result<ExitStatus> {
+    spawn(cmd)?.wait()
+}
+
+/// Run `cmd` to its end and collect its output, with the standard streams that
+/// [`Command::output`] gives by default: no input, and both output streams to pipes. The
+/// fence is held for the spawn only, not while the child runs. A caller that needs other
+/// streams sets them and uses [`spawn`] with [`Child::wait_with_output`].
+///
+/// # Errors
+/// The error of the spawn, or of the wait for the child.
+pub fn output(cmd: &mut Command) -> io::Result<Output> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    spawn(cmd)?.wait_with_output()
+}
+
+/// The fenced forms of [`Command::spawn`], [`Command::output`] and [`Command::status`], for a
+/// call chain that builds the command in place.
+pub trait FencedCommand {
+    /// [`spawn`] this command.
+    ///
+    /// # Errors
+    /// The error of [`spawn`].
+    fn spawn_fenced(&mut self) -> io::Result<Child>;
+    /// Run this command through [`output`], which sets all three standard streams.
+    ///
+    /// # Errors
+    /// The error of [`output`].
+    fn output_fenced(&mut self) -> io::Result<Output>;
+    /// Run this command through [`status`].
+    ///
+    /// # Errors
+    /// The error of [`status`].
+    fn status_fenced(&mut self) -> io::Result<ExitStatus>;
+}
+
+impl FencedCommand for Command {
+    fn spawn_fenced(&mut self) -> io::Result<Child> {
+        spawn(self)
+    }
+    fn output_fenced(&mut self) -> io::Result<Output> {
+        output(self)
+    }
+    fn status_fenced(&mut self) -> io::Result<ExitStatus> {
+        status(self)
+    }
 }
 
 #[cfg(all(test, unix))]

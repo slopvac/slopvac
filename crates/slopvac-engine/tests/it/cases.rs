@@ -11,6 +11,7 @@
 )]
 
 use crate::common;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -907,7 +908,7 @@ fn a_fifo_coverage_file_is_refused_without_blocking() {
     assert!(
         std::process::Command::new("mkfifo")
             .arg(&fifo)
-            .status()
+            .status_fenced()
             .unwrap()
             .success()
     );

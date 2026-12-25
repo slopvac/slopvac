@@ -10,6 +10,7 @@
 
 use crate::common;
 use crate::stand_in;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::process::{Command, Output};
 
@@ -29,7 +30,7 @@ fn run_launcher(prelude: &str, args: &[&str]) -> Output {
         .arg(FLAG)
         .args(args)
         .env_clear()
-        .output()
+        .output_fenced()
         .unwrap()
 }
 
@@ -109,7 +110,7 @@ os.execv(sys.argv[4], sys.argv[4:])
         .args(["fsize=1048576", "data=536870912", "sweep=2000", "--"])
         .args(program)
         .env_clear()
-        .output()
+        .output_fenced()
         .unwrap()
 }
 

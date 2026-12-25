@@ -19,6 +19,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output};
@@ -103,7 +104,7 @@ fn python() -> PathBuf {
             Command::new(cand)
                 .env_clear()
                 .args(["-c", "import json"])
-                .status()
+                .status_fenced()
                 .is_ok_and(|s| s.success())
         })
         .expect("a python3 on PATH that runs with an empty environment")
@@ -265,7 +266,7 @@ impl World {
     }
 
     fn step(&self, args: &[&str]) {
-        let out = self.slopvac().args(args).output().expect("run");
+        let out = self.slopvac().args(args).output_fenced().expect("run");
         assert!(
             out.status.success(),
             "FEATURE MISSING: the fixture plugin did not load (`{}`): {}",
@@ -322,7 +323,7 @@ impl World {
 
     /// Run `slopvac` with `args`.
     pub fn run(&self, args: &[&str]) -> Run {
-        let out = self.slopvac().args(args).output().expect("run");
+        let out = self.slopvac().args(args).output_fenced().expect("run");
         let run = Run::of(&out);
         let unknown = run.report["notices"]
             .as_array()

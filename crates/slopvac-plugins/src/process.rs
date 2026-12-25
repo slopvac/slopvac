@@ -516,23 +516,44 @@ fn tear_down(pid: u32, _table: Option<&TableSource>, then: Then) -> Teardown {
 
 /// Run `taskkill /T /F` on `pid` and return its exit code, or `None` if it
 /// did not start, could not be watched or passed the deadline.
+///
+/// The OCI credential helpers' cleanup (`oci::process`) uses it too. It does
+/// not wait on the fork fence, so a writer that holds the fence cannot skip
+/// either tree kill.
 #[cfg(not(unix))]
-fn taskkill(pid: u32) -> Option<i32> {
-    use std::process::{Command, Stdio};
+pub(crate) fn taskkill(pid: u32) -> Option<i32> {
+    use std::process::Command;
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
     let program = std::path::Path::new(&root)
         .join("System32")
         .join("taskkill.exe");
-    let mut child = Command::new(program)
-        .args(["/T", "/F", "/PID", &pid.to_string()])
-        .env_clear()
-        .env("SystemRoot", &root)
+    run_by(
+        Command::new(program)
+            .args(["/T", "/F", "/PID", &pid.to_string()])
+            .env_clear()
+            .env("SystemRoot", &root),
+        Instant::now() + WALK_DEADLINE,
+    )
+}
+
+/// Run the tree cleanup `cmd` with null stdio and return its exit code, or
+/// `None` if it did not start, could not be watched or was still running at
+/// `deadline`, when it is killed and reaped. It spawns outside the fork fence.
+#[cfg(any(not(unix), test))]
+fn run_by(cmd: &mut std::process::Command, deadline: Instant) -> Option<i32> {
+    use std::process::Stdio;
+    // Unfenced on purpose: the fence guards the Linux `ETXTBSY` race between a `fork` and
+    // its `exec`, and a tree cleanup must not wait on a writer that holds it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the fork fence guards a Linux ETXTBSY race, and the Windows tree cleanup must not wait on it"
+    )]
+    let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let deadline = Instant::now() + WALK_DEADLINE;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.code(),
@@ -1063,7 +1084,7 @@ mod unix {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        crate::fork_fence::spawn_by(super::leader::lead(&mut command), deadline).ok()
+        slopvac_fs::fork_fence::spawn_by(super::leader::lead(&mut command), deadline).ok()
     }
 
     /// Collect the output of a helper from [`spawn_bounded`] by `deadline`,
@@ -1224,6 +1245,8 @@ pub(crate) use unix::proc_ppid;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     #[cfg(unix)]
     #[test]
@@ -1273,7 +1296,7 @@ mod tests {
         use rustix::process::{Pid, PidfdFlags, pidfd_open};
         let mut child = std::process::Command::new("/bin/sleep")
             .arg("300")
-            .spawn()
+            .spawn_fenced()
             .unwrap();
         let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
         let fd = pidfd_open(pid, PidfdFlags::empty()).unwrap();
@@ -1301,7 +1324,7 @@ mod tests {
         use std::collections::HashSet;
         let mut child = std::process::Command::new("/bin/sleep")
             .arg("300")
-            .spawn()
+            .spawn_fenced()
             .unwrap();
         let e = Entry {
             pid: child.id(),
@@ -1467,16 +1490,18 @@ mod tests {
         use std::os::unix::process::ExitStatusExt as _;
         let mut cmd = std::process::Command::new("/bin/sleep");
         cmd.arg("60");
-        let mut child = leader::lead(&mut cmd).spawn().expect("start the leader");
+        let mut child = leader::lead(&mut cmd)
+            .spawn_fenced()
+            .expect("start the leader");
         let (held_tx, held) = crossbeam_channel::bounded(0);
         let (release, release_rx) = crossbeam_channel::bounded::<()>(0);
         let writer = std::thread::spawn(move || {
-            let _writing = crate::fork_fence::writing();
+            let _writing = slopvac_fs::fork_fence::writing();
             held_tx.send(()).unwrap();
             let _ = release_rx.recv();
         });
         held.recv().unwrap();
-        let timed_out = || crate::fork_fence::TIMED_OUT.load(std::sync::atomic::Ordering::Relaxed);
+        let timed_out = slopvac_fs::fork_fence::timed_out;
         let before = timed_out();
         let table = TableSource {
             program: PathBuf::from("/bin/ps"),
@@ -1498,8 +1523,100 @@ mod tests {
         writer.join().unwrap();
     }
 
+    /// A tree cleanup runs while a writer holds the fork fence, as the Windows `taskkill` of a
+    /// teardown and of an OCI helper's cleanup must: `run_by` spawns outside the fence. The
+    /// helper starts a descendant that sleeps for a day and reports its pid on the helper's
+    /// stdout, which both hold. `/bin/kill` of both pids stands in for `taskkill /T /F`, which
+    /// only Windows has. The pipe reaches its end only once both are gone, and that is seen
+    /// before the writer lets the fence go; a cleanup that missed the descendant leaves the read
+    /// waiting until the runner's timeout. A cleanup that waits on the fence gives up at its
+    /// deadline and returns `None`.
+    #[cfg(unix)]
+    #[test]
+    fn a_tree_cleanup_ends_a_helper_and_its_descendant_while_a_writer_holds_the_fence() {
+        use slopvac_fs::fork_fence::FencedCommand as _;
+        use std::io::{BufRead as _, Read as _};
+        use std::os::unix::process::ExitStatusExt as _;
+        use std::process::Stdio;
+        let mut helper = std::process::Command::new("/bin/sh")
+            .args(["-c", "/bin/sleep 86400 & echo $!; wait"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn_fenced()
+            .expect("start the helper");
+        let mut out = std::io::BufReader::new(helper.stdout.take().unwrap());
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        // The descendant started before the helper reported its pid.
+        let descendant: u32 = line.trim().parse().expect("the descendant's pid");
+        let (held_tx, held) = crossbeam_channel::bounded(0);
+        let (release, release_rx) = crossbeam_channel::bounded::<()>(0);
+        let writer = std::thread::spawn(move || {
+            let _writing = slopvac_fs::fork_fence::writing();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        });
+        held.recv().unwrap();
+        let code = run_by(
+            std::process::Command::new("/bin/kill").args([
+                "-s",
+                "KILL",
+                &helper.id().to_string(),
+                &descendant.to_string(),
+            ]),
+            Instant::now() + WALK_DEADLINE,
+        );
+        assert_eq!(code, Some(0));
+        assert_eq!(
+            helper.wait().unwrap().signal(),
+            Some(9),
+            "not ended by SIGKILL"
+        );
+        // The end of the pipe: the descendant, its other writer, is gone too.
+        let mut rest = Vec::new();
+        out.read_to_end(&mut rest).unwrap();
+        assert_eq!(rest, b"");
+        assert!(!writer.is_finished(), "the writer let the fence go early");
+        drop(release);
+        writer.join().unwrap();
+    }
+
+    /// A cleanup command still running at its deadline is killed and reaped rather than waited
+    /// for. The command reports on a FIFO that it keeps open for writing, so the FIFO reaches
+    /// its end only once the command is gone; a cleanup that left it running would leave the
+    /// read `WouldBlock`.
+    #[cfg(unix)]
+    #[test]
+    fn a_cleanup_still_running_at_its_deadline_is_killed() {
+        use std::io::Read as _;
+        use std::os::unix::fs::OpenOptionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let fifo = helper::make_fifo(dir.path());
+        // Open without a writer, so the command's open for writing does not wait for a reader.
+        let mut reader = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(rustix::fs::OFlags::NONBLOCK.bits().cast_signed())
+            .open(&fifo)
+            .unwrap();
+        let code = run_by(
+            std::process::Command::new("/bin/sh")
+                .args(["-c", r#"exec 3>"$0"; echo ready >&3; exec /bin/sleep 60"#])
+                .arg(&fifo),
+            Instant::now() + Duration::from_millis(500),
+        );
+        assert_eq!(code, None);
+        let mut got = [0_u8; 16];
+        let n = reader.read(&mut got).unwrap();
+        // The command was running when its deadline came.
+        assert_eq!(&got[..n], b"ready\n");
+        // End of file, not `WouldBlock`: no process holds the FIFO open for writing.
+        assert_eq!(reader.read(&mut got).map_err(|e| e.kind()), Ok(0));
+    }
+
     #[cfg(unix)]
     mod helper {
+        use slopvac_fs::fork_fence::FencedCommand as _;
         use std::io::Read;
         use std::path::Path;
         use std::time::{Duration, Instant};
@@ -1569,7 +1686,7 @@ mod tests {
             loop {
                 let out = std::process::Command::new("/bin/ps")
                     .args(["-o", "stat=", "-p", pid])
-                    .output()
+                    .output_fenced()
                     .unwrap();
                 let stat = String::from_utf8_lossy(&out.stdout).trim().to_owned();
                 if stat.is_empty() || stat.starts_with('Z') {
@@ -1661,11 +1778,11 @@ mod tests {
             .expect("spawn the helper")
         }
 
-        fn make_fifo(dir: &Path) -> std::path::PathBuf {
+        pub(super) fn make_fifo(dir: &Path) -> std::path::PathBuf {
             let fifo = dir.join("pid");
             let made = std::process::Command::new("/usr/bin/mkfifo")
                 .arg(&fifo)
-                .status()
+                .status_fenced()
                 .unwrap();
             assert!(made.success(), "mkfifo failed");
             fifo

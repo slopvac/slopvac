@@ -22,6 +22,7 @@
 )]
 
 use crate::wheel_fixture;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -102,13 +103,16 @@ fn installed_sdk(uv: &Path) -> Option<PathBuf> {
     let probe = "import os, slopvac_plugin._core as c; print(os.path.dirname(c.__file__))";
     let venv = root.join(".venv/bin/python");
     let out = if std::env::var_os("CI").is_some() {
-        StdCommand::new(&venv).args(["-c", probe]).output().ok()
+        StdCommand::new(&venv)
+            .args(["-c", probe])
+            .output_fenced()
+            .ok()
     } else {
         StdCommand::new(uv)
             .args(["run", "-q", "--locked", "--extra", "dev", "--all-packages"])
             .args(["python", "-c", probe])
             .current_dir(&root)
-            .output()
+            .output_fenced()
             .ok()
     };
     let out = out.filter(|o| o.status.success());
@@ -121,14 +125,14 @@ fn installed_sdk(uv: &Path) -> Option<PathBuf> {
 fn managed_pythons(uv: &Path) -> PathBuf {
     let out = StdCommand::new(uv)
         .args(["python", "dir"])
-        .output()
+        .output_fenced()
         .unwrap();
     assert!(out.status.success(), "uv python dir failed");
     let dir = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
     let installed = StdCommand::new(uv)
         .env("UV_PYTHON_INSTALL_DIR", &dir)
         .args(["python", "install", PYTHON])
-        .output()
+        .output_fenced()
         .unwrap();
     assert!(
         installed.status.success(),

@@ -168,7 +168,9 @@
       "slopvac-model"
     ],
     "slopvac-pcre2": [],
-    "slopvac-plugin": [],
+    "slopvac-plugin": [
+      "slopvac-fs"
+    ],
     "slopvac-plugin-loader": [
       "slopvac-config",
       "slopvac-context",
@@ -181,9 +183,11 @@
       "slopvac-styles"
     ],
     "slopvac-plugin-node": [
+      "slopvac-fs",
       "slopvac-plugin"
     ],
     "slopvac-plugin-py": [
+      "slopvac-fs",
       "slopvac-plugin"
     ],
     "slopvac-plugins": [

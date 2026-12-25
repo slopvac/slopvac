@@ -7,6 +7,7 @@
 
 mod common;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::path::Path;
 
 use slopvac_terms::{Blocklist, TermsDoc, TermsError, TermsFile};
@@ -14,7 +15,7 @@ use slopvac_terms::{Blocklist, TermsDoc, TermsError, TermsFile};
 fn mkfifo(path: &Path) {
     let made = std::process::Command::new("mkfifo")
         .arg(path)
-        .status()
+        .status_fenced()
         .expect("mkfifo runs");
     assert!(made.success());
 }

@@ -38,6 +38,8 @@ unicode-normalization.workspace = true
 rstest.workspace = true
 # The stdout test points descriptors 1 and 2 at pipes it reads.
 rustix = { workspace = true, features = ["stdio"] }
+# The fork fence that every spawn of the workspace goes through (`clippy.toml`).
+slopvac-fs.workspace = true
 
 # The examples and these tests use the driver.
 [[example]]

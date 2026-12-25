@@ -31,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
@@ -111,7 +112,7 @@ mod referee {
             .args(&python[1..])
             .args(["-c", PROBE])
             .current_dir(ROOT)
-            .output()
+            .output_fenced()
             .map_err(|e| e.to_string())?;
         if out.status.success() {
             Ok(())
@@ -181,7 +182,7 @@ mod referee {
                 "PYTHONPATH",
                 Path::new(ROOT).join("packages/slopvac-plugin/src"),
             )
-            .output()
+            .output_fenced()
             .unwrap();
         let report: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
             panic!(
@@ -316,7 +317,7 @@ fn exchange(exe: &Path, shut_down: bool) -> std::process::ExitStatus {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .spawn_fenced()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut output = BufReader::new(child.stdout.take().unwrap());

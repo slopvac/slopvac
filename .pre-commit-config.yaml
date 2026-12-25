@@ -134,6 +134,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^(sgconfig\.yml|ast-grep/.*|crates/.*\.rs)$
+      # Clippy on a std-only fixture crate, which proves that clippy.toml refuses a spawn outside
+      # the fork fence. It runs only when the rule or its check changes, and needs only cargo
+      # and clippy from the pinned toolchain.
+      - id: spawn-lint
+        name: clippy refuses a spawn outside the fork fence
+        entry: python3 scripts/ci/check_spawn_lint.py
+        language: system
+        pass_filenames: false
+        files: ^(clippy\.toml|scripts/ci/check_spawn_lint\.py)$
       - id: tag-roots
         name: tag roots
         entry: python3 scripts/ci/check_tag_roots.py --pre-push

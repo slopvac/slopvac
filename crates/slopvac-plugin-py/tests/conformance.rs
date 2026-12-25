@@ -21,6 +21,7 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 #[cfg(test)]
 mod referee {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
 
     /// The repository environment's Python, or `None` when there is no uv outside CI.
     pub(super) fn python() -> Option<PathBuf> {
@@ -39,7 +40,7 @@ mod referee {
             .args(["run", "-q", "--locked", "--extra", "dev", "--all-packages"])
             .args(["python", "-c", probe])
             .current_dir(root)
-            .output()
+            .output_fenced()
             .ok()
             .filter(|o| o.status.success());
         let Some(found) = found else {
@@ -65,7 +66,7 @@ mod referee {
             .arg(python)
             .arg("plugin.py")
             .current_dir(&dir)
-            .output()
+            .output_fenced()
             .unwrap();
         let report: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
             panic!(

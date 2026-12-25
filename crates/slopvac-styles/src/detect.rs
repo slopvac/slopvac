@@ -489,6 +489,7 @@ fn style_section_lines(text: &str) -> Vec<usize> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::open_regular;
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -501,7 +502,7 @@ mod tests {
         assert!(
             std::process::Command::new("mkfifo")
                 .arg(&fifo)
-                .status()
+                .status_fenced()
                 .unwrap()
                 .success()
         );

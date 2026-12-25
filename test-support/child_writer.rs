@@ -8,6 +8,7 @@
 //! open for writing, and it has exited when this function returns.
 #![cfg(unix)]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::path::Path;
 use std::process::Command;
 
@@ -25,7 +26,7 @@ pub(crate) fn write_executable(path: &Path, content: &str) {
         .args(["-c", r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, "sh"])
         .arg(content)
         .arg(path)
-        .status()
+        .status_fenced()
         .expect("`sh` starts to write the fixture");
     assert!(status.success(), "writing {}: {status}", path.display());
 }

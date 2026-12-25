@@ -3,6 +3,8 @@
 //! profile on the before side wherever no config covered a document.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
+#[cfg(unix)]
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::error::Error;
 use std::fs;
 use std::path::Path;
@@ -308,7 +310,7 @@ fn a_fifo_terms_file_is_refused_without_blocking() -> Result<(), Box<dyn Error>>
     )?;
     let made = std::process::Command::new("mkfifo")
         .arg(root.join("pipe.toml"))
-        .status()?;
+        .status_fenced()?;
     assert!(made.success(), "mkfifo failed");
     write(&root, "doc.md", HYPHEN)?;
     let (send, receive) = std::sync::mpsc::channel();

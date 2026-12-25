@@ -7,6 +7,8 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[cfg(unix)]
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::cell::RefCell;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -354,7 +356,7 @@ fn a_fifo_extends_is_refused_not_hung() {
     let fifo = dir.path().join("pipe.toml");
     let made = std::process::Command::new("mkfifo")
         .arg(&fifo)
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(made.success());
     write(dir.path(), "a.md", "Text\n");

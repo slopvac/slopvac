@@ -9,6 +9,7 @@
 
 use crate::common;
 use crate::log_capture;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -272,10 +273,13 @@ fn tm4_a_child_outside_the_group_is_reported_and_never_signalled() {
     let guard = EndOnPanic(pids[1..].to_vec());
     let out = p.shutdown();
     let in_group_gone = wait_gone(&pids[..1]);
-    let state = std::process::Command::new("/bin/ps")
-        .args(["-o", "stat=", "-p", &pids[1].to_string()])
-        .output()
-        .unwrap();
+    let state = slopvac_fs::fork_fence::output(std::process::Command::new("/bin/ps").args([
+        "-o",
+        "stat=",
+        "-p",
+        &pids[1].to_string(),
+    ]))
+    .unwrap();
     let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
     end(&pids[1..]);
     guard.disarm();
@@ -362,11 +366,17 @@ fn the_owner_ends_its_marked_processes_on_unwind_and_no_other() {
     }
     let marker = Marker::new("owner-unwind");
     let sleeper = ["-c", "import time; time.sleep(300)"];
-    let mut ours = OwnedChild::new(marker.command(python()).args(sleeper).spawn().unwrap());
+    let mut ours = OwnedChild::new(
+        marker
+            .command(python())
+            .args(sleeper)
+            .spawn_fenced()
+            .unwrap(),
+    );
     let mut other = OwnedChild::new(
         std::process::Command::new(python())
             .args(sleeper)
-            .spawn()
+            .spawn_fenced()
             .unwrap(),
     );
     let id = i32::try_from(ours.get_mut().id()).unwrap();
@@ -432,7 +442,7 @@ fn a_held_process_reads_as_exited_while_it_is_a_zombie() {
         marker
             .command(python())
             .args(["-c", "import time; time.sleep(300)"])
-            .spawn()
+            .spawn_fenced()
             .unwrap(),
     );
     let id = i32::try_from(child.get_mut().id()).unwrap();
@@ -458,7 +468,7 @@ fn the_unwind_guard_leaves_a_process_whose_parent_it_does_not_hold() {
     let mut other = OwnedChild::new(
         std::process::Command::new("/bin/sleep")
             .arg("300")
-            .spawn()
+            .spawn_fenced()
             .unwrap(),
     );
     let id = i32::try_from(other.get_mut().id()).unwrap();
@@ -985,7 +995,7 @@ fn tm8_a_descriptor_the_host_holds_without_close_on_exec_never_reaches_the_plugi
             "--nocapture",
         ])
         .env("SLOPVAC_TM8_FD_INNER", "1")
-        .output()
+        .output_fenced()
         .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
@@ -1054,7 +1064,7 @@ fn in_seeded_child(inner: &str) {
         .env("SLOPVAC_TM20_INNER", "1")
         .envs(TM20_KEYS)
         .env(TM20_PREFIXED.0, TM20_PREFIXED.1)
-        .output()
+        .output_fenced()
         .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
     // The child's output can carry an environment, so it is never shown.
@@ -1114,7 +1124,7 @@ fn tm20_the_launcher_passes_only_the_plugins_own_entries() {
         .env_clear()
         .envs(TM20_KEYS)
         .env("SLOPVAC_PLUGIN_ENV_ALLOWED_VAR", "1")
-        .output()
+        .output_fenced()
         .unwrap();
     assert!(out.status.success(), "the launcher failed");
     let seen = reported_env(String::from_utf8_lossy(&out.stdout).trim());
@@ -1395,7 +1405,7 @@ fn a_busy_plugin_file_fails_its_start_alike_with_and_without_debug_logging() {
     // Linux refuses to run a file open for writing with `ETXTBSY`; macOS runs it. The probe
     // tells which this system does, and the test asserts the same outcome for both starts
     // either way, plus the busy-file failure itself only where exec refuses the file.
-    let refuses = match std::process::Command::new(&program).status() {
+    let refuses = match std::process::Command::new(&program).status_fenced() {
         Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => true,
         Ok(_) => false,
         Err(e) => panic!("probe the busy file: {e}"),
@@ -2333,7 +2343,7 @@ fn an_end_before_the_shutdown_request_registers_is_reported_as_an_exit() {
         let id = target.load(Ordering::SeqCst);
         let _ = std::process::Command::new("kill")
             .args(["-9", "--", &format!("-{id}")])
-            .status();
+            .status_fenced();
         for end in ["the end of the output", "the exit of the process"] {
             assert!(
                 released.recv_timeout(NO_HANG).is_ok(),

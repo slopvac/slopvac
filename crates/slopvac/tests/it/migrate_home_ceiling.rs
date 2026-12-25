@@ -4,6 +4,7 @@
 //! directory's own config does.
 #![cfg(unix)]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -165,7 +166,7 @@ fn an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_e
         .args(["--exact", name, "--nocapture"])
         .env("HOME", &home)
         .env(CHILD, home.join("project"))
-        .output()?;
+        .output_fenced()?;
     let out = String::from_utf8_lossy(&child.stdout);
     let err = String::from_utf8_lossy(&child.stderr);
     assert!(child.status.success(), "{out}{err}");

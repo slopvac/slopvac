@@ -24,6 +24,7 @@
 )]
 
 use serde_json::Value;
+use slopvac_fs::fork_fence::FencedCommand as _;
 use snapbox::cmd::{Command, cargo_bin};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,7 +54,7 @@ fn python() -> PathBuf {
             std::process::Command::new(cand)
                 .env_clear()
                 .args(["-c", "import json"])
-                .status()
+                .status_fenced()
                 .is_ok_and(|s| s.success())
         })
         .expect("a python3 on PATH that runs with an empty environment")

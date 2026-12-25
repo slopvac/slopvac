@@ -1251,13 +1251,25 @@ fn run(
         .map_err(PyEnvError::io(PyenvPhrase::CreatingOutputFile.as_static()))?;
     let err = File::create(&err_path)
         .map_err(PyEnvError::io(PyenvPhrase::CreatingOutputFile.as_static()))?;
-    let mut child = crate::fork_fence::spawn(cmd.stdin(Stdio::null()).stdout(out).stderr(err))
-        .map_err(|e| PyEnvError::Step {
-            step: step.to_owned(),
-            status: PyenvPhrase::DidNotStart.as_static().into(),
-            output: e.to_string(),
-        })?;
+    // The fence wait spends the step's budget too: a writer that holds the fence past it times
+    // the step out before it starts.
     let deadline = Instant::now() + limit;
+    let mut child = slopvac_fs::fork_fence::spawn_by(
+        cmd.stdin(Stdio::null()).stdout(out).stderr(err),
+        deadline,
+    )
+    .map_err(|e| {
+        let (status, output) = if e.kind() == std::io::ErrorKind::TimedOut {
+            (PyenvPhrase::TimedOut, String::new())
+        } else {
+            (PyenvPhrase::DidNotStart, e.to_string())
+        };
+        PyEnvError::Step {
+            step: step.to_owned(),
+            status: status.as_static().into(),
+            output,
+        }
+    })?;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -1493,5 +1505,36 @@ mod tests {
         let chain = format!("{:?}", Err::<(), _>(crate::trust::TrustError::from(e)));
         assert!(chain.contains("<external>/record.json"), "{chain}");
         assert!(!chain.contains("alice"), "{chain}");
+    }
+
+    /// A fence held for writing does not stretch a build step's budget. With the fence held
+    /// and the budget spent, the step times out before the fence is released, and the step's
+    /// program never starts. A spawn past the fence would report a step that did not start.
+    /// On a step that waits for the fence, this test hangs until the runner's timeout ends it.
+    #[cfg(unix)]
+    #[test]
+    fn a_held_fence_and_a_spent_budget_time_out_without_starting_the_step() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("started");
+        let program = dir.path().join("step");
+        fs::write(&program, format!("#!/bin/sh\n: > '{}'\n", marker.display())).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let status = |got: Result<PathBuf, PyEnvError>| match got {
+            Err(PyEnvError::Step { status, .. }) => status,
+            other => panic!("{other:?}"),
+        };
+        let writer = slopvac_fs::fork_fence::writing();
+        let started = run(Command::new(&program), dir.path(), "step", Duration::ZERO);
+        let refused = run(
+            Command::new(dir.path().join("missing")),
+            dir.path(),
+            "missing",
+            Duration::ZERO,
+        );
+        drop(writer);
+        assert_eq!(status(started), PyenvPhrase::TimedOut.as_static());
+        assert_eq!(status(refused), PyenvPhrase::TimedOut.as_static());
+        assert!(!marker.exists(), "the step started");
     }
 }

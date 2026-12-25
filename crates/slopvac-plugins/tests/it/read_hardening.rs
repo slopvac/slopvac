@@ -6,6 +6,7 @@
 )]
 #![cfg(unix)]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::sync::mpsc;
 use std::time::Duration;
@@ -19,7 +20,7 @@ fn mkfifo(path: &std::path::Path) {
     assert!(
         std::process::Command::new("mkfifo")
             .arg(path)
-            .status()
+            .status_fenced()
             .unwrap()
             .success()
     );

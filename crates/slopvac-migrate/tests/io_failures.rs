@@ -185,6 +185,7 @@ fn one_message_is_cut_to_its_length_cap() {
 #[cfg(unix)]
 mod excluded {
     use super::*;
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::os::unix::fs::symlink;
 
     fn warns(root: &Path, prefix: &str) -> bool {
@@ -226,7 +227,7 @@ mod excluded {
         let dir = tempfile::tempdir().unwrap();
         let made = std::process::Command::new("mkfifo")
             .arg(dir.path().join("pipe.md"))
-            .status()
+            .status_fenced()
             .unwrap()
             .success();
         assert!(made);

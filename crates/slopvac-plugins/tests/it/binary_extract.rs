@@ -13,6 +13,7 @@
 )]
 
 use crate::common;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;
 use std::io::{Cursor, Write as _};
@@ -602,7 +603,7 @@ fn wait_written(budget: &InFlightBudget) {
 fn resume(pid: i32) {
     let sent = Command::new("kill")
         .args(["-USR1", &pid.to_string()])
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(sent.success(), "SIGUSR1 reached the plugin");
 }

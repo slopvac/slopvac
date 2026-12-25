@@ -342,6 +342,7 @@ fn a_write_is_refused_but_a_dry_run_and_a_diff_work() {
 
 #[cfg(unix)]
 mod unix {
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use std::io::Write as _;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -350,7 +351,7 @@ mod unix {
     fn fifo(path: &Path) {
         let status = std::process::Command::new("mkfifo")
             .arg(path)
-            .status()
+            .status_fenced()
             .unwrap();
         assert!(status.success());
     }
@@ -479,7 +480,10 @@ mod unix {
 
     /// A group other than the primary one that the current user belongs to, if any.
     fn other_group(primary: u32) -> Option<u32> {
-        let out = std::process::Command::new("id").arg("-G").output().ok()?;
+        let out = std::process::Command::new("id")
+            .arg("-G")
+            .output_fenced()
+            .ok()?;
         String::from_utf8(out.stdout)
             .ok()?
             .split_whitespace()
@@ -536,7 +540,7 @@ mod unix {
         std::process::Command::new("setfacl")
             .args(args)
             .arg(path)
-            .status()
+            .status_fenced()
             .is_ok_and(|s| s.success())
     }
 
@@ -576,11 +580,12 @@ mod unix {
     /// Add the ACL `entry` to `path` with `chmod +a`; false when the host cannot.
     #[cfg(target_os = "macos")]
     fn chmod_acl(entry: &str, path: &Path) -> bool {
-        std::process::Command::new("/bin/chmod")
-            .args(["+a", entry])
-            .arg(path)
-            .status()
-            .is_ok_and(|s| s.success())
+        slopvac_fs::fork_fence::status(
+            std::process::Command::new("/bin/chmod")
+                .args(["+a", entry])
+                .arg(path),
+        )
+        .is_ok_and(|s| s.success())
     }
 
     /// Fix `doc.md` in a project whose directory carries the ACL `entry`.

@@ -9,6 +9,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::OsStr;
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -52,7 +53,7 @@ fn run_example(args: &[&OsStr]) -> Output {
         File::create(Path::new(env!("CARGO_TARGET_TMPDIR")).join("slopvac-terms-example.lock"))
             .unwrap();
     lock.lock().unwrap();
-    Command::new(example()).args(args).output().unwrap()
+    Command::new(example()).args(args).output_fenced().unwrap()
 }
 
 /// Build the example with the test's own profile and return the executable
@@ -70,7 +71,7 @@ fn example() -> PathBuf {
                     "--manifest-path",
                     concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"),
                 ])
-                .output()
+                .output_fenced()
                 .unwrap();
             assert!(output.status.success(), "building the example failed");
             String::from_utf8(output.stdout)

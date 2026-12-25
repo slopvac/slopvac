@@ -1,5 +1,6 @@
 //! The prefilled issue-form URL and the browser.
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fmt::Write as _;
 use std::process::{Command, Stdio};
 
@@ -31,7 +32,7 @@ impl Opener for SystemOpener {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .spawn()
+            .spawn_fenced()
             .map(drop)
     }
 }

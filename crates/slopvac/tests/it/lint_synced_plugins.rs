@@ -8,6 +8,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
@@ -1132,7 +1133,7 @@ fn lock_out(path: &std::path::Path, probe: &std::path::Path) -> Option<ModeGuard
     let readable = std::process::Command::new("sh")
         .args(["-c", r#"test -r "$1""#, "sh"])
         .arg(probe)
-        .status()
+        .status_fenced()
         .unwrap()
         .success();
     (!readable).then_some(guard)

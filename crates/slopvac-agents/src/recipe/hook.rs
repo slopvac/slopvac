@@ -55,12 +55,13 @@ fn env_hook(root: &Path, point: &str, path: &str) {
     let Some(hook) = std::env::var_os(VAR) else {
         return;
     };
-    let status = std::process::Command::new(hook)
-        .arg(point)
-        .arg(path)
-        .current_dir(root)
-        .env_remove(VAR)
-        .status();
+    let status = slopvac_fs::fork_fence::status(
+        std::process::Command::new(hook)
+            .arg(point)
+            .arg(path)
+            .current_dir(root)
+            .env_remove(VAR),
+    );
     if status.is_ok_and(|s| s.code() == Some(99)) {
         #[expect(
             clippy::exit,

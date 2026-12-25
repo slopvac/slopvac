@@ -24,6 +24,10 @@ slopvac-plugin = { workspace = true, features = ["driver"] }
 [build-dependencies]
 napi-build = { workspace = true }
 
+[dev-dependencies]
+# The fork fence that every spawn of the workspace goes through (`clippy.toml`).
+slopvac-fs.workspace = true
+
 # The workspace sets `unsafe_code = "forbid"`, which no `allow` can override, so this crate
 # cannot inherit the table, as for `slopvac-pcre2`. The Node-API macros emit `unsafe`, so
 # the table says `deny` and only `src/ffi.rs`, which holds every `#[napi]` item, opts in

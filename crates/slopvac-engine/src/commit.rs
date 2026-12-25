@@ -460,14 +460,15 @@ mod unix {
         if path.to_bytes().contains(&b'\n') {
             return Ok(true);
         }
-        let output = std::process::Command::new("/bin/ls")
-            .env_clear()
-            .env("LC_ALL", "C")
-            .stdin(std::process::Stdio::null())
-            .arg("-lde")
-            .arg("--")
-            .arg(OsStr::from_bytes(path.to_bytes()))
-            .output()?;
+        let output = slopvac_fs::fork_fence::output(
+            std::process::Command::new("/bin/ls")
+                .env_clear()
+                .env("LC_ALL", "C")
+                .stdin(std::process::Stdio::null())
+                .arg("-lde")
+                .arg("--")
+                .arg(OsStr::from_bytes(path.to_bytes())),
+        )?;
         if !output.status.success() {
             return Err(std::io::Error::other(super::AclCheckFailed));
         }

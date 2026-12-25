@@ -4,6 +4,8 @@
 
 use assert_cmd::Command;
 use serde_json::Value;
+#[cfg(unix)]
+use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::io::ErrorKind;
 use std::net::TcpListener;
@@ -306,7 +308,7 @@ fn a_symlink_to_a_fifo_is_refused_without_blocking(#[case] linked: &str) {
     let fifo = dir.path().join("real").join(linked);
     let made = std::process::Command::new("mkfifo")
         .arg(&fifo)
-        .status()
+        .status_fenced()
         .expect("mkfifo");
     assert!(made.success());
     std::os::unix::fs::symlink(

@@ -12,6 +12,7 @@
 )]
 
 use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use serde_json::Value;
 use support::plugin_project::{Plugin, Run, Tree};
@@ -500,7 +501,7 @@ fn git(tree: &Tree, dir: &str, args: &[&str]) {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("GIT_CONFIG_GLOBAL", tree.path("home/gitconfig"))
         .args(args)
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(status.success(), "git {args:?}");
 }
@@ -553,7 +554,7 @@ fn diff_lint(tree: &Tree, targets: &[&str]) -> (Option<i32>, Value, String) {
     let out = command
         .args(["lint", "--format", "json", "--diff-working-tree"])
         .args(targets)
-        .output()
+        .output_fenced()
         .unwrap();
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     (
