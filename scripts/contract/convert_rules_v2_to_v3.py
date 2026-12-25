@@ -225,32 +225,415 @@ CATEGORY_DESCRIPTION_OVERRIDES = {
 FIX_OVERRIDES = {
     "ai-tells-structure.contrastive-appositive": (
         "Delete the negated half unless it records a limit the reader needs.",
-        "Rewrite the sentence the way that fits it; these show the range, so don't"
-        " copy one shape. Make the exclusion clear in A where that states the"
-        ' boundary accurately ("The parser accepts only JSON."). Fold the limit into A'
-        ' as a scope ("reads only the'
-        ' frontmatter") or a hand-off ("reads the frontmatter and leaves the body to'
-        ' the extractor"). Name the mechanism that holds the boundary ("the schema'
-        ' rejects YAML input"). When the negated half adds nothing the reader needs,'
-        " delete it.",
+        "If a reader would assume the negated thing, state the limit as its own sentence. Otherwise, delete it.",
     ),
     "ai-tells-structure.negative-guarantee-core": (
-        "State what the component does. Where the limit matters, name what enforces"
-        " it (a hook, test, gate, lock, or permission); otherwise delete the sentence."
-        " In agent guidance, write the limit as a directive. Review modal and passive"
-        " guarantees with prose-discipline.negative-guarantee-remainder.",
-        "Say what the component does, the way that fits the sentence; these show the"
-        " range, so don't copy one shape. Describe the action precisely (\"The"
-        ' importer appends rows."). Fold the limit into a condition ("retries only a'
-        ' request that returned 503"). Name what enforces it, such as a hook, test,'
-        ' gate, lock or permission ("its database role holds no DELETE grant"). Where'
-        " the limit does not matter, delete the sentence. In agent guidance, write the"
-        " limit as a directive. Review modal and passive guarantees with"
-        " prose-discipline.negative-guarantee-remainder.",
+        "State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
+        "State what the component does. Where the limit matters and the text names nothing that enforces it, name what does: a hook, a test, a gate, a lock or a permission. Otherwise, delete the sentence. In agent guidance, write the limit as a directive.",
     ),
     "prose-agency.unattributed-recommendation": (
         "Name the recommender, or drop the frame and give the instruction.",
         "Name the recommender, or drop the frame and say what to do.",
+    ),
+    "ste-descriptive.information-not-gradual": (
+        "Split the paragraph so each sentence adds one idea in reading order.",
+        "Give each new idea its own sentence, in the order the reader needs them.",
+    ),
+    "ste-descriptive.missing-key-word-structure": (
+        "Repeat the key word from the previous sentence rather than substituting a synonym.",
+        "Use the same noun for the same thing through the paragraph, and change the word only when the thing changes.",
+    ),
+    "ste-descriptive.sentence-too-long-descriptive": (
+        "Split the sentence at a clause boundary.",
+        "Cut the sentence where one clause ends and the next begins. When it carries a series, a list may read better.",
+    ),
+    "ste-descriptive.paragraph-without-related-information": (
+        "Add a topic sentence, or move the unrelated sentence to its own paragraph.",
+        "Open the paragraph with a sentence that names its subject, and move a sentence on another subject to its own paragraph.",
+    ),
+    "ste-descriptive.paragraph-has-multiple-topics": (
+        "Split the paragraph at the topic change.",
+        "Start a new paragraph where the subject changes. A small second topic may belong under another heading.",
+    ),
+    "ste-descriptive.paragraph-too-many-sentences": (
+        "Split the paragraph into two.",
+        "Split the paragraph where one group of facts ends. When the sentences are steps or items, use a list.",
+    ),
+    "ste-words.word-outside-controlled-vocabulary": (
+        "Use the replacement the blocklist names, or rewrite the sentence.",
+        "Use the replacement the list names. If it names none, say the plain action or thing.",
+    ),
+    "ste-words.approved-word-substitution": (
+        "Replace the flagged word with the listed replacement.",
+        "Replace the word with the listed one. When the swap reads badly, rewrite the sentence around it.",
+    ),
+    "ste-words.obligation-word-substitution": (
+        "Replace with \"must\" where the requirement is real. Where it is genuinely optional, say so plainly (\"optional\", \"you can\") rather than hedging the obligation word. In a document using RFC 2119 keywords, write them in capitals.",
+        "Write \"must\" where the requirement is real, and \"optional\" or \"you can\" where it isn't. In a document that uses RFC 2119 keywords, write them in capitals.",
+    ),
+    "ste-words.word-used-in-wrong-part-of-speech": (
+        "Rewrite so the word carries its permitted part of speech, or choose a different word.",
+        "Rewrite so the word has its listed part of speech, or choose a word listed for the use you need.",
+    ),
+    "ste-words.word-used-outside-permitted-sense": (
+        "Replace the word with one whose permitted sense matches your intent.",
+        "Replace the word with one whose recorded sense is the one you mean.",
+    ),
+    "ste-words.verb-or-adjective-form-not-permitted": (
+        "Use a listed form of the word, or rewrite the sentence.",
+        "Use a listed form of the word. If none fits, rewrite the sentence around a different word.",
+    ),
+    "ste-words.domain-noun-category-membership": (
+        "Register the term in a domain-noun category, or replace it with a vocabulary word.",
+        "Register the term in a domain-noun category in the project config, or replace it with a vocabulary word.",
+    ),
+    "ste-words.unapproved-word-not-a-domain-noun": (
+        "Register the domain noun, or replace the word.",
+        "Replace the word with a vocabulary word, or rewrite the phrase. If it names a component or concept in the project, register it as a domain noun instead.",
+    ),
+    "ste-words.domain-noun-not-organization-approved": (
+        "Replace the term with the glossary term.",
+        "Replace the term with the one the glossary defines. If the glossary lacks the thing, add it there first.",
+    ),
+    "ste-words.domain-noun-too-long-or-unclear": (
+        "Shorten the term to three words or fewer, or define it once and use a short form.",
+        "Shorten the term to three words or fewer. When the full name must stay, define it once and give a short form.",
+    ),
+    "ste-words.slang-or-jargon-term": (
+        "Replace the slang term with a plain description of the behaviour.",
+        "Replace the slang with a plain description of the behaviour.",
+    ),
+    "ste-words.domain-verb-category-membership": (
+        "Rewrite with a vocabulary verb, or register the verb in a domain-verb category.",
+        "Rewrite with a vocabulary verb. Register the verb as a domain verb only when no vocabulary verb says the same thing.",
+    ),
+    "ste-words.verb-used-as-noun": (
+        "Replace the verb-as-noun with the noun form, or rewrite with the verb.",
+        "Replace the word with its noun form, or rewrite the sentence around the verb.",
+    ),
+    "ste-safety.risk-level-word-missing-or-wrong": (
+        "Add the correct risk marker, or raise the existing marker to match the consequence.",
+        "Decide what the worst outcome is. Loss that can't be recovered, or a security exposure, takes WARNING. A recoverable failure takes CAUTION. Add the marker, or change it to match.",
+    ),
+    "ste-safety.safety-block-does-not-start-with-command": (
+        "Move the command or the condition to the first sentence of the block.",
+        "Move the instruction or the condition to the first sentence of the block, with the explanation after it.",
+    ),
+    "ste-nouns.multiword-noun-too-long": (
+        "Break the stack with a preposition, or define a short form.",
+        "Break the stack with a preposition such as of, for or in, or define a short form once and use it.",
+    ),
+    "ste-nouns.long-domain-term-without-short-form": (
+        "Write the term in full once, then declare a short form or hyphenate the fixed unit.",
+        "Write the full term at its first use and name the short form there. Use the short form after that.",
+    ),
+    "ste-verbs.verb-form-not-listed": (
+        "Use a listed form of the verb.",
+        "Use a listed form of the verb. The simple past or present often does the job.",
+    ),
+    "ste-verbs.complex-tense": (
+        "Rewrite in the simple present, simple past, or simple future tense.",
+        "Rewrite the verb in the simple present, past or future tense.",
+    ),
+    "ste-verbs.past-participle-not-adjectival": (
+        "Move the participle before the noun it describes, or rewrite in the active voice.",
+        "Move the participle before the noun it describes, or rewrite the clause in the active voice with the actor as subject.",
+    ),
+    "ste-verbs.auxiliary-stacking": (
+        "Rewrite as an imperative, or name the actor and use the active voice.",
+        "Rewrite as a command, or name the actor and use the active voice.",
+    ),
+    "ste-verbs.gerund-outside-noun-use": (
+        "Rewrite the clause with a finite verb, or split it into a separate sentence.",
+        "Rewrite the clause with a finite verb. When it hides a second step, give that step its own sentence.",
+    ),
+    "ste-verbs.passive-voice": (
+        "Name the actor as the subject, or rewrite as an imperative.",
+        "Make the actor the subject, or write a command when the reader is the actor.",
+    ),
+    "ste-punctuation.semicolon-used": (
+        "Replace the semicolon with a period and capitalize the next word.",
+        "Pick the form that shows how the clauses relate: a full stop, a conjunction that names the relation, or a list when the clauses are parallel items. Write it the way that fits. Don't copy one shape.",
+    ),
+    "ste-punctuation.hyphen-missing-in-compound-modifier": (
+        "Join the two modifier words with a hyphen.",
+        "Join the two words with a hyphen when they come before the noun. After the noun, leave the hyphen out (\"the traffic is read only\").",
+    ),
+    "ste-punctuation.hyphen-group-too-long": (
+        "Break the group with a preposition, or register it as a domain term.",
+        "Break the group with a preposition so the head noun stands alone, or register it as a domain term when it's a fixed name.",
+    ),
+    "ste-punctuation.parentheses-misuse": (
+        "Promote the parenthetical to its own sentence, or delete it.",
+        "If the content matters, move it out of the brackets into its own sentence or a clause of the main one. If it doesn't, delete it.",
+    ),
+    "ste-punctuation.colon-terminates-sentence-for-count": (
+        "Shorten the lead-in, or move detail into the list items.",
+        "Cut the lead-in to what the reader needs to read the list. Detail that belongs to one item moves into that item.",
+    ),
+    "ste-sentences.omitted-subject": (
+        "Restore the omitted subject.",
+        "Put the subject back into the opening clause.",
+    ),
+    "ste-sentences.sentence-not-short-or-clear": (
+        "Split the sentence into one instruction or topic per sentence.",
+        "Give each related instruction its own sentence, and use a numbered list when the instructions are a sequence. Move an unrelated topic to the section where it belongs. Write it the way that fits. Don't copy one shape.",
+    ),
+    "ste-sentences.complex-text-not-in-vertical-list": (
+        "Convert the coordinated series into a vertical list.",
+        "Move the items into a vertical list under a short lead-in. When the items have attributes, a table may fit better.",
+    ),
+    "ste-sentences.missing-connector-between-related-sentences": (
+        "Add a connecting word or phrase that names the relation.",
+        "Add the word or phrase that names the relation, such as because, then, so or but.",
+    ),
+    "ste-sentences.missing-article-or-determiner": (
+        "Add \"the\", \"a\", \"an\", \"this\", or \"these\" before the noun.",
+        "Add the article or demonstrative that says which one you mean.",
+    ),
+    "ste-practices.word-swap-insufficient": (
+        "Restructure the sentence around a permitted verb, rather than swapping one word.",
+        "Rebuild the sentence around a listed verb, with the actor as subject.",
+    ),
+    "ste-practices.word-sense-incorrect": (
+        "Replace the word with one whose recorded sense matches your intent.",
+        "Replace the word with one whose recorded sense is the one you mean.",
+    ),
+    "ste-practices.ambiguous-preposition-with": (
+        "Rewrite so the sense of \"with\" is explicit, or state the condition first.",
+        "Make the sense explicit: state a condition first, name the tool with \"use\", or say what includes what.",
+    ),
+    "ste-practices.unclear-demonstrative-this": (
+        "Replace the demonstrative with the noun phrase it refers to.",
+        "Replace the demonstrative with the noun phrase it refers to, or add the noun after it.",
+    ),
+    "ste-practices.latin-abbreviation": (
+        "Replace the abbreviation with the English words, or delete the trailing list.",
+        "Replace the abbreviation with English words. A trailing \"etc.\" means the rest of the list doesn't matter, so delete it or finish the list.",
+    ),
+    "ste-practices.gendered-or-exclusionary-language": (
+        "Replace the term with the inclusive alternative, unless it is an identifier.",
+        "Replace the term with the inclusive one. An identifier, such as a branch name or an API field, stays as written.",
+    ),
+    "ste-practices.possessive-form-unclear": (
+        "Rewrite with \"of the\", or split the sentence.",
+        "Rewrite with \"of the\" or \"for each\", or split the sentence so each possessive stands alone.",
+    ),
+    "ste-procedural.sentence-too-long-procedural": (
+        "Split the instruction into separate numbered steps.",
+        "Split the instruction where one action ends. Each action can be its own numbered step, or a short sentence inside one step.",
+    ),
+    "ste-procedural.multiple-instructions-per-sentence": (
+        "Split the step so each sentence gives one instruction.",
+        "Give each instruction its own sentence or step.",
+    ),
+    "ste-procedural.note-gives-instruction": (
+        "Move the instruction into a numbered step and leave only information in the note.",
+        "Move the instruction into a step, and leave only information in the note.",
+    ),
+    "ai-tells-figurative.figurative-sits": (
+        "Replace with the literal relation, or delete the sentence if it carries no fact.",
+        "Write the literal relation: where the thing is, who owns it, or what state it's in. If the sentence holds no fact, delete it.",
+    ),
+    "ai-tells-figurative.figurative-runs": (
+        "State what happens, or which assumption the code actually makes.",
+        "State what happens, or which assumption the code makes.",
+    ),
+    "ai-tells-figurative.figurative-falls": (
+        "Give the number it misses by, or name the set and the owner.",
+        "Give the number it misses by, or name the set and its owner.",
+    ),
+    "ai-tells-figurative.figurative-draws": (
+        "Cite the source, or state the two things and how they differ.",
+        "Cite the source, or state both things and how they differ.",
+    ),
+    "ai-tells-figurative.figurative-casts": (
+        "Name the observation, then the doubt it creates.",
+        "Name the observation and the claim it puts in doubt.",
+    ),
+    "ai-tells-figurative.figurative-strikes": (
+        "Name the effect, or the two things traded off and which one this takes.",
+        "Name the effect, or what is traded and which side this takes.",
+    ),
+    "ai-tells-figurative.figurative-rides": (
+        "State the dependency as a condition: X works only when Y holds.",
+        "State the dependency as a condition: what must hold for the thing to work.",
+    ),
+    "ai-tells-figurative.figurative-loud": (
+        "Say which channel it writes to and at what level.",
+        "Say which channel it writes to, at what level, and with what exit code.",
+    ),
+    "ai-tells-figurative.resonate-overuse": (
+        "State who agreed with what, or delete the sentence.",
+        "State who agreed with what and how you know, or delete the sentence.",
+    ),
+    "ai-tells-figurative.colloquial-assessment": (
+        "Name the criterion, then say which option meets it.",
+        "Name the criterion, then say which option meets it and by how much.",
+    ),
+    "prose-inflation.slop-lexicon": (
+        "Delete the adjective, or replace it with the number, benchmark, or feature list that backs it.",
+        "Delete the word, or replace it with the number, benchmark or feature list that backs it.",
+    ),
+    "prose-inflation.business-jargon": (
+        "Use the plain verb -- \"double down\" is \"commit\", \"circle back\" is \"return to\".",
+        "Use the plain verb: \"double down\" is \"commit\", and \"circle back\" is \"return to\".",
+    ),
+    "prose-inflation.additive-hedge": (
+        "Keep the half that carries the claim; delete the negation.",
+        "Keep the half that carries the claim and state it directly. If both halves matter, state both as plain facts.",
+    ),
+    "prose-inflation.hedge-stack": (
+        "Keep one hedge or none; commit to the claim or cut it.",
+        "Keep one hedge or none. Commit to the claim and show the evidence, or cut it.",
+    ),
+    "prose-inflation.uncomparables": (
+        "Delete the intensifier; the adjective already means the maximum.",
+        "Delete the intensifier. The adjective already means the maximum.",
+    ),
+    "prose-inflation.vague-quantifier": (
+        "Supply the count, or name the cases.",
+        "Give the count, or name the cases. Where the count is unknown, say so.",
+    ),
+    "prose-inflation.document-preamble": (
+        "Delete the sentence; the document starts on its first fact.",
+        "Delete the sentence. The document starts on its first fact.",
+    ),
+    "prose-inflation.apologizing": (
+        "Answer the question, or delete the passage that raises it.",
+        "Answer the question, say where the answer lives, or delete the passage that raises it.",
+    ),
+    "prose-promotion.strategy-buzzwords": (
+        "Name the loop or the barrier, and what makes it hold.",
+        "Name the loop or the barrier and what makes it hold.",
+    ),
+    "prose-promotion.promotional-verbs": (
+        "Use the plain verb: \"showcase\" is \"show\", \"harness\" is \"use\", \"embark on\" is \"start\", \"foster\" is \"encourage\" or \"cause\".",
+        "Use the plain verb: \"showcase\" is \"show\", \"embark on\" is \"start\", \"foster\" is \"encourage\" or \"cause\", and \"spearhead\" is \"lead\".",
+    ),
+    "ai-tells-structure.contrastive-inversion-remainder": (
+        None,
+        "Decide whether a reader would assume the alternative. If so, state it as its own sentence, a limit with its reason. If not, delete it and state what the thing is or does.",
+    ),
+    "ai-tells-structure.definitional-negation-pair": (
+        "Keep the sentence that says what the thing is; delete the one that says what it is not, unless the negated half states an independent fact a reader would otherwise assume.",
+        "Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states an independent fact a reader would otherwise assume.",
+    ),
+    "ai-tells-structure.staccato-negative-parallel-frames": (
+        "Write one declarative sentence naming what the thing is.",
+        "Write the fact the fragments point at as one complete sentence.",
+    ),
+    "ai-tells-structure.staccato-negative-parallel-remainder": (
+        "Rejoin the fragments into one or two sentences.",
+        "Rejoin the fragments, and replace each adjective with the fact that supports it. Drop any fragment with no fact behind it.",
+    ),
+    "ai-tells-structure.tricolon-abuse-core": (
+        "Keep the one or two items that carry load and break the symmetry.",
+        "Keep the claim that carries the load, and give its evidence. Two items or four are as fine as one, if each has substance. Write it the way that fits. Don't copy one shape.",
+    ),
+    "ai-tells-structure.tricolon-abuse-remainder": (
+        "Merge into prose, or keep only the items with distinct substance.",
+        "Keep only the items that say something different. If one or two remain, prose may serve better than a list.",
+    ),
+    "ai-tells-structure.false-suspense-frames": (
+        "Delete the phrase and state the point.",
+        "Delete the phrase and open on the point.",
+    ),
+    "ai-tells-structure.fragment-question-pivot": (
+        "Write one declarative sentence.",
+        "Write the result as a statement. A question a reader would really ask, in an FAQ, stays.",
+    ),
+    "ai-tells-structure.rhetorical-question-transition": (
+        "Delete the question and state the answer.",
+        "Delete the question and state the answer. A heading that is a real reader question can stay in an FAQ.",
+    ),
+    "ai-tells-structure.meta-narration-frames": (
+        "Delete the sentence; the table of contents carries navigation.",
+        "Delete the sentence. The table of contents carries navigation.",
+    ),
+    "ai-tells-structure.meta-narration-remainder": (
+        "Delete the navigation sentence; retain the fact, constraint, or purpose it was masking.",
+        "Delete the navigation sentence. Retain the fact, constraint, or purpose it was masking.",
+    ),
+    "ai-tells-structure.summary-closer-frames": (
+        "Delete the closer; the last fact ends the section.",
+        "Delete the closer. The last fact ends the section.",
+    ),
+    "ai-tells-structure.summary-closer-remainder": (
+        "Delete the section.",
+        "Delete the section. If it holds one new fact, move that fact up to where it belongs.",
+    ),
+    "ai-tells-structure.listicle-in-a-trench-coat": (
+        "Convert to a list, or rewrite as prose where each paragraph follows from the last.",
+        "If the items are parallel, use a list. If they depend on each other, write prose that says how each follows from the last.",
+    ),
+    "ai-tells-structure.anaphora-abuse": (
+        "Write the subject-verb once and list the objects.",
+        "Write the shared subject and verb once, and list what differs. A list helps when the items are long.",
+    ),
+    "ai-tells-structure.analogy-stack-authority": (
+        "Keep the one comparison that shares a mechanism with the subject, or cut all of them.",
+        "Keep the one comparison that shares a mechanism with the subject, or cut them all and state the mechanism.",
+    ),
+    "ai-tells-structure.cataphoric-lead-in-remainder": (
+        "Delete the forecast unless the reader must budget effort before reading.",
+        "Delete the forecast. Keep it only when the reader must know the size before starting, as in a long procedure.",
+    ),
+    "ai-tells-structure.hollow-acknowledgment": (
+        "State the action, or delete the paragraph.",
+        "State the action or the behaviour that handles the problem, or delete the paragraph.",
+    ),
+    "ai-tells-structure.absolute-assertion-core": (
+        None,
+        "Narrow the claim to the cases the evidence covers, and name them.",
+    ),
+    "ai-tells-structure.absolute-assertion-remainder": (
+        "Narrow the claim to the scope the evidence supports.",
+        "Narrow the claim to the scope the evidence supports. A real invariant, a requirement, or a claim about a named finite set stays.",
+    ),
+    "ai-tells-structure.negative-inventory-core": (
+        "State the actionable behavior, enforced constraint, or reproducible result; delete the inventory otherwise.",
+        "State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.",
+    ),
+    "ai-tells-structure.negative-inventory-remainder": (
+        "Keep the actionable boundary or result and delete inventory narration.",
+        "Keep the boundary or the result that changes what the reader does, and delete the narration around it.",
+    ),
+    "ai-tells-structure.think-of-it-as-remainder": (
+        "State the mechanism; keep the analogy only if it shortens the explanation.",
+        "State the mechanism. Keep an analogy only if it makes the explanation shorter.",
+    ),
+    "ai-tells-structure.false-range": (
+        "List the items, or name the dimension that actually varies.",
+        "List the items, or name the dimension that varies and give its ends.",
+    ),
+    "ai-tells-structure.vague-attribution-core": (
+        "Name the source with a citation, or state the claim in your own voice.",
+        "Cite the source, or state the claim in your own voice with its evidence.",
+    ),
+    "ai-tells-structure.vague-attribution-remainder": (
+        "Add the citation, or restate the claim as your own.",
+        "Add a citation the reader can follow, or restate the claim as your own.",
+    ),
+    "ai-tells-structure.audience-straddle-core": (
+        "Pick the audience the document has and write for it.",
+        "Name the audience the page serves and write for it. Say what the reader must know before starting.",
+    ),
+    "ai-tells-structure.audience-straddle-remainder": (
+        "Pick the audience for the task and cut material that cannot help complete it.",
+        "Pick the audience for the task. Cut material that can't help it, or link to a page for the other audience.",
+    ),
+    "orwell.not-un": (
+        "State the positive.",
+        "State the positive adjective. If the double negative hides a weaker claim, say the weaker claim plainly.",
+    ),
+    "orwell.compound-preposition": (
+        "Substitute the single word.",
+        "Use the single word.",
+    ),
+    "ai-tells-agentic.formulaic-universal-heading": (
+        "Name the section with a noun phrase, or scope the claim and state it as a sentence.",
+        "Name the section with a noun phrase for its topic, or scope the claim and state it as a sentence.",
     ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;

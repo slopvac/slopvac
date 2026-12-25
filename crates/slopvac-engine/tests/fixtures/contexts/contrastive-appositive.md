@@ -47,3 +47,18 @@ The Docker daemon binds to a Unix socket, not a TCP port.
 
 <!-- silent: fp, a requirement sentence is still skipped -->
 The encrypted file must be refused by its manifest, not by parsing the bytes of its entry.
+
+<!-- silent: the rewrite of a former rule example -->
+The parser reads JSON.
+
+<!-- fires: a former rule example (owner rule review 2026-12-24) -->
+The client supports HTTP; it does not support FTP.
+
+<!-- silent: the rewrite of a former rule example -->
+The client supports HTTP.
+
+<!-- fires: a former rule example (owner rule review 2026-12-24) -->
+The control acknowledges the run; it does not confirm that it started.
+
+<!-- silent: the rewrite of a former rule example -->
+The control acknowledges the run.

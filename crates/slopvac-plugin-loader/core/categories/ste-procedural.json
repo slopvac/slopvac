@@ -15,7 +15,9 @@
     {
       "id": "sentence-too-long-procedural",
       "name": "Keep an instruction to twenty words",
-      "message": "This instruction has {value} words. Use twenty or fewer.",
+      "message": "instruction has {value} words, over the cap of 20 -- in a long step the reader loses their place. Split it into steps",
+      "what": "Flags an instruction sentence longer than 20 words.",
+      "why": "ASD-STE100 caps an instruction at 20 words. A reader following a procedure reads, acts and reads again, and in a long step they lose their place.",
       "severity": "error",
       "scope": "sentence",
       "text_type": "procedural",
@@ -37,10 +39,18 @@
       "examples": [
         {
           "bad": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.",
-          "good": "Set the retry limit to five and the backoff to two seconds in the client config. Restart every worker in the pool. Then run the smoke test."
+          "good": "1. Set the retry limit and the backoff in the client config.\n2. Restart every worker in the pool.\n3. Run the smoke test."
+        },
+        {
+          "bad": "Open the billing console, choose the region where the deploy failed with a quota error, and request a quota increase for the free tier.",
+          "good": "If the deploy fails with a quota error on the free tier, request a quota increase. Use the billing console for the region."
+        },
+        {
+          "bad": "Copy the current signing key to the vault, tell every team that reads it, wait one full day, and then rotate the key in the console.",
+          "good": "1. Copy the current signing key to the vault.\n2. Tell every team that reads the key.\n3. Wait one day, then rotate the key."
         }
       ],
-      "fix": "Split the instruction into separate numbered steps.",
+      "fix": "Split the instruction where one action ends. Each action can be its own numbered step, or a short sentence inside one step.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -52,7 +62,9 @@
     {
       "id": "multiple-instructions-per-sentence",
       "name": "Write one instruction per sentence",
-      "message": "This step carries more than one instruction (\"{match}\").",
+      "message": "step carries more than one instruction: {match} -- the reader can miss one or swap the order. Give one instruction per sentence",
+      "what": "Flags a step that gives two instructions in one sentence.",
+      "why": "A step with two instructions lets the reader do one and miss the other, or do them in the wrong order.",
       "severity": "warning",
       "scope": "sentence",
       "text_type": "procedural",
@@ -80,10 +92,14 @@
         },
         {
           "bad": "Edit the manifest and restart the worker.",
-          "good": "Edit the manifest. Restart the worker."
+          "good": "1. Edit the manifest.\n2. Restart the worker."
+        },
+        {
+          "bad": "Stop the service and copy the data directory.",
+          "good": "Stop the service. When the service stops, copy the data directory."
         }
       ],
-      "fix": "Split the step so each sentence gives one instruction.",
+      "fix": "Give each instruction its own sentence or step.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -95,7 +111,9 @@
     {
       "id": "instruction-not-imperative",
       "name": "Write instructions in the imperative",
-      "message": "This step is not in the imperative (\"{match}\").",
+      "message": "step isn't in the imperative: {match} -- the reader can't tell whether to act now. Write it as a command",
+      "what": "Flags a step that isn't written as a command.",
+      "why": "A step written as a statement reads like a description, and the reader can't tell whether it's theirs to do now.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -141,7 +159,9 @@
     {
       "id": "condition-after-command",
       "name": "Put the condition before the command",
-      "message": "The condition follows the command (\"{match}\"). Put the condition first.",
+      "message": "condition follows the command: {match} -- the reader may act before reading it. Put the condition first",
+      "what": "Flags a command whose condition comes after it.",
+      "why": "A reader following the steps in order does the command before reaching its condition. With the condition first, they check before they act.",
       "severity": "suggestion",
       "scope": "body-sentence",
       "match": {
@@ -173,36 +193,8 @@
           "good": "When the import completes, clear the cache."
         },
         {
-          "bad": "Drain the queue before the worker shuts down.",
-          "good": "The worker drains the queue before it shuts down."
-        },
-        {
-          "bad": "For headless servers, configure the permissions required by the workload before it starts.",
-          "good": "Before the workload starts, configure the permissions it requires on headless servers."
-        },
-        {
-          "bad": "Reconcile the ledger when the import completes.",
-          "good": "When the import completes, reconcile the ledger."
-        },
-        {
-          "bad": "Remove the lock file if the worker is stopped.",
-          "good": "Note that the cache expires when the import completes."
-        },
-        {
-          "bad": "Archive the report before the worker shuts down.",
-          "good": "Verify the checksum after each download."
-        },
-        {
-          "bad": "Restart the worker if the health check fails.",
-          "good": "Check if the worker is running."
-        },
-        {
-          "bad": "Pause the job when the queue depth passes one thousand.",
-          "good": "Select when you want the status to expire."
-        },
-        {
-          "bad": "Run either the lint or test if the branch is ready.",
-          "good": "If the branch is ready, run either the lint or the test."
+          "bad": "Delete the volume only after the snapshot finishes.",
+          "good": "After the snapshot finishes, delete the volume."
         }
       ],
       "fix": "Move the condition clause to the front and follow it with a comma.",
@@ -217,7 +209,9 @@
     {
       "id": "note-gives-instruction",
       "name": "Keep notes free of instructions",
-      "message": "This note gives an instruction (\"{match}\"). A note only gives information.",
+      "message": "note holds an instruction: {match} -- readers skip notes, so the step gets lost. Move it into a step",
+      "what": "Flags a note that gives an instruction.",
+      "why": "Readers skip notes, so an instruction inside a note is a step that gets lost.",
       "severity": "warning",
       "scope": "paragraph",
       "text_type": "descriptive",
@@ -241,11 +235,15 @@
           "good": "Clear the cache before you run the import. NOTE: The import reads the cache at startup."
         },
         {
-          "bad": "NOTE: Do not run two imports at the same time.",
-          "good": "Do not run two imports at the same time. NOTE: Two imports write to the same table."
+          "bad": "NOTE: Never run two imports at the same time.",
+          "good": "Don't run two imports at the same time. NOTE: Two imports write to the same table."
+        },
+        {
+          "bad": "NOTE: Restart the agent after an upgrade.",
+          "good": "1. Upgrade the agent.\n2. Restart the agent."
         }
       ],
-      "fix": "Move the instruction into a numbered step and leave only information in the note.",
+      "fix": "Move the instruction into a step, and leave only information in the note.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

@@ -1,12 +1,12 @@
 bad.md:3:1 warning core:prose-craft.first-person-plural first-person plural: We  -- name the artifact instead of the vendor
-bad.md:3:4 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- delete it or replace it with a measurable claim
+bad.md:3:4 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 bad.md:3:15 error core:orwell.unsupported-evaluative "robust" evaluates without evidence. Add the number, or cut the word.
-bad.md:3:15 error core:prose-inflation.slop-lexicon slop lexicon: robust -- delete it or replace it with a measurable claim
+bad.md:3:15 error core:prose-inflation.slop-lexicon slop lexicon: robust -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 bad.md:3:23 error core:orwell.unsupported-evaluative "seamless" evaluates without evidence. Add the number, or cut the word.
-bad.md:3:23 error core:prose-inflation.slop-lexicon slop lexicon: seamless -- delete it or replace it with a measurable claim
-bad.md:3:44 error core:prose-inflation.slop-lexicon slop lexicon: delve -- delete it or replace it with a measurable claim
+bad.md:3:23 error core:prose-inflation.slop-lexicon slop lexicon: seamless -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
+bad.md:3:44 error core:prose-inflation.slop-lexicon slop lexicon: delve -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 bad.md:3:65 warning core:prose-craft.dead-opener dead opener: It is important to note -- start the sentence with its real subject
-bad.md:3:104 error core:prose-inflation.slop-lexicon slop lexicon: game-changer -- delete it or replace it with a measurable claim
+bad.md:3:104 error core:prose-inflation.slop-lexicon slop lexicon: game-changer -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 bad.md: FAIL score 0.0
 bad.md: 7 error(s), limit 0
 bad.md: score 0.0, minimum 70.0

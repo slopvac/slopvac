@@ -9,16 +9,16 @@ exit: Some(2)
     <error line="1" column="1" severity="warning" message="first-person plural: We  -- name the artifact instead of the vendor" source="core:prose-craft.first-person-plural"/>
     <error line="1" column="4" severity="warning" message="future tense: will  -- describe what it does now" source="core:prose-craft.future-tense"/>
     <error line="1" column="9" severity="warning" message="wordy: use &#39;use&#39; instead of &#39;utilize&#39;" source="core:prose-craft.wordiness"/>
-    <error line="1" column="33" severity="warning" message="Use &quot;to&quot; rather than &quot;in order to&quot;." source="core:orwell.compound-preposition"/>
+    <error line="1" column="33" severity="warning" message="compound preposition: use &quot;to&quot; for &quot;in order to&quot; -- the extra words add length and no meaning" source="core:orwell.compound-preposition"/>
     <error line="1" column="33" severity="warning" message="wordy: use &#39;to&#39; instead of &#39;in order to&#39;" source="core:prose-craft.wordiness"/>
-    <error line="1" column="45" severity="error" message="slop lexicon: leverage -- delete it or replace it with a measurable claim" source="core:prose-inflation.slop-lexicon"/>
+    <error line="1" column="45" severity="error" message="slop lexicon: leverage -- it claims quality the reader can&#39;t check. Delete it, or give the number or feature behind it" source="core:prose-inflation.slop-lexicon"/>
   </file>
   <file name="good.docx">
   </file>
   <file name="dir/a.md">
-    <error line="1" column="13" severity="warning" message="Use &quot;to&quot; rather than &quot;in order to&quot;." source="core:orwell.compound-preposition"/>
+    <error line="1" column="13" severity="warning" message="compound preposition: use &quot;to&quot; for &quot;in order to&quot; -- the extra words add length and no meaning" source="core:orwell.compound-preposition"/>
     <error line="1" column="13" severity="warning" message="wordy: use &#39;to&#39; instead of &#39;in order to&#39;" source="core:prose-craft.wordiness"/>
-    <error line="1" column="25" severity="error" message="slop lexicon: leverage -- delete it or replace it with a measurable claim" source="core:prose-inflation.slop-lexicon"/>
+    <error line="1" column="25" severity="error" message="slop lexicon: leverage -- it claims quality the reader can&#39;t check. Delete it, or give the number or feature behind it" source="core:prose-inflation.slop-lexicon"/>
   </file>
   <file name="dir/b.md">
   </file>

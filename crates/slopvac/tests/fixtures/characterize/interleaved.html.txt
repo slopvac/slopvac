@@ -51,9 +51,9 @@ exit: Some(2)
 <tr><td>1:1</td><td>warning</td><td><code>core:prose-craft.first-person-plural</code></td><td>first-person plural: We  -- name the artifact instead of the vendor</td></tr>
 <tr><td>1:4</td><td>warning</td><td><code>core:prose-craft.future-tense</code></td><td>future tense: will  -- describe what it does now</td></tr>
 <tr><td>1:9</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: use &#39;use&#39; instead of &#39;utilize&#39;</td></tr>
-<tr><td>1:33</td><td>warning</td><td><code>core:orwell.compound-preposition</code></td><td>Use &quot;to&quot; rather than &quot;in order to&quot;.</td></tr>
+<tr><td>1:33</td><td>warning</td><td><code>core:orwell.compound-preposition</code></td><td>compound preposition: use &quot;to&quot; for &quot;in order to&quot; -- the extra words add length and no meaning</td></tr>
 <tr><td>1:33</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: use &#39;to&#39; instead of &#39;in order to&#39;</td></tr>
-<tr><td>1:45</td><td>error</td><td><code>core:prose-inflation.slop-lexicon</code></td><td>slop lexicon: leverage -- delete it or replace it with a measurable claim</td></tr>
+<tr><td>1:45</td><td>error</td><td><code>core:prose-inflation.slop-lexicon</code></td><td>slop lexicon: leverage -- it claims quality the reader can&#39;t check. Delete it, or give the number or feature behind it</td></tr>
 </tbody></table>
 </details>
 <details class="panel"><summary>good.docx &mdash; PASS</summary>
@@ -67,9 +67,9 @@ exit: Some(2)
 <table><caption>Findings in dir/a.md</caption>
 <thead><tr><th scope="col">Location</th><th scope="col">Severity</th><th scope="col">Rule</th><th scope="col">Message</th></tr></thead>
 <tbody>
-<tr><td>1:13</td><td>warning</td><td><code>core:orwell.compound-preposition</code></td><td>Use &quot;to&quot; rather than &quot;in order to&quot;.</td></tr>
+<tr><td>1:13</td><td>warning</td><td><code>core:orwell.compound-preposition</code></td><td>compound preposition: use &quot;to&quot; for &quot;in order to&quot; -- the extra words add length and no meaning</td></tr>
 <tr><td>1:13</td><td>warning</td><td><code>core:prose-craft.wordiness</code></td><td>wordy: use &#39;to&#39; instead of &#39;in order to&#39;</td></tr>
-<tr><td>1:25</td><td>error</td><td><code>core:prose-inflation.slop-lexicon</code></td><td>slop lexicon: leverage -- delete it or replace it with a measurable claim</td></tr>
+<tr><td>1:25</td><td>error</td><td><code>core:prose-inflation.slop-lexicon</code></td><td>slop lexicon: leverage -- it claims quality the reader can&#39;t check. Delete it, or give the number or feature behind it</td></tr>
 </tbody></table>
 </details>
 <details class="panel"><summary>dir/b.md &mdash; PASS</summary>

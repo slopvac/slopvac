@@ -18,7 +18,9 @@
     {
       "id": "verb-form-not-listed",
       "name": "Use only listed verb forms",
-      "message": "\"{match}\" is not a listed form of \"{lemma}\".",
+      "message": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them",
+      "what": "Flags a verb form that the vocabulary doesn't list.",
+      "why": "The vocabulary lists only some forms of each verb, and a non-native reader or a translator may not recognise the others.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -41,9 +43,17 @@
         {
           "bad": "The runner had been retrying the request for ten minutes.",
           "good": "The runner retried the request for ten minutes."
+        },
+        {
+          "bad": "The key has been rotated.",
+          "good": "The key rotation completed."
+        },
+        {
+          "bad": "The worker will be draining the queue.",
+          "good": "The worker drains the queue."
         }
       ],
-      "fix": "Use a listed form of the verb.",
+      "fix": "Use a listed form of the verb. The simple past or present often does the job.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -55,7 +65,9 @@
     {
       "id": "complex-tense",
       "name": "Use simple tenses only",
-      "message": "Complex verb construction \"{match}\". Use a simple present, past, or future tense.",
+      "message": "complex verb construction \"{match}\" -- stacked tenses are hard to parse and translate. Use the simple present, past or future",
+      "what": "Flags a perfect, progressive or future-perfect verb construction.",
+      "why": "Perfect and progressive tenses stack helper verbs in front of the main verb. They are hard for non-native readers and translators, and a simple tense carries the same fact.",
       "severity": "error",
       "scope": "sentence",
       "match": {
@@ -93,10 +105,10 @@
         },
         {
           "bad": "By the next release, the flag will have been removed.",
-          "good": "The next release removes the flag."
+          "good": "Version 4.0 removes the flag."
         }
       ],
-      "fix": "Rewrite in the simple present, simple past, or simple future tense.",
+      "fix": "Rewrite the verb in the simple present, past or future tense.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -108,7 +120,9 @@
     {
       "id": "past-participle-not-adjectival",
       "name": "Use a past participle only as an adjective",
-      "message": "Check that this past participle acts as an adjective, not as part of a verb.",
+      "message": "past participle used as a verb: {match} -- it builds a passive or perfect form that readers misparse. Put it before its noun, or rewrite in the active voice",
+      "what": "Checks for a past participle used as part of a verb phrase rather than as an adjective.",
+      "why": "A past participle in a verb phrase makes a passive or perfect construction, which hides the actor and is hard to translate. Before a noun, as an adjective, it is clear.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -118,14 +132,18 @@
       "examples": [
         {
           "bad": "The corrupted index had been rebuilt by the maintenance job.",
-          "good": "The maintenance job rebuilds the corrupted index."
+          "good": "The maintenance job rebuilt the corrupted index."
         },
         {
           "bad": "Delete each file that has been marked stale.",
           "good": "Delete each stale file."
+        },
+        {
+          "bad": "The settings that were changed are lost on restart.",
+          "good": "A restart discards your changed settings."
         }
       ],
-      "fix": "Move the participle before the noun it describes, or rewrite in the active voice.",
+      "fix": "Move the participle before the noun it describes, or rewrite the clause in the active voice with the actor as subject.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -137,7 +155,9 @@
     {
       "id": "auxiliary-stacking",
       "name": "Do not stack auxiliaries",
-      "message": "Auxiliary stack \"{match}\". Give the action directly.",
+      "message": "auxiliary stack \"{match}\" -- it hides the action and the actor. Give the action directly, with its actor or as a command",
+      "what": "Flags a verb phrase with two or more helper verbs stacked before the main verb.",
+      "why": "A chain of helper verbs pushes the action to the end of the phrase and drops the actor, so the reader can't tell who acts or when.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -166,13 +186,9 @@
         {
           "bad": "The cache has to be cleared with one command.",
           "good": "You can clear the cache with one command."
-        },
-        {
-          "good": "The cache can be cleared with one command.",
-          "bad": "The cache must have been cleared before the run."
         }
       ],
-      "fix": "Rewrite as an imperative, or name the actor and use the active voice.",
+      "fix": "Rewrite as a command, or name the actor and use the active voice.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -184,7 +200,9 @@
     {
       "id": "gerund-outside-noun-use",
       "name": "Use an -ing form only as a noun or a noun modifier",
-      "message": "Check that this -ing form works as a noun or as part of a noun, not as a verb.",
+      "message": "-ing form used as a verb: {match} -- the actor and the order of actions blur. Use a finite verb, or give the action its own sentence",
+      "what": "Checks for an -ing word that does a verb's job in a trailing clause.",
+      "why": "An -ing form working as a verb leaves the actor and the order of actions unclear, and a translator can't tell it from a noun.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -199,9 +217,13 @@
         {
           "bad": "You can reduce cost by caching the response.",
           "good": "To reduce cost, cache the response."
+        },
+        {
+          "bad": "The job exits, leaving the lock held.",
+          "good": "When the job exits, the lock stays held."
         }
       ],
-      "fix": "Rewrite the clause with a finite verb, or split it into a separate sentence.",
+      "fix": "Rewrite the clause with a finite verb. When it hides a second step, give that step its own sentence.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -213,7 +235,9 @@
     {
       "id": "passive-voice",
       "name": "Use the active voice",
-      "message": "Passive voice \"{match}\". Name the actor and use the active voice.",
+      "message": "passive voice \"{match}\" -- the reader can't tell who acts. Name the actor, or write a command",
+      "what": "Flags a passive verb construction.",
+      "why": "The passive drops the actor. In a procedure, the reader can't tell whether they must act or the system acts for them.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -261,13 +285,9 @@
         {
           "bad": "The retry limit is set in the client config.",
           "good": "Set the retry limit in the client config."
-        },
-        {
-          "good": "The option is often useful when the index is open.",
-          "bad": "The option is often ignored when the index is open."
         }
       ],
-      "fix": "Name the actor as the subject, or rewrite as an imperative.",
+      "fix": "Make the actor the subject, or write a command when the reader is the actor.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -279,7 +299,9 @@
     {
       "id": "nominalized-action",
       "name": "State an action with a verb",
-      "message": "Nominalized action \"{match}\". Use the verb.",
+      "message": "nominalized action \"{match}\" -- it buries the action in a noun. Use the verb",
+      "what": "Flags an action hidden in a noun after a light verb, such as \"perform a validation\".",
+      "why": "A light verb plus a noun takes two or more words to say what one verb says, and it buries the action in the noun.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -317,7 +339,7 @@
         },
         {
           "bad": "The gate provides protection against a bad merge.",
-          "good": "The gate prevents a bad merge."
+          "good": "The gate blocks a bad merge."
         }
       ],
       "fix": "Replace the light verb and its noun with the single verb that names the action.",

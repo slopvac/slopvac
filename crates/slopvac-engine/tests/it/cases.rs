@@ -12,6 +12,7 @@
 
 use crate::common;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use common::{engine, id, ruleset, settings, tokens};
@@ -19,7 +20,7 @@ use serde_json::{Value, json};
 use slopvac_engine::cases::{CaseReport, Origin, Outcome, coverage, run_cases};
 use slopvac_engine::{Engine, Input, Level};
 use slopvac_model::PackId;
-use slopvac_rules::{CompileOptions, RuleSet};
+use slopvac_rules::{CompileOptions, LoadedRule, MatchKind, RuleSet};
 
 /// A tokens rule `cat.r` that matches "foo" with the given `cases` and `examples`.
 fn foo_rule(extra: &Value) -> Value {
@@ -460,10 +461,10 @@ fn coverage_flags_rules_that_match_nothing_in_the_corpus() {
 
 // ---- the shipped core rules ----
 
-fn core_engine() -> Engine {
+fn core_set() -> RuleSet {
     let dir =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories");
-    let set = RuleSet::load_dir(
+    RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &dir,
         // The core patterns are trusted and match on the JIT, as in the embedded core load.
@@ -473,8 +474,11 @@ fn core_engine() -> Engine {
             ..CompileOptions::default()
         },
     )
-    .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
-    Engine::new(vec![set], settings()).unwrap()
+    .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
+}
+
+fn core_engine() -> Engine {
+    Engine::new(vec![core_set()], settings()).unwrap()
 }
 
 /// Core rules whose cases or examples fail today, with the reason. Rule data belongs to the
@@ -574,15 +578,127 @@ fn coverage_lists_the_shipped_metric_rules() {
     );
 }
 
+/// Every check the runner should pass on the shipped core rules: each case, each `bad` and
+/// each `good` of a mechanical rule, less the rules listed as failing or unexecutable.
+fn expected_passes(set: &RuleSet) -> BTreeSet<(String, Origin)> {
+    let skipped = [names(KNOWN_FAILURES), names(NO_EXECUTABLE_CHECK)].concat();
+    let mut want = BTreeSet::new();
+    for rule in set.rules() {
+        let name = rule.id().to_string();
+        if rule.kind() == MatchKind::Judgement || skipped.contains(&name) {
+            continue;
+        }
+        for i in 0..rule.rule().cases().len() {
+            want.insert((name.clone(), Origin::Case(i)));
+        }
+        for (i, example) in rule.rule().examples().iter().enumerate() {
+            want.insert((name.clone(), Origin::ExampleBad(i)));
+            if example.good.is_some() {
+                want.insert((name.clone(), Origin::ExampleGood(i)));
+            }
+        }
+    }
+    want
+}
+
 #[test]
 fn every_core_case_and_example_passes_but_the_known_failures() {
+    let set = core_set();
     let report = run_cases(&core_engine(), None).unwrap();
     assert_eq!(
         strings(&report.failing_rules()),
         names(KNOWN_FAILURES),
         "{report}"
     );
-    assert!(report.passed() > 500, "{report}");
+    // Each example and case ran and passed, by id: a skipped rule or example fails here.
+    let passed: BTreeSet<(String, Origin)> = report
+        .results
+        .iter()
+        .filter(|r| r.outcome == Outcome::Passed)
+        .map(|r| (r.rule.to_string(), r.origin))
+        .collect();
+    let want = expected_passes(&set);
+    let missing: Vec<_> = want.difference(&passed).collect();
+    let extra: Vec<_> = passed.difference(&want).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "did not pass: {missing:?}\nunexpected: {extra:?}"
+    );
+    // Judgement examples are documentation: the runner reports none of them.
+    let judgement: Vec<&LoadedRule> = set
+        .rules()
+        .filter(|r| r.kind() == MatchKind::Judgement)
+        .collect();
+    assert!(
+        report
+            .results
+            .iter()
+            .all(|r| judgement.iter().all(|j| j.id() != &r.rule)),
+        "{report}"
+    );
+    let examples: usize = judgement.iter().map(|r| r.rule().examples().len()).sum();
+    eprintln!(
+        "{} checks passed; {examples} examples of {} judgement rules are not run",
+        passed.len(),
+        judgement.len()
+    );
+}
+
+/// The vocabulary rules need the project's blocklist. Under one that refuses the words their
+/// bad examples use, in the parts of speech the examples use them in, each rule runs alone
+/// and passes every example by id. The rules are unchanged: the blocklist is the input.
+#[test]
+fn the_vocabulary_examples_pass_under_a_blocklist_of_their_words() {
+    let refused = [
+        ("utilize", "verb"),
+        ("leverage", "verb"),
+        ("facilitates", "verb"),
+        ("test", "verb"),
+        ("log", "verb"),
+        ("flag", "verb"),
+        ("retrying", "verb"),
+        ("rotated", "verb"),
+        ("draining", "verb"),
+        ("deletablest", "adjective"),
+        ("rerunned", "verb"),
+        ("usefuller", "adjective"),
+    ];
+    let entries = refused.map(|(word, pos)| {
+        format!("[[entries]]\nword = \"{word}\"\npos = \"{pos}\"\nreason = \"r\"\n")
+    });
+    let toml = format!("schema_version = 3\n{}", entries.concat());
+    let list = slopvac_terms::Blocklist::parse("b.toml", "toml", &toml).unwrap();
+    let set = core_set();
+    let engine = core_engine().with_blocklist(&list).unwrap();
+    let mut ran = Vec::new();
+    for (rule, _) in NO_EXECUTABLE_CHECK
+        .iter()
+        .filter(|(_, reason)| *reason == VOCABULARY)
+    {
+        let report = run_cases(&engine, Some(&id(rule))).unwrap();
+        let origins: Vec<(Origin, bool)> = outcomes(&report);
+        let examples = set
+            .rules()
+            .find(|r| r.id().as_str() == *rule)
+            .unwrap_or_else(|| panic!("no rule {rule}"))
+            .rule()
+            .examples();
+        assert!(!examples.is_empty(), "{rule} declares no examples");
+        let want: Vec<(Origin, bool)> = examples
+            .iter()
+            .enumerate()
+            .flat_map(|(i, example)| {
+                let good = example
+                    .good
+                    .as_ref()
+                    .map(|_| (Origin::ExampleGood(i), true));
+                std::iter::once((Origin::ExampleBad(i), true)).chain(good)
+            })
+            .collect();
+        assert_eq!(origins, want, "{rule}: {report}");
+        ran.push(*rule);
+    }
+    assert_eq!(ran.len(), 4, "{ran:?}");
 }
 
 #[test]
@@ -593,6 +709,45 @@ fn the_core_rules_without_an_executable_check_are_listed() {
         names(NO_EXECUTABLE_CHECK),
         "{report}"
     );
+}
+
+/// The mechanical core rules that the owner reviewed: those whose rule text has a `what`.
+fn reviewed_mechanical_rules(set: &RuleSet) -> Vec<&LoadedRule> {
+    set.rules()
+        .filter(|r| r.kind() != MatchKind::Judgement && r.rule().what.is_some())
+        .collect()
+}
+
+/// Each reviewed mechanical rule shows at least three different rewrites that the runner
+/// checks, never the same pair twice. An example with no `good` is a deletion, which its
+/// `note` must state, and it does not count as a rewrite.
+#[test]
+fn every_reviewed_mechanical_rule_has_three_distinct_checked_pairs() {
+    let set = core_set();
+    let rules = reviewed_mechanical_rules(&set);
+    assert!(rules.len() > 60, "only {} reviewed rules", rules.len());
+    let mut problems = Vec::new();
+    for rule in rules {
+        let examples = rule.rule().examples();
+        let bads: BTreeSet<&str> = examples.iter().map(|e| e.bad.as_str()).collect();
+        if bads.len() != examples.len() {
+            problems.push(format!("{}: a bad text repeats", rule.id()));
+        }
+        let pairs: BTreeSet<(&str, &str)> = examples
+            .iter()
+            .filter_map(|e| Some((e.bad.as_str(), e.good.as_deref()?)))
+            .collect();
+        if pairs.len() < 3 {
+            problems.push(format!("{}: {} checked pairs", rule.id(), pairs.len()));
+        }
+        if examples
+            .iter()
+            .any(|e| e.good.is_none() && e.note.is_none())
+        {
+            problems.push(format!("{}: a deletion without a note", rule.id()));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 fn pack_dir(want: u32) -> tempfile::TempDir {

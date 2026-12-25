@@ -18,7 +18,9 @@
     {
       "id": "multiword-noun-too-long",
       "name": "Keep a noun stack to three words",
-      "message": "This noun stack has {value} words. Use three or fewer.",
+      "message": "noun stack has {value} words, over the cap of three -- the reader can't tell which word modifies which. Break it with a preposition, or give a short form",
+      "what": "Flags a stack of four or more nouns in a row.",
+      "why": "In a stack of four or more nouns the reader must work out which word modifies which. Translators misparse long stacks, and ASD-STE100 caps them at three words.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -55,11 +57,11 @@
           "good": "The retention policy for pipeline artifacts runs each night."
         },
         {
-          "bad": "The worker pool retry backoff limit applies across clusters.",
-          "good": "The worker supports multiple retry backoff modes across clusters."
+          "bad": "Open the cluster node pool autoscaler settings page.",
+          "good": "Open the autoscaler settings for the node pool."
         }
       ],
-      "fix": "Break the stack with a preposition, or define a short form.",
+      "fix": "Break the stack with a preposition such as of, for or in, or define a short form once and use it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -71,7 +73,9 @@
     {
       "id": "long-domain-term-without-short-form",
       "name": "Give a short form for a long domain term",
-      "message": "Check that this long domain term is written in full once and then given a short form.",
+      "message": "long term with no short form: {match} -- repeating it in full slows every sentence. Write it in full once, then give a short form",
+      "what": "Checks for a domain term of more than three words that the document repeats in full without a short form.",
+      "why": "A long term repeated in full makes every sentence that holds it long. A short form declared once lets the reader carry the term without rereading it.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -81,10 +85,18 @@
       "examples": [
         {
           "bad": "Restart the regional inbound request admission controller after each config change.",
-          "good": "Restart the regional inbound request admission controller (called the admission controller in this runbook) after each config change."
+          "good": "Restart the regional inbound request admission controller (the admission controller below) after each config change."
+        },
+        {
+          "bad": "The cross-region object replication service copies each bucket. The cross-region object replication service retries twice.",
+          "good": "The cross-region object replication service (the replicator) copies each bucket. The replicator retries twice."
+        },
+        {
+          "bad": "Customer-managed key encryption at rest protects the volume.",
+          "good": "Customer-managed key (CMK) encryption protects the volume at rest. Rotate the CMK yearly."
         }
       ],
-      "fix": "Write the term in full once, then declare a short form or hyphenate the fixed unit.",
+      "fix": "Write the full term at its first use and name the short form there. Use the short form after that.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

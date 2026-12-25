@@ -206,7 +206,7 @@ exit: Some(2)
                 }
               ],
               "description": {
-                "text": "Use \"to\" rather than \"in order to\"."
+                "text": "compound preposition: use \"to\" for \"in order to\" -- the extra words add length and no meaning"
               }
             }
           ],
@@ -227,7 +227,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "Use \"to\" rather than \"in order to\"."
+            "text": "compound preposition: use \"to\" for \"in order to\" -- the extra words add length and no meaning"
           },
           "ruleId": "core:orwell.compound-preposition",
           "ruleIndex": 3
@@ -300,7 +300,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "slop lexicon: leverage -- delete it or replace it with a measurable claim"
+            "text": "slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it"
           },
           "ruleId": "core:prose-inflation.slop-lexicon",
           "ruleIndex": 4
@@ -329,7 +329,7 @@ exit: Some(2)
                 }
               ],
               "description": {
-                "text": "Use \"to\" rather than \"in order to\"."
+                "text": "compound preposition: use \"to\" for \"in order to\" -- the extra words add length and no meaning"
               }
             }
           ],
@@ -350,7 +350,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "Use \"to\" rather than \"in order to\"."
+            "text": "compound preposition: use \"to\" for \"in order to\" -- the extra words add length and no meaning"
           },
           "ruleId": "core:orwell.compound-preposition",
           "ruleIndex": 3
@@ -423,7 +423,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "slop lexicon: leverage -- delete it or replace it with a measurable claim"
+            "text": "slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it"
           },
           "ruleId": "core:prose-inflation.slop-lexicon",
           "ruleIndex": 4
@@ -475,7 +475,7 @@ exit: Some(2)
                 "plugin": "core"
               },
               "shortDescription": {
-                "text": "Use \"to\" rather than \"in order to\"."
+                "text": "compound preposition: use \"to\" for \"in order to\" -- the extra words add length and no meaning"
               }
             },
             {
@@ -486,7 +486,7 @@ exit: Some(2)
                 "plugin": "core"
               },
               "shortDescription": {
-                "text": "slop lexicon: leverage -- delete it or replace it with a measurable claim"
+                "text": "slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it"
               }
             }
           ],

@@ -324,6 +324,39 @@ def test_the_key_word_page_allows_a_key_phrase(catalogue: dict, pages: dict[str,
     what = page.split("## What to check\n\n", 1)[1].split("\n", 1)[0]
     assert "key word or key phrase" in what
 
+
+def test_a_judgement_page_states_the_question_after_what_to_check() -> None:
+    # The owner's `what` summarises the check; the question is the check the reviewer answers.
+    rule = _page_rule(
+        kind="judgement",
+        what="Asks the reviewer w.",
+        match={"kind": "judgement", "question": "Is it so?"},
+    )
+    page = build_site._rule_page({"title": "C"}, rule)
+    section = page.split("## What to check\n\n", 1)[1].split("\n\n", 1)[0]
+    assert section == "Asks the reviewer w. The reviewer asks: Is it so?"
+
+
+def test_a_judgement_page_without_what_still_states_the_question() -> None:
+    rule = _page_rule(kind="judgement", match={"kind": "judgement", "question": "Is it so?"})
+    page = build_site._rule_page({"title": "C"}, rule)
+    assert _headings(page) == ["Message", "What to check", "Examples", "Fix", "Provenance"]
+    assert "\n\nThe reviewer asks: Is it so?\n" in page
+
+
+def test_every_rendered_judgement_page_states_its_question(
+    catalogue: dict, pages: dict[str, str]
+) -> None:
+    judgement = [r for r in _core_rules(catalogue) if r["kind"] == "judgement"]
+    assert judgement
+    paths = _expected_pages(catalogue)
+    missing = []
+    for rule in judgement:
+        line = pages[paths[rule["id"]]].split("## What to check\n\n", 1)[1].split("\n", 1)[0]
+        if not line.endswith(f"The reviewer asks: {build_site._text(rule['match']['question'])}"):
+            missing.append(rule["id"])
+    assert missing == []
+
 def test_a_citation_note_keeps_no_unicode_dash() -> None:
     # The page gate counts Unicode dashes even inside a fence.
     rule = {

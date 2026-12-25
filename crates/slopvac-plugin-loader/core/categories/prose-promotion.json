@@ -12,7 +12,9 @@
     {
       "id": "promotional-puffery",
       "name": "Use neutral, specific language",
-      "message": "puffery: {match} -- replace with the fact that would justify it",
+      "message": "puffery: {match} -- praise the reader can't check costs trust. Replace it with the fact that would justify it",
+      "what": "Flags praise the reader can't check.",
+      "why": "Phrases like \"emerged as a hub\" or \"lasting impact\" sell the subject. A documentation reader wants a fact they can check, and praise they can't check costs the page their trust.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -35,15 +37,11 @@
         },
         {
           "bad": "The rewrite left a lasting impact on latency.",
-          "good": "The rewrite cut p99 latency from 800 ms to 120 ms."
+          "good": "The rewrite removed two of the three database calls on each request."
         },
         {
           "bad": "The city is renowned for its harbour.",
-          "good": "The city is home to the country's largest harbour."
-        },
-        {
-          "bad": "The file format continues to thrive.",
-          "good": "The file format continues to evolve; version 3 adds streaming reads."
+          "good": "The city has the country's largest harbour."
         }
       ],
       "fix": "Delete the phrase, or replace it with the number or fact behind it.",
@@ -57,7 +55,9 @@
     {
       "id": "strategy-buzzwords",
       "name": "Describe the mechanism",
-      "message": "strategy buzzword: {match} -- describe the actual mechanism or advantage",
+      "message": "strategy buzzword: {match} -- it names a strategy with no mechanism. Describe the loop or the barrier, and what keeps it in place",
+      "what": "Flags a strategy buzzword that names an advantage without its mechanism.",
+      "why": "\"moat\" and \"flywheel\" name a strategy without saying how it works, so the reader can't test whether the loop or the barrier holds.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -80,14 +80,18 @@
       "examples": [
         {
           "bad": "Caching builds a data moat.",
-          "good": "The cache holds 8 TB no competitor can re-derive without our sensor feed."
+          "good": "The cache holds 8 TB that no competitor can rebuild without the sensor feed."
         },
         {
           "bad": "Adoption creates a growth flywheel.",
-          "good": "Each new user contributes a review, which raises search ranking."
+          "good": "Each new user adds a review, which raises the search ranking, which brings more users."
+        },
+        {
+          "bad": "Partner integrations widen our moat.",
+          "good": "Each partner integration is a contract a rival must also sign."
         }
       ],
-      "fix": "Name the loop or the barrier, and what makes it hold.",
+      "fix": "Name the loop or the barrier and what makes it hold.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -98,7 +102,9 @@
     {
       "id": "promotional-adjective-noun",
       "name": "Cut the promotional adjective",
-      "message": "promotional adjective: {match} -- delete it, or give the measurement",
+      "message": "promotional adjective: {match} -- a quality the reader can't measure. Delete it, or state the measurement",
+      "what": "Flags a promotional adjective before a noun.",
+      "why": "An adjective like \"intricate\" or \"pivotal\" claims a quality the reader can't measure.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -121,7 +127,11 @@
         },
         {
           "bad": "This is a pivotal release.",
-          "good": "This release removes the last Python 3.9 dependency."
+          "good": "Release 3.2 removes the last Python 3.9 dependency."
+        },
+        {
+          "bad": "An innovative caching layer.",
+          "good": "A caching layer that serves reads from the edge node nearest the user."
         }
       ],
       "fix": "Delete the adjective. If the claim matters, replace it with the number behind it.",
@@ -135,7 +145,9 @@
     {
       "id": "promotional-verbs",
       "name": "Use the direct verb",
-      "message": "promotional verb: {match} -- use the direct verb",
+      "message": "promotional verb: {match} -- it dresses a plain action as marketing. Use the direct verb",
+      "what": "Flags a verb that dresses a plain action as marketing.",
+      "why": "\"showcase\", \"spearhead\" and \"embark on\" dress a plain action as an event. The page reads as marketing, and the action gets vaguer.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -186,7 +198,7 @@
           "good": "The team leads the rewrite."
         }
       ],
-      "fix": "Use the plain verb: \"showcase\" is \"show\", \"harness\" is \"use\", \"embark on\" is \"start\", \"foster\" is \"encourage\" or \"cause\".",
+      "fix": "Use the plain verb: \"showcase\" is \"show\", \"embark on\" is \"start\", \"foster\" is \"encourage\" or \"cause\", and \"spearhead\" is \"lead\".",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

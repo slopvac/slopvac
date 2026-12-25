@@ -13,7 +13,9 @@
     {
       "id": "formulaic-universal-heading",
       "name": "Replace a universal slogan with a title",
-      "message": "universal slogan: {match} -- title it with a noun phrase, or state one scoped fact",
+      "message": "universal slogan: {match} -- a scanning reader can't tell what the section covers. Title it with a noun phrase, or state one scoped fact",
+      "what": "Flags a slogan used as a heading.",
+      "why": "A slogan heading makes a sweeping claim and names no topic, so a reader scanning the headings can't find the section they need.",
       "severity": "warning",
       "scope": "paragraph",
       "match": {
@@ -24,19 +26,18 @@
       "examples": [
         {
           "bad": "Every Number Traces To A Record",
-          "good": "Every number in the ledger traces to a source record.",
-          "note": "The rewrite scopes the subject with a prepositional phrase, so the predicate no longer sits against the bare noun. The loader proves the non-match, which is the body invariant this rule must never claim."
+          "good": "Every number in the ledger traces to a source record."
         },
         {
           "bad": "Every Change Tells A Story",
-          "good": "Every change requires a changelog entry."
+          "good": "Changelog entries"
         },
         {
           "bad": "Every Request Finds Its Way",
           "good": "Request routing"
         }
       ],
-      "fix": "Name the section with a noun phrase, or scope the claim and state it as a sentence.",
+      "fix": "Name the section with a noun phrase for its topic, or scope the claim and state it as a sentence.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {

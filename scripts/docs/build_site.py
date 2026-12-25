@@ -247,13 +247,19 @@ def _guidance(rule: dict[str, Any]) -> list[str]:
 
     A rule that states what it flags or why reads what, why, examples, then fix. Any other
     rule keeps the fix right after its message. A judgement rule produces no finding, so its
-    `what` is headed with what the reviewer checks.
+    `what` is headed with what the reviewer checks, and the section ends with the question the
+    reviewer answers, which states the check in full.
     """
     what = "What to check" if rule["kind"] == "judgement" else "What it flags"
     reasons = []
-    for key, heading in (("what", what), ("why", "Why it matters")):
-        if rule.get(key):
-            reasons += ["", f"## {heading}", "", _text(rule[key])]
+    summary = [_text(rule["what"])] if rule.get("what") else []
+    question = (rule.get("match") or {}).get("question") if rule["kind"] == "judgement" else None
+    if question:
+        summary.append(f"The reviewer asks: {_text(question)}")
+    if summary:
+        reasons += ["", f"## {what}", "", " ".join(summary)]
+    if rule.get("why"):
+        reasons += ["", "## Why it matters", "", _text(rule["why"])]
     fix = ["", "## Fix", "", _text(rule["fix"])] if rule.get("fix") else []
     examples = []
     if rule.get("examples"):

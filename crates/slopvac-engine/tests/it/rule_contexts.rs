@@ -136,10 +136,10 @@ fn fixtures() -> Vec<Fixture> {
         .collect()
 }
 
-fn core_engine() -> Engine {
+fn core_set() -> RuleSet {
     let core =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories");
-    let set = RuleSet::load_dir(
+    RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &core,
         // The core patterns are trusted, as in the embedded core load (`CompileOptions`).
@@ -148,8 +148,11 @@ fn core_engine() -> Engine {
             ..CompileOptions::default()
         },
     )
-    .unwrap_or_else(|e| panic!("{e}"));
-    Engine::new(vec![set], settings()).unwrap()
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn core_engine() -> Engine {
+    Engine::new(vec![core_set()], settings()).unwrap()
 }
 
 /// The engine for a fixture: its own for a synthetic rule, the core rules otherwise.
@@ -190,111 +193,231 @@ fn base_engine_for(fixture: &Fixture) -> Engine {
     engine(&[rule(local, &matcher, &extra)])
 }
 
+/// The failures of one case: its matched texts against `matches`, and fires against silent.
+fn case_failures(fixture: &Fixture, case: &Case, engine: &Engine) -> Vec<String> {
+    let doc = engine
+        .lint(&Input::markdown("a.md", &case.document))
+        .unwrap();
+    let matched: Vec<&str> = doc
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == fixture.rule)
+        .map(slopvac_model::Finding::matched_text)
+        .collect();
+    let count = matched.len();
+    let mut failures = Vec::new();
+    if let Some(want) = &case.matches
+        && matched != *want
+    {
+        failures.push(format!(
+            "{} / {}: expected the matches {want:?}, rule matched {matched:?}",
+            fixture.file, case.name,
+        ));
+    }
+    if (count > 0) != case.fires {
+        failures.push(format!(
+            "{} / {}: expected {}, rule reported {count} finding(s)",
+            fixture.file,
+            case.name,
+            if case.fires { "a finding" } else { "silence" },
+        ));
+    }
+    failures
+}
+
 #[test]
 fn every_context_fixture_case_holds() {
     let fixtures = fixtures();
     assert!(!fixtures.is_empty());
     let mut failures = Vec::new();
+    // Building the core engine dominates the run, so the fixtures that use it unchanged share one.
+    let shared = core_engine();
     for fixture in &fixtures {
-        let engine = engine_for(fixture);
+        let own;
+        let engine = if fixture.synthetic.is_none() && fixture.terms.is_empty() {
+            &shared
+        } else {
+            own = engine_for(fixture);
+            &own
+        };
         for case in &fixture.cases {
-            let doc = engine
-                .lint(&Input::markdown("a.md", &case.document))
-                .unwrap();
-            let matched: Vec<&str> = doc
-                .findings
-                .iter()
-                .filter(|f| f.rule_id().as_str() == fixture.rule)
-                .map(slopvac_model::Finding::matched_text)
-                .collect();
-            let count = matched.len();
-            if let Some(want) = &case.matches
-                && matched != *want
-            {
-                failures.push(format!(
-                    "{} / {}: expected the matches {want:?}, rule matched {matched:?}",
-                    fixture.file, case.name,
-                ));
-            }
-            if (count > 0) != case.fires {
-                failures.push(format!(
-                    "{} / {}: expected {}, rule reported {count} finding(s)",
-                    fixture.file,
-                    case.name,
-                    if case.fires { "a finding" } else { "silence" },
-                ));
-            }
+            failures.extend(case_failures(fixture, case, engine));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The message of the one finding `rule` reports on `markdown`, under the shipped core rules.
-fn finding_message(rule: &str, markdown: &str) -> String {
+const NEGATIVE_GUARANTEE: &str = "core:ai-tells-structure.negative-guarantee-core";
+
+/// The matched text and message of the one finding `rule` reports on `markdown`, under the
+/// shipped core rules.
+fn only_finding(rule: &str, markdown: &str) -> (String, String) {
     let doc = core_engine()
         .lint(&Input::markdown("a.md", markdown))
         .unwrap();
-    let mut messages = doc
+    let found: Vec<(String, String)> = doc
         .findings
         .iter()
         .filter(|f| f.rule_id().as_str() == rule)
-        .map(|f| f.message().to_owned());
-    let message = messages
-        .next()
-        .unwrap_or_else(|| panic!("{rule} reported nothing on {markdown:?}"));
-    assert!(messages.next().is_none(), "{rule} reported twice");
-    message.to_string()
+        .map(|f| (f.matched_text().to_owned(), f.message().to_string()))
+        .collect();
+    assert_eq!(found.len(), 1, "{rule} on {markdown:?}: {found:?}");
+    found.into_iter().next().unwrap()
 }
 
-/// The matcher cannot see enforcement in a sentence before the match, so the message must not
-/// call the promise unbacked; it asks for the enforcement only when the text leaves it unclear.
+/// The shipped `what` and `fix` of a core rule.
+fn what_and_fix(rule: &str) -> (String, String) {
+    let set = core_set();
+    let loaded = set
+        .rules()
+        .find(|r| r.id().as_str() == rule)
+        .unwrap_or_else(|| panic!("no rule {rule}"));
+    let spec = loaded.rule();
+    (
+        spec.what
+            .as_ref()
+            .map_or_else(String::new, ToString::to_string),
+        spec.fix.clone().unwrap_or_default(),
+    )
+}
+
+/// The matcher does not see enforcement in the sentence before the match. Here that sentence
+/// states it, so the guidance must ask for enforcement only where the text names none.
 #[test]
-fn the_negative_guarantee_message_does_not_claim_the_promise_is_unbacked() {
-    let message = finding_message(
-        "core:ai-tells-structure.negative-guarantee-core",
+fn the_negative_guarantee_guidance_does_not_ask_again_for_enforcement_already_stated() {
+    let (matched, message) = only_finding(
+        NEGATIVE_GUARANTEE,
         "SET handlers are always terminal. They never cascade to more deletes.\n",
     );
+    assert!(matched.contains("never cascade"), "{matched:?}");
     assert!(
-        message.contains("if that is not already clear"),
+        message.ends_with("that stops it, unless the text already names one."),
         "{message}"
     );
-    assert!(!message.contains("unbacked"), "{message}");
-    assert!(message.contains("the clause states"), "{message}");
-    assert!(!message.contains("leads"), "{message}");
+    let (what, fix) = what_and_fix(NEGATIVE_GUARANTEE);
+    assert!(
+        what.ends_with("with nothing named in that sentence or the next that enforces it."),
+        "{what}"
+    );
+    assert!(
+        fix.contains("Where the limit matters and the text names nothing that enforces it"),
+        "{fix}"
+    );
 }
 
-/// The match can start in a clause after a positive one, so the message describes the clause.
+/// The match can start in a clause after a positive one, so the guidance speaks of the clause.
 #[test]
-fn the_negative_guarantee_message_describes_the_matched_clause_after_a_positive_one() {
-    let message = finding_message(
-        "core:ai-tells-structure.negative-guarantee-core",
+fn the_negative_guarantee_matches_the_clause_after_a_positive_one() {
+    let (matched, message) = only_finding(
+        NEGATIVE_GUARANTEE,
         "The importer appends rows; it never deletes one.\n",
     );
-    assert!(message.contains("it never deletes"), "{message}");
-    assert!(message.contains("the clause states"), "{message}");
-    assert!(!message.contains("leads"), "{message}");
+    assert!(matched.starts_with("it never deletes"), "{matched:?}");
+    assert!(message.contains(&matched), "{message}");
+    let (what, _) = what_and_fix(NEGATIVE_GUARANTEE);
+    assert!(what.starts_with("Flags a clause "), "{what}");
 }
 
-/// For "A, not B" the message asks for the exclusion in A, never for an A that implies B.
+/// For "A, not B" the message keeps the negation only where it limits the reader.
 #[test]
-fn the_appositive_message_asks_for_the_exclusion_in_a() {
-    let message = finding_message(
+fn the_appositive_message_keeps_a_negation_only_as_a_limit() {
+    let (matched, message) = only_finding(
         "core:ai-tells-structure.contrastive-appositive",
         "The parser reads JSON; it does not read YAML.\n",
     );
+    assert!(message.contains(&matched), "{message}");
     assert!(
-        message.contains("make the exclusion clear in A"),
+        message.ends_with("Keep it only if it limits what the reader can do"),
         "{message}"
     );
-    assert!(!message.contains("imply"), "{message}");
+    let (_, fix) = what_and_fix("core:ai-tells-structure.contrastive-appositive");
     assert!(
-        message.contains("reads JSON and rejects YAML input"),
-        "{message}"
+        fix.starts_with(
+            "If a reader would assume the negated thing, state the limit as its own sentence."
+        ),
+        "{fix}"
     );
-    assert!(
-        message.contains("only if nothing else is accepted"),
-        "{message}"
+}
+
+const ONE_INSTRUCTION: &str = "multiple-instructions-per-sentence";
+
+/// An engine that runs only the shipped rule `ste-procedural.<rule>`.
+fn procedural_rule_engine(rule: &str) -> Engine {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../slopvac-plugin-loader/core/categories/ste-procedural.json");
+    let mut category: Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let rules = category["rules"].as_array_mut().unwrap();
+    rules.retain(|r| r["id"] == rule);
+    assert_eq!(rules.len(), 1, "no rule {rule}");
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        vec![(PathBuf::from("ste-procedural.json"), category.to_string())],
+        &CompileOptions {
+            trusted_patterns: true,
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    Engine::new(vec![set], settings()).unwrap()
+}
+
+/// The rule flags a comma and "then" between two commands, so its fix must not recommend that
+/// form: it recommends the two-sentence rewrite, which the rule does not flag.
+#[test]
+fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
+    let engine = procedural_rule_engine(ONE_INSTRUCTION);
+    let id = format!("core:ste-procedural.{ONE_INSTRUCTION}");
+    let count = |markdown: &str| {
+        engine
+            .lint(&Input::markdown("a.md", markdown))
+            .unwrap()
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == id)
+            .count()
+    };
+    assert_eq!(
+        count("Delete the stale branch, then push the new tag.\n"),
+        1
     );
+    assert_eq!(
+        count("Delete the stale branch. Then push the new tag.\n"),
+        0
+    );
+    let (_, fix) = what_and_fix(&id);
+    assert_eq!(fix, "Give each instruction its own sentence or step.");
+}
+
+/// Rule 98's exit-code rewrite states what the exit codes mean, so it uses the words of the
+/// lint report contract: exit 1 is a failed gate, which a score below a minimum is too.
+#[test]
+fn the_meta_narration_exit_code_rewrite_uses_the_contract_wording() {
+    let contract = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/contract/lint-report.md"),
+    )
+    .unwrap()
+    .replace("\n  ", " ");
+    let clauses = [
+        "1 means that a gate failed",
+        "2 means that the run was incomplete",
+    ];
+    let set = core_set();
+    let rule = set
+        .rules()
+        .find(|r| r.id().as_str() == "core:ai-tells-structure.meta-narration-frames")
+        .unwrap();
+    let good = rule
+        .rule()
+        .examples()
+        .iter()
+        .find(|e| e.bad == "Let's take a look at the exit codes.")
+        .and_then(|e| e.good.clone())
+        .unwrap();
+    for clause in clauses {
+        assert!(contract.contains(clause), "the contract lost {clause:?}");
+        assert!(good.contains(clause), "{good:?} lacks {clause:?}");
+    }
 }
 
 #[test]

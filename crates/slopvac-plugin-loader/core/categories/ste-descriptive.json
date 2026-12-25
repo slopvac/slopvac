@@ -18,9 +18,9 @@
     {
       "id": "information-not-gradual",
       "name": "Give information gradually",
-      "message": "Check that this paragraph introduces one idea at a time.",
-      "what": "Asks the reviewer whether each sentence of the paragraph introduces at most one new idea, and whether each term comes after the sentence that introduces it.",
-      "why": "A sentence that stacks new ideas makes the reader hold all of them before any one is complete. A non-native reader or a translator loses the thread first.",
+      "message": "ideas stacked in one sentence: {match} -- the reader must hold them all at once. Give one new idea per sentence, in reading order",
+      "what": "Checks for a paragraph where one sentence introduces more than one new idea, or uses a term before the sentence that introduces it.",
+      "why": "A sentence that stacks new ideas makes the reader hold all of them before any one is complete. Non-native readers and translators lose the thread first.",
       "severity": "suggestion",
       "scope": "paragraph",
       "text_type": "descriptive",
@@ -30,11 +30,19 @@
       },
       "examples": [
         {
-          "bad": "The reconciler compares desired state from the lease store against observed state from the informer cache and writes the delta to the work queue that the shard leader drains.",
-          "good": "The reconciler reads the desired state from the lease store. It reads the observed state from the informer cache. It writes the difference between the two to the work queue. The shard leader drains that queue."
+          "bad": "The reconciler compares desired state from the lease store against observed state from the informer cache and writes the delta to the work queue.",
+          "good": "The reconciler reads the desired state from the lease store and the observed state from the informer cache. It writes the difference to the work queue."
+        },
+        {
+          "bad": "Set the TTL, which the cache uses to evict entries that the warmer job refills hourly, to ten minutes.",
+          "good": "Set the TTL to ten minutes. The cache evicts entries after the TTL, and the warmer job refills them every hour."
+        },
+        {
+          "bad": "Shard leaders, elected by lease, drain the queue.",
+          "good": "Each shard has a leader. A lease decides the leader, and the leader drains the queue."
         }
       ],
-      "fix": "Split the paragraph so each sentence adds one idea in reading order.",
+      "fix": "Give each new idea its own sentence, in the order the reader needs them.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -46,9 +54,9 @@
     {
       "id": "missing-key-word-structure",
       "name": "Use key words to structure the text",
-      "message": "Check that this paragraph repeats its key words instead of varying them.",
-      "what": "Asks the reviewer whether each sentence carries a key word or key phrase forward from the sentence before it, written the same way each time.",
-      "why": "When a later sentence calls the same thing by a new name, the reader assumes a second thing. Repeating the key word keeps one referent across the paragraph.",
+      "message": "key word varied: {match} -- a new name reads as a new thing. Repeat the key word from the earlier sentence",
+      "what": "Checks for a paragraph where a later sentence calls something from an earlier sentence by a different word.",
+      "why": "When a later sentence calls the same thing by a new name, the reader assumes there's a second thing. Repeating the key word keeps one thing in view across the paragraph.",
       "severity": "suggestion",
       "scope": "paragraph",
       "text_type": "descriptive",
@@ -60,9 +68,17 @@
         {
           "bad": "The reconciler drains the work queue. The component then writes the outcome to the job list.",
           "good": "The reconciler drains the work queue. The reconciler then writes the outcome to the work queue."
+        },
+        {
+          "bad": "Create a token. Store the credential in the vault.",
+          "good": "Create a token and store the token in the vault."
+        },
+        {
+          "bad": "The export runs at midnight. If the job fails, rerun the task by hand.",
+          "good": "The export runs at midnight. If the export fails, run it again by hand."
         }
       ],
-      "fix": "Repeat the key word from the previous sentence rather than substituting a synonym.",
+      "fix": "Use the same noun for the same thing through the paragraph, and change the word only when the thing changes.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -74,7 +90,8 @@
     {
       "id": "sentence-too-long-descriptive",
       "name": "Keep an explanatory sentence to twenty-five words",
-      "message": "This sentence has {value} words. Use twenty-five or fewer.",
+      "message": "sentence has {value} words, over the 25-word cap for explanatory text -- long sentences lose non-native readers. Split it, or move a series into a list",
+      "what": "Flags an explanatory sentence longer than 25 words.",
       "why": "ASD-STE100 caps an explanatory sentence at 25 words. Past that length a reader, and a translator most of all, loses track of which clause belongs to which subject.",
       "severity": "error",
       "scope": "sentence",
@@ -96,11 +113,19 @@
       ],
       "examples": [
         {
-          "bad": "The gateway terminates TLS, rewrites the Host header, adds a request identifier for tracing, and forwards the request to the service that the routing table names for the path prefix.",
-          "good": "The gateway terminates TLS and rewrites the Host header. It adds a request identifier for tracing. It then forwards the request to the service that the routing table names for the path prefix."
+          "bad": "The gateway terminates TLS, rewrites the Host header, adds a request identifier for tracing, and forwards the request to the service that the routing table names.",
+          "good": "The gateway terminates TLS and rewrites the Host header. It adds a trace identifier and forwards the request to the service in the routing table."
+        },
+        {
+          "bad": "Because the cache is shared by every worker in the pool and is not cleared on deploy, a stale entry written by an old build can survive for the full one-hour TTL.",
+          "good": "Every worker shares the cache, and a deploy leaves it in place. A stale entry from an old build can survive for the full one-hour TTL."
+        },
+        {
+          "bad": "The exporter, which runs every night and writes one CSV file for each tenant in the region, skips every tenant whose billing account the finance team has suspended.",
+          "good": "The nightly exporter writes one CSV per tenant. It skips suspended billing accounts."
         }
       ],
-      "fix": "Split the sentence at a clause boundary.",
+      "fix": "Cut the sentence where one clause ends and the next begins. When it carries a series, a list may read better.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -112,7 +137,9 @@
     {
       "id": "paragraph-without-related-information",
       "name": "Group related information in a paragraph",
-      "message": "Check that this paragraph opens with a topic sentence.",
+      "message": "no topic sentence: {match} -- the reader can't tell what the paragraph is about. Open with the topic, or move the stray sentence out",
+      "what": "Checks for a paragraph that opens without a topic sentence, or holds a sentence off its topic.",
+      "why": "With no topic sentence, the reader has to read every sentence to learn what the paragraph is about, and a scanning reader can't tell whether to read it at all.",
       "severity": "suggestion",
       "scope": "paragraph",
       "text_type": "descriptive",
@@ -123,10 +150,18 @@
       "examples": [
         {
           "bad": "Set the retry limit to five. The gateway terminates TLS. Each worker reads one queue.",
-          "good": "The gateway handles inbound traffic. It terminates TLS and rewrites the Host header. It then forwards each request to a worker."
+          "good": "The gateway handles inbound traffic. It terminates TLS and forwards each request to a worker.\n\nSet the retry limit to five."
+        },
+        {
+          "bad": "It reads the config at start. Changes need a restart. The default path is /etc/app.",
+          "good": "The service reads its config file once, at start. The default path is /etc/app, and a change takes effect after a restart."
+        },
+        {
+          "bad": "Logs rotate daily. The worker writes one file per hour. Old files move to the archive bucket.",
+          "good": "The worker writes its logs to one file per hour. The files rotate daily, and old files move to the archive bucket."
         }
       ],
-      "fix": "Add a topic sentence, or move the unrelated sentence to its own paragraph.",
+      "fix": "Open the paragraph with a sentence that names its subject, and move a sentence on another subject to its own paragraph.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -138,7 +173,9 @@
     {
       "id": "paragraph-has-multiple-topics",
       "name": "Keep one topic per paragraph",
-      "message": "Check that this paragraph carries one topic.",
+      "message": "two topics in one paragraph: {match} -- a scanning reader sees only the first. Split at the topic change",
+      "what": "Checks for a paragraph that carries two topics, which could be split without either half needing the other.",
+      "why": "A reader who scans the first sentence of each paragraph never sees the second topic.",
       "severity": "suggestion",
       "scope": "paragraph",
       "text_type": "descriptive",
@@ -149,10 +186,20 @@
       "examples": [
         {
           "bad": "The gateway terminates TLS and forwards each request to a worker. The billing exporter writes a daily CSV to the audit bucket.",
-          "good": "The gateway terminates TLS and forwards each request to a worker.\nThe billing exporter writes a daily CSV to the audit bucket."
+          "good": "The gateway terminates TLS and forwards each request to a worker.\n\nThe billing exporter writes a daily CSV to the audit bucket."
+        },
+        {
+          "bad": "Install the agent with the package manager. Pricing is per host per month.",
+          "good": "Install the agent with the package manager.",
+          "note": "The pricing sentence moves to the pricing section."
+        },
+        {
+          "bad": "The CLI reads its config from the project root. The support team answers tickets within one day.",
+          "good": "The CLI reads its config from the project root.",
+          "note": "The support sentence moves to the support page."
         }
       ],
-      "fix": "Split the paragraph at the topic change.",
+      "fix": "Start a new paragraph where the subject changes. A small second topic may belong under another heading.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -164,7 +211,9 @@
     {
       "id": "paragraph-too-many-sentences",
       "name": "Keep a paragraph to six sentences",
-      "message": "This paragraph has {value} sentences. Use six or fewer.",
+      "message": "paragraph has {value} sentences, over the cap of six -- long blocks are hard to scan. Split it where the subject shifts, or make a series a list",
+      "what": "Flags a paragraph with more than six sentences.",
+      "why": "ASD-STE100 caps a paragraph at six sentences. A longer block is hard to scan, and a reader who loses their place has to start the block again.",
       "severity": "warning",
       "scope": "paragraph",
       "text_type": "descriptive",
@@ -186,10 +235,18 @@
       "examples": [
         {
           "bad": "The gateway terminates TLS. It rewrites the Host header. It adds a request identifier. It reads the routing table. It selects a worker. It forwards the request. It records the latency.",
-          "good": "The gateway terminates TLS. It rewrites the Host header. It adds a request identifier.\nThe gateway reads the routing table and selects a worker. It forwards the request and records the latency."
+          "good": "The gateway terminates TLS, rewrites the Host header and adds a request identifier.\n\nTo route the request, it reads the routing table, selects a worker and forwards the request. It then records the latency."
+        },
+        {
+          "bad": "Open the console. Choose Settings. Choose Tokens. Choose New. Enter a name. Choose Create. Copy the token.",
+          "good": "1. Open the console.\n2. Choose Settings.\n3. Choose Tokens.\n4. Choose New.\n5. Enter a name.\n6. Choose Create.\n7. Copy the token."
+        },
+        {
+          "bad": "The job starts at midnight. It reads the queue. It loads each record. It checks the schema. It writes the valid rows. It logs the invalid rows. It sends a summary email.",
+          "good": "The job starts at midnight and reads the queue. It loads and checks each record.\n\nIt writes the valid rows and logs the invalid ones. Then it sends a summary email."
         }
       ],
-      "fix": "Split the paragraph into two.",
+      "fix": "Split the paragraph where one group of facts ends. When the sentences are steps or items, use a list.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

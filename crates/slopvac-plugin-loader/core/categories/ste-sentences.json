@@ -18,7 +18,9 @@
     {
       "id": "omitted-subject",
       "name": "Do not omit the subject after If, When, or Once",
-      "message": "Omitted subject \"{match}\". Name what is installed, configured, or ready.",
+      "message": "omitted subject \"{match}\" -- the reader must guess what is configured or ready. Name it",
+      "what": "Flags an opening clause that leaves out its subject.",
+      "why": "\"If configured\" doesn't say what is configured. The reader has to guess, and the guess can attach to the wrong noun.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -42,10 +44,14 @@
         },
         {
           "bad": "Once enabled, the cache serves stale reads.",
-          "good": "Once the cache is enabled, it serves stale reads."
+          "good": "Once you enable the cache, it serves stale reads."
+        },
+        {
+          "bad": "When ready, run the migration.",
+          "good": "When the backup completes, run the migration."
         }
       ],
-      "fix": "Restore the omitted subject.",
+      "fix": "Put the subject back into the opening clause.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -57,7 +63,9 @@
     {
       "id": "sentence-not-short-or-clear",
       "name": "Write short and clear sentences",
-      "message": "Check that this sentence carries one instruction or one topic.",
+      "message": "sentence carries more than one instruction or topic: {match} -- a reader can do one and miss the other. Give each its own sentence or step",
+      "what": "Checks for a sentence with more than one instruction, in a procedure, or more than one topic, in a description.",
+      "why": "A sentence with two instructions or two topics is easy to misread, and a reader following a procedure can do one action and miss the other.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -67,10 +75,19 @@
       "examples": [
         {
           "bad": "To rotate the signing key, first revoke the old key in the console, then generate a replacement and update every service that reads it, and finally delete the old secret.",
-          "good": "Rotate the signing key as follows: 1. Revoke the old key in the console. 2. Generate a replacement key. 3. Update every service that reads the key. 4. Delete the old secret."
+          "good": "To rotate the signing key:\n\n1. Revoke the old key in the console.\n2. Generate a replacement key.\n3. Update every service that reads the key.\n4. Delete the old secret."
+        },
+        {
+          "bad": "Install the agent, which also collects metrics for billing.",
+          "good": "Install the agent.",
+          "note": "The billing metrics move to the billing section."
+        },
+        {
+          "bad": "Set the region and note that pricing differs by region.",
+          "good": "Set the region. Pricing differs by region."
         }
       ],
-      "fix": "Split the sentence into one instruction or topic per sentence.",
+      "fix": "Give each related instruction its own sentence, and use a numbered list when the instructions are a sequence. Move an unrelated topic to the section where it belongs. Write it the way that fits. Don't copy one shape.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -82,7 +99,9 @@
     {
       "id": "complex-text-not-in-vertical-list",
       "name": "Use a vertical list for complex content",
-      "message": "This sentence carries {value} coordinated items. Use a vertical list.",
+      "message": "sentence carries {value} coordinated items -- inline, the reader can't scan or check them. Use a vertical list",
+      "what": "Flags a sentence that lists four or more items inline.",
+      "why": "A run of four or more items in one sentence hides each item, while a vertical list lets the reader scan them and check each one off.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -103,10 +122,18 @@
       "examples": [
         {
           "bad": "The manifest sets the image tag, the replica count, the resource limits, the liveness probe, and the service account.",
-          "good": "The manifest sets these values:\n- The image tag\n- The replica count\n- The resource limits\n- The liveness probe\n- The service account"
+          "good": "The manifest sets these values:\n\n- The image tag\n- The replica count\n- The resource limits\n- The liveness probe\n- The service account"
+        },
+        {
+          "bad": "Supported formats are CSV, TSV, JSON, NDJSON and Parquet.",
+          "good": "Supported formats:\n\n- CSV\n- TSV\n- JSON\n- NDJSON\n- Parquet"
+        },
+        {
+          "bad": "Each region has a name, an endpoint, a default zone and a quota.",
+          "good": "| Region | Endpoint | Default zone | Quota |\n| --- | --- | --- | --- |\n| eu-west | eu.example.com | eu-west-1a | 100 |"
         }
       ],
-      "fix": "Convert the coordinated series into a vertical list.",
+      "fix": "Move the items into a vertical list under a short lead-in. When the items have attributes, a table may fit better.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -118,7 +145,9 @@
     {
       "id": "missing-connector-between-related-sentences",
       "name": "Connect related sentences",
-      "message": "Check whether these two sentences need a connecting word.",
+      "message": "related sentences with no connector: {match} -- the reader must guess the relation. Add the word that names it",
+      "what": "Checks for two related sentences with no word naming how they relate.",
+      "why": "With no connector, the reader has to guess whether it's a cause, a sequence or a contrast, and a wrong guess changes the meaning.",
       "severity": "suggestion",
       "scope": "paragraph",
       "text_type": "descriptive",
@@ -129,10 +158,18 @@
       "examples": [
         {
           "bad": "The runner rejects the manifest. The image tag is missing.",
-          "good": "The runner rejects the manifest, because the image tag is missing."
+          "good": "The runner rejects the manifest because the image tag is missing."
+        },
+        {
+          "bad": "Drain the node. Upgrade the kernel.",
+          "good": "Drain the node, then upgrade the kernel."
+        },
+        {
+          "bad": "The cache is fast. It isn't durable.",
+          "good": "The cache is fast, but it loses data on restart."
         }
       ],
-      "fix": "Add a connecting word or phrase that names the relation.",
+      "fix": "Add the word or phrase that names the relation, such as because, then, so or but.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -144,7 +181,9 @@
     {
       "id": "missing-article-or-determiner",
       "name": "Use an article or a demonstrative before a noun",
-      "message": "Missing article before \"{match}\".",
+      "message": "missing article before \"{match}\" -- the reader can't tell which one is meant. Add the, a, this or these",
+      "what": "Flags a listed noun with no article, in headline style.",
+      "why": "A noun with no article reads like a label. A non-native reader or a translator can't tell whether it means one specific thing or the thing in general.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -184,22 +223,10 @@
         },
         {
           "bad": "Restart cache before you deploy.",
-          "good": "The cache needs care."
-        },
-        {
-          "bad": "Restart index after the schema changes.",
-          "good": "This index is stale after the schema changes."
-        },
-        {
-          "bad": "Note worker throughput.",
-          "good": "Each worker restarts after you edit its config."
-        },
-        {
-          "bad": "Restart runner after the build fails.",
-          "good": "Our runner restarts after the build fails."
+          "good": "Restart the cache before you deploy."
         }
       ],
-      "fix": "Add \"the\", \"a\", \"an\", \"this\", or \"these\" before the noun.",
+      "fix": "Add the article or demonstrative that says which one you mean.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

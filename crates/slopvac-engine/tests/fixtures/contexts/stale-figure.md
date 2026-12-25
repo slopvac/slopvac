@@ -18,3 +18,9 @@ There are no silver bullets in caching.
 
 <!-- silent: fp, the literal power of a unit -->
 The cache unlocks the power button on the panel.
+
+<!-- fires: a former rule example (owner rule review 2026-12-24) -->
+This release unlock the power of your data.
+
+<!-- silent: the rewrite of a former rule example -->
+The release adds nested-input parsing.
