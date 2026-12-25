@@ -138,17 +138,42 @@ impl World {
 
     /// The installed binary, run in the project with per-user directories of the world's own.
     pub(crate) fn slopvac(&self) -> Command {
+        let (set, removed) = self.command_env();
+        let mut cmd = Command::new(cargo_bin!("slopvac")).current_dir(self.project());
+        for (name, value) in set {
+            cmd = cmd.env(name, value);
+        }
+        for var in removed {
+            cmd = cmd.env_remove(var);
+        }
+        cmd
+    }
+
+    /// As [`Self::slopvac`], as a standard command, for a run through the fork fence
+    /// (`FencedCommand::output_fenced`).
+    pub(crate) fn fenced(&self) -> std::process::Command {
+        let (set, removed) = self.command_env();
+        let mut cmd = std::process::Command::new(cargo_bin!("slopvac"));
+        cmd.current_dir(self.project()).envs(set);
+        for var in removed {
+            cmd.env_remove(var);
+        }
+        cmd
+    }
+
+    /// The variables that [`Self::slopvac`] sets, and those it removes.
+    fn command_env(&self) -> (Vec<(&'static str, PathBuf)>, [&'static str; 7]) {
         let home = self.dir.path().join("home");
-        let mut cmd = Command::new(cargo_bin!("slopvac"))
-            .current_dir(self.project())
-            .env("SLOPVAC_NO_UPDATE_CHECK", "1")
-            .env("HOME", &home)
-            .env("XDG_CACHE_HOME", home.join("cache"))
-            .env("XDG_CONFIG_HOME", home.join("config"))
-            .env("XDG_DATA_HOME", home.join("data"))
-            .env("XDG_STATE_HOME", home.join("state"))
-            .env("NO_COLOR", "1");
-        for var in [
+        let set = vec![
+            ("SLOPVAC_NO_UPDATE_CHECK", PathBuf::from("1")),
+            ("XDG_CACHE_HOME", home.join("cache")),
+            ("XDG_CONFIG_HOME", home.join("config")),
+            ("XDG_DATA_HOME", home.join("data")),
+            ("XDG_STATE_HOME", home.join("state")),
+            ("NO_COLOR", PathBuf::from("1")),
+            ("HOME", home),
+        ];
+        let removed = [
             "SLOPVAC_OFFLINE",
             "SLOPVAC_LOG",
             "SLOPVAC_CACHE_DIR",
@@ -156,10 +181,8 @@ impl World {
             "CI",
             "FORCE_COLOR",
             "CLICOLOR_FORCE",
-        ] {
-            cmd = cmd.env_remove(var);
-        }
-        cmd
+        ];
+        (set, removed)
     }
 
     /// Sync the plugin in place and record the user's trust in it.

@@ -17,6 +17,8 @@ use crate::review_plugin;
 
 use std::fs;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
+
 use review_plugin::{World, stderr};
 use rstest::rstest;
 use serde_json::{Value, json};
@@ -525,10 +527,10 @@ fn the_extractor_of_one_config_ends_before_the_next_config_starts(
     fs::write(world.project().join("c/b.docx"), docx("Other words.")).unwrap();
 
     let out = world
-        .slopvac()
+        .fenced()
         .args(command)
         .args(["a.docx", "c/b.docx"])
-        .output()
+        .output_fenced()
         .expect("run");
 
     let err = stderr(&out);
