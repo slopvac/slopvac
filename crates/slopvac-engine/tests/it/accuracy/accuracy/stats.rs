@@ -92,6 +92,13 @@ pub(super) fn human_limit(was_findings: u64, words_then: u64, words_now: u64) ->
     expected + HUMAN_SLACK * expected.max(1.0).sqrt() + 1.0
 }
 
+/// The fewest human-text findings a rule may report before its baseline is stale: the
+/// mirror of [`human_limit`] below the expected count.
+pub(super) fn human_floor(was_findings: u64, words_then: u64, words_now: u64) -> f64 {
+    let expected = expected_human(was_findings, words_then, words_now);
+    expected - HUMAN_SLACK * expected.max(1.0).sqrt() - 1.0
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Metric {
     Recall,
@@ -171,6 +178,9 @@ pub(super) struct Comparison {
     pub(super) uncertain: Vec<Uncertain>,
     /// Rules the run scored and the baseline does not hold.
     pub(super) new_rules: Vec<String>,
+    /// Rates that moved beyond the noise in the improving direction. The baseline no longer
+    /// describes main, so a later regression would hide inside the slack.
+    pub(super) stale: Vec<Regression>,
     /// Rate comparisons (recall, false positives, precision) with enough cases to be gated.
     /// Human-text counts are not included, because every run with words has them.
     pub(super) gated: usize,
@@ -228,20 +238,50 @@ fn compare_counts(
         return;
     };
     out.gated += usize::from(stored);
-    let worse = if metric.direction() > 0 {
-        high < was_rate
+    let (worse, better) = if metric.direction() > 0 {
+        (high < was_rate, low > was_rate)
     } else {
-        low > was_rate
+        (low > was_rate, high < was_rate)
+    };
+    let moved = Regression {
+        rule: rule.to_owned(),
+        metric,
+        was: was_rate,
+        now: Some(now.rate()),
+        bound: Bound::Interval(low, high),
     };
     if worse {
-        out.regressions.push(Regression {
-            rule: rule.to_owned(),
-            metric,
-            was: was_rate,
-            now: Some(now.rate()),
-            bound: Bound::Interval(low, high),
-        });
+        out.regressions.push(moved);
+    } else if better && stored {
+        out.stale.push(moved);
     }
+}
+
+/// Compare the human-text count of one rule with the baseline's, scaled by word count.
+fn compare_human(
+    rule: &str,
+    was_findings: u64,
+    (words_then, words_now): (u64, u64),
+    found: u64,
+    out: &mut Comparison,
+) {
+    let limit = human_limit(was_findings, words_then, words_now);
+    let floor = human_floor(was_findings, words_then, words_now);
+    let found_f = float(found);
+    let (list, bound) = if found_f > limit {
+        (&mut out.regressions, Bound::Limit(limit))
+    } else if found_f < floor {
+        (&mut out.stale, Bound::Limit(floor))
+    } else {
+        return;
+    };
+    list.push(Regression {
+        rule: rule.to_owned(),
+        metric: Metric::HumanFindings,
+        was: expected_human(was_findings, words_then, words_now),
+        now: Some(found_f),
+        bound,
+    });
 }
 
 /// Compare a run with a baseline. `positives` maps a rule to its adjudicated true positives.
@@ -295,19 +335,9 @@ pub(super) fn compare(
             }
         }
         if baseline.human_words > 0 && now.human_words > 0 {
-            let limit = human_limit(was.human_findings, baseline.human_words, now.human_words);
+            let words = (baseline.human_words, now.human_words);
             let found = current.map_or(0, |c| c.human_findings);
-            if float(found) > limit {
-                let expected =
-                    expected_human(was.human_findings, baseline.human_words, now.human_words);
-                out.regressions.push(Regression {
-                    rule: rule.clone(),
-                    metric: Metric::HumanFindings,
-                    was: expected,
-                    now: Some(float(found)),
-                    bound: Bound::Limit(limit),
-                });
-            }
+            compare_human(rule, was.human_findings, words, found, &mut out);
         }
     }
     out
@@ -488,6 +518,42 @@ mod tests {
         #[case] limit: f64,
     ) {
         assert!((human_limit(was, then, now) - limit).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_recall_gain_beyond_the_interval_is_stale_not_a_regression() {
+        // baseline 10/20; now 20/20, interval 0.839 to 1.0, entirely above 0.5.
+        let base = scorecard(0, &[("core:a.b", card(Some(counts(10, 20)), 0))]);
+        let now = scorecard(0, &[("core:a.b", card(Some(counts(20, 20)), 0))]);
+        let result = compare(&base, &now, &BTreeMap::new());
+        assert_eq!(result.regressions.len(), 0);
+        assert_eq!(result.stale.len(), 1);
+        assert_eq!(result.stale[0].metric, Metric::Recall);
+    }
+
+    #[test]
+    fn a_recall_gain_inside_the_interval_is_noise() {
+        let base = scorecard(0, &[("core:a.b", card(Some(counts(10, 20)), 0))]);
+        let now = scorecard(0, &[("core:a.b", card(Some(counts(12, 20)), 0))]);
+        assert_eq!(compare(&base, &now, &BTreeMap::new()).stale.len(), 0);
+    }
+
+    #[rstest]
+    // expected 156, floor 156 - 2 x sqrt(156) - 1 = 130.02: 50 is far below it.
+    #[case::fell_far_below(156, 50, 1)]
+    #[case::inside_the_noise(156, 140, 0)]
+    #[case::grew_instead(50, 156, 0)]
+    fn human_findings_far_below_the_baseline_are_stale(
+        #[case] was: u64,
+        #[case] now: u64,
+        #[case] stale: usize,
+    ) {
+        let base = scorecard(1000, &[("core:a.b", card(None, was))]);
+        let current = scorecard(1000, &[("core:a.b", card(None, now))]);
+        assert_eq!(
+            compare(&base, &current, &BTreeMap::new()).stale.len(),
+            stale
+        );
     }
 
     #[test]
