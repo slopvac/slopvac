@@ -99,10 +99,7 @@ impl<'p> Discovery<'p> {
     fn enclosing_chain(&self, nearest: &Path) -> Vec<Arc<LoadedConfig>> {
         let mut chain = Vec::new();
         let mut current = nearest.to_path_buf();
-        loop {
-            let Some(dir) = current.parent() else {
-                break;
-            };
+        while let Some(dir) = current.parent() {
             if self.is_ceiling(dir) {
                 break;
             }
