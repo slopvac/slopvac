@@ -245,6 +245,12 @@ impl Legacy {
         &self.rules[qid]
     }
 
+    /// What the rule data says about `qid`, or `None` for a rule that 2.x did not have. The
+    /// legacy styles set each such 3.x-only rule off.
+    pub(crate) fn get(&self, qid: &str) -> Option<&RuleInfo> {
+        self.rules.get(qid)
+    }
+
     /// The style layer of a profile.
     pub(crate) fn style(&self, profile: &str) -> &Layer {
         &self.styles[profile_index(profile)]

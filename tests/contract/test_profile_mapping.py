@@ -77,6 +77,28 @@ def test_a_legacy_style_sets_a_3x_category_off(profile, category):
     assert severity == "off", f"{profile}: categories.{category} is {entry!r}, not off"
 
 
+def _core_rule_ids() -> set[str]:
+    core = ROOT / "crates" / "slopvac-plugin-loader" / "core" / "categories"
+    return {
+        f"{category['id']}.{rule['id']}"
+        for path in core.glob("*.json")
+        for category in [json.loads(path.read_text(encoding="utf-8"))]
+        for rule in category["rules"]
+    }
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_legacy_style_sets_every_3x_only_core_rule_off(profile):
+    # Independent of the generator: a shipped core rule that the 2.x catalogue lacks
+    # reported nothing in 2.x, so every legacy style must switch it off.
+    catalogue = ROOT / "crates" / "slopvac-migrate" / "data" / "legacy" / "catalogue.toml"
+    legacy = set(tomllib.loads(catalogue.read_text(encoding="utf-8"))["rules"])
+    added = _core_rule_ids() - legacy
+    assert added, "the catalogue holds no 3.x-only core rule"
+    rules = _style(profile).get("rules", {})
+    assert {r: rules.get(r) for r in sorted(added)} == dict.fromkeys(sorted(added), "off")
+
+
 @pytest.mark.parametrize(
     ("profile", "level"),
     [("strict", "error"), ("normal", "suggestion"), ("relaxed", "off")],
