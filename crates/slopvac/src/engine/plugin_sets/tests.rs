@@ -12,7 +12,7 @@ use std::sync::Arc;
 use slopvac_config::{Discovery, LoadedConfig, UpgradeHelp};
 use slopvac_plugin_loader::Limits;
 
-use super::{ConfigKey, MAX_PLUGIN_SETS, PluginSets, SetKey};
+use super::{ConfigKey, MAX_LIVE_HOSTS, MAX_PLUGIN_SETS, PluginSets, SetKey, check_live_hosts};
 use crate::env::MapEnv;
 use crate::rule_catalog::{Catalog, Purpose, loads, test_seam, test_trust};
 
@@ -420,4 +420,17 @@ fn the_shown_set_takes_the_digest_of_the_loaded_lock() {
 fn data_of(error: &crate::errors::CliError) -> serde_json::Value {
     let notice = crate::engine::failure_notice(error, Path::new("/"));
     serde_json::to_value(notice).unwrap()["data"].clone()
+}
+
+#[test]
+fn a_config_past_the_plugin_hosts_limit_is_refused_before_any_start() {
+    assert!(check_live_hosts(None, MAX_LIVE_HOSTS).is_ok());
+
+    let err = check_live_hosts(None, MAX_LIVE_HOSTS + 1).unwrap_err();
+
+    assert_eq!(err.code, "config-budget-exceeded");
+    let data = data_of(&err);
+    assert_eq!(data["budget"], "plugin-hosts", "{data}");
+    assert_eq!(data["limit"], MAX_LIVE_HOSTS, "{data}");
+    assert_eq!(data["path"], "slopvac.toml", "{data}");
 }

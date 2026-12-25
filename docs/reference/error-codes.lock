@@ -228,6 +228,7 @@ cli-panic text
 cli-panic-at text
 cli-panic-backtrace text
 cli-panic-backtrace-note text
+cli-plugin-hosts-exceeded text
 cli-plugin-sets-exceeded text
 cli-plugins-author-output-failed text
 cli-plugins-author-problem text

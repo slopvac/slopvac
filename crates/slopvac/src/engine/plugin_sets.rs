@@ -455,6 +455,49 @@ impl PluginSets {
     }
 }
 
+/// The code plugins whose hooks one config may route for `lint`, each with its own host
+/// process. Provisional: task M4 of the per-file config design measures it on the slice-4
+/// branch and sets the value before 3.0.0.
+pub(crate) const MAX_LIVE_HOSTS: usize = 8;
+
+/// `config-budget-exceeded` with `data.budget = "plugin-hosts"` when `config` routes the hooks
+/// of more than [`MAX_LIVE_HOSTS`] code plugins, `routed` of them, before any of them is
+/// checked or started.
+pub(crate) fn check_live_hosts(
+    config: Option<&LoadedConfig>,
+    routed: usize,
+) -> Result<(), CliError> {
+    if routed <= MAX_LIVE_HOSTS {
+        return Ok(());
+    }
+    let shown = config.map_or_else(|| "slopvac.toml".to_owned(), shown_nearest);
+    let message = EngineMessage::PluginHostsExceeded {
+        path: shown.clone(),
+        limit: MAX_LIVE_HOSTS,
+        routed,
+    };
+    Err(CliError::new(
+        "config-budget-exceeded",
+        slopvac_sanitize::line(&slopvac_messages::render(&message)),
+    )
+    .with_data(slopvac_model::NoticeData::config_budget_exceeded(
+        "plugin-hosts",
+        MAX_LIVE_HOSTS as u64,
+        &shown,
+    )))
+}
+
+/// The report label of the nearest config file of `config` (see [`config_file`]).
+fn shown_nearest(config: &LoadedConfig) -> String {
+    let nearest = config_file(config);
+    config
+        .files
+        .iter()
+        .zip(config.file_labels())
+        .find(|(file, _)| file.resolved.as_deref() == Some(nearest.as_path()))
+        .map_or_else(|| "slopvac.toml".to_owned(), |(_, label)| label)
+}
+
 /// The refusal of a config past [`MAX_PLUGIN_SETS`], naming its config file `shown`.
 fn plugin_sets_exceeded(shown: &str) -> CliError {
     let message = EngineMessage::PluginSetsExceeded {

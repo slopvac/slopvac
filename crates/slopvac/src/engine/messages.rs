@@ -110,6 +110,21 @@ pub(crate) enum EngineMessage {
         #[count]
         limit: usize,
     },
+    /// A config that routes more code plugins than one config may. The error carries the code
+    /// `config-budget-exceeded` with `data.budget = "plugin-hosts"`.
+    #[code("cli-plugin-hosts-exceeded")]
+    #[text(
+        "{path}: not linted, a config routes the hooks of at most {limit} code plugins and this config routes {routed}"
+    )]
+    PluginHostsExceeded {
+        /// The config file, as shown.
+        path: String,
+        /// The limit of code plugins that one config routes.
+        #[count]
+        limit: usize,
+        /// The code plugins this config routes.
+        routed: usize,
+    },
     /// What is wrong with the `slopvac:` block of a document: the place and the key path.
     #[code("cli-block-error")]
     #[text("{shown}:{line}:{column}: {pointer}")]
