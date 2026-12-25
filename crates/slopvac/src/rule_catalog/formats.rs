@@ -259,6 +259,8 @@ impl std::fmt::Debug for Routing {
             .field("extractors", &self.extractors.len())
             .field("reporter", &self.reporter)
             .field("fixers", &self.fixers.entries.len())
+            .field("hosts", &self.hosts.len())
+            .field("budget", &self.budget.as_ref().map(|b| b.breach()))
             .finish()
     }
 }
@@ -523,7 +525,7 @@ fn unclaimed(mapped: &Mapped, claimants: &[&Claimant]) -> CliError {
 
 /// The reporter that `--format plugin:<plugin>:<hook>` selects, with its options, when its
 /// plugin has a host.
-fn reporter(map: &FormatMap, hosts: &BTreeMap<String, Arc<PluginHost>>) -> Option<Reporter> {
+fn reporter(map: &FormatMap, hosts: &Hosts) -> Option<Reporter> {
     let selected = map.reporter.as_ref()?;
     let host = hosts.get(&selected.plugin)?;
     let options = map.config().map_or_else(
@@ -549,6 +551,9 @@ fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
     }
 }
 
+/// The host of each plugin of a run's routes, by plugin id.
+type Hosts = BTreeMap<String, Arc<PluginHost>>;
+
 /// One host for each plugin that a route of the run reaches through `lint`, after its
 /// preflight: the routes of a plugin share its host, so it starts once per run at most. Every
 /// host draws on one whole-run output budget, so what all plugins of the run send is bounded
@@ -561,7 +566,7 @@ fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
 fn hosts(
     map: &FormatMap,
     preflight: &dyn Fn(&str) -> Result<ExpectedLaunch, CliError>,
-) -> Result<(BTreeMap<String, Arc<PluginHost>>, Arc<RunBudget>), CliError> {
+) -> Result<(Hosts, Arc<RunBudget>), CliError> {
     let mut routed: BTreeMap<String, Vec<(slopvac_plugins::HookKind, String)>> = BTreeMap::new();
     let every = map.routes();
     for route in every

@@ -1217,7 +1217,7 @@ pub(crate) fn finished(
 
 /// The code of a request to a plugin that the run shut down.
 fn shut_down_code() -> &'static str {
-    PluginError::Usage(String::new().into()).slopvac_code()
+    PluginError::Usage(String::new()).slopvac_code()
 }
 
 impl Drop for PluginHost {

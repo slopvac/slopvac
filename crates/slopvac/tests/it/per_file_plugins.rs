@@ -743,11 +743,14 @@ fn a_selector_of_a_failed_set_leaves_the_other_inputs_linted() {
 /// A config whose `[[plugins]]` list `p0` to `p{n-1}`, none of them locked or installed, with
 /// `hooks`, the text of its `[hooks]` table.
 fn routed_config(n: usize, hooks: &str) -> String {
+    use std::fmt::Write as _;
     let mut text = String::from("schema_version = 3\n");
     for i in 0..n {
-        text.push_str(&format!(
+        write!(
+            text,
             "[[plugins]]\nid = \"p{i}\"\nsource = \"plugins/p{i}\"\n"
-        ));
+        )
+        .unwrap();
     }
     text.push_str("[hooks]\n");
     text.push_str(hooks);
