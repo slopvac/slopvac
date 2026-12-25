@@ -81,6 +81,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^(dist-workspace\.toml|Cargo\.toml|crates/[^/]+/Cargo\.toml|tests/test_dist_builds\.py)$
+      # Every scripts/generated.py entry, in every group, names a script, inputs and outputs that
+      # exist. A commit that deletes a generator or its output can leave an entry that fails only
+      # when its group runs, so the hook runs on every commit. It reads the manifest only.
+      - id: generated-manifest
+        name: generated manifest paths
+        entry: uvx --from pytest==9.2.0 pytest -p no:cacheprovider -q tests/test_generated_manifest.py
+        language: system
+        pass_filenames: false
+        always_run: true
       # The offline CI tier contracts: the static shape of the ci, ci-pr and nightly nextest
       # filters, the heavy legs' nightly steps, the coverage tiers, the ci-workflows checkout
       # of test-tools, the CodSpeed profile and the toolchain bootstrap order of every job.

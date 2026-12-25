@@ -260,15 +260,6 @@ ENTRIES: tuple[Entry, ...] = (
                 ("crates/slopvac-engine/tests/fixtures/fix-parity.json",),
             ),
             (
-                "engine-locale",
-                "crates/slopvac-engine/tests/fixtures/generate_locale.py",
-                (),
-                (
-                    "crates/slopvac-engine/tests/fixtures/locale-parity.json",
-                    "crates/slopvac-engine/data/locale-variants.json",
-                ),
-            ),
-            (
                 "engine-title-case",
                 "crates/slopvac-engine/tests/fixtures/generate_title_case.py",
                 (),
