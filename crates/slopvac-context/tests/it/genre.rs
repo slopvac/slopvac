@@ -89,6 +89,26 @@ fn adr_path_detects_a_decision_record() {
     );
 }
 
+fn score(r: &slopvac_context::GenreResult, id: &str) -> f64 {
+    r.scores.iter().find(|(g, _)| g == id).unwrap().1
+}
+
+/// `internal` also reads the `adr/` path and adds its `Status` heading, so the record's path
+/// signal must outweigh both.
+#[test]
+fn an_adr_path_outranks_internal_with_one_of_its_headings() {
+    let r = resolve(
+        "docs/adr/0001.md",
+        "# T\n\n## Status\n\nAccepted.\n\nThis ADR records the choice.\n",
+    );
+    assert_eq!(
+        (r.id.as_str(), r.source),
+        ("decision-record", GenreSource::Detected)
+    );
+    assert!((score(&r, "internal") - 4.5).abs() < f64::EPSILON);
+    assert!((score(&r, "decision-record") - 5.0).abs() < f64::EPSILON);
+}
+
 #[test]
 fn a_madr_document_is_a_decision_record_wherever_it_lives() {
     let r = resolve("notes-on-db.md", MADR);

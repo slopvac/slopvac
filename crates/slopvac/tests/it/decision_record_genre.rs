@@ -1,11 +1,14 @@
 //! The `decision-record` genre reaches the lint report: detection by path and by MADR and
-//! log4brains headings, and a level map that lowers the rules a record breaks by purpose.
+//! log4brains headings, a level map that lowers the rules a record breaks by purpose, and
+//! the explicit genre sources that still beat detection. Each run lints a whole tree, so the
+//! file starts the binary once per config.
 #![allow(
     clippy::unwrap_used,
     clippy::panic,
     reason = "test code: a panic is a failed test"
 )]
 
+use std::collections::BTreeMap;
 use std::fs;
 
 use serde_json::Value;
@@ -16,17 +19,28 @@ const MADR: &str = "# Use Postgres\n\n## Context and Problem Statement\n\nA choi
 
 const TRIPS: &str = "The parser previously ran 3 subprocesses. We refactored it per the spec.\n";
 
+const COMMIT: &str = "The retry loop landed in commit 3f9a2c1 after the outage.\n";
+
+/// An ordinary ADR: the `adr/` path, one heading that `internal` also reads, and the bare
+/// abbreviation that `internal-refs` reports outside a record.
+const STATUS_ADR: &str = "# T\n\n## Status\n\nAccepted.\n\nThis ADR records the choice.\n";
+
+const ADR_PATH: &str = "docs/adr/0001.md";
+
 const HISTORY_NARRATION: &str = "core:docs-discipline.history-narration";
 const HISTORY_REF: &str = "core:docs-discipline.history-internal-reference";
 const INTERNAL_REFS: &str = "core:docs-discipline.internal-refs";
 const IMPLEMENTATION_LEAK: &str = "core:prose-scope.implementation-leak";
 
-fn linted(name: &str, text: &str) -> Value {
+/// Lint `files` under `config` in one run; the report documents keyed by path.
+fn lint_tree(config: &str, files: &[(&str, &str)]) -> BTreeMap<String, Value> {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
-    let path = dir.path().join(name);
-    fs::create_dir_all(path.parent().unwrap()).unwrap();
-    fs::write(&path, text).unwrap();
+    fs::write(dir.path().join("slopvac.toml"), config).unwrap();
+    for (name, text) in files {
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, text).unwrap();
+    }
     let mut cmd = Command::new(cargo_bin!("slopvac"))
         .current_dir(dir.path())
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
@@ -40,11 +54,19 @@ fn linted(name: &str, text: &str) -> Value {
         cmd = cmd.env_remove(var);
     }
     let output = cmd
-        .args(["lint", "--format", "json", name])
+        .args(["lint", "--format", "json"])
+        .args(files.iter().map(|(name, _)| *name))
         .output()
         .unwrap();
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    report["documents"][0].clone()
+    let documents: BTreeMap<String, Value> = report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| (d["path"].as_str().unwrap().to_string(), d.clone()))
+        .collect();
+    assert_eq!(documents.len(), files.len(), "{report}");
+    documents
 }
 
 fn levels<'a>(document: &'a Value, rule: &str) -> Vec<&'a str> {
@@ -57,57 +79,110 @@ fn levels<'a>(document: &'a Value, rule: &str) -> Vec<&'a str> {
         .collect()
 }
 
-#[test]
-fn a_decision_record_lowers_the_rules_it_breaks_by_purpose() {
-    let document = linted("docs/adr/0001-choice.md", TRIPS);
-    assert_eq!(document["genre"]["id"], "decision-record", "{document}");
-    assert_eq!(
-        levels(&document, HISTORY_NARRATION),
-        ["suggestion"],
-        "{document}"
-    );
-    assert_eq!(
-        levels(&document, IMPLEMENTATION_LEAK),
-        ["suggestion"],
-        "{document}"
-    );
-    assert!(levels(&document, INTERNAL_REFS).is_empty(), "{document}");
+/// The genre id, its source and the levels of the four rules the genre sets, in the order
+/// history-narration, history-internal-reference, internal-refs, implementation-leak.
+type Outcome<'a> = (&'a str, &'a str, [Vec<&'a str>; 4]);
+
+fn outcome(document: &Value) -> Outcome<'_> {
+    (
+        document["genre"]["id"].as_str().unwrap(),
+        document["genre"]["source"].as_str().unwrap(),
+        [
+            levels(document, HISTORY_NARRATION),
+            levels(document, HISTORY_REF),
+            levels(document, INTERNAL_REFS),
+            levels(document, IMPLEMENTATION_LEAK),
+        ],
+    )
 }
 
 #[test]
-fn the_same_text_keeps_its_levels_in_a_guide() {
-    let document = linted("docs/guide.md", TRIPS);
-    assert_eq!(document["genre"]["id"], "consumer", "{document}");
-    assert_eq!(
-        levels(&document, HISTORY_NARRATION),
-        ["error"],
-        "{document}"
+fn a_decision_record_lowers_the_rules_it_breaks_by_purpose_and_a_guide_keeps_them() {
+    let madr = format!("{MADR}\n{TRIPS}");
+    let docs = lint_tree(
+        "schema_version = 3\n",
+        &[
+            ("docs/adr/0001-choice.md", TRIPS),
+            ("docs/guide.md", TRIPS),
+            ("docs/adr/0002-retry.md", COMMIT),
+            ("docs/retry.md", COMMIT),
+            ("notes.md", &madr),
+            (ADR_PATH, STATUS_ADR),
+            ("docs/status.md", STATUS_ADR),
+        ],
     );
-    assert_eq!(
-        levels(&document, IMPLEMENTATION_LEAK),
-        ["error"],
-        "{document}"
-    );
-    assert_eq!(levels(&document, INTERNAL_REFS), ["error"], "{document}");
+    let lowered = || -> [Vec<&'static str>; 4] {
+        [
+            vec!["suggestion"],
+            vec!["suggestion"],
+            vec![],
+            vec!["suggestion"],
+        ]
+    };
+    let none = || -> [Vec<&'static str>; 4] { [vec![], vec![], vec![], vec![]] };
+    let cases: [(&str, Outcome<'_>); 7] = [
+        (
+            "docs/adr/0001-choice.md",
+            ("decision-record", "detected", lowered()),
+        ),
+        (
+            "docs/guide.md",
+            (
+                "consumer",
+                "default",
+                [vec!["error"], vec!["warning"], vec!["error"], vec!["error"]],
+            ),
+        ),
+        (
+            "docs/adr/0002-retry.md",
+            (
+                "decision-record",
+                "detected",
+                [vec![], vec!["suggestion"], vec![], vec![]],
+            ),
+        ),
+        (
+            "docs/retry.md",
+            (
+                "consumer",
+                "default",
+                [vec![], vec!["warning"], vec![], vec![]],
+            ),
+        ),
+        ("notes.md", ("decision-record", "detected", lowered())),
+        (ADR_PATH, ("decision-record", "detected", none())),
+        (
+            "docs/status.md",
+            (
+                "consumer",
+                "default",
+                [vec![], vec![], vec!["error"], vec![]],
+            ),
+        ),
+    ];
+    for (path, want) in cases {
+        assert_eq!(outcome(&docs[path]), want, "{path}: {}", docs[path]);
+    }
 }
 
+/// Front matter and a `[[genres]]` block still pick the genre of a file on the `adr/` path
+/// that detection would make a decision record, and the picked genre keeps `internal-refs`.
 #[test]
-fn a_decision_record_reports_a_commit_reference_as_a_suggestion() {
-    let text = "The retry loop landed in commit 3f9a2c1 after the outage.\n";
-    let record = linted("docs/adr/0002-retry.md", text);
-    assert_eq!(levels(&record, HISTORY_REF), ["suggestion"], "{record}");
-    let guide = linted("docs/guide.md", text);
-    assert_eq!(levels(&guide, HISTORY_REF), ["warning"], "{guide}");
-}
-
-#[test]
-fn a_madr_document_outside_adr_directories_takes_the_genre_and_its_levels() {
-    let text = format!("{MADR}\n{TRIPS}");
-    let document = linted("notes.md", &text);
-    assert_eq!(document["genre"]["id"], "decision-record", "{document}");
-    assert_eq!(
-        levels(&document, HISTORY_NARRATION),
-        ["suggestion"],
-        "{document}"
+fn front_matter_and_a_genres_block_beat_the_adr_path() {
+    let front = format!("---\nslopvac:\n  v: 3\n  genre: consumer\n---\n{STATUS_ADR}");
+    let by_front_matter = lint_tree("schema_version = 3\n", &[(ADR_PATH, &front)]);
+    let by_block = lint_tree(
+        &format!(
+            "schema_version = 3\n\n[[genres]]\nfiles = [\"{ADR_PATH}\"]\ngenre = \"consumer\"\n"
+        ),
+        &[(ADR_PATH, STATUS_ADR)],
     );
+    for (docs, source) in [(by_front_matter, "explicit"), (by_block, "explicit")] {
+        let document = &docs[ADR_PATH];
+        assert_eq!(
+            outcome(document),
+            ("consumer", source, [vec![], vec![], vec!["error"], vec![]]),
+            "{document}"
+        );
+    }
 }
