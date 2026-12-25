@@ -3,7 +3,8 @@
 `crates/slopvac-plugin-loader/core/categories` holds the converted core rules, and
 `crates/slopvac-rules/tests/fixtures` holds the recorded spans (`pattern-parity.json`) and
 the token cover. The 2.x generator that recorded the spans is gone; to record them again,
-check out the `slopvac-2x-oracle-final` tag (see `crates/slopvac-rules/tests/fixtures/README.md`).
+check out the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6` (tag alias `slopvac-2x-oracle-final`; see
+`tests/golden/v3/README.md`).
 """
 
 from __future__ import annotations

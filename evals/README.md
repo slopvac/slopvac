@@ -241,7 +241,7 @@ The manifest digest does not cover these fields, so a schema 2 file passes the s
 python -m evals run --engine ./target/release/slopvac --config evals/eval.toml --out rust.json
 ```
 
-The Python reference is retired, and `evals run --engine python` exits 2 and runs nothing. Its results are the recorded baselines under `evals/baselines/`; the `slopvac-2x-oracle-final` tag runs it.
+The Python reference is retired, and `evals run --engine python` exits 2 and runs nothing. Its results are the recorded baselines under `evals/baselines/`; the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6` runs it (tag alias `slopvac-2x-oracle-final`).
 
 ### Results
 

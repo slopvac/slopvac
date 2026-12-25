@@ -1,6 +1,6 @@
 # Golden suite v3
 
-This suite fixes what a slopvac 3.0 binary must reproduce. The 2.x package is no longer in the tree: every 2.x expectation here is recorded data, from the `slopvac-2x-oracle-final` tag. Three modes share one set of inputs and one projection of the lint report.
+This suite fixes what a slopvac 3.0 binary must reproduce. The 2.x package is no longer in the tree: every 2.x expectation here is recorded data, from the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6`. Three modes share one set of inputs and one projection of the lint report.
 
 | Mode | Candidate configuration | Expectation |
 | --- | --- | --- |
@@ -68,8 +68,8 @@ Each run of a binary has a process exit status and a summary that the document g
 
 The expectations in `parity/`, `runs/` and `tests/contract/fixtures/profile_mapping_2x.json` came from the 2.x reference, a hybrid of the 2.x CLI that ran the metric and text-type rules in the native engine. They were recorded with `scripts/contract/golden.py record` and the hybrid launcher `scripts/contract/golden_reference.py` of the last tree that held the 2.x package. That tree is the oracle pin:
 
-- tag: `slopvac-2x-oracle-final`
 - commit: `af28bb8735a57e119015caf877326eb151eeecf6`
+- tag: `slopvac-2x-oracle-final`, a convenience alias for the commit, created when the 2.x package was retired
 
 The `v2.18.1` release tag holds neither `golden.py` nor the launcher, and its rule data differs, so it cannot record these files. Nothing in this tree runs the reference. To record a result again, check out the oracle commit in a worktree, with Vale 3.24.0 on `PATH`:
 
@@ -80,7 +80,7 @@ uv sync --locked --extra dev
 uv run --no-sync python scripts/contract/golden.py record
 ```
 
-Copy only the recorded data back, and say in the pull request why the data moved. `tests/test_oracle_pin.py` fails when the commit is not an ancestor of the checkout, or when the tag names another commit. A 2.x security fix, if one is ever needed, branches from the `v2.18.1` tag.
+Copy only the recorded data back, and say in the pull request why the data moved. Use the commit: it resolves in any clone with full history, with or without the tag. `tests/test_oracle_pin.py` fails when the commit is not an ancestor of the checkout, lacks either recording tool, or when the tag exists and names another commit. The `changes` job of `test.yml` has full history and runs the same check with `scripts/ci/oracle_pin.py`. A 2.x security fix, if one is ever needed, branches from the `v2.18.1` tag.
 
 ## Approved changes
 

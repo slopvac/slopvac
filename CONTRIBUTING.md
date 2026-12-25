@@ -46,7 +46,7 @@ A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-confi
 
 Run `task generated -- --write` to regenerate without the check. A generator owns its output directory, so a file that no generator writes any more shows up as a deletion.
 
-The fixtures that record what the 2.x implementation did are not in that check: the package is gone, and the data is fixed at the `slopvac-2x-oracle-final` tag.
+The fixtures that record what the 2.x implementation did are not in that check: the package is gone, and the data is fixed at the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6` (tag alias `slopvac-2x-oracle-final`, see `tests/golden/v3/README.md`).
 
 A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run `task sync-release-please` too. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
 
