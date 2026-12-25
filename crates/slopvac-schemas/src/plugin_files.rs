@@ -281,9 +281,10 @@ struct Locked {
     /// of them.
     #[schemars(with = "String", transform = lock_source, extend("maxLength" = LOCK_SOURCE_CAP))]
     source: String,
-    /// The content digest. A path source has none: the lock pins the path alone. A lock written
-    /// before that can still hold one for a path source, and the reader ignores it for a
-    /// directory. Every other source needs it.
+    /// The content digest. A path source that names a project directory has none: the lock pins
+    /// the path alone. A path source that names an archive file pins the digest of the file. A
+    /// lock written before that can still hold a digest for a directory, and no load checks the
+    /// directory against it. An `oci`, `https` or `git` source needs it.
     #[schemars(transform = absent_not_null)]
     digest: Option<Digest>,
     /// Present when the host verified a minisign signature.
