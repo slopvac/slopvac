@@ -88,6 +88,9 @@ pub struct LintRequest {
     /// `--format plugin:<plugin>:<hook>`: the reporter that renders the report. The run checks
     /// it before it lints any document.
     pub reporter: Option<crate::output::PluginFormat>,
+    /// The `mode` entry of this run, resolved once by the CLI. `--explain-config` shows it for
+    /// every input instead of the `mode` of the config nearest to that input.
+    pub run_mode: Option<slopvac_config::Explained>,
 }
 
 /// The result of one run.
@@ -807,7 +810,7 @@ impl Explainer<'_> {
             return;
         }
         let explained = crate::explain_label::ShownSettings::new(
-            lint_settings::explain(&resolved, catalog),
+            lint_settings::explain(&resolved, catalog, self.request.run_mode.as_ref()),
             config,
         );
         let root = redact::shown_path(&config.root, &self.request.root);
@@ -3674,6 +3677,7 @@ mod read_tests {
             diff_scope: None,
             upgrade: slopvac_config::UpgradeHelp::default(),
             reporter: None,
+            run_mode: None,
         }
     }
 
@@ -4104,6 +4108,7 @@ mod fix_tests {
             diff_scope: None,
             upgrade: slopvac_config::UpgradeHelp::default(),
             reporter: None,
+            run_mode: None,
         };
         let engine = Engine::new(
             Vec::new(),

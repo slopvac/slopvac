@@ -149,24 +149,11 @@ impl RunMode {
         (mode, origin, entry)
     }
 
-    /// Run `f`, with every `--explain-config` entry of `mode` in it showing this run's mode and
-    /// where it came from, not the value of the config nearest to the input.
-    pub fn explaining<R>(&self, f: impl FnOnce() -> R) -> R {
-        struct Restore(Option<slopvac_config::Explained>);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                RUN_MODE_ENTRY.with(|cell| *cell.borrow_mut() = self.0.take());
-            }
-        }
-        let _restore = Restore(RUN_MODE_ENTRY.with(|cell| cell.replace(Some(self.entry.clone()))));
-        f()
+    /// The `--explain-config` entry of `mode` that every input of the run shows, not the value
+    /// of the config nearest to the input.
+    pub(crate) fn entry(&self) -> &slopvac_config::Explained {
+        &self.entry
     }
-}
-
-thread_local! {
-    /// The `mode` entry that [`explain`] shows, set by [`RunMode::explaining`].
-    static RUN_MODE_ENTRY: std::cell::RefCell<Option<slopvac_config::Explained>> =
-        const { std::cell::RefCell::new(None) };
 }
 
 fn mode_entry(mode: slopvac_engine::Mode, source: ConfigSource) -> slopvac_config::Explained {
@@ -1170,15 +1157,17 @@ pub fn genre_assignments(config: &LoadedConfig) -> Vec<GenreAssignment> {
 /// key that names no entry, or more than one, keeps its own spelling, the one of the
 /// contribution that won. A shipped preset's bare keys load as `core:<key>` (see
 /// `qualified_to_core`); when such a key names no entry it shows as the preset's author wrote it.
-pub(crate) fn explain(resolved: &Resolved, catalog: &Catalog) -> Vec<slopvac_config::Explained> {
+pub(crate) fn explain(
+    resolved: &Resolved,
+    catalog: &Catalog,
+    run_mode: Option<&slopvac_config::Explained>,
+) -> Vec<slopvac_config::Explained> {
     let mut explained = explain_layers(resolved, catalog);
-    RUN_MODE_ENTRY.with(|cell| {
-        if let Some(run) = cell.borrow().as_ref()
-            && let Some(entry) = explained.iter_mut().find(|e| e.path == "mode")
-        {
-            *entry = run.clone();
-        }
-    });
+    if let Some(run) = run_mode
+        && let Some(entry) = explained.iter_mut().find(|e| e.path == "mode")
+    {
+        *entry = run.clone();
+    }
     add_profile_thresholds(&mut explained);
     explained
 }
@@ -2119,7 +2108,7 @@ pub(crate) mod tests {
             &DocumentLayers::default(),
             presets(),
         );
-        explain(&resolved, rules)
+        explain(&resolved, rules, None)
             .into_iter()
             .map(|e| e.path)
             // The core layer sets every STE category off; those entries are not under test.
@@ -2174,7 +2163,7 @@ pub(crate) mod tests {
             &DocumentLayers::default(),
             presets(),
         );
-        explain(&resolved, rules)
+        explain(&resolved, rules, None)
     }
 
     // `explain` and `lint` read one value for a key that one layer spells both ways, in either

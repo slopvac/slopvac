@@ -1712,6 +1712,7 @@ fn lint_request(
         diff_scope: resolved.diff_scope,
         upgrade: resolved.upgrade,
         reporter: output::plugin_format(m),
+        run_mode: Some(resolved.mode.entry().clone()),
     }
 }
 
@@ -1768,10 +1769,9 @@ fn lint_with(
     }
     let root = std::env::current_dir().unwrap_or_default();
     log_inputs(&targets, stdin.is_some(), &root);
-    let run_mode = resolved.mode.clone();
     let request = lint_request(m, resolved, console, (root, targets), (plan, stdin));
     if m.get_flag("explain-config") {
-        let explained = run_mode.explaining(|| linter.explain_config(&request));
+        let explained = linter.explain_config(&request);
         return deliver_explained(m, explained, console, out, err_out);
     }
     let mut outcome = linter.lint(&request);
