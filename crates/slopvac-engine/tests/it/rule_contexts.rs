@@ -195,8 +195,16 @@ fn every_context_fixture_case_holds() {
     let fixtures = fixtures();
     assert!(!fixtures.is_empty());
     let mut failures = Vec::new();
+    // Building the core engine dominates the run, so the fixtures that use it unchanged share one.
+    let shared = core_engine();
     for fixture in &fixtures {
-        let engine = engine_for(fixture);
+        let own;
+        let engine = if fixture.synthetic.is_none() && fixture.terms.is_empty() {
+            &shared
+        } else {
+            own = engine_for(fixture);
+            &own
+        };
         for case in &fixture.cases {
             let doc = engine
                 .lint(&Input::markdown("a.md", &case.document))
