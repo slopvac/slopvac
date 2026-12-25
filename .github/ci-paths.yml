@@ -11,6 +11,10 @@ code:
   - '.github/workflows/**'
   - '.github/action-fixtures/**'
   - 'CLA.md'
+  # tests/test_github_templates.py couples the PR template and the issue forms to CONTRIBUTING.md.
+  - 'CONTRIBUTING.md'
+  - '.github/PULL_REQUEST_TEMPLATE.md'
+  - '.github/ISSUE_TEMPLATE/**'
   - 'pyproject.toml'
   - 'uv.lock'
   - 'packages/slopvac-lint/pyproject.toml'
@@ -89,6 +93,10 @@ py-tools:
   - '.config/nextest.toml'
   - '.github/action-fixtures/**'
   - 'CLA.md'
+  # tests/test_github_templates.py couples the PR template and the issue forms to CONTRIBUTING.md.
+  - 'CONTRIBUTING.md'
+  - '.github/PULL_REQUEST_TEMPLATE.md'
+  - '.github/ISSUE_TEMPLATE/**'
   - 'pyproject.toml'
   - 'uv.lock'
   - 'mise.toml'

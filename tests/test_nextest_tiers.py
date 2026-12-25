@@ -16,9 +16,8 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from tests.workflow_expr import evaluate
+from tests.workflow_files import load
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())["profile"]
@@ -48,14 +47,6 @@ def parts() -> tuple[str, str, str]:
     """The base, the heavy list and the queue list, read from the `nightly` filter."""
     base, (heavy, queue) = split(PROFILES["nightly"]["default-filter"])
     return base, heavy, queue
-
-
-def load(name: str) -> dict[str, Any]:
-    loader = yaml.BaseLoader((ROOT / ".github" / "workflows" / name).read_text())
-    try:
-        return loader.get_single_data()
-    finally:
-        loader.dispose()
 
 
 def steps_of(workflow: str, job: str) -> dict[str, dict[str, Any]]:

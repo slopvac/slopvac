@@ -12,20 +12,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests import test_install_channels as channels
+from tests.workflow_files import load
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN = re.compile(r"sjors-agentic/ci-workflows/actions/publish-homebrew@([0-9a-f]{40})")
-
-
-def load(name: str) -> dict:
-    loader = yaml.BaseLoader((ROOT / ".github" / "workflows" / name).read_text())
-    try:
-        return loader.get_single_data()
-    finally:
-        loader.dispose()
 
 
 JOB = load("test.yml")["jobs"]["test-tools"]

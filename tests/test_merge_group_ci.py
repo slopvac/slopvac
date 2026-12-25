@@ -19,19 +19,14 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-import yaml
 
 from tests.ci_plan_runner import run_plan_outputs
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import render
 from tests.workflow_expr import value as expression_value
+from tests.workflow_files import load
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
-
-
-def load(name: str) -> dict:
-    # BaseLoader keeps `on` a string key instead of the boolean True.
-    return yaml.load((WORKFLOWS / name).read_text(), Loader=yaml.BaseLoader)
 
 
 # --- a typed subset of the Actions expression language -------------------------

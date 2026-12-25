@@ -11,20 +11,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
+
+from tests.workflow_files import load
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 RUST_CACHE = "Swatinem/rust-cache@"
-
-
-def load(name: str) -> dict:
-    # BaseLoader keeps every scalar a string, so `on` stays a key.
-    loader = yaml.BaseLoader((WORKFLOWS / name).read_text())
-    try:
-        return loader.get_single_data()
-    finally:
-        loader.dispose()
 
 
 TEST = load("test.yml")["jobs"]

@@ -32,6 +32,7 @@ from tests.ci_plan_runner import run_plan, run_plan_outputs, unnarrowed_mode
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import render, run_jobs
 from tests.workflow_expr import value as expression_value
+from tests.workflow_files import load
 
 pytest_plugins = ["real_binary"]  # the real-binary fixtures
 
@@ -46,10 +47,6 @@ GATE_NEEDS = JOBS["ci-gate"]["needs"]
 PLAN_KEYS = set(GATE_NEEDS) - {"changes"}
 # The shared workflows test.yml calls, pinned to one ci-workflows release.
 SHARED = "sjors-agentic/ci-workflows/.github/workflows/"
-
-
-def load(name: str) -> dict:
-    return yaml.load((WORKFLOWS / name).read_text(), Loader=yaml.BaseLoader)
 
 
 def test_every_path_class_is_a_changes_output_and_vice_versa():
@@ -220,6 +217,20 @@ def test_mise_resolves_the_pins_of_the_directory_the_install_runs_in(tmp_path):
 def test_code_class_runs_the_cla_text_test(path):
     # tests/test_cla_text.py hashes CLA.md, so a change to the agreement text must run the tests.
     assert in_class("code", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "CONTRIBUTING.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/ISSUE_TEMPLATE/config.yml",
+    ],
+)
+def test_the_github_template_inputs_run_the_tools_lane(path):
+    # tests/test_github_templates.py couples these files, so a docs-only edit must run it.
+    assert in_class("code", path)
+    assert in_class("py-tools", path)
 
 
 @pytest.mark.parametrize(
