@@ -152,3 +152,23 @@ fn the_published_config_schema_refuses_exactly_the_reserved_names_of_the_model()
     }
     assert!(schema.is_valid(&with_name("acme")));
 }
+
+/// The other direction: the names that the published pattern excludes are the model's set and
+/// no others, so a name added to the schema alone, which the model accepts, fails here.
+#[test]
+fn the_published_index_name_pattern_excludes_only_the_reserved_names_of_the_model() {
+    let schema = published("config.schema.json");
+    let pattern = schema["$defs"]["IndexName"]["pattern"].as_str().unwrap();
+    let head = "^(?!(";
+    let tail = ")(?![\\s\\S]))";
+    let excluded = pattern
+        .strip_prefix(head)
+        .and_then(|rest| rest.split_once(tail))
+        .map(|(names, _)| names)
+        .unwrap_or_else(|| panic!("the IndexName pattern changed shape: {pattern}"));
+    let mut got: Vec<&str> = excluded.split('|').collect();
+    got.sort_unstable();
+    let mut want = slopvac_model::RESERVED_NAMESPACES.to_vec();
+    want.sort_unstable();
+    assert_eq!(got, want, "{pattern}");
+}
