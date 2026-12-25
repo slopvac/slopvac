@@ -2030,3 +2030,7 @@ def test_a_base_with_baseline_digests_binds_each_ruling_to_its_transition():
     rebased = based | {"baseline": "sha256:1111111111111111"}
     assert golden.uncited_deltas([based], [based]) == []
     assert golden.uncited_deltas([based], [rebased]) == [rebased]
+    # A committed approval without a digest, rerun after only the baseline moved: derive
+    # drops its reason, so the legacy comparison still reports the new transition.
+    rerun = head | {"reason": golden.DERIVED_REASON, "baseline": "sha256:2222222222222222"}
+    assert golden.uncited_deltas([old], [rerun]) == [rerun]
