@@ -324,10 +324,11 @@ fn publish_of_an_api_over_the_cap_names_the_api_and_opens_no_connection() {
 /// Nothing connected to `listener`: a non-blocking `accept` finds an empty queue (`WouldBlock`),
 /// not a connection and not another error.
 fn assert_no_connection(listener: &std::net::TcpListener) {
-    match listener.accept() {
-        Ok((_, from)) => panic!("publish opened a connection from {from}"),
-        Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock, "{e}"),
-    }
+    let outcome = listener.accept().map(|(_, from)| from);
+    assert!(
+        matches!(&outcome, Err(e) if e.kind() == std::io::ErrorKind::WouldBlock),
+        "publish opened a connection or accept failed: {outcome:?}"
+    );
 }
 
 /// The layout's own record of its repository is not trusted, because the signature does not
