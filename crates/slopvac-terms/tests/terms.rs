@@ -419,6 +419,27 @@ fn a_term_inside_a_hyphenated_compound_is_not_a_whole_word() {
     );
 }
 
+/// A declared term that holds a hyphen is still one whole word: its wrong case with the same
+/// hyphen is flagged, and a compound that holds it is not. Lookup folds case only, so another
+/// separator, such as `Wi Fi`, is not the term.
+#[test]
+fn a_declared_hyphenated_term_is_a_whole_word() {
+    let set = TermSet::new([term("Wi-Fi")]);
+    let found = |text: &str| -> Vec<(String, String)> {
+        set.check_casing(text, &[])
+            .into_iter()
+            .map(|f| (f.found, f.expected))
+            .collect()
+    };
+    assert_eq!(
+        found("Turn on wi-fi now."),
+        [("wi-fi".into(), "Wi-Fi".into())]
+    );
+    assert_eq!(found("Turn on Wi-Fi now."), []);
+    assert_eq!(found("a wi-fi-only mode"), []);
+    assert_eq!(found("Turn on Wi Fi now."), []);
+}
+
 #[test]
 fn closing_unicode_punctuation_does_not_hide_a_term() {
     let cases = [
