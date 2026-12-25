@@ -401,7 +401,7 @@ impl RunPlugins {
                     .clone(),
             )
             .with_allowed_env(self.allowed.resolve(env));
-        let store = Store::new(&dirs.cache_dir);
+        let store = Store::new(&dirs.data_dir);
         // The provenance floors that verified syncs recorded. The load reads the record only and
         // keys it on the same project root as the `plugins` commands.
         let floors = slopvac_plugins::provenance::ProvenanceStore::open(&dirs.state_dir);
