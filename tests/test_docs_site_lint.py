@@ -15,6 +15,7 @@ and from the 3.x config schema.
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 import tomllib
 from pathlib import Path
@@ -25,6 +26,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github" / "workflows" / "docs-site.yml"
 CONFIG = ROOT / "docs" / "site-lint.toml"
+GATE_SCRIPT = "scripts/docs/site_gate.py"
 LINT = "Lint the generated Markdown"
 BUILD = "Build the slopvac binary"
 NO_PAGES = "Docs site lint: no generated pages found"
@@ -56,8 +58,12 @@ def _run_lint_step(
     """Run the lint step's script with doubles for both launchers.
 
     `pages` is "page" (one generated page), "empty" (a directory without pages),
-    "other" (a directory with only a non-Markdown file) or "missing" (no directory).
+    "other" (a directory with only a non-Markdown file), "missing" (no directory) or
+    "broken" (a page whose specimen marker announces no fence). The step runs the real
+    specimen script, copied to its checkout path.
     """
+    (tmp_path / GATE_SCRIPT).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / GATE_SCRIPT, tmp_path / GATE_SCRIPT)
     calls = tmp_path / "calls"
     _stub(
         tmp_path / BUILT_BINARY,
@@ -71,6 +77,8 @@ def _run_lint_step(
         site.mkdir()
     if pages == "page":
         (site / "index.md").write_text("# Page\n", encoding="utf-8")
+    if pages == "broken":
+        (site / "index.md").write_text("# Page\n\n<!-- specimen -->\n\nText.\n", encoding="utf-8")
     if pages == "other":
         (site / "notes.txt").write_text("not a page\n", encoding="utf-8")
     env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path)}
@@ -144,11 +152,21 @@ def test_the_lint_step_prints_the_real_exit_code(tmp_path, code) -> None:
     assert f"slopvac exited {code}" in _run_lint_step(tmp_path, code, "page").stdout
 
 
-def test_the_binary_gets_the_page_directory_and_the_site_config(tmp_path) -> None:
+def test_a_specimen_marker_without_a_fence_is_incomplete_and_lints_nothing(tmp_path) -> None:
+    result = _run_lint_step(tmp_path, 0, "broken")
+    assert result.returncode == 2
+    assert "slopvac exited 2" in result.stdout
+    assert "is not followed by a fence" in result.stderr
+    assert not (tmp_path / "calls").exists()
+    assert not (tmp_path / "site-gate").exists()
+
+
+def test_the_binary_gets_the_blanked_copy_and_the_site_config(tmp_path) -> None:
     _run_lint_step(tmp_path, 0, "page")
+    assert (tmp_path / "site-gate" / "index.md").read_text(encoding="utf-8") == "# Page\n"
     assert _invocation(tmp_path)[1:] == [
         "lint",
-        str(tmp_path / "site-src"),
+        str(tmp_path / "site-gate"),
         "--config",
         "docs/site-lint.toml",
     ]

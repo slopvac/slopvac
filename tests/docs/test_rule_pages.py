@@ -391,23 +391,28 @@ def test_a_citation_note_spells_out_a_dash_it_quotes_as_a_character(catalogue: d
     assert "rewritten as the literal U+2014 character" in page
 
 
-def test_every_rule_page_passes_the_docs_site_page_lint(
-    pages: dict[str, str], tmp_path: Path
-) -> None:
-    import subprocess
+def _site_gate(pages: dict[str, str], tmp_path: Path) -> tuple[int, list[dict]]:
+    """Lint the rule pages as the docs-site workflow does: on a copy with the specimens
+    blanked (``site_gate.py``), at ``docs/site-lint.toml``. Returns the exit code and the
+    documents of the JSON report."""
+    import site_gate
 
     root = tmp_path / "site-src"
     for rel, text in pages.items():
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
+    gate = tmp_path / "site-gate"
+    site_gate.prepare(root, gate)
     result = subprocess.run(
         [
             str(build_site.slopvac_binary()),
             "lint",
-            str(root / "rules"),
+            str(gate / "rules"),
             "--config",
             str(ROOT / "docs" / "site-lint.toml"),
+            "--format",
+            "json",
         ],
         env={
             "PATH": os.environ.get("PATH", ""),
@@ -424,4 +429,63 @@ def test_every_rule_page_passes_the_docs_site_page_lint(
         check=False,
         cwd=tmp_path,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout, result.stderr
+    return result.returncode, json.loads(result.stdout)["documents"]
+
+
+def _document(documents: list[dict], page: str) -> dict:
+    (found,) = [d for d in documents if d["path"].endswith("/" + page)]
+    return found
+
+
+def _rule_findings(document: dict, rule: str) -> list[int]:
+    return [f["line"] for f in document["findings"] if f["rule_id"] == rule]
+
+
+def test_every_rule_page_passes_the_docs_site_page_lint(
+    pages: dict[str, str], tmp_path: Path
+) -> None:
+    code, documents = _site_gate(pages, tmp_path)
+    failed = [(d["path"], d["gate"]["reasons"]) for d in documents if not d["gate"]["passed"]]
+    assert (code, failed) == (0, [])
+
+
+DASH_PAGE = "rules/prose-format/no-unicode-dash.md"
+CONFLICT_PAGE = "rules/prose-craft/conflict-markers.md"
+
+
+def test_a_rule_page_shows_its_specimens_and_the_gate_reads_none_of_them(
+    catalogue: dict, pages: dict[str, str], tmp_path: Path
+) -> None:
+    # The published page keeps each example as written; the gate blanks only those lines.
+    dash = next(r for r in catalogue["rules"] if r["id"] == "core:prose-format.no-unicode-dash")
+    specimens = [e["bad"] for e in dash["examples"]]
+    assert sum(t.count("\u2014") + t.count("\u2013") for t in specimens) > 1
+    assert all(t in pages[DASH_PAGE] for t in specimens)
+    assert "<<<<<<< HEAD" in pages[CONFLICT_PAGE]
+    _, documents = _site_gate(pages, tmp_path)
+    assert _rule_findings(_document(documents, DASH_PAGE), dash["id"]) == []
+    assert _rule_findings(
+        _document(documents, CONFLICT_PAGE), "core:prose-craft.conflict-markers"
+    ) == []
+
+
+def test_a_specimen_moved_into_the_page_prose_still_fails_the_gate(
+    pages: dict[str, str], tmp_path: Path
+) -> None:
+    # The same text outside a marked fence is authored prose: it reports at its own line,
+    # and two dashes break the page ceiling of one.
+    dash_line = len(pages[DASH_PAGE].splitlines()) + 2
+    conflict_line = len(pages[CONFLICT_PAGE].splitlines()) + 2
+    moved = {
+        DASH_PAGE: pages[DASH_PAGE] + "\nThe loader retries \u2014 twice \u2014 at most.\n",
+        CONFLICT_PAGE: pages[CONFLICT_PAGE] + "\n<<<<<<< HEAD\n",
+    }
+    code, documents = _site_gate(moved, tmp_path)
+    dash = _document(documents, DASH_PAGE)
+    assert code == 1
+    assert dash["gate"]["reasons"] == ["2 Unicode dash(es), limit 1"]
+    assert _rule_findings(dash, "core:prose-format.no-unicode-dash") == [dash_line, dash_line]
+    assert _rule_findings(
+        _document(documents, CONFLICT_PAGE), "core:prose-craft.conflict-markers"
+    ) == [conflict_line]

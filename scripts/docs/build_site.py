@@ -65,6 +65,7 @@ from mdtext import cell as _cell
 from mdtext import code, untrusted, untrusted_cell
 from mdtext import one_line as _one_line
 from mdtext import text as _text
+from site_gate import SPECIMEN
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS_DIR = ROOT / "schemas" / "v3"
@@ -219,11 +220,16 @@ def _fenced(text: str) -> list[str]:
     return [f"{fence}text", *text.strip("\n").splitlines(), fence]
 
 
+def _specimen(text: str) -> list[str]:
+    """An example text, fenced after the marker that the site gate blanks (``site_gate.py``)."""
+    return [SPECIMEN, *_fenced(text)]
+
+
 def _example(number: int, example: dict) -> list[str]:
     note = _one_line(example["note"]) if example.get("note") else ""
     keep = note.startswith("preserve:")
     label = "kept as written" if keep else "flagged"
-    lines = ["", f"### Example {number}: {label}", "", *_fenced(example["bad"])]
+    lines = ["", f"### Example {number}: {label}", "", *_specimen(example["bad"])]
     good = example.get("good")
     if keep:
         pass
@@ -232,7 +238,7 @@ def _example(number: int, example: dict) -> list[str]:
     elif not good.strip():
         lines += ["", "Rewrite: delete the text."]
     else:
-        lines += ["", "Rewrite:", "", *_fenced(good)]
+        lines += ["", "Rewrite:", "", *_specimen(good)]
     if note:
         text = note.removeprefix("preserve:").strip() if keep else note
         lines += [

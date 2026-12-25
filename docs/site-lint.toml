@@ -1,7 +1,8 @@
 schema_version = 3
 # Gate config for the generated reference pages (see .github/workflows/docs-site.yml).
-# The pages are rule data rendered as Markdown. They run at the `relaxed` profile, and the
-# page for the Unicode-dash rule must quote one dash in its example.
+# The pages are rule data rendered as Markdown. They run at the `relaxed` profile. The gate
+# lints a copy with the rule example specimens blanked (scripts/docs/site_gate.py), so the
+# dash ceiling and the raw-scope rules apply to the authored text of each page.
 profile = "relaxed"
 
 [thresholds]

@@ -159,8 +159,9 @@ jobs:
           ${SLOPVAC_HOST_TESTS_JUNIT:+--host-tests-junit "$SLOPVAC_HOST_TESTS_JUNIT"}
       # The step fails on exit 1 (a gate failed) and on exit 2 (the run was incomplete or
       # the invocation was invalid). Exit 2 is never a pass. The step prints the real exit
-      # code and re-raises it. The pages sit outside the checkout; the binary lints them
-      # and reports them as <external>/<file>.
+      # code and re-raises it. The binary lints a copy of the pages outside the checkout,
+      # with the rule example specimens blanked (scripts/docs/site_gate.py), and reports
+      # them as <external>/<file>.
       - name: Lint the generated Markdown
         env:
           SLOPVAC_NO_UPDATE_CHECK: "1"
@@ -175,8 +176,11 @@ jobs:
             exit 1
           fi
           status=0
-          target/debug/slopvac lint "$RUNNER_TEMP/site-src" \
-            --config docs/site-lint.toml || status=$?
+          python3 scripts/docs/site_gate.py "$RUNNER_TEMP/site-src" "$RUNNER_TEMP/site-gate" || status=2
+          if [ "$status" -eq 0 ]; then
+            target/debug/slopvac lint "$RUNNER_TEMP/site-gate" \
+              --config docs/site-lint.toml || status=$?
+          fi
           echo "slopvac exited $status"
           exit "$status"
       # The guides are hand-written, and the step above lints them with the relaxed
