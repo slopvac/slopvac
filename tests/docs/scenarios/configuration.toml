@@ -1,0 +1,65 @@
+id = "configuration"
+title = "Configure strictness, rules and files"
+summary = "A project config sets the profile, the locale, a threshold, a category level, a rule level and the excluded files. A nested config extends it and relaxes its own profile."
+example = true
+hooks = ["built-in core rules"]
+
+[files]
+"slopvac.toml" = """
+schema_version = 3
+profile = "strict"
+locale = "en-GB"
+exclude = ["**/node_modules/**", "**/.git/**", "**/CHANGELOG.md", "drafts/**"]
+
+[thresholds]
+min_score = 80
+
+[categories]
+"core:prose-inflation" = "warning"
+
+[rules]
+"core:prose-craft.first-person-plural" = "off"
+
+[terms]
+allow = ["slopvac"]
+"""
+"docs/guide.md" = "We leverage a robust parser that reads every file.\n"
+"drafts/old.md" = "We leverage a robust parser that reads every file.\n"
+"docs/nested/slopvac.toml" = """
+schema_version = 3
+extends = ["../../slopvac.toml"]
+profile = "relaxed"
+"""
+"docs/nested/page.md" = "We leverage a robust parser that reads every file.\n"
+
+[[steps]]
+name = "Check the config"
+argv = ["validate"]
+exit = 0
+
+[[steps]]
+name = "Lint the project"
+argv = ["lint", ".", "--format", "json"]
+exit = 1
+parse = "json"
+rule_ids = [
+  "core:orwell.unsupported-evaluative",
+  "core:prose-inflation.slop-lexicon",
+]
+[steps.expect]
+"summary.documents" = 2
+"documents.0.path" = "docs/guide.md"
+"documents.0.profile" = "strict"
+"documents.1.path" = "docs/nested/page.md"
+"documents.1.profile" = "relaxed"
+
+[[steps]]
+name = "Explain the profile of a nested file"
+argv = ["lint", "docs/nested/page.md", "--explain-config", "--format", "json"]
+exit = 0
+parse = "json"
+[steps.expect]
+"inputs.0.config_root" = "docs/nested"
+"inputs.0.profile" = "relaxed"
+"inputs.0.config_sources.1.layer" = "extends"
+"inputs.0.config_sources.2.layer" = "project"
