@@ -190,6 +190,38 @@ fn base_engine_for(fixture: &Fixture) -> Engine {
     engine(&[rule(local, &matcher, &extra)])
 }
 
+/// The failures of one case: its matched texts against `matches`, and fires against silent.
+fn case_failures(fixture: &Fixture, case: &Case, engine: &Engine) -> Vec<String> {
+    let doc = engine
+        .lint(&Input::markdown("a.md", &case.document))
+        .unwrap();
+    let matched: Vec<&str> = doc
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == fixture.rule)
+        .map(slopvac_model::Finding::matched_text)
+        .collect();
+    let count = matched.len();
+    let mut failures = Vec::new();
+    if let Some(want) = &case.matches
+        && matched != *want
+    {
+        failures.push(format!(
+            "{} / {}: expected the matches {want:?}, rule matched {matched:?}",
+            fixture.file, case.name,
+        ));
+    }
+    if (count > 0) != case.fires {
+        failures.push(format!(
+            "{} / {}: expected {}, rule reported {count} finding(s)",
+            fixture.file,
+            case.name,
+            if case.fires { "a finding" } else { "silence" },
+        ));
+    }
+    failures
+}
+
 #[test]
 fn every_context_fixture_case_holds() {
     let fixtures = fixtures();
@@ -206,32 +238,7 @@ fn every_context_fixture_case_holds() {
             &own
         };
         for case in &fixture.cases {
-            let doc = engine
-                .lint(&Input::markdown("a.md", &case.document))
-                .unwrap();
-            let matched: Vec<&str> = doc
-                .findings
-                .iter()
-                .filter(|f| f.rule_id().as_str() == fixture.rule)
-                .map(slopvac_model::Finding::matched_text)
-                .collect();
-            let count = matched.len();
-            if let Some(want) = &case.matches
-                && matched != *want
-            {
-                failures.push(format!(
-                    "{} / {}: expected the matches {want:?}, rule matched {matched:?}",
-                    fixture.file, case.name,
-                ));
-            }
-            if (count > 0) != case.fires {
-                failures.push(format!(
-                    "{} / {}: expected {}, rule reported {count} finding(s)",
-                    fixture.file,
-                    case.name,
-                    if case.fires { "a finding" } else { "silence" },
-                ));
-            }
+            failures.extend(case_failures(fixture, case, engine));
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
