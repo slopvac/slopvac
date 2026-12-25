@@ -117,9 +117,120 @@ fn publish_with(
     }
     match temp.persist_noclobber(path) {
         Ok(_) => Ok(Published::Wrote),
+        // A directory that appeared since the check is no config to keep.
+        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => {
+            Err(std::io::ErrorKind::IsADirectory.into())
+        }
         Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(Published::Kept),
         Err(e) => Err(e.error),
     }
+}
+
+/// Check every harness of `harnesses` before the config (`config`, spelled `path` by the
+/// user) or any steering file is written, and check the config with every file the
+/// harnesses write as one set, so a refusal that the tree or the layout of those files
+/// predicts
+/// leaves nothing behind. A project directory that does not exist yet holds nothing to
+/// refuse, and publishing creates it. What another writer changes after these checks can
+/// still fail a later write; the config and the files written before that failure stay, and
+/// nothing is rolled back.
+fn preflight(
+    path: &Path,
+    config: &Path,
+    project: &Path,
+    harnesses: &[setup::Options],
+) -> Result<(), CliError> {
+    let mut planned = Vec::new();
+    for opts in harnesses {
+        let files = setup::preflight_keeping_unrequested(opts)
+            .map_err(|err| crate::owners::agents_error(&err, project))?;
+        let name = opts.harness.as_deref().unwrap_or_default();
+        planned.extend(files.into_iter().map(|file| (name, file)));
+    }
+    let config = config.file_name().map_or_else(PathBuf::new, PathBuf::from);
+    let error = match layout_conflict(&config, &planned) {
+        None => return Ok(()),
+        Some(Conflict::Same { harness }) => InitText::ConfigIsHarnessFile {
+            path: shown(path),
+            harness: harness.to_owned(),
+        },
+        Some(Conflict::Under {
+            file,
+            harness,
+            inside,
+        }) => InitText::LayoutConflict {
+            path: if file == config {
+                shown(path)
+            } else {
+                shown(&project.join(file))
+            },
+            harness: harness.to_owned(),
+            target: shown(&project.join(inside)),
+        },
+    };
+    Err(CliError::new("usage", text(&error)))
+}
+
+/// Two planned files that cannot both be written.
+#[derive(Debug, PartialEq, Eq)]
+enum Conflict<'a> {
+    /// The config is a file that `harness` writes.
+    Same { harness: &'a str },
+    /// `inside`, which `harness` writes, lies under `file`, which ends as a regular file.
+    Under {
+        file: &'a Path,
+        harness: &'a str,
+        inside: &'a Path,
+    },
+}
+
+/// The components of `path`, lowercased, so that the comparison holds on a filesystem that
+/// folds case too. On one that does not, two names that differ only in case are refused as
+/// well, which errs on the side of writing nothing.
+fn folded(path: &Path) -> Vec<String> {
+    path.components()
+        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
+        .collect()
+}
+
+/// The first conflict among the planned files: the config (`config`, relative to the
+/// project) and every harness file (`planned`). Every one of them ends as a regular file, so
+/// none can be a directory that another one needs, and the config cannot be a harness file.
+/// Two harnesses may share a file, such as `AGENTS.md` or a skill.
+fn layout_conflict<'a>(
+    config: &'a Path,
+    planned: &'a [(&'a str, PathBuf)],
+) -> Option<Conflict<'a>> {
+    let keys: Vec<_> = planned.iter().map(|(_, f)| folded(f)).collect();
+    let config_key = folded(config);
+    if !config_key.is_empty()
+        && let Some(i) = keys.iter().position(|k| *k == config_key)
+    {
+        return Some(Conflict::Same {
+            harness: planned[i].0,
+        });
+    }
+    let files = std::iter::once((config, config_key))
+        .chain(
+            planned
+                .iter()
+                .map(|(_, f)| f.as_path())
+                .zip(keys.iter().cloned()),
+        )
+        .filter(|(_, key)| !key.is_empty());
+    for (file, key) in files {
+        if let Some(i) = keys
+            .iter()
+            .position(|other| other.len() > key.len() && other.starts_with(&key))
+        {
+            return Some(Conflict::Under {
+                file,
+                harness: planned[i].0,
+                inside: &planned[i].1,
+            });
+        }
+    }
+    None
 }
 
 /// Write one output line.
@@ -204,9 +315,6 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let chosen = chosen_harnesses(harnesses);
-    // Every harness is checked before the config or any steering file is written, so a
-    // refusal by a later one leaves nothing behind. A directory that does not exist yet holds
-    // nothing to refuse, and publishing creates it.
     let options = |name: &str| setup::Options {
         harness: Some(name.to_owned()),
         list: false,
@@ -218,11 +326,9 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         agent: false,
         reviewer_model: None,
     };
-    if !skip_agents && project.is_dir() {
-        for name in &chosen {
-            setup::preflight_keeping_unrequested(&options(name))
-                .map_err(|err| crate::owners::agents_error(&err, &project))?;
-        }
+    if !skip_agents {
+        let planned: Vec<_> = chosen.iter().map(|name| options(name)).collect();
+        preflight(&path, &target.path, &project, &planned)?;
     }
     match publish(&target.path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {
         Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
@@ -340,5 +446,87 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["slopvac.toml"]);
+    }
+
+    fn planned(files: &[(&'static str, &str)]) -> Vec<(&'static str, PathBuf)> {
+        files.iter().map(|(h, f)| (*h, PathBuf::from(f))).collect()
+    }
+
+    #[test]
+    fn two_harnesses_may_share_a_file() {
+        let files = planned(&[
+            ("agents", "AGENTS.md"),
+            ("codex", "AGENTS.md"),
+            ("agents", ".agents/skills/slopvac-prose/SKILL.md"),
+            ("codex", ".agents/skills/slopvac-prose/SKILL.md"),
+        ]);
+        assert_eq!(layout_conflict(Path::new("slopvac.toml"), &files), None);
+    }
+
+    #[test]
+    fn a_config_that_a_harness_needs_as_a_directory_conflicts_in_any_case() {
+        let files = planned(&[("agents", "AGENTS.md"), ("omp", ".omp/AGENTS.md")]);
+        for config in [".omp", ".OMP"] {
+            assert_eq!(
+                layout_conflict(Path::new(config), &files),
+                Some(Conflict::Under {
+                    file: Path::new(config),
+                    harness: "omp",
+                    inside: Path::new(".omp/AGENTS.md"),
+                }),
+                "{config}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_config_that_is_a_harness_file_conflicts_in_any_case() {
+        let files = planned(&[("claude", "CLAUDE.md"), ("agents", "AGENTS.md")]);
+        for config in ["AGENTS.md", "agents.md"] {
+            assert_eq!(
+                layout_conflict(Path::new(config), &files),
+                Some(Conflict::Same { harness: "agents" }),
+                "{config}"
+            );
+        }
+    }
+
+    /// Every entry under `dir`, with `/` after a directory, so an empty directory or a
+    /// leftover temporary file shows.
+    fn entries(dir: &Path) -> Vec<String> {
+        let mut out: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| {
+                let e = e.unwrap();
+                let name = e.file_name().to_string_lossy().into_owned();
+                if e.file_type().unwrap().is_dir() {
+                    format!("{name}/")
+                } else {
+                    name
+                }
+            })
+            .collect();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn a_directory_that_appears_before_publishing_fails_and_leaves_no_temporary_file() {
+        for force in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join(".omp");
+            let racer = file.clone();
+            let err = publish_with(&file, "ours\n", force, &|| {
+                std::fs::create_dir(&racer).unwrap();
+            })
+            .unwrap_err();
+            assert_eq!(
+                err.kind(),
+                std::io::ErrorKind::IsADirectory,
+                "force={force}"
+            );
+            assert_eq!(entries(dir.path()), [".omp/"], "force={force}");
+            assert!(entries(&file).is_empty(), "force={force}");
+        }
     }
 }

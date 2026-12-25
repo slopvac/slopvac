@@ -53,6 +53,11 @@ impl Harness {
                 return Ok(over);
             }
         }
+        self.default_steering_path()
+    }
+
+    /// The steering file of a project that holds no override, such as one not created yet.
+    pub(crate) fn default_steering_path(&self) -> Result<PathBuf, AgentsError> {
         target(self.steering)
     }
 
