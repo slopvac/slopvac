@@ -159,8 +159,9 @@ mod tests {
     /// `TimedOut` shows the spawn never started.
     const MISSING: &str = "/nonexistent/slopvac-fork-fence-helper";
 
-    fn kind(got: std::io::Result<std::process::Child>) -> std::io::ErrorKind {
-        got.map(|_| ()).unwrap_err().kind()
+    /// The kind of the spawn's error, or `None` when the spawn succeeded.
+    fn kind(got: std::io::Result<std::process::Child>) -> Option<std::io::ErrorKind> {
+        got.err().map(|e| e.kind())
     }
 
     /// A spawn already past its deadline does not start, even when the fence is idle.
@@ -171,13 +172,13 @@ mod tests {
             std::thread::yield_now();
         }
         let got = spawn_by(&mut Command::new(MISSING), deadline);
-        assert_eq!(kind(got), std::io::ErrorKind::TimedOut);
+        assert_eq!(kind(got), Some(std::io::ErrorKind::TimedOut));
         // The fence came free again: a spawn within its deadline still starts.
         let got = spawn_by(
             &mut Command::new(MISSING),
             Instant::now() + Duration::from_secs(3600),
         );
-        assert_eq!(kind(got), std::io::ErrorKind::NotFound);
+        assert_eq!(kind(got), Some(std::io::ErrorKind::NotFound));
     }
 
     /// A waiter that wakes to a free fence after its deadline passed does not start. The test
@@ -207,7 +208,7 @@ mod tests {
         h.writing -= 1;
         super::FREED.notify_all();
         drop(h);
-        assert_eq!(waiter.join().unwrap(), std::io::ErrorKind::TimedOut);
+        assert_eq!(waiter.join().unwrap(), Some(std::io::ErrorKind::TimedOut));
     }
 
     /// A spawn that gave up on a held fence no longer holds writers off: a new write starts
