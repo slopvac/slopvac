@@ -668,6 +668,7 @@ fn the_vocabulary_examples_pass_under_a_blocklist_of_their_words() {
     });
     let toml = format!("schema_version = 3\n{}", entries.concat());
     let list = slopvac_terms::Blocklist::parse("b.toml", "toml", &toml).unwrap();
+    let set = core_set();
     let engine = core_engine().with_blocklist(&list).unwrap();
     let mut ran = Vec::new();
     for (rule, _) in NO_EXECUTABLE_CHECK
@@ -676,12 +677,22 @@ fn the_vocabulary_examples_pass_under_a_blocklist_of_their_words() {
     {
         let report = run_cases(&engine, Some(&id(rule))).unwrap();
         let origins: Vec<(Origin, bool)> = outcomes(&report);
-        let want: Vec<(Origin, bool)> = (0..3)
-            .flat_map(|i| {
-                [
-                    (Origin::ExampleBad(i), true),
-                    (Origin::ExampleGood(i), true),
-                ]
+        let examples = set
+            .rules()
+            .find(|r| r.id().as_str() == *rule)
+            .unwrap_or_else(|| panic!("no rule {rule}"))
+            .rule()
+            .examples();
+        assert!(!examples.is_empty(), "{rule} declares no examples");
+        let want: Vec<(Origin, bool)> = examples
+            .iter()
+            .enumerate()
+            .flat_map(|(i, example)| {
+                let good = example
+                    .good
+                    .as_ref()
+                    .map(|_| (Origin::ExampleGood(i), true));
+                std::iter::once((Origin::ExampleBad(i), true)).chain(good)
             })
             .collect();
         assert_eq!(origins, want, "{rule}: {report}");
