@@ -45,3 +45,17 @@ The tool logs when requested and raises numerous warnings.
 <!-- fires: known fp, "and" also ends the conditional clause when it joins two subjects -->
 <!-- matches: several -->
 Stop when the client and several workers fail.
+
+<!-- silent: fp, "tiny" after "of" describes a class of inputs (docs/contract/policies.md:222) -->
+A body of tiny array elements decodes to about 70 bytes per counted byte.
+
+<!-- silent: fp, "numerous" coordinated with another adjective describes a class (docs/contract/threat-model.md:409) -->
+The index serves oversized or numerous documents.
+
+<!-- fires: tp, "numerous" alone before a noun keeps the match -->
+<!-- matches: numerous -->
+The loader rejects numerous documents.
+
+<!-- fires: tp, "tiny" before a noun with no "of" keeps the match -->
+<!-- matches: tiny -->
+The loader reads a tiny file.
