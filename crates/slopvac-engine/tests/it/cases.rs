@@ -578,15 +578,113 @@ fn coverage_lists_the_shipped_metric_rules() {
     );
 }
 
+/// Every check the runner should pass on the shipped core rules: each case, each `bad` and
+/// each `good` of a mechanical rule, less the rules listed as failing or unexecutable.
+fn expected_passes(set: &RuleSet) -> BTreeSet<(String, Origin)> {
+    let skipped = [names(KNOWN_FAILURES), names(NO_EXECUTABLE_CHECK)].concat();
+    let mut want = BTreeSet::new();
+    for rule in set.rules() {
+        let name = rule.id().to_string();
+        if rule.kind() == MatchKind::Judgement || skipped.contains(&name) {
+            continue;
+        }
+        for i in 0..rule.rule().cases().len() {
+            want.insert((name.clone(), Origin::Case(i)));
+        }
+        for (i, example) in rule.rule().examples().iter().enumerate() {
+            want.insert((name.clone(), Origin::ExampleBad(i)));
+            if example.good.is_some() {
+                want.insert((name.clone(), Origin::ExampleGood(i)));
+            }
+        }
+    }
+    want
+}
+
 #[test]
 fn every_core_case_and_example_passes_but_the_known_failures() {
+    let set = core_set();
     let report = run_cases(&core_engine(), None).unwrap();
     assert_eq!(
         strings(&report.failing_rules()),
         names(KNOWN_FAILURES),
         "{report}"
     );
-    assert!(report.passed() > 500, "{report}");
+    // Each example and case ran and passed, by id: a skipped rule or example fails here.
+    let passed: BTreeSet<(String, Origin)> = report
+        .results
+        .iter()
+        .filter(|r| r.outcome == Outcome::Passed)
+        .map(|r| (r.rule.to_string(), r.origin))
+        .collect();
+    let want = expected_passes(&set);
+    let missing: Vec<_> = want.difference(&passed).collect();
+    let extra: Vec<_> = passed.difference(&want).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "did not pass: {missing:?}\nunexpected: {extra:?}"
+    );
+    // Judgement examples are documentation: the runner reports none of them.
+    let judgement: Vec<&LoadedRule> = set
+        .rules()
+        .filter(|r| r.kind() == MatchKind::Judgement)
+        .collect();
+    assert!(
+        report
+            .results
+            .iter()
+            .all(|r| judgement.iter().all(|j| j.id() != &r.rule)),
+        "{report}"
+    );
+    let examples: usize = judgement.iter().map(|r| r.rule().examples().len()).sum();
+    eprintln!(
+        "{} checks passed; {examples} examples of {} judgement rules are not run",
+        passed.len(),
+        judgement.len()
+    );
+}
+
+/// The vocabulary rules need the project's blocklist. Under one that refuses the words their
+/// bad examples use, in the parts of speech the examples use them in, each rule runs alone
+/// and passes every example by id. The rules are unchanged: the blocklist is the input.
+#[test]
+fn the_vocabulary_examples_pass_under_a_blocklist_of_their_words() {
+    let refused = [
+        ("utilize", "verb"),
+        ("leverage", "verb"),
+        ("facilitates", "verb"),
+        ("test", "verb"),
+        ("log", "verb"),
+        ("flag", "verb"),
+        ("retrying", "verb"),
+        ("rotated", "verb"),
+        ("draining", "verb"),
+        ("deletablest", "adjective"),
+        ("rerunned", "verb"),
+        ("usefuller", "adjective"),
+    ];
+    let mut toml = String::from("schema_version = 3\n");
+    for (word, pos) in refused {
+        toml.push_str(&format!(
+            "[[entries]]\nword = \"{word}\"\npos = \"{pos}\"\nreason = \"r\"\n"
+        ));
+    }
+    let list = slopvac_terms::Blocklist::parse("b.toml", "toml", &toml).unwrap();
+    let engine = core_engine().with_blocklist(&list).unwrap();
+    let mut ran = Vec::new();
+    for (rule, _) in NO_EXECUTABLE_CHECK
+        .iter()
+        .filter(|(_, reason)| *reason == VOCABULARY)
+    {
+        let report = run_cases(&engine, Some(&id(rule))).unwrap();
+        let origins: Vec<(Origin, bool)> = outcomes(&report);
+        let want: Vec<(Origin, bool)> = (0..3)
+            .flat_map(|i| [(Origin::ExampleBad(i), true), (Origin::ExampleGood(i), true)])
+            .collect();
+        assert_eq!(origins, want, "{rule}: {report}");
+        ran.push(*rule);
+    }
+    assert_eq!(ran.len(), 4, "{ran:?}");
 }
 
 #[test]
