@@ -561,6 +561,32 @@ pub(crate) fn create_readable_temp(
     Err(std::io::Error::other("no free temporary name"))
 }
 
+/// The device and inode of the file `rel` names, looked up relative to the open directory
+/// `dir` and following every link, absolute ones and ones that leave the directory included.
+/// It is for comparing only: nothing is opened or read. The lookup starts at the directory
+/// handle, so it does not depend on the spelling of the directory's path, and a path near
+/// `PATH_MAX` from the working directory is no obstacle.
+///
+/// `None` means no file: `rel` is missing, a link dangles, or an ancestor is not a directory.
+///
+/// # Errors
+///
+/// The OS error for any other failure, `ELOOP` (see [`is_symlink_loop`]) included.
+pub fn stat_following_in(dir: &Dir, rel: &Path) -> std::io::Result<Option<(u64, u64)>> {
+    use rustix::fs::{AtFlags, statat};
+    use rustix::io::Errno;
+    match statat(dir, rel, AtFlags::empty()) {
+        #[allow(
+            clippy::unnecessary_cast,
+            clippy::cast_sign_loss,
+            reason = "the device number is signed on some platforms; the identity keeps its bits, as `MetadataExt::dev` does"
+        )]
+        Ok(st) => Ok(Some((st.st_dev as u64, st.st_ino as u64))),
+        Err(Errno::NOENT | Errno::NOTDIR) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
 /// Whether `err` is the operating system's "too many levels of symbolic links" failure, which a
 /// path that loops back on itself produces. `ErrorKind::FilesystemLoop` is unstable, so the raw
 /// OS error is compared with the platform's `ELOOP`.
