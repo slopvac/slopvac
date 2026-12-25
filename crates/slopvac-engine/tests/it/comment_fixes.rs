@@ -449,7 +449,11 @@ fn versions() -> Engine {
 /// is not total (slopvac-suh3.1). A fix that a caller built is refused too.
 #[test]
 fn a_rust_comment_is_reported_with_no_fix() {
-    reported_with_no_fix(&versions(), Language::Rust, "// An older version.\nfn f() {}\n");
+    reported_with_no_fix(
+        &versions(),
+        Language::Rust,
+        "// An older version.\nfn f() {}\n",
+    );
     let source = "// leverage it\nfn f() {}\n";
     let at = source.find("leverage").unwrap();
     let e = swaps();
@@ -513,7 +517,6 @@ fn a_file_whose_checks_run_out_keeps_every_byte() {
     assert_eq!(report.text, source);
     assert_eq!(report.applied, 0);
     assert!(report.unverified > 0, "{}", report.unverified);
-
 }
 
 /// The report drops every fix of a file whose checks run out, the ones of an earlier round
@@ -534,7 +537,10 @@ fn a_report_whose_checks_run_out_offers_no_fix() {
     };
     let e = engine(&[swap("a", "use"), swap("b", "go:noinline")]);
     let (text, applied, offered, found) = fix_with(&e, Language::Go, &source);
-    assert_eq!((text.as_str(), applied, offered, found), (source.as_str(), 0, 0, 400));
+    assert_eq!(
+        (text.as_str(), applied, offered, found),
+        (source.as_str(), 0, 0, 400)
+    );
 }
 
 /// Two fixes whose edits overlap can each be reported, as each holds on its own, but a fix

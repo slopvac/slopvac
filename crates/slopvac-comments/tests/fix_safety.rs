@@ -59,6 +59,9 @@ fn a_file_reads_cleanly_unless_the_reader_has_a_doubt(
 #[test]
 fn a_go_syntax_error_does_not_read_cleanly() -> Result<(), slopvac_comments::ExtractError> {
     assert!(!reads_cleanly(Language::Go, "package p\n\nfunc F( {\n")?);
-    assert!(reads_cleanly(Language::Go, "package p\n\nprintln(\"x\") // a\n")?);
+    assert!(reads_cleanly(
+        Language::Go,
+        "package p\n\nprintln(\"x\") // a\n"
+    )?);
     Ok(())
 }
