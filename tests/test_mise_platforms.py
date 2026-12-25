@@ -30,7 +30,10 @@ def excludes_linux_arm64(spec: str | dict) -> bool:
     """True when an `os` list is set and no entry enables Linux arm64."""
     if not isinstance(spec, dict) or "os" not in spec:
         return False
-    return not LINUX_ARM64_NAMES & set(spec["os"])
+    names = spec["os"]
+    if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+        return False
+    return not LINUX_ARM64_NAMES & set(names)
 
 
 def tools_that_may_lack_linux_arm64(tools: dict) -> list[str]:
@@ -53,6 +56,7 @@ def test_the_guard_rejects_what_it_should():
         "an unchecked tool": {sort: "2.1.4"},
         "a linux os filter still enables arm64": {sort: {"version": "2.1.4", "os": ["linux"]}},
         "a linux-arm64 os filter": {sort: {"version": "2.1.4", "os": ["linux-arm64", "macos"]}},
+        "a scalar os string is not a list": {sort: {"version": "2.1.4", "os": "linux"}},
         "a checked tool at another version": {"github:sharkdp/hyperfine": "2.1.0"},
         "a checked tool at another version, table form": {
             "github:Boshen/cargo-shear": {"version": "1.15.0"}

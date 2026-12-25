@@ -87,6 +87,32 @@ repos:
             tests/(test_nextest_tiers|test_ciwf_checkout|test_codspeed_profile|
               test_rust_toolchain_helper|test_install_channels|workflow_expr)\.py
           )$
+      # The offline docutils pin, mise arm64 and Homebrew smoke assertions read parsed YAML and
+      # TOML only, so each hook runs pytest through uvx with no build. CI stays the authority.
+      - id: docutils-pin
+        name: docutils pin
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_docutils_pin.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/(test|release-gate)\.yml|pyproject\.toml|uv\.lock|crates/slopvac-engine/tests/fixtures/rst/(requirements-docutils\.pip|generate\.py)|tests/test_docutils_pin\.py)$
+      - id: mise-platforms
+        name: mise linux-arm64 assets
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_mise_platforms.py
+        language: system
+        pass_filenames: false
+        files: ^(mise\.toml|tests/test_mise_platforms\.py)$
+      - id: homebrew-smoke
+        name: homebrew smoke workflow
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_release_smoke.py
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/release(-smoke(-homebrew)?)?\.yml|docs/release/[^/]+\.md|scripts/release_smoke\.py|tests/(test_release_smoke|workflow_expr)\.py)$
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all --check
