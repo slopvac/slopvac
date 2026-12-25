@@ -616,6 +616,48 @@ fn an_add_of_a_manifest_api_outside_the_host_range_writes_nothing(
     assert!(f.nothing_locked_or_trusted());
 }
 
+/// A candidate that both declares an unsupported `slopvac_api` and names another plugin id in its
+/// manifest reports the over-cap API first, and the identity mismatch before an API that is only
+/// above the host. Both orders are pinned (`plugins.md`, section 3).
+#[rstest::rstest]
+#[case::over_the_cap_beats_the_mismatch(4_294_967_296, "plugin-api-unsupported")]
+#[case::mismatch_beats_a_host_api_gap(4_294_967_295, "plugin-manifest-mismatch")]
+fn an_add_reports_an_over_cap_api_before_a_manifest_mismatch_and_after_it_otherwise(
+    #[case] api: u64,
+    #[case] code: &str,
+) {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let manifest = common::plugin_manifest("other", "2.0.0", "data")
+        .replace("slopvac_api = 1", &format!("slopvac_api = {api}"));
+    let p = signed_fixture::publish_as(
+        DATA_TYPE,
+        &Key::primary(),
+        "acme",
+        "style",
+        "2.0.0",
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    );
+    let server = style_registry(&["2.0.0"], "2.0.0", &p);
+    let source = format!("oci://{}/acme/style", server.registry());
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: pinned(&server.registry(), &Key::primary()),
+    };
+
+    let ran = f.add_with(
+        &["style", "--source", &source],
+        &["first"],
+        &Config::Own,
+        &remote,
+    );
+
+    assert_eq!(refusal(&ran).0, code);
+    assert!(f.nothing_locked_or_trusted());
+}
+
 #[test]
 fn offline_add_needs_the_network_and_writes_nothing() {
     let f = Fixture::new();
