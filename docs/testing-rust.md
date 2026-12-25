@@ -17,13 +17,14 @@ Worked examples of each tool live in [`crates/slopvac/tests/it/testing_toolkit.r
 
 ## Test profiles
 
-- Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect. A selection of three crates or fewer runs in one leg, and a larger one in six shards. The profile leaves out the heavy tests in `.config/nextest.toml`.
-- The merge queue runs `--profile ci` in six shards, heavy tests included.
+- Pull requests run `--profile ci-pr`, narrowed to the tests their change can affect. A selection of three crates or fewer runs in one leg, and a larger one in six shards. The profile leaves out the heavy list in `.config/nextest.toml`.
+- The merge queue runs `--profile ci` in six shards. It runs the heavy tests that took under 1 s (the queue list in `.config/nextest.toml`) and leaves out the rest of the heavy list.
 - Each shard builds its tests from the warm rust-cache that `Rust cache warm-up` saves on `main`.
-- Nightly and every release candidate run `--profile ci`: the whole suite on `linux-x64`. The other platform legs run the [OS surface](#os-surface) nightly and the whole suite on a release candidate.
-- Neither profile runs `slopvac-plugin-node::conformance`, the TypeScript SDK referee, because those runners install no Bun. The `ts-referee` profile runs it in `.github/workflows/ts-sdk-referee.yml`, nightly and in the release gate.
-- Neither profile runs `runner_start::stress` in `slopvac-plugins`, the run copy's stress test of about a minute. It runs by hand only, with `cargo nextest run -p slopvac-plugins -E 'test(/^runner_start::stress::/)'`, until a tier that runs only nightly exists (bead `slopvac-8l4.23.177.74`).
-- Neither profile runs `slopvac::validation_plugins`, the validation plugins of `examples/validation-plugins`. `.github/workflows/validation-plugins.yml` runs the `vp-pr` profile on a pull request and the `vp` profile nightly.
+- Nightly and every release candidate run `.github/workflows/heavy.yml`, which invokes nextest twice on each leg: `--profile ci`, then `--profile nightly`, the rest of the heavy list. `linux-x64` runs the whole suite. The other platform legs run their [OS surface](#os-surface) nightly and the whole suite on a release candidate, so a candidate runs both tiers on every leg. On a whole-suite leg, a `nightly` selection with no test fails the leg.
+- The coverage workflow (`.github/workflows/rust-coverage.yml`) runs both profiles, the stress test left out, and writes one report.
+- None of `ci-pr`, `ci` and `nightly` runs `slopvac-plugin-node::conformance`, the TypeScript SDK referee, because those runners install no Bun. The `ts-referee` profile runs it in `.github/workflows/ts-sdk-referee.yml`, nightly and in the release gate.
+- `runner_start::stress` in `slopvac-plugins`, the run copy's stress test of about a minute, is in the `nightly` profile only. It runs in heavy.yml nightly and on every release candidate. Run it by hand with `cargo nextest run -p slopvac-plugins --profile nightly -E 'test(/^runner_start::stress::/)'`.
+- None of the three runs `slopvac::validation_plugins`, the validation plugins of `examples/validation-plugins`. `.github/workflows/validation-plugins.yml` runs the `vp-pr` profile on a pull request and the `vp` profile nightly.
 
 ## Rules
 

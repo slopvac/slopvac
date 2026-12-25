@@ -5,10 +5,10 @@ name: heavy
 # suite on linux-x64, and on every other platform leg its OS surface, or the whole suite with
 # `scope: full`. Pull requests and the merge queue run the whole suite on linux-x64 in
 # test.yml, and the OS surface of the other legs that a change touches (test.yml `rust-os`):
-# pull requests run the `ci-pr` nextest profile, which leaves out the heavy tests
-# (.config/nextest.toml), and the queue runs the `ci` profile in six shards. The linux-x64
-# legs here run the `ci` profile, so they run those
-# heavy tests too, as does the merge queue: here they run nightly and on every release candidate. The other
+# pull requests run the `ci-pr` nextest profile and the queue runs the `ci` profile in six
+# shards; neither holds a test of 1 s or more (.config/nextest.toml). The legs here run the
+# `ci` profile and then the `nightly` profile, which holds those tests: they run nightly and on
+# every release candidate only. The other
 # legs ran their whole suite in the merge queue before and made up most of its wall time. Three workflows
 # call this one, each from a job with the id `heavy`, so the gate job below is `heavy / heavy-gate` in every run:
 #
@@ -176,6 +176,14 @@ jobs:
           LEG: ${{ matrix.name }}
         run: python3 scripts/ci/os_surface.py run "$LEG" -- --locked --profile ci --no-tests=fail
 
+      # The tests of 1 s or more in that surface (the `nightly` profile). The tier may hold none
+      # for a leg's surface, so an empty selection passes.
+      - name: Test the OS surface (nightly tier)
+        if: matrix.surface && inputs.scope != 'full'
+        env:
+          LEG: ${{ matrix.name }}
+        run: python3 scripts/ci/os_surface.py run "$LEG" -- --locked --profile nightly --no-tests=pass
+
       - name: Test
         if: ${{ !matrix.surface || inputs.scope == 'full' }}
         env:
@@ -187,6 +195,18 @@ jobs:
           # shellcheck disable=SC2086
           cargo nextest run --workspace $EXCLUDE --locked --profile ci --no-tests=pass $PARTITION
 
+      # The tests of 1 s or more, which the `ci` profile leaves out (.config/nextest.toml). The run
+      # copy's stress test (runner_start::stress) runs only here. The whole suite always holds
+      # nightly tests, so an empty selection fails the leg, the gate and so the candidate.
+      - name: Test (nightly tier)
+        if: ${{ !matrix.surface || inputs.scope == 'full' }}
+        env:
+          PARTITION: ${{ matrix.parts && format('--partition hash:{0}/{1}', matrix.part, matrix.parts) || '' }}
+          EXCLUDE: ${{ matrix.musl && '--exclude slopvac-plugin-py' || '' }}
+        run: |
+          # shellcheck disable=SC2086
+          cargo nextest run --workspace $EXCLUDE --locked --profile nightly --no-tests=fail $PARTITION
+
       # Doctests are not partitioned; the first partition of a split leg runs them. A surface
       # run leaves them to linux-x64; a `full` run runs them on every leg.
       - name: Doctests
@@ -197,8 +217,8 @@ jobs:
           # shellcheck disable=SC2086
           cargo test --workspace $EXCLUDE --doc --locked
 
-      # The nightly snapshot tier. The `ci` run above already runs the stacklok and corpus
-      # snapshots that the `ci-pr` profile leaves out. This step adds the one check that only a
+      # The nightly snapshot tier. The `nightly` run above already runs the stacklok and corpus
+      # snapshots that the `ci` profile leaves out. This step adds the one check that only a
       # run of every snapshot test can make: `--unreferenced=reject` fails on a snapshot file
       # that no test reads. The PR tier cannot use it, because it skips those tests.
       - name: Install cargo-insta
@@ -223,7 +243,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-${{ matrix.name }}${{ matrix.parts && format('-{0}of{1}', matrix.part, matrix.parts) || '' }}
-          path: target/nextest/ci/junit.xml
+          path: |
+            target/nextest/ci/junit.xml
+            target/nextest/nightly/junit.xml
           if-no-files-found: ignore
 
   # The one result of the heavy tier. It is a plain job, not a call to ci-gate.yml, so its

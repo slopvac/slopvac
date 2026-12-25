@@ -2072,6 +2072,11 @@ jobs:
       SLOPVAC_REQUIRE_TASK: "1"
       # No binary is built here, so a test that needs one fails instead of skipping.
       SLOPVAC_REQUIRE_BIN: "1"
+      # tests/test_install_channels.py runs the pinned publish-homebrew action in dry-run from
+      # this checkout; with the second variable set, a missing checkout fails them instead of
+      # skipping.
+      CIWF_ACTIONS_CHECKOUT: ${{ github.workspace }}/ci-workflows-pin
+      SLOPVAC_REQUIRE_CIWF_CHECKOUT: "1"
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2080,6 +2085,25 @@ jobs:
 
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
+
+      # release.yml records the pin of the publish-homebrew action; read it there, so the tests
+      # check the commit the release runs.
+      - name: Read the ci-workflows pin
+        id: ciwf
+        run: |
+          set -euo pipefail
+          pin='sjors-agentic/ci-workflows/actions/publish-homebrew@[0-9a-f]{40}'
+          sha="$(grep -oE "$pin" .github/workflows/release.yml | sort -u | sed 's/.*@//')"
+          test "$(printf '%s\n' "$sha" | wc -l)" -eq 1
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Check out ci-workflows at the pin
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: sjors-agentic/ci-workflows
+          ref: ${{ steps.ciwf.outputs.sha }}
+          path: ci-workflows-pin
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
