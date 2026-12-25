@@ -513,11 +513,37 @@ fn count_prose_analysis() {
 #[cfg(not(feature = "test-counters"))]
 fn count_prose_analysis() {}
 
+/// Paragraphs split into words so far in this process.
+#[cfg(feature = "test-counters")]
+static PARAGRAPH_SPLITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of times the prose signals have split a paragraph into words so far in this
+/// process. A test that lints many diagrams around one paragraph and reads the difference shows
+/// whether the paragraph's words are found once or once per diagram.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn paragraph_splits() -> usize {
+    PARAGRAPH_SPLITS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The words of a paragraph with their byte ranges: [`spans`], counted.
+fn paragraph_words(text: &str) -> Vec<(Range<usize>, String)> {
+    #[cfg(feature = "test-counters")]
+    PARAGRAPH_SPLITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    spans(text)
+}
+
+/// Whether a lower-cased word carries content: it is not a stopword.
+fn is_content(word: &str) -> bool {
+    !STOPWORDS.contains(&word)
+}
+
 fn content_tokens(text: &str) -> Vec<String> {
     spans(text)
         .into_iter()
         .map(|(_, w)| w)
-        .filter(|w| !STOPWORDS.contains(&w.as_str()))
+        .filter(|w| is_content(w))
         .collect()
 }
 
@@ -544,6 +570,8 @@ struct Read {
     /// Byte ranges in the paragraph text.
     meta: Vec<Range<usize>>,
     tokens: HashSet<String>,
+    /// Every word of the paragraph, lower-cased, with its byte range in the paragraph text.
+    spans: Vec<(Range<usize>, String)>,
 }
 
 impl<'a> ProseAnalysis<'a> {
@@ -559,10 +587,17 @@ impl<'a> ProseAnalysis<'a> {
     fn read(&self) -> &Read {
         self.read.get_or_init(|| {
             count_prose_analysis();
+            let spans = paragraph_words(self.text);
             Read {
                 words: word_count(self.text, false),
                 meta: meta_references(self.text),
-                tokens: content_tokens(self.text).into_iter().collect(),
+                tokens: spans
+                    .iter()
+                    .map(|(_, w)| w)
+                    .filter(|w| is_content(w))
+                    .cloned()
+                    .collect(),
+                spans,
             }
         })
     }
@@ -641,7 +676,7 @@ pub fn check_prose_analysed(
                 .flat_map(|tokens| tokens.iter())
                 .map(String::as_str)
                 .collect();
-            let (paragraph, span) = label_word_span(prose, &words)
+            let (paragraph, span) = label_word_span(prose, analyses, &words)
                 .unwrap_or_else(|| (first.span.clone(), first.span.clone()));
             out.push(SignalHit {
                 signal: Signal::ProseRestatesLabels,
@@ -661,14 +696,19 @@ pub fn check_prose_analysed(
 
 /// The first paragraph that holds a word of a mentioned label, and the source span from the
 /// first such word in it to the last: the overlap the restatement check measured. `None` when
-/// no paragraph holds a label word.
+/// no paragraph holds a label word. It reads the words of each paragraph's analysis, so the
+/// diagrams beside one paragraph split it into words once.
 fn label_word_span(
     prose: &[ProseBlock<'_>],
+    analyses: &[&ProseAnalysis<'_>],
     words: &HashSet<&str>,
 ) -> Option<(Range<usize>, Range<usize>)> {
-    prose.iter().find_map(|block| {
-        let found = spans(block.text);
-        let mut hits = found.iter().filter(|(_, w)| words.contains(w.as_str()));
+    prose.iter().zip(analyses).find_map(|(block, analysis)| {
+        let mut hits = analysis
+            .read()
+            .spans
+            .iter()
+            .filter(|(_, w)| words.contains(w.as_str()));
         let first = hits.next()?;
         let last = hits.next_back().unwrap_or(first);
         Some((

@@ -1,6 +1,6 @@
 //! One long paragraph beside many adjacent fences is analysed once and reported once.
 //!
-//! The tests count paragraph analyses (`test-counters`) and retained bytes rather than timing
+//! The tests count paragraph analyses and word splits (`test-counters`) and retained bytes rather than timing
 //! the lint, so a loaded runner cannot make them fail. The counter is process-wide, so the
 //! tests take a lock and read a difference.
 #![allow(
@@ -15,7 +15,7 @@ use crate::common;
 use std::sync::{Mutex, MutexGuard};
 
 use common::{category, ruleset, settings};
-use slopvac_diagrams::prose_analyses;
+use slopvac_diagrams::{paragraph_splits, prose_analyses};
 use slopvac_engine::{CORE_PACK, Engine, Input, diagram_rule_set, prose_finding_bytes};
 use slopvac_model::{Finding, PackId};
 
@@ -49,6 +49,7 @@ const META: &str = "As shown in the diagram";
 
 struct Run {
     analyses: usize,
+    splits: usize,
     built_bytes: usize,
     findings: Vec<Finding>,
 }
@@ -59,16 +60,19 @@ fn run() -> (MutexGuard<'static, ()>, Run) {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let source = document();
     let (before, built_before) = (prose_analyses(), prose_finding_bytes());
+    let splits_before = paragraph_splits();
     let findings = engine()
         .lint(&Input::markdown("a.md", &source))
         .unwrap()
         .findings;
     let analyses = prose_analyses() - before;
+    let splits = paragraph_splits() - splits_before;
     let built_bytes = prose_finding_bytes() - built_before;
     (
         guard,
         Run {
             analyses,
+            splits,
             built_bytes,
             findings,
         },
@@ -86,6 +90,14 @@ fn of_rule<'a>(run: &'a Run, rule: &str) -> Vec<&'a Finding> {
 fn a_paragraph_beside_many_fences_is_analysed_once() {
     let (_guard, run) = run();
     assert_eq!(run.analyses, 1, "{FENCES} fences share one paragraph");
+}
+
+/// The restatement quote reads the words of the paragraph. They are found once, with the
+/// analysis, not again for each fence beside the paragraph.
+#[test]
+fn a_paragraph_beside_many_fences_is_split_into_words_once() {
+    let (_guard, run) = run();
+    assert_eq!(run.splits, 1, "{FENCES} fences share one paragraph");
 }
 
 #[test]
