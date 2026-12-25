@@ -283,12 +283,16 @@ def test_a_missing_formula_stops_the_tap_job_before_publish_homebrew(tmp_path):
 # clone of sjors-agentic/ci-workflows at the pinned commit, which these tests verify. The
 # composite's render step runs in dry-run, which needs no token and no network.
 CHECKOUT_ENV = "CIWF_ACTIONS_CHECKOUT"
+# CI sets this beside the checkout, so a missing checkout fails the tests instead of skipping them.
+REQUIRE_ENV = "SLOPVAC_REQUIRE_CIWF_CHECKOUT"
 RENDER_STEP = "publish-homebrew / render"
 TAG = "v3.0.0"
 
 
 def pinned_checkout(publish: dict) -> Path:
     raw = os.environ.get(CHECKOUT_ENV)
+    if not raw and os.environ.get(REQUIRE_ENV):
+        pytest.fail(f"{CHECKOUT_ENV} is not set and {REQUIRE_ENV} is: CI must check the action out")
     if not raw:
         pytest.skip(f"{CHECKOUT_ENV} is not set; the pinned action is not checked out")
     root = Path(raw)
