@@ -107,7 +107,9 @@ impl LoadedConfig {
     }
     /// The label of each file, in the order of [`LoadedConfig::files`], as a report shows it:
     /// relative to the root under it, with `..` for a file elsewhere in the same repository,
-    /// else `<external>/<file name>` (policies.md, section 1.7). Two files outside the root that share a name get `<external>/2/<file name>`,
+    /// else `<external>/<file name>` (policies.md, section 1.7). The same repository is the
+    /// one whose nearest `.git` entry holds both the root and the file, so a nested repository
+    /// is external. Two external files that share a name get `<external>/2/<file name>`,
     /// `<external>/3/<file name>` and so on, so no two files share a label. The lint report
     /// and `--explain-config` both use these labels.
     #[must_use]
@@ -132,8 +134,9 @@ impl LoadedConfig {
                 let shown = match &f.resolved {
                     Some(real) if !real.starts_with(&self.root) => {
                         match self.repository_root() {
-                            // A file in the same repository shows relative to the root.
-                            Some(repo) if real.starts_with(repo) => {
+                            // A file in the same repository shows relative to the root. A
+                            // nested repository below the root's is another repository.
+                            Some(repo) if repository_of(real) == Some(repo) => {
                                 relative_display(real, &self.root)
                             }
                             _ => slopvac_fs::display_external(&lexical),
@@ -159,7 +162,7 @@ impl LoadedConfig {
     /// The repository that holds the root: the nearest directory at or above it that has a
     /// `.git` entry.
     fn repository_root(&self) -> Option<&Path> {
-        self.root.ancestors().find(|d| d.join(".git").exists())
+        repository_of(&self.root)
     }
 
     /// The label of the file whose `display` is given, from [`LoadedConfig::file_labels`].
@@ -536,6 +539,12 @@ fn same_component(a: Component<'_>, b: Component<'_>) -> bool {
         }
         (x, y) => x == y,
     }
+}
+
+/// The repository that holds `path`: the nearest directory at or above it that has a `.git`
+/// entry, as a directory or a file.
+fn repository_of(path: &Path) -> Option<&Path> {
+    path.ancestors().find(|d| d.join(".git").exists())
 }
 
 /// The path of `file` relative to `root`, with `..` for each directory it climbs out of.
