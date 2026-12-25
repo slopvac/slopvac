@@ -13,7 +13,7 @@
 //!
 //! Identity limit: without inodes (every platform but Unix), a file is identified by its
 //! canonical absolute path, on the write side and the retained side alike
-//! ([`written_path_identity`], [`retained_path_identity`]). Two spellings of one path, a
+//! (`written_path_identity`, `retained_path_identity`). Two spellings of one path, a
 //! link, and a relative or absolute `--root` therefore compare equal, but a hard link of a
 //! written target is a different path and is not caught there. A file identity through the
 //! platform file id needs a Windows binding that the workspace does not carry.
