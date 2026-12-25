@@ -845,18 +845,17 @@ mod shared_destinations {
     const PATH_MAX: usize = 4096;
 
     const DEEP_CHILD: &str = "SLOPVAC_TEST_DEEP_PROJECT_CHILD";
-    const DEEP_TEST: &str = "a_deep_project_with_a_short_root_still_removes_with_an_outside_peer";
 
-    /// A project whose physical path is within `PATH_MAX` but whose steering file path is
-    /// not, set up with `--root .`. macOS refuses a path whose symlinks expand past
-    /// `PATH_MAX`, so a short symlink root cannot reach such a project there; a relative
-    /// root from the working directory can. The test changes directory, so it re-runs
-    /// itself in a child process and leaves the working directory of this one alone.
-    #[test]
-    fn a_deep_project_with_a_short_root_still_removes_with_an_outside_peer() {
+    /// Run `body` in a project whose physical path is within `PATH_MAX` but whose steering
+    /// file path is not, with the working directory at the project. macOS refuses a path whose
+    /// symlinks expand past `PATH_MAX`, so a short symlink root cannot reach such a project
+    /// there; a relative root from the working directory can. The test changes directory, so
+    /// it re-runs itself in a child process, named by `name`, and leaves the working
+    /// directory of this one alone. `body` gets a directory beside the project.
+    fn in_deep_project(name: &str, body: impl FnOnce(&Path)) {
         if std::env::var_os(DEEP_CHILD).is_none() {
             let out = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &format!("shared_destinations::{DEEP_TEST}")])
+                .args(["--exact", &format!("shared_destinations::{name}")])
                 .args(["--test-threads=1", "--nocapture"])
                 .env(DEEP_CHILD, "1")
                 .output_fenced()
@@ -868,8 +867,8 @@ mod shared_destinations {
         }
         let tmp = tempfile::tempdir().unwrap();
         let base = fs::canonicalize(tmp.path()).unwrap();
-        let outside = base.join("outside.md");
-        fs::write(&outside, "other\n").unwrap();
+        let outside = base.join("outside");
+        fs::create_dir(&outside).unwrap();
         // Descend one name at a time, so no call passes `PATH_MAX`, until the project path
         // is 10 bytes under it: `AGENTS.override.md` then passes `PATH_MAX`.
         std::env::set_current_dir(&base).unwrap();
@@ -883,38 +882,85 @@ mod shared_destinations {
         let physical = fs::canonicalize(".").unwrap();
         assert!(physical.as_os_str().len() < PATH_MAX);
         assert!(physical.join("AGENTS.override.md").as_os_str().len() > PATH_MAX);
-        let root = Path::new(".");
-        let codex = Options {
-            agent: false,
-            ..opts(root, "codex")
-        };
-        execute(&codex).unwrap();
-        fs::remove_file("AGENTS.md").unwrap();
-        let over = Path::new("AGENTS.override.md");
-        fs::write(
-            over,
-            format!(
-                "keep me\n\n{}",
-                content::steering_block(BlockKind::Standard)
-            ),
-        )
-        .unwrap();
-        // The peer leaves the project, so the confined resolver refuses it and the removal
-        // falls back to the ambient lookup. It names a different file, so the removal goes on.
-        // The confined reader cannot read that peer, so it counts as a possible user and
-        // the skill stays.
-        symlink(&outside, "AGENTS.md").unwrap();
-        let o = Options {
-            remove: true,
-            ..codex
-        };
-        execute(&o).unwrap();
-        assert_eq!(fs::read(over).unwrap(), b"keep me\n");
-        assert!(
-            Path::new(SKILL).exists(),
-            "an unreadable peer keeps the skill"
-        );
+        body(&outside);
         std::env::set_current_dir(&base).unwrap();
+    }
+
+    #[test]
+    fn a_deep_project_with_a_short_root_still_removes_with_an_outside_peer() {
+        in_deep_project(
+            "a_deep_project_with_a_short_root_still_removes_with_an_outside_peer",
+            |outside| {
+                let outside = outside.join("outside.md");
+                fs::write(&outside, "other\n").unwrap();
+                let root = Path::new(".");
+                let codex = Options {
+                    agent: false,
+                    ..opts(root, "codex")
+                };
+                execute(&codex).unwrap();
+                fs::remove_file("AGENTS.md").unwrap();
+                let over = Path::new("AGENTS.override.md");
+                fs::write(
+                    over,
+                    format!(
+                        "keep me\n\n{}",
+                        content::steering_block(BlockKind::Standard)
+                    ),
+                )
+                .unwrap();
+                // The peer leaves the project, so the confined resolver refuses it and the removal
+                // falls back to the ambient lookup. It names a different file, so the removal goes on.
+                // The confined reader cannot read that peer, so it counts as a possible user and
+                // the skill stays.
+                symlink(&outside, "AGENTS.md").unwrap();
+                let o = Options {
+                    remove: true,
+                    ..codex
+                };
+                execute(&o).unwrap();
+                assert_eq!(fs::read(over).unwrap(), b"keep me\n");
+                assert!(
+                    Path::new(SKILL).exists(),
+                    "an unreadable peer keeps the skill"
+                );
+            },
+        );
+    }
+
+    /// A looping peer steering file in a project near `PATH_MAX`, set up with `--root .`: the
+    /// lookup relative to the project directory needs no long path and names no file.
+    #[test]
+    fn a_deep_project_with_a_short_root_removes_with_a_looping_peer() {
+        in_deep_project(
+            "a_deep_project_with_a_short_root_removes_with_a_looping_peer",
+            |_| {
+                let root = Path::new(".");
+                let codex = Options {
+                    agent: false,
+                    ..opts(root, "codex")
+                };
+                execute(&codex).unwrap();
+                fs::remove_file("AGENTS.md").unwrap();
+                let over = Path::new("AGENTS.override.md");
+                fs::write(
+                    over,
+                    format!(
+                        "keep me\n\n{}",
+                        content::steering_block(BlockKind::Standard)
+                    ),
+                )
+                .unwrap();
+                symlink("AGENTS.md", "AGENTS.md").unwrap();
+                let o = Options {
+                    remove: true,
+                    ..codex
+                };
+                execute(&o).unwrap();
+                assert_eq!(fs::read(over).unwrap(), b"keep me\n");
+                assert!(Path::new(SKILL).exists(), "a looping peer keeps the skill");
+            },
+        );
     }
 
     /// Build `AGENTS.md -> ../outside/c1 -> ... -> cN -> ../real/AGENTS.override.md`. The

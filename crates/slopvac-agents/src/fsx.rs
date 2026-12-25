@@ -209,32 +209,25 @@ impl Project {
 
     /// The identity of the file that `rel` finally names, for a path that setup only
     /// compares and never writes. It applies no target policy, so a link that leaves the
-    /// project is followed. The path is first looked up under the `--root` spelling, so a
-    /// deep project reached by a short root stays within `PATH_MAX`. Only after an `ELOOP`
-    /// is it looked up again from the physical root, so links in the `--root` spelling do
-    /// not count against the OS link limit. `None` means no file: the path is missing or a
-    /// link dangles, or an ancestor is not a directory. Any other failure is an error, never a sign that the path lies
-    /// elsewhere. Without inodes, the joined path stands in for the identity.
+    /// project is followed. On Unix the lookup is relative to the open project directory, so
+    /// it neither depends on the spelling of `--root` nor on `PATH_MAX` for a deep project.
+    /// `None` means no file: the path is missing or a link dangles, or an ancestor is not a
+    /// directory. An `ELOOP` and any other failure is an error, never a sign that the path
+    /// lies elsewhere. Without inodes, the joined path stands in for the identity.
+    #[cfg(unix)]
+    pub(crate) fn retained_identity(&self, rel: &Path) -> Result<Option<Identity>, AgentsError> {
+        slopvac_fs::stat_following_in(&self.dir, rel)
+            .map(|found| found.map(|(dev, ino)| Identity::File(dev, ino)))
+            .map_err(|e| AgentsError::io(rel, e))
+    }
+
+    /// The identity of the file that `rel` finally names, for a path that setup only
+    /// compares and never writes: the joined path, because there are no inodes.
+    #[cfg(not(unix))]
     pub(crate) fn retained_identity(&self, rel: &Path) -> Result<Option<Identity>, AgentsError> {
         let full = self.root.join(rel);
-        let result = match std::fs::metadata(&full) {
-            Err(e) if slopvac_fs::is_symlink_loop(&e) => {
-                let physical =
-                    std::fs::canonicalize(&self.root).map_err(|e| AgentsError::io(".", e))?;
-                let full = physical.join(rel);
-                std::fs::metadata(&full).map(|m| (m, full))
-            }
-            other => other.map(|m| (m, full)),
-        };
-        match result {
-            #[cfg(unix)]
-            Ok((m, _)) => {
-                use std::os::unix::fs::MetadataExt;
-                Ok(Some(Identity::File(m.dev(), m.ino())))
-            }
-            #[cfg(not(unix))]
-            Ok((_, full)) => Ok(Some(Identity::Path(full))),
-            // A file where a directory should be cannot hold `rel`, so it aliases nothing.
+        match std::fs::metadata(&full) {
+            Ok(_) => Ok(Some(Identity::Path(full))),
             Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
                 Ok(None)
             }
