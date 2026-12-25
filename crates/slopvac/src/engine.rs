@@ -1678,7 +1678,8 @@ impl Collector<'_> {
     ) -> Option<Item> {
         let canonical = resolved.path.clone();
         let shown = self.shower.shown(&file.path, resolved.canonical.as_deref());
-        let config = config_or_skip(self.configs, self.request, &canonical, file, &shown, run).ok()?;
+        let config =
+            config_or_skip(self.configs, self.request, &canonical, file, &shown, run).ok()?;
         // Exclusions apply first, whether the config was found or named with `--config`,
         // so an excluded file is never read, parsed or reported.
         if excluded(config.as_ref(), file, &shown, run) {
