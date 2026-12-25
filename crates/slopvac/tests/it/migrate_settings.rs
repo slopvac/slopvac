@@ -358,7 +358,11 @@ fn a_refused_nested_config_stops_the_comparison_with_its_diagnostics_on_their_ow
     )?;
     fs::write(dir.path().join("sub/doc.md"), "Plain.\n")?;
     let home = TestHome::new().expect("create the private home");
-    let assert = slopvac(&home)
+    let mut cmd = slopvac(&home);
+    for var in crate::stderr_mode::TERMINAL_STDERR {
+        cmd = cmd.env_remove(var);
+    }
+    let assert = cmd
         .current_dir(dir.path())
         .args(["migrate", "."])
         .assert()

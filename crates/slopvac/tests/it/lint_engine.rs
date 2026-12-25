@@ -226,7 +226,8 @@ fn a_2x_config_lints_nothing_and_points_to_migrate() {
 
 /// A refused config is one report notice on one line: its `path` names the config, and its
 /// message holds no newline, so the text report does not print it with `\u{a}` escapes. The
-/// second diagnostic joins the first notice rather than adding one.
+/// second diagnostic joins the first notice rather than adding one. Stderr keeps the
+/// diagnostic layout (lint-report.md).
 #[test]
 fn a_refused_config_is_one_notice_on_one_line_with_the_config_as_its_path() {
     let (dir, _) = project(
@@ -234,12 +235,26 @@ fn a_refused_config_is_one_notice_on_one_line_with_the_config_as_its_path() {
         CLEAN,
         Some("schema_version = 3\nprofile = \"nope\"\nlocale = \"nope\"\n"),
     );
-    let out = slopvac()
+    let mut cmd = slopvac();
+    for var in stderr_mode::TERMINAL_STDERR {
+        cmd.env_remove(var);
+    }
+    let out = cmd
         .current_dir(dir.path())
         .args(["lint", "--format", "json", "a.md"])
         .output()
         .expect("run");
     assert_eq!(out.status.code(), Some(2));
+    // Stderr keeps the diagnostic layout, each pointer and help on a line of its own.
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "error[config-invalid-value]: `nope` is not an accepted value\n \
+         --> slopvac.toml:2:11\n\
+         help: use one of `strict`, `normal`, `relaxed`\n\
+         error[config-invalid-value]: `nope` is not an accepted value\n \
+         --> slopvac.toml:3:10\n\
+         help: use one of `en-US`, `en-GB`, `und`\n"
+    );
     let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
     let notices = report["notices"].as_array().expect("notices");
     assert_eq!(notices.len(), 1, "{report}");

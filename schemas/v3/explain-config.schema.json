@@ -69,7 +69,7 @@
       "properties": {
         "config_root": {
           "$ref": "#/$defs/ShownPath",
-          "description": "The directory of the nearest config: `.`, a path relative to the working directory, or `<external>/<name>`."
+          "description": "The directory of the nearest config: `.`, a path relative to the working directory, a path with `..` for a directory elsewhere in the working directory's repository, above it or beside it, or `<external>/<name>` for a directory in another repository."
         },
         "config_sources": {
           "description": "The built-in defaults, then each config file, lowest layer first, as the lint report lists them.",
@@ -95,7 +95,7 @@
         },
         "path": {
           "$ref": "#/$defs/ShownPath",
-          "description": "The input as a report names it: relative to the working directory, `<external>/<file name>` outside it, `<stdin>` for standard input."
+          "description": "The input as the record names it: relative to the working directory; with `..` for each directory it climbs out of when it lies elsewhere in the working directory's repository; `<external>/<file name>` in another repository, even one nested below the working directory, or outside any repository; `<stdin>` for standard input. A second external input with the same file name is `<external>/2/<file name>`, a third `<external>/3/...`."
         },
         "plugin_set": {
           "$ref": "#/$defs/ExplainPluginSet",
@@ -206,7 +206,7 @@
               "type": "null"
             }
           ],
-          "description": "The config file whose `[[plugins]]` list the input takes, as the report shows a path; `null` for the core set, which loads no plugin."
+          "description": "The config file whose `[[plugins]]` list the input takes, as a report shows a path: relative to the working directory under it, else `<external>/<file name>`, even in the working directory's repository; `null` for the core set, which loads no plugin."
         },
         "plugins": {
           "description": "Each plugin of the list, in list order.",
@@ -339,7 +339,7 @@
       "description": "A setting value as configured: null, a flag, a number, text, a list or a table."
     },
     "ShownPath": {
-      "description": "A path made safe to show: relative to the working directory (`.` for the directory itself). A path elsewhere in the working directory's repository climbs out with `..`; any other path outside the working directory, and a path in another repository even when nested below it, is `<external>/<file name>`; standard input is `<stdin>`. Never absolute (policies.md, section 1.7; config.md, section 1.4.1).",
+      "description": "A path made safe to show, never absolute (policies.md, section 1.7). Each field says which form it takes: a report path is relative to the working directory under it and `<external>/<file name>` outside it; a record path of `--explain-config` also climbs out with `..` inside the working directory's repository (config.md, section 1.4.1). Standard input is `<stdin>`.",
       "minLength": 1,
       "pattern": "^(?!/)",
       "type": "string"

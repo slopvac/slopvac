@@ -278,6 +278,8 @@ Each format maps a root notice to its lowest severity, or to an informational fo
 
 A refused run, such as a config past a budget (`config-budget-exceeded`), exits 2 and writes its error on standard error. Its report carries the refusal as a `warning` notice with the refusal's code, because `warning` is the highest notice level, and `summary.passed` is `false`. A consumer reads the outcome from `summary.passed` and the exit code, not from the notice level.
 
+A refused config writes its diagnostics on standard error as a lint run lays them out: each `-->` pointer and `help:` line on a line of its own, and a second diagnostic on the next line. Its notice carries the same parts on one line, because a text report prints a notice as one line. The pointer follows the message after a space, and `; ` joins each `help:` and each further diagnostic. An example: ``…accepted value --> slopvac.toml:2:11; help: use one of `strict`, `normal`, `relaxed` ``. The decoded `message` of the JSON notice holds no newline either, and its `path` names the config file.
+
 A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in `json`, `sarif`, `junit`, `markdown`, `html`, `text`, `pretty` and `full`. Rdjsonl, `codeclimate` and `checkstyle` leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the `rdjsonl` report, so it carries findings and the notices that name a file.
 
 | Format | Where the notice goes | Level `info` / `warning` |
