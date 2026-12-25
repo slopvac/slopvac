@@ -654,27 +654,20 @@ fn switch_layer(
             categories.insert(name.clone(), kept);
         }
     }
-    let mut keys: BTreeSet<&String> = BTreeSet::new();
-    for p in crate::legacy::PROFILES {
-        // A 3.x-only rule: 2.x had none, and the legacy styles keep it off.
-        keys.extend(
-            legacy
-                .style(p)
-                .rules
-                .keys()
-                .filter(|q| legacy.get(q).is_some()),
-        );
-    }
+    // A 3.x-only rule: 2.x had none, and the legacy styles keep it off.
+    let mut keys: BTreeSet<&String> = crate::legacy::PROFILES
+        .iter()
+        .flat_map(|p| legacy.style(p).rules.keys())
+        .filter(|q| legacy.get(q).is_some())
+        .collect();
     keys.extend(config.layer.rules.keys());
+    // A 3.0-only judgement rule: every legacy style sets it `off`, so a profile switch has
+    // nothing to restate unless the config names it.
+    keys.retain(|qid| top_rules.contains_key(*qid) || legacy.knows(qid));
     let mut rules = BTreeMap::new();
     for qid in keys {
         if let Some(level) = top_rules.get(qid) {
             rules.insert(qid.clone(), level.clone());
-            continue;
-        }
-        if !legacy.knows(qid) {
-            // A 3.0-only judgement rule: every legacy style sets it `off`, so a profile
-            // switch has nothing to restate.
             continue;
         }
         let info = legacy.info(qid);
