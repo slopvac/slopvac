@@ -555,6 +555,7 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
+
 [[delta]]
 input = "format-html"
 profile = "strict"
@@ -845,6 +846,7 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
+
 [[delta]]
 input = "format-html"
 profile = "normal"
@@ -1112,6 +1114,7 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
+
 [[delta]]
 input = "format-mdx"
 profile = "relaxed"
@@ -6557,6 +6560,7 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
+
 [[delta]]
 input = "format-python-comments"
 profile = "normal"
@@ -6582,6 +6586,7 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
+
 [[delta]]
 input = "format-javascript-comments"
 profile = "strict"
@@ -6607,6 +6612,7 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
+
 [[delta]]
 input = "format-python-comments"
 profile = "strict"
@@ -22643,6 +22649,10 @@ approved_by = "owner rule review 2026-12-24 (rule 127)"
 modes = ["parity", "preserve", "policy"]
 set = { message = "universal slogan: Every Request Finds Its Way -- a scanning reader can't tell what the section covers. Title it with a noun phrase, or state one scoped fact" }
 
+# --- history rules (bead slopvac-sc49.3, owner request 2026-12-24)
+# history-internal-reference reads `landed in`, and both rules take the owner's
+# message text. The document values follow; `golden.py derive` writes the policy ones.
+
 # --- owner rule review 2026-12-24 (slopvac-sc49), rules 128 to 243
 # The message of each rule names what it matched, why that costs the reader, and the fix.
 # Each delta sets the new message on one recorded 2.x finding; nothing else moves.
@@ -30124,6 +30134,45 @@ modes = ["parity", "preserve", "policy"]
 set = { message = "history narration: previously -- a delta describes the past, and the reader came for the current behavior. A changelog or release note carries the delta." }
 
 [[delta]]
+input = "rule-examples-docs-discipline"
+profile = "strict"
+kind = "document"
+reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3). Counts, scores and gate after the new history-internal-reference finding above."
+approved_by = "lead ruling 2026-12-24"
+modes = ["parity", "preserve"]
+document = { categories = { docs-discipline = { errors = 16, findings = 16, gating_per_100_words = 8.466, per_100_words = 8.466 } }, errors = 20, gate = { passed = false, reasons = [
+  "20 error(s), limit 0",
+  "10.85 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "docs-discipline at 8.47 severity-weighted findings per 100 words, budget 0.2",
+  "prose-scope at 0.53 severity-weighted findings per 100 words, budget 0.3",
+  "ste-verbs at 1.59 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 11.64, prose = { findings = 22, errors = 20, warnings = 1, per_100_words = 11.64 }, total_findings = 22 }
+
+[[delta]]
+input = "rule-examples-docs-discipline"
+profile = "normal"
+kind = "document"
+reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3). Counts, scores and gate after the new history-internal-reference finding above."
+approved_by = "lead ruling 2026-12-24"
+modes = ["parity", "preserve"]
+document = { categories = { docs-discipline = { findings = 16, gating_per_100_words = 4.233, per_100_words = 8.466, warnings = 16 } }, gate = { passed = false, reasons = [
+  "4.50 severity-weighted findings per 100 words, budget 3.0",
+  "score 51.7, minimum 70.0",
+  "docs-discipline at 4.23 severity-weighted findings per 100 words, budget 0.5",
+] }, per_100_words = 11.64, prose = { findings = 22, errors = 0, warnings = 17, per_100_words = 11.64 }, score = 51.7, total_findings = 22, warnings = 17 }
+
+[[delta]]
+input = "rule-examples-docs-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3): intended new finding. history-internal-reference now reads `landed in`, so the commit example of the rule reports it. The 2.x relaxed profile had the rule off, so only the policy mode has it."
+approved_by = "lead ruling 2026-12-24"
+modes = ["policy"]
+finding = { rule_id = "core:docs-discipline.history-internal-reference", category = "docs-discipline", severity = "warning", line = 37, column = 16, end_line = 37, end_column = 25, span = { start = 670, end = 679 }, matched_text = "landed in", message = "internal history reference: landed in -- the origin of the code is not something the reader of the released artifact can act on. State the behavior.", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
 input = "issue-255"
 profile = "strict"
 kind = "changed"
@@ -30149,6 +30198,16 @@ set = { message = "history narration: previously -- a delta describes the past, 
 
 [[delta]]
 input = "rule-examples-docs-discipline"
+profile = "normal"
+kind = "added"
+reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3): intended new finding. history-internal-reference now reads `landed in`, so the commit example of the rule reports it."
+approved_by = "lead ruling 2026-12-24"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:docs-discipline.history-internal-reference", category = "docs-discipline", severity = "warning", line = 37, column = 16, end_line = 37, end_column = 25, span = { start = 670, end = 679 }, matched_text = "landed in", message = "internal history reference: landed in -- the origin of the code is not something the reader of the released artifact can act on. State the behavior.", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-docs-discipline"
 profile = "strict"
 kind = "changed"
 rule_id = "core:docs-discipline.history-narration"
@@ -30158,6 +30217,16 @@ reason = "Message text from the owner rule review 2026-12-24 (rule 239), by lead
 approved_by = "owner rule review 2026-12-24 (rule 239)"
 modes = ["parity", "preserve", "policy"]
 set = { message = "history narration: previously -- a delta describes the past, and the reader came for the current behavior. A changelog or release note carries the delta." }
+
+[[delta]]
+input = "rule-examples-docs-discipline"
+profile = "strict"
+kind = "added"
+reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3): intended new finding. history-internal-reference now reads `landed in`, so the commit example of the rule reports it."
+approved_by = "lead ruling 2026-12-24"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:docs-discipline.history-internal-reference", category = "docs-discipline", severity = "error", line = 37, column = 16, end_line = 37, end_column = 25, span = { start = 670, end = 679 }, matched_text = "landed in", message = "internal history reference: landed in -- the origin of the code is not something the reader of the released artifact can act on. State the behavior.", ai_signal = "none" }
+clear = ["replacement"]
 
 [[delta]]
 input = "rule-examples-docs-discipline"

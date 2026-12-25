@@ -154,6 +154,28 @@ def test_a_legacy_style_sets_a_3x_category_off(profile, category):
     assert severity == "off", f"{profile}: categories.{category} is {entry!r}, not off"
 
 
+def _core_rule_ids() -> set[str]:
+    core = ROOT / "crates" / "slopvac-plugin-loader" / "core" / "categories"
+    return {
+        f"{category['id']}.{rule['id']}"
+        for path in core.glob("*.json")
+        for category in [json.loads(path.read_text(encoding="utf-8"))]
+        for rule in category["rules"]
+    }
+
+
+@pytest.mark.parametrize("profile", PROFILES)
+def test_a_legacy_style_sets_every_3x_only_core_rule_off(profile):
+    # Independent of the generator: a shipped core rule that the 2.x catalogue lacks
+    # reported nothing in 2.x, so every legacy style must switch it off.
+    catalogue = ROOT / "crates" / "slopvac-migrate" / "data" / "legacy" / "catalogue.toml"
+    legacy = set(tomllib.loads(catalogue.read_text(encoding="utf-8"))["rules"])
+    added = _core_rule_ids() - legacy
+    assert added, "the catalogue holds no 3.x-only core rule"
+    rules = _style(profile).get("rules", {})
+    assert {r: rules.get(r) for r in sorted(added)} == dict.fromkeys(sorted(added), "off")
+
+
 @pytest.mark.pre30_2x
 def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
     profile, ruleset, resolved, _ = truth
@@ -166,8 +188,10 @@ def test_a_legacy_style_names_exactly_the_2x_rules_and_categories(truth):
         categories_with_rules | set(mapping.ADDED_IN_3) | {mapping.SPELLING_CATEGORY_3X}
     )
     assert NO_RULE_CATEGORIES <= set(resolved.categories) - categories_with_rules
-    # A rule entry names a 2.x rule, or the 3.0 id of the spelling rule.
-    assert set(style["rules"]) - rule_ids <= {mapping.SPELLING_3X}
+    # A rule entry names a 2.x rule, the 3.0 id of the spelling rule, or a 3.x-only rule.
+    assert set(style["rules"]) - rule_ids <= {mapping.SPELLING_3X} | set(
+        mapping.load_added_rules()
+    )
     # The generated spelling rule is part of the catalogue, resolved like any rule.
     assert "ste-words.spelling" in rule_ids
 

@@ -135,7 +135,7 @@ grep -c '^core:' r.txt || true
 awk '$1 ~ /^core:/ && NF < 5' r.txt | wc -l | tr -d ' '
 ```
 
-- **Expect:** the exit code is 0. The JSON line is `243 29 29 72`: 243 rules in 29 categories, 72 of them judgement rules. The text has `243` rows, and the last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
+- **Expect:** the exit code is 0. The JSON line is `245 29 29 73`: 245 rules in 29 categories, 73 of them judgement rules. The text has `245` rows, and the last command prints `0`, because each row has an ID, a kind, a severity, a scope and a source.
 - **Expect (negative):** the list holds no rule of a plugin other than `core`, because the project loads none.
 - **Trace:** `docs/reference/rules.md` (opening paragraph), `docs/reference/cli.md`. The category `spelling` became its own core category in #1229, which makes 29.
 
@@ -167,9 +167,9 @@ for k in tokens pattern substitution metric structure capitalization vocabulary 
 sv_run "nosuch" rc.out "$SLOPVAC" rules --kind nosuch; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** each kind prints `<kind>=<n>` with `n` at least 0, so every listed rule has that kind (a list with another kind prints `-1000`), and the sum is `243`. The judgement count is `72`. `--kind nosuch` prints `nosuch exit=2` and the code `usage`.
+- **Expect:** each kind prints `<kind>=<n>` with `n` at least 0, so every listed rule has that kind (a list with another kind prints `-1000`), and the sum is `245`. The judgement count is `73`. `--kind nosuch` prints `nosuch exit=2` and the code `usage`.
 - **Expect (negative):** no rule is counted under two kinds, which the sum shows.
-- **Trace:** `docs/reference/rules.md` (72 judgement rules), `docs/reference/cli.md` (`--kind`).
+- **Trace:** `docs/reference/rules.md` (73 judgement rules), `docs/reference/cli.md` (`--kind`).
 
 ### S8 -- Filter rules by genre {#S8}
 
@@ -218,7 +218,7 @@ cmp l1.md l2.md && echo "md same bytes"
 for c in "" "--config warn/slopvac.toml"; do "$SLOPVAC" rules --category prose-inflation --json $c | "$VENV/bin/python" -c 'import json,sys; print([r["effective_severity"] for r in json.load(sys.stdin)["rules"] if r["id"] == "core:prose-inflation.slop-lexicon"])'; done
 ```
 
-- **Expect:** the four helper lines print `exit=0`, and both pairs print `same bytes`. The Python line is `3 243 29 ['core']`. The two last lines are `['error']` and `['warning']`.
+- **Expect:** the four helper lines print `exit=0`, and both pairs print `same bytes`. The Python line is `3 245 29 ['core']`. The two last lines are `['error']` and `['warning']`.
 - **Expect (negative):** the list runs write no file of their own.
 - **Trace:** `docs/reference/cli.md` (`--json`, `--md`, `--config`), `docs/contract/config.md` section 2 (`--config`).
 
@@ -355,18 +355,18 @@ cd "$JROOT/work/j04"
 "$SLOPVAC" rules --json | "$VENV/bin/python" -c 'import json,sys; r=json.load(sys.stdin)["rules"]; print(len(r), sum(x["url"].startswith("https://slopvac.dev/v3/rules/") for x in r))'
 ```
 
-- **Expect:** the ids are `"https://slopvac.dev/schemas/v3/config.schema.json"` and `"https://slopvac.dev/schemas/v3/frontmatter.schema.json"`, and the config schema has a `hooks` property, `{"$ref":"#/$defs/Hooks"}`. The rule page is `"https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"`. The last line is `243 243`: every rule page is on `slopvac.dev`.
+- **Expect:** the ids are `"https://slopvac.dev/schemas/v3/config.schema.json"` and `"https://slopvac.dev/schemas/v3/frontmatter.schema.json"`, and the config schema has a `hooks` property, `{"$ref":"#/$defs/Hooks"}`. The rule page is `"https://slopvac.dev/v3/rules/prose-inflation/slop-lexicon/"`. The last line is `245 245`: every rule page is on `slopvac.dev`.
 - **Expect (negative):** no id and no rule page names the retired `slopvac.github.io` host.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (`[hooks]`). PR #1624 moved the site and the schema ids to `slopvac.dev`, and PR #1644 reads the docs base from `docs/site.toml` in every build profile.
 
 ## Success criteria
 
 - SC1: Steps S1 to S3 give the fields kind, severity, scope, fix and exceptions for `core:prose-inflation.slop-lexicon` in text, JSON and Markdown, and the effective level follows the config (`warning` or `error`).
-- SC2: Steps S5 to S8 give a total of 243 rules in 29 categories, a kind sum of 243, and category sets that match `recommended_for` for 3 genres.
+- SC2: Steps S5 to S8 give a total of 245 rules in 29 categories, a kind sum of 245, and category sets that match `recommended_for` for 3 genres.
 - SC3: Step S9 gives exit 0 for all 12 genres, and a rule count of 0 for `ui-copy` only.
 - SC4: Steps S11 and S12 give the genre sources `detected`, `default` and `explicit` (twice), the same genre as `lint` for 4 files, and no step changes a file.
 - SC5: Steps S13 to S17 report each of the 4 invalid documents and the invalid config with a code and a non-zero exit code, and the valid inputs with exit 0 and no code.
-- SC6: Step S18 gives 2 schema ids and 243 rule pages on `slopvac.dev`.
+- SC6: Step S18 gives 2 schema ids and 245 rule pages on `slopvac.dev`.
 
 ## Known gaps
 

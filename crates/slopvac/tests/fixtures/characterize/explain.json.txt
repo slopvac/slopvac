@@ -301,7 +301,7 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 245,
         "configured": {
           "error": 0,
           "warning": 1,
@@ -908,7 +908,7 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 245,
         "configured": {
           "error": 0,
           "warning": 1,
@@ -1515,7 +1515,7 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 245,
         "configured": {
           "error": 0,
           "warning": 1,
@@ -2122,7 +2122,7 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 245,
         "configured": {
           "error": 0,
           "warning": 1,
@@ -2729,7 +2729,7 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 245,
         "configured": {
           "error": 0,
           "warning": 1,
@@ -3336,7 +3336,7 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 245,
         "configured": {
           "error": 0,
           "warning": 1,
@@ -3931,7 +3931,7 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 245,
         "configured": {
           "error": 0,
           "warning": 1,
