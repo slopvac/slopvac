@@ -494,6 +494,36 @@ fn live_a_trusted_uv_wrapper_runs_from_its_own_directory() {
     assert_the_plugin_runs_in_its_managed_environment(&world);
 }
 
+/// The layout of `setup-uv` on a GitHub-hosted runner: the only uv on `PATH` is a standalone
+/// executable in a directory that others can write and that is not sticky. slopvac refuses it
+/// there, so the fixture copies it into a directory only the current user can write, and the
+/// plugin runs in its managed environment.
+#[test]
+fn live_a_uv_in_a_world_writable_directory_is_copied_to_a_trusted_one() {
+    let Some(uv) = live_uv() else {
+        return;
+    };
+    let Some(mut world) = live_without_uv(&uv) else {
+        return;
+    };
+    let open = mkdir(&world.dir.path().join("toolcache"), 0o777);
+    let cached = open.join("uv");
+    fs::copy(&uv, &cached).unwrap();
+    fs::set_permissions(&cached, fs::Permissions::from_mode(0o755)).unwrap();
+    let others = std::env::split_paths(&world.path).filter(|dir| !dir.join("uv").exists());
+    let path = std::env::join_paths(std::iter::once(open).chain(others)).unwrap();
+    world.path = path.into_string().unwrap();
+    assert_eq!(
+        slopvac_fs::find_trusted("uv", Some(world.path.as_ref()), &world.project()),
+        None,
+        "a uv on PATH is trusted, so the layout is not the hosted one"
+    );
+
+    world.use_uv(&cached);
+
+    assert_the_plugin_runs_in_its_managed_environment(&world);
+}
+
 /// A wheel that installs one empty module, for the cases that need no SDK.
 fn small_wheel() -> Vec<u8> {
     let module = tempfile::tempdir().unwrap();
