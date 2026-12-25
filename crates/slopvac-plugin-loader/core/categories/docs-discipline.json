@@ -65,7 +65,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old|(?<!\\bis )(?<!\\bare )originally|back in (?:v\\d+(?:\\.\\d+)*|\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b)|in (?:earlier|older|previous|prior) (?:versions|releases)|until (?:v?\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b))\\b",
+        "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old|(?<!\\bis )(?<!\\bare )originally|back in (?:v\\d+(?:\\.\\d+)*|\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b)|in (?:earlier|older|previous|prior) (?:versions|releases)|until (?:v\\d+(?:\\.\\d+)*|(?:version|release) \\d+(?:\\.\\d+)*|\\d+\\.\\d+\\.\\d+)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b))\\b",
         "ignore_case": true
       },
       "contexts": {
