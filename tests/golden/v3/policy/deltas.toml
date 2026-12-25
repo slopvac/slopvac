@@ -30959,7 +30959,7 @@ set = { message = "chat-session leakage: I cannot browse -- it is residue of the
 input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
 profile = "normal"
 kind = "added"
-reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (owner walk-through 2026-12-25 06:01Z, 'ADR genre yes', bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
+reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (lead ruling log: owner walk-through 2026-12-25 06:01Z, 'ADR genre yes', bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
 approved_by = "owner walk-through 2026-12-25 (slopvac-sc49.17)"
 modes = ["parity", "preserve"]
 finding = { ai_signal = "none", category = "docs-discipline", column = 57, end_column = 60, end_line = 95, line = 95, matched_text = "ADR", message = "internal reference: ADR -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.", rule_id = "core:docs-discipline.internal-refs", severity = "warning", span = { end = 2818, start = 2815 } }
@@ -30972,7 +30972,7 @@ document = { categories = { docs-discipline = { findings = 7, gating_per_100_wor
 input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
 profile = "normal"
 kind = "added"
-reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (owner walk-through 2026-12-25 06:01Z, 'ADR genre yes', bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
+reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (lead ruling log: owner walk-through 2026-12-25 06:01Z, 'ADR genre yes', bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
 approved_by = "owner walk-through 2026-12-25 (slopvac-sc49.17)"
 modes = ["parity", "preserve"]
 finding = { ai_signal = "none", category = "docs-discipline", column = 14, end_column = 17, end_line = 35, line = 35, matched_text = "ADR", message = "internal reference: ADR -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.", rule_id = "core:docs-discipline.internal-refs", severity = "warning", span = { end = 1601, start = 1598 } }
@@ -30990,7 +30990,7 @@ document = { categories = { docs-discipline = { findings = 2, gating_per_100_wor
 input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
 profile = "strict"
 kind = "added"
-reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (owner walk-through 2026-12-25 06:01Z, 'ADR genre yes', bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
+reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (lead ruling log: owner walk-through 2026-12-25 06:01Z, 'ADR genre yes', bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
 approved_by = "owner walk-through 2026-12-25 (slopvac-sc49.17)"
 modes = ["parity", "preserve"]
 finding = { ai_signal = "none", category = "docs-discipline", column = 57, end_column = 60, end_line = 95, line = 95, matched_text = "ADR", message = "internal reference: ADR -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.", rule_id = "core:docs-discipline.internal-refs", severity = "error", span = { end = 2818, start = 2815 } }
@@ -31007,7 +31007,7 @@ document = { categories = { docs-discipline = { errors = 7, findings = 7, gating
 input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
 profile = "strict"
 kind = "added"
-reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (owner walk-through 2026-12-25 06:01Z, 'ADR genre yes', bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
+reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (lead ruling log: owner walk-through 2026-12-25 06:01Z, 'ADR genre yes', bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
 approved_by = "owner walk-through 2026-12-25 (slopvac-sc49.17)"
 modes = ["parity", "preserve"]
 finding = { ai_signal = "none", category = "docs-discipline", column = 14, end_column = 17, end_line = 35, line = 35, matched_text = "ADR", message = "internal reference: ADR -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.", rule_id = "core:docs-discipline.internal-refs", severity = "error", span = { end = 1601, start = 1598 } }
