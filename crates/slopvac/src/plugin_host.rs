@@ -637,7 +637,7 @@ fn inspect(
 }
 
 /// The environment that the plugin checks and starts of a run read: the process's, or under a
-/// unit test the one that [`crate::rule_catalog::test_seam`] gives this thread, so a test can
+/// unit test the one that `crate::rule_catalog::test_seam` gives this thread, so a test can
 /// run them with per-user directories and a `SLOPVAC_TRUST` of its own.
 fn with_run_env<T>(f: impl FnOnce(&dyn crate::env::Env) -> T) -> T {
     #[cfg(test)]
