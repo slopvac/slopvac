@@ -131,7 +131,7 @@ A run checks the limit on live plugin hosts (policies.md, section 1.9) before an
 
 The `path` holds no absolute path:
 
-- The working directory itself shows as `.`, and a directory below it shows relative to it.
+- The working directory itself shows as `.`, and a directory below it shows relative to it. Below means where the directory resolves, links followed, as the size walk reads it. A directory whose place cannot be told for certain, such as one with `..` after a part that does not exist, counts as outside.
 - Any other directory shows its location as its source spells it: `$SLOPVAC_CACHE_DIR`, `$XDG_CACHE_HOME/slopvac` (and the same for the other two variables), or the home default with `~`, such as `~/.local/state/slopvac`.
 - A directory shows `<unresolved>` when no home can be found to derive it from.
 

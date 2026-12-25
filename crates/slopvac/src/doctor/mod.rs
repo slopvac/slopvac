@@ -814,12 +814,10 @@ fn directory(located: &Located, cwd: &Path, walk_limit: usize) -> Directory {
     };
     // A per-user directory is nearly always outside the working directory, and `<external>`
     // would print the same for all three, so its location is spelled from its source.
-    // Where the directory is, not how the variable spells it: a relative value is relative to
-    // the working directory, and `..` is resolved first.
-    let at = slopvac_fs::lexical_normalize(&cwd.join(path));
-    let shown = match &located.shown {
-        Some(label) if !at.starts_with(cwd) => label.clone(),
-        _ => path_for_log(&at, cwd),
+    let shown = match (inside(&cwd.join(path), cwd), &located.shown) {
+        (Some(rel), _) => path_for_log(&cwd.join(rel), cwd),
+        (None, Some(label)) => label.clone(),
+        (None, None) => slopvac_fs::display_external(path),
     };
     Directory {
         // The working directory itself is the empty relative path; the schema wants a name.
@@ -833,6 +831,18 @@ fn directory(located: &Located, cwd: &Path, walk_limit: usize) -> Directory {
         bytes,
         truncated,
     }
+}
+
+/// Where `path` is below `cwd`, judged by where it resolves, not by how it is spelled: a
+/// relative value is relative to the working directory, and a link before `..` is followed as
+/// the size walk follows it. `None` when it is outside, or when that cannot be told for certain,
+/// such as a `..` after a part that does not exist.
+fn inside(path: &Path, cwd: &Path) -> Option<PathBuf> {
+    let (path, cwd) = (
+        slopvac_fs::resolve_physical(path)?,
+        slopvac_fs::resolve_physical(cwd)?,
+    );
+    path.strip_prefix(&cwd).ok().map(Path::to_owned)
 }
 
 /// Total size of regular files below `root`, visiting at most `limit` entries. Links are not
@@ -1800,6 +1810,28 @@ mod tests {
             "$SLOPVAC_CACHE_DIR"
         );
         assert_eq!(shown("/elsewhere/slopvac"), "$SLOPVAC_CACHE_DIR");
+    }
+
+    /// A link before `..` is placed by where it leads, as the size walk reads it: the
+    /// spelling `link/../state` stays in the working directory, but the directory read is
+    /// beside the link's target, outside it, so the report prints the label of its source.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_before_dotdot_is_placed_where_it_leads() {
+        let root = tempfile::tempdir().unwrap();
+        let (cwd, outside) = (root.path().join("project"), root.path().join("outside"));
+        std::fs::create_dir_all(cwd.join("state")).unwrap();
+        std::fs::create_dir_all(outside.join("target")).unwrap();
+        std::fs::create_dir_all(outside.join("state")).unwrap();
+        std::os::unix::fs::symlink(outside.join("target"), cwd.join("link")).unwrap();
+        let shown = |path: &str| {
+            let located = Located::at(PathBuf::from(path), "SLOPVAC_CACHE_DIR")
+                .shown_as("$SLOPVAC_CACHE_DIR".to_owned());
+            directory(&located, &cwd, WALK_LIMIT).path
+        };
+        assert_eq!(shown("link/../state"), "$SLOPVAC_CACHE_DIR");
+        assert_eq!(shown("state"), "state");
+        assert_eq!(shown("link"), "$SLOPVAC_CACHE_DIR");
     }
 
     /// No variable at all, and an account home, as a shell started without `HOME` has.
