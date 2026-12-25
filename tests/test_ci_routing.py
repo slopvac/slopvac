@@ -4339,3 +4339,9 @@ def test_a_carry_event_gets_a_concurrency_group_of_its_own_run_that_is_never_can
     push = {**body_edit, "github.event.action": "synchronize", "github.run_id": 13}
     assert render(group, push) == "ci-pr-7"
     assert render(cancel, push) == "true"
+
+
+def test_a_nextest_config_change_runs_the_tier_tests_in_both_lanes():
+    # tests/test_nextest_tiers.py reads the tiers in the tools lane;
+    # tests/contract/test_nextest_tier_membership.py lists them with nextest in the contracts lane.
+    assert {"py-tools", "py-contracts"} <= classes_of([".config/nextest.toml"])
