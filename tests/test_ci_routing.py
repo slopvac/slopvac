@@ -3883,24 +3883,6 @@ def test_a_root_config_change_runs_the_contracts_lane():
     assert "py-contracts" in classes_of(["slopvac.toml"])
 
 
-HYGIENE_EXCLUDES = [
-    "packages/slopvac-lint/**",
-    "tests/golden/**",
-    "**/fixtures/**",
-    "packages/slopvac-plugin/src/slopvac_plugin/_models.py",
-    "packages/slopvac-plugin/src/slopvac_plugin/_values.py",
-    "packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py",
-]
-
-
-def task_pinned_commit() -> str:
-    # The local task and the CI job run one shared helper, so they pin one release.
-    task = (ROOT / "Taskfile.yml").read_text("utf-8")
-    match = re.search(r"sjors-agentic/ci-workflows@([0-9a-f]{40})", task)
-    assert match, "Taskfile.yml pins no ci-workflows commit"
-    return match.group(1)
-
-
 # What the hygiene job does on each event: whether the plan selects it, whether the job's own
 # `if` lets it run, and the mode the shared workflow gets. A pull request is ratcheted against
 # its base; the queue and a dispatch judge every finding; a push to main skips the job.
