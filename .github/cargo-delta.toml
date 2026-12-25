@@ -42,6 +42,7 @@ trip_wire_patterns = [
   "packages/**",
   "schemas/**",
   "scripts/**",
+  ".slopvac/terms.toml",
   "site/**",
   "tests/**",
   # Data that a crate reads at run time or embeds. cargo-delta follows only Rust modules
