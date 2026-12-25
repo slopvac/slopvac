@@ -2943,19 +2943,27 @@ impl Run<'_> {
                     // found it, so the paragraphs shared by adjacent diagrams report once.
                     // Decide that from the rule and the mapped paragraph (or span, for a hit
                     // reported per span), before any finding with the paragraph's text is
-                    // built. The first diagram's hit is kept.
+                    // built. The paragraph counts as reported only once a finding for it
+                    // survives the rule's filters: a hit its allowlist drops leaves the next
+                    // diagram's hit on the paragraph to be reported.
                     let identity = hit.paragraph.as_ref().unwrap_or(&hit.span);
-                    if hit.span.start > self.input.source.len()
-                        && !reported
-                            .insert((hit.rule.to_string(), self.source_span(identity, nearby)?))
-                    {
-                        continue;
-                    }
+                    let key = if hit.span.start > self.input.source.len() {
+                        let key = (hit.rule.to_string(), self.source_span(identity, nearby)?);
+                        if reported.contains(&key) {
+                            continue;
+                        }
+                        Some(key)
+                    } else {
+                        None
+                    };
                     let Some(finding) =
                         self.diagram_finding(&hit, nearby, &skips, &mut allowlists)?
                     else {
                         continue;
                     };
+                    if let Some(key) = key {
+                        reported.insert(key);
+                    }
                     out.push(finding);
                 }
             }

@@ -15,7 +15,8 @@ use crate::common;
 use std::sync::{Mutex, MutexGuard};
 
 use common::{category, ruleset, settings};
-use slopvac_diagrams::{paragraph_splits, prose_analyses};
+use serde_json::json;
+use slopvac_diagrams::{label_word_reads, paragraph_splits, prose_analyses};
 use slopvac_engine::{CORE_PACK, Engine, Input, diagram_rule_set, prose_finding_bytes};
 use slopvac_model::{Finding, PackId};
 
@@ -100,6 +101,45 @@ fn a_paragraph_beside_many_fences_is_split_into_words_once() {
     assert_eq!(run.splits, 1, "{FENCES} fences share one paragraph");
 }
 
+/// A sentence that holds no word of [`LABELS`].
+const FILLER: &str = "The team reviews each request and records the outcome for the operators. ";
+
+/// The distinct words of the labels of [`LABELS`]: load, balancer, api, gateway, auth, service,
+/// user and database.
+const LABEL_WORDS: usize = 8;
+
+/// Each fence beside one long paragraph finds the span its restatement quotes from its own
+/// label words: the words it reads do not grow with the paragraph, even when the label words
+/// sit in the middle of it.
+#[test]
+fn a_restatement_beside_many_fences_reads_only_its_label_words() {
+    let _guard = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let paragraph = format!("{}{PARAGRAPH} {}", FILLER.repeat(20), FILLER.repeat(20));
+    let source = format!(
+        "{paragraph}\n\n{}",
+        format!("```mermaid\n{LABELS}```\n\n").repeat(FENCES)
+    );
+    let before = label_word_reads();
+    let findings = engine()
+        .lint(&Input::markdown("a.md", &source))
+        .unwrap()
+        .findings;
+    let reads = label_word_reads() - before;
+    let quoted: Vec<&str> = findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == "core:diagram.prose-restates-labels")
+        .map(Finding::matched_text)
+        .collect();
+    assert_eq!(quoted, [RESTATED]);
+    assert_eq!(
+        reads,
+        FENCES * LABEL_WORDS,
+        "{FENCES} fences share one paragraph"
+    );
+}
+
 #[test]
 fn a_restatement_of_a_shared_paragraph_is_reported_once() {
     let (_guard, run) = run();
@@ -156,31 +196,64 @@ fn a_paragraph_between_two_fences_is_reported_once() {
     assert_eq!(matched("core:diagram.meta-reference"), [META]);
 }
 
+/// The labels of the first of two diagrams beside [`SHARED`].
+const FIRST: &str =
+    "flowchart TD\n  A[Load Balancer] --> B[API Gateway]\n  B --> C[Auth Service]\n";
+/// The labels of the second diagram: they name a different part of [`SHARED`].
+const SECOND: &str =
+    "flowchart TD\n  A[User Database] --> B[Session Cache]\n  B --> C[Audit Log]\n";
+/// One paragraph between the two diagrams.
+const SHARED: &str = "Requests reach the load balancer first, which forwards each one to the API gateway, and the gateway asks the auth service to check the token. After that check passes, the user database returns the account record, the session cache keeps it warm, and the audit log records every access for later review by the operators.";
+/// From the first word of a label of [`FIRST`] to its last one.
+const FIRST_QUOTE: &str = "load balancer first, which forwards each one to the API gateway, and the gateway asks the auth service";
+/// From the first word of a label of [`SECOND`] to its last one.
+const SECOND_QUOTE: &str =
+    "user database returns the account record, the session cache keeps it warm, and the audit log";
+
+/// The matched texts of the restatement findings of `engine` for [`SHARED`] between a fence
+/// of [`FIRST`] and a fence of [`SECOND`].
+fn restatements_between_two_fences(engine: &Engine, rule: &str) -> Vec<String> {
+    let _guard = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let source = format!("```mermaid\n{FIRST}```\n\n{SHARED}\n\n```mermaid\n{SECOND}```\n");
+    engine
+        .lint(&Input::markdown("a.md", &source))
+        .unwrap()
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == rule)
+        .map(|f| f.matched_text().to_owned())
+        .collect()
+}
+
 /// Two diagrams whose labels name disjoint parts of one paragraph quote different words of it,
 /// but the restatement belongs to the paragraph: it is reported once, with the quote of the
 /// first diagram in the document.
 #[test]
 fn a_paragraph_between_two_fences_with_different_labels_is_reported_once() {
-    const FIRST: &str =
-        "flowchart TD\n  A[Load Balancer] --> B[API Gateway]\n  B --> C[Auth Service]\n";
-    const SECOND: &str =
-        "flowchart TD\n  A[User Database] --> B[Session Cache]\n  B --> C[Audit Log]\n";
-    const SHARED: &str = "Requests reach the load balancer first, which forwards each one to the API gateway, and the gateway asks the auth service to check the token. After that check passes, the user database returns the account record, the session cache keeps it warm, and the audit log records every access for later review by the operators.";
-    // From the first word of a label of FIRST to its last one; SECOND would quote from "user"
-    // to "log".
-    const FIRST_QUOTE: &str = "load balancer first, which forwards each one to the API gateway, and the gateway asks the auth service";
-    let _guard = SERIAL
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let source = format!("```mermaid\n{FIRST}```\n\n{SHARED}\n\n```mermaid\n{SECOND}```\n");
-    let findings = engine()
-        .lint(&Input::markdown("a.md", &source))
-        .unwrap()
-        .findings;
-    let matched: Vec<&str> = findings
-        .iter()
-        .filter(|f| f.rule_id().as_str() == "core:diagram.prose-restates-labels")
-        .map(Finding::matched_text)
-        .collect();
-    assert_eq!(matched, [FIRST_QUOTE]);
+    assert_eq!(
+        restatements_between_two_fences(&engine(), "core:diagram.prose-restates-labels"),
+        [FIRST_QUOTE]
+    );
+}
+
+/// The paragraph is reported once only by a finding that is reported: when the allowlist
+/// drops the first diagram's quote, the second diagram's different quote is still reported.
+#[test]
+fn an_allowlisted_first_quote_does_not_hide_the_second_diagrams_quote() {
+    let rule = common::rule(
+        "r",
+        &json!({"kind": "structure", "check": "diagram-prose-restates-labels"}),
+        &json!({"scope": "prose", "allowlist": [FIRST_QUOTE]}),
+    );
+    let listed = Engine::new(
+        vec![ruleset(vec![category("diagram", &[rule])])],
+        settings(),
+    )
+    .unwrap();
+    assert_eq!(
+        restatements_between_two_fences(&listed, "core:diagram.r"),
+        [SECOND_QUOTE]
+    );
 }

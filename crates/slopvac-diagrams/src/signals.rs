@@ -26,7 +26,7 @@
 //! and turns a [`SignalHit`] into a finding, so suppression and severity follow its
 //! configuration.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -527,6 +527,30 @@ pub fn paragraph_splits() -> usize {
     PARAGRAPH_SPLITS.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Words read so far in this process to find the span a restatement quotes.
+#[cfg(feature = "test-counters")]
+static LABEL_WORD_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of paragraph words the restatement check has read so far in this process to find
+/// the first and last label word it quotes. A test that lints many diagrams beside one long
+/// paragraph and reads the difference shows whether each diagram reads the paragraph's words
+/// or only its own label words.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn label_word_reads() -> usize {
+    LABEL_WORD_READS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Count one word read by the restatement span: a paragraph word or a label word looked up.
+#[cfg(feature = "test-counters")]
+fn count_label_word_read() {
+    LABEL_WORD_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+#[cfg(not(feature = "test-counters"))]
+fn count_label_word_read() {}
+
 /// The words of a paragraph with their byte ranges: [`spans`], counted.
 fn paragraph_words(text: &str) -> Vec<(Range<usize>, String)> {
     #[cfg(feature = "test-counters")]
@@ -569,9 +593,9 @@ struct Read {
     words: usize,
     /// Byte ranges in the paragraph text.
     meta: Vec<Range<usize>>,
-    tokens: HashSet<String>,
-    /// Every word of the paragraph, lower-cased, with its byte range in the paragraph text.
-    spans: Vec<(Range<usize>, String)>,
+    /// Each content word of the paragraph, lower-cased, with the byte range in the paragraph
+    /// text from the start of its first occurrence to the end of its last one.
+    tokens: HashMap<String, Range<usize>>,
 }
 
 impl<'a> ProseAnalysis<'a> {
@@ -587,17 +611,19 @@ impl<'a> ProseAnalysis<'a> {
     fn read(&self) -> &Read {
         self.read.get_or_init(|| {
             count_prose_analysis();
-            let spans = paragraph_words(self.text);
+            let mut tokens: HashMap<String, Range<usize>> = HashMap::new();
+            for (span, word) in paragraph_words(self.text) {
+                if is_content(&word) {
+                    tokens
+                        .entry(word)
+                        .and_modify(|seen| seen.end = span.end)
+                        .or_insert(span);
+                }
+            }
             Read {
                 words: word_count(self.text, false),
                 meta: meta_references(self.text),
-                tokens: spans
-                    .iter()
-                    .map(|(_, w)| w)
-                    .filter(|w| is_content(w))
-                    .cloned()
-                    .collect(),
-                spans,
+                tokens,
             }
         })
     }
@@ -661,7 +687,7 @@ pub fn check_prose_analysed(
         && labels.len() >= MIN_LABELS
         && prose_words >= MIN_PROSE_WORDS
     {
-        let known = |t: &String| analyses.iter().any(|a| a.read().tokens.contains(t));
+        let known = |t: &String| analyses.iter().any(|a| a.read().tokens.contains_key(t));
         let mentioned: Vec<&Vec<String>> = labels
             .iter()
             .filter(|tokens| {
@@ -696,24 +722,28 @@ pub fn check_prose_analysed(
 
 /// The first paragraph that holds a word of a mentioned label, and the source span from the
 /// first such word in it to the last: the overlap the restatement check measured. `None` when
-/// no paragraph holds a label word. It reads the words of each paragraph's analysis, so the
-/// diagrams beside one paragraph split it into words once.
+/// no paragraph holds a label word. It looks up each label word in the first and last
+/// occurrences cached with each paragraph's analysis, so a diagram beside a long paragraph
+/// reads its own label words, not the paragraph's.
 fn label_word_span(
     prose: &[ProseBlock<'_>],
     analyses: &[&ProseAnalysis<'_>],
     words: &HashSet<&str>,
 ) -> Option<(Range<usize>, Range<usize>)> {
     prose.iter().zip(analyses).find_map(|(block, analysis)| {
-        let mut hits = analysis
-            .read()
-            .spans
+        let tokens = &analysis.read().tokens;
+        let quoted = words
             .iter()
-            .filter(|(_, w)| words.contains(w.as_str()));
-        let first = hits.next()?;
-        let last = hits.next_back().unwrap_or(first);
+            .filter_map(|w| {
+                count_label_word_read();
+                tokens.get(*w)
+            })
+            .fold(None, |acc: Option<Range<usize>>, r| {
+                Some(acc.map_or_else(|| r.clone(), |a| a.start.min(r.start)..a.end.max(r.end)))
+            })?;
         Some((
             block.span.clone(),
-            block.span.start + first.0.start..block.span.start + last.0.end,
+            block.span.start + quoted.start..block.span.start + quoted.end,
         ))
     })
 }
