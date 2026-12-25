@@ -22,9 +22,9 @@ use crate::lsp::MAX_FRAME_BYTES;
 /// The most messages one input decodes into.
 pub const MAX_MESSAGES: usize = 64;
 
-/// What a read may allocate above the document cap: headers, the parsed message and the
-/// allocator's rounding, 64 KiB. The cap itself is `docs/design/0003-release-validation.md`
-/// part 3 ("Boundaries"), 64 MiB.
+/// What a read may allocate above the frame cap ([`MAX_FRAME_BYTES`]): headers, the parsed
+/// message and the allocator's rounding, 64 KiB. The frame cap is the 64 MiB document cap of
+/// `docs/design/0003-release-validation.md` part 3 ("Boundaries") plus a 1 MiB envelope.
 pub const ALLOCATION_SLACK: usize = 64 * 1024;
 
 thread_local! {
@@ -247,6 +247,16 @@ mod tests {
         assert_allocation_within_cap(
             usize::try_from(MAX_FRAME_BYTES).unwrap() + ALLOCATION_SLACK + 1,
         );
+    }
+
+    /// A claim one byte over the frame cap is the first that `read_message` refuses as too
+    /// large; the claim at the cap is read (above). This pins the protocol bound on its own,
+    /// apart from the allocator's allowance.
+    #[test]
+    fn a_claim_one_byte_over_the_frame_cap_is_refused_as_too_large() {
+        let over = MAX_FRAME_BYTES + 1;
+        let decoded = decode(format!("Content-Length: {over}\r\n\r\n{{}}").as_bytes());
+        assert_eq!(decoded.failed, Some(FrameError::TooLarge));
     }
 
     /// A claim over the cap is refused by `read_message` (#1222) before any allocation of its

@@ -4368,3 +4368,32 @@ def test_a_nextest_config_change_runs_the_tier_tests_in_both_lanes():
     # tests/test_nextest_tiers.py reads the tiers in the tools lane;
     # tests/contract/test_nextest_tier_membership.py lists them with nextest in the contracts lane.
     assert {"py-tools", "py-contracts"} <= classes_of([".config/nextest.toml"])
+
+
+@pytest.mark.parametrize(
+    ("report", "code"),
+    [
+        ("test result: ok. 3 passed; 0 failed; 0 ignored", 0),
+        ("test result: ok. 0 passed; 0 failed; 0 ignored", 1),
+        ("", 1),
+    ],
+    ids=["tests-ran", "no-test-ran", "no-report"],
+)
+def test_the_fuzz_crate_step_fails_when_no_unit_test_runs(tmp_path, report, code):
+    # `cargo test` passes on a crate with no test, so the step itself must fail then, as
+    # nextest's `--no-tests=fail` does. A fake cargo prints `report` for the test command.
+    fake = tmp_path / "cargo"
+    fake.write_text(
+        f'#!/bin/sh\n[ "$1" = test ] && printf "%s\\n" "{report}"\nexit 0\n', encoding="utf-8"
+    )
+    fake.chmod(0o755)
+    script = job_step("fast-checks", "Fuzz crate fmt, clippy and unit tests")["run"]
+    done = subprocess.run(
+        ["bash", "-c", script],
+        cwd=tmp_path,
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode != 0) == bool(code)
