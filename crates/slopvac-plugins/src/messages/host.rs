@@ -21,7 +21,7 @@ use crate::error::RpcError;
 pub(crate) enum HostMessage {
     /// The content hash has no recorded trust.
     #[code("plugin-untrusted")]
-    #[message("plugin {plugin} is not trusted; run `slopvac plugins trust` for it")]
+    #[message("plugin {plugin} is not trusted; run `slopvac plugins trust {plugin}`")]
     PluginUntrusted {
         /// Plugin name, escaped.
         plugin: String,
@@ -29,7 +29,7 @@ pub(crate) enum HostMessage {
     /// Trust records exist but the key they were made under is gone.
     #[code("trust-key-missing")]
     #[message(
-        "the trust key is missing while trust records exist, so plugin {plugin} cannot be checked; run `slopvac plugins trust` for it to trust it again"
+        "the trust key is missing while trust records exist, so plugin {plugin} cannot be checked; run `slopvac plugins trust {plugin}` to trust it again"
     )]
     TrustKeyMissing {
         /// Plugin name, escaped.
@@ -38,7 +38,7 @@ pub(crate) enum HostMessage {
     /// The trust records were made under another key than the store's.
     #[code("trust-key-mismatch")]
     #[message(
-        "the trust key changed after plugin {plugin} was trusted, so it cannot be checked; run `slopvac plugins trust` for it to trust it again"
+        "the trust key changed after plugin {plugin} was trusted, so it cannot be checked; run `slopvac plugins trust {plugin}` to trust it again"
     )]
     TrustKeyMismatch {
         /// Plugin name, escaped.
@@ -47,7 +47,7 @@ pub(crate) enum HostMessage {
     /// The trust key file is not private to the user or does not hold a key.
     #[code("trust-key-unusable")]
     #[message(
-        "the trust key cannot be used for plugin {plugin}; fix the file, or delete it and run `slopvac plugins trust` for each plugin"
+        "the trust key cannot be used for plugin {plugin}; fix the file, or delete it and run `slopvac plugins trust <id>` for each plugin"
     )]
     TrustKeyUnusable {
         /// Plugin name, escaped.
@@ -1383,7 +1383,7 @@ mod tests {
         // `slopvac_sanitize::line` writes ESC (U+001B) as the visible `\u{1b}`.
         assert_eq!(
             untrusted("a\u{1b}b"),
-            "plugin a\\u{1b}b is not trusted; run `slopvac plugins trust` for it"
+            "plugin a\\u{1b}b is not trusted; run `slopvac plugins trust a\\u{1b}b`"
         );
     }
 

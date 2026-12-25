@@ -146,6 +146,16 @@ fn an_untrusted_tagger_plugin_never_starts() {
 
     run.assert_refused("plugin-untrusted");
     assert_eq!(world.spawns(), 0, "the plugin started");
+    // The hint names the plugin, because `plugins trust` without an id is a usage error.
+    let notice = run.report["notices"]
+        .as_array()
+        .and_then(|all| all.iter().find(|n| n["code"] == "plugin-untrusted"))
+        .unwrap_or_else(|| panic!("no plugin-untrusted notice: {}", run.report));
+    let message = notice["message"].as_str().unwrap_or_default();
+    assert!(
+        message.ends_with("plugins trust acme`"),
+        "the hint omits the plugin id: {message}"
+    );
 }
 
 /// Order. `collect_tags_with` runs every registered tagger over the same `DocumentView`, so
