@@ -481,6 +481,28 @@ fn a_steering_file_linked_to_the_new_config_is_refused_before_any_write() {
     );
 }
 
+/// Publishing `AGENTS.override.md` as the config gives it text, so Codex would read the
+/// config as its steering file. The plan must see that before the config is written.
+#[rstest::rstest]
+#[case::empty_project(None, &[])]
+#[case::empty_override_with_force(Some(""), &["--force"])]
+fn a_config_that_becomes_the_codex_override_is_refused_before_any_write(
+    #[case] existing: Option<&str>,
+    #[case] extra: &[&str],
+) {
+    let work = tempfile::tempdir().unwrap();
+    if let Some(text) = existing {
+        fs::write(work.path().join("AGENTS.override.md"), text).unwrap();
+    }
+    let mut args = vec!["--path", "AGENTS.override.md", "--harness", "codex"];
+    args.extend_from_slice(extra);
+    refused_before_any_write(
+        work.path(),
+        &args,
+        "--path AGENTS.override.md is a file that harness codex writes.",
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_setup_error_under_a_symlinked_run_root_is_not_reported_as_external() {
