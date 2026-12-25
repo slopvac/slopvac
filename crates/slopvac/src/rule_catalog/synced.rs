@@ -17,7 +17,7 @@ use slopvac_rules::RuleSet;
 
 use super::{Purpose, RunContext};
 use crate::errors::CliError;
-use crate::plugin_loader::{LoadRefusal, RecordedTrust};
+use crate::plugin_loader::{AllowedNames, LoadRefusal, RecordedTrust};
 
 /// The plugins one run loads: the ids its root config lists, and the project root whose lock
 /// pins them.
@@ -31,6 +31,8 @@ pub(crate) struct RunPlugins {
     upgrade: UpgradeHelp,
     /// The run calls the hooks that the config routes ([`Self::calling_hooks`]).
     calls_hooks: bool,
+    /// The variables that each `[[plugins]]` entry allows its plugin.
+    allowed: AllowedNames,
 }
 
 impl RunPlugins {
@@ -69,6 +71,7 @@ impl RunPlugins {
             formats: super::formats::FormatMap::of(Some(config)),
             upgrade: UpgradeHelp::default(),
             calls_hooks: false,
+            allowed: AllowedNames::of(Some(config)),
         })
     }
 
@@ -81,6 +84,7 @@ impl RunPlugins {
             formats: super::formats::FormatMap::default(),
             upgrade: UpgradeHelp::default(),
             calls_hooks: false,
+            allowed: AllowedNames::default(),
         }
     }
 
@@ -331,6 +335,11 @@ impl RunPlugins {
         Ok(packs.prime_snippets().map(PluginNote::from).collect())
     }
 
+    /// The names of the variables that the config allows the plugin `id`.
+    pub(crate) fn allowed_names(&self, id: &str) -> Vec<String> {
+        self.allowed.names(id)
+    }
+
     /// The core pack and the listed plugins under `lock`, through the checked load for
     /// `load_for`: the lock pin, the provenance floor, the revocations and the trust answer each
     /// apply.
@@ -368,7 +377,8 @@ impl RunPlugins {
                 crate::run::PythonEnvs::new(&crate::env::SystemEnv, &dirs)
                     .store()
                     .clone(),
-            );
+            )
+            .with_allowed_env(self.allowed.resolve(env));
         let store = Store::new(&dirs.cache_dir);
         // The provenance floors that verified syncs recorded. The load reads the record only and
         // keys it on the same project root as the `plugins` commands.

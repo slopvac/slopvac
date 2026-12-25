@@ -191,6 +191,9 @@ schema_version = 3
 # An `oci://` reference, a `git+https://` URL with a commit, or a path
 # relative to the config file.
 # source = "<source>"
+# Names of the environment variables of the slopvac process that a code plugin
+# may receive, each listed once.
+# env = []
 # version = "<version>"
 
 # Assigns a genre to the files it matches and patches their settings.

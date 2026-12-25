@@ -42,6 +42,11 @@
         "type": "object"
       }
     },
+    "EnvName": {
+      "description": "The name of an environment variable: uppercase ASCII letters, digits and underscores, not starting with a digit.",
+      "pattern": "^[A-Z_][A-Z0-9_]*(?![\\s\\S])",
+      "type": "string"
+    },
     "FixerRoute": {
       "additionalProperties": false,
       "description": "A fixer hook and the rules whose findings it may fix.",
@@ -592,6 +597,14 @@
         "^x-": true
       },
       "properties": {
+        "env": {
+          "description": "Names of the environment variables of the slopvac process that a code plugin may receive, each listed once. The plugin gets only the names that its manifest also lists in `env`. No other variable reaches it. Semantics: docs/contract/config.md, section 1.3.1.",
+          "items": {
+            "$ref": "#/$defs/EnvName"
+          },
+          "type": "array",
+          "uniqueItems": true
+        },
         "id": {
           "$ref": "common.schema.json#/$defs/ExternalPluginId"
         },

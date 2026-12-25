@@ -947,8 +947,10 @@ pub(crate) fn with_plugin_runner<T>(
     };
     // CI runs `sync` from the lock only (policies.md, 1.4).
     let ci = env.var("CI").is_some();
+    let allowed = crate::plugin_loader::AllowedNames::of(config).resolve(env);
     let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy)
-        .with_live_pins(&dirs_state);
+        .with_live_pins(&dirs_state)
+        .with_allowed_env(allowed);
     let python = PythonEnvs::new(env, &dirs);
     let manifests = slopvac_plugin_loader::ManifestRuntimes;
     // Only `plugins search` and `plugins add` without `--source` read the index cache. The

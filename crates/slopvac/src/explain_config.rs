@@ -144,6 +144,10 @@ pub struct ExplainPlugin {
     id: String,
     /// The content digest that the lock pins for it; empty when the lock has no entry for it.
     digest: String,
+    /// The names of the environment variables that the config allows the plugin to receive.
+    /// The values are never shown. Absent when the config allows none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    env: Vec<String>,
 }
 
 impl ExplainInput {
@@ -219,9 +223,10 @@ impl ExplainInput {
             plugins: set
                 .plugins
                 .iter()
-                .map(|(id, digest)| ExplainPlugin {
+                .map(|(id, digest, env)| ExplainPlugin {
                     id: id.clone(),
                     digest: digest.clone(),
+                    env: env.clone(),
                 })
                 .collect(),
         };

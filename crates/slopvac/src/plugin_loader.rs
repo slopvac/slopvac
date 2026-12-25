@@ -131,6 +131,86 @@ fn listed(provides: &slopvac_plugin_loader::Provides) -> slopvac_plugins::Listed
     }
 }
 
+/// The variable names that the `env` key of each `[[plugins]]` entry allows, by plugin id. It
+/// holds names only; [`AllowedNames::resolve`] reads the values.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AllowedNames(std::collections::BTreeMap<String, Vec<String>>);
+
+impl AllowedNames {
+    /// The names that the `[[plugins]]` entries of the project config allow.
+    pub(crate) fn of(config: Option<&slopvac_config::LoadedConfig>) -> Self {
+        match config.and_then(|c| c.project_value(&["plugins"])) {
+            Some(serde_json::Value::Array(entries)) => Self::from_entries(&entries),
+            _ => Self::default(),
+        }
+    }
+
+    /// The names that the config allows the plugin `id`.
+    pub(crate) fn names(&self, id: &str) -> Vec<String> {
+        self.0.get(id).cloned().unwrap_or_default()
+    }
+
+    /// The names that the `[[plugins]]` entries `entries` allow.
+    fn from_entries(entries: &[serde_json::Value]) -> Self {
+        let mut by_id = std::collections::BTreeMap::new();
+        for entry in entries {
+            let Some(id) = entry.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let names = entry
+                .get("env")
+                .and_then(|v| v.as_array())
+                .into_iter()
+                .flatten()
+                .filter_map(|n| n.as_str().map(str::to_owned))
+                .collect();
+            by_id.insert(id.to_owned(), names);
+        }
+        Self(by_id)
+    }
+
+    /// The listed variables that `env` holds, by plugin id. An unlisted variable is never read,
+    /// so it cannot reach a plugin.
+    pub(crate) fn resolve(&self, env: &dyn crate::env::Env) -> AllowedEnv {
+        AllowedEnv(
+            self.0
+                .iter()
+                .map(|(id, names)| {
+                    let pairs = names
+                        .iter()
+                        .filter_map(|n| env.var(n).map(|v| (n.clone(), v)))
+                        .collect();
+                    (id.clone(), pairs)
+                })
+                .collect(),
+        )
+    }
+}
+
+/// The variables of the parent environment that the config allows each code plugin, with their
+/// values. A plugin receives at most the names that its manifest also lists.
+#[derive(Clone, Default)]
+pub(crate) struct AllowedEnv(std::collections::BTreeMap<String, Vec<(String, String)>>);
+
+impl AllowedEnv {
+    /// The pairs for the plugin `id`, or none when the config allows it nothing.
+    fn for_plugin(&self, id: &str) -> Vec<(String, String)> {
+        self.0.get(id).cloned().unwrap_or_default()
+    }
+}
+
+impl std::fmt::Debug for AllowedEnv {
+    /// The names only: a value may be a secret.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: std::collections::BTreeMap<_, Vec<_>> = self
+            .0
+            .iter()
+            .map(|(id, pairs)| (id, pairs.iter().map(|(n, _)| n).collect()))
+            .collect();
+        f.debug_tuple("AllowedEnv").field(&names).finish()
+    }
+}
+
 /// Loads code plugins from the lock of one project and the plugin store.
 pub(crate) struct InstalledPlugins<'a> {
     project_root: PathBuf,
@@ -139,6 +219,8 @@ pub(crate) struct InstalledPlugins<'a> {
     /// The trust store whose pins the pin check of each signed OCI entry reads again, or none to
     /// use the pins of `policy` as they stand.
     live_pins: Option<TrustStore>,
+    /// The variables the config allows each plugin.
+    allowed_env: AllowedEnv,
 }
 
 impl<'a> InstalledPlugins<'a> {
@@ -149,7 +231,15 @@ impl<'a> InstalledPlugins<'a> {
             store: Store::new(store_dir),
             policy,
             live_pins: None,
+            allowed_env: AllowedEnv::default(),
         }
+    }
+
+    /// Give each plugin the variables the config allows it. The trust hash covers them.
+    #[must_use]
+    pub(crate) fn with_allowed_env(mut self, allowed: AllowedEnv) -> Self {
+        self.allowed_env = allowed;
+        self
     }
 
     /// Check each signed OCI entry against the pins of the trust store in `state_dir` as they
@@ -243,7 +333,9 @@ impl<'a> InstalledPlugins<'a> {
         if hash != expected {
             return Err(SyncedError::Tampered { id: name }.into());
         }
-        let mut context = CodePluginContext::new(expected, PLUGIN_PATH).with_exec(exec);
+        let mut context = CodePluginContext::new(expected, PLUGIN_PATH)
+            .with_exec(exec)
+            .with_allowed_env(self.allowed_env.for_plugin(&locked.id.to_string()));
         // A directory used in place is resolved again through handles when a spawn snapshots it.
         if let (Some(_), SourceKind::Path(rel)) = (opened, locked.source.kind()) {
             context = context.with_in_place(InPlace {
@@ -276,6 +368,9 @@ pub(crate) struct RecordedTrust {
     /// The managed Python environments, so the answer for a Python plugin hashes the launch that
     /// `plugins trust` recorded: the environment's interpreter, its identity and its listing.
     python_envs: Option<slopvac_plugins::pyenv::EnvStore>,
+    /// The variables the config allows each plugin, so the answer hashes the launch that
+    /// `plugins trust` recorded.
+    allowed_env: AllowedEnv,
 }
 
 impl RecordedTrust {
@@ -288,7 +383,15 @@ impl RecordedTrust {
             revocations,
             trusted_env,
             python_envs: None,
+            allowed_env: AllowedEnv::default(),
         }
+    }
+
+    /// Answer for each plugin with the variables the config allows it.
+    #[must_use]
+    pub(crate) fn with_allowed_env(mut self, allowed: AllowedEnv) -> Self {
+        self.allowed_env = allowed;
+        self
     }
 
     /// Answer for a managed Python plugin with the launch of its environment in `envs`, as
@@ -317,8 +420,9 @@ impl TrustQuery for RecordedTrust {
         if subject.locked.kind == slopvac_plugins::lock::PackKind::Data {
             return self.data_trust(subject, trusted_env);
         }
-        let mut context =
-            CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH).with_exec(subject.exec);
+        let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH)
+            .with_exec(subject.exec)
+            .with_allowed_env(self.allowed_env.for_plugin(&subject.locked.id.to_string()));
         // The key that the load's pin check verified, as `plugins trust` takes it.
         if let Some(key) = subject.signer {
             context = context.with_key_fingerprint(key.fingerprint());
@@ -495,6 +599,51 @@ mod tests {
     use slopvac_plugins::lock::read_project_lock;
     use slopvac_plugins::oci::Digest;
     use slopvac_plugins::sign::PinScope;
+
+    /// The variables that reach a code plugin are those its `[[plugins]]` entry allows and its
+    /// manifest lists, and only when the parent environment sets them.
+    #[test]
+    fn a_plugin_receives_only_the_variables_the_config_and_manifest_both_name() {
+        let entries = serde_json::json!([
+            {"id": "fmt", "source": "plugins/fmt", "env": ["TOKEN", "UNSET_ONE", "NOT_IN_MANIFEST"]},
+            {"id": "other", "source": "plugins/other", "env": ["AWS_SECRET_ACCESS_KEY"]},
+        ]);
+        let entries = entries.as_array().unwrap();
+        let parent = crate::env::MapEnv::new(
+            &[
+                ("TOKEN", "t"),
+                ("NOT_IN_MANIFEST", "n"),
+                ("AWS_SECRET_ACCESS_KEY", "s"),
+                ("HOME", "/home/me"),
+            ],
+            false,
+        );
+        let allowed = AllowedNames::from_entries(entries).resolve(&parent);
+
+        let world = World::new();
+        let plugin = world.project().join("plugins/fmt");
+        fs::create_dir_all(plugin.join("bin")).unwrap();
+        let manifest =
+            PLUGIN_TOML.replace("hooks = []", "hooks = []\nenv = [\"TOKEN\", \"UNSET_ONE\"]");
+        fs::write(plugin.join("slopvac-plugin.toml"), &manifest).unwrap();
+        fs::write(plugin.join("bin/fmt"), "").unwrap();
+        let tree = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
+        world.lock("plugins/fmt", &format!("sha256:{}", tree.hex()));
+
+        let (_, spec) = world
+            .loader()
+            .with_allowed_env(allowed)
+            .try_load(&world.fmt())
+            .unwrap();
+        assert_eq!(spec.env, [("TOKEN".to_owned(), "t".to_owned())]);
+
+        let (_, bare) = world.loader().try_load(&world.fmt()).unwrap();
+        assert!(bare.env.is_empty(), "no config key, no variable");
+    }
 
     /// A [`RecordedTrust`] that owns its state directory and its revocation cache, as
     /// `trust_inputs` builds them for a run.

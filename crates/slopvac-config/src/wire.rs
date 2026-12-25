@@ -19,6 +19,7 @@ use slopvac_model::{
 use crate::MAX_INDEX_EXTRA;
 use crate::messages::ConfigText;
 use crate::schema::DEFAULT_GENRE_SETTINGS;
+use crate::schema::ENV_NAME_PATTERN;
 use crate::schema::REL_PATH_PATTERN;
 use crate::schema::{
     BUDGET_NONE, DEFAULT_ALLOW, DEFAULT_EXCLUDE, DEFAULT_FRONTMATTER_ENABLED,
@@ -333,7 +334,19 @@ pub(crate) struct PluginSource {
     source: String,
     #[schemars(extend("minLength" = MIN_STRING))]
     version: Option<String>,
+    /// Names of the environment variables of the slopvac process that a code plugin may
+    /// receive, each listed once. The plugin gets only the names that its manifest also
+    /// lists in `env`. No other variable reaches it. Semantics: docs/contract/config.md,
+    /// section 1.3.1.
+    #[schemars(extend("uniqueItems" = true))]
+    env: Option<Vec<EnvName>>,
 }
+
+/// The name of an environment variable: uppercase ASCII letters, digits and underscores, not
+/// starting with a digit.
+#[derive(JsonSchema)]
+#[schemars(with = "String", extend("pattern" = ENV_NAME_PATTERN))]
+pub(crate) struct EnvName;
 
 /// The name of an extra index: a plugin-id-shaped slug. `core` is reserved for the built-in
 /// plugin and `slopvac` names the default index.

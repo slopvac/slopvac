@@ -79,8 +79,8 @@ pub(crate) fn config_file(config: &LoadedConfig) -> PathBuf {
 pub(crate) struct SetInfo {
     /// The config file whose `[[plugins]]` the catalogue loaded; `None` for the core set.
     pub(crate) config: Option<PathBuf>,
-    /// `(id, digest)` of each listed plugin, in list order.
-    pub(crate) plugins: Vec<(String, String)>,
+    /// `(id, digest, allowed variable names)` of each listed plugin, in list order.
+    pub(crate) plugins: Vec<(String, String, Vec<String>)>,
 }
 
 impl SetInfo {
@@ -103,7 +103,11 @@ impl SetInfo {
                     .zip(lock_id.ok())
                     .and_then(|(lock, id)| lock.get(&id).map(|p| p.digest.to_string()))
                     .unwrap_or_default();
-                (id.to_string(), digest)
+                (
+                    id.to_string(),
+                    digest,
+                    plugins.allowed_names(&id.to_string()),
+                )
             })
             .collect();
         Self {

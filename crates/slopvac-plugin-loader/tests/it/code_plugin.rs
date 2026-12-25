@@ -290,3 +290,37 @@ fn a_tree_without_a_manifest_reports_the_unreadable_code() {
     let error = load_from(&path_locked(), dir.path(), &context).unwrap_err();
     assert_eq!(error.code(), "plugin-loader-manifest-unreadable");
 }
+
+/// The environment a plugin receives is the variables that the user allows and its manifest
+/// lists. A variable that only one side names, or that nobody names, never reaches it.
+#[rstest]
+#[case::both_list_it(&["TOKEN"], &[("TOKEN", "t")], &[("TOKEN", "t")])]
+#[case::user_allows_only(&[], &[("TOKEN", "t")], &[])]
+#[case::manifest_lists_only(&["TOKEN"], &[], &[])]
+#[case::unlisted_secret_stays_out(&["TOKEN"], &[("TOKEN", "t"), ("AWS_SECRET_ACCESS_KEY", "s")], &[("TOKEN", "t")])]
+fn the_plugin_receives_the_variables_both_sides_name(
+    #[case] manifest_env: &[&str],
+    #[case] allowed: &[(&str, &str)],
+    #[case] expected: &[(&str, &str)],
+) {
+    let names = manifest_env
+        .iter()
+        .map(|n| format!("\"{n}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let table = format!("{TABLE}env = [{names}]\n");
+    let dir = tempfile::tempdir().unwrap();
+    let context = install(dir.path(), &manifest("acme", "1.0.0", &table)).with_allowed_env(
+        allowed
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect(),
+    );
+    let (_, spec) = load_from(&path_locked(), dir.path(), &context).unwrap();
+    let got: Vec<(&str, &str)> = spec
+        .env
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    assert_eq!(got, expected);
+}

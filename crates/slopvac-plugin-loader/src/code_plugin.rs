@@ -26,6 +26,7 @@ pub struct CodePluginContext {
     tree: TreeHash,
     exec: ExecSource,
     path_env: String,
+    allowed_env: Vec<(String, String)>,
     key_fingerprint: Option<String>,
     in_place: Option<InPlace>,
 }
@@ -38,6 +39,7 @@ impl CodePluginContext {
             tree,
             exec: ExecSource::Listed,
             path_env: path_env.into(),
+            allowed_env: Vec::new(),
             key_fingerprint: None,
             in_place: None,
         }
@@ -56,6 +58,15 @@ impl CodePluginContext {
     #[must_use]
     pub fn with_in_place(mut self, in_place: InPlace) -> Self {
         self.in_place = Some(in_place);
+        self
+    }
+
+    /// The variables the user allows the plugin, as name and value pairs read from the parent
+    /// environment. The plugin receives only those whose name its manifest also lists in
+    /// `env`; the default is none.
+    #[must_use]
+    pub fn with_allowed_env(mut self, allowed: Vec<(String, String)>) -> Self {
+        self.allowed_env = allowed;
         self
     }
 
@@ -245,9 +256,12 @@ pub fn load_code_plugin(
         cwd: root.to_path_buf(),
         declaration,
         path_env: context.path_env.clone(),
-        // STUB(slopvac-8l4.12.80): no config key names the variables a user allows yet, so the
-        // plugin receives none. slopvac-p18 fills this from the config.
-        env: Vec::new(),
+        env: context
+            .allowed_env
+            .iter()
+            .filter(|(name, _)| table.env.contains(name))
+            .cloned()
+            .collect(),
     };
     let from_registry = matches!(locked.source.kind(), SourceKind::Oci(_));
     let plugin = VerifiedPlugin {

@@ -62,9 +62,10 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 
 #### 1.3.1 Plugins
 
-`[[plugins]]` lists every data plugin and code plugin that the project uses, in one array. Each entry has `id`, `source` and an optional `version` requirement. The config does not state the kind: the plugin manifest declares it, and the lockfile records it (plugins.md, section 2).
+`[[plugins]]` lists every data plugin and code plugin that the project uses, in one array. Each entry has `id`, `source`, an optional `version` requirement and an optional `env` list. The config does not state the kind: the plugin manifest declares it, and the lockfile records it (plugins.md, section 2).
 
 - Each `id` appears once. A repeated id is an error at the second entry.
+- `env` lists the names of the environment variables of the slopvac process that a code plugin may receive. Each name is uppercase letters, digits and underscores, does not start with a digit, and appears once. A plugin gets a variable only when its name is in this list, its manifest lists it in `env` (plugins.md, section 2), and the variable is set. Every other variable stays out of the plugin's environment, whatever the process holds. Without `env`, the plugin receives none. A data plugin has no process, so the list does nothing for it. `env` is project-scoped: only the project's `slopvac.toml` grants it, and no user config, front matter or inline directive does. `--explain-config` shows the allowed names of each plugin and never a value. The trust hash of a code plugin covers the values that it receives (plugins.md, section 8), so a change to an allowed variable's value needs `slopvac plugins trust` again.
 - A `source` that is not an `oci://` reference, an `https://` archive URL, a `git+https://` URL that ends in `@` and a 40-digit commit, or a path is invalid. Every `plugins` command, in CI or not, refuses the config with `config-invalid-value`, as it does for an invalid `id` or `version` requirement.
 - `core` is reserved for the built-in plugin, which the binary compiles in. An entry with the id `core` is an error.
 - A listed data plugin loads only after its content hash is trusted, the same as a code plugin (plugins.md, section 8).
