@@ -360,3 +360,56 @@ fn a_category_level_blocks_the_genre_for_its_own_plugin_only() -> Result<(), Box
     );
     Ok(())
 }
+
+/// The shipped core rules, as the binary loads them.
+fn core_rules() -> slopvac_rules::RuleSet {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../slopvac-plugin-loader/core/categories");
+    slopvac_rules::RuleSet::load_dir(
+        &slopvac_model::PackId::new("core").unwrap(),
+        &dir,
+        &slopvac_rules::CompileOptions {
+            trusted_patterns: true,
+            ..slopvac_rules::CompileOptions::default()
+        },
+    )
+    .unwrap()
+}
+
+/// A PR description is detected as change-comms, which turns the shipped history-narration
+/// rule off. The same sentence in a consumer document reports at the shipped level. The
+/// sentence sits under `Summary`, outside the `Breaking changes` section that the
+/// change-note context covers, so only the genre keeps it silent. A heading signal counts
+/// once, so the `Breaking changes` heading (3) and not `Summary` and `Testing` (1.5 together)
+/// reaches the genre's `min_score` of 3.
+#[test]
+fn the_shipped_history_narration_rule_is_off_in_a_detected_pr_description() {
+    const SENTENCE: &str = "Originally, the loader read every file.";
+    let engine = Engine::new(vec![core_rules()], settings()).unwrap();
+    let rule = "core:docs-discipline.history-narration";
+    let got: Vec<(String, Vec<Severity>)> = [
+        format!(
+            "## Summary\n\n{SENTENCE}\n\n## Breaking changes\n\nNone.\n\n## Testing\n\nThe unit tests pass.\n"
+        ),
+        format!("# Usage\n\n{SENTENCE}\n"),
+    ]
+    .iter()
+    .map(|source| {
+        let doc = engine.lint(&Input::markdown("docs/a.md", source)).unwrap();
+        let levels = doc
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == rule)
+            .map(slopvac_model::Finding::severity)
+            .collect();
+        (doc.genre.id.as_str().to_owned(), levels)
+    })
+    .collect();
+    assert_eq!(
+        got,
+        [
+            ("change-comms".to_owned(), vec![]),
+            ("consumer".to_owned(), vec![Severity::Error]),
+        ]
+    );
+}
