@@ -14,8 +14,8 @@ that edits `plugins/terms` changes the trust pin the prose gate reads (`.slopvac
 
 * `select` lists every open release PR that the release app authored on this repository and
   whose diff touches `plugins/terms/`, and leaves out a head that an earlier run already
-  verified: one with a successful `trust-pin-publish <sha>` job in a completed run of this
-  workflow on `main`. It reads the live PR list, not the `pr` output of the
+  verified: one whose `trust-pin-publish <sha>` job, in a completed run of this workflow on
+  `main`, succeeded and ran its record step, which it does only when the head was current. It reads the live PR list, not the `pr` output of the
   release-please action, which holds only the first of several PRs and is empty on a run that
   changed no release notes. So a later dispatch also repairs a PR whose earlier refresh failed.
 * `verify` runs in a fresh job, with trusted code from the workflow's own commit and a
@@ -67,9 +67,11 @@ FILES = {"ci-trust.txt": PIN, "plugins.lock": LOCK}
 MAX_BYTES = 64 * 1024
 SHA = re.compile(r"[0-9a-f]{40}")
 HEADLINE = "chore: regenerate the terms trust pin"
-# The publish job's name, `trust-pin-publish ${{ matrix.pr.sha }}`, records the head it verified.
+# The publish job is named `trust-pin-publish ${{ matrix.pr.sha }}`. Its record step runs only
+# when that head already carried the current pin, so a successful one records a verified head.
 WORKFLOW = ".github/workflows/release-please.yml"
 PUBLISH_JOB = re.compile(r"trust-pin-publish ([0-9a-f]{40})")
+RECORD_STEP = "Record the head as current"
 RECENT_RUNS = 20
 STATUS_LINE = re.compile(r"HTTP/[0-9.]+ ([0-9]{3})")
 MUTATION = (
@@ -127,7 +129,10 @@ def release_pr(pr: dict, repo: str, bot: str) -> bool:
 
 
 def verified_heads(repo: str, api: Api) -> set[str]:
-    """The heads a successful publish job verified, in recent completed runs on `main`.
+    """The heads a publish job found current, in recent completed runs on `main`.
+
+    A head counts when its publish job succeeded and so did the job's record step, which runs
+    only when the head needed no commit. A head that took a repair commit is not recorded.
 
     Only a run of this workflow file, from a push or a dispatch on this repository's `main`,
     counts: a pull request or another branch cannot run that workflow file's code there.
@@ -146,7 +151,9 @@ def verified_heads(repo: str, api: Api) -> set[str]:
             continue
         for job in api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]:
             name = PUBLISH_JOB.fullmatch(str(job.get("name", "")))
-            if name and job.get("conclusion") == "success":
+            recorded = any(step.get("name") == RECORD_STEP and step.get("conclusion") == "success"
+                           for step in job.get("steps") or [])
+            if name and job.get("conclusion") == "success" and recorded:
                 heads.add(name.group(1))
     return heads
 

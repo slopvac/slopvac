@@ -77,8 +77,8 @@ jobs:
   #    with its head SHA. It reads the live PR list, not the action's `pr` output, which names
   #    only the first PR and is empty on a dispatch that changed nothing, so a later dispatch
   #    repairs a PR whose earlier refresh failed. It leaves out a head that an earlier run on
-  #    main verified: the publish job is named after the head SHA, and a successful job of that
-  #    name is the record, so an unchanged head is not rebuilt on every push to main.
+  #    main found current: the publish job is named after the head SHA, and its record step runs
+  #    only when that head needed no commit, so an unchanged head is not rebuilt on every push.
   # 2. trust-pin-build checks out each selected head SHA and regenerates both files. It runs the
   #    branch's own scripts and cargo build, so it holds no environment, no secret and a
   #    read-only token, and its only product is the two files, as an artifact.
@@ -221,11 +221,23 @@ jobs:
           permission-contents: write
 
       - name: Commit the pin when it changed
+        id: publish
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
           BRANCH: ${{ matrix.pr.branch }}
           SHA: ${{ matrix.pr.sha }}
         run: |
-          uv run --locked --script scripts/ci/release_trust_pin.py publish --repo "$REPO" \
-            --branch "$BRANCH" --sha "$SHA" --dir "$RUNNER_TEMP/trust-pin"
+          result="$(uv run --locked --script scripts/ci/release_trust_pin.py publish --repo "$REPO" \
+            --branch "$BRANCH" --sha "$SHA" --dir "$RUNNER_TEMP/trust-pin")"
+          echo "$result"
+          echo "outcome=${result%% *}" >> "$GITHUB_OUTPUT"
+
+      # trust-pin-select skips a head whose publish job succeeded with this step: it runs only
+      # when the head already carried the current pin. A repaired head is not recorded, and its
+      # new head is checked by the next run.
+      - name: Record the head as current
+        if: steps.publish.outputs.outcome == 'current'
+        env:
+          SHA: ${{ matrix.pr.sha }}
+        run: echo "${SHA} carries the current trust pin"

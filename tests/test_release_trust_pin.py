@@ -40,6 +40,7 @@ OLD_TREE = "sha256:" + "cd" * 32
 BUILD, PUBLISH, SELECT = "trust-pin-build", "trust-pin-publish", "trust-pin-select"
 MINT = "actions/create-github-app-token@"
 CHECKOUT = "actions/checkout@"
+RECORD = "Record the head as current"
 
 
 def jobs() -> dict:
@@ -234,10 +235,13 @@ def test_the_publish_job_runs_only_the_workflow_commit_and_no_build():
     publish = jobs()[PUBLISH]
     checkouts = [s for s in publish["steps"] if str(s.get("uses", "")).startswith(CHECKOUT)]
     assert [s["with"] for s in checkouts] == [{"persist-credentials": False}]
-    runs = [s["run"] for s in publish["steps"] if "run" in s]
-    assert runs and all(
-        r.lstrip().startswith("uv run --locked --script scripts/ci/release_trust_pin.py ")
-        for r in runs)
+    runs = [s["run"] for s in publish["steps"] if "run" in s and s["name"] != RECORD]
+    assert len(runs) == 2 and all(
+        "uv run --locked --script scripts/ci/release_trust_pin.py " in r for r in runs)
+    record = step(publish, RECORD)
+    assert record["if"] == "steps.publish.outputs.outcome == 'current'"
+    assert record["run"] == 'echo "${SHA} carries the current trust pin"'
+    assert step(publish, "publish")["name"] == "Commit the pin when it changed"
     uv = step(publish, "Install uv")
     assert uv["with"] == {"version": "0.14.0", "enable-cache": False}
 
@@ -494,8 +498,11 @@ def run(run_id: int, *, branch: str = "main", event: str = "push", repo: str = R
     }
 
 
-def job(name: str, conclusion: str = "success") -> dict:
-    return {"name": name, "status": "completed", "conclusion": conclusion}
+def job(name: str, conclusion: str = "success", record: str = "success") -> dict:
+    """A completed job; `record` is the conclusion of its record step."""
+    steps = [{"name": "Commit the pin when it changed", "conclusion": conclusion},
+             {"name": RECORD, "conclusion": record}]
+    return {"name": name, "status": "completed", "conclusion": conclusion, "steps": steps}
 
 
 def test_a_head_whose_publish_job_succeeded_on_main_is_not_rebuilt():
@@ -511,6 +518,8 @@ def test_a_head_whose_publish_job_succeeded_on_main_is_not_rebuilt():
     [
         (run(8), [job(f"trust-pin-publish {TERMS_SHA}", "failure")]),
         (run(8), [job(f"trust-pin-publish {TERMS_SHA}", "cancelled")]),
+        (run(8), [job(f"trust-pin-publish {TERMS_SHA}", record="skipped")]),
+        (run(8), [{**job(f"trust-pin-publish {TERMS_SHA}"), "steps": []}]),
         (run(8), [job(f"trust-pin-build {TERMS_SHA}")]),
         (run(8), [job(f"trust-pin-publish {MOVED_SHA}")]),
         (run(8), [job(f"trust-pin-publish {TERMS_SHA} ")]),
@@ -520,7 +529,7 @@ def test_a_head_whose_publish_job_succeeded_on_main_is_not_rebuilt():
         ({**run(8), "path": ".github/workflows/other.yml"},
          [job(f"trust-pin-publish {TERMS_SHA}")]),
     ],
-    ids=["failed", "cancelled", "build-job", "other-sha", "padded-name", "other-branch",
+    ids=["failed", "cancelled", "repaired-not-current", "no-record-step", "build-job", "other-sha", "padded-name", "other-branch",
          "pr-event", "fork-head", "other-workflow"],
 )
 def test_a_head_without_a_successful_publish_on_main_is_still_rebuilt(record, jobs_of_run):
@@ -535,3 +544,9 @@ def test_the_publish_job_name_carries_the_head_it_verified():
     assert jobs()[PUBLISH]["name"] == "trust-pin-publish ${{ matrix.pr.sha }}"
     assert jobs()[SELECT]["permissions"] == {
         "contents": "read", "pull-requests": "read", "actions": "read"}
+
+
+@pytest.mark.parametrize(("outcome", "recorded"), [("current", True), ("committed", False)])
+def test_only_a_head_that_needed_no_commit_is_recorded(outcome, recorded):
+    condition = step(jobs()[PUBLISH], RECORD)["if"]
+    assert evaluate(condition, {"steps.publish.outputs.outcome": outcome}) is recorded
