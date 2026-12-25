@@ -226,9 +226,13 @@ pub fn plan_in_home(
     let mut above = Above::Unsearched;
     for (doc, kind) in &tree.docs {
         sink.refuse_linked_config(root, doc)?;
-        let nearest = select_config(&sink, doc, &bounds, home, &mut above, &mut budget)?;
+        if !sink.capped(doc) && matches!(above, Above::Unsearched) {
+            above = Above::Searched(scope_above(&bounds, home, &mut budget)?);
+        }
+        let nearest = select_config(&sink, doc, &above);
         if is_excluded(root, &bounds.base, nearest, doc)
             || sink.enclosing_excludes(root, &bounds.base, doc)
+            || (!sink.capped(doc) && above.excludes(root, &bounds.base, doc))
         {
             continue;
         }
@@ -261,44 +265,45 @@ pub fn plan_in_home(
 }
 
 /// The config that applies to `doc`: the nearest one at or below the root, up to the home
-/// directory, else the one above the root. A lookup that ends at the home directory finds
-/// none above the root, as for lint (`docs/contract/config.md`, section 2).
-///
-/// # Errors
-/// Those of [`scope_above`].
-fn select_config<'a>(
-    sink: &'a Sink,
-    doc: &Path,
-    bounds: &Bounds,
-    home: Option<&Path>,
-    above: &'a mut Above,
-    budget: &mut Budget,
-) -> Result<Option<&'a LoadedConfig>, Error> {
+/// directory, else the nearest one above the root. A lookup that ends at the home directory
+/// finds none above the root, as for lint (`docs/contract/config.md`, section 2).
+fn select_config<'a>(sink: &'a Sink, doc: &Path, above: &'a Above) -> Option<&'a LoadedConfig> {
     if let Some(found) = sink.nearest(doc) {
-        return Ok(found.as_ref());
+        return found.as_ref();
     }
     if sink.capped(doc) {
-        return Ok(None);
+        return None;
     }
-    if matches!(above, Above::Unsearched) {
-        *above = Above::Searched(scope_above(bounds, home, budget)?);
-    }
-    Ok(match above {
-        Above::Searched(config) => config.as_ref(),
+    match above {
+        Above::Searched(configs) => configs.first().and_then(Option::as_ref),
         Above::Unsearched => None,
-    })
+    }
 }
 
-/// The config above the root, loaded on the first document that needs it.
+/// The configs above the root, nearest first, loaded on the first document that is not capped
+/// by the home directory. A config that could not be loaded is `None`.
 enum Above {
     Unsearched,
-    Searched(Option<LoadedConfig>),
+    Searched(Vec<Option<LoadedConfig>>),
 }
 
-/// The config that `slopvac lint` finds for the root's own documents above the canonical
-/// migration root, when the root holds none: the nearest `slopvac.toml` of a parent
-/// directory. The search ends at a directory that holds `.git`, after its own `slopvac.toml`
-/// is checked, and does not start when the root itself is a repository root
+impl Above {
+    /// Whether the `exclude` of a config above the root leaves `doc` out, as lint decides
+    /// (`docs/contract/config.md`, section 2, rule 8). The configs are read and not migrated.
+    fn excludes(&self, root: &Path, base: &Path, doc: &Path) -> bool {
+        match self {
+            Self::Searched(configs) => configs
+                .iter()
+                .any(|config| is_excluded(root, base, config.as_ref(), doc)),
+            Self::Unsearched => false,
+        }
+    }
+}
+
+/// The configs that `slopvac lint` finds above the canonical migration root, nearest first:
+/// the `slopvac.toml` of each parent directory that holds one. The search ends at a directory
+/// that holds `.git`, after its own `slopvac.toml` is checked, and does not start when the
+/// root itself is a repository root
 /// (`docs/contract/config.md`, section 2).
 ///
 /// # Errors
@@ -308,10 +313,11 @@ fn scope_above(
     bounds: &Bounds,
     home: Option<&Path>,
     budget: &mut Budget,
-) -> Result<Option<LoadedConfig>, Error> {
+) -> Result<Vec<Option<LoadedConfig>>, Error> {
     let base = &bounds.base;
+    let mut found = Vec::new();
     if is_ceiling(base, home) {
-        return Ok(None);
+        return Ok(found);
     }
     for dir in base.ancestors().skip(1) {
         let config = dir.join("slopvac.toml");
@@ -326,13 +332,13 @@ fn scope_above(
             ));
         }
         if target.is_ok_and(|m| m.is_file()) {
-            return load_scope_file(&config, bounds, budget);
+            found.push(load_scope_file(&config, bounds, budget)?);
         }
         if is_ceiling(dir, home) {
-            return Ok(None);
+            break;
         }
     }
-    Ok(None)
+    Ok(found)
 }
 
 /// Whether `nearest`, the nearest config of `doc`, excludes it, as `slopvac lint` decides

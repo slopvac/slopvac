@@ -466,7 +466,7 @@ fn covering_dir(
 /// The directories of the configs at or below `base` that enclose the config of `near`,
 /// nearest first: the walk that found `near` goes on up from it, as lint's does, and ends at a
 /// repository root or the home directory. A config above `base` is read only for a document
-/// that no config at or below `base` covers, so it adds no `exclude` here.
+/// that no config at or below `base` covers; the configs above `base` add their `exclude` apart.
 fn enclosing_config_dirs(
     base: &Path,
     near: &Path,
@@ -494,16 +494,17 @@ fn uncovered_dir(base: &Path, path: &Path, home: Option<&Path>) -> PathBuf {
     }
 }
 
-/// The config that `slopvac lint` finds above `base` when no config at or below it covers a
-/// document: its directory and text. The search stops at a repository root and never starts
-/// when `base` is one, as the planner's does (`docs/contract/config.md`, section 2).
-fn config_above(
+/// The configs that `slopvac lint` finds above `base`, nearest first: each one's directory and
+/// text. The search stops at a repository root and never starts when `base` is one, as the
+/// planner's does (`docs/contract/config.md`, section 2).
+fn configs_above(
     base: &Path,
     home: Option<&Path>,
     budget: &mut Budget,
-) -> Result<Option<(PathBuf, String)>, Error> {
+) -> Result<Vec<(PathBuf, String)>, Error> {
+    let mut found = Vec::new();
     if is_ceiling(base, home) {
-        return Ok(None);
+        return Ok(found);
     }
     for dir in base.ancestors().skip(1) {
         let config = dir.join(CONFIG_NAME);
@@ -518,13 +519,13 @@ fn config_above(
             ));
         }
         if target.is_ok_and(|m| m.is_file()) {
-            return Ok(Some((dir.to_owned(), read_above(&config, base, budget)?)));
+            found.push((dir.to_owned(), read_above(&config, base, budget)?));
         }
         if is_ceiling(dir, home) {
-            return Ok(None);
+            break;
         }
     }
-    Ok(None)
+    Ok(found)
 }
 
 /// Read `config`, the config found above `base`, without blocking and without following a
@@ -549,11 +550,29 @@ fn read_above(config: &Path, base: &Path, budget: &mut Budget) -> Result<String,
 #[derive(Default)]
 struct Above {
     searched: bool,
-    dir: Option<PathBuf>,
+    dirs: Vec<PathBuf>,
 }
 
-/// The directory of the config above `base`, found on the first call and remembered in
-/// `above`. Its text joins `configs`.
+/// The directories of the configs above `base`, nearest first, found on the first call and
+/// remembered in `above`. Their text joins `configs`.
+fn above_dirs<'a>(
+    base: &Path,
+    home: Option<&Path>,
+    above: &'a mut Above,
+    configs: &mut HashMap<PathBuf, String>,
+    budget: &mut Budget,
+) -> Result<&'a [PathBuf], Error> {
+    if !above.searched {
+        above.searched = true;
+        for (dir, text) in configs_above(base, home, budget)? {
+            configs.insert(dir.join(CONFIG_NAME), text);
+            above.dirs.push(dir);
+        }
+    }
+    Ok(&above.dirs)
+}
+
+/// The directory of the nearest config above `base`, as [`above_dirs`] finds it.
 fn above_dir(
     base: &Path,
     home: Option<&Path>,
@@ -561,14 +580,9 @@ fn above_dir(
     configs: &mut HashMap<PathBuf, String>,
     budget: &mut Budget,
 ) -> Result<Option<PathBuf>, Error> {
-    if !above.searched {
-        above.searched = true;
-        above.dir = config_above(base, home, budget)?.map(|(dir, text)| {
-            configs.insert(dir.join(CONFIG_NAME), text);
-            dir
-        });
-    }
-    Ok(above.dir.clone())
+    Ok(above_dirs(base, home, above, configs, budget)?
+        .first()
+        .cloned())
 }
 
 /// The directory of the config that sets what holds for the run of `base`: `base` when it
@@ -748,6 +762,10 @@ impl EngineLinter {
                 Some(dir) => enclosing_config_dirs(&base, dir, home, &configs),
                 None => Vec::new(),
             };
+            if !capped_by_home(&path, &base, home) {
+                let all = above_dirs(&base, home, &mut above, &mut configs, &mut budget)?;
+                asked.extend(all.iter().filter(|d| Some(*d) != dir.as_ref()).cloned());
+            }
             asked.extend(dir.iter().cloned());
             let mut layers = Layers::new(&bounds, &mut budget);
             if self.excluded(

@@ -431,20 +431,16 @@ fn small_budget(root: &Path) -> Result<slopvac_migrate::Plan, Error> {
     )
 }
 
-/// The config above the root is read only when a document has no nearer config, so a huge
-/// parent that a nearer config shadows for every document costs nothing.
+/// A config above the root is read for every document, since its `exclude` reaches each one
+/// (`docs/contract/config.md`, section 2, rule 8). A nearer config does not spare its byte cost.
 #[test]
-fn a_parent_config_that_a_nearer_config_shadows_is_not_read() {
+fn a_parent_config_that_a_nearer_config_shadows_is_still_read() {
     let dir = tempfile::tempdir().unwrap();
     huge_parent(dir.path());
     write(dir.path(), "sub/.slopvac.toml", "profile = \"strict\"\n");
     write(dir.path(), "sub/a.md", "Text\n");
-    write(dir.path(), "sub/docs/b.md", "Text\n");
-    let p = small_budget(&dir.path().join("sub")).unwrap();
-    assert_eq!(
-        p.documents,
-        [PathBuf::from("a.md"), PathBuf::from("docs/b.md")]
-    );
+    let error = small_budget(&dir.path().join("sub")).unwrap_err();
+    assert!(matches!(error, Error::RunLimit { .. }), "{error:?}");
 }
 
 /// A parent config that a document needs is charged to the run, and passing the budget stops
@@ -549,5 +545,49 @@ fn a_root_exclude_drops_a_document_under_a_nested_config_from_the_plan() {
             Path::new("other/.slopvac.toml"),
             Path::new("other/slopvac.toml")
         ]
+    );
+}
+
+/// A repository whose root config excludes `pkg/sub/**`, migrated from `pkg/`: the config above
+/// the root excludes a document that its own nearest config does not (`docs/contract/config.md`,
+/// section 2, rule 8).
+fn excluded_from_above(top: &Path) -> PathBuf {
+    fs::create_dir_all(top.join(".git")).unwrap();
+    write(
+        top,
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"pkg/sub/**\"]\n",
+    );
+    write(top, "pkg/.slopvac.toml", "profile = \"strict\"\n");
+    write(top, "pkg/sub/a.md", BAD_DIRECTIVE);
+    write(top, "pkg/b.md", "Text\n");
+    top.join("pkg")
+}
+
+/// The plan skips a document that a config above the root excludes, so its bad directive
+/// cannot stop the migration.
+#[test]
+fn an_exclude_above_the_root_drops_a_document_from_the_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = excluded_from_above(&fs::canonicalize(dir.path()).unwrap());
+    let p = plan_of(&root).unwrap();
+    assert_eq!(p.documents, [PathBuf::from("b.md")]);
+}
+
+/// The comparison lints only what the plan selects, so it never lints that document.
+#[test]
+fn an_exclude_above_the_root_keeps_a_document_out_of_the_comparison() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = excluded_from_above(&fs::canonicalize(dir.path()).unwrap());
+    let linter = Recording::default();
+    let m = command().get_matches_from(["migrate", root.to_str().unwrap()]);
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let cache = tempfile::tempdir().unwrap();
+    let code = run(&m, &linter, STEERING, cache.path(), &mut out, &mut err);
+    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
+    let selected = vec![PathBuf::from("b.md")];
+    assert_eq!(
+        linter.asked.into_inner(),
+        [(Phase::Before, selected.clone()), (Phase::After, selected)]
     );
 }
