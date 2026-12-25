@@ -1,6 +1,5 @@
 //! An `exclude` of an enclosing config reaches the files under a nested config, and the nested
 //! config cannot undo it (config.md, section 2, rule 8).
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 
 use std::fs;
 use std::path::Path;
@@ -11,6 +10,7 @@ use snapbox::cmd::{Command, cargo_bin};
 /// The JSON report of `slopvac lint <target>` run in `dir`. The fixtures are clean, so the run
 /// must exit 0 with no warning or error notice: a failed config would otherwise leave a partial
 /// `documents` list that could still match.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn report(dir: &Path, target: &str) -> Value {
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
@@ -32,6 +32,7 @@ fn report(dir: &Path, target: &str) -> Value {
 }
 
 /// The sorted paths of the documents that `report` linted.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn documents(report: &Value) -> Vec<String> {
     let mut paths: Vec<String> = report["documents"]
         .as_array()
@@ -44,6 +45,7 @@ fn documents(report: &Value) -> Vec<String> {
 }
 
 /// The messages of the `input-excluded` notices of `report`.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn excluded_notices(report: &Value) -> Vec<String> {
     report["notices"]
         .as_array()
@@ -59,6 +61,7 @@ fn linted(dir: &Path) -> Vec<String> {
 }
 
 /// A repository whose root config excludes `sub/**`, with `nested` as `sub/slopvac.toml`.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 fn project(nested: &str) -> tempfile::TempDir {
     let guard = tempfile::tempdir().unwrap();
     let root = guard.path();
