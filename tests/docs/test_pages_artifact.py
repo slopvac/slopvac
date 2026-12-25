@@ -249,39 +249,53 @@ def _populate_legacy(dist: Path) -> None:
     (dist / "slopvac/old.html").write_text("old page")
 
 
-def test_a_filesystem_without_hard_links_publishes_by_rename_and_ships_no_staging(
-    dist: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _populate_legacy(dist)
-
-    def no_link(src: object, dst: object) -> None:
-        raise OSError(errno.EXDEV, "Invalid cross-device link")
-
-    monkeypatch.setattr(pages_artifact.os, "link", no_link)
-    pages_artifact.finish(dist, SITE)
-    assert _index_links(dist) == ["slopvac/"]
-    assert not [p for p in _files(dist) if p.endswith(".tmp")]
-    assert not (dist / "slopvac/old.html").exists()
-
-
-def test_a_failed_publication_leaves_the_old_tree_and_no_staging_file(
-    dist: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("code", [errno.EXDEV, errno.EPERM])
+def test_a_filesystem_without_hard_links_fails_before_the_old_tree_is_touched(
+    dist: Path, monkeypatch: pytest.MonkeyPatch, code: int
 ) -> None:
     _populate_legacy(dist)
     before = _files(dist)
 
     def no_link(src: object, dst: object) -> None:
-        raise OSError(errno.EXDEV, "Invalid cross-device link")
-
-    def no_rename(src: object, dst: object) -> None:
-        raise OSError(errno.EIO, "I/O error")
+        raise OSError(code, os.strerror(code))
 
     monkeypatch.setattr(pages_artifact.os, "link", no_link)
-    monkeypatch.setattr(pages_artifact.os, "replace", no_rename)
+    with pytest.raises(SystemExit, match="hard links"):
+        pages_artifact.finish(dist, SITE)
+    assert _files(dist) == before
+    assert (dist / "slopvac/old.html").read_text() == "old page"
+    assert not (dist / "CNAME").exists()
+
+
+def test_a_link_failure_for_another_reason_leaves_the_old_tree_and_no_staging_file(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _populate_legacy(dist)
+    before = _files(dist)
+
+    def broken(src: object, dst: object) -> None:
+        raise OSError(errno.EIO, "I/O error")
+
+    monkeypatch.setattr(pages_artifact.os, "link", broken)
     with pytest.raises(OSError, match="I/O"):
         pages_artifact.finish(dist, SITE)
     assert _files(dist) == before
     assert not (dist / "CNAME").exists()
+
+
+def test_the_link_never_overwrites_an_index_created_after_staging(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = os.link
+
+    def rival_first(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        Path(dst).write_text("rival")
+        link(src, dst)
+
+    monkeypatch.setattr(pages_artifact.os, "link", rival_first)
+    pages_artifact.publish_api_index(dist, "<html>mine</html>")
+    assert (dist / "api/index.html").read_text() == "rival"
+    assert not [p for p in _files(dist) if p.endswith(".tmp")]
 
 
 def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> None:

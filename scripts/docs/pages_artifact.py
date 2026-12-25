@@ -224,9 +224,9 @@ def publish_api_index(dist: Path, page: str) -> None:
 
     The page goes to a hidden file inside ``api`` itself, created by this call alone, so
     the file is on the same mount as its destination by construction. A hard link
-    publishes it without replacing a page that appeared meanwhile. Where the filesystem
-    has no hard links and no page exists, the staging file is renamed into place. The
-    staging file is removed on every path, so it never ships.
+    publishes it without replacing a page that appeared meanwhile. A rename cannot do
+    that atomically, so a filesystem without hard links fails the build here, before the
+    old tree is touched. The staging file is removed on every path, so it never ships.
     """
     api = dist / "api"
     staged = _stage(api, page)
@@ -238,8 +238,11 @@ def publish_api_index(dist: Path, page: str) -> None:
         except OSError as err:
             if err.errno not in _NO_HARD_LINK:
                 raise
-            if not (api / "index.html").exists():
-                os.replace(staged, api / "index.html")
+            raise SystemExit(
+                f"{api} does not support hard links ({err.strerror}); the API index is "
+                "published by link so it never replaces a page written meanwhile. "
+                "Build on a filesystem with hard links."
+            ) from err
     finally:
         staged.unlink(missing_ok=True)
 
