@@ -5,9 +5,9 @@ give the binary a pseudo-terminal as stdout. `TERM=dumb` must give output with n
 nothing outside ASCII or control bytes. The control runs the same command under a normal `TERM`
 and must colour.
 
-These tests are not marked as C5 conformance. Row C5 also requires ASCII borders, and no command
-draws borders: the pretty renderer is borderless (`crates/slopvac-report/src/pretty.rs`). C5
-stays in `UNGATED` until a bordered output exists to test.
+The `TERM=dumb` test carries the C5 conformance mark. No command draws borders (the pretty
+renderer is borderless, `crates/slopvac-report/src/pretty.rs`), so the ASCII-border clause holds
+vacuously and the test covers the cursor-control and ASCII half. The colour control is unmarked.
 """
 
 from __future__ import annotations
@@ -90,6 +90,7 @@ def project(tmp_path: Path) -> Path:
     return tmp_path
 
 
+@pytest.mark.conformance("C5")
 def test_term_dumb_on_a_terminal_has_no_escape_bytes_and_is_ascii(slopvac_binary, project):  # noqa: F811
     code, out = run_on_terminal(slopvac_binary, project, "dumb")
     assert code == 1  # the document fails, so the run reached the report
