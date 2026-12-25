@@ -234,6 +234,7 @@ rust:
   - '.config/**'
   - 'clippy.toml'
   - 'about.toml'
+  - '.slopvac/terms.toml'
   - 'keys/**'
   - 'docs/contract/compat/**'
   - 'docs/contract/lint-report.md'
