@@ -370,6 +370,49 @@ fn cmd_check(
     Ok(i32::from(found > 0))
 }
 
+/// Read the document at `path` with `left` bytes of the `budget` still free. A file over what
+/// is left fails with the budget's code; one over the document cap with the document's.
+fn read_within(path: &Path, shown: &str, left: u64, budget: u64) -> Result<String, TermsError> {
+    let cap = left.min(slopvac_fs::MAX_DOCUMENT_BYTES);
+    crate::read::read_existing(path, shown, cap).map_err(|e| match e {
+        TermsError::TooLarge { .. } if cap < slopvac_fs::MAX_DOCUMENT_BYTES => {
+            TermsError::TooLarge {
+                code: crate::messages::inputs_too_large_code(),
+                path: shown.to_owned(),
+                cap: budget,
+            }
+        }
+        other => other,
+    })
+}
+
+/// The files that the `PATHS` of `terms suggest` reach, each read once, as pairs of the shown
+/// name and the text, within the input budget of `source`.
+fn read_suggest_inputs(
+    m: &ArgMatches,
+    cwd: &Path,
+    source: &SuggestSource<'_>,
+) -> Result<Vec<(String, String)>, TermsError> {
+    let mut texts = Vec::new();
+    // Overlapping operands reach one file more than once; it is read and counted once.
+    let mut seen = std::collections::HashSet::new();
+    // What is left of the input budget. Each read is capped at it, so the text kept stays
+    // within the budget whatever the operands reach.
+    let mut left = source.budget;
+    for given in m.get_many::<String>("paths").expect("required") {
+        for file in (source.expand)(given)? {
+            let path = cwd.join(&file.path);
+            if !seen.insert(std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
+                continue;
+            }
+            let text = read_within(&path, &label(cwd, &path), left, source.budget)?;
+            left = left.saturating_sub(text.len() as u64);
+            texts.push((file.shown, text));
+        }
+    }
+    Ok(texts)
+}
+
 fn cmd_suggest(
     m: &ArgMatches,
     cwd: &Path,
@@ -385,34 +428,7 @@ fn cmd_suggest(
         .flat_map(|t| std::iter::once(&t.term).chain(&t.variants))
         .map(|s| s.to_lowercase())
         .collect();
-    let mut texts = Vec::new();
-    // Overlapping operands reach one file more than once; it is read and counted once.
-    let mut seen = std::collections::HashSet::new();
-    // What is left of the input budget. Each read is capped at it, so the text kept stays
-    // within the budget whatever the operands reach.
-    let mut left = source.budget;
-    for given in m.get_many::<String>("paths").expect("required") {
-        for file in (source.expand)(given)? {
-            let path = cwd.join(&file.path);
-            if !seen.insert(std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
-                continue;
-            }
-            let shown = label(cwd, &path);
-            let cap = left.min(slopvac_fs::MAX_DOCUMENT_BYTES);
-            let text = crate::read::read_existing(&path, &shown, cap).map_err(|e| match e {
-                TermsError::TooLarge { .. } if cap < slopvac_fs::MAX_DOCUMENT_BYTES => {
-                    TermsError::TooLarge {
-                        code: crate::messages::inputs_too_large_code(),
-                        path: shown.clone(),
-                        cap: source.budget,
-                    }
-                }
-                other => other,
-            })?;
-            left = left.saturating_sub(text.len() as u64);
-            texts.push((file.shown, text));
-        }
-    }
+    let texts = read_suggest_inputs(m, cwd, source)?;
     let inputs: Vec<_> = texts
         .iter()
         .map(|(n, t)| {
