@@ -897,7 +897,7 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md --format json > l.json 2> l.err || r
 - SC6: S26 refuses a changed plugin tree in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
 - SC9: S38 refuses the revoked, trusted plugin in 2 of 2 commands (`sync`, `lint`) with `plugin-revoked`, from the cache alone and with the network denied.
 - SC10: S39 applies a data plugin of a nested config to the documents under that config and to no other document, in 1 run over both and in 2 separate runs.
-- SC11: Pending the cfg-defaults change, and not checked on this head: S40 applies the plugin of the root config to 2 of 2 documents, one of them under a nested config that lists no plugin.
+- SC11: Pending the cfg-defaults change, and not checked on this head. S40 applies the plugin of the root config to 2 of 2 documents, one under a nested config that lists no plugin.
 - SC8: S32 locks the plugin by id with a verified signature and 1 provenance floor, and S33 moves the lock from the old to the later version. S34 refuses the unsigned entry in 3 of 3 commands, and S35 moves 1 pin to the new key.
 - SC7: S29 gives 3 listings for the 2 extra indexes with both `acme/terms-plus` entries marked `conflicting`, `--index` limits the result to one index, and `--json` equals `--format json` byte for byte. S30 and S31 exit 2 with the documented code for every refusal, and push nothing.
 
