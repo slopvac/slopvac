@@ -158,16 +158,13 @@ fn a_cap_crossed_by_the_final_drain_refuses_the_plan(
     let run = w.setup(&["acme:zed", "--apply"]);
 
     assert_eq!(w.spawns("acme"), 1, "{}", run.stderr);
-    match refused {
-        Some(code) => {
-            assert_eq!(run.code, Some(2), "{}", run.stderr);
-            assert_eq!(run.codes, [code], "{}", run.stderr);
-            assert!(!w.exists("docs"));
-        }
-        None => {
-            run.assert_ok();
-            assert_eq!(w.read("docs/plain.md"), "a\n");
-        }
+    if let Some(code) = refused {
+        assert_eq!(run.code, Some(2), "{}", run.stderr);
+        assert_eq!(run.codes, [code], "{}", run.stderr);
+        assert!(!w.exists("docs"));
+    } else {
+        run.assert_ok();
+        assert_eq!(w.read("docs/plain.md"), "a\n");
     }
 }
 

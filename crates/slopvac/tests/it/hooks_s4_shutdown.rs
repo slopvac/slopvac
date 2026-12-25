@@ -78,11 +78,18 @@ fn a_final_drain_within_the_run_budget_leaves_the_verdict_alone() {
     let run = world.fix("a.md", &[]);
 
     let spawns: Vec<usize> = IDS.iter().map(|id| world.spawns(id)).collect();
-    assert_eq!(spawns, [1; 5], "each plugin started once, so 4,000 messages were drained");
+    assert_eq!(
+        spawns, [1; 5],
+        "each plugin started once, so 4,000 messages were drained"
+    );
     let fixed: Vec<usize> = IDS.iter().map(|id| world.fix_requests(id).len()).collect();
     assert_eq!(fixed, [1; 5], "each plugin got its fixer request");
     assert_eq!(run.code(), Some(1), "{}", run.stderr());
-    assert_eq!(run.report()["summary"]["passed"], false, "the findings fail the gate");
+    assert_eq!(
+        run.report()["summary"]["passed"],
+        false,
+        "the findings fail the gate"
+    );
     let rules: Vec<String> = run.findings().into_iter().map(|(rule, _)| rule).collect();
     for rule in RULES {
         assert!(rules.iter().any(|r| r == rule), "{rule} missing: {rules:?}");

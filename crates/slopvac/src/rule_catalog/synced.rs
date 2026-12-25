@@ -588,11 +588,11 @@ pub(crate) mod test_trust {
     }
 }
 
-#[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-mod tests;
 #[cfg(all(test, unix))]
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 mod lock_handoff_tests;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+mod tests;
 #[cfg(test)]
 pub(crate) use tests::rotate_pin;

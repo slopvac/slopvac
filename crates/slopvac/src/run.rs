@@ -651,9 +651,11 @@ fn plugins(
 /// production commands, without the process's working directory.
 #[cfg(test)]
 pub(crate) fn plugins_in_dir(args: &[&str], env: &dyn Env, cwd: &std::path::Path) -> u8 {
-    let argv = ["slopvac", "--offline", "plugins"].into_iter().chain(args.iter().copied());
+    let command_line = ["slopvac", "--offline", "plugins"]
+        .into_iter()
+        .chain(args.iter().copied());
     let matches = crate::cli::command()
-        .try_get_matches_from(argv)
+        .try_get_matches_from(command_line)
         .expect("the arguments parse");
     let Some(("plugins", m)) = matches.subcommand() else {
         unreachable!("the arguments select `plugins`");

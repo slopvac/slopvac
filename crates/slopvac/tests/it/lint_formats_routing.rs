@@ -278,7 +278,10 @@ fn an_explanation_counts_the_final_drain_of_the_mapped_extractor(
 
     let err = stderr(&out);
     assert_eq!(world.spawns(), 1, "{err}");
-    assert!(!extracts(&world).is_empty(), "the extractor got no request: {err}");
+    assert!(
+        !extracts(&world).is_empty(),
+        "the extractor got no request: {err}"
+    );
     let explained: Value = serde_json::from_slice(&out.stdout).expect("an explanation on stdout");
     let inputs: Vec<&Value> = explained["inputs"]
         .as_array()

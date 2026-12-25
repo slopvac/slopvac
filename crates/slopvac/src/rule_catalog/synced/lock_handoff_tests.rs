@@ -82,13 +82,11 @@ impl Project {
         fs::create_dir_all(plugin.join("bin")).unwrap();
         fs::write(
             plugin.join("slopvac-plugin.toml"),
-            concat!(
-                "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-                 kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/plugin\"\n\
-                 args = []\nnetwork = false\n\
-                 hooks = [{ kind = \"extractor\", id = \"adoc\", suffixes = [\".adoc\"] }]\n\
-                 features = { required = [], optional = [] }\n"
-            ),
+            "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/plugin\"\n\
+             args = []\nnetwork = false\n\
+             hooks = [{ kind = \"extractor\", id = \"adoc\", suffixes = [\".adoc\"] }]\n\
+             features = { required = [], optional = [] }\n",
         )
         .unwrap();
         let script = plugin.join("bin/plugin");
@@ -163,7 +161,6 @@ impl Project {
             EngineLinter.lint(&request)
         })
     }
-
 }
 
 /// What the run reported: the codes of the inputs it left unchecked, the codes of its
@@ -194,8 +191,10 @@ fn seen(outcome: &RunOutcome) -> Seen {
 /// `sub/shared.toml` names is reported.
 fn assert_extends_reached(notices: &[serde_json::Value]) {
     assert!(
-        notices.iter().any(|n| n["code"] == "config-unknown-rule"
-            && n.to_string().contains("core:nope.shared")),
+        notices
+            .iter()
+            .any(|n| n["code"] == "config-unknown-rule"
+                && n.to_string().contains("core:nope.shared")),
         "{notices:#?}"
     );
 }
@@ -220,7 +219,12 @@ fn the_trusted_second_version_is_launched_when_its_lock_is_the_one_loaded() {
 
     let seen = seen(&outcome);
     assert!(fired.get(), "the checked load ran");
-    assert_eq!(seen.unchecked, ["launcher-not-installed"], "{:?}", seen.errors);
+    assert_eq!(
+        seen.unchecked,
+        ["launcher-not-installed"],
+        "{:?}",
+        seen.errors
+    );
     assert_extends_reached(&seen.notices);
 }
 
@@ -242,7 +246,10 @@ fn a_lock_committed_between_the_catalogue_load_and_the_preflight_refuses_the_sta
 
     let seen = seen(&outcome);
     assert!(fired.get(), "the lock was swapped after the checked load");
-    assert_eq!(fs::read_to_string(project.lock_path()).unwrap(), project.lock_b);
+    assert_eq!(
+        fs::read_to_string(project.lock_path()).unwrap(),
+        project.lock_b
+    );
     assert_eq!(seen.unchecked, ["plugin-lock-changed"], "{:?}", seen.errors);
     assert!(!outcome.report.summary.passed);
     assert_extends_reached(&seen.notices);
