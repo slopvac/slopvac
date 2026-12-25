@@ -44,3 +44,83 @@ You cannot deploy the API and the worker without a token.
 <!-- fires: tp, a plural noun after "and the" is still a coordinated object -->
 <!-- matches: cannot deploy the API and the workers without -->
 You cannot deploy the API and the workers without a token.
+
+<!-- The r1 table: each sentence pins one boundary of the class. -->
+
+<!-- fires: tp, a bare imperative never at a sentence opening, its verb ending in -us -->
+<!-- matches: Never focus on latency without -->
+Never focus on latency without checking throughput.
+
+<!-- fires: tp, a bare imperative never, its verb ending in -ss -->
+<!-- matches: Never pass a token without -->
+Never pass a token without a scope.
+
+<!-- fires: tp, a bare imperative never with process -->
+<!-- matches: Never process a batch without -->
+Never process a batch without a lock.
+
+<!-- fires: tp, an imperative never that opens a list item -->
+<!-- matches: Never merge unless -->
+- Never merge unless the build passes.
+
+<!-- fires: tp, never after please -->
+<!-- matches: never merge without -->
+Please never merge without a review.
+
+<!-- fires: tp, never after a modal -->
+<!-- matches: never push without -->
+You must never push without a review.
+
+<!-- fires: tp, never after should -->
+<!-- matches: never deploy unless -->
+You should never deploy unless the tests pass.
+
+<!-- fires: tp, never after the reader as subject -->
+<!-- matches: never deploy without -->
+You never deploy without a review.
+
+<!-- fires: tp, never after to -->
+<!-- matches: never rotate keys without -->
+Remember to never rotate keys without a window.
+
+<!-- fires: tp, an imperative never coordinated with and -->
+<!-- matches: never delete the cache without -->
+Check the lock and never delete the cache without a backup.
+
+<!-- fires: tp, an imperative never after an opening clause -->
+<!-- matches: never delete it without -->
+If the lock is held, never delete it without a backup.
+
+<!-- fires: tp, an imperative never that opens a later sentence -->
+<!-- matches: Never run it without -->
+The loader is small. Never run it without a lease.
+
+<!-- silent: never between a subject and an adverb with a verb is a guarantee -->
+The loader never silently retries without a new lease.
+
+<!-- silent: never after a subject is a guarantee -->
+The cache never expires unless the owner deletes it.
+
+<!-- silent: never after a plural subject is a guarantee -->
+Workers never retry without a lease.
+
+<!-- silent: never after a pronoun subject is a guarantee -->
+When it starts, it never retries without a lease.
+
+<!-- silent: never coordinated after a subject, with a third-person verb -->
+The loader retries and never stops without a lease.
+
+<!-- silent: never after then, with a third-person verb -->
+The job starts, then never exits without a report.
+
+<!-- silent: never after a comma, with a third-person verb -->
+The loader, by design, never retries without a lease.
+
+<!-- silent: never with an adverb before a third-person verb -->
+The parser never actually allocates without a budget.
+
+<!-- silent: never after we states the project's guarantee -->
+We never store keys without encryption.
+
+<!-- silent: never after will is a prediction -->
+The daemon will never restart without a signal.

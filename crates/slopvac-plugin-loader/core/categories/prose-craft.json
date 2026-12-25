@@ -703,7 +703,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|never(?!\\s+\\w*[a-rt-z]s\\b)|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)(?:(?!\\b(?:and|but|or|so|then|while)\\s+(?:(?:it|they|we|you|he|she|there)\\b|(?:the|a|an|this|that|these|those|each|every|its|their|our|your|my|his|her|no|all|any|some)\\s+(?:\\w+\\s+){0,2}?(?:(?:is|are|was|were|will|would|can|could|may|might|must|should|shall|does|do|did|has|have)\\b|\\w*[a-rt-z]\\s+\\w*[a-rt-z]s\\b)))[^.!?;:,\\n]){1,60}\\b(?:without|unless|until you)\\b",
+        "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bplease\\s|\\bjust\\s|\\bmust\\s|\\bshould\\s|\\bshall\\s|\\bmay\\s|\\bcan\\s|\\bto\\s|\\byou\\s))never\\b|(?<=\\band\\s|\\bbut\\s|\\bor\\s|\\bthen\\s|\\balso\\s|\\bso\\s|\\balways\\s|,\\s)never\\b(?!\\s+(?:\\w+ly\\s+)*\\w*[a-rtv-z]s\\b)|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)(?:(?!\\b(?:and|but|or|so|then|while)\\s+(?:(?:it|they|we|you|he|she|there)\\b|(?:the|a|an|this|that|these|those|each|every|its|their|our|your|my|his|her|no|all|any|some)\\s+(?:\\w+\\s+){0,2}?(?:(?:is|are|was|were|will|would|can|could|may|might|must|should|shall|does|do|did|has|have)\\b|\\w*[a-rt-z]\\s+\\w*[a-rt-z]s\\b)))[^.!?;:,\\n]){1,60}\\b(?:without|unless|until you)\\b",
         "ignore_case": true
       },
       "examples": [
