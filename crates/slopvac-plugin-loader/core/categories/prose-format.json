@@ -13,7 +13,9 @@
     {
       "id": "no-unicode-dash",
       "name": "Write ASCII double-hyphen instead of an em or en dash",
-      "message": "em/en dash: {match} -- write `--` instead, or a comma, colon, or two sentences",
+      "message": "em/en dash: {match} -- it pastes badly into code and terminals and reads as generated. Use `--`, a comma, a colon, a full stop or `to`.",
+      "what": "Flags a Unicode em dash or en dash.",
+      "why": "A Unicode dash is the strongest single sign of generated text: 6.79 per 1,000 words in unguided model prose against 0.28 in human prose. It also pastes as the wrong glyph in terminals and source.",
       "severity": "error",
       "scope": "raw",
       "match": {
@@ -24,10 +26,22 @@
       "examples": [
         {
           "bad": "The loader retries — twice.",
-          "good": "The loader retries -- twice."
+          "good": "The loader retries twice."
+        },
+        {
+          "bad": "Ports 8000–8080 are open.",
+          "good": "Ports 8000 to 8080 are open."
+        },
+        {
+          "bad": "One rule matters — the cap.",
+          "good": "One rule matters: the cap."
+        },
+        {
+          "bad": "The cache expired — the loader fetched it again.",
+          "good": "The cache expired. The loader fetched it again."
         }
       ],
-      "fix": "Replace with `--`, a comma, a colon, or two sentences. For a range, write \"to\".",
+      "fix": "Pick the punctuation the sentence needs: `--` in this house style, a comma, a colon, a full stop, or `to` for a range.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -39,7 +53,9 @@
     {
       "id": "emoji-heading",
       "name": "Delete emoji from a heading",
-      "message": "emoji in heading: {match} -- delete it",
+      "message": "emoji in heading: {match} -- anchors pick up an odd slug and screen readers read its name aloud. Delete it.",
+      "what": "Flags an emoji inside a heading.",
+      "why": "An emoji in a heading gives the anchor an odd slug, and a screen reader reads its name aloud. It adds decoration and no meaning.",
       "severity": "warning",
       "scope": "heading",
       "match": {
@@ -51,9 +67,21 @@
         {
           "bad": "## 🚀 Install",
           "good": "## Install"
+        },
+        {
+          "bad": "### ✅ Requirements",
+          "good": "### Requirements"
+        },
+        {
+          "bad": "## Build errors 🔧",
+          "good": "## Build errors"
+        },
+        {
+          "bad": "### ⚠️ Known limits",
+          "good": "### Known limits"
         }
       ],
-      "fix": "Delete the emoji; the heading text carries the meaning.",
+      "fix": "Delete the emoji. The heading text carries the meaning.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -65,7 +93,9 @@
     {
       "id": "prose-block",
       "name": "Convert a long paragraph to a list or table",
-      "message": "prose block of {match} words > {replacement} strings a series through three or more sentences -- convert to a list or table",
+      "message": "prose block of {match} words, over {replacement}, strings a series through three or more sentences -- the reader cannot scan the items. Make the series a list or a table.",
+      "what": "Flags a long paragraph that hides a series of items.",
+      "why": "A paragraph over the word cap that strings a series through three or more sentences hides the items. The reader cannot scan or compare them.",
       "severity": "warning",
       "scope": "paragraph",
       "match": {
@@ -74,14 +104,28 @@
         "threshold": 100,
         "comparison": "gt"
       },
-      "fix": "Split the paragraph, or turn the enumeration into a list or a table.",
+      "fix": "Pull the series out into a list or a table. If the paragraph holds one argument, split it where the argument turns.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "Retired Vale style — prose-format/ProseBlock.yml",
         "url": "https://github.com/srobroek/slopvac/blob/29d6a802562e6454bc2131e8ac7eb24eab72c1bf/packages/slopvac-lint/vale-styles/prose-format/ProseBlock.yml",
         "note": "W1 in the retired slop-lint.py, converted from Vale `extends: occurrence` with `max: 80`, `token: \\b(\\w+)\\b`, `scope: paragraph`. Vale's paragraph scope replaced the original line-prefix heuristic, which miscounted wrapped list-item continuations and markdown syntax as prose words. The Vale message needed `%d` and not `%s`, because occurrence populates an int and `%s` renders it as `%!s(int=N)`; our schema interpolates `{match}` with no format verb, so the trap does not carry over. Advisory at relaxed: an essay or a spec legitimately carries a long paragraph. Complements prose-craft.sentence-length, which measures the sentence. Human labelling, 2026-10: nearly every finding was cohesive argument, narrative, or an overview a few words past 80, which a list cannot improve; the defects were release-note paragraphs that strung series after series into prose. The rule now measures only a paragraph in which three or more sentences carry a series of three or more items, and raises the bound from 80 to 100 words."
-      }
+      },
+      "examples": [
+        {
+          "bad": "A 120-word paragraph that walks through five config keys, one per sentence.",
+          "good": "A table with one row per key."
+        },
+        {
+          "bad": "A 110-word paragraph that lists the nine steps of a release.",
+          "good": "A numbered list of the steps."
+        },
+        {
+          "bad": "A 130-word paragraph that compares three storage engines on size, speed and cost.",
+          "good": "A table with one row per engine and one column per measure."
+        }
+      ]
     }
   ]
 }

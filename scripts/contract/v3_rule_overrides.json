@@ -534,7 +534,7 @@
     "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])"
   },
   "prose-inclusive.device-assumption": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"hover over\" alone when a finding or a position is the object.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"hover over\" alone when a finding or a position is the object. The owner's rule review (2026-12-24, rule 132) sets the rule text.",
     "match_fields": {
       "substitutions": {
         "source_sha256": "6463af4eda179fab7707c7084a971c0dd893230115a349854473d4aef19274eb",
@@ -550,10 +550,45 @@
           "\\bhover over\\b(?!\\s+(?:an?\\s+|the\\s+|each\\s+)?(?:finding|diagnostic|word|token|range|position|span|character|line|offset|match|`))": "point to, focus"
         }
       }
+    },
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a verb that assumes a mouse or a touch screen."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`Click` and `hover` assume a mouse, so keyboard, touch and screen-reader users are left out. The neutral verb costs the same number of words."
+      },
+      "message": {
+        "source_sha256": "c99a5cc11bcb38dd0ab260405b8ac6d211b0e7f714a47eaf9f094d9716d4feb8",
+        "value": "device assumption: use \"{replacement}\" for \"{match}\" -- it assumes a mouse, and the neutral verb works for every input."
+      },
+      "examples": {
+        "source_sha256": "3c52c4c0d3d7476ff00c04018dc714a5125e91932ed0439d7c98f552e03420aa",
+        "value": [
+          {
+            "bad": "Click the Save button.",
+            "good": "Select Save."
+          },
+          {
+            "bad": "Hover over the badge.",
+            "good": "Point to the badge."
+          },
+          {
+            "bad": "Click on the link to open the report.",
+            "good": "Open the report from the link."
+          },
+          {
+            "bad": "Right-click the row to copy its ID.",
+            "good": "Open the context menu for the row to copy its ID."
+          }
+        ]
+      }
     }
   },
   "prose-inclusive.exclusive": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule allows the presentation-software terms that use \"master\".",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule allows the presentation-software terms that use \"master\". The owner's rule review (2026-12-24, rule 133) sets the rule text.",
     "fields": {
       "allowlist": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -563,6 +598,43 @@
           "notes master",
           "handout master",
           "Master title style"
+        ]
+      },
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a term with exclusionary history that has a settled replacement."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Terms like `whitelist` and `master/slave` carry exclusionary history, and the Linux kernel, IETF and Google style guides document replacements that are as clear."
+      },
+      "message": {
+        "source_sha256": "828ae147d8b14f68a2d6784d08bafa042e4e5ebd3369c32493dab15153bf35e8",
+        "value": "exclusionary term: use \"{replacement}\" for \"{match}\" -- the settled replacement is as clear. Keep an identifier as written."
+      },
+      "examples": {
+        "source_sha256": "8baf0bd16d811444aafcad108351b60135586901f014ab69e4a2231fdca126db",
+        "value": [
+          {
+            "bad": "Add the host to the whitelist.",
+            "good": "Add the host to the allowlist."
+          },
+          {
+            "bad": "Promote the slave to master.",
+            "good": "Promote the replica to primary."
+          },
+          {
+            "bad": "The firewall drops blacklisted IPs.",
+            "good": "The firewall drops IPs on the denylist."
+          },
+          {
+            "bad": "The migration took 40 man-hours.",
+            "good": "The migration took 40 person-hours."
+          },
+          {
+            "bad": "Hey guys, the build passes.",
+            "good": "Hi team, the build passes."
+          }
         ]
       }
     }
@@ -4917,6 +4989,594 @@
           {
             "bad": "Every Request Finds Its Way",
             "good": "Request routing"
+          }
+        ]
+      }
+    }
+  },
+  "prose-format.no-unicode-dash": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 128) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a Unicode em dash or en dash."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A Unicode dash is the strongest single sign of generated text: 6.79 per 1,000 words in unguided model prose against 0.28 in human prose. It also pastes as the wrong glyph in terminals and source."
+      },
+      "message": {
+        "source_sha256": "33c71d9dc8a5b992e71951034f2906004ea1845550d61500b1a7a897406d6219",
+        "value": "em/en dash: {match} -- it pastes badly into code and terminals and reads as generated. Use `--`, a comma, a colon, a full stop or `to`."
+      },
+      "examples": {
+        "source_sha256": "8fb5e238ded4ffd1509ce6fa9a8acddd84beee5a25134ab303f51850d40e6cc7",
+        "value": [
+          {
+            "bad": "The loader retries — twice.",
+            "good": "The loader retries twice."
+          },
+          {
+            "bad": "Ports 8000–8080 are open.",
+            "good": "Ports 8000 to 8080 are open."
+          },
+          {
+            "bad": "One rule matters — the cap.",
+            "good": "One rule matters: the cap."
+          },
+          {
+            "bad": "The cache expired — the loader fetched it again.",
+            "good": "The cache expired. The loader fetched it again."
+          }
+        ]
+      }
+    }
+  },
+  "prose-format.emoji-heading": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 129) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an emoji inside a heading."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "An emoji in a heading gives the anchor an odd slug, and a screen reader reads its name aloud. It adds decoration and no meaning."
+      },
+      "message": {
+        "source_sha256": "f4c8ef6c4cd2da57c1d4732242991b153e5832ca9a688f7e86084821f04da5c8",
+        "value": "emoji in heading: {match} -- anchors pick up an odd slug and screen readers read its name aloud. Delete it."
+      },
+      "examples": {
+        "source_sha256": "9c010236b382e2ebf78b9863c23ccc497d3c595d257df3698b248306e43cc8c3",
+        "value": [
+          {
+            "bad": "## 🚀 Install",
+            "good": "## Install"
+          },
+          {
+            "bad": "### ✅ Requirements",
+            "good": "### Requirements"
+          },
+          {
+            "bad": "## Build errors 🔧",
+            "good": "## Build errors"
+          },
+          {
+            "bad": "### ⚠️ Known limits",
+            "good": "### Known limits"
+          }
+        ]
+      }
+    }
+  },
+  "prose-format.prose-block": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 130) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a long paragraph that hides a series of items."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A paragraph over the word cap that strings a series through three or more sentences hides the items. The reader cannot scan or compare them."
+      },
+      "message": {
+        "source_sha256": "3eff36f17c49839e83d0cc7567e2a5792efbeff9fb9866d966858ecca6bb8b5a",
+        "value": "prose block of {match} words, over {replacement}, strings a series through three or more sentences -- the reader cannot scan the items. Make the series a list or a table."
+      },
+      "examples": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "bad": "A 120-word paragraph that walks through five config keys, one per sentence.",
+            "good": "A table with one row per key."
+          },
+          {
+            "bad": "A 110-word paragraph that lists the nine steps of a release.",
+            "good": "A numbered list of the steps."
+          },
+          {
+            "bad": "A 130-word paragraph that compares three storage engines on size, speed and cost.",
+            "good": "A table with one row per engine and one column per measure."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inclusive.ableist": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 131) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a disability word used as a metaphor or label."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A disability used as a metaphor for a shortcoming insults readers, and it is less exact than the word the writer meant."
+      },
+      "message": {
+        "source_sha256": "0433afe8c9b055b0f57c0b15bd14cddeff57ac7a9e74711805648b2500e68289",
+        "value": "ableist: use \"{replacement}\" for \"{match}\" -- the disability metaphor is less exact than the word you mean."
+      },
+      "examples": {
+        "source_sha256": "32d79fad97e593d23dfaf1742b057ec2b47d3e97d66e29c687812a8e5a55aae6",
+        "value": [
+          {
+            "bad": "The audit found a blind spot in the coverage.",
+            "good": "The audit found a gap in the coverage."
+          },
+          {
+            "bad": "The complaint fell on deaf ears.",
+            "good": "Nobody answered the complaint."
+          },
+          {
+            "bad": "The config format is crippled.",
+            "good": "The config format cannot express nested lists."
+          },
+          {
+            "bad": "The team was paralyzed by indecision.",
+            "good": "The team could not act because of indecision."
+          }
+        ]
+      }
+    }
+  },
+  "prose-agency.false-agency": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 136) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence where an abstraction acts and the person who acted disappears."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "When an abstraction acts (`the data tells us`, `the complaint becomes a fix`), the person who decided or acted disappears. The reader cannot tell who to ask or who is responsible."
+      },
+      "message": {
+        "source_sha256": "06f744085d68a9f405d7baed877d74a1db3a4f9256410fddc10d59cff0240f78",
+        "value": "false agency: {match} -- the person who acted is gone. Name them, or put the reader in the seat with `you`."
+      },
+      "examples": {
+        "source_sha256": "ace13ca0b3ba6a1d7dc17062c61ecf089a8a163dceac8ad1d8bd1d17923493ec",
+        "value": [
+          {
+            "bad": "The complaint becomes a fix.",
+            "good": "The support team fixed it that week."
+          },
+          {
+            "bad": "The data tells us the market rewards speed.",
+            "good": "Open rates fell from 31% to 22% over three weeks."
+          },
+          {
+            "bad": "The project lives or dies on this migration.",
+            "good": "The team cancels the project if this migration slips."
+          },
+          {
+            "bad": "The consensus emerges after the review.",
+            "good": "The reviewers agreed on the vendor after the review."
+          }
+        ]
+      }
+    }
+  },
+  "prose-agency.agentless-passive": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 137) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a passive that removes the person who acted."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`It was decided` and `mistakes were made` remove the actor on purpose. The reader cannot tell who decided, who erred, or whom to ask."
+      },
+      "message": {
+        "source_sha256": "18ba61371a56aa4118e1d629aa1a95b700aac52e843e6eac834d5f7337537b3d",
+        "value": "agentless passive: {match} -- the actor is removed. Name who acted."
+      },
+      "examples": {
+        "source_sha256": "89c41ea117eebe6aa88f271dc1f1a12079ccbc065ceb67aa86ca120dca48e6e4",
+        "value": [
+          {
+            "bad": "It was decided that the loader would retry.",
+            "good": "The maintainers made the loader retry."
+          },
+          {
+            "bad": "Mistakes were made in the migration.",
+            "good": "The migration script dropped two rows."
+          },
+          {
+            "bad": "It is assumed that the cache stays warm.",
+            "good": "The loader requires a warm cache."
+          },
+          {
+            "bad": "Steps were taken to rotate the keys.",
+            "good": "The security team rotated the keys."
+          }
+        ]
+      }
+    }
+  },
+  "prose-agency.anthropomorphism": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 138) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a machine that is said to think, know or want."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A cognition verb gives a machine a mind and hides the mechanism the reader needs."
+      },
+      "message": {
+        "source_sha256": "15d498b6b7f2d6575c08b30498fe5d9faa208eb5a6bb321918a987beaf67defe",
+        "value": "anthropomorphism: {match} -- a machine has no mind, so the verb hides the mechanism. Name what the code does."
+      },
+      "examples": {
+        "source_sha256": "24d8b224f2a55ec8e4a138a19a8a8e1a8da517f95719d69085c219e0a682884c",
+        "value": [
+          {
+            "bad": "The parser knows the schema.",
+            "good": "The parser validates against the schema."
+          },
+          {
+            "bad": "The app understands your workflow.",
+            "good": "The app records each step you run."
+          },
+          {
+            "bad": "The server wants a signed token.",
+            "good": "The server requires a signed token."
+          },
+          {
+            "bad": "The loader remembers the last path.",
+            "good": "The loader stores the last path in the state file."
+          }
+        ]
+      }
+    }
+  },
+  "prose-agency.narrator-distance": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 139) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence that talks about the reader from outside the scene."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A lecturer opener (`Look, developers tend to`) talks about the reader from outside. The reader cannot tell whether the point applies to them or what to do."
+      },
+      "message": {
+        "source_sha256": "419a206467ae4cc69e12aae33af9a761f31c1bb949d7baed986d40955b7d5bd4",
+        "value": "narrator-from-a-distance: {match} -- the reader cannot tell if it applies to them. Address them with a concrete action, or name who acted."
+      },
+      "examples": {
+        "source_sha256": "fd996c8522117c5878efc18f9ec1fa0a3b3a8296ca9ef02b1db4f5729c4556e0",
+        "value": [
+          {
+            "bad": "Look, developers tend to skip the lockfile.",
+            "good": "You skip the lockfile when you run `install` without `--frozen`."
+          },
+          {
+            "bad": "What people tend to forget is the timeout.",
+            "good": "Set the timeout. The default is 30 seconds."
+          },
+          {
+            "bad": "Nobody chose the default port.",
+            "good": "The installer picks port 8080 unless you set `PORT`."
+          },
+          {
+            "bad": "Everyone knows the cache needs a TTL.",
+            "good": "Set a TTL on the cache. Without one, entries never expire."
+          }
+        ]
+      }
+    }
+  },
+  "prose-agency.unattributed-recommendation": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 140) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags advice that comes from nobody."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`It is recommended` hides who recommends. The reader cannot weigh the advice or tell whether it is a requirement."
+      },
+      "message": {
+        "source_sha256": "e1642d3d5be9f4673a1c01cac1ceea0713ed5fa666b431190d99dd5649471d8e",
+        "value": "unattributed recommendation: {match} -- the reader cannot weigh advice from nobody. State the step, or name who recommends it."
+      },
+      "examples": {
+        "source_sha256": "5e27eca13f84f16ad8c565962332ea51b1e207b10dd7505080625c1ed76ba26e",
+        "value": [
+          {
+            "bad": "It is recommended that you rotate keys.",
+            "good": "Rotate keys every 90 days."
+          },
+          {
+            "bad": "The recommended approach is to pin every version.",
+            "good": "Pin every version in the lockfile."
+          },
+          {
+            "bad": "It is advised to snapshot the disk first.",
+            "good": "The vendor's upgrade guide says to snapshot the disk first."
+          },
+          {
+            "bad": "Best practice is to use short-lived tokens.",
+            "good": "Use short-lived tokens. A stolen token then works for minutes."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.fabricated-citations-core": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 141) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a link that still carries tracking parameters."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A tracking parameter such as `utm_source=chatgpt.com` shows the link was pasted from a chat session without being read. The reader cannot trust that the page says what the sentence claims."
+      },
+      "message": {
+        "source_sha256": "264d17951086741828e20ee7a021d441792187bf2aeb44b720955a9dbb31f805",
+        "value": "damaged citation: {match} -- the junk shows the link was pasted unread. Open it, check it supports the claim, and strip the tracking parameters."
+      },
+      "examples": {
+        "source_sha256": "568e7a36bd083c5274c7bd048e60c18009f4da57123daed731f5483b8aff62f2",
+        "value": [
+          {
+            "bad": "https://example.com/docs?utm_source=chatgpt.com",
+            "good": "https://example.com/docs"
+          },
+          {
+            "bad": "https://example.com/page?utm_medium=referral&id=4",
+            "good": "https://example.com/page?id=4"
+          },
+          {
+            "bad": "https://example.com/guide?utm_source=openai#setup",
+            "good": "https://example.com/guide#setup"
+          },
+          {
+            "bad": "See https://example.com/spec?fbclid=abc123 for the format.",
+            "good": "See https://example.com/spec for the format."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.fabricated-citations-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 142) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Asks whether each reference was fetched and says what the sentence claims."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Generated text invents plausible references: DOIs that resolve to unrelated papers, invented ISBNs and dead URLs. A citation nobody fetched can send the reader to a source that does not exist or does not say that."
+      },
+      "message": {
+        "source_sha256": "4a8a4727c4fe4934dde9ff9060c19b0407a4e28e995a03664ab0faf3284460e1",
+        "value": "unverified citation: verify every reference you did not fetch yourself. Delete the claim if the source cannot be found."
+      },
+      "examples": {
+        "source_sha256": "0db7c11b3ca677cf32729c58bd80219114ad76414fbd095052a0f7f4487249d2",
+        "value": [
+          {
+            "bad": "Smith (2019) reports a 40% reduction, doi:10.1000/182.",
+            "good": "The npm RFC 0012 measured a 40% drop in resolution variance."
+          },
+          {
+            "bad": "See the Kubernetes docs on lease timing.",
+            "good": "See the Lease API reference at https://kubernetes.io/docs/reference/kubernetes-api/cluster-resources/lease-v1/."
+          },
+          {
+            "bad": "As shown in Jones et al.",
+            "good": "Delete the sentence. The paper does not exist."
+          },
+          {
+            "bad": "Fowler describes the pattern in ISBN 978-0-00-000000-0.",
+            "good": "Fowler describes the pattern in Refactoring, second edition, ISBN 978-0-13-475759-9."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.fake-specificity": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 143) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a number or range word that sounds exact and names nothing."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`Over 100+` sounds exact and contradicts itself, and `a wide range of` sounds broad and names nothing. The reader gets false precision they cannot check."
+      },
+      "message": {
+        "source_sha256": "888cd72ffabbb68e5cc31cff85cdb2f6016293674a5eb07766c1987be50c348e",
+        "value": "fake specificity: {match} -- it sounds exact and gives nothing to check. Give the number or the list, or drop the quantifier."
+      },
+      "examples": {
+        "source_sha256": "090ac1d7982ecd49fd3090a73d569c8d6933d2fa9c6b270f6899cd960a30327f",
+        "value": [
+          {
+            "bad": "over 100+ integrations",
+            "good": "137 integrations"
+          },
+          {
+            "bad": "a wide range of formats",
+            "good": "Markdown, MDX and reStructuredText"
+          },
+          {
+            "bad": "supports 500+ integrations",
+            "good": "supports the integrations listed on the catalog page"
+          },
+          {
+            "bad": "a host of options",
+            "good": "the options `--fast`, `--safe` and `--dry-run`"
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.vaporware-description": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 144) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a claim that presents planned or unavailable behavior as shipped."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A page that reads as shipped and hedges in the margins (`coming soon`) makes the reader plan around behavior that does not exist. Deleting only the hedge makes the page lie."
+      },
+      "message": {
+        "source_sha256": "0d73f860e4804408c06d0b25a0cb2826d9eb4a87f7f976d0411a7be34e19e11b",
+        "value": "vaporware: the reader plans around behavior that does not exist. Cut the claim, or label its status and target."
+      },
+      "examples": {
+        "source_sha256": "3ab8b33848f25e2d2913c5212b5519ed1836da3656e061075a290e8d11e4bb46",
+        "value": [
+          {
+            "bad": "The loader supports globs (coming soon).",
+            "good": "The loader accepts a literal path."
+          },
+          {
+            "bad": "The current loader supports globs.",
+            "good": "Release 2.4 adds glob support. Version 2.3 accepts literal paths only."
+          },
+          {
+            "bad": "The loader supports globs today.",
+            "good": "The loader accepts literal paths. Issue 88 tracks glob support."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.adjective-per-noun-spray": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 145) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a document where nearly every noun carries an adjective."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration."
+      },
+      "message": {
+        "source_sha256": "7e934309d797680fdef8df1ae255121e392e5983dac750945f55b64de5d466db",
+        "value": "adjective spray: {match} adjectives per noun -- the adjectives that change what the reader does are lost among the decoration. Keep the ones that carry load."
+      },
+      "examples": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "bad": "The powerful, flexible loader reads each large, nested config file.",
+            "good": "The loader reads each nested config file."
+          },
+          {
+            "bad": "A fast, reliable, simple cache stores the recent, relevant results.",
+            "good": "The cache stores the 50 most recent results."
+          },
+          {
+            "bad": "The new, improved dashboard shows useful, actionable, real-time insights.",
+            "good": "The dashboard shows error counts per minute."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.elegant-variation": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 146) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for one thing that carries two or more names."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A second name for the same thing makes the reader think a second thing exists."
+      },
+      "message": {
+        "source_sha256": "47c868514c6cff658a1778a4ae55c7b6a47166511eeb44d1caa8ad0cfa143758",
+        "value": "elegant variation: a second name makes the reader think a second thing exists. Repeat the noun."
+      },
+      "examples": {
+        "source_sha256": "a2f74488ff8ec9a48bb1d04a3827f602420fdb54f85cc8d8e62260e1af69f6a7",
+        "value": [
+          {
+            "bad": "The loader reads it. The resolver caches it. The component then exits.",
+            "good": "The loader reads it, caches it, then exits."
+          },
+          {
+            "bad": "The client sends the request. The caller waits for the reply. The consumer then retries.",
+            "good": "The client sends the request, waits for the reply, then retries."
+          },
+          {
+            "bad": "The gate blocks the merge. The checkpoint reports each finding. The barrier lifts after a fix.",
+            "good": "The gate blocks the merge. It reports each finding. It lifts after a fix."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.one-point-dilution": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 147) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a passage that says the same point again in new words."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Saying one point again in new words lengthens the page. The reader searches each restatement for a second fact that is not there."
+      },
+      "message": {
+        "source_sha256": "222ef11e68659579aa0e2d150a5065b7b7ef92377da4ad074b4fa05e08cb6e9e",
+        "value": "one-point dilution: the reader hunts each restatement for a new fact. Say it once."
+      },
+      "examples": {
+        "source_sha256": "6740c70d0961d7a478511a982b25c4d89aa19373102c37e00f7024a4e4b8b067",
+        "value": [
+          {
+            "bad": "Determinism matters. Put another way, the same input gives the same output. Think of it as a pure function.",
+            "good": "The gate produces the same findings on every run."
+          },
+          {
+            "bad": "The cache is deterministic. In other words, it behaves predictably.",
+            "good": "The cache returns the same value for the same key until invalidation."
+          },
+          {
+            "bad": "Snapshot first. Snapshots are essential. Never skip the snapshot.",
+            "good": "Snapshot the database before the upgrade."
           }
         ]
       }

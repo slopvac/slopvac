@@ -233,7 +233,7 @@ FIX_OVERRIDES = {
     ),
     "prose-agency.unattributed-recommendation": (
         "Name the recommender, or drop the frame and give the instruction.",
-        "Name the recommender, or drop the frame and say what to do.",
+        "Drop the frame and state the step, or name the recommender.",
     ),
     "ste-descriptive.information-not-gradual": (
         "Split the paragraph so each sentence adds one idea in reading order.",
@@ -634,6 +634,58 @@ FIX_OVERRIDES = {
     "ai-tells-agentic.formulaic-universal-heading": (
         "Name the section with a noun phrase, or scope the claim and state it as a sentence.",
         "Name the section with a noun phrase for its topic, or scope the claim and state it as a sentence.",
+    ),
+    "prose-format.no-unicode-dash": (
+        "Replace with `--`, a comma, a colon, or two sentences. For a range, write \"to\".",
+        "Pick the punctuation the sentence needs: `--` in this house style, a comma, a colon, a full stop, or `to` for a range.",
+    ),
+    "prose-format.emoji-heading": (
+        "Delete the emoji; the heading text carries the meaning.",
+        "Delete the emoji. The heading text carries the meaning.",
+    ),
+    "prose-format.prose-block": (
+        "Split the paragraph, or turn the enumeration into a list or a table.",
+        "Pull the series out into a list or a table. If the paragraph holds one argument, split it where the argument turns.",
+    ),
+    "prose-inclusive.exclusive": (
+        "Use the settled replacement.",
+        "Use the settled replacement. An identifier such as a branch name or an API field stays as written.",
+    ),
+    "prose-agency.false-agency": (
+        "Name the human, or use \"you\" and put the reader in the seat.",
+        "Name the person or team who acted, or address the reader as `you` when the reader acts.",
+    ),
+    "prose-agency.anthropomorphism": (
+        "Replace the cognition verb with the mechanism -- matches, requires, selects, branches.",
+        "Replace the cognition verb with the mechanism: matches, requires, selects, branches.",
+    ),
+    "prose-agency.narrator-distance": (
+        "Name the actor, or address the reader directly with a concrete action.",
+        "Name the actor, or address the reader directly with the concrete action or condition.",
+    ),
+    "ai-tells-content-shape.fabricated-citations-core": (
+        "Strip the tracking parameters from the URL.",
+        "Open the reference and confirm it supports the claim, then strip the tracking parameters from the URL.",
+    ),
+    "ai-tells-content-shape.fabricated-citations-remainder": (
+        "Fetch each reference, or delete the claim that rests on it.",
+        "Fetch each reference and confirm it says what the sentence claims. Delete the claim if the source cannot be found.",
+    ),
+    "ai-tells-content-shape.fake-specificity": (
+        "Give the count, or delete the quantifier.",
+        "Give the count, list the items, or delete the quantifier.",
+    ),
+    "ai-tells-content-shape.vaporware-description": (
+        "For current artifacts, delete an unsupported claim or keep only the documented opt-in behavior. For change, history, decisions, plans, and specifications, label the status and date or target explicitly instead of disguising it as current behavior.",
+        "For a current artifact, delete the unsupported claim and keep the documented behavior. For a change note, plan or spec, label the status and the date or target.",
+    ),
+    "ai-tells-content-shape.adjective-per-noun-spray": (
+        "Keep adjectives that change what the reader does; cut decoration.",
+        "Keep adjectives that change what the reader does. Cut decoration.",
+    ),
+    "ai-tells-content-shape.one-point-dilution": (
+        "Delete each restatement after the first unless it carries a distinct required fact or purpose.",
+        "Keep the clearest statement and delete each restatement after it, unless one carries a distinct required fact.",
     ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;

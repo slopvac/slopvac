@@ -13,7 +13,9 @@
     {
       "id": "false-agency",
       "name": "Name who acted",
-      "message": "false agency: {match} -- name who acted",
+      "message": "false agency: {match} -- the person who acted is gone. Name them, or put the reader in the seat with `you`.",
+      "what": "Flags a sentence where an abstraction acts and the person who acted disappears.",
+      "why": "When an abstraction acts (`the data tells us`, `the complaint becomes a fix`), the person who decided or acted disappears. The reader cannot tell who to ask or who is responsible.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -24,18 +26,22 @@
       "examples": [
         {
           "bad": "The complaint becomes a fix.",
-          "good": "The team fixed it that week."
-        },
-        {
-          "bad": "The suggestion turns into a policy.",
-          "good": "The feedback becomes clearer after a second review."
+          "good": "The support team fixed it that week."
         },
         {
           "bad": "The data tells us the market rewards speed.",
           "good": "Open rates fell from 31% to 22% over three weeks."
+        },
+        {
+          "bad": "The project lives or dies on this migration.",
+          "good": "The team cancels the project if this migration slips."
+        },
+        {
+          "bad": "The consensus emerges after the review.",
+          "good": "The reviewers agreed on the vendor after the review."
         }
       ],
-      "fix": "Name the human, or use \"you\" and put the reader in the seat.",
+      "fix": "Name the person or team who acted, or address the reader as `you` when the reader acts.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -47,7 +53,9 @@
     {
       "id": "agentless-passive",
       "name": "Name who acted in a passive",
-      "message": "agentless passive: {match} -- name who acted",
+      "message": "agentless passive: {match} -- the actor is removed. Name who acted.",
+      "what": "Flags a passive that removes the person who acted.",
+      "why": "`It was decided` and `mistakes were made` remove the actor on purpose. The reader cannot tell who decided, who erred, or whom to ask.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -72,11 +80,11 @@
         },
         {
           "bad": "It is assumed that the cache stays warm.",
-          "good": "It is assumed that the reader knows SQL."
+          "good": "The loader requires a warm cache."
         },
         {
-          "bad": "This was agreed in the planning call.",
-          "good": "The vendor option was rejected, as it was determined to be too costly."
+          "bad": "Steps were taken to rotate the keys.",
+          "good": "The security team rotated the keys."
         }
       ],
       "fix": "Put the actor in the subject slot.",
@@ -91,7 +99,9 @@
     {
       "id": "anthropomorphism",
       "name": "Name the mechanism, not a mind",
-      "message": "anthropomorphism: {match} -- name the mechanism, not a mind",
+      "message": "anthropomorphism: {match} -- a machine has no mind, so the verb hides the mechanism. Name what the code does.",
+      "what": "Flags a machine that is said to think, know or want.",
+      "why": "A cognition verb gives a machine a mind and hides the mechanism the reader needs.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -107,9 +117,17 @@
         {
           "bad": "The app understands your workflow.",
           "good": "The app records each step you run."
+        },
+        {
+          "bad": "The server wants a signed token.",
+          "good": "The server requires a signed token."
+        },
+        {
+          "bad": "The loader remembers the last path.",
+          "good": "The loader stores the last path in the state file."
         }
       ],
-      "fix": "Replace the cognition verb with the mechanism -- matches, requires, selects, branches.",
+      "fix": "Replace the cognition verb with the mechanism: matches, requires, selects, branches.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -121,7 +139,9 @@
     {
       "id": "narrator-distance",
       "name": "Put the reader in the scene",
-      "message": "narrator-from-a-distance: {match} -- put the reader in the scene, or name who acted",
+      "message": "narrator-from-a-distance: {match} -- the reader cannot tell if it applies to them. Address them with a concrete action, or name who acted.",
+      "what": "Flags a sentence that talks about the reader from outside the scene.",
+      "why": "A lecturer opener (`Look, developers tend to`) talks about the reader from outside. The reader cannot tell whether the point applies to them or what to do.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -133,9 +153,21 @@
         {
           "bad": "Look, developers tend to skip the lockfile.",
           "good": "You skip the lockfile when you run `install` without `--frozen`."
+        },
+        {
+          "bad": "What people tend to forget is the timeout.",
+          "good": "Set the timeout. The default is 30 seconds."
+        },
+        {
+          "bad": "Nobody chose the default port.",
+          "good": "The installer picks port 8080 unless you set `PORT`."
+        },
+        {
+          "bad": "Everyone knows the cache needs a TTL.",
+          "good": "Set a TTL on the cache. Without one, entries never expire."
         }
       ],
-      "fix": "Name the actor, or address the reader directly with a concrete action.",
+      "fix": "Name the actor, or address the reader directly with the concrete action or condition.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -147,7 +179,9 @@
     {
       "id": "unattributed-recommendation",
       "name": "Name who recommends it",
-      "message": "unattributed recommendation: {match} -- name who recommends it, or give the instruction",
+      "message": "unattributed recommendation: {match} -- the reader cannot weigh advice from nobody. State the step, or name who recommends it.",
+      "what": "Flags advice that comes from nobody.",
+      "why": "`It is recommended` hides who recommends. The reader cannot weigh the advice or tell whether it is a requirement.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -162,10 +196,18 @@
         },
         {
           "bad": "The recommended approach is to pin every version.",
-          "good": "The following defaults are recommended for production."
+          "good": "Pin every version in the lockfile."
+        },
+        {
+          "bad": "It is advised to snapshot the disk first.",
+          "good": "The vendor's upgrade guide says to snapshot the disk first."
+        },
+        {
+          "bad": "Best practice is to use short-lived tokens.",
+          "good": "Use short-lived tokens. A stolen token then works for minutes."
         }
       ],
-      "fix": "Name the recommender, or drop the frame and say what to do.",
+      "fix": "Drop the frame and state the step, or name the recommender.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

@@ -13,7 +13,9 @@
     {
       "id": "ableist",
       "name": "Replace a disability metaphor with the plainer word",
-      "message": "ableist: consider {replacement} instead of '{match}'",
+      "message": "ableist: use \"{replacement}\" for \"{match}\" -- the disability metaphor is less exact than the word you mean.",
+      "what": "Flags a disability word used as a metaphor or label.",
+      "why": "A disability used as a metaphor for a shortcoming insults readers, and it is less exact than the word the writer meant.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -57,6 +59,14 @@
         {
           "bad": "The complaint fell on deaf ears.",
           "good": "Nobody answered the complaint."
+        },
+        {
+          "bad": "The config format is crippled.",
+          "good": "The config format cannot express nested lists."
+        },
+        {
+          "bad": "The team was paralyzed by indecision.",
+          "good": "The team could not act because of indecision."
         }
       ],
       "fix": "Use the plainer word that was meant.",
@@ -71,7 +81,9 @@
     {
       "id": "device-assumption",
       "name": "Do not assume the reader's input device",
-      "message": "device assumption: use {replacement} instead of '{match}'",
+      "message": "device assumption: use \"{replacement}\" for \"{match}\" -- it assumes a mouse, and the neutral verb works for every input.",
+      "what": "Flags a verb that assumes a mouse or a touch screen.",
+      "why": "`Click` and `hover` assume a mouse, so keyboard, touch and screen-reader users are left out. The neutral verb costs the same number of words.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -97,6 +109,14 @@
         {
           "bad": "Hover over the badge.",
           "good": "Point to the badge."
+        },
+        {
+          "bad": "Click on the link to open the report.",
+          "good": "Open the report from the link."
+        },
+        {
+          "bad": "Right-click the row to copy its ID.",
+          "good": "Open the context menu for the row to copy its ID."
         }
       ],
       "fix": "Use the device-neutral verb.",
@@ -111,7 +131,9 @@
     {
       "id": "exclusive",
       "name": "Replace an exclusionary term with its settled form",
-      "message": "exclusionary term: use {replacement} instead of '{match}'",
+      "message": "exclusionary term: use \"{replacement}\" for \"{match}\" -- the settled replacement is as clear. Keep an identifier as written.",
+      "what": "Flags a term with exclusionary history that has a settled replacement.",
+      "why": "Terms like `whitelist` and `master/slave` carry exclusionary history, and the Linux kernel, IETF and Google style guides document replacements that are as clear.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -154,11 +176,22 @@
         },
         {
           "bad": "Promote the slave to master.",
-          "good": "Promote the replica to primary.",
-          "note": "\"master branch\", \"master boot record\", and the named contract forms (\"Master Subscription Agreement\") are exempt by lookahead."
+          "good": "Promote the replica to primary."
+        },
+        {
+          "bad": "The firewall drops blacklisted IPs.",
+          "good": "The firewall drops IPs on the denylist."
+        },
+        {
+          "bad": "The migration took 40 man-hours.",
+          "good": "The migration took 40 person-hours."
+        },
+        {
+          "bad": "Hey guys, the build passes.",
+          "good": "Hi team, the build passes."
         }
       ],
-      "fix": "Use the settled replacement.",
+      "fix": "Use the settled replacement. An identifier such as a branch name or an API field stays as written.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

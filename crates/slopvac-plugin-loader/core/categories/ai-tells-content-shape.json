@@ -14,7 +14,9 @@
     {
       "id": "fabricated-citations-core",
       "name": "Strip citation junk",
-      "message": "damaged citation: {match} -- verify the reference and strip the tracking junk",
+      "message": "damaged citation: {match} -- the junk shows the link was pasted unread. Open it, check it supports the claim, and strip the tracking parameters.",
+      "what": "Flags a link that still carries tracking parameters.",
+      "why": "A tracking parameter such as `utm_source=chatgpt.com` shows the link was pasted from a chat session without being read. The reader cannot trust that the page says what the sentence claims.",
       "severity": "error",
       "scope": "raw",
       "match": {
@@ -26,9 +28,21 @@
         {
           "bad": "https://example.com/docs?utm_source=chatgpt.com",
           "good": "https://example.com/docs"
+        },
+        {
+          "bad": "https://example.com/page?utm_medium=referral&id=4",
+          "good": "https://example.com/page?id=4"
+        },
+        {
+          "bad": "https://example.com/guide?utm_source=openai#setup",
+          "good": "https://example.com/guide#setup"
+        },
+        {
+          "bad": "See https://example.com/spec?fbclid=abc123 for the format.",
+          "good": "See https://example.com/spec for the format."
         }
       ],
-      "fix": "Strip the tracking parameters from the URL.",
+      "fix": "Open the reference and confirm it supports the claim, then strip the tracking parameters from the URL.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -40,7 +54,9 @@
     {
       "id": "fabricated-citations-remainder",
       "name": "Verify every reference you did not fetch yourself",
-      "message": "unverified citation: verify every reference you did not fetch yourself",
+      "message": "unverified citation: verify every reference you did not fetch yourself. Delete the claim if the source cannot be found.",
+      "what": "Asks whether each reference was fetched and says what the sentence claims.",
+      "why": "Generated text invents plausible references: DOIs that resolve to unrelated papers, invented ISBNs and dead URLs. A citation nobody fetched can send the reader to a source that does not exist or does not say that.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -50,11 +66,22 @@
       "examples": [
         {
           "bad": "Smith (2019) reports a 40% reduction, doi:10.1000/182.",
-          "good": "The npm RFC 0012 measured a 40% drop in resolution variance.",
-          "note": "The catalog's failure modes: DOIs that resolve to unrelated papers, invented ISBNs, dead URLs, and book cites with no page numbers."
+          "good": "The npm RFC 0012 measured a 40% drop in resolution variance."
+        },
+        {
+          "bad": "See the Kubernetes docs on lease timing.",
+          "good": "See the Lease API reference at https://kubernetes.io/docs/reference/kubernetes-api/cluster-resources/lease-v1/."
+        },
+        {
+          "bad": "As shown in Jones et al.",
+          "good": "Delete the sentence. The paper does not exist."
+        },
+        {
+          "bad": "Fowler describes the pattern in ISBN 978-0-00-000000-0.",
+          "good": "Fowler describes the pattern in Refactoring, second edition, ISBN 978-0-13-475759-9."
         }
       ],
-      "fix": "Fetch each reference, or delete the claim that rests on it.",
+      "fix": "Fetch each reference and confirm it says what the sentence claims. Delete the claim if the source cannot be found.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -66,7 +93,9 @@
     {
       "id": "fake-specificity",
       "name": "Give the number or drop the quantifier",
-      "message": "fake specificity: {match} -- give the number or drop the quantifier",
+      "message": "fake specificity: {match} -- it sounds exact and gives nothing to check. Give the number or the list, or drop the quantifier.",
+      "what": "Flags a number or range word that sounds exact and names nothing.",
+      "why": "`Over 100+` sounds exact and contradicts itself, and `a wide range of` sounds broad and names nothing. The reader gets false precision they cannot check.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -81,14 +110,18 @@
         },
         {
           "bad": "a wide range of formats",
-          "good": "Markdown, MDX, and reStructuredText"
+          "good": "Markdown, MDX and reStructuredText"
         },
         {
-          "bad": "500+ integrations",
-          "good": "Python 3.8+ and 3.9+ are supported"
+          "bad": "supports 500+ integrations",
+          "good": "supports the integrations listed on the catalog page"
+        },
+        {
+          "bad": "a host of options",
+          "good": "the options `--fast`, `--safe` and `--dry-run`"
         }
       ],
-      "fix": "Give the count, or delete the quantifier.",
+      "fix": "Give the count, list the items, or delete the quantifier.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -99,7 +132,9 @@
     {
       "id": "vaporware-description",
       "name": "Cut the claim, not the qualifier",
-      "message": "vaporware: cut the CLAIM, not the qualifier",
+      "message": "vaporware: the reader plans around behavior that does not exist. Cut the claim, or label its status and target.",
+      "what": "Checks for a claim that presents planned or unavailable behavior as shipped.",
+      "why": "A page that reads as shipped and hedges in the margins (`coming soon`) makes the reader plan around behavior that does not exist. Deleting only the hedge makes the page lie.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -109,19 +144,18 @@
       "examples": [
         {
           "bad": "The loader supports globs (coming soon).",
-          "good": "The loader accepts a literal path.",
-          "note": "Deleting the hedge alone converts an honest roadmap note into a false claim: the lint passes and the document now lies."
+          "good": "The loader accepts a literal path."
         },
         {
-          "good": "Release 2.4 adds glob support; version 2.3 accepts literal paths only.",
-          "bad": "The current loader supports globs."
+          "bad": "The current loader supports globs.",
+          "good": "Release 2.4 adds glob support. Version 2.3 accepts literal paths only."
         },
         {
-          "good": "The next version will add glob support; this is a proposed behavior.",
-          "bad": "The loader supports globs today."
+          "bad": "The loader supports globs today.",
+          "good": "The loader accepts literal paths. Issue 88 tracks glob support."
         }
       ],
-      "fix": "For current artifacts, delete an unsupported claim or keep only the documented opt-in behavior. For change, history, decisions, plans, and specifications, label the status and date or target explicitly instead of disguising it as current behavior.",
+      "fix": "For a current artifact, delete the unsupported claim and keep the documented behavior. For a change note, plan or spec, label the status and the date or target.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -132,7 +166,9 @@
     {
       "id": "adjective-per-noun-spray",
       "name": "Cut decorative modifiers",
-      "message": "adjective spray: {match} adjectives per noun -- keep the ones that carry load",
+      "message": "adjective spray: {match} adjectives per noun -- the adjectives that change what the reader does are lost among the decoration. Keep the ones that carry load.",
+      "what": "Flags a document where nearly every noun carries an adjective.",
+      "why": "When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration.",
       "severity": "warning",
       "scope": "document",
       "match": {
@@ -141,18 +177,34 @@
         "threshold": 0.5,
         "comparison": "gt"
       },
-      "fix": "Keep adjectives that change what the reader does; cut decoration.",
+      "fix": "Keep adjectives that change what the reader does. Cut decoration.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — content-shape.md (\"Adjective-per-noun spray\")",
         "note": "The catalog states this as a RATIO (\"every noun wears a modifier\"), which is why it converts to a metric rather than a pattern. Threshold 0.5 is INFERRED from that phrasing (one adjective per two nouns) and is NOT measured; calibrate before enforcing outside strict. Needs a POS tagger, which the engine does not yet have -- the same gap that blocks prose-craft.plural-abbreviation. The catalog's own guidance names the keep test: \"destructive\" and \"reversible\" carry load."
-      }
+      },
+      "examples": [
+        {
+          "bad": "The powerful, flexible loader reads each large, nested config file.",
+          "good": "The loader reads each nested config file."
+        },
+        {
+          "bad": "A fast, reliable, simple cache stores the recent, relevant results.",
+          "good": "The cache stores the 50 most recent results."
+        },
+        {
+          "bad": "The new, improved dashboard shows useful, actionable, real-time insights.",
+          "good": "The dashboard shows error counts per minute."
+        }
+      ]
     },
     {
       "id": "elegant-variation",
       "name": "Repeat the noun",
-      "message": "elegant variation: repeat the noun; precision beats variety",
+      "message": "elegant variation: a second name makes the reader think a second thing exists. Repeat the noun.",
+      "what": "Checks for one thing that carries two or more names.",
+      "why": "A second name for the same thing makes the reader think a second thing exists.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -163,6 +215,14 @@
         {
           "bad": "The loader reads it. The resolver caches it. The component then exits.",
           "good": "The loader reads it, caches it, then exits."
+        },
+        {
+          "bad": "The client sends the request. The caller waits for the reply. The consumer then retries.",
+          "good": "The client sends the request, waits for the reply, then retries."
+        },
+        {
+          "bad": "The gate blocks the merge. The checkpoint reports each finding. The barrier lifts after a fix.",
+          "good": "The gate blocks the merge. It reports each finding. It lifts after a fix."
         }
       ],
       "fix": "Pick one name and use it every time.",
@@ -176,7 +236,9 @@
     {
       "id": "one-point-dilution",
       "name": "Say it once and stop",
-      "message": "one-point dilution: say it once; stop",
+      "message": "one-point dilution: the reader hunts each restatement for a new fact. Say it once.",
+      "what": "Checks for a passage that says the same point again in new words.",
+      "why": "Saying one point again in new words lengthens the page. The reader searches each restatement for a second fact that is not there.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -189,20 +251,15 @@
           "good": "The gate produces the same findings on every run."
         },
         {
-          "bad": "The cache is deterministic. In other words, it behaves predictably. Think of it as a stable map.",
+          "bad": "The cache is deterministic. In other words, it behaves predictably.",
           "good": "The cache returns the same value for the same key until invalidation."
         },
         {
-          "good": "Version 2 changed the cache key; the migration note retains the old key so operators can update stored entries.",
-          "bad": "Think of the cache as a stable map, a reliable lookup, and a predictable store."
-        },
-        {
-          "bad": "Think of the cache as a stable map. When it is stale, refresh it before reading the result.",
-          "good": "When the cache is stale, refresh it before reading the result.",
-          "note": "preserve: bounded, scoped recommendation or condition in the author's voice"
+          "bad": "Snapshot first. Snapshots are essential. Never skip the snapshot.",
+          "good": "Snapshot the database before the upgrade."
         }
       ],
-      "fix": "Delete each restatement after the first unless it carries a distinct required fact or purpose.",
+      "fix": "Keep the clearest statement and delete each restatement after it, unless one carries a distinct required fact.",
       "ai_signal": "none",
       "ai_signal_source": "measured",
       "citation": {
