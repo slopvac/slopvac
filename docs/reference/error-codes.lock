@@ -656,6 +656,7 @@ doctor-config-unknown-key text
 doctor-config-unreadable text
 doctor-config-unsupported-version text
 doctor-reviewer-model-unset text
+doctor-reviewer-unreadable text
 doctor-revocations-expiring text
 document-invalid error
 document-too-large error

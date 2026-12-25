@@ -1632,6 +1632,48 @@ fn reviewer_agents_are_listed_and_one_without_a_model_is_a_warning() {
     assert_eq!(codes, ["doctor-reviewer-model-unset"]);
 }
 
+/// A reviewer agent path that doctor cannot read, here a link, gets its own warning, and a
+/// readable reviewer beside it keeps its entry and its warning.
+#[cfg(unix)]
+#[test]
+fn an_unreadable_reviewer_agent_is_a_warning_and_hides_no_other_reviewer() {
+    let w = World::new();
+    install_reviewer(&w, "claude", Some("opus"));
+    install_reviewer(&w, "opencode", None);
+    let link = w.project().join(".claude/agents/slopvac-reviewer.md");
+    let target = w.project().join("elsewhere.md");
+    fs::rename(&link, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 0, "{doc}");
+    assert_eq!(
+        doc["reviewers"],
+        json!([
+            {"harness": "opencode", "file": ".opencode/agents/slopvac-reviewer.md", "model_set": false, "model": null},
+        ])
+    );
+    let reviewer_warnings: Vec<(&str, &str)> = doc["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| (w["code"].as_str().unwrap(), w["message"].as_str().unwrap()))
+        .filter(|(c, _)| c.starts_with("doctor-reviewer"))
+        .collect();
+    assert_eq!(
+        reviewer_warnings,
+        [
+            (
+                "doctor-reviewer-model-unset",
+                "the opencode reviewer agent .opencode/agents/slopvac-reviewer.md sets no model, so the harness picks one",
+            ),
+            (
+                "doctor-reviewer-unreadable",
+                "the claude reviewer agent .claude/agents/slopvac-reviewer.md cannot be read, so doctor does not check its model",
+            ),
+        ]
+    );
+}
+
 /// A project with no reviewer agent has no reviewers section and no reviewer warning.
 #[test]
 fn a_project_without_reviewer_agents_has_no_reviewers_or_reviewer_warning() {

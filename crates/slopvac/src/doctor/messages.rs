@@ -352,6 +352,17 @@ pub(super) enum Doctor {
         /// The file, already redacted by `path_for_log`.
         path: String,
     },
+    /// A managed reviewer agent path that doctor cannot read, so its model is not checked.
+    #[code("doctor-reviewer-unreadable")]
+    #[text(
+        "the {harness} reviewer agent {path} cannot be read, so doctor does not check its model"
+    )]
+    ReviewerUnreadable {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
+    },
     /// The revocation list cache does not verify or is not a regular file.
     #[code("cli-doctor-revocations-invalid")]
     #[text(

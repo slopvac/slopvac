@@ -3,28 +3,38 @@
 
 use std::path::Path;
 
-use super::{ReviewerLine, ReviewerProbe};
+use super::{ReviewerLine, ReviewerProbe, Reviewers, UnreadableReviewer};
 
 /// Reads the managed reviewer agent files of the project.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct InstalledReviewers;
 
 impl ReviewerProbe for InstalledReviewers {
-    /// A project root the agents library refuses, or a file it cannot read, gives no reviewers:
-    /// doctor reports what it can read and changes nothing.
-    fn reviewers(&self, project_root: &Path) -> Vec<ReviewerLine> {
-        slopvac_agents::reviewers::reviewer_agents(project_root).map_or_else(
-            |_| Vec::new(),
-            |found| {
-                found
-                    .into_iter()
-                    .map(|agent| ReviewerLine {
-                        harness: agent.harness,
-                        path: agent.path,
-                        model: agent.model,
-                    })
-                    .collect()
-            },
-        )
+    /// A project root the agents library refuses gives no reviewers. A file it cannot read is
+    /// listed as unreadable and hides no other reviewer. Doctor reports what it can read and
+    /// changes nothing.
+    fn reviewers(&self, project_root: &Path) -> Reviewers {
+        let Ok(scan) = slopvac_agents::reviewers::reviewer_agents(project_root) else {
+            return Reviewers::default();
+        };
+        Reviewers {
+            lines: scan
+                .agents
+                .into_iter()
+                .map(|agent| ReviewerLine {
+                    harness: agent.harness,
+                    path: agent.path,
+                    model: agent.model,
+                })
+                .collect(),
+            unreadable: scan
+                .unreadable
+                .into_iter()
+                .map(|u| UnreadableReviewer {
+                    harness: u.harness,
+                    path: u.path,
+                })
+                .collect(),
+        }
     }
 }

@@ -227,10 +227,29 @@ pub struct ReviewerLine {
     pub model: Option<String>,
 }
 
+/// A managed reviewer agent path that holds something the probe could not read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableReviewer {
+    /// The harness name.
+    pub harness: &'static str,
+    /// The path, relative to the project root.
+    pub path: PathBuf,
+}
+
+/// The reviewer agent files of a project, as a [`ReviewerProbe`] gives them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reviewers {
+    /// Each managed reviewer agent file, in harness order.
+    pub lines: Vec<ReviewerLine>,
+    /// Each managed reviewer agent path that could not be read, in harness order.
+    pub unreadable: Vec<UnreadableReviewer>,
+}
+
 /// The reviewer agent files that `slopvac setup` manages in a project.
 pub trait ReviewerProbe {
-    /// Each managed reviewer agent file under `project_root`, in harness order.
-    fn reviewers(&self, project_root: &Path) -> Vec<ReviewerLine>;
+    /// The managed reviewer agent files under `project_root`, and the paths that could not be
+    /// read.
+    fn reviewers(&self, project_root: &Path) -> Reviewers;
 }
 
 /// A project with no reviewer agent.
@@ -238,8 +257,8 @@ pub trait ReviewerProbe {
 pub struct NoReviewers;
 
 impl ReviewerProbe for NoReviewers {
-    fn reviewers(&self, _: &Path) -> Vec<ReviewerLine> {
-        Vec::new()
+    fn reviewers(&self, _: &Path) -> Reviewers {
+        Reviewers::default()
     }
 }
 
@@ -478,15 +497,17 @@ fn printable_model(model: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || "._:/@+#-".contains(c))
 }
 
-/// The reviewer entries of the project and a warning for each one that sets no model.
+/// The reviewer entries of the project, a warning for each one that sets no model and a warning
+/// for each managed path that could not be read.
 fn reviewers_report(
     probe: &dyn ReviewerProbe,
     project_root: &Path,
     cwd: &Path,
 ) -> (Vec<ReviewerEntry>, Vec<Warning>) {
     let mut warnings = Vec::new();
-    let entries = probe
-        .reviewers(project_root)
+    let found = probe.reviewers(project_root);
+    let entries = found
+        .lines
         .into_iter()
         .map(|line| {
             let file = path_for_log(&project_root.join(&line.path), cwd);
@@ -504,6 +525,13 @@ fn reviewers_report(
             }
         })
         .collect();
+    for unreadable in found.unreadable {
+        let file = path_for_log(&project_root.join(&unreadable.path), cwd);
+        warnings.push(Warning::of(&Doctor::ReviewerUnreadable {
+            harness: unreadable.harness.to_owned(),
+            path: slopvac_sanitize::line(&file),
+        }));
+    }
     (entries, warnings)
 }
 
