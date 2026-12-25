@@ -877,9 +877,19 @@ fn a_damaged_record_refuses_with_a_state_failure_and_stays_as_it_was(#[case] byt
     w.seed_bytes(bytes);
     let err = w.refusal();
     assert_eq!(err.code, "report-state-failed", "{err}");
+    // The guidance closes the message. Without the record, a failed create can still hold a slot
+    // (policies section 2, the rate limit), so the wait counts from the latest attempt.
+    let guidance = err
+        .message
+        .split_once("then run the command again. ")
+        .map(|(_, tail)| tail);
+    assert_eq!(guidance, Some(LOST_RECORD_GUIDANCE), "{err}");
     assert_eq!(w.gh.calls(), 0);
     assert_eq!(w.record().unwrap(), bytes);
 }
+
+/// What `report-state-failed` tells a user whose `unattended` list is lost.
+const LOST_RECORD_GUIDANCE: &str = "If the list cannot be recovered, file no unattended report until 24 hours have passed since the latest attempt that may have taken a slot, a failed one included. If you do not know when that was, wait 24 hours from when you stop trying.";
 
 #[test]
 fn a_slot_that_cannot_be_restored_refuses_with_an_unknown_state_and_files_nothing() {
