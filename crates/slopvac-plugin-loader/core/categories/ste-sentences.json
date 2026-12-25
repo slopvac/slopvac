@@ -181,7 +181,9 @@
     {
       "id": "missing-article-or-determiner",
       "name": "Use an article or a demonstrative before a noun",
-      "message": "Missing article before \"{match}\".",
+      "message": "missing article before \"{match}\" -- the reader can't tell which one is meant. Add the, a, this or these",
+      "what": "Flags a listed noun with no article, in headline style.",
+      "why": "A noun with no article reads like a label. A non-native reader or a translator can't tell whether it means one specific thing or the thing in general.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -221,22 +223,10 @@
         },
         {
           "bad": "Restart cache before you deploy.",
-          "good": "The cache needs care."
-        },
-        {
-          "bad": "Restart index after the schema changes.",
-          "good": "This index is stale after the schema changes."
-        },
-        {
-          "bad": "Note worker throughput.",
-          "good": "Each worker restarts after you edit its config."
-        },
-        {
-          "bad": "Restart runner after the build fails.",
-          "good": "Our runner restarts after the build fails."
+          "good": "Restart the cache before you deploy."
         }
       ],
-      "fix": "Add \"the\", \"a\", \"an\", \"this\", or \"these\" before the noun.",
+      "fix": "Add the article or demonstrative that says which one you mean.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

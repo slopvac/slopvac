@@ -387,6 +387,62 @@ FIX_OVERRIDES = {
         "Add a connecting word or phrase that names the relation.",
         "Add the word or phrase that names the relation, such as because, then, so or but.",
     ),
+    "ste-sentences.missing-article-or-determiner": (
+        "Add \"the\", \"a\", \"an\", \"this\", or \"these\" before the noun.",
+        "Add the article or demonstrative that says which one you mean.",
+    ),
+    "ste-practices.word-swap-insufficient": (
+        "Restructure the sentence around a permitted verb, rather than swapping one word.",
+        "Rebuild the sentence around a listed verb, with the actor as subject.",
+    ),
+    "ste-practices.word-sense-incorrect": (
+        "Replace the word with one whose recorded sense matches your intent.",
+        "Replace the word with one whose recorded sense is the one you mean.",
+    ),
+    "ste-practices.ambiguous-preposition-with": (
+        "Rewrite so the sense of \"with\" is explicit, or state the condition first.",
+        "Make the sense explicit: state a condition first, name the tool with \"use\", or say what includes what.",
+    ),
+    "ste-practices.unclear-demonstrative-this": (
+        "Replace the demonstrative with the noun phrase it refers to.",
+        "Replace the demonstrative with the noun phrase it refers to, or add the noun after it.",
+    ),
+    "ste-practices.latin-abbreviation": (
+        "Replace the abbreviation with the English words, or delete the trailing list.",
+        "Replace the abbreviation with English words. A trailing \"etc.\" means the rest of the list doesn't matter, so delete it or finish the list.",
+    ),
+    "ste-practices.gendered-or-exclusionary-language": (
+        "Replace the term with the inclusive alternative, unless it is an identifier.",
+        "Replace the term with the inclusive one. An identifier, such as a branch name or an API field, stays as written.",
+    ),
+    "ste-practices.possessive-form-unclear": (
+        "Rewrite with \"of the\", or split the sentence.",
+        "Rewrite with \"of the\" or \"for each\", or split the sentence so each possessive stands alone.",
+    ),
+    "ste-procedural.sentence-too-long-procedural": (
+        "Split the instruction into separate numbered steps.",
+        "Split the instruction where one action ends. Each action can be its own numbered step, or a short sentence inside one step.",
+    ),
+    "ste-procedural.multiple-instructions-per-sentence": (
+        "Split the step so each sentence gives one instruction.",
+        "Give each instruction its own sentence or step, or join two in order with a comma and \"then\".",
+    ),
+    "ste-procedural.note-gives-instruction": (
+        "Move the instruction into a numbered step and leave only information in the note.",
+        "Move the instruction into a step, and leave only information in the note.",
+    ),
+    "ai-tells-figurative.figurative-sits": (
+        "Replace with the literal relation, or delete the sentence if it carries no fact.",
+        "Write the literal relation: where the thing is, who owns it, or what state it's in. If the sentence holds no fact, delete it.",
+    ),
+    "ai-tells-figurative.figurative-runs": (
+        "State what happens, or which assumption the code actually makes.",
+        "State what happens, or which assumption the code makes.",
+    ),
+    "ai-tells-figurative.figurative-falls": (
+        "Give the number it misses by, or name the set and the owner.",
+        "Give the number it misses by, or name the set and its owner.",
+    ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note

@@ -1,15 +1,77 @@
 {
   "ste-practices.omitted-conjunction-that": {
-    "why": "3.x only: the 2.x YAML is frozen. The pattern recognises a clause after a reporting verb more narrowly than 2.x does, and the note says so.",
+    "why": "3.x only: the 2.x YAML is frozen. The pattern recognises a clause after a reporting verb more narrowly than 2.x does, and the note says so. The owner's rule review (2026-12-24, rule 45) sets the rule text.",
     "source_pattern_sha256": "8b98d90a4311ec4456dcc5c3432b66040f65c2d2f2dd0a50a35bcf4e47921fd6",
     "pattern": "\\b(?:(?:make\\s+sure|makes\\s+sure|ensure[s]?)\\s+(?:the|this|these|a|an|your|our|it|you|we|they)\\b|(?:verify|verifies|confirm[s]?)\\s+(?:the|this|these|a|an|your|our)(?=(?:\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as)\\b)[\\w'-]+){0,2}?\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as|the|a|an|this|these|those|its|their|our|your|my|his|her|each|every|any|no|some|all|both|such|one|two|three|four|five|six|seven|eight|nine|ten|many|few|several|other|same|first|last|next|only|and|or|but|nor|in|on|at|from|of|for|with|to|into|by|under|over|about|across|against|between|during|through|via|without|within|like|per)\\b)[\\w'-]+\\s+(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s\\s*[.!?;:])|(?:mean[s]?|show[s]?|showed|recommend[s]?|verify|verifies|confirm[s]?|check[s]?|note[s]?|assume[s]?)\\s+(?:it(?!\\s+as\\b)(?='s\\b|\\s+(?:is|are|was|were|has|have|had|will|would|can|cannot|could|should|must|may|might|does|did|do|ran|began|went|took|made|got|came|built|broke|found|kept|wrote|sent|lost|failed|succeeded|passed|expired|crashed|finished|completed|started|stopped|landed|[a-z]+ed(?!\\s+(?:below|above|here|earlier|previously|by|next|in|on|at|from|of|for|with|to|into|under|over|as)\\b)|(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s(?=\\s+[\\w'-]+))\\b|\\s+(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s\\b)|(?:you|we|they)\\b(?!\\s+(?:the|a|an|this|that|these|those|your|our|their|my|its|how|what|where|why|when|which|who|to|for|with|about|in|on|at|out|up|down|again|here|there|now|first|around|through|back)\\b|\\s*[.!?;:,)]|\\s*$)|(?:this|these)(?=\\s+(?:is|are|was|were|has|have|had|will|would|can|cannot|could|should|must|may|might|does|did|do)\\b)|these(?=\\s+(?:hold|apply)(?:\\s*[.!?;:,)]|\\s*$|\\s+(?:when|if|for|to|in|on|at|only|too|here|unless|because|until|before|after|and|or|but)\\b))|(?:the|this|these|a|an|your|our)(?=(?:\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as)\\b)[\\w'-]+){0,3}?\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as|the|a|an|this|these|those|its|their|our|your|my|his|her|each|every|any|no|some|all|both|such|one|two|three|four|five|six|seven|eight|nine|ten|many|few|several|other|same|first|last|next|only|and|or|but|nor|in|on|at|from|of|for|with|to|into|by|under|over|about|across|against|between|during|through|via|without|within|like|per)\\b)[\\w'-]+\\s+(?:is|are|was|were|has|have|had|will|would|can|cannot|could|should|must|may|might|does|did|do|ran|began|went|took|made|got|came|built|broke|found|kept|wrote|sent|lost|failed|succeeded|passed|expired|crashed|finished|completed|started|stopped|landed|[a-z]+ed(?!\\s+(?:below|above|here|earlier|previously|by|next|in|on|at|from|of|for|with|to|into|under|over|as)\\b)|(?:advances|appears|applies|asks|begins|belongs|burns|comes|completes|connects|consists|continues|defaults|depends|drops|exists|exits|expires|fails|finishes|fires|flips|goes|grows|increments|inherits|jumps|listens|lives|loads|looks|moves|needs|occurs|opens|passes|points|recovers|refers|relies|remains|reopens|replies|resets|resolves|responds|restarts|returns|reverts|runs|seems|sends|sits|spills|splits|starts|stays|stops|succeeds|transitions|tries|waits|wants|works|writes|(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s(?!\\s+(?:in|on|at|from|of|for|with|to|into|by|under|over|about|after|as|before|across|during|via|through|without|within|against|between|like|per|than|again|also|too|only|and|or|but|instead|together|then|when|if|while)\\b))(?=\\s+[\\w'-]+)|(?:advances|appears|applies|asks|begins|belongs|burns|comes|completes|connects|consists|continues|defaults|depends|drops|exists|exits|expires|fails|finishes|fires|flips|goes|grows|increments|inherits|jumps|listens|lives|loads|looks|moves|needs|occurs|opens|passes|points|recovers|refers|relies|remains|reopens|replies|resets|resolves|responds|restarts|returns|reverts|runs|seems|sends|sits|spills|splits|starts|stays|stops|succeeds|transitions|tries|waits|wants|works|writes)(?=\\s*[.!?;:]))\\b|(?:\\s+(?!(?:who|whom|whose|which|that|if|when|while|before|after|until|unless|because|since|once|than|instead|where|whether|as)\\b)[\\w'-]+){0,3}?\\s+(?!(?:its|as|this|thus|plus|us|always|perhaps|across|unless|whereas|towards|afterwards|besides|less|yes|ours|yours|theirs|hers|his)\\b)[a-z]+s\\s+(?:pass|work|run|exist|match|fail|start|finish|succeed|build|load|apply|compile|stop|change|appear|return|lack|hold)\\b)))",
     "source_note_sha256": "ded49684acfc7a1a91b9f2278707beff30140cad8b99ec22dc6fbcb5c7b18285",
-    "note": "A general recommendation, not a rule; the specification says so explicitly, which is why severity is suggestion and the relaxed tier excludes it. The false-positive shape is a direct object rather than a clause (\"check the logs\", \"means a PNG format\"). \"Make sure\" and \"ensure\" almost always take a clause, so they fire on any following determiner or subject pronoun. The other verbs, \"mean\" included, often take a direct object, so they fire only when a noun phrase and then a finite verb follow: an auxiliary, an -ed form, a common irregular past, an -s form that another word follows, or a common base verb after a plural noun (\"the tests pass\"). The noun phrase holds one to four words. Its last word is not a determiner, a number word, a coordinator or a preposition, so \"the embedded core\", \"the cache and exits\" and \"the checks a run makes\" are not a subject and a verb. No word of it is a relative pronoun or a subordinator such as \"as\", \"before\", \"if\", \"when\" or \"instead\", so \"show the user who owns the file\", \"check the size before it parses\" and \"show the escape instead of its effect\" stay clean. The function words \"its\", \"as\", \"this\", \"thus\", \"plus\", \"us\" and a few more end in \"s\" but are never the -s verb. After a determiner, an -s form that a preposition, \"again\", \"also\", \"only\", \"and\", \"or\", \"then\" or a subordinator follows is a plural object, not the verb (\"check the error messages in the output\", \"check the cached files again\"). A listed verb still counts as the verb there (\"check the service runs on port 80\", \"check the user needs to sign in\"). A verb joins the list only when at least four in five of its uses in that position are verbs. This is a heuristic cut, measured once over 6,846 uses in 14,096 local Markdown files that are not in this repository. A model labelled each use; the agent that wrote the change then read the noun-labelled uses of borderline verbs and up to 12 verb-labelled uses per verb. No person audited the labels. The list holds only verbs measured that way, so measure a new verb before adding it. \"Flows\", \"triggers\", \"redirects\", and \"crashes\" do not reach that share. Plural nouns such as \"logs\" and \"results\" are far below it. The list can be wrong in both directions, and the rule accepts both errors. A listed verb that names a plural thing still fires (\"check the workflow runs in CI\"). An unlisted verb followed by a preposition does not fire (\"check the URL redirects to the login page\"). An unlisted base verb after a plural noun does not fire either (\"means the credentials grant write access\"), nor does a clause whose subject is a list (\"means the config, the lock and the store hold\"). \"Lack\" and \"hold\" joined the base verbs after a plural noun (\"means the credentials lack write access\"), and \"these hold\" and \"these apply\" count as a clause when a clause end or a conjunction, preposition or subordinator follows, so \"the report shows these hold times\" stays clean. That rests on a smaller check than the one above: the agent that made the change read 45 of about 750 uses of \"lack\", \"hold\" or \"apply\" after a plural noun in other local Markdown, and 42 were verbs. \"These hold\" and \"these apply\" were not measured. On this repository's docs the change adds only the three clauses it was made for. After \"you\", \"we\", or \"they\", anything except a determiner, a preposition, a wh-word, or the end of the sentence counts as the verb. An -ed form followed by \"below\", \"above\", \"here\", \"earlier\", \"previously\", \"by\", \"next\", a preposition or \"as\" is a participle (\"the files listed below\", \"the page committed at the tag\"), not the verb; common outcome verbs such as \"failed\" and \"passed\" always count as the verb. \"It as\" is not a clause (\"show it as a table\"). After \"verify\" and \"confirm\", an -s form that ends the sentence counts as the verb (\"verify the service starts.\"). After the other verbs, a listed verb that ends the sentence counts too (\"a green light means the service runs.\"), as it did in 2.x; an unlisted -s form there does not (\"check the release notes.\"), and a listed verb used as a plural noun there is an accepted false positive. That also flags a compound plural object (\"verify the release notes.\"), an accepted false positive. After the other verbs a final -s form does not count, because there the shape is usually a plural object (\"check the release notes.\"). The allowlist keeps the remaining object-only phrases. Tested: every bad example matches and every good example does not."
+    "note": "A general recommendation, not a rule; the specification says so explicitly, which is why severity is suggestion and the relaxed tier excludes it. The false-positive shape is a direct object rather than a clause (\"check the logs\", \"means a PNG format\"). \"Make sure\" and \"ensure\" almost always take a clause, so they fire on any following determiner or subject pronoun. The other verbs, \"mean\" included, often take a direct object, so they fire only when a noun phrase and then a finite verb follow: an auxiliary, an -ed form, a common irregular past, an -s form that another word follows, or a common base verb after a plural noun (\"the tests pass\"). The noun phrase holds one to four words. Its last word is not a determiner, a number word, a coordinator or a preposition, so \"the embedded core\", \"the cache and exits\" and \"the checks a run makes\" are not a subject and a verb. No word of it is a relative pronoun or a subordinator such as \"as\", \"before\", \"if\", \"when\" or \"instead\", so \"show the user who owns the file\", \"check the size before it parses\" and \"show the escape instead of its effect\" stay clean. The function words \"its\", \"as\", \"this\", \"thus\", \"plus\", \"us\" and a few more end in \"s\" but are never the -s verb. After a determiner, an -s form that a preposition, \"again\", \"also\", \"only\", \"and\", \"or\", \"then\" or a subordinator follows is a plural object, not the verb (\"check the error messages in the output\", \"check the cached files again\"). A listed verb still counts as the verb there (\"check the service runs on port 80\", \"check the user needs to sign in\"). A verb joins the list only when at least four in five of its uses in that position are verbs. This is a heuristic cut, measured once over 6,846 uses in 14,096 local Markdown files that are not in this repository. A model labelled each use; the agent that wrote the change then read the noun-labelled uses of borderline verbs and up to 12 verb-labelled uses per verb. No person audited the labels. The list holds only verbs measured that way, so measure a new verb before adding it. \"Flows\", \"triggers\", \"redirects\", and \"crashes\" do not reach that share. Plural nouns such as \"logs\" and \"results\" are far below it. The list can be wrong in both directions, and the rule accepts both errors. A listed verb that names a plural thing still fires (\"check the workflow runs in CI\"). An unlisted verb followed by a preposition does not fire (\"check the URL redirects to the login page\"). An unlisted base verb after a plural noun does not fire either (\"means the credentials grant write access\"), nor does a clause whose subject is a list (\"means the config, the lock and the store hold\"). \"Lack\" and \"hold\" joined the base verbs after a plural noun (\"means the credentials lack write access\"), and \"these hold\" and \"these apply\" count as a clause when a clause end or a conjunction, preposition or subordinator follows, so \"the report shows these hold times\" stays clean. That rests on a smaller check than the one above: the agent that made the change read 45 of about 750 uses of \"lack\", \"hold\" or \"apply\" after a plural noun in other local Markdown, and 42 were verbs. \"These hold\" and \"these apply\" were not measured. On this repository's docs the change adds only the three clauses it was made for. After \"you\", \"we\", or \"they\", anything except a determiner, a preposition, a wh-word, or the end of the sentence counts as the verb. An -ed form followed by \"below\", \"above\", \"here\", \"earlier\", \"previously\", \"by\", \"next\", a preposition or \"as\" is a participle (\"the files listed below\", \"the page committed at the tag\"), not the verb; common outcome verbs such as \"failed\" and \"passed\" always count as the verb. \"It as\" is not a clause (\"show it as a table\"). After \"verify\" and \"confirm\", an -s form that ends the sentence counts as the verb (\"verify the service starts.\"). After the other verbs, a listed verb that ends the sentence counts too (\"a green light means the service runs.\"), as it did in 2.x; an unlisted -s form there does not (\"check the release notes.\"), and a listed verb used as a plural noun there is an accepted false positive. That also flags a compound plural object (\"verify the release notes.\"), an accepted false positive. After the other verbs a final -s form does not count, because there the shape is usually a plural object (\"check the release notes.\"). The allowlist keeps the remaining object-only phrases. Tested: every bad example matches and every good example does not.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a reporting verb followed by a clause without \"that\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Without \"that\", a reader can take the noun after the verb as its object, then hit the second verb and have to reread."
+      },
+      "message": {
+        "source_sha256": "d5a7848e615200f3da7e5ef248d918ccdb407c55c7fb2f854af97325bdc50696",
+        "value": "add \"that\" after \"{match}\" -- without it the reader can parse the noun as the object and must reread"
+      },
+      "examples": {
+        "source_sha256": "17b9d28d10af52e6903b7e78c85ae7b24b536ae18bbeeb50d65dce520c78fe40",
+        "value": [
+          {
+            "bad": "Make sure the migration completed before you restart the worker.",
+            "good": "Make sure that the migration completed before you restart the worker."
+          },
+          {
+            "bad": "Verify the tests pass.",
+            "good": "Verify that the tests pass."
+          },
+          {
+            "bad": "The dashboard shows the queue is empty.",
+            "good": "The dashboard shows that the queue is empty."
+          }
+        ]
+      }
+    }
   },
   "ai-tells-figurative.figurative-sits": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern leaves \"sits right after/at/...\" alone, where \"sit right\" is a position, not a figure.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern leaves \"sits right after/at/...\" alone, where \"sit right\" is a position, not a figure. The owner's rule review (2026-12-24, rule 58) sets the rule text.",
     "source_pattern_sha256": "072f846a8a035e3f460b44b35aa2c9bfb563b73b0f7f8a9a192fe59eb8a5f606",
-    "pattern": "\\bsit(?:s|ting)? (?:squarely |firmly |neatly |cleanly |comfortably |uncomfortably |uneasily |awkwardly |snugly )?at the (?:intersection|center|centre|core|nexus|crux|crossroads|confluence|junction|foundation|edge|apex|boundary) of\\b|\\bsit(?:s|ting)? somewhere (?:between|in|along|on|near|toward|around|beyond)\\b|\\bsit(?:s|ting)? (?:squarely|firmly|neatly|cleanly|comfortably|uncomfortably|uneasily|awkwardly|snugly|precariously) (?:within|inside|in|at|on|alongside|atop|above|below|beneath|beside|between|with|next|among|amid|outside)\\b|\\bsit(?:s|ting)? (?:alongside|atop|astride)\\b|\\bsit(?:s|ting)? with\\b|\\bsit(?:s|ting)? (?:squarely |firmly |neatly |comfortably )?within\\b|\\bjust sit(?:s|ting)? there\\b|\\bsit(?:s|ting)? in isolation\\b|\\bsit(?:s|ting)? (?:idle|unused|untouched|unresolved|unaddressed|unfinished|dormant|neglected|stale|forgotten|abandoned)\\b|\\bsit(?:s|ting)? (?:right(?! (?:after|before|next|at|under|above|below|beside|behind|here|there|inside|outside|on|in|against|over|between)\\b)|well|poorly|badly|wrong)\\b|\\bsit(?:s|ting)? (?:heavy|heavily)\\b|\\bsit(?:s|ting)? (?:at odds|in tension|in conflict|in opposition) (?:with|to)\\b|\\bsit(?:s|ting)? in (?:limbo|purgatory|a holding pattern|the balance|a gr[ae]y area|no man's land)\\b|\\bsit(?:s|ting)? front and cent(?:er|re)\\b|\\bsit(?:s|ting)? on the fence\\b|\\bsit(?:s|ting)? (?:just |right |directly )?(?:above|below|beneath|underneath|on top of) the (?:\\w+ )?(?:layer|stack|tier|level|hierarchy|pipeline|chain)\\b|\\bsit(?:s|ting)? at the top of the (?:agenda|priority|priorities|to-?do|backlog|pile|queue)\\b"
+    "pattern": "\\bsit(?:s|ting)? (?:squarely |firmly |neatly |cleanly |comfortably |uncomfortably |uneasily |awkwardly |snugly )?at the (?:intersection|center|centre|core|nexus|crux|crossroads|confluence|junction|foundation|edge|apex|boundary) of\\b|\\bsit(?:s|ting)? somewhere (?:between|in|along|on|near|toward|around|beyond)\\b|\\bsit(?:s|ting)? (?:squarely|firmly|neatly|cleanly|comfortably|uncomfortably|uneasily|awkwardly|snugly|precariously) (?:within|inside|in|at|on|alongside|atop|above|below|beneath|beside|between|with|next|among|amid|outside)\\b|\\bsit(?:s|ting)? (?:alongside|atop|astride)\\b|\\bsit(?:s|ting)? with\\b|\\bsit(?:s|ting)? (?:squarely |firmly |neatly |comfortably )?within\\b|\\bjust sit(?:s|ting)? there\\b|\\bsit(?:s|ting)? in isolation\\b|\\bsit(?:s|ting)? (?:idle|unused|untouched|unresolved|unaddressed|unfinished|dormant|neglected|stale|forgotten|abandoned)\\b|\\bsit(?:s|ting)? (?:right(?! (?:after|before|next|at|under|above|below|beside|behind|here|there|inside|outside|on|in|against|over|between)\\b)|well|poorly|badly|wrong)\\b|\\bsit(?:s|ting)? (?:heavy|heavily)\\b|\\bsit(?:s|ting)? (?:at odds|in tension|in conflict|in opposition) (?:with|to)\\b|\\bsit(?:s|ting)? in (?:limbo|purgatory|a holding pattern|the balance|a gr[ae]y area|no man's land)\\b|\\bsit(?:s|ting)? front and cent(?:er|re)\\b|\\bsit(?:s|ting)? on the fence\\b|\\bsit(?:s|ting)? (?:just |right |directly )?(?:above|below|beneath|underneath|on top of) the (?:\\w+ )?(?:layer|stack|tier|level|hierarchy|pipeline|chain)\\b|\\bsit(?:s|ting)? at the top of the (?:agenda|priority|priorities|to-?do|backlog|pile|queue)\\b",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"sits\" used as a metaphor, such as \"sits at the intersection of\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"sits\" can mean is located, is owned by, is idle or is a priority, and the sentence doesn't say which."
+      },
+      "message": {
+        "source_sha256": "e8bee9ca7efb9198b7f14501d4c9bbd124b6a3a56cf15ff7e4fe6d591c842ab8",
+        "value": "figurative \"sits\": {match} -- the reader must guess the relation. Say where it is, who owns it, or that it's unused"
+      },
+      "examples": {
+        "source_sha256": "144f1ade143271b4a5674752d1b7a1033314530abf62186d04559d0755fbd09a",
+        "value": [
+          {
+            "bad": "The loader sits at the intersection of parsing and validation.",
+            "good": "The loader parses the file, then validates it."
+          },
+          {
+            "bad": "Twelve tickets sit unresolved.",
+            "good": "Twelve tickets are open."
+          },
+          {
+            "bad": "Ownership sits with the platform team.",
+            "good": "The platform team owns the gateway."
+          }
+        ]
+      }
+    }
   },
   "ai-tells-formatting.title-case-heading": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x rule counts a declared term as a proper noun.",
@@ -1990,6 +2052,603 @@
           {
             "bad": "The cache is fast. It isn't durable.",
             "good": "The cache is fast, but it loses data on restart."
+          }
+        ]
+      }
+    }
+  },
+  "ste-sentences.missing-article-or-determiner": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 41) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a listed noun with no article, in headline style."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A noun with no article reads like a label. A non-native reader or a translator can't tell whether it means one specific thing or the thing in general."
+      },
+      "message": {
+        "source_sha256": "9339ef98a94308f7b9f572add0e4ae5338b096e12559840cca364536dbbd5ae2",
+        "value": "missing article before \"{match}\" -- the reader can't tell which one is meant. Add the, a, this or these"
+      },
+      "examples": {
+        "source_sha256": "d15bdfa641b70f840a48c41235f2eaa30d3d193aa676fb22e7cdb90b64a49caa",
+        "value": [
+          {
+            "bad": "Restart worker after you edit config.",
+            "good": "Restart the worker after you edit the config."
+          },
+          {
+            "bad": "Delete branch when the merge completes.",
+            "good": "Delete the branch when the merge completes."
+          },
+          {
+            "bad": "Restart cache before you deploy.",
+            "good": "Restart the cache before you deploy."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.word-swap-insufficient": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 42) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a sentence where swapping one word for its listed replacement isn't enough."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Some words have no listed replacement, and a one-word swap leaves the sentence as hard to read as before. The structure is the problem."
+      },
+      "message": {
+        "source_sha256": "be4dd10422c3a910eeb8257e42f1116654faeceda2e02401f1daeb50b7e0d439",
+        "value": "word swap is not enough: {match} -- the structure is what blocks the reader. Rebuild the sentence around a listed verb"
+      },
+      "examples": {
+        "source_sha256": "09b60eba44c7018070bcd5bad56a3708009a2ea7e0647f3763e48bf16eacb4eb",
+        "value": [
+          {
+            "bad": "The retry budget is contingent on the tenant tier.",
+            "good": "The tenant tier sets the retry budget."
+          },
+          {
+            "bad": "Increase the pool size so that it accommodates the peak load.",
+            "good": "Increase the pool size until it is large enough for the peak load."
+          },
+          {
+            "bad": "Access is predicated on a valid token.",
+            "good": "You need a valid token for access."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.word-sense-incorrect": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 43) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a vocabulary word used in a sense its entry doesn't record."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A word used in an unrecorded sense misleads a reader who learned only the recorded one."
+      },
+      "message": {
+        "source_sha256": "0d593cd7ff346de74ae01a8e117d18ef56021c975b54ac5b2ad513377ecb31f4",
+        "value": "word used outside its recorded sense: {match} -- readers who know only the recorded meaning misread it. Pick the word whose recorded sense fits"
+      },
+      "examples": {
+        "source_sha256": "22c1a6844a455c06a40bb0431de1a7a28b6033b83fb071773515895ea8227ced",
+        "value": [
+          {
+            "bad": "When the load goes down, the autoscaler removes a replica.",
+            "good": "When the load decreases, the autoscaler removes a replica.",
+            "note": "\"Go\" means \"move\"."
+          },
+          {
+            "bad": "The build runs into an error.",
+            "good": "The build fails with an error."
+          },
+          {
+            "bad": "The parser fires an event for each tag.",
+            "good": "The parser sends an event for each tag.",
+            "note": "\"Fire\" means \"start to burn\"."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.phrasal-verb": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 44) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a phrasal verb from the list."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A phrasal verb means something its parts don't, so a non-native reader who knows both words still misreads it, and machine translation often fails on it."
+      },
+      "message": {
+        "source_sha256": "780b6b47ba51c32b9716030fe383d8781277ac083a3ee41168ebf1491f5ec01e",
+        "value": "phrasal verb \"{match}\" -- its meaning is idiomatic and readers misread it. Use \"{replacement}\""
+      },
+      "examples": {
+        "source_sha256": "6c20e2d1fb32fe1a532ab3361d26dbac4057433f3f08db80c92db20283b14078",
+        "value": [
+          {
+            "bad": "Set up the client before you spin up the worker pool.",
+            "good": "Configure the client before you start the worker pool."
+          },
+          {
+            "bad": "If the import breaks down, roll back the migration.",
+            "good": "If the import fails, revert the migration."
+          },
+          {
+            "bad": "Shut down the worker before the upgrade.",
+            "good": "Stop the worker before the upgrade."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.ambiguous-preposition-with": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 46) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a \"with\" that can be read as more than one of: a part, a tool or a condition."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The reader has to guess which reading is meant, and a wrong guess changes the instruction."
+      },
+      "message": {
+        "source_sha256": "2993d9367c27c05547db3f7b53b9bca2d1d3d1b2a0823ba79e50656549bf0f79",
+        "value": "\"with\" has more than one reading here: {match} -- the reader must guess. Say whether it means a tool, a part or a condition"
+      },
+      "examples": {
+        "source_sha256": "b52407ea2113a08a93390ae54b8f5f05e9e6414900232d2d4d13f063fb4fe81f",
+        "value": [
+          {
+            "bad": "Restart the worker with the drained queue.",
+            "good": "When the queue is drained, restart the worker."
+          },
+          {
+            "bad": "Deploy the service with the new sidecar.",
+            "good": "Deploy the service that includes the new sidecar."
+          },
+          {
+            "bad": "Sign the image with the release key.",
+            "good": "Use the release key to sign the image."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.unclear-pronoun": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 47) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a pronoun that could refer to more than one noun."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A pronoun with two possible referents makes the reader guess which noun it means."
+      },
+      "examples": {
+        "source_sha256": "1e420495269bca188443e6cb798271328fa10af7e0153d21215dde66b47b6d7c",
+        "value": [
+          {
+            "bad": "If you attach the policy to the role, it can become invalid.",
+            "good": "If you attach the policy to the role, the policy can become invalid."
+          },
+          {
+            "bad": "The reviewer approves the change after he reads the diff.",
+            "good": "The reviewer approves the change after reading the diff."
+          },
+          {
+            "bad": "If the worker calls the scheduler, it will retry on failure.",
+            "good": "If the worker calls the scheduler, the worker retries on failure."
+          },
+          {
+            "bad": "If the worker calls the scheduler, it will retry on failure.",
+            "good": "If the worker calls the scheduler, the worker retries on failure."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.unclear-demonstrative-this": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 48) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a bare \"this\" or \"that\" with no noun after it."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A bare \"this\" can point at the last noun, the last sentence or the whole paragraph, and the reader has to guess which."
+      },
+      "message": {
+        "source_sha256": "24a625ef7b0098bb7826660afc2e46c2e72b3d2a2ea47946e27dc4d98d4d59c2",
+        "value": "bare demonstrative \"{match}\" -- it can point at more than one thing. Name what it refers to"
+      },
+      "examples": {
+        "source_sha256": "98a0a032128612aa6d9edcc1b88b5e763249f1ae81a73a4697916554522824ae",
+        "value": [
+          {
+            "bad": "The worker writes to the same table as the exporter. This can cause a deadlock.",
+            "good": "The worker writes to the same table as the exporter. Two writers on one table can cause a deadlock."
+          },
+          {
+            "bad": "Don't delete the lease file (this breaks the leader election).",
+            "good": "Don't delete the lease file. Without the lease file, leader election fails."
+          },
+          {
+            "bad": "Set the flag. This makes the trace verbose.",
+            "good": "Set the flag. The flag makes the trace verbose."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.false-friend-term": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 49) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a word that means something else in many readers' first language."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A false friend means something different in the reader's own language, so they take away the wrong meaning."
+      },
+      "examples": {
+        "source_sha256": "f77b1b18e7119a391427c0be4ce799aa761b6739313820abfbda1fafca31e799",
+        "value": [
+          {
+            "bad": "The retry handles the eventual timeout.",
+            "good": "The retry handles a possible timeout."
+          },
+          {
+            "bad": "Set the actual version in the manifest.",
+            "good": "Set the current version in the manifest."
+          },
+          {
+            "bad": "Run the comprehensive test suite before the release.",
+            "good": "Run the complete test suite before the release."
+          },
+          {
+            "bad": "Run the comprehensive test suite before the release.",
+            "good": "Run the complete test suite before the release."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.latin-abbreviation": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 50) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a Latin abbreviation."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "E.g. and i.e. are often confused with each other, and non-native readers and translators may not know them."
+      },
+      "message": {
+        "source_sha256": "07990e73441a5b9c648db89b58f779443f44ae62c7344db7cd61fa33fd9948fd",
+        "value": "use \"{replacement}\" for \"{match}\" -- Latin abbreviations are often confused and unknown to some readers. Or delete a trailing list"
+      },
+      "examples": {
+        "source_sha256": "dbef5aa023cb8573b7d2eb7aab1dce94f4131682d768baa98847374dcc02888b",
+        "value": [
+          {
+            "bad": "Discard the temporary files (e.g. lock files and partial downloads) after each run.",
+            "good": "After each run, discard the temporary files, such as lock files and partial downloads."
+          },
+          {
+            "bad": "Set the retry limit, timeout, backoff, etc. in the client config.",
+            "good": "Set the retry limit, the timeout and the backoff in the client config."
+          },
+          {
+            "bad": "Use the primary region, i.e. us-east-1.",
+            "good": "Use the primary region, us-east-1."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.gendered-or-exclusionary-language": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 51) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a gendered pronoun or an exclusionary term."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A gendered pronoun or an exclusionary term leaves out some readers, and the neutral replacement is just as clear."
+      },
+      "message": {
+        "source_sha256": "07990e73441a5b9c648db89b58f779443f44ae62c7344db7cd61fa33fd9948fd",
+        "value": "use \"{replacement}\" for \"{match}\" -- the term leaves out some readers, and the replacement is just as clear. Keep identifiers as they are"
+      },
+      "examples": {
+        "source_sha256": "eba97861bd63b721e61942116e52e91e4ed842275d3d8cb17aa7d12226d43606",
+        "value": [
+          {
+            "bad": "Add the service account to the whitelist before he runs the job.",
+            "good": "Add the service account to the allowlist before the operator runs the job."
+          },
+          {
+            "bad": "Each user must update his password.",
+            "good": "Each user must update their password."
+          },
+          {
+            "bad": "Run a sanity check before the deploy.",
+            "good": "Run a quick check before the deploy."
+          }
+        ]
+      }
+    }
+  },
+  "ste-practices.possessive-form-unclear": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 52) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a plural or stacked possessive."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A plural possessive, or two stacked ones, makes the reader work out who owns what. \"Of the\" or \"for each\" states the relation in order."
+      },
+      "message": {
+        "source_sha256": "549afbaaa9110036fc147101d5be1302481e1cbbcf1ea220cb2c997de4a1393c",
+        "value": "possessive \"{match}\" is hard to parse -- the reader must work out who owns what. Rewrite with of the or for each"
+      },
+      "examples": {
+        "source_sha256": "ac80bfa265ba0e10b843761a54d4ca3594efd92c4f00d5b5415902b269ca79e5",
+        "value": [
+          {
+            "bad": "Check the workers' pools' retry limits.",
+            "good": "Check the retry limit for each pool of workers."
+          },
+          {
+            "bad": "The tenants' admins' emails go to the audit log.",
+            "good": "The audit log records the email address of each tenant admin."
+          },
+          {
+            "bad": "Read the nodes' kernel versions.",
+            "good": "Read the kernel version of each node."
+          }
+        ]
+      }
+    }
+  },
+  "ste-procedural.sentence-too-long-procedural": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 53) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an instruction sentence longer than 20 words."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "ASD-STE100 caps an instruction at 20 words. A reader following a procedure reads, acts and reads again, and in a long step they lose their place."
+      },
+      "message": {
+        "source_sha256": "9846efb294e5748f7410d1b9b161af653afa03cf968a9406404b3c9b0767b704",
+        "value": "instruction has {value} words, over the cap of 20 -- in a long step the reader loses their place. Split it into steps"
+      },
+      "examples": {
+        "source_sha256": "732608026abd824c745e8dcb5a64723a8660cebe10787d6581ff7177f5d486df",
+        "value": [
+          {
+            "bad": "Open the client config, set the retry limit to five, set the backoff to two seconds, and then restart every worker in the pool before you run the smoke test.",
+            "good": "1. Set the retry limit and the backoff in the client config.\n2. Restart every worker in the pool.\n3. Run the smoke test."
+          },
+          {
+            "bad": "Open the billing console, choose the region where the deploy failed with a quota error, and request a quota increase for the free tier.",
+            "good": "If the deploy fails with a quota error on the free tier, request a quota increase. Use the billing console for the region."
+          },
+          {
+            "bad": "Copy the current signing key to the vault, tell every team that reads it, wait one full day, and then rotate the key in the console.",
+            "good": "1. Copy the current signing key to the vault.\n2. Tell every team that reads the key.\n3. Wait one day, then rotate the key."
+          }
+        ]
+      }
+    }
+  },
+  "ste-procedural.multiple-instructions-per-sentence": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 54) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a step that gives two instructions in one sentence."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A step with two instructions lets the reader do one and miss the other, or do them in the wrong order."
+      },
+      "message": {
+        "source_sha256": "6613f5948b220c50daeebe4c8b727af6af5fd86b5542e70d67b99a98cf96f86a",
+        "value": "step carries more than one instruction: {match} -- the reader can miss one or swap the order. Give one instruction per sentence"
+      },
+      "examples": {
+        "source_sha256": "b099d667680eb793ff35e868ba5195e7ee905702dcdc70aeea62e155361c7726",
+        "value": [
+          {
+            "bad": "Delete the stale branch and then push the new tag.",
+            "good": "Delete the stale branch. Then push the new tag."
+          },
+          {
+            "bad": "Edit the manifest and restart the worker.",
+            "good": "1. Edit the manifest.\n2. Restart the worker."
+          },
+          {
+            "bad": "Stop the service and copy the data directory.",
+            "good": "Stop the service. When the service stops, copy the data directory."
+          }
+        ]
+      }
+    }
+  },
+  "ste-procedural.instruction-not-imperative": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 55) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a step that isn't written as a command."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A step written as a statement reads like a description, and the reader can't tell whether it's theirs to do now."
+      },
+      "message": {
+        "source_sha256": "51c292338054586c3666f26f9980010d3e4f96499dfa16161b60c33e114d6dc4",
+        "value": "step isn't in the imperative: {match} -- the reader can't tell whether to act now. Write it as a command"
+      }
+    }
+  },
+  "ste-procedural.condition-after-command": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 56) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a command whose condition comes after it."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A reader following the steps in order does the command before reaching its condition. With the condition first, they check before they act."
+      },
+      "message": {
+        "source_sha256": "b039d866abaaed3f17478c0f15f76a51e321f503ae4a1698607ea88b3088b526",
+        "value": "condition follows the command: {match} -- the reader may act before reading it. Put the condition first"
+      },
+      "examples": {
+        "source_sha256": "205071fc903119deb054905766adf0b19f5506ac2d25b87191190a0c495fd4b3",
+        "value": [
+          {
+            "bad": "Restart the worker if the queue depth is above one thousand.",
+            "good": "If the queue depth is above one thousand, restart the worker."
+          },
+          {
+            "bad": "Clear the cache when the import completes.",
+            "good": "When the import completes, clear the cache."
+          },
+          {
+            "bad": "Delete the volume only after the snapshot finishes.",
+            "good": "After the snapshot finishes, delete the volume."
+          }
+        ]
+      }
+    }
+  },
+  "ste-procedural.note-gives-instruction": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 57) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a note that gives an instruction."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Readers skip notes, so an instruction inside a note is a step that gets lost."
+      },
+      "message": {
+        "source_sha256": "3b77605ec41a53f39715a878c856058ed073f5a46648df14e13efc4b6330951e",
+        "value": "note holds an instruction: {match} -- readers skip notes, so the step gets lost. Move it into a step"
+      },
+      "examples": {
+        "source_sha256": "e2cfbe9134e60d6a3bbc379f8c6a1b11e8f5d5b3e20b32c972ccc32d8f48ecb5",
+        "value": [
+          {
+            "bad": "NOTE: Always clear the cache before you run the import.",
+            "good": "Clear the cache before you run the import. NOTE: The import reads the cache at startup."
+          },
+          {
+            "bad": "NOTE: Never run two imports at the same time.",
+            "good": "Don't run two imports at the same time. NOTE: Two imports write to the same table."
+          },
+          {
+            "bad": "NOTE: Restart the agent after an upgrade.",
+            "good": "1. Upgrade the agent.\n2. Restart the agent."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.figurative-runs": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 59) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"runs\" used as a metaphor, such as \"runs deep\" or \"runs counter to\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"runs deeper\" or \"runs counter to\" hides whether the sentence means a disagreement, a contradiction or an assumption."
+      },
+      "message": {
+        "source_sha256": "c924a44663f4537ba9a02bd94bfb1a3106dca0ab06e47d57faa970611fb00d2a",
+        "value": "figurative \"runs\": {match} -- the reader can't tell what happens. Name the behaviour or the assumption"
+      },
+      "examples": {
+        "source_sha256": "d9e6341c14870dd8f27e158d4af0eb9b8bf684c2aa66dfc644bff00157fe7dd9",
+        "value": [
+          {
+            "bad": "The disagreement runs deeper than the API surface.",
+            "good": "The two teams disagree about who owns retries."
+          },
+          {
+            "bad": "This runs counter to the retry policy.",
+            "good": "This change contradicts the retry policy."
+          },
+          {
+            "bad": "This approach runs the risk of a deadlock.",
+            "good": "This approach deadlocks when two writers share a table."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.figurative-falls": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 60) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"falls\" used as a metaphor, such as \"falls short\" or \"falls under\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"falls short\" gives no size for the gap, and \"falls under\" is a longer way to write \"is\"."
+      },
+      "message": {
+        "source_sha256": "fa13b9287dd9066bf2a942fa3ddc0203b09756137a244d1fa0705e8e6624a6ac",
+        "value": "figurative \"falls\": {match} -- the reader gets no size or set. Give the gap as a number, or name the set"
+      },
+      "examples": {
+        "source_sha256": "fc193f7eaacb005b6140216d0d2c01595fd15f9667790c72e151fd4dc3497526",
+        "value": [
+          {
+            "bad": "The cache falls short of the target.",
+            "good": "The cache hits 71% against a 90% target."
+          },
+          {
+            "bad": "Retries fall within the scope of this document.",
+            "good": "Retries are in scope here."
+          },
+          {
+            "bad": "The rollout is falling behind.",
+            "good": "The rollout is two days behind its plan."
           }
         ]
       }

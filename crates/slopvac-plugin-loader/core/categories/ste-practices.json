@@ -18,7 +18,9 @@
     {
       "id": "word-swap-insufficient",
       "name": "Rewrite the sentence when a word swap fails",
-      "message": "Check whether this sentence needs a rewrite rather than a word swap.",
+      "message": "word swap is not enough: {match} -- the structure is what blocks the reader. Rebuild the sentence around a listed verb",
+      "what": "Checks for a sentence where swapping one word for its listed replacement isn't enough.",
+      "why": "Some words have no listed replacement, and a one-word swap leaves the sentence as hard to read as before. The structure is the problem.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -33,9 +35,13 @@
         {
           "bad": "Increase the pool size so that it accommodates the peak load.",
           "good": "Increase the pool size until it is large enough for the peak load."
+        },
+        {
+          "bad": "Access is predicated on a valid token.",
+          "good": "You need a valid token for access."
         }
       ],
-      "fix": "Restructure the sentence around a permitted verb, rather than swapping one word.",
+      "fix": "Rebuild the sentence around a listed verb, with the actor as subject.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -47,7 +53,9 @@
     {
       "id": "word-sense-incorrect",
       "name": "Use each word in its correct sense",
-      "message": "Check that each word carries the sense the vocabulary records for it.",
+      "message": "word used outside its recorded sense: {match} -- readers who know only the recorded meaning misread it. Pick the word whose recorded sense fits",
+      "what": "Checks for a vocabulary word used in a sense its entry doesn't record.",
+      "why": "A word used in an unrecorded sense misleads a reader who learned only the recorded one.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -57,10 +65,20 @@
       "examples": [
         {
           "bad": "When the load goes down, the autoscaler removes a replica.",
-          "good": "When the load decreases, the autoscaler removes a replica."
+          "good": "When the load decreases, the autoscaler removes a replica.",
+          "note": "\"Go\" means \"move\"."
+        },
+        {
+          "bad": "The build runs into an error.",
+          "good": "The build fails with an error."
+        },
+        {
+          "bad": "The parser fires an event for each tag.",
+          "good": "The parser sends an event for each tag.",
+          "note": "\"Fire\" means \"start to burn\"."
         }
       ],
-      "fix": "Replace the word with one whose recorded sense matches your intent.",
+      "fix": "Replace the word with one whose recorded sense is the one you mean.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -72,7 +90,9 @@
     {
       "id": "phrasal-verb",
       "name": "Do not use a phrasal verb",
-      "message": "Phrasal verb \"{match}\". Use \"{replacement}\".",
+      "message": "phrasal verb \"{match}\" -- its meaning is idiomatic and readers misread it. Use \"{replacement}\"",
+      "what": "Flags a phrasal verb from the list.",
+      "why": "A phrasal verb means something its parts don't, so a non-native reader who knows both words still misreads it, and machine translation often fails on it.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -129,6 +149,10 @@
         {
           "bad": "If the import breaks down, roll back the migration.",
           "good": "If the import fails, revert the migration."
+        },
+        {
+          "bad": "Shut down the worker before the upgrade.",
+          "good": "Stop the worker before the upgrade."
         }
       ],
       "fix": "Replace the phrasal verb with the single verb.",
@@ -143,7 +167,9 @@
     {
       "id": "omitted-conjunction-that",
       "name": "Keep the conjunction",
-      "message": "Add \"that\" after \"{match}\".",
+      "message": "add \"that\" after \"{match}\" -- without it the reader can parse the noun as the object and must reread",
+      "what": "Flags a reporting verb followed by a clause without \"that\".",
+      "why": "Without \"that\", a reader can take the noun after the verb as its object, then hit the second verb and have to reread.",
       "severity": "suggestion",
       "scope": "prose",
       "match": {
@@ -177,20 +203,12 @@
           "good": "Make sure that the migration completed before you restart the worker."
         },
         {
+          "bad": "Verify the tests pass.",
+          "good": "Verify that the tests pass."
+        },
+        {
           "bad": "The dashboard shows the queue is empty.",
           "good": "The dashboard shows that the queue is empty."
-        },
-        {
-          "bad": "We recommend the team ships the fix today.",
-          "good": "Show the user the target, then recommend the upgrade."
-        },
-        {
-          "bad": "Make sure you restart the worker.",
-          "good": "Make sure that you restart the worker."
-        },
-        {
-          "bad": "Check the service runs on port 80.",
-          "good": "Check the error messages in the output."
         }
       ],
       "fix": "Insert \"that\" after the reporting verb.",
@@ -205,7 +223,9 @@
     {
       "id": "ambiguous-preposition-with",
       "name": "Keep the instrument sense clear",
-      "message": "Check which of the three senses \"with\" carries here.",
+      "message": "\"with\" has more than one reading here: {match} -- the reader must guess. Say whether it means a tool, a part or a condition",
+      "what": "Checks for a \"with\" that can be read as more than one of: a part, a tool or a condition.",
+      "why": "The reader has to guess which reading is meant, and a wrong guess changes the instruction.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -220,9 +240,13 @@
         {
           "bad": "Deploy the service with the new sidecar.",
           "good": "Deploy the service that includes the new sidecar."
+        },
+        {
+          "bad": "Sign the image with the release key.",
+          "good": "Use the release key to sign the image."
         }
       ],
-      "fix": "Rewrite so the sense of \"with\" is explicit, or state the condition first.",
+      "fix": "Make the sense explicit: state a condition first, name the tool with \"use\", or say what includes what.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -235,6 +259,8 @@
       "id": "unclear-pronoun",
       "name": "Replace an unclear pronoun with the noun",
       "message": "Pronoun \"{match}\" may have more than one referent.",
+      "what": "Flags a pronoun that could refer to more than one noun.",
+      "why": "A pronoun with two possible referents makes the reader guess which noun it means.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -259,6 +285,14 @@
         {
           "bad": "The reviewer approves the change after he reads the diff.",
           "good": "The reviewer approves the change after reading the diff."
+        },
+        {
+          "bad": "If the worker calls the scheduler, it will retry on failure.",
+          "good": "If the worker calls the scheduler, the worker retries on failure."
+        },
+        {
+          "bad": "If the worker calls the scheduler, it will retry on failure.",
+          "good": "If the worker calls the scheduler, the worker retries on failure."
         }
       ],
       "fix": "Replace the pronoun with the noun it refers to.",
@@ -273,7 +307,9 @@
     {
       "id": "unclear-demonstrative-this",
       "name": "Give the referent for a bare demonstrative",
-      "message": "Bare demonstrative \"{match}\". Name the thing it refers to.",
+      "message": "bare demonstrative \"{match}\" -- it can point at more than one thing. Name what it refers to",
+      "what": "Flags a bare \"this\" or \"that\" with no noun after it.",
+      "why": "A bare \"this\" can point at the last noun, the last sentence or the whole paragraph, and the reader has to guess which.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -296,11 +332,15 @@
           "good": "The worker writes to the same table as the exporter. Two writers on one table can cause a deadlock."
         },
         {
-          "bad": "Do not delete the lease file (this breaks the leader election).",
-          "good": "Do not delete the lease file. Without the lease file, leader election fails."
+          "bad": "Don't delete the lease file (this breaks the leader election).",
+          "good": "Don't delete the lease file. Without the lease file, leader election fails."
+        },
+        {
+          "bad": "Set the flag. This makes the trace verbose.",
+          "good": "Set the flag. The flag makes the trace verbose."
         }
       ],
-      "fix": "Replace the demonstrative with the noun phrase it refers to.",
+      "fix": "Replace the demonstrative with the noun phrase it refers to, or add the noun after it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -313,6 +353,8 @@
       "id": "false-friend-term",
       "name": "Avoid a false friend",
       "message": "\"{match}\" reads differently to a non-native reader. Use \"{replacement}\".",
+      "what": "Flags a word that means something else in many readers' first language.",
+      "why": "A false friend means something different in the reader's own language, so they take away the wrong meaning.",
       "severity": "suggestion",
       "scope": "prose",
       "match": {
@@ -363,6 +405,14 @@
         {
           "bad": "Set the actual version in the manifest.",
           "good": "Set the current version in the manifest."
+        },
+        {
+          "bad": "Run the comprehensive test suite before the release.",
+          "good": "Run the complete test suite before the release."
+        },
+        {
+          "bad": "Run the comprehensive test suite before the release.",
+          "good": "Run the complete test suite before the release."
         }
       ],
       "fix": "Replace the word with the one that matches your intended sense.",
@@ -377,7 +427,9 @@
     {
       "id": "latin-abbreviation",
       "name": "Do not use a Latin abbreviation",
-      "message": "Use \"{replacement}\" rather than \"{match}\".",
+      "message": "use \"{replacement}\" for \"{match}\" -- Latin abbreviations are often confused and unknown to some readers. Or delete a trailing list",
+      "what": "Flags a Latin abbreviation.",
+      "why": "E.g. and i.e. are often confused with each other, and non-native readers and translators may not know them.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -413,14 +465,18 @@
       "examples": [
         {
           "bad": "Discard the temporary files (e.g. lock files and partial downloads) after each run.",
-          "good": "Discard the temporary files after each run. These files include lock files and partial downloads."
+          "good": "After each run, discard the temporary files, such as lock files and partial downloads."
         },
         {
           "bad": "Set the retry limit, timeout, backoff, etc. in the client config.",
-          "good": "Set the retry limit, the timeout, and the backoff in the client config."
+          "good": "Set the retry limit, the timeout and the backoff in the client config."
+        },
+        {
+          "bad": "Use the primary region, i.e. us-east-1.",
+          "good": "Use the primary region, us-east-1."
         }
       ],
-      "fix": "Replace the abbreviation with the English words, or delete the trailing list.",
+      "fix": "Replace the abbreviation with English words. A trailing \"etc.\" means the rest of the list doesn't matter, so delete it or finish the list.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -432,7 +488,9 @@
     {
       "id": "gendered-or-exclusionary-language",
       "name": "Use inclusive language",
-      "message": "Use \"{replacement}\" rather than \"{match}\".",
+      "message": "use \"{replacement}\" for \"{match}\" -- the term leaves out some readers, and the replacement is just as clear. Keep identifiers as they are",
+      "what": "Flags a gendered pronoun or an exclusionary term.",
+      "why": "A gendered pronoun or an exclusionary term leaves out some readers, and the neutral replacement is just as clear.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -474,9 +532,17 @@
         {
           "bad": "Add the service account to the whitelist before he runs the job.",
           "good": "Add the service account to the allowlist before the operator runs the job."
+        },
+        {
+          "bad": "Each user must update his password.",
+          "good": "Each user must update their password."
+        },
+        {
+          "bad": "Run a sanity check before the deploy.",
+          "good": "Run a quick check before the deploy."
         }
       ],
-      "fix": "Replace the term with the inclusive alternative, unless it is an identifier.",
+      "fix": "Replace the term with the inclusive one. An identifier, such as a branch name or an API field, stays as written.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -488,7 +554,9 @@
     {
       "id": "possessive-form-unclear",
       "name": "Use the possessive only when it is clear",
-      "message": "Possessive \"{match}\" may be unclear. Consider \"of the ...\".",
+      "message": "possessive \"{match}\" is hard to parse -- the reader must work out who owns what. Rewrite with of the or for each",
+      "what": "Flags a plural or stacked possessive.",
+      "why": "A plural possessive, or two stacked ones, makes the reader work out who owns what. \"Of the\" or \"for each\" states the relation in order.",
       "severity": "suggestion",
       "scope": "prose",
       "match": {
@@ -515,9 +583,17 @@
         {
           "bad": "Check the workers' pools' retry limits.",
           "good": "Check the retry limit for each pool of workers."
+        },
+        {
+          "bad": "The tenants' admins' emails go to the audit log.",
+          "good": "The audit log records the email address of each tenant admin."
+        },
+        {
+          "bad": "Read the nodes' kernel versions.",
+          "good": "Read the kernel version of each node."
         }
       ],
-      "fix": "Rewrite with \"of the\", or split the sentence.",
+      "fix": "Rewrite with \"of the\" or \"for each\", or split the sentence so each possessive stands alone.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

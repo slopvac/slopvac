@@ -13,7 +13,9 @@
     {
       "id": "figurative-sits",
       "name": "Name the literal relation",
-      "message": "figurative \"sits\": {match} -- write the literal relation: is at, rests with, is unused",
+      "message": "figurative \"sits\": {match} -- the reader must guess the relation. Say where it is, who owns it, or that it's unused",
+      "what": "Flags \"sits\" used as a metaphor, such as \"sits at the intersection of\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"sits\" can mean is located, is owned by, is idle or is a priority, and the sentence doesn't say which.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -40,9 +42,13 @@
         {
           "bad": "Twelve tickets sit unresolved.",
           "good": "Twelve tickets are open."
+        },
+        {
+          "bad": "Ownership sits with the platform team.",
+          "good": "The platform team owns the gateway."
         }
       ],
-      "fix": "Replace with the literal relation, or delete the sentence if it carries no fact.",
+      "fix": "Write the literal relation: where the thing is, who owns it, or what state it's in. If the sentence holds no fact, delete it.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -53,7 +59,9 @@
     {
       "id": "figurative-runs",
       "name": "Name the actual behaviour",
-      "message": "figurative \"runs\": {match} -- name the behaviour, not the motion",
+      "message": "figurative \"runs\": {match} -- the reader can't tell what happens. Name the behaviour or the assumption",
+      "what": "Flags \"runs\" used as a metaphor, such as \"runs deep\" or \"runs counter to\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"runs deeper\" or \"runs counter to\" hides whether the sentence means a disagreement, a contradiction or an assumption.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -79,10 +87,14 @@
         },
         {
           "bad": "This runs counter to the retry policy.",
-          "good": "This contradicts the retry policy."
+          "good": "This change contradicts the retry policy."
+        },
+        {
+          "bad": "This approach runs the risk of a deadlock.",
+          "good": "This approach deadlocks when two writers share a table."
         }
       ],
-      "fix": "State what happens, or which assumption the code actually makes.",
+      "fix": "State what happens, or which assumption the code makes.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -93,7 +105,9 @@
     {
       "id": "figurative-falls",
       "name": "Name the shortfall or the membership",
-      "message": "figurative \"falls\": {match} -- name the shortfall, or say which set it belongs to",
+      "message": "figurative \"falls\": {match} -- the reader gets no size or set. Give the gap as a number, or name the set",
+      "what": "Flags \"falls\" used as a metaphor, such as \"falls short\" or \"falls under\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"falls short\" gives no size for the gap, and \"falls under\" is a longer way to write \"is\".",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -119,10 +133,14 @@
         },
         {
           "bad": "Retries fall within the scope of this document.",
-          "good": "This document covers retries."
+          "good": "Retries are in scope here."
+        },
+        {
+          "bad": "The rollout is falling behind.",
+          "good": "The rollout is two days behind its plan."
         }
       ],
-      "fix": "Give the number it misses by, or name the set and the owner.",
+      "fix": "Give the number it misses by, or name the set and its owner.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
