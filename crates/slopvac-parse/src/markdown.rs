@@ -341,7 +341,13 @@ impl<'a> Collector<'a> {
                     self.prose().prose.wrap();
                 }
             }
-            Event::HardBreak if self.image_depth == 0 && self.prose().prose.has_text() => {
+            // A break after a space, such as one after a comment that follows a space, adds
+            // no second space.
+            Event::HardBreak
+                if self.image_depth == 0
+                    && self.prose().prose.has_text()
+                    && !self.prose().prose.ends_in_space() =>
+            {
                 let span = self.masked.span(range.start, range.end);
                 self.prose().prose.push(TokenKind::Collapse, " ", span);
             }

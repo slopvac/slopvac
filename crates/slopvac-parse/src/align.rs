@@ -76,6 +76,12 @@ impl ProseBuilder {
         }
     }
 
+    /// Whether the last projected text ends in whitespace.
+    pub(crate) fn ends_in_space(&self) -> bool {
+        self.last_text()
+            .is_some_and(|text| text.ends_with(char::is_whitespace))
+    }
+
     /// Whether any token has projected text.
     pub(crate) fn has_text(&self) -> bool {
         self.last_text().is_some()
