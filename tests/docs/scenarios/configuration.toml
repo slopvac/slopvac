@@ -132,6 +132,33 @@ profile = "strict"
 "notices.0.code" = "config-duplicate-scope"
 
 [[steps]]
+name = "A genre block and an override block with one scope"
+argv = ["lint", "docs/a/page.md", "--explain-config", "--format", "json"]
+exit = 0
+parse = "json"
+[steps.write]
+"docs/a/page.md" = "We use plain words.\n"
+"slopvac.toml" = """
+schema_version = 3
+[[overrides]]
+files = ["docs/a/**"]
+locale = "en-GB"
+[[genres]]
+files = ["docs/a/**"]
+genre = "tutorial"
+"""
+[steps.expect]
+"inputs.0.genre.id" = "tutorial"
+"inputs.0.settings.12.key" = "genre"
+"inputs.0.settings.12.value" = "tutorial"
+"inputs.0.settings.12.source.layer" = "override"
+"inputs.0.settings.12.source.line" = 7
+"inputs.0.settings.18.key" = "locale"
+"inputs.0.settings.18.value" = "en-GB"
+"inputs.0.settings.18.source.layer" = "override"
+"inputs.0.settings.18.source.line" = 4
+
+[[steps]]
 name = "An x- key under categories"
 argv = ["lint", ".", "--format", "json"]
 exit = 2

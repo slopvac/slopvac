@@ -74,7 +74,7 @@ A file that you name on the command line and `exclude` covers is not checked, an
 
 An `[[overrides]]` block patches the settings of the files its `files` globs match. A `[[genres]]` block has `files` and `genre`: it assigns a genre to those files and patches their settings too. For example, `[[overrides]]` with `files = ["docs/**"]` and `profile = "relaxed"` relaxes every document under `docs`.
 
-Every matching block applies in file order, and the last writer of a field wins. A later, more general glob beats an earlier, narrower one, because file order needs no ranking of globs. Two blocks with the same `files` globs are an error, whatever the order of the globs or the spaces around them. A block cannot set a project-wide table such as `exclude` or `plugins`.
+Every matching block applies in file order, and the last writer of a field wins. A later, more general glob beats an earlier, narrower one, because file order needs no ranking of globs. Two `[[overrides]]` blocks, or two `[[genres]]` blocks, in the same file with the same `files` globs are an error, whatever the order of the globs or the spaces around them. A `[[genres]]` block and an `[[overrides]]` block can share the same globs, and both apply. A block cannot set a project-wide table such as `exclude` or `plugins`.
 
 The built-in genres are on the [genres page](../genres/index.md). Run `slopvac genre <file>` to see which genre slopvac picked for a file and why.
 
