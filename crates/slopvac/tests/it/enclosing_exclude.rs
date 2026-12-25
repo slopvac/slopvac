@@ -8,15 +8,31 @@ use std::path::Path;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
-fn linted(dir: &Path) -> Vec<String> {
+/// The JSON report of `slopvac lint <target>` run in `dir`. The fixtures are clean, so the run
+/// must exit 0 with no warning or error notice: a failed config would otherwise leave a partial
+/// `documents` list that could still match.
+fn report(dir: &Path, target: &str) -> Value {
     let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir)
-        .args(["lint", ".", "--format", "json"])
+        .args(["lint", target, "--format", "json"])
         .output()
         .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let failures: Vec<&Value> = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["level"] == "warning" || n["level"] == "error")
+        .collect();
+    assert!(failures.is_empty(), "{failures:?}");
+    report
+}
+
+/// The sorted paths of the documents that `report` linted.
+fn documents(report: &Value) -> Vec<String> {
     let mut paths: Vec<String> = report["documents"]
         .as_array()
         .unwrap()
@@ -27,9 +43,15 @@ fn linted(dir: &Path) -> Vec<String> {
     paths
 }
 
+fn linted(dir: &Path) -> Vec<String> {
+    documents(&report(dir, "."))
+}
+
+/// A repository whose root config excludes `sub/**`, with `nested` as `sub/slopvac.toml`.
 fn project(nested: &str) -> tempfile::TempDir {
     let guard = tempfile::tempdir().unwrap();
     let root = guard.path();
+    fs::create_dir(root.join(".git")).unwrap();
     fs::create_dir(root.join("sub")).unwrap();
     fs::write(
         root.join("slopvac.toml"),
