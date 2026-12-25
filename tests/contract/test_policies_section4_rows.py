@@ -90,12 +90,13 @@ def markers(root: Path) -> list[Marked]:
 def python_markers(root: Path) -> list[tuple[Path, int, str, list[str]]]:
     """Every `@pytest.mark.conformance("<ID>", ...)` test under `root`: file, line, name, IDs.
 
-    Python tests carry the marker as Rust tests carry `/// Conformance:`. The release gate's
-    `conformance-sdk` item runs them with `-m conformance` and fails on a skip. A test with a
-    `skip` or `skipif` decorator is left out, so a row it alone covers has no test.
+    Python tests carry the marker as Rust tests carry `/// Conformance:`. Only the two
+    directories a release gate item runs count: `conformance-sdk` runs the SDK's marked tests
+    and fails on a skip, and `conformance-contract` runs tests/contract. A test with a `skip`
+    or `skipif` decorator is left out, so a row it alone covers has no test.
     """
     found: list[tuple[Path, int, str, list[str]]] = []
-    for base in (root / "packages/slopvac-plugin/tests", root / "tests"):
+    for base in (root / "packages/slopvac-plugin/tests", root / "tests/contract"):
         for path in sorted(base.rglob("test_*.py")) if base.is_dir() else []:
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
@@ -815,3 +816,27 @@ def test_the_repository_ungated_list_is_valid_and_unmarked() -> None:
     problems = _repository_check()
     assert problems.bad_ungated_entries == []
     assert problems.ungated_rows_with_a_marker == []
+
+
+@pytest.mark.parametrize(
+    ("where", "counts"),
+    [
+        ("packages/slopvac-plugin/tests", True),
+        ("tests/contract", True),
+        ("tests", False),
+        ("tests/docs", False),
+    ],
+)
+def test_a_python_marker_counts_only_where_a_gate_item_runs_it(
+    tmp_path: Path, where: str, counts: bool
+) -> None:
+    # `conformance-sdk` runs the SDK's tests and `conformance-contract` runs tests/contract;
+    # no gate item runs a marked test elsewhere, so it proves no row.
+    root = _tree(tmp_path, ["N1", "N2", "N3", "N4"], _MARKED)
+    base = root / where
+    base.mkdir(parents=True, exist_ok=True)
+    (base / "test_row.py").write_text(
+        'import pytest\n\n\n@pytest.mark.conformance("N4")\ndef test_n4():\n    pass\n',
+        encoding="utf-8",
+    )
+    assert check(root).rows_without_a_test == ([] if counts else ["N4"])

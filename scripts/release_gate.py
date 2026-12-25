@@ -101,7 +101,8 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
     "compat-preserve": (*_NEXTEST, _module_tests("compat::preserve")),
     _COMPAT_PYTHON: (*_PYTEST, "-m", "compat"),
     "conformance": (*_NEXTEST, _module_tests("conformance::")),
-    _SDK_CONFORMANCE: (*_PYTEST, "-m", "conformance"),
+    # Scoped to the SDK's tests: a conformance test elsewhere (C5) must not stand in for V9.
+    _SDK_CONFORMANCE: (*_PYTEST, "-m", "conformance", "packages/slopvac-plugin/tests"),
     "html-snapshots": (
         *_NEXTEST,
         "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",

@@ -34,7 +34,9 @@ COMMANDS = {
     "compat-preserve": [*NEXTEST, module_tests("compat::preserve")],
     "compat-preserve-python": ["python3", "-m", "pytest", "-q", "-m", "compat"],
     "conformance": [*NEXTEST, module_tests("conformance::")],
-    "conformance-sdk": ["python3", "-m", "pytest", "-q", "-m", "conformance"],
+    "conformance-sdk": [
+        "python3", "-m", "pytest", "-q", "-m", "conformance", "packages/slopvac-plugin/tests",
+    ],
     "html-snapshots": [
         *NEXTEST,
         "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
@@ -1900,3 +1902,45 @@ def test_run_gate_adds_the_latest_release_item_only_when_asked(evidence):
     runner = fake_latest({"tag_name": "slopvac-plugin-v0.2.1"})
     plain = gate.run_gate({}, runner, evidence, commands_only=True)
     assert "latest-release" not in by_id(plain)
+
+
+def _sdk_tree(tmp_path: Path, *, sdk_marked: bool) -> None:
+    """A repository with a passing C5 contract test and an SDK test, marked or not."""
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.pytest.ini_options]\nmarkers = ["conformance(*row_ids): a section 4 row"]\n',
+        encoding="utf-8",
+    )
+    contract = tmp_path / "tests" / "contract"
+    contract.mkdir(parents=True)
+    (contract / "test_terminal_color.py").write_text(
+        'import pytest\n\n\n@pytest.mark.conformance("C5")\ndef test_c5():\n    pass\n',
+        encoding="utf-8",
+    )
+    sdk = tmp_path / "packages" / "slopvac-plugin" / "tests"
+    sdk.mkdir(parents=True)
+    marker = '@pytest.mark.conformance("V9")\n' if sdk_marked else ""
+    (sdk / "test_sdk_conformance.py").write_text(
+        f"import pytest\n\n\n{marker}def test_v9():\n    pass\n", encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize(("sdk_marked", "status"), [(True, "pass"), (False, "fail")])
+def test_only_an_sdk_test_can_pass_the_sdk_conformance_item(tmp_path, sdk_marked, status):
+    # A passing conformance test elsewhere (C5) must not stand in for the SDK's V9 test.
+    _sdk_tree(tmp_path, sdk_marked=sdk_marked)
+    argv = gate.TRUSTED_COMMANDS["conformance-sdk"]
+    assert argv[0] == "python3"
+
+    def runner(args):
+        return subprocess.run(
+            [sys.executable, *args[1:]],
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=tmp_path,
+        )
+
+    entry = {**SDK_ENTRY, "run": list(argv)}
+    result = gate.check_command(runner, entry)
+    expected = "1 passed" if sdk_marked else "no test carries the conformance marker"
+    assert (result.status, result.evidence.rsplit(": ", 1)[-1]) == (status, expected)
