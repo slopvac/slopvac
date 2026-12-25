@@ -34,6 +34,7 @@ mod genre_levels;
 mod golden;
 mod html_file;
 mod html_fix;
+mod internal_refs_caps;
 mod lint_work;
 mod locale;
 mod matching;
