@@ -695,6 +695,43 @@ def _severity(category: str, rule: dict) -> str:
     return value
 
 
+def _provides_summary(contents: PackContents) -> str:
+    """What a pack provides, as counts of the files the loader found: one short cell."""
+    parts = []
+    if contents.categories:
+        rules = sum(len(c.get("rules", [])) for c in contents.categories)
+        parts.append(f"{rules} rules in {len(contents.categories)} categories")
+    for count, noun in (
+        (len(contents.styles), "styles"),
+        (len(contents.genres), "genres"),
+        (len(contents.taggers), "taggers"),
+        (len(contents.terms), "terms"),
+    ):
+        if count:
+            parts.append(f"{count} {noun}")
+    return "; ".join(parts)
+
+
+def _index_row(manifest: dict, contents: PackContents, install: str) -> str:
+    """One row of the plugins index. Every manifest value is untrusted."""
+    pack_id = manifest["id"]
+    return (
+        f"| [{pack_id}]({pack_id}/index.md) | {cell(manifest['version'])} "
+        f"| {cell(manifest['kind'])} "
+        f"| {untrusted_cell(manifest.get('description', ''))} "
+        f"| {_provides_summary(contents) or 'No data files'} | {install} |"
+    )
+
+
+def _install_cell(pack_id: str, is_core: bool, manifest: Path, indexed_dir: Path | None) -> str:
+    """The install column: how a user gets the plugin, or why no command exists."""
+    if is_core:
+        return "Built in"
+    if indexed_dir is not None and manifest.parent.parent.resolve() == indexed_dir.resolve():
+        return code(f"slopvac plugins add {pack_id}", in_table=True)
+    return "Not in the plugin index"
+
+
 def _content_lines(contents: PackContents, page: str, rule_link: RuleLink | None) -> list[str]:
     """The sections that list what a pack provides. Every value is untrusted."""
     lines: list[str] = []
@@ -844,6 +881,7 @@ def generate_packs(
     core_version: str | None = None,
     rule_link: RuleLink | None = None,
     inventory: Callable[[dict[str, Path]], Inventory],
+    indexed_dir: Path | None = None,
 ) -> Pages:
     """One page per pack, listing the rules, styles, genres, taggers and terms it provides.
 
@@ -851,7 +889,9 @@ def generate_packs(
     hold the style, genre and tagger files, which the binary embeds from other
     crates. ``rule_link`` maps a category id and rule id to the page of that rule,
     or None when the rule has no page. Only the core pack links its rules.
-    ``inventory`` maps the id and directory of each pack to the files the loader finds for
+    ``indexed_dir`` is the directory whose plugins the default plugin index lists
+    (``plugins/<name>/slopvac-plugin.toml``, plugin-index.md section 2). Only a plugin there gets
+    an install line. ``inventory`` maps the id and directory of each pack to the files the loader finds for
     it (``pack_inventory.collect``). ``core_version`` is the binary's version, which the loader writes over the
     ``version`` of the core manifest (pack.rs:445-447, contract plugins.md section 9).
     """
@@ -882,8 +922,12 @@ def generate_packs(
         index += [
             "One page per bundled plugin, generated from its manifest and the files it provides.",
             "",
-            "| Plugin | Version | Kind | Description |",
-            "| --- | --- | --- | --- |",
+            "The install line adds the plugin to the project config, locks its version and "
+            "installs it. Slopvac loads an installed plugin only after you run "
+            "`slopvac plugins trust <id>`.",
+            "",
+            "| Plugin | Version | Kind | Description | Provides | Install |",
+            "| --- | --- | --- | --- | --- | --- |",
         ]
     else:
         index.append("No plugins are bundled with this build.")
@@ -896,10 +940,6 @@ def generate_packs(
         pages[f"plugins/bundled/{pack_id}/index.md"] = _pack_page(
             data, known, artifact_keys, contents, rule_link if is_core else None
         )
-        index.append(
-            f"| [{pack_id}]({pack_id}/index.md) | {cell(data['version'])} "
-            f"| {cell(data['kind'])} "
-            f"| {untrusted_cell(data.get('description', ''))} |"
-        )
+        index.append(_index_row(data, contents, _install_cell(pack_id, is_core, path, indexed_dir)))
     pages["plugins/bundled/index.md"] = "\n".join(index) + "\n"
     return pages

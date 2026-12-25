@@ -391,6 +391,34 @@ def test_packs_index_links_every_pack_page(sources: dict[str, Path]) -> None:
     )
 
 
+def _index_rows(sources: dict[str, Path]) -> dict[str, list[str]]:
+    rows = (
+        [c.strip() for c in line.strip("|").split(" | ")]
+        for line in _read(sources, "plugins/bundled/index.md").splitlines()
+        if line.startswith("| [")
+    )
+    return {cells[0]: cells[4:] for cells in rows}
+
+
+def test_packs_index_says_what_each_pack_provides_and_how_to_install_it(
+    sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The directory that the default index reads is the one with the install lines.
+    monkeypatch.setattr(build_site, "INDEXED_DIR", sources["packs"])
+    assert _run(sources) == 0
+    rows = _index_rows(sources)
+    assert rows["[style-pack](style-pack/index.md)"] == [
+        "1 styles; 2 terms",
+        "`slopvac plugins add style-pack`",
+    ]
+    assert rows["[plug](plug/index.md)"] == ["No data files", "`slopvac plugins add plug`"]
+
+
+def test_a_pack_outside_the_default_index_gets_no_install_line(sources: dict[str, Path]) -> None:
+    assert _run(sources) == 0
+    assert _index_rows(sources)["[plug](plug/index.md)"][1] == "Not in the plugin index"
+
+
 def test_manifest_that_breaks_the_schema_stops_the_build(
     sources: dict[str, Path],
 ) -> None:

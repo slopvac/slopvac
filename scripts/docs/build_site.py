@@ -74,6 +74,8 @@ DEFAULT_OUT = ROOT / "build" / "site-src"
 # plugins, plus the core pack the binary embeds. The binary takes the style,
 # genre and tagger files of the core pack from other crates, so the page reads
 # them there.
+# The plugins that the default plugin index lists (docs/contract/plugin-index.md, section 2).
+INDEXED_DIR = ROOT / "plugins"
 PACKS_DIRS = [ROOT / "packages" / "slopvac-plugin" / "examples", ROOT / "plugins"]
 # The loader gives the core pack the version of the binary, the workspace version.
 CORE_VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
@@ -828,6 +830,7 @@ def build(
             core_version=CORE_VERSION,
             rule_link=rule_link,
             inventory=lambda packs: pack_inventory.collect(slopvac_binary(), packs),
+            indexed_dir=INDEXED_DIR,
         ),
         generate_cli(),
         generate_error_codes(),
