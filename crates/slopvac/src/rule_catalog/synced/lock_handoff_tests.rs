@@ -90,7 +90,11 @@ impl Project {
         )
         .unwrap();
         let script = plugin.join("bin/plugin");
-        fs::write(&script, format!("#!/bin/sh\n# version {version}\nexit 0\n")).unwrap();
+        fs::write(
+            &script,
+            ["#!/bin/sh\n# version ", version, "\nexit 0\n"].concat(),
+        )
+        .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         fs::write(plugin.join(".slopvac-exec"), "bin/plugin\n").unwrap();
     }
