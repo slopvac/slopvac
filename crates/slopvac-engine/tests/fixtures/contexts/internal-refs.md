@@ -22,6 +22,12 @@ See ADR 12 for it.
 <!-- matches: ADR -->
 Write an ADR for it.
 
+<!-- silent: fp, an all-caps phrase that the 2.x all-caps filter dropped; only the bare ADR is exempt from it -->
+Open DESIGN DOCUMENTS to continue.
+
+<!-- silent: fp, the abbreviation after a tilde in the query of an autolink, which Markdown keeps as visible text -->
+See <https://example.org/?label=~ADR> for it.
+
 <!-- fires: tp, a document that names decision records; only the decision-record genre silences it (MADR dde827:9) -->
 <!-- matches: ADR -->
 When crafting an ADR placeholders need to be replaced by real values.
@@ -83,3 +89,73 @@ See https://example.org/path?ADR for it.
 <!-- fires: tp, the bare abbreviation in parentheses in prose -->
 <!-- matches: ADR -->
 The record (ADR) is short.
+
+<!-- silent: fp, the abbreviation after a tilde in the query of a bare URL -->
+See https://example.org/?label=~ADR for it.
+
+<!-- silent: fp, the abbreviation in quotes in the query of a bare URL -->
+See https://example.org/?q="ADR" for it.
+
+<!-- silent: fp, the abbreviation as the user of an email autolink -->
+Mail <ADR@example.com> for it.
+
+<!-- silent: fp, the abbreviation in a fenced code block -->
+```text
+ADR
+```
+
+<!-- silent: fp, the abbreviation that starts a longer all-caps phrase -->
+The ADR REVIEW BOARD meets on Monday.
+
+<!-- silent: fp, the abbreviation inside an all-caps sentence -->
+SUBMIT THE ADR BEFORE YOU MERGE.
+
+<!-- silent: fp, an all-caps phrase around function words -->
+The size is AS SPECIFIED IN the table.
+
+<!-- fires: tp, the bare abbreviation in a heading -->
+<!-- matches: ADR -->
+## ADR process
+
+<!-- fires: tp, the bare abbreviation in the text of a link -->
+<!-- matches: ADR -->
+Read [the ADR](https://example.com/records) first.
+
+<!-- silent: fp, the abbreviation in double quotes, which the quotation exception skips -->
+Call the record an "ADR" here.
+
+<!-- fires: tp, the bare abbreviation before a colon -->
+<!-- matches: ADR -->
+ADR: a record of one decision.
+
+<!-- fires: tp, the bare abbreviation before a possessive -->
+<!-- matches: ADR -->
+The ADR's status is set.
+
+<!-- fires: tp, the bare abbreviation in emphasis -->
+<!-- matches: ADR -->
+Write **ADR** in the title.
+
+<!-- fires: tp, the bare abbreviation that starts a sentence -->
+<!-- matches: ADR -->
+ADR files live next to the code.
+
+<!-- fires: tp, the bare abbreviation before a comma -->
+<!-- matches: ADR -->
+Read the ADR, then merge.
+
+<!-- fires: tp, the bare abbreviation before a question mark -->
+<!-- matches: ADR -->
+Is this an ADR?
+
+<!-- fires: tp, the bare abbreviation before a lower-case word -->
+<!-- matches: ADR -->
+Each ADR names one decision.
+
+<!-- fires: tp, the bare abbreviation in single quotes -->
+<!-- matches: ADR -->
+Call the record an 'ADR' here.
+
+<!-- fires: tp, the bare abbreviation after a mixed-case word -->
+<!-- matches: ADR -->
+Open the Team ADR folder.
