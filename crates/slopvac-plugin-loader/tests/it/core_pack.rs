@@ -165,6 +165,7 @@ fn core_genres_keep_the_registration_order_of_the_built_ins() {
             "how-to",
             "reference-page",
             "explanation",
+            "decision-record",
         ]
     );
 }

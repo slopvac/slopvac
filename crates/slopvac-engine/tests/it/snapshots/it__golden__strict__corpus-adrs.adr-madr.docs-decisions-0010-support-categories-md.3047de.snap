@@ -1,9 +1,9 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 17,
+  "errors": 18,
   "findings": [
     {
       "column": 3,
@@ -264,6 +264,20 @@ expression: project(&doc)
       }
     },
     {
+      "column": 57,
+      "end_column": 60,
+      "end_line": 95,
+      "fix": null,
+      "line": 95,
+      "matched_text": "ADR",
+      "rule_id": "core:docs-discipline.internal-refs",
+      "severity": "error",
+      "span": {
+        "end": 2818,
+        "start": 2815
+      }
+    },
+    {
       "column": 28,
       "end_column": 49,
       "end_line": 96,
@@ -367,10 +381,10 @@ expression: project(&doc)
     "reason_count": 5
   },
   "paragraphs": 9,
-  "score": 7.6,
+  "score": 3.0,
   "sentences": 61,
   "suggestions": 6,
-  "total_findings": 24,
+  "total_findings": 25,
   "warnings": 1,
   "words": 335
 }

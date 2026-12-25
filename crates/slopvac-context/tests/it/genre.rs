@@ -74,12 +74,50 @@ fn below_threshold_falls_back_to_the_default() {
     assert!((consumer.1 - 2.0).abs() < f64::EPSILON);
 }
 
+const MADR: &str = "# Use Postgres\n\n## Context and Problem Statement\n\nA.\n\n## Considered Options\n\n* One\n\n## Decision Outcome\n\nChosen.\n\n### Consequences\n\nB.\n";
+const LOG4BRAINS: &str = "# Use Postgres\n\n- Status: accepted\n\n## Context and Problem Statement\n\nA.\n\n## Decision Drivers\n\n* Speed\n\n## Positive Consequences\n\n* Fast\n\n## Negative Consequences\n\n* Cost\n";
+
 #[test]
-fn adr_path_detects_internal() {
+fn adr_path_detects_a_decision_record() {
     assert_eq!(
         resolve("docs/adr/0001-choice.md", "# T\n\nBody.\n").id,
-        "internal"
+        "decision-record"
     );
+    assert_eq!(
+        resolve("decisions/choice.md", "# T\n\nBody.\n").id,
+        "decision-record"
+    );
+}
+
+#[test]
+fn a_madr_document_is_a_decision_record_wherever_it_lives() {
+    let r = resolve("notes-on-db.md", MADR);
+    assert_eq!(
+        (r.id.as_str(), r.source),
+        ("decision-record", GenreSource::Detected)
+    );
+}
+
+#[test]
+fn a_log4brains_document_is_a_decision_record() {
+    assert_eq!(resolve("choice.md", LOG4BRAINS).id, "decision-record");
+    assert_eq!(
+        resolve("docs/adr/20201010-choice.md", LOG4BRAINS).id,
+        "decision-record"
+    );
+}
+
+#[test]
+fn a_lone_similar_heading_is_not_a_decision_record() {
+    for src in [
+        "# T\n\n## Considered Options\n\nA.\n",
+        "# T\n\n## Decision Drivers\n\nA.\n",
+        "# T\n\n## Context\n\nA.\n\n## Decision\n\nB.\n",
+        "# T\n\n## Consequences of the change\n\nA.\n",
+    ] {
+        let r = resolve("docs/guide.md", src);
+        assert_ne!(r.id, "decision-record", "{src}");
+    }
 }
 
 #[test]
