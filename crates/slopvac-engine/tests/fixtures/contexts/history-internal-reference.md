@@ -18,7 +18,8 @@ The importer skips bad rows, see issue #596.
 
 <!-- silent: the clean case of a former rule example -->
 Clients issue 100 requests per second.
-<!-- fires: example 1, bad -->
+<!-- fires: example 1, bad, one finding for the commit pointer -->
+<!-- matches: commit 3f9a2c1 -->
 The retry loop landed in commit 3f9a2c1 after the outage.
 
 <!-- silent: example 1, good -->
@@ -77,6 +78,10 @@ The parser work is slopvac-sc49.3.
 <!-- fires: git log shows -->
 <!-- matches: Git log shows -->
 Git log shows the flag came first.
+
+<!-- fires: landed in before a pull request number, one finding for the pointer -->
+<!-- matches: PR 482 -->
+The fix landed in PR 482.
 
 <!-- fires: landed in, owner probe -->
 <!-- matches: landed in -->

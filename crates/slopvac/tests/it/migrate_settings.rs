@@ -22,7 +22,7 @@ const HYPHENS: &str = "core:prose-craft.hyphens";
 const COMMAND_PROMPT: &str = "core:prose-craft.command-prompt";
 /// One `docs-discipline.history-internal-reference` finding under the `reference` genre.
 /// The `change-comms` genre turns the rule off.
-const HISTORY: &str = "# Title\n\nThe retry loop came with commit 3f9a2c1 after the outage.\n";
+const HISTORY: &str = "# Title\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n";
 const HISTORY_RULE: &str = "core:docs-discipline.history-internal-reference";
 
 /// A project with the 2.x `config` as `slopvac.toml` and `doc` as `doc.md`.
@@ -251,17 +251,17 @@ fn linted_history_count(home: &TestHome, path: &Path) -> Result<usize, Box<dyn E
 #[case::explicit_genre(
     "doc.md",
     "---\nslopvac:\n  v: 3\n  genre: change-comms\n---\n# Title\n\n\
-     The retry loop came with commit 3f9a2c1 after the outage.\n",
+     The retry loop landed in commit 3f9a2c1 after the outage.\n",
     0
 )]
 #[case::detected_in_mdx(
     "doc.mdx",
-    "    # Changelog\n\nThe retry loop came with commit 3f9a2c1 after the outage.\n",
+    "    # Changelog\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n",
     0
 )]
 #[case::detected_in_upper_case_mdx(
     "doc.MDX",
-    "    # Changelog\n\nThe retry loop came with commit 3f9a2c1 after the outage.\n",
+    "    # Changelog\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n",
     0
 )]
 #[case::no_block("doc.md", HISTORY, 1)]

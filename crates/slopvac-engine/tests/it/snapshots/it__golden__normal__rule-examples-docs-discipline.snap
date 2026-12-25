@@ -202,20 +202,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 16,
-      "end_column": 25,
-      "end_line": 37,
-      "fix": null,
-      "line": 37,
-      "matched_text": "landed in",
-      "rule_id": "core:docs-discipline.history-internal-reference",
-      "severity": "warning",
-      "span": {
-        "end": 679,
-        "start": 670
-      }
-    },
-    {
       "column": 26,
       "end_column": 40,
       "end_line": 37,
@@ -319,10 +305,10 @@ expression: project(&doc)
     "reason_count": 3
   },
   "paragraphs": 28,
-  "score": 51.7,
+  "score": 53.8,
   "sentences": 28,
   "suggestions": 5,
-  "total_findings": 22,
-  "warnings": 17,
+  "total_findings": 21,
+  "warnings": 16,
   "words": 189
 }
