@@ -95,6 +95,35 @@ pub(super) enum InitText {
         /// What the second file is for.
         other_role: String,
     },
+    /// A symlink on the way to a harness file names no file.
+    #[code("cli-init-dangling-link")]
+    #[text(
+        "{link} is a symlink to a missing file, on the way to {path}; fix or remove it, then run init again."
+    )]
+    DanglingLink {
+        /// The symlink, as shown to the user.
+        #[display_path]
+        link: String,
+        /// The harness file, as shown to the user.
+        #[display_path]
+        path: String,
+    },
+    /// The role of the config in a refusal.
+    #[code("cli-init-role-config")]
+    #[text("config")]
+    RoleConfig,
+    /// The role of a steering file in a refusal.
+    #[code("cli-init-role-steering")]
+    #[text("steering file")]
+    RoleSteering,
+    /// The role of a skill in a refusal.
+    #[code("cli-init-role-skill")]
+    #[text("skill")]
+    RoleSkill,
+    /// The role of a reviewer agent file in a refusal.
+    #[code("cli-init-role-agent")]
+    #[text("agent file")]
+    RoleAgent,
     /// The config file could not be written.
     #[code("cli-init-write-failed")]
     #[text("{path}: cannot write: {kind}")]

@@ -180,6 +180,51 @@ impl Project {
     /// can do that can write `.git` directly, so for a same-user CLI the check is a
     /// guard against mistakes, not a sandbox.
     pub(crate) fn resolve(&self, rel: &Path) -> Result<PathBuf, AgentsError> {
+        let done = self.walk(rel, &mut |_| Ok(()))?;
+        if done.extension().and_then(|e| e.to_str()) != Some("md") {
+            return Err(AgentsError::UnsafeTarget(rel.display().to_string()));
+        }
+        Ok(done)
+    }
+
+    /// The first symlink on the way to `rel`, the destination included, whose target is
+    /// missing (or lies under a file that is no directory), as a path in the project with no
+    /// link before it. `None` when every link on the way names a file or directory, and when
+    /// the walk stops at a link that leaves the project, loops or climbs above the root:
+    /// those are not dangling, and the write checks refuse them where they matter.
+    ///
+    /// # Errors
+    /// An I/O failure while reading a component or a link.
+    pub(crate) fn dangling_link(&self, rel: &Path) -> Result<Option<PathBuf>, AgentsError> {
+        let mut found = None;
+        let walked = self.walk(rel, &mut |link| {
+            if found.is_none() {
+                match self.dir.metadata(link) {
+                    Err(e)
+                        if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+                    {
+                        found = Some(link.to_owned());
+                    }
+                    _ => {}
+                }
+            }
+            Ok(())
+        });
+        match walked {
+            Ok(_) | Err(AgentsError::UnsafeTarget(_)) => Ok(found),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Follow every symlink in `rel` to a plain path in the project, calling `on_link` with
+    /// each link (as a path with no link before it) before it is followed. A `.git`
+    /// component, a climb above the root, an absolute link and a chain of more than
+    /// `MAX_LINKS` links fail with `UnsafeTarget`.
+    fn walk(
+        &self,
+        rel: &Path,
+        on_link: &mut dyn FnMut(&Path) -> Result<(), AgentsError>,
+    ) -> Result<PathBuf, AgentsError> {
         let bad = || AgentsError::UnsafeTarget(rel.display().to_string());
         let mut pending: VecDeque<Step> = steps(rel).ok_or_else(bad)?;
         let mut done = PathBuf::new();
@@ -211,6 +256,7 @@ impl Project {
             if hops > MAX_LINKS {
                 return Err(bad());
             }
+            on_link(&candidate)?;
             let link = self
                 .dir
                 .read_link_contents(&candidate)
@@ -218,9 +264,6 @@ impl Project {
             for step in steps(&link).ok_or_else(bad)?.into_iter().rev() {
                 pending.push_front(step);
             }
-        }
-        if done.extension().and_then(|e| e.to_str()) != Some("md") {
-            return Err(bad());
         }
         Ok(done)
     }

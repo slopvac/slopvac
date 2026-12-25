@@ -877,7 +877,7 @@ struct Layout {
     config: Some("slopvac.toml"), refused: Some("steering-unsafe-target"), steering: &[] })]
 #[case::claude_steering_linked_to_the_codex_override(Layout { files: &[], dirs: &[], links: &[("CLAUDE.md", "AGENTS.override.md")], hard: &[],
     args: &["init", "--harness", "claude", "--harness", "codex"],
-    config: Some("slopvac.toml"), refused: None, steering: &["CLAUDE.md", "AGENTS.override.md"] })]
+    config: Some("slopvac.toml"), refused: Some("usage"), steering: &[] })]
 #[case::kiro_dir_linked_to_the_new_config(Layout { files: &[], dirs: &[], links: &[(".kiro", "slopvac.toml")], hard: &[],
     args: &["init", "--harness", "kiro"],
     config: Some("slopvac.toml"), refused: Some("usage"), steering: &[] })]
@@ -949,5 +949,203 @@ fn a_cross_destination_layout_writes_all_or_nothing(#[case] layout: Layout) {
                 "{steering} is the config"
             );
         }
+    }
+}
+
+/// What a file holds after a run of [`Totality`] that writes.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug)]
+enum Holds {
+    /// The config a fresh `init` publishes.
+    Config,
+    /// The skill a fresh `init` writes.
+    Skill,
+    /// This text with the steering block that `init` merges into it.
+    Steered(Option<&'static str>),
+}
+
+/// The outcome of a [`Totality`] layout.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug)]
+enum Want {
+    /// Exit 2 with `error[<code>]: <message>` (the message after the code), the tree unchanged.
+    Refused(&'static str, &'static str),
+    /// Exit 0; these files are new or changed, with exactly this content, and every other entry
+    /// before the run is unchanged.
+    Wrote(&'static [(&'static str, Holds)]),
+}
+
+/// A layout for the totality of the init plan: dangling and live links, kept skills, case
+/// variants and link chains.
+#[cfg(unix)]
+#[derive(Clone, Copy, Debug)]
+struct Totality {
+    /// Directories, created first.
+    dirs: &'static [&'static str],
+    /// Regular files and their text.
+    files: &'static [(&'static str, &'static str)],
+    /// Symlinks, `(link, target)`, created last.
+    links: &'static [(&'static str, &'static str)],
+    /// The arguments after `slopvac`.
+    args: &'static [&'static str],
+    /// What the run must do.
+    want: Want,
+}
+
+/// The bytes `init --harness agents` leaves at `rel` in a project that holds only
+/// `AGENTS.md` with `existing`: the reference each [`Holds`] names.
+#[cfg(unix)]
+fn reference(existing: Option<&str>, rel: &str) -> Vec<u8> {
+    let work = tempfile::tempdir().unwrap();
+    if let Some(text) = existing {
+        fs::write(work.path().join("AGENTS.md"), text).unwrap();
+    }
+    slopvac(work.path())
+        .args(["init", "--harness", "agents"])
+        .assert()
+        .code(0);
+    fs::read(work.path().join(rel)).unwrap()
+}
+
+#[cfg(unix)]
+const SKILL: &str = ".agents/skills/slopvac-prose/SKILL.md";
+
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::claude_linked_to_existing_agents_md(Totality { dirs: &[], files: &[("AGENTS.md", "# p\n")], links: &[("CLAUDE.md", "AGENTS.md")],
+    args: &["init", "--harness", "claude", "--harness", "agents"],
+    want: Want::Wrote(&[("AGENTS.md", Holds::Steered(Some("# p\n"))), ("slopvac.toml", Holds::Config), (SKILL, Holds::Skill), (".claude/skills/slopvac-prose/SKILL.md", Holds::Skill)]) })]
+#[case::claude_linked_to_missing_agents_md(Totality { dirs: &[], files: &[], links: &[("CLAUDE.md", "AGENTS.md")],
+    args: &["init", "--harness", "claude", "--harness", "agents"],
+    want: Want::Refused("usage", "CLAUDE.md is a symlink to a missing file, on the way to CLAUDE.md; fix or remove it, then run init again.") })]
+#[case::kept_omp_skill_and_steering_linked_to_missing_agents_md(Totality { dirs: &[".omp/skills/slopvac-prose"], files: &[], links: &[(".omp/AGENTS.md", "../AGENTS.md"), (".omp/skills/slopvac-prose/SKILL.md", "../../../AGENTS.md")],
+    args: &["init", "--no-skills", "--harness", "agents", "--harness", "omp"],
+    want: Want::Refused("usage", "AGENTS.md and .omp/skills/slopvac-prose/SKILL.md are one file: harness agents writes it as its steering file and harness omp as its skill.") })]
+#[case::kept_omp_skill_linked_to_missing_agents_md(Totality { dirs: &[".omp/skills/slopvac-prose"], files: &[], links: &[(".omp/skills/slopvac-prose/SKILL.md", "../../../AGENTS.md")],
+    args: &["init", "--no-skills", "--harness", "agents", "--harness", "omp"],
+    want: Want::Refused("usage", "AGENTS.md and .omp/skills/slopvac-prose/SKILL.md are one file: harness agents writes it as its steering file and harness omp as its skill.") })]
+#[case::kept_omp_skill_linked_to_existing_agents_md(Totality { dirs: &[".omp/skills/slopvac-prose"], files: &[("AGENTS.md", "# p\n")], links: &[(".omp/skills/slopvac-prose/SKILL.md", "../../../AGENTS.md")],
+    args: &["init", "--no-skills", "--harness", "agents", "--harness", "omp"],
+    want: Want::Refused("usage", "AGENTS.md and .omp/skills/slopvac-prose/SKILL.md are one file: harness agents writes it as its steering file and harness omp as its skill.") })]
+#[case::kept_skill_linked_to_a_missing_file(Totality { dirs: &[".omp/skills/slopvac-prose"], files: &[], links: &[(".omp/skills/slopvac-prose/SKILL.md", "gone.md")],
+    args: &["init", "--no-skills", "--harness", "omp"],
+    want: Want::Refused("usage", ".omp/skills/slopvac-prose/SKILL.md is a symlink to a missing file, on the way to .omp/skills/slopvac-prose/SKILL.md; fix or remove it, then run init again.") })]
+#[case::kept_skill_linked_to_its_own_file(Totality { dirs: &[".omp/skills/slopvac-prose"], files: &[(".omp/skills/slopvac-prose/real.md", "x\n")], links: &[(".omp/skills/slopvac-prose/SKILL.md", "real.md")],
+    args: &["init", "--no-skills", "--harness", "omp"],
+    want: Want::Wrote(&[(".omp/AGENTS.md", Holds::Steered(None)), ("slopvac.toml", Holds::Config)]) })]
+#[case::kept_skill_linked_to_the_new_config(Totality { dirs: &[".agents/skills/slopvac-prose"], files: &[], links: &[(SKILL, "../../../slopvac.toml")],
+    args: &["init", "--no-skills", "--harness", "agents"],
+    want: Want::Refused("usage", ".agents/skills/slopvac-prose/SKILL.md is a symlink to a missing file, on the way to .agents/skills/slopvac-prose/SKILL.md; fix or remove it, then run init again.") })]
+#[case::claude_linked_to_a_missing_lowercase_override(Totality { dirs: &[], files: &[("AGENTS.md", "# p\n")], links: &[("CLAUDE.md", "agents.override.md")],
+    args: &["init", "--harness", "claude", "--harness", "codex"],
+    want: Want::Refused("usage", "CLAUDE.md is a symlink to a missing file, on the way to CLAUDE.md; fix or remove it, then run init again.") })]
+#[case::claude_linked_to_an_existing_lowercase_override(Totality { dirs: &[], files: &[("AGENTS.md", "# p\n"), ("agents.override.md", "")], links: &[("CLAUDE.md", "agents.override.md")],
+    args: &["init", "--harness", "claude", "--harness", "codex"],
+    want: Want::Wrote(&[("AGENTS.md", Holds::Steered(Some("# p\n"))), ("agents.override.md", Holds::Steered(Some(""))), ("slopvac.toml", Holds::Config), (SKILL, Holds::Skill), (".claude/skills/slopvac-prose/SKILL.md", Holds::Skill)]) })]
+#[case::codex_override_linked_to_a_missing_file(Totality { dirs: &[], files: &[("AGENTS.md", "# p\n")], links: &[("AGENTS.override.md", "gone.md")],
+    args: &["init", "--harness", "codex"],
+    want: Want::Refused("usage", "AGENTS.override.md is a symlink to a missing file, on the way to AGENTS.override.md; fix or remove it, then run init again.") })]
+#[case::codex_override_linked_to_an_empty_file(Totality { dirs: &[], files: &[("AGENTS.md", "# p\n"), ("empty.md", "")], links: &[("AGENTS.override.md", "empty.md")],
+    args: &["init", "--harness", "codex"],
+    want: Want::Wrote(&[("AGENTS.md", Holds::Steered(Some("# p\n"))), ("slopvac.toml", Holds::Config), (SKILL, Holds::Skill)]) })]
+#[case::codex_override_linked_to_agents_md(Totality { dirs: &[], files: &[("AGENTS.md", "# p\n")], links: &[("AGENTS.override.md", "AGENTS.md")],
+    args: &["init", "--harness", "codex"],
+    want: Want::Wrote(&[("AGENTS.md", Holds::Steered(Some("# p\n"))), ("slopvac.toml", Holds::Config), (SKILL, Holds::Skill)]) })]
+#[case::config_named_as_the_override_in_lowercase(Totality { dirs: &[], files: &[("AGENTS.md", "# p\n")], links: &[],
+    args: &["init", "--path", "agents.override.md", "--harness", "codex"],
+    want: Want::Refused("usage", "--path agents.override.md is a file that harness codex writes.") })]
+#[case::live_link_chain(Totality { dirs: &[], files: &[("b.md", "# b\n")], links: &[("AGENTS.md", "a.md"), ("a.md", "b.md")],
+    args: &["init", "--harness", "agents"],
+    want: Want::Wrote(&[("b.md", Holds::Steered(Some("# b\n"))), ("slopvac.toml", Holds::Config), (SKILL, Holds::Skill)]) })]
+#[case::link_chain_with_a_missing_end(Totality { dirs: &[], files: &[], links: &[("AGENTS.md", "a.md"), ("a.md", "b.md")],
+    args: &["init", "--harness", "agents"],
+    want: Want::Refused("usage", "AGENTS.md is a symlink to a missing file, on the way to AGENTS.md; fix or remove it, then run init again.") })]
+#[case::harness_dir_linked_to_a_missing_dir(Totality { dirs: &[], files: &[], links: &[(".omp", "gone")],
+    args: &["init", "--harness", "omp"],
+    want: Want::Refused("usage", ".omp is a symlink to a missing file, on the way to .omp/AGENTS.md; fix or remove it, then run init again.") })]
+#[case::harness_dir_linked_to_a_live_dir(Totality { dirs: &["real"], files: &[], links: &[(".omp", "real")],
+    args: &["init", "--harness", "omp"],
+    want: Want::Wrote(&[("real/AGENTS.md", Holds::Steered(None)), ("real/skills/slopvac-prose/SKILL.md", Holds::Skill), ("slopvac.toml", Holds::Config)]) })]
+#[case::dangling_steering_under_a_live_dir_link(Totality { dirs: &["real"], files: &[], links: &[(".omp", "real"), ("real/AGENTS.md", "gone.md")],
+    args: &["init", "--harness", "omp"],
+    want: Want::Refused("usage", "real/AGENTS.md is a symlink to a missing file, on the way to .omp/AGENTS.md; fix or remove it, then run init again.") })]
+#[case::kept_reviewer_agent_linked_to_a_missing_file(Totality { dirs: &[".claude/agents"], files: &[], links: &[(".claude/agents/slopvac-reviewer.md", "gone.md")],
+    args: &["init", "--harness", "claude"],
+    want: Want::Refused("usage", ".claude/agents/slopvac-reviewer.md is a symlink to a missing file, on the way to .claude/agents/slopvac-reviewer.md; fix or remove it, then run init again.") })]
+#[case::kiro_dir_linked_to_a_missing_dir(Totality { dirs: &[], files: &[], links: &[(".kiro", "gone")],
+    args: &["init", "--harness", "kiro"],
+    want: Want::Refused("usage", ".kiro is a symlink to a missing file, on the way to .kiro/steering/slopvac.md; fix or remove it, then run init again.") })]
+#[case::dangling_link_of_a_harness_not_chosen(Totality { dirs: &[], files: &[], links: &[("CLAUDE.md", "gone.md")],
+    args: &["init", "--harness", "agents"],
+    want: Want::Wrote(&[("AGENTS.md", Holds::Steered(None)), ("slopvac.toml", Holds::Config), (SKILL, Holds::Skill)]) })]
+#[case::steering_linked_out_of_the_project(Totality { dirs: &[], files: &[], links: &[("AGENTS.md", "/nonexistent-slopvac/x.md")],
+    args: &["init", "--harness", "agents"],
+    want: Want::Refused("steering-unsafe-target", "") })]
+#[case::kept_skills_of_two_sharing_harnesses(Totality { dirs: &[], files: &[], links: &[],
+    args: &["init", "--no-skills", "--harness", "agents", "--harness", "codex"],
+    want: Want::Wrote(&[("AGENTS.md", Holds::Steered(None)), ("slopvac.toml", Holds::Config)]) })]
+#[case::remove_through_a_dangling_steering_link(Totality { dirs: &[], files: &[], links: &[("AGENTS.md", "gone.md")],
+    args: &["setup", "agents", "--remove"],
+    want: Want::Wrote(&[]) })]
+#[case::remove_through_a_live_link_without_a_block(Totality { dirs: &[], files: &[("real.md", "# p\n")], links: &[("AGENTS.md", "real.md")],
+    args: &["setup", "agents", "--remove"],
+    want: Want::Wrote(&[]) })]
+fn the_init_plan_is_total_over_links_kept_files_and_case(#[case] layout: Totality) {
+    let work = tempfile::tempdir().unwrap();
+    let root = work.path();
+    for dir in layout.dirs {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    for (file, text) in layout.files {
+        fs::write(root.join(file), text).unwrap();
+    }
+    for (link, to) in layout.links {
+        std::os::unix::fs::symlink(to, root.join(link)).unwrap();
+    }
+    let before = tree(root);
+    let out = slopvac(root).args(layout.args).output().expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let written = match layout.want {
+        Want::Refused(code, message) => {
+            assert_eq!(out.status.code(), Some(2), "{stderr}");
+            assert_eq!(String::from_utf8_lossy(&out.stdout), "");
+            let head = format!("error[{code}]: {message}");
+            assert!(stderr.starts_with(&head), "{stderr}\nwant: {head}");
+            assert_eq!(tree(root), before);
+            return;
+        }
+        Want::Wrote(written) => written,
+    };
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    let after = tree(root);
+    let expected = |rel: &str| {
+        let (_, holds) = written.iter().find(|(path, _)| *path == rel)?;
+        Some(match holds {
+            Holds::Config => reference(None, "slopvac.toml"),
+            Holds::Skill => reference(None, SKILL),
+            Holds::Steered(text) => reference(*text, "AGENTS.md"),
+        })
+    };
+    for (rel, _) in written {
+        let found = after.iter().find(|(path, _, _)| path == rel);
+        assert_eq!(
+            found.map(|(_, kind, bytes)| (*kind, bytes.clone())),
+            Some(("file", expected(rel).unwrap_or_default())),
+            "{rel}"
+        );
+    }
+    for entry in &before {
+        if expected(&entry.0).is_none() {
+            assert!(after.contains(entry), "{} changed", entry.0);
+        }
+    }
+    for (path, kind, _) in &after {
+        let known = before.iter().any(|(p, _, _)| p == path)
+            || written.iter().any(|(rel, _)| rel == path)
+            || (*kind == "dir"
+                && written
+                    .iter()
+                    .any(|(rel, _)| rel.starts_with(&format!("{path}/"))));
+        assert!(known, "{path} ({kind}) is not expected");
     }
 }

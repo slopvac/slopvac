@@ -146,17 +146,20 @@ fn planned(
         name: &name,
         written: force || !config.exists(),
     };
-    let shown_rel = |d: &init_plan::Destination| {
-        if d.role == init_plan::Role::Config {
-            return shown(path);
-        }
-        // Spelled next to the config as the user named it, without resolving a link on the
-        // way: the plan already did, and a dangling link has no physical path to show.
-        let rel = slopvac_sanitize::line(&d.path.display().to_string());
+    // Spelled next to the config as the user named it, without resolving a link on the way:
+    // the plan already did, and a dangling link has no physical path to show.
+    let beside = |rel: &Path| {
+        let rel = slopvac_sanitize::line(&rel.display().to_string());
         match path.parent().filter(|p| !p.as_os_str().is_empty()) {
             Some(parent) => format!("{}/{rel}", shown(parent)),
             None => rel,
         }
+    };
+    let shown_rel = |d: &init_plan::Destination| {
+        if d.role == init_plan::Role::Config {
+            return shown(path);
+        }
+        beside(&d.path)
     };
     let error = match init_plan::plan(project, config, harnesses) {
         Ok(plan) => return Ok(plan),
@@ -172,13 +175,17 @@ fn planned(
                 (first_harness, second_harness) => InitText::RoleConflict {
                     path: shown_rel(&first),
                     harness: first_harness.unwrap_or_default().to_owned(),
-                    role: role_word(first.role).to_owned(),
+                    role: role_word(first.role),
                     other: shown_rel(&second),
                     other_harness: second_harness.unwrap_or_default().to_owned(),
-                    other_role: role_word(second.role).to_owned(),
+                    other_role: role_word(second.role),
                 },
             }
         }
+        Err(init_plan::PlanError::Dangling { link, path }) => InitText::DanglingLink {
+            link: beside(&link),
+            path: beside(&path),
+        },
         Err(init_plan::PlanError::Under { file, inside }) => InitText::LayoutConflict {
             path: shown_rel(&file),
             harness: inside.harness.unwrap_or_default().to_owned(),
@@ -189,13 +196,13 @@ fn planned(
 }
 
 /// How a refusal names what a harness file is for.
-fn role_word(role: init_plan::Role) -> &'static str {
-    match role {
-        init_plan::Role::Config => "config",
-        init_plan::Role::Steering => "steering file",
-        init_plan::Role::Skill => "skill",
-        init_plan::Role::Agent => "agent file",
-    }
+fn role_word(role: init_plan::Role) -> String {
+    text(&match role {
+        init_plan::Role::Config => InitText::RoleConfig,
+        init_plan::Role::Steering => InitText::RoleSteering,
+        init_plan::Role::Skill => InitText::RoleSkill,
+        init_plan::Role::Agent => InitText::RoleAgent,
+    })
 }
 
 /// Write one output line.
