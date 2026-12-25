@@ -2545,10 +2545,10 @@ rules-example-bad-no-match text
 rules-example-good-matches text
 rules-file-too-large error
 rules-label-check-scope error
-rules-list-expected-minimum error
-rules-list-item-repeats error
-rules-list-items-not-unique error
-rules-list-too-short error
+rules-list-expected-minimum text
+rules-list-item-repeats text
+rules-list-items-not-unique text
+rules-list-too-short text
 rules-match-failed text
 rules-parse-failed text
 rules-pattern-invalid text
@@ -2558,9 +2558,9 @@ rules-pattern-unchecked-syntax error
 rules-prose-check-scope error
 rules-read-failed text
 rules-restatement-field error
-rules-substitution-key-twice error
-rules-substitutions-empty error
-rules-substitutions-expected error
+rules-substitution-key-twice text
+rules-substitutions-empty text
+rules-substitutions-expected text
 rules-unavailable error
 rules-unknown-key text
 rules-unknown-key-nearest text

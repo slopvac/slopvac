@@ -143,7 +143,7 @@ pub(crate) enum RulesMessage {
     RestatementField { field: String },
     /// A list built in code has fewer items than it needs.
     #[code("rules-list-too-short")]
-    #[message("{count} items, at least {min} needed")]
+    #[text("{count} items, at least {min} needed")]
     UniqueTooShort {
         #[count]
         count: usize,
@@ -152,14 +152,14 @@ pub(crate) enum RulesMessage {
     },
     /// A list built in code repeats an item.
     #[code("rules-list-item-repeats")]
-    #[message("item {index} repeats an earlier one")]
+    #[text("item {index} repeats an earlier one")]
     UniqueRepeats {
         #[count]
         index: usize,
     },
     /// A list in a file has fewer items than it needs.
     #[code("rules-list-expected-minimum")]
-    #[message("expected at least {min} item(s), got {count}")]
+    #[text("expected at least {min} item(s), got {count}")]
     ListTooShort {
         #[count]
         min: usize,
@@ -168,22 +168,22 @@ pub(crate) enum RulesMessage {
     },
     /// A list in a file repeats an item.
     #[code("rules-list-items-not-unique")]
-    #[message("items must be unique, item {index} repeats an earlier one")]
+    #[text("items must be unique, item {index} repeats an earlier one")]
     ListRepeats {
         #[count]
         index: usize,
     },
     /// A substitutions map names one pattern twice.
     #[code("rules-substitution-key-twice")]
-    #[message("substitution key {key} appears twice")]
+    #[text("substitution key {key} appears twice")]
     SubstitutionDuplicate { key: String },
     /// A substitutions map is empty.
     #[code("rules-substitutions-empty")]
-    #[message("substitutions must name at least one")]
+    #[text("substitutions must name at least one")]
     SubstitutionsEmpty,
     /// What the substitutions reader expects.
     #[code("rules-substitutions-expected")]
-    #[message("a map from pattern to replacement")]
+    #[text("a map from pattern to replacement")]
     SubstitutionsExpected,
 }
 
