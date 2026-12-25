@@ -215,9 +215,10 @@ def _homebrew_workflow() -> dict:
     return _load("release-smoke-homebrew.yml")
 
 
-def test_the_homebrew_check_starts_only_by_dispatch_with_a_tag():
+def test_the_homebrew_check_starts_on_the_tap_merge_event_or_by_dispatch_with_a_tag():
     triggers = _homebrew_workflow()[True]
-    assert set(triggers) == {"workflow_dispatch"}
+    assert set(triggers) == {"repository_dispatch", "workflow_dispatch"}
+    assert triggers["repository_dispatch"] == {"types": ["homebrew-tap-merged"]}
     assert triggers["workflow_dispatch"]["inputs"]["tag"]["required"] is True
 
 
@@ -225,7 +226,9 @@ def test_the_homebrew_check_installs_the_dispatched_tag_once_for_the_latest_stab
     workflow = _homebrew_workflow()
     assert workflow["permissions"] == {"contents": "read"}
     jobs = workflow["jobs"]
-    assert jobs["resolve"]["steps"][1]["env"]["RELEASE_TAG"] == "${{ inputs.tag }}"
+    assert jobs["resolve"]["steps"][1]["env"]["RELEASE_TAG"] == (
+        "${{ inputs.tag || github.event.client_payload.tag }}"
+    )
     job = jobs["homebrew"]
     assert job["needs"] == "resolve"
     assert job["if"] == (
@@ -423,3 +426,4 @@ def test_the_sdk_wheel_smoke_steps_run_by_matrix_smoke():
         "${{ matrix.smoke == 'native' }}",
         "${{ matrix.smoke == 'alpine' }}",
     ]
+

@@ -5,15 +5,21 @@ name: Homebrew smoke test
 #
 # The release ends when it opens the `ciwf/slopvac-<version>` pull request on the
 # tap. The tap serves the new version only once that pull request merges, which
-# can be much later, so this check does not follow the Release workflow. Run it
-# from the Actions tab, or with `gh workflow run release-smoke-homebrew.yml -f
-# tag=vX.Y.Z`, after the tap pull request merges. GitHub runs no workflow in this
-# repository on an event in the tap, so the merge cannot start it by itself.
+# can be much later, so this check does not follow the Release workflow. The tap
+# starts it on that merge: a workflow there sends a `repository_dispatch` event of
+# type `homebrew-tap-merged` to this repository, with `client_payload.tag` set to
+# the release tag. GitHub runs no workflow in this repository on an event in the
+# tap, so the tap must send the event itself, with a token that may write to this
+# repository. The manual dispatch stays as the fallback: run it from the Actions
+# tab, or with `gh workflow run release-smoke-homebrew.yml -f tag=vX.Y.Z`.
 # The tap serves only the latest stable release, so any other tag is skipped.
 # The tag is untrusted input. It reaches shell steps only through the
-# environment, and scripts/release_smoke.py validates it first.
+# environment, and scripts/release_smoke.py validates it first, whichever event
+# carried it.
 
 on:
+  repository_dispatch:
+    types: [homebrew-tap-merged]
   workflow_dispatch:
     inputs:
       tag:
@@ -25,7 +31,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-smoke-homebrew-${{ inputs.tag }}
+  group: release-smoke-homebrew-${{ inputs.tag || github.event.client_payload.tag }}
   cancel-in-progress: false
 
 jobs:
@@ -45,7 +51,7 @@ jobs:
       - name: Validate the tag
         id: tag
         env:
-          RELEASE_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ inputs.tag || github.event.client_payload.tag }}
           REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
