@@ -104,8 +104,8 @@ impl LoadedConfig {
         &self.dependencies
     }
     /// The label of each file, in the order of [`LoadedConfig::files`], as a report shows it:
-    /// relative to the root under it, else `<external>/<file name>` (policies.md, section
-    /// 1.7). Two files outside the root that share a name get `<external>/2/<file name>`,
+    /// relative to the root under it, with `..` for a file elsewhere in the same repository,
+    /// else `<external>/<file name>` (policies.md, section 1.7). Two files outside the root that share a name get `<external>/2/<file name>`,
     /// `<external>/3/<file name>` and so on, so no two files share a label. The lint report
     /// and `--explain-config` both use these labels.
     #[must_use]
@@ -129,7 +129,11 @@ impl LoadedConfig {
                 // external.
                 let shown = match &f.resolved {
                     Some(real) if !real.starts_with(&self.root) => {
-                        slopvac_fs::display_external(&lexical)
+                        match self.repository_root() {
+                            // A file in the same repository shows relative to the root.
+                            Some(repo) if real.starts_with(repo) => relative_display(real, &self.root),
+                            _ => slopvac_fs::display_external(&lexical),
+                        }
                     }
                     _ => slopvac_fs::display_under_root(&lexical, &self.root),
                 };
@@ -146,6 +150,12 @@ impl LoadedConfig {
                 label
             })
             .collect()
+    }
+
+    /// The repository that holds the root: the nearest directory at or above it that has a
+    /// `.git` entry.
+    fn repository_root(&self) -> Option<&Path> {
+        self.root.ancestors().find(|d| d.join(".git").exists())
     }
 
     /// The label of the file whose `display` is given, from [`LoadedConfig::file_labels`].
