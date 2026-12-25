@@ -78,6 +78,12 @@ setup = "stage-validation-plugins-ts"
 # `ci` runs every test but the heavy list minus the queue list, and `nightly` runs the rest of
 # the heavy list. The perf, TypeScript referee, validation plugin and pre-3.0 selections run in
 # their own profiles. Every test runs in `ci` or `nightly`, or in one of those.
+# Nightly-only by cost: lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock
+# (1.51 s mean, 1.72 s max) and ::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock
+# (1.43 s mean, 1.52 s max), 20 runs on the fleet x86_64 host. Each installs plugins into a
+# sandbox and runs lint and `plugins sync`. Pull requests still check the lock root they
+# exercise through slopvac-config::plugins_root and the publish boundary unit test of
+# crates/slopvac/src/plugin_author/publish.rs, which take under 0.2 s.
 default-filter = '''
 not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
 not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (

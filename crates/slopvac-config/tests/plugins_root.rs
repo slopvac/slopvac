@@ -87,3 +87,34 @@ fn the_root_lock_applies_only_through_the_root_config(
 ) {
     assert_eq!(inherits(root, extends, nested_own), expected);
 }
+
+/// A root `slopvac.toml` that is a symlink to `root-config.toml` in the same directory is the
+/// project config by the name the nested config extends, so its lock applies. Extending
+/// `root-config.toml` by its own name extends a fragment beside the root, whose list keeps the
+/// nested lock.
+#[cfg(unix)]
+#[rstest]
+#[case::through_the_project_config_link("../slopvac.toml", true)]
+#[case::through_the_link_target("../root-config.toml", false)]
+fn a_symlinked_root_config_is_the_project_config_by_its_entry(
+    #[case] extends: &str,
+    #[case] expected: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let top = fs::canonicalize(dir.path()).unwrap();
+    fs::create_dir(top.join(".git")).unwrap();
+    write(
+        &top,
+        "root-config.toml",
+        &format!("schema_version = 3\n{ACME}"),
+    );
+    std::os::unix::fs::symlink("root-config.toml", top.join("slopvac.toml")).unwrap();
+    write(
+        &top,
+        "pkg/slopvac.toml",
+        &format!("schema_version = 3\nextends = [\"{extends}\"]\n"),
+    );
+    let config = load(&top.join("pkg/slopvac.toml"), &NoPresets).unwrap();
+    let expected = if expected { top } else { top.join("pkg") };
+    assert_eq!(config.plugins_root(), expected);
+}

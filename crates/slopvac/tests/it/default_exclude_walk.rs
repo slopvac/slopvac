@@ -291,26 +291,70 @@ fn a_nested_config_inside_a_built_in_directory_stays_excluded() {
     );
 }
 
-/// An enclosing config that re-includes one file of a directory it excludes keeps that file
-/// in the run under a nested config there, named or walked: the special case for a nested
-/// config inside a built-in directory does not widen what the enclosing list states.
+/// An enclosing config that re-includes one file of a built-in directory keeps that file in
+/// the run under a nested config there, named or walked: the built-in list of the enclosing
+/// config covers the nested config's directory, and the special case for a nested config
+/// inside a built-in directory does not widen what the enclosing list states. The sibling
+/// file stays out.
 #[rstest]
-#[case::named("pkg/doc.md", &["pkg/doc.md"])]
-#[case::walked(".", &["pkg/doc.md"])]
-fn an_enclosing_re_inclusion_reaches_a_nested_config(
-    #[case] target: &str,
-    #[case] expected: &[&str],
+#[case::named("vendor/pkg/doc.md")]
+#[case::walked(".")]
+fn an_enclosing_re_inclusion_reaches_a_nested_config(#[case] target: &str) {
+    let dir = repository();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"!vendor/pkg/doc.md\"]\n",
+    );
+    write(
+        dir.path(),
+        "vendor/pkg/slopvac.toml",
+        "schema_version = 3\n",
+    );
+    write(dir.path(), "vendor/pkg/doc.md", CLEAN);
+    write(dir.path(), "vendor/pkg/other.md", CLEAN);
+    let (code, docs) = lint(dir.path(), &[target]);
+    assert_eq!(paths(&docs), ["vendor/pkg/doc.md"], "{docs:?}");
+    assert_eq!(code, Some(0));
+}
+
+/// A pattern component that ends in whitespace keeps it inside the pattern, as the `exclude`
+/// matcher reads it: `!docs /vendor/` re-includes the directory `docs /vendor`, so a walk of
+/// the tree reports what naming the files reports, in `lint` and in `validate`.
+#[rstest]
+#[case::named(&["docs /vendor/doc.md", "docs /vendor/bad.md"])]
+#[case::walked(&["."])]
+fn a_directory_walk_selects_what_naming_the_files_selects_under_a_trailing_space(
+    #[case] targets: &[&str],
 ) {
     let dir = repository();
     write(
         dir.path(),
         "slopvac.toml",
-        "schema_version = 3\nexclude = [\"pkg/\", \"!pkg/doc.md\"]\n",
+        "schema_version = 3\nexclude = [\"!docs /vendor/\"]\n",
     );
-    write(dir.path(), "pkg/slopvac.toml", "schema_version = 3\n");
-    write(dir.path(), "pkg/doc.md", CLEAN);
-    write(dir.path(), "pkg/other.md", CLEAN);
-    let (code, docs) = lint(dir.path(), &[target]);
-    assert_eq!(paths(&docs), expected, "{docs:?}");
-    assert_eq!(code, Some(0));
+    write(dir.path(), "docs /vendor/doc.md", SLOPPY);
+    write(
+        dir.path(),
+        "docs /vendor/bad.md",
+        "<!-- slopvac: planted=code -->\nText.\n",
+    );
+
+    let (code, docs) = lint(dir.path(), targets);
+    assert_eq!(
+        paths(&docs),
+        ["docs /vendor/bad.md", "docs /vendor/doc.md"],
+        "{docs:?}"
+    );
+    assert!(docs[1].1 > 0, "the planted finding is reported: {docs:?}");
+    // The invalid directive makes the run incomplete.
+    assert_eq!(code, Some(2), "{docs:?}");
+
+    let (code, reported) = validate(dir.path(), targets);
+    assert_eq!(
+        reported,
+        BTreeSet::from(["docs /vendor/bad.md".to_owned()]),
+        "validate"
+    );
+    assert_eq!(code, Some(1), "{reported:?}");
 }

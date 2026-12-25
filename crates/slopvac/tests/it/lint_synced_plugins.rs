@@ -582,24 +582,49 @@ fn a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root
         .args(["lint", "--format", "json", "pkg/doc.md"])
         .output()
         .expect("run");
-    let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    let report: Value = serde_json::from_slice(&out.stdout).expect("lint JSON");
     assert!(
         !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
         "the root lock loaded acme: {report}"
     );
+    // The nested list names acme, which no lock of the nested directory pins, so the run
+    // stops before it lints a document.
+    assert_eq!(out.status.code(), Some(2), "{report}");
+    assert_eq!(report["documents"], json!([]), "{report}");
+    let notices: Vec<&str> = report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .map(|n| n["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(notices, ["plugin-not-locked"], "{report}");
 
     // `plugins sync` in the nested directory reads the lock of the nested list, not the root
-    // lock, and leaves the root lock as it was.
+    // lock: there is none, so it syncs no plugin, writes no lock there, and leaves the root
+    // lock as it was.
     let sync = sandbox
         .slopvac()
         .current_dir(&nested)
-        .args(["--offline", "plugins", "sync"])
+        .args(["--offline", "plugins", "sync", "--format", "json"])
         .output()
         .expect("run");
-    let stdout = String::from_utf8_lossy(&sync.stdout);
+    let stdout = String::from_utf8(sync.stdout).unwrap();
+    assert_eq!(
+        sync.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&sync.stderr)
+    );
+    let doc = crate::plugins_output::document(&stdout);
+    assert_eq!(doc["command"], "sync");
+    assert_eq!(doc["result"], json!({ "plugins": [] }), "{stdout}");
+    assert_eq!(
+        crate::plugins_output::notice_codes(&doc),
+        ["revocation-list-missing"]
+    );
     assert!(
-        !stdout.contains("acme") && !stdout.contains("beta"),
-        "the nested sync went through the root lock: {stdout}"
+        !nested.join(".slopvac/plugins.lock").exists(),
+        "the nested sync wrote a lock"
     );
     assert_eq!(
         fs::read(&root_lock).unwrap(),

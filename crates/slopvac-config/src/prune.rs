@@ -232,11 +232,12 @@ impl WalkPruner {
 /// Whether a `!` pattern of `listed` could match a path beneath the directory `dir`, a path
 /// relative to the config root, or `None` when the directory is outside the root.
 ///
-/// The pruner reads each pattern after the matcher trims its trailing whitespace. A pattern
-/// could match when it names no directory (`!*.md`, `!keep.md`, `!vendor/`), so it may match at
-/// any depth, or when its leading components agree with the path of the directory. Whether the
-/// files below the directory stay excluded is the matcher's business: this only decides that
-/// the walk must look.
+/// The pruner reads each pattern as the matcher reads its line: trailing whitespace is trimmed
+/// unless a backslash escapes it. A pattern could match when it names no directory (`!*.md`,
+/// `!keep.md`, `!vendor/`), so it may match at any depth, or when its leading components agree
+/// with the path of the directory. Whether the files below the directory stay excluded is the
+/// matcher's business: this only decides that the walk must look, and it leaves a directory out
+/// only on a mismatch that the matcher's own syntax proves.
 fn reaches(listed: &[String], dir: Option<&Path>) -> bool {
     let dir: Option<Vec<String>> = dir.map(|p| {
         p.components()
@@ -247,7 +248,12 @@ fn reaches(listed: &[String], dir: Option<&Path>) -> bool {
             .collect()
     });
     listed.iter().any(|pattern| {
-        let Some(negated) = pattern.trim_end().strip_prefix('!') else {
+        let line = if pattern.ends_with("\\ ") {
+            pattern.as_str()
+        } else {
+            pattern.trim_end()
+        };
+        let Some(negated) = line.strip_prefix('!') else {
             return false;
         };
         let trimmed = negated.trim_end_matches('/');
@@ -259,34 +265,29 @@ fn reaches(listed: &[String], dir: Option<&Path>) -> bool {
             return false;
         };
         let parts: Vec<&str> = trimmed.split('/').filter(|c| !c.is_empty()).collect();
-        for (part, actual) in parts.iter().zip(dir) {
-            if *part == "**" {
-                return true;
-            }
-            if !component_agrees(part, actual) {
-                return false;
-            }
+        let shared = parts.len().min(dir.len());
+        if parts[..shared].contains(&"**") {
+            return true;
         }
-        parts.len() >= dir.len()
+        prefix_agrees(&parts[..shared], &dir[..shared]) && parts.len() >= dir.len()
     })
 }
 
-/// Whether the pattern component `part` could match the directory name `actual`. The
-/// component is matched as the full matcher reads it, inside a pattern: a leading `#` or `!`
-/// is a literal there, so it is escaped here. A component that does not compile proves no
-/// mismatch, so it agrees.
-fn component_agrees(part: &str, actual: &str) -> bool {
-    let line = if part.starts_with(['#', '!']) {
-        format!("\\{part}")
-    } else {
-        part.to_owned()
-    };
+/// Whether the leading pattern components `parts` could match the leading directory names
+/// `actual`, which are as many. They are compiled as one anchored directory line, so each
+/// component keeps what the full matcher keeps inside a pattern: its whitespace, and a leading
+/// `#` or `!` as a literal. A prefix that does not compile proves no mismatch, so it agrees.
+fn prefix_agrees(parts: &[&str], actual: &[String]) -> bool {
+    if parts.is_empty() {
+        return true;
+    }
+    let line = format!("/{}/", parts.join("/"));
     let mut builder = GitignoreBuilder::new("");
     if builder.add_line(None, &line).is_err() {
         return true;
     }
     match builder.build() {
-        Ok(matcher) => matcher.matched(actual, true).is_ignore(),
+        Ok(matcher) => matcher.matched(actual.join("/"), true).is_ignore(),
         Err(_) => true,
     }
 }
@@ -316,6 +317,10 @@ mod tests {
     #[case("drafts/**", "vendor", false)]
     #[case("!#docs/vendor/", "#docs/vendor", true)]
     #[case("!docs/!vendor/", "docs/!vendor", true)]
+    #[case("!docs /vendor/", "docs /vendor", true)]
+    #[case("!docs /vendor/", "docs/vendor", false)]
+    #[case("!docs\t/vendor/", "docs\t/vendor", true)]
+    #[case("!/docs /vendor/", "docs /vendor", true)]
     fn a_negated_pattern_reaches_a_directory_by_its_literal_prefix(
         #[case] pattern: &str,
         #[case] dir: &str,

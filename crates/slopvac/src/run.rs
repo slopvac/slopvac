@@ -815,10 +815,19 @@ fn strict_config(preflight: &Preflight) -> Option<std::sync::Arc<slopvac_config:
 }
 
 /// The project root of a `slopvac plugins` command run in `cwd`: the root of `config`, the project
-/// config around `cwd`, or `cwd` when there is none. A config that inherits its `plugins` list
-/// from an extended file above it takes the root of that file, which holds the lock
-/// ([`slopvac_config::LoadedConfig::plugins_root`]).
+/// config around `cwd`, or `cwd` when there is none. `plugins publish` keeps no credential
+/// helper from running inside it.
 pub(crate) fn project_root(
+    cwd: &std::path::Path,
+    config: Option<&slopvac_config::LoadedConfig>,
+) -> std::path::PathBuf {
+    config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone())
+}
+
+/// The directory whose `.slopvac/plugins.lock` pins the `plugins` list of `config`: the
+/// [`project_root`], or the root of the extended file above it that a config inheriting its
+/// `plugins` list takes them from ([`slopvac_config::LoadedConfig::plugins_root`]).
+pub(crate) fn plugins_root(
     cwd: &std::path::Path,
     config: Option<&slopvac_config::LoadedConfig>,
 ) -> std::path::PathBuf {
@@ -860,7 +869,7 @@ pub(crate) fn with_plugin_runner<T>(
     ) -> Result<T, CliError>,
 ) -> Result<T, CliError> {
     use slopvac_plugins::{Runner, oci, sync};
-    let root = project_root(cwd, config);
+    let root = plugins_root(cwd, config);
     let offline = offline::project(offline, env, config);
     let dirs = plugin_dirs(env, root.clone())?;
     let dirs_state = dirs.state_dir.clone();

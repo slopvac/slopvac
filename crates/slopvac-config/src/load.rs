@@ -614,18 +614,23 @@ fn inherited_plugins_root(
     let value = plugins_value(files.iter())?;
     let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     expanded
-        .values()
-        .filter_map(|expansion| {
-            let own = expansion.files.last()?.file.resolved.as_deref()?;
-            let dir = own.parent()?;
-            let is_project_config = own.file_name()? == crate::discover::FILE_NAME;
-            let above = root.starts_with(dir) && dir != root;
+        .iter()
+        .filter_map(|(key, expansion)| {
+            // The entry, not the file it resolves to, names the project config: a
+            // `slopvac.toml` that links to another file in its directory is still the project
+            // config that discovery finds there.
+            let Key::Path(entry) = key else {
+                return None;
+            };
+            let is_project_config = entry.file_name()? == crate::discover::FILE_NAME;
+            let dir = fs::canonicalize(entry.parent()?).ok()?;
+            let above = root.starts_with(&dir) && dir != root;
             let through = expansion
                 .files
                 .iter()
                 .any(|a| Arc::ptr_eq(&a.file, &last.file));
             let same = plugins_value(expansion.files.iter()) == Some(value);
-            (is_project_config && above && through && same).then(|| dir.to_path_buf())
+            (is_project_config && above && through && same).then_some(dir)
         })
         .max_by_key(|dir| dir.components().count())
 }
