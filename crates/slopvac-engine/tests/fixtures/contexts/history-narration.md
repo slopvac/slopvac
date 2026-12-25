@@ -126,3 +126,19 @@ Until 2.4, the gate had no score.
 
 <!-- silent: until a count is not a version -->
 Wait until 5 retries fail.
+
+<!-- silent: back in a duration is not a version -->
+The worker comes back in 2 seconds.
+
+<!-- silent: back in a dotted duration is not a version -->
+The worker comes back in 2.5 seconds.
+
+<!-- silent: at first in a procedure is the first step -->
+At first, the client receives a challenge.
+
+<!-- silent: at first before a present-tense step -->
+At first, the server sends a signed nonce.
+
+<!-- fires: at first before a past-tense verb -->
+<!-- matches: At first -->
+At first, we kept every row.
