@@ -85,7 +85,7 @@ grep -cE '^- (Kind|Severity|Scope|Fix):' x1.md || true
 grep -nE '^- (What|Why):' x1.md | cut -d: -f2 | tr '\n' ' '; echo
 ```
 
-- **Expect:** all four helper lines print `exit=0`, and both pairs print `same bytes`. The JSON values are `3`, `"core:prose-inflation.slop-lexicon"`, `"pattern"`, `"error"`, `"error"`, `"prose"` and `"prose-inflation"`. The next line is `['quotation', 'proper-noun'] True True True True`: the last two values say that the rule states `what` and `why`. The Markdown heading count is `1`, and the count of the four field items for kind, severity, scope and fix is `4`. The last line is `- What - Why `, the `What` item before the `Why` item.
+- **Expect:** all four helper lines print `exit=0`, and both pairs print `same bytes`. The JSON values are `3`, `"core:prose-inflation.slop-lexicon"`, `"pattern"`, `"error"`, `"error"`, `"prose"` and `"prose-inflation"`. The next line is `['quotation', 'proper-noun'] True True True True`: the last two values say that the rule states `what` and `why`. The Markdown heading count is `1`, and the count of the four field items for kind, severity, scope and fix is `4`. The last line is `- What - Why`, the `What` item before the `Why` item.
 - **Expect (negative):** the JSON file holds one document and no other text.
 - **Trace:** `docs/reference/rules.md`, `docs/contract/policies.md` section 3.2 (`schema_version`), `docs/reference/cli.md` (`--json`, `--md`), `docs/contract/rules.md` section "What and why" (`what` and `why`, shown in the order what, why, examples, fix), PR #1717.
 
