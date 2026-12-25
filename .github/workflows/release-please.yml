@@ -127,6 +127,9 @@ jobs:
           ref: ${{ matrix.pr.sha }}
           persist-credentials: false
 
+      - name: Install the Rust toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
       - name: Verify the head SHA
         env:
           EXPECTED: ${{ matrix.pr.sha }}
@@ -136,9 +139,6 @@ jobs:
             echo "::error::checked out ${head}, expected ${EXPECTED}"
             exit 1
           fi
-
-      - name: Install the Rust toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
 
       - name: Fetch the crates
         run: cargo fetch --locked

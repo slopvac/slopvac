@@ -333,6 +333,9 @@ _NO_RUST_GROUPS = {
         ("revocations.yml", "push"),
         ("tag-roots.yml", "tag-roots"),
         ("trunk-dev-stale-branches.yml", "stale-bead-branches"),
+        # Python and the GitHub API only: they select the release PRs and commit the pin files.
+        ("release-please.yml", "trust-pin-select"),
+        ("release-please.yml", "trust-pin-publish"),
     ],
 }
 NO_RUST = {job: why for why, jobs in _NO_RUST_GROUPS.items() for job in jobs}
