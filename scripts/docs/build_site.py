@@ -65,7 +65,6 @@ from mdtext import cell as _cell
 from mdtext import code, untrusted, untrusted_cell
 from mdtext import one_line as _one_line
 from mdtext import text as _text
-from site_gate import SPECIMEN
 
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS_DIR = ROOT / "schemas" / "v3"
@@ -220,9 +219,18 @@ def _fenced(text: str) -> list[str]:
     return [f"{fence}text", *text.strip("\n").splitlines(), fence]
 
 
+class _SpecimenMark(str):
+    """The place of a specimen fence among the lines of a rule page, never page text.
+
+    The value is the number of lines of the fence that follows. ``_rule_page_with_specimens``
+    drops the mark and records the fence lines, so only the renderer can mark a specimen.
+    """
+
+
 def _specimen(text: str) -> list[str]:
-    """An example text, fenced after the marker that the site gate blanks (``site_gate.py``)."""
-    return [SPECIMEN, *_fenced(text)]
+    """An example text as a fence, marked for the site gate (``site_gate.py``)."""
+    fence = _fenced(text)
+    return [_SpecimenMark(len(fence)), *fence]
 
 
 def _example(number: int, example: dict) -> list[str]:
@@ -278,6 +286,40 @@ def _guidance(rule: dict[str, Any]) -> list[str]:
 
 
 def _rule_page(category: dict, rule: dict) -> str:
+    return _rule_page_with_specimens(category, rule)[0]
+
+
+def _rule_page_with_specimens(category: dict, rule: dict) -> tuple[str, list[list[int]]]:
+    """The page of ``rule`` and the 1-based opening and closing line of each example fence."""
+    lines: list[str] = []
+    specimens: list[list[int]] = []
+    line = 1
+    for item in _rule_page_lines(category, rule):
+        if type(item) is _SpecimenMark:
+            specimens.append([line, line + int(item) - 1])
+            continue
+        lines.append(item)
+        line += item.count("\n") + 1
+    return "\n".join(lines) + "\n", specimens
+
+
+def _record_rule_page(
+    category: dict, rule: dict, path: str, specimens: dict[str, list[list[int]]] | None
+) -> str:
+    """The page of ``rule``, with its example fence lines added to ``specimens`` under ``path``."""
+    page, fences = _rule_page_with_specimens(category, rule)
+    if specimens is not None and fences:
+        specimens[path] = fences
+    return page
+
+
+def write_specimens(specimens: Mapping[str, list[list[int]]], path: Path | None) -> None:
+    """Write the example fence lines of the rule pages to ``path`` for ``site_gate.py``."""
+    if path is not None:
+        path.write_text(json.dumps(specimens, indent=1) + "\n", encoding="utf-8")
+
+
+def _rule_page_lines(category: dict, rule: dict) -> list[str]:
     local = rule["id"].split(":", 1)[1]
     lines = [
         f"# {_text(rule['name'])}",
@@ -312,7 +354,7 @@ def _rule_page(category: dict, rule: dict) -> str:
     for key, label in (("ste_ref", "STE reference"), ("orwell_ref", "Orwell reference")):
         if citation.get(key):
             lines += ["", f"{label}: {code(citation[key])}"]
-    return "\n".join(lines) + "\n"
+    return lines
 
 
 def _exception(item: dict) -> str:
@@ -483,11 +525,14 @@ def _check_rule_url(rule: dict, page: str, site: Site) -> None:
         raise RulesListingError(f"the `url` of rule {rule['id']} does not end with {want}")
 
 
-def generate_rules(listing: dict, site: Site | None = None) -> Pages:
+def generate_rules(
+    listing: dict, site: Site | None = None, specimens: dict[str, list[list[int]]] | None = None
+) -> Pages:
     """One page per ``core`` rule of ``listing``, plus a category and a root index.
 
     The ``url`` a rule prints must end with the path of its page, so a report never
-    links to a page that is not there.
+    links to a page that is not there. ``specimens``, when given, receives the example fence
+    lines of each rule page, which the site gate blanks (``site_gate.py``).
     """
     site = site or load_site()
     if not core_rules(listing):
@@ -520,7 +565,7 @@ def generate_rules(listing: dict, site: Site | None = None) -> Pages:
             if path in pages:
                 raise SystemExit(f"two rules write {path}")
             _check_rule_url(rule, path, site)
-            pages[path] = _rule_page(category, rule)
+            pages[path] = _record_rule_page(category, rule, path, specimens)
             cat_lines.append(
                 f"- [{_text(rule['name'])}]({rule_name(category_id, local)}.md): `{local}`"
             )
@@ -754,10 +799,15 @@ def build(
     embeds: Mapping[str, str] | None = None,
     host_tests_junit: Path | None = None,
     readme: Path = README,
+    specimens: dict[str, list[list[int]]] | None = None,
 ) -> Pages:
+    """Every page of the site. ``specimens``, when given, receives the example fence lines of
+    each rule page (``generate_rules``)."""
     pages: Pages = {}
     schemas = plugin_pages.SchemaSet(schemas_dir)
-    rule_pages = generate_rules(rules if rules is not None else rules_listing(), site)
+    rule_pages = generate_rules(
+        rules if rules is not None else rules_listing(), site, specimens
+    )
 
     def rule_link(category: str, rule: str) -> str | None:
         path = rule_page_path(category, f"{category}.{rule_name(category, rule)}")
@@ -971,25 +1021,36 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="also adapt the pages for the Starlight project in SITE_DIR",
     )
     parser.add_argument(
+        "--specimens",
+        type=Path,
+        metavar="FILE",
+        help=(
+            "also write the example fence lines of each rule page to FILE, as JSON, "
+            "for scripts/docs/site_gate.py"
+        ),
+    )
+    parser.add_argument(
         "--no-landing",
         action="store_true",
         help="with --starlight, skip the landing page (for builds from test data)",
     )
     args = parser.parse_args(argv)
     site = load_site(args.config)
+    specimens: dict[str, list[list[int]]] = {}
     # --plugins-dir selects the whole pack set, so it leaves out the core pack of this checkout.
     if args.plugins_dir:
-        pages = build(site, None, args.schemas_dir, args.plugins_dir, args.reference_dir, core=None, guides_dir=args.guides_dir, host_tests_junit=args.host_tests_junit)
+        pages = build(site, None, args.schemas_dir, args.plugins_dir, args.reference_dir, core=None, guides_dir=args.guides_dir, host_tests_junit=args.host_tests_junit, specimens=specimens)
     else:
         pages = build(
             site, None, args.schemas_dir, PACKS_DIRS, args.reference_dir, guides_dir=args.guides_dir,
-            host_tests_junit=args.host_tests_junit,
+            host_tests_junit=args.host_tests_junit, specimens=specimens,
         )
     problems = broken_links(pages) + schema_id_problems(pages, site)
     if args.check:
         problems += stale_problems(pages, args.out)
     elif not problems:
         write(pages, args.out)
+        write_specimens(specimens, args.specimens)
         if args.starlight:
             parts = urlsplit(site.url)
             starlight.write_site(

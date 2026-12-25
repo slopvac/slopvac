@@ -59,8 +59,9 @@ def _run_lint_step(
 
     `pages` is "page" (one generated page), "empty" (a directory without pages),
     "other" (a directory with only a non-Markdown file), "missing" (no directory) or
-    "broken" (a page whose specimen marker announces no fence). The step runs the real
-    specimen script, copied to its checkout path.
+    "broken" (a rule page whose recorded specimen range is not a fence). The generator
+    records no specimen except for "broken". The step runs the real specimen script, copied
+    to its checkout path.
     """
     (tmp_path / GATE_SCRIPT).parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(ROOT / GATE_SCRIPT, tmp_path / GATE_SCRIPT)
@@ -77,8 +78,12 @@ def _run_lint_step(
         site.mkdir()
     if pages == "page":
         (site / "index.md").write_text("# Page\n", encoding="utf-8")
+    specimens = "{}\n"
     if pages == "broken":
-        (site / "index.md").write_text("# Page\n\n<!-- specimen -->\n\nText.\n", encoding="utf-8")
+        (site / "rules").mkdir()
+        (site / "rules" / "a.md").write_text("# Rule\n\nText.\n", encoding="utf-8")
+        specimens = '{"rules/a.md": [[1, 3]]}\n'
+    (tmp_path / "specimens.json").write_text(specimens, encoding="utf-8")
     if pages == "other":
         (site / "notes.txt").write_text("not a page\n", encoding="utf-8")
     env = {"PATH": f"{tmp_path / 'bin'}:/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path)}
@@ -152,11 +157,11 @@ def test_the_lint_step_prints_the_real_exit_code(tmp_path, code) -> None:
     assert f"slopvac exited {code}" in _run_lint_step(tmp_path, code, "page").stdout
 
 
-def test_a_specimen_marker_without_a_fence_is_incomplete_and_lints_nothing(tmp_path) -> None:
+def test_a_specimen_range_that_is_not_a_fence_is_incomplete_and_lints_nothing(tmp_path) -> None:
     result = _run_lint_step(tmp_path, 0, "broken")
     assert result.returncode == 2
     assert "slopvac exited 2" in result.stdout
-    assert "is not followed by a fence" in result.stderr
+    assert "rules/a.md: lines 1-3 are not a whole specimen fence" in result.stderr
     assert not (tmp_path / "calls").exists()
     assert not (tmp_path / "site-gate").exists()
 
