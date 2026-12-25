@@ -938,8 +938,9 @@ fn a_manifest_kind_that_differs_from_the_signed_artifact_type_is_refused() {
     assert_eq!(registry.server.requests().len(), 0);
 }
 
-/// A manifest whose `slopvac_api` is past the cap no host implements is refused before any
-/// request, as `plugins add` and `plugins update` refuse it, with `plugin-api-unsupported`.
+/// A manifest whose `slopvac_api` is past the cap no host implements is refused with the typed
+/// cause `ApiUnsupportedPublish` and the code `plugin-api-unsupported`. That the run opens no
+/// connection is pinned through the binary (`plugins_publish.rs` of the `slopvac` crate).
 #[test]
 fn a_manifest_api_over_the_cap_is_refused_with_the_api_code_before_any_request() {
     let registry = Registry::start(None);
@@ -979,7 +980,6 @@ fn a_manifest_api_over_the_cap_is_refused_with_the_api_code_before_any_request()
         ),
         "{refused:?}"
     );
-    assert_eq!(registry.server.requests().len(), 0);
 }
 
 /// Sync installs one pack layer. A statement over two of them signs validly, so the layout
