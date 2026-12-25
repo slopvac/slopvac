@@ -121,7 +121,7 @@ The reference for E1 to E6 is `tests/contract/preserve_expansion.py`. Its glob h
 | M3 | Compare thresholds and shift. | They equal the 2.x values, and the shift is 0. |
 | M4 | Validate each style against `style.schema.json`. | No errors. |
 | M5 | Retired. The legacy styles are recorded files now, and no generator rewrites them, so there is no `--check` to run. | Not applicable. |
-| M6 | Select the review checklist for each genre and profile. | It equals the 2.x selection recorded in `tests/contract/fixtures/checklist_2x.json`. |
+| M6 | Select the review checklist for each genre and profile through `slopvac rules` after `migrate --preserve-behavior` (`crates/slopvac/tests/it/migrate_review_checklist.rs`). | The Markdown checklist and the JSON listing equal the 2.x selection recorded in `crates/slopvac-migrate/tests/fixtures/preserve/checklist-2x.json`. |
 | M7 | Expand each scenario config and resolve it for each sample file. | Levels, budgets and weights equal the 2.x engine. The scenarios cover a profile override, two profile overrides, and authored category, floor, rule and `off` settings. |
 
 The reference resolver and expansion are in `tests/contract/preserve_expansion.py`. The real resolver and `migrate` replace them and keep the same scenarios. M7 also covers the glob grammar, the region count for many blocks, and the generated guard lists against the gitignore matcher that 2.x used.
