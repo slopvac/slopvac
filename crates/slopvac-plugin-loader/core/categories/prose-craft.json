@@ -943,7 +943,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:^|(?<=[.!?\\n]\\s)|(?<=\\n))(?:in\\s+)?(?:this|the (?:following|preceding|current|next|previous))\\s+(?:section|chapter|subsection|topic|module|assembly|part)\\b|\\bin the (?:sections?|chapters?) that follows?\\b",
+        "pattern": "(?:^|(?<=[.!?\\n])|(?<=[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}]))[^\\p{L}\\p{N}.!?\\n]{0,8}\\K(?:(?:in\\s+)?(?:this|the (?:following|preceding|current|next|previous))\\s+(?:section|chapter|subsection|topic|module|assembly|part)\\b|in the (?:sections?|chapters?) that follows?\\b)",
         "ignore_case": true
       },
       "examples": [

@@ -7236,7 +7236,7 @@
       }
     },
     "source_pattern_sha256": "db29ee3e5b4d015e745521d04ca943a102a25874b068cbfe44b2e7c04688ca4d",
-    "pattern": "(?:^|(?<=[.!?\\n]\\s)|(?<=\\n))(?:in\\s+)?(?:this|the (?:following|preceding|current|next|previous))\\s+(?:section|chapter|subsection|topic|module|assembly|part)\\b|\\bin the (?:sections?|chapters?) that follows?\\b"
+    "pattern": "(?:^|(?<=[.!?\\n])|(?<=[\\p{Han}\\p{Hiragana}\\p{Katakana}\\p{Hangul}]))[^\\p{L}\\p{N}.!?\\n]{0,8}\\K(?:(?:in\\s+)?(?:this|the (?:following|preceding|current|next|previous))\\s+(?:section|chapter|subsection|topic|module|assembly|part)\\b|in the (?:sections?|chapters?) that follows?\\b)"
   },
   "prose-craft.sentence-length": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 185) sets the rule text, which the frozen 2.x YAML does not carry.",
