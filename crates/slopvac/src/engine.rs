@@ -895,10 +895,13 @@ fn prepare(
     let root_config = configs
         .of(&request.root)
         .map_err(|err| config_error(&err, &request.root))?;
+    // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
+    // extractor to read a binary input, so the limit on routed code plugins applies to both.
     let plugins = RunPlugins::of(root_config.as_deref())?
         .offline(request.offline)
         .with_reporter(request.reporter.clone())
-        .with_upgrade(request.upgrade.clone());
+        .with_upgrade(request.upgrade.clone())
+        .calling_hooks();
     let (sets, Discovered { targets, dirs }) =
         plugin_sets(request, &configs, root_config.as_deref(), &plugins, purpose)?;
     if purpose == Purpose::Match {

@@ -288,13 +288,14 @@ impl PluginSets {
     ) -> Result<usize, Failure> {
         let plugins = match self.formats {
             Formats::Ignored => plugins.without_formats(),
-            Formats::Routed { offline } => plugins.offline(offline),
+            // A routed run calls hooks: `lint`, or `lint --explain-config`.
+            Formats::Routed { offline } => plugins.offline(offline).calling_hooks(),
         }
         .with_upgrade(self.upgrade.clone());
         if plugins.is_empty() && !plugins.maps_formats() {
             return Ok(0);
         }
-        plugins.check_hosts(self.purpose)?;
+        plugins.check_hosts()?;
         let core = Arc::clone(&self.catalogs[0].0);
         let (packs, lock) = if plugins.is_empty() {
             (None, None)

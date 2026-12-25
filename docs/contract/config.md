@@ -122,7 +122,7 @@ In any other run, every input takes `[[plugins]]`, `[hooks]` and `[formats]` fro
 
 A run loads the plugins of at most 32 configs. The inputs of a later config are incomplete, with `config-budget-exceeded` and `data.budget = "plugin-sets"`.
 
-A config routes the `lint` hooks of at most 8 code plugins, each with its own process. A config over it stops the run with `config-budget-exceeded` and `data.budget = "plugin-hosts"`, from the config alone: no lock, manifest or install is read, and no plugin is checked or started. A plugin that only the selected reporter reaches does not count. A command that calls no hook, such as `lint --explain-config`, `rules` or `inspect`, starts no plugin, so the limit does not apply to it.
+A config routes the `lint` hooks of at most 8 code plugins, each with its own process. A config over it stops the run with `config-budget-exceeded` and `data.budget = "plugin-hosts"`, from the config alone: no lock, manifest or install is read, and no plugin is checked or started. A plugin that only the selected reporter reaches does not count. `lint --explain-config` checks it too, because it can start a mapped extractor to read a binary input. A command that calls no hook, such as `rules` or `inspect`, starts no plugin, so the limit does not apply to it.
 
 `slopvac validate` checks the genre that a document names against the plugins of the document's own nearest config. It loads them as a data-plugin run does, with one rule-load budget and at most 32 plugin sets. A document of a later config gets the `config-budget-exceeded` refusal as a problem, once for its config, and `validate` exits 2. Configs that list no plugin share the built-in genres and load nothing.
 

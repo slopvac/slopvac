@@ -29,6 +29,8 @@ pub(crate) struct RunPlugins {
     formats: super::formats::FormatMap,
     /// The help of a refusal for a plugin terms file newer than this build.
     upgrade: UpgradeHelp,
+    /// The run calls the hooks that the config routes ([`Self::calling_hooks`]).
+    calls_hooks: bool,
 }
 
 impl RunPlugins {
@@ -66,6 +68,7 @@ impl RunPlugins {
             ids,
             formats: super::formats::FormatMap::of(Some(config)),
             upgrade: UpgradeHelp::default(),
+            calls_hooks: false,
         })
     }
 
@@ -77,6 +80,7 @@ impl RunPlugins {
             ids,
             formats: super::formats::FormatMap::default(),
             upgrade: UpgradeHelp::default(),
+            calls_hooks: false,
         }
     }
 
@@ -85,6 +89,16 @@ impl RunPlugins {
     #[must_use]
     pub(crate) fn with_upgrade(mut self, upgrade: UpgradeHelp) -> Self {
         self.upgrade = upgrade;
+        self
+    }
+
+    /// These plugins for a run that calls the hooks the config routes: `lint`, and
+    /// `lint --explain-config`, which starts a mapped extractor to read a binary input. The
+    /// limit on the code plugins a config routes applies to such a run ([`Self::check_hosts`]),
+    /// whatever its [`Purpose`].
+    #[must_use]
+    pub(crate) fn calling_hooks(mut self) -> Self {
+        self.calls_hooks = true;
         self
     }
 
@@ -170,7 +184,7 @@ impl RunPlugins {
         built_in: &[&RuleSet],
         purpose: Purpose,
     ) -> Result<(Synced, Option<Lockfile>), Refused> {
-        self.check_hosts(purpose)?;
+        self.check_hosts()?;
         if self.ids.is_empty() {
             return Ok((self.synced_from(None, purpose)?, None));
         }
@@ -185,16 +199,16 @@ impl RunPlugins {
         Ok((synced, Some(lock)))
     }
 
-    /// The limit on the code plugins whose hooks a config routes for a run that calls hooks,
-    /// [`Purpose::Match`], checked from the config alone, before any lock, manifest or install
-    /// is read. A run that calls no hook, such as `lint --explain-config` or `rules`, starts no
-    /// host, so it is not limited.
+    /// The limit on the code plugins whose hooks a config routes, for a run that calls hooks
+    /// ([`Self::calling_hooks`]), checked from the config alone, before any lock, manifest or
+    /// install is read. A run that calls no hook, such as `rules` or `inspect`, starts no host,
+    /// so it is not limited.
     ///
     /// # Errors
     /// `config-budget-exceeded` with `data.budget = "plugin-hosts"` past
     /// [`MAX_LIVE_HOSTS`](crate::engine::plugin_sets::MAX_LIVE_HOSTS).
-    pub(crate) fn check_hosts(&self, purpose: Purpose) -> Result<(), CliError> {
-        if purpose != Purpose::Match {
+    pub(crate) fn check_hosts(&self) -> Result<(), CliError> {
+        if !self.calls_hooks {
             return Ok(());
         }
         crate::engine::plugin_sets::check_live_hosts(

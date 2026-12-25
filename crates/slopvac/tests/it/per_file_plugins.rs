@@ -809,8 +809,9 @@ fn the_plugin_hosts_limit_is_checked_before_any_plugin_is_read(
 }
 
 /// What does not count toward the limit: a plugin that several routes reach counts once, a
-/// plugin that only the selected reporter reaches starts at delivery, and a run that calls no
-/// hook, such as `--explain-config`, starts none.
+/// plugin that only the selected reporter reaches starts at delivery, and a command that calls
+/// no hook, such as `rules`, starts none. Each run passes the limit and stops at the next check,
+/// the lock that none of the plugins has.
 #[rstest::rstest]
 #[case::one_plugin_two_routes(
     8,
@@ -822,11 +823,7 @@ fn the_plugin_hosts_limit_is_checked_before_any_plugin_is_read(
     format!("{}reporters = [\"p8:html\"]\n", tagger_routes(8)),
     &["lint", "--format", "plugin:p8:html", "a.md"][..]
 )]
-#[case::explain_config(
-    9,
-    tagger_routes(9),
-    &["lint", "--explain-config", "--format", "json", "a.md"][..]
-)]
+#[case::rules(9, tagger_routes(9), &["rules", "--format", "json"][..])]
 fn routes_that_start_no_extra_host_pass_the_plugin_hosts_limit(
     #[case] plugins: usize,
     #[case] hooks: String,
@@ -838,5 +835,41 @@ fn routes_that_start_no_extra_host_pass_the_plugin_hosts_limit(
 
     let run = tree.run(".", args);
 
-    assert!(!run.text.contains("config-budget-exceeded"), "{}", run.text);
+    assert_eq!(run.code, Some(2), "{}", run.text);
+    assert_eq!(run_codes(&run), ["plugin-not-locked"], "{}", run.text);
+}
+
+/// `lint --explain-config` reads a binary input through the extractor that `[formats]` maps it
+/// to, which starts that plugin, so it checks the limit as `lint` does: 9 routed code plugins
+/// stop it before any plugin is read.
+#[test]
+fn explain_config_checks_the_plugin_hosts_limit_for_a_mapped_binary_input() {
+    let tree = Tree::new();
+    let config = routed_config(9, &tagger_routes(9)) + "\n[formats]\ndocx = \"p0:office\"\n";
+    tree.write("slopvac.toml", &config);
+    tree.write("a.docx", "PK not a real archive");
+
+    let run = tree.run(".", &["lint", "--explain-config", "--format", "json", "a.docx"]);
+
+    assert_eq!(run.code, Some(2), "{}", run.text);
+    assert_eq!(
+        host_budget_data(&run),
+        [serde_json::json!({"budget": "plugin-hosts", "limit": 8, "path": "slopvac.toml"})],
+        "{}",
+        run.report
+    );
+}
+
+/// The codes of `run`: the notices of its report, or else the code of each `error[<code>]` line
+/// on standard error, which a run without a JSON report writes.
+fn run_codes(run: &Run) -> Vec<String> {
+    let codes = run.codes();
+    if !codes.is_empty() {
+        return codes;
+    }
+    run.stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("error[")?.split_once(']'))
+        .map(|(code, _)| code.to_owned())
+        .collect()
 }
