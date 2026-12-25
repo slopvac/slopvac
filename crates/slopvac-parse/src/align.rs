@@ -44,6 +44,15 @@ impl ProseBuilder {
             .push((TokenKind::Wrap, " ".to_owned(), Span::empty(at)));
     }
 
+    /// Whether the last token is a masked comment and the text before it ends in whitespace.
+    /// The space after the comment is then a second space of the same gap.
+    pub(crate) fn after_comment_gap(&self) -> bool {
+        matches!(self.tokens.last(), Some((TokenKind::Masked, text, _)) if text.is_empty())
+            && self
+                .last_text()
+                .is_some_and(|text| text.ends_with(char::is_whitespace))
+    }
+
     /// Whether any token has projected text.
     pub(crate) fn has_text(&self) -> bool {
         self.last_text().is_some()

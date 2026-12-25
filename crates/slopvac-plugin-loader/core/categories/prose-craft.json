@@ -1032,6 +1032,10 @@
         {
           "bad": "Set the token.Then run the loader.",
           "good": "Set the token. Then run the loader."
+        },
+        {
+          "bad": "SDK_PY names its version.  This block installs it.",
+          "good": "SDK_PY names its version. <!-- 3.0: a note --> This block installs it."
         }
       ],
       "fix": "Use exactly one space after the period.",
