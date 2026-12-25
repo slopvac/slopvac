@@ -1903,10 +1903,7 @@ fn excluded_by_enclosing(configs: &Configs<'_>, root: &Path, file: &Path) -> Opt
     // A 2.x config met on the way is the nearest one: the refusal names its file.
     let nearest = match configs.discovery.nearest_path(&config_dir(root, file)) {
         Ok(Some(nearest)) => nearest,
-        Err(err) => match err.source_file() {
-            Some(file) => file.to_path_buf(),
-            None => return None,
-        },
+        Err(err) => err.source_file()?.to_path_buf(),
         Ok(None) => return None,
     };
     configs.enclosing_excluded_by(&nearest, &absolute)
