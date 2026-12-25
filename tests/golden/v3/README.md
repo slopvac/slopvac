@@ -1,6 +1,6 @@
 # Golden suite v3
 
-This suite fixes what a slopvac 3.0 binary must reproduce. Three modes share one set of inputs and one projection of the lint report.
+This suite fixes what a slopvac 3.0 binary must reproduce. The 2.x package is no longer in the tree: every 2.x expectation here is recorded data, from the `v2.18.1` tag. Three modes share one set of inputs and one projection of the lint report.
 
 | Mode | Candidate configuration | Expectation |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ This suite fixes what a slopvac 3.0 binary must reproduce. Three modes share one
 | `preserve` | The config that `migrate --preserve-behavior` writes for `profile = "<profile>"`. | The `parity` files. The profile mapping makes the two equal (`docs/contract/profiles.md`, added by the profile mapping PR). |
 | `policy` | The 3.0 default styles for the profile. | The `parity` files plus reviewed deltas from `policy/deltas.toml`. |
 
-A 3.0 binary takes its profile from the config, because `--profile` is removed in 3.0. The 2.x reference runs with `--flavor 2x`: an empty config and `--profile`.
+A 3.0 binary takes its profile from the config, because `--profile` is removed in 3.0. A command that stands in for the 2.x reference runs with `--flavor 2x`: an empty config and `--profile`.
 
 ## Engine snapshots
 
@@ -28,12 +28,12 @@ The RST sample needs a docutils on `PATH` that the adapter accepts (the 0.21 ser
 
 `inputs.toml` lists every input with its SHA-256. A test fails when a file changes.
 
-- `rule-examples`: one document for each category, holding the `bad` and `good` examples of its rules, one paragraph each. `golden.py inputs` regenerates them.
+- `rule-examples`: one document for each category, holding the `bad` and `good` examples of its rules, one paragraph each. They are recorded files; `golden.py inputs` rewrites `inputs.toml` from them and no longer regenerates the documents, because that needed the 2.x rule set.
 - `stacklok`: the permissions page before and after the rewrite (`slopvac-8l4.2.8`).
-- `issues`: the regression samples for issues 252 to 257 (`slopvac-8l4.2.8`).
+- `issues`: the regression samples for issues 252 to 257 (`slopvac-8l4.2.8`). The stacklok and issue files live under `inputs/regression/`; they came from the 2.x package's regression fixtures.
 - `formats`: one sample each for MDX, HTML and reStructuredText, and code comments in Python and JavaScript. The runner stages each with its real extension, because the format comes from the extension, and runs the code files with `--mode code-comments`. The RST sample needs `rst2html` on `PATH`; the dev dependencies install docutils.
 
-- `corpus`: a subset of the committed human Markdown documents in `evals/manifest.json` (`slopvac-8l4.15.1`). The rule takes the documents with `origin` `human`, `format` `markdown` and `committed` true, at most 4096 bytes each, and leaves out the `vendor-docs` genre. It sorts them by manifest id and keeps every third one, starting with the first. The subset holds 13 documents. The suite lints them in place under `evals/corpus/`, where each file ends in `.corpus` and keeps the SHA-256 that the manifest pins. The runner stages each one as `.md`. A change to `evals/manifest.json` that alters the subset changes `inputs.toml`, so the inputs test fails until `golden.py inputs` and `record` run again.
+- `corpus`: a subset of the committed human Markdown documents in `evals/manifest.json` (`slopvac-8l4.15.1`). The rule takes the documents with `origin` `human`, `format` `markdown` and `committed` true, at most 4096 bytes each, and leaves out the `vendor-docs` genre. It sorts them by manifest id and keeps every third one, starting with the first. The subset holds 13 documents. The suite lints them in place under `evals/corpus/`, where each file ends in `.corpus` and keeps the SHA-256 that the manifest pins. The runner stages each one as `.md`. A change to `evals/manifest.json` that alters the subset changes `inputs.toml`, so the inputs test fails until `golden.py inputs` runs again.
 
 ## Projection
 
@@ -64,13 +64,19 @@ The rule is ASCII-only because Python and Rust ship different Unicode versions, 
 
 Each run of a binary has a process exit status and a summary that the document gates do not determine. The runner groups the inputs by surface and format, runs each group once, and records both for each group in `runs/<profile>.json`. A check compares them apart from the documents, so a binary that changes only the summary score or only its exit status fails.
 
-## Pin
+## Regenerating from v2.18.1
 
-`pin.toml` records the reference: a hash of its source and rule data, a hash of its launcher (`scripts/contract/golden_reference.py`, which sets the native reference switch), and the Vale version. It holds no package version, because a release PR sets that. `record` refuses to run when the checkout does not match the pin. The pin test fails when the reference changes. A fix to rule data lands in the Python package first, then `golden.py pin` moves the pin, and then the golden is recorded again. The pin holds no commit, because a branch commit disappears at squash-merge. Every field is a version or a content hash, so the check reads no git state and gives the same result in a shallow clone. The source hash covers the `.py`, `.yml`, `.yaml`, `.toml` and `.json` files under `packages/slopvac-lint/src/slopvac`, outside `__pycache__`, in order of relative path, with POSIX path separators. The hash leaves out the version on a line marked `x-release-please-version`. The inputs, including the corpus subset, are pinned by hash in `inputs.toml` and checked by the inputs test.
+The expectations in `parity/`, `runs/` and `tests/contract/fixtures/profile_mapping_2x.json` came from the 2.x reference, a hybrid of the 2.x CLI that ran the metric and text-type rules in the native engine. The package is gone from the tree, so nothing here runs it, and no pin guards it: the tag is the pin. To record a result again, check out `v2.18.1` in a worktree:
+
+```sh
+git worktree add ../slopvac-2x v2.18.1
+```
+
+Run the 2.x code there, copy only the recorded data back, and say in the pull request why the data moved. A 2.x security fix, if one is ever needed, also branches from that tag.
 
 ## Approved changes
 
-A golden file changes only with an approved reason. Record the reason in the pull request that changes the file, name the rules and inputs it touches, and get a maintainer's approval before merge. A mechanical re-record, such as a pin update after a rule fix, lists the changed findings in the pull request.
+A golden file changes only with an approved reason. Record the reason in the pull request that changes the file, name the rules and inputs it touches, and get a maintainer's approval before merge. A mechanical re-record lists the changed findings in the pull request.
 
 Policy deltas are different: each entry in `policy/deltas.toml` needs `reason` and `approved_by`, and a test rejects an entry without them. A delta names its finding by rule id, line and column. A delta that changes a gate also changes the expected exit status, and one that moves a run summary records it in a `run` table.
 
@@ -100,12 +106,11 @@ Some `parity` and `preserve` check lines have a diagnosed cause but are not delt
 - `reason` names the cause, and `modes` lists the modes the entry applies to.
 - Any other key, in an entry or at the top level of the file, is an error.
 
-`check` prints each listed line as residue with its class. It exits 0 only when every differing line has an entry and every entry of the mode still matches a line. An unlisted line prints as `unclassified`, and an entry that matches no line prints as a stale entry. Both fail the check. The 2.x reference gets no residue. No workflow runs it. It stays a manual step before the 3.0 release (bead slopvac-8l4.23.166).
+`check` prints each listed line as residue with its class. It exits 0 only when every differing line has an entry and every entry of the mode still matches a line. An unlisted line prints as `unclassified`, and an entry that matches no line prints as a stale entry. Both fail the check. The 2.x flavor gets no residue. The parity and preserve checks run against the recorded data only (bead slopvac-8l4.23.166).
 
 ## Run
 
 ```sh
-python scripts/contract/golden.py record   # runs scripts/contract/golden_reference.py with --flavor 2x
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode parity
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode preserve
 python scripts/contract/golden.py check  --candidate "<3.0 slopvac>" --mode policy
@@ -113,7 +118,5 @@ python scripts/contract/golden.py diff   --a "<binary>" --b "<binary>" --mode pa
 ```
 
 Record with docutils 0.23.2, the version in `crates/slopvac-engine/tests/fixtures/rst/requirements-docutils.pip`, the root `pyproject.toml` dev extra and `uv.lock`. The RST sample renders the same under 0.21.2 and 0.23, CI installs 0.23.2 for the test suites and checks the driver under the 0.21.2 floor (`requirements-docutils-floor.pip`), and `tests/test_docutils_pin.py` keeps the three recording pins in step.
-
-`record` always runs the hybrid golden reference, `scripts/contract/golden_reference.py`: the 2.x CLI with the metric and text-type rules in the native engine. The plain 2.x CLI is not the golden reference, and `record` refuses any other `--reference`.
 
 `diff` compares two binaries with each other, with no golden file. A command is a program prefix. The runner appends `lint <files> --config <config> --profile <profile> --format json`.
