@@ -656,7 +656,9 @@ pub(crate) enum CliPhrase {
     HelpRulesAbout,
     /// Help for `rules --category`.
     #[code("cli-help-rules-category")]
-    #[text("Only this category. Repeatable.")]
+    #[text(
+        "Only this category. Repeatable. A value that names no category is a usage error (exit 2)."
+    )]
     HelpRulesCategory,
     /// Help for `rules --genre`.
     #[code("cli-help-rules-genre")]
