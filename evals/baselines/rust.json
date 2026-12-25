@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "23658a8ab8d08140a0c2c3f2a8997ea1c1687b9b",
+  "commit": "b3cc329abaa64cf4f6709a619e7b5430a5af264f",
   "manifest_sha256": "b6f5450e4a569f257a9d11343071b4d0be303f9317e7aa2d98094b9307f40596",
   "human_words": 395045,
   "rules": {
@@ -523,18 +523,14 @@
     },
     "core:orwell.unsupported-evaluative": {
       "recall": {
-        "hits": 6,
+        "hits": 0,
         "n": 6
       },
       "control_fpr": {
         "hits": 0,
         "n": 2
       },
-      "precision": {
-        "hits": 4,
-        "n": 4
-      },
-      "human_findings": 40
+      "human_findings": 0
     },
     "core:prose-agency.agentless-passive": {
       "recall": {
@@ -919,7 +915,7 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 31
+      "human_findings": 86
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {
@@ -1180,9 +1176,6 @@
     },
     "core:ste-verbs.complex-tense": {
       "human_findings": 776
-    },
-    "core:ste-verbs.nominalized-action": {
-      "human_findings": 106
     },
     "core:ste-verbs.passive-voice": {
       "human_findings": 3201
