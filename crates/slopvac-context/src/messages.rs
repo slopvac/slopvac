@@ -58,7 +58,9 @@ pub(crate) enum ContextMessage {
         #[display_path]
         path: String,
     },
-    /// A YAML data file did not parse. The reason is the parser's own message.
+    /// A YAML data file did not parse, or a value does not fit its field: a unit-enum field
+    /// refuses any node but a plain, quoted or `!!str` name. The reason is the parser's own
+    /// message, and the error carries the line and column of the value it refuses.
     #[code("context-yaml-invalid")]
     #[text("{reason}")]
     YamlInvalid { reason: String },
