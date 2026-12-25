@@ -83,17 +83,47 @@ mod accuracy {
     /// The category files git tracks directly inside `dir`, in file-name order. An untracked
     /// file in the rule directory is never loaded, so a record cannot include a rule that the
     /// recorded commit lacks.
-    fn tracked_category_files(dir: &Path) -> Vec<PathBuf> {
-        let mut files = tracked_files(dir, ".");
+    fn tracked_category_files(checkout: Checkout, dir: &Path) -> Vec<PathBuf> {
+        let mut files = tracked_files(checkout, dir, ".");
         files.retain(|p| is_category_file(p));
         files.sort();
         files
     }
 
+    /// The repository a `git` command acts on.
+    #[derive(Clone, Copy)]
+    enum Checkout {
+        /// The slopvac checkout. A hook's repository selectors (`GIT_DIR`, `GIT_INDEX_FILE`)
+        /// name it, so the command keeps them.
+        Own,
+        /// A test's own repository. The command drops every `GIT_*` variable and the user's
+        /// config: a selector that a hook sets would otherwise make it act on the caller's
+        /// repository or index.
+        Fixture,
+    }
+
+    impl Checkout {
+        fn git(self, cwd: &Path) -> std::process::Command {
+            let mut command = std::process::Command::new("git");
+            command.current_dir(cwd);
+            if let Self::Fixture = self {
+                for (name, _) in std::env::vars_os() {
+                    if name.to_string_lossy().starts_with("GIT_") {
+                        command.env_remove(name);
+                    }
+                }
+                command
+                    .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                    .env("GIT_CONFIG_NOSYSTEM", "1");
+            }
+            command
+        }
+    }
+
     fn core_rules() -> RuleSet {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../slopvac-plugin-loader/core/categories");
-        let sources: Vec<(PathBuf, String)> = tracked_category_files(&dir)
+        let sources: Vec<(PathBuf, String)> = tracked_category_files(Checkout::Own, &dir)
             .into_iter()
             .map(|f| {
                 let path = dir.join(f);
@@ -244,10 +274,10 @@ mod accuracy {
     /// The files git tracks under `pathspec`, relative to `cwd`. Untracked files never reach
     /// the run, so a stray file cannot change a count under an unchanged commit. The record
     /// path and the compare path read this same set.
-    fn tracked_files(cwd: &Path, pathspec: &str) -> Vec<PathBuf> {
-        let out = std::process::Command::new("git")
+    fn tracked_files(checkout: Checkout, cwd: &Path, pathspec: &str) -> Vec<PathBuf> {
+        let out = checkout
+            .git(cwd)
             .args(["ls-files", "-z", "--", pathspec])
-            .current_dir(cwd)
             .output()
             .unwrap_or_else(|e| panic!("git ls-files: {e}"));
         assert!(out.status.success(), "git ls-files {pathspec} failed");
@@ -293,12 +323,13 @@ mod accuracy {
     /// positives, which fold into the same recall as the seeded ones. Returns the adjudicated
     /// true positives for each rule.
     fn judge_labels(
+        checkout: Checkout,
         dir: &Path,
         by_id: &BTreeMap<&str, &Found>,
         card: &mut Scorecard,
     ) -> BTreeMap<String, u64> {
         let mut positives: BTreeMap<String, u64> = BTreeMap::new();
-        let mut label_files = tracked_files(dir, "labels/rule-accuracy");
+        let mut label_files = tracked_files(checkout, dir, "labels/rule-accuracy");
         label_files.retain(|p| p.extension().is_some_and(|e| e == "jsonl"));
         label_files.sort();
         let mut rows: Vec<(LabelRow, bool)> = Vec::new();
@@ -356,7 +387,11 @@ mod accuracy {
 
     /// The committed documents of `manifest`, in manifest order. The derived and downloaded
     /// ones are not in the checkout. Each must be tracked by git under `dir/corpus`.
-    fn committed_documents<'m>(dir: &Path, manifest: &'m Value) -> Vec<&'m Value> {
+    fn committed_documents<'m>(
+        checkout: Checkout,
+        dir: &Path,
+        manifest: &'m Value,
+    ) -> Vec<&'m Value> {
         let docs: Vec<&Value> = manifest["documents"]
             .as_array()
             .unwrap()
@@ -364,7 +399,7 @@ mod accuracy {
             .filter(|d| d["committed"] == true)
             .collect();
         let tracked: std::collections::BTreeSet<PathBuf> =
-            tracked_files(dir, "corpus").into_iter().collect();
+            tracked_files(checkout, dir, "corpus").into_iter().collect();
         for d in &docs {
             let path = PathBuf::from(d["path"].as_str().unwrap());
             assert!(
@@ -402,18 +437,22 @@ mod accuracy {
     }
 
     fn measure() -> Run {
+        measure_in(Arc::new(core_rules()), Checkout::Own, &evals())
+    }
+
+    /// What `rules` measure on the eval inputs in `dir`, which `checkout` tracks: the corpus
+    /// of `manifest.json`, `defect-bank.json` and the labels.
+    fn measure_in(rules: Arc<RuleSet>, checkout: Checkout, dir: &Path) -> Run {
         // One compiled rule set serves both engines; only their settings differ.
-        let rules = Arc::new(core_rules());
         let engine = corpus_engine(Arc::clone(&rules));
         // A bank entry is a snippet with no genre of its own: it runs at the run's genre.
         let bank_engine = Engine::new_shared(vec![rules], settings()).unwrap();
-        let dir = evals();
         let manifest_bytes = std::fs::read(dir.join("manifest.json")).unwrap();
         let manifest_sha256 = format!("{:x}", Sha256::digest(&manifest_bytes));
         let manifest: Value = serde_json::from_slice(&manifest_bytes).unwrap();
 
-        let docs = committed_documents(&dir, &manifest);
-        let texts = corpus_inputs(&dir, &docs);
+        let docs = committed_documents(checkout, dir, &manifest);
+        let texts = corpus_inputs(dir, &docs);
         let findings = lint_all(&engine, &texts);
         let by_id: BTreeMap<&str, &Found> = texts
             .iter()
@@ -456,7 +495,7 @@ mod accuracy {
             );
         }
 
-        let positives = judge_labels(&dir, &by_id, &mut card);
+        let positives = judge_labels(checkout, dir, &by_id, &mut card);
         Run {
             manifest_sha256,
             card,
@@ -589,82 +628,162 @@ mod accuracy {
         (rule.to_owned(), line, text.to_owned())
     }
 
-    /// A git repository laid out as `evals/`: one committed corpus copy for each
-    /// `(source path, text)` of `entries`, and the manifest that lists them.
-    fn corpus_fixture(entries: &[(&str, &str)]) -> (tempfile::TempDir, Value) {
-        let repo = tempfile::tempdir().unwrap();
-        std::fs::create_dir(repo.path().join("corpus")).unwrap();
+    /// Run `git args` in the test repository `dir`, isolated from the caller's repository.
+    fn fixture_git(dir: &Path, args: &[&str]) -> String {
+        let out = Checkout::Fixture.git(dir).args(args).output().unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// Lay out `dir` as `evals/` and make it a git repository: one committed human corpus
+    /// copy for each `(source path, text)` of `entries`, the manifest that lists them, and an
+    /// empty defect bank.
+    fn corpus_fixture_in(dir: &Path, entries: &[(&str, &str)]) {
+        std::fs::create_dir_all(dir.join("corpus")).unwrap();
         let mut documents = Vec::new();
         for (i, (source, text)) in entries.iter().enumerate() {
             let path = format!("corpus/{i}.corpus");
-            std::fs::write(repo.path().join(&path), text).unwrap();
+            std::fs::write(dir.join(&path), text).unwrap();
             documents.push(serde_json::json!({
                 "id": format!("doc{i}"),
                 "path": path,
                 "committed": true,
+                "origin": "human",
+                "words": 4,
                 "source": {"type": "github-file", "path": source},
             }));
         }
-        for args in [&["init", "-q"][..], &["add", "corpus"]] {
-            let status = std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo.path())
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?}");
-        }
-        (repo, serde_json::json!({ "documents": documents }))
+        let manifest = serde_json::json!({ "documents": documents });
+        std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+        std::fs::write(dir.join("defect-bank.json"), r#"{"entries": []}"#).unwrap();
+        fixture_git(dir, &["init", "-q"]);
+        fixture_git(dir, &["add", "corpus"]);
     }
 
-    /// The corpus engine over one `docs-discipline.history-internal-reference` rule that
-    /// matches `refactored`. The change-comms genre turns that rule off.
-    fn history_engine() -> Engine {
+    /// One `docs-discipline.history-internal-reference` rule that matches `refactored`. The
+    /// change-comms genre turns that rule off.
+    fn history_rules() -> Arc<RuleSet> {
         use crate::common::{category, ruleset, tokens};
         let rules = [tokens(
             "history-internal-reference",
             "refactored",
             &serde_json::json!({}),
         )];
-        corpus_engine(Arc::new(ruleset(vec![category("docs-discipline", &rules)])))
+        Arc::new(ruleset(vec![category("docs-discipline", &rules)]))
     }
 
-    /// The corpus path of `measure` hands each document's upstream path to genre detection.
-    /// The same neutral Markdown is change-comms under `CHANGELOG.md`, where the genre turns
-    /// the rule off, and a finding under `guide.md`.
+    /// The human findings `measure` counts for each `(source path, text)` of `entries`, each
+    /// measured as the only document of its own corpus.
+    fn measured_findings(entries: &[(&str, &str)]) -> Vec<u64> {
+        let rules = history_rules();
+        entries
+            .iter()
+            .map(|entry| {
+                let repo = tempfile::tempdir().unwrap();
+                corpus_fixture_in(repo.path(), &[*entry]);
+                let run = measure_in(Arc::clone(&rules), Checkout::Fixture, repo.path());
+                assert_eq!(run.documents, 1);
+                run.card.rules.values().map(|r| r.human_findings).sum()
+            })
+            .collect()
+    }
+
+    /// `measure` hands each corpus document's upstream path to genre detection. The same
+    /// neutral Markdown is change-comms under `CHANGELOG.md`, where the genre turns the rule
+    /// off, and a finding under `guide.md`.
     #[test]
     fn the_upstream_path_picks_the_genre_of_a_corpus_document() {
         let text = "We refactored the parser.\n";
-        let (repo, manifest) = corpus_fixture(&[("CHANGELOG.md", text), ("guide.md", text)]);
-        let docs = committed_documents(repo.path(), &manifest);
-        let found = lint_all(&history_engine(), &corpus_inputs(repo.path(), &docs));
-        let counts: Vec<usize> = found.iter().map(Vec::len).collect();
-        assert_eq!(counts, [0, 1]);
+        let found = measured_findings(&[("CHANGELOG.md", text), ("guide.md", text)]);
+        assert_eq!(found, [0, 1]);
     }
 
-    /// A corpus document's own declaration picks its genre, as `lint` reads it: a `slopvac:`
-    /// front-matter block or an inline directive makes `guide.md` change-comms, which turns
-    /// the history rule off. The plain Markdown control under the same path reports the
-    /// finding. The harness lints every document as Markdown, so an RST declaration or
-    /// heading is not read as `lint` reads it: see the module documentation.
+    /// A corpus document's own declaration picks its genre in `measure`, as `lint` reads it:
+    /// a `slopvac:` front-matter block or an inline directive makes `guide.md` change-comms,
+    /// which turns the history rule off. The plain Markdown control under the same path
+    /// reports the finding. The harness lints every document as Markdown, so an RST
+    /// declaration or heading is not read as `lint` reads it: see the module documentation.
     #[test]
     fn a_declared_genre_reaches_the_engine_through_the_corpus_loader() {
         let body = "We refactored the parser.\n";
         let front_matter = format!("---\nslopvac: {{v: 3, genre: change-comms}}\n---\n\n{body}");
         let directive = format!("<!-- slopvac: genre=change-comms -->\n\n{body}");
-        let (repo, manifest) = corpus_fixture(&[
+        let found = measured_findings(&[
             ("guide.md", &front_matter),
             ("guide.md", &directive),
             ("guide.md", body),
         ]);
-        let docs = committed_documents(repo.path(), &manifest);
-        let reports = lint_documents(&history_engine(), &corpus_inputs(repo.path(), &docs));
-        let seen: Vec<(&str, usize)> = reports
-            .iter()
-            .map(|r| (r.genre.id.as_str(), r.findings.len()))
-            .collect();
-        assert_eq!(seen[..2], [("change-comms", 0), ("change-comms", 0)]);
-        assert_ne!(seen[2].0, "change-comms");
-        assert_eq!(seen[2].1, 1);
+        assert_eq!(found, [0, 0, 1]);
+    }
+
+    /// Where [`a_fixture_repository_leaves_the_callers_index_alone`] has its child process
+    /// build the fixture. Unset, the test does nothing.
+    const FIXTURE_CHILD_DIR: &str = "SLOPVAC_TEST_ACCURACY_FIXTURE_DIR";
+
+    /// The child of [`a_fixture_repository_leaves_the_callers_index_alone`]: it builds a
+    /// corpus fixture in the directory that [`FIXTURE_CHILD_DIR`] names and reads the
+    /// documents back.
+    #[test]
+    fn fixture_under_caller_selectors_child() {
+        let Some(dir) = std::env::var_os(FIXTURE_CHILD_DIR) else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        corpus_fixture_in(&dir, &[("guide.md", "text\n")]);
+        let manifest: Value = serde_json::from_str(&read(&dir.join("manifest.json"))).unwrap();
+        assert_eq!(
+            committed_documents(Checkout::Fixture, &dir, &manifest).len(),
+            1
+        );
+    }
+
+    /// A hook that runs the tests sets `GIT_INDEX_FILE` to the caller's index. A corpus
+    /// fixture built under it leaves that index byte for byte as it was and tracks its
+    /// corpus in its own index.
+    #[test]
+    fn a_fixture_repository_leaves_the_callers_index_alone() {
+        let scratch = tempfile::tempdir().unwrap();
+        let caller = scratch.path().join("caller");
+        std::fs::create_dir(&caller).unwrap();
+        std::fs::write(caller.join("kept.txt"), "kept\n").unwrap();
+        fixture_git(&caller, &["init", "-q"]);
+        fixture_git(&caller, &["add", "kept.txt"]);
+        let index = caller.join(".git/index");
+        let before = std::fs::read(&index).unwrap();
+
+        let fixture = scratch.path().join("fixture");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "accuracy::accuracy::fixture_under_caller_selectors_child",
+                "--nocapture",
+            ])
+            .env("GIT_INDEX_FILE", &index)
+            .env(FIXTURE_CHILD_DIR, &fixture)
+            .output()
+            .unwrap();
+        let shown = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{shown}");
+        assert!(shown.contains("1 passed"), "the child ran: {shown}");
+
+        assert!(
+            std::fs::read(&index).unwrap() == before,
+            "the caller's index changed"
+        );
+        assert_eq!(
+            fixture_git(&fixture, &["ls-files", "--", "corpus"])
+                .lines()
+                .collect::<Vec<_>>(),
+            ["corpus/0.corpus"]
+        );
     }
 
     /// Two findings of one rule on one line pair with two rows, one each, so neither row
@@ -697,21 +816,14 @@ mod accuracy {
     #[test]
     fn only_git_tracked_files_are_listed() {
         let repo = tempfile::tempdir().unwrap();
-        let run = |args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo.path())
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?}");
-        };
+        let run = |args: &[&str]| fixture_git(repo.path(), args);
         run(&["init", "-q"]);
         std::fs::create_dir(repo.path().join("labels")).unwrap();
         std::fs::write(repo.path().join("labels/tracked.jsonl"), "{}\n").unwrap();
         std::fs::write(repo.path().join("labels/stray.jsonl"), "{}\n").unwrap();
         run(&["add", "labels/tracked.jsonl"]);
         assert_eq!(
-            tracked_files(repo.path(), "labels"),
+            tracked_files(Checkout::Fixture, repo.path(), "labels"),
             [PathBuf::from("labels/tracked.jsonl")]
         );
     }
@@ -721,14 +833,7 @@ mod accuracy {
     #[test]
     fn an_untracked_rule_file_is_not_loaded() {
         let repo = tempfile::tempdir().unwrap();
-        let run = |args: &[&str]| {
-            let status = std::process::Command::new("git")
-                .args(args)
-                .current_dir(repo.path())
-                .status()
-                .unwrap();
-            assert!(status.success(), "git {args:?}");
-        };
+        let run = |args: &[&str]| fixture_git(repo.path(), args);
         run(&["init", "-q"]);
         std::fs::create_dir(repo.path().join("nested")).unwrap();
         for name in ["a.json", "stray.json", "notes.txt", "nested/inner.json"] {
@@ -736,7 +841,7 @@ mod accuracy {
         }
         run(&["add", "a.json", "notes.txt", "nested/inner.json"]);
         assert_eq!(
-            tracked_category_files(repo.path()),
+            tracked_category_files(Checkout::Fixture, repo.path()),
             [PathBuf::from("a.json")]
         );
     }
