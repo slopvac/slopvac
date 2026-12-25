@@ -488,9 +488,9 @@ fn a_rust_fix_edits_only_what_rustc_reads_as_a_comment(
     assert_eq!((text.as_str(), applied, offered), (expected, 1, 1));
 }
 
-/// When the whole-file checks of a Go file run out, the file keeps every byte: no fix
-/// applies, not even one that a check passed before the budget ran out. Every fix but the
-/// first makes a `//go:noinline` directive, which fails its check.
+/// When the whole-file checks of a fix run on a Go file run out, the file keeps every byte:
+/// no fix applies, not even one that a check passed before the budget ran out. Every fix but
+/// the first makes a `//go:noinline` directive, which fails its check.
 #[test]
 fn a_file_whose_checks_run_out_keeps_every_byte() {
     let source = std::iter::once("package p\n\n// leverage\n".to_owned())
@@ -514,10 +514,27 @@ fn a_file_whose_checks_run_out_keeps_every_byte() {
     assert_eq!(report.applied, 0);
     assert!(report.unverified > 0, "{}", report.unverified);
 
-    // The report path drops every fix of the file as well.
-    let harness = engine(&[swap_rule(&json!({"leverage": "use", "harness": "go:noinline"}))]);
-    let (text, applied, offered, found) = fix_with(&harness, Language::Go, &source);
-    assert_eq!((text.as_str(), applied, offered, found), (source.as_str(), 0, 0, 201));
+}
+
+/// The report drops every fix of a file whose checks run out, the ones of an earlier round
+/// too, so `--fix` keeps every byte. Two rules match each `harness`: the first rule's fixes
+/// pass in the first round, and the second rule's, which overlap them, make a directive and
+/// fail in the next round until the budget runs out.
+#[test]
+fn a_report_whose_checks_run_out_offers_no_fix() {
+    let source = std::iter::once("package p\n\n".to_owned())
+        .chain((0..200).map(|i| format!("//harness\nvar v{i} = {i}\n")))
+        .collect::<String>();
+    let swap = |id: &str, to: &str| {
+        rule(
+            id,
+            &json!({"kind": "substitution", "substitutions": {"harness": to}}),
+            &json!({}),
+        )
+    };
+    let e = engine(&[swap("a", "use"), swap("b", "go:noinline")]);
+    let (text, applied, offered, found) = fix_with(&e, Language::Go, &source);
+    assert_eq!((text.as_str(), applied, offered, found), (source.as_str(), 0, 0, 400));
 }
 
 /// Two fixes whose edits overlap can each be reported, as each holds on its own, but a fix
