@@ -706,7 +706,7 @@
     }
   },
   "prose-discipline.phrasal-verb": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"unpack\" alone when it unpacks an archive or a file.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"unpack\" alone when it unpacks an archive or a file. The owner's rule review (2026-12-24, rule 228) sets the rule text.",
     "match_fields": {
       "substitutions": {
         "source_sha256": "5aaef67a0aef76d30f882dbd067e276142b934328c4fba07effb1fb487bc739e",
@@ -741,12 +741,82 @@
           "\\bunpack(?:s|ing)?\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain"
         }
       }
+    },
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an idiomatic phrasal verb."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A phrasal verb such as `spin up` or `reach out` means something its parts do not. Non-native readers and machine translation often misread it, and the plain verb is as short."
+      },
+      "message": {
+        "source_sha256": "07990e73441a5b9c648db89b58f779443f44ae62c7344db7cd61fa33fd9948fd",
+        "value": "phrasal verb: {match} -- its idiomatic meaning is easy to misread. Use \"{replacement}\"."
+      },
+      "examples": {
+        "source_sha256": "b3a317202394942e772c85c10b4ab661433e2a6c1bda48dd68349b83c628d2dd",
+        "value": [
+          {
+            "bad": "Before you migrate, spin up a replica.",
+            "good": "Before you migrate, start a replica."
+          },
+          {
+            "bad": "The release lead reached out to the maintainers.",
+            "good": "The release lead asked the maintainers."
+          },
+          {
+            "bad": "The guide unpacks the retry logic.",
+            "good": "The guide explains the retry logic."
+          },
+          {
+            "bad": "Kick off the build after the merge.",
+            "good": "Start the build after the merge."
+          }
+        ]
+      }
     }
   },
   "prose-discipline.hedged-hedge": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips an actor-subject \"may\" and the stock \"may serve some\" shapes.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips an actor-subject \"may\" and the stock \"may serve some\" shapes. The owner's rule review (2026-12-24, rule 234) sets the rule text.",
     "source_pattern_sha256": "7748025ea91934f6332987144eea318b35e37ede5548620afb40df0e50f220bc",
-    "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])"
+    "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a hedge wrapped around a vague quantifier."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A modal wrapped around a vague quantifier (`may help reduce some of the`) hedges twice. The claim cannot be wrong and so tells the reader nothing."
+      },
+      "message": {
+        "source_sha256": "ae3273efb002a897f00621cbba805564372c0106aa20a1a7adb20134a5762bd0",
+        "value": "hedged hedge: {match} -- a claim that cannot be wrong says nothing. Keep at most one hedge, or state what changes."
+      },
+      "examples": {
+        "source_sha256": "b021a9cdd402e353f339d3b81a44ccf56dd21e84af2335cfe1ebceb2482f34e4",
+        "value": [
+          {
+            "bad": "This could potentially help reduce some of the noise in certain cases.",
+            "good": "This removes the 12 findings that fired on code comments."
+          },
+          {
+            "bad": "The flag may help avoid certain failures.",
+            "good": "The flag skips the retry path, so a 429 fails at once."
+          },
+          {
+            "bad": "It could improve many of the builds.",
+            "good": "It halves build time for projects with more than 50 crates."
+          },
+          {
+            "bad": "In some cases the retry hides the error.",
+            "good": "The retry hides the error when the second attempt succeeds."
+          }
+        ]
+      }
+    }
   },
   "prose-inclusive.device-assumption": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"hover over\" alone when a finding or a position is the object. The owner's rule review (2026-12-24, rule 132) sets the rule text.",
@@ -1148,7 +1218,7 @@
     }
   },
   "prose-discipline.marketing-lexicon": {
-    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6). The owner's rule review (2026-12-24, rule 230) sets the rule text.",
     "match_fields": {
       "tokens": {
         "source_sha256": "667b7fbcc4d5b36aa8b419e722d7c3c7be5e422f8b3909a87ac93187dbeb3b06",
@@ -1192,6 +1262,41 @@
           "unleashing",
           "empowered",
           "empowering"
+        ]
+      }
+    },
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a word from advertising."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A word from advertising signals selling, and the reader discounts the sentence around it."
+      },
+      "message": {
+        "source_sha256": "af5a3edc63545fbc8ea92069c10b1fa267c6a828ca01cbbc816be587968b9b14",
+        "value": "marketing lexicon: {match} -- a word from advertising signals selling, and the reader discounts the sentence around it. State the measurable fact."
+      },
+      "examples": {
+        "source_sha256": "026606ade23db03d64951d3925f4b69d5cc3be993f9994277d982a846b238582",
+        "value": [
+          {
+            "bad": "A turnkey, future-proof deployment story.",
+            "good": "Deploys with one command. Kubernetes 1.28 and later is supported."
+          },
+          {
+            "bad": "The tool makes setup effortless.",
+            "good": "Setup takes three commands."
+          },
+          {
+            "bad": "A rock-solid parser with blazing speed.",
+            "good": "The parser reads 10 MB of JSON per second."
+          },
+          {
+            "bad": "Unleash your team's potential.",
+            "good": "The dashboard lists each team's open reviews."
+          }
         ]
       }
     }
@@ -1519,9 +1624,44 @@
     }
   },
   "docs-discipline.status-language": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a plan label that names its target (\"Planned for 2.4:\"), the shape the vaporware-description fix asks for, only at the start of a sentence or list item, where a label sits (slopvac-sc49.8, rules 144 and 238).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a plan label that names its target (\"Planned for 2.4:\"), the shape the vaporware-description fix asks for, only at the start of a sentence or list item, where a label sits (slopvac-sc49.8, rules 144 and 238). The owner's rule review (2026-12-24, rule 238) sets the rule text.",
     "source_pattern_sha256": "a77a417b60ff51169f8d0bf4c36a40db4b156cfb602061003aadff9cc71c8511",
-    "pattern": "\\b(under construction|work[- ]in[- ]progress|WIP|coming soon|Draft(?!\\s+(?-i:a|an|the|your)\\b)|being (specified|designed|implemented|built)|not yet (implemented|supported|available)|will (eventually|later|soon)\\b|to be (implemented|defined|determined)|TBD|TODO|for now|at the moment|currently(?! (running|active|open|connected|executing|loaded|mounted))|as of (now|writing|today)|planned(?!(?:(?<=^planned)|(?<=\\nplanned)|(?<=[.!?:]\\splanned)|(?<=[-*+]\\splanned))\\s+for\\s+v?\\d+(?:\\.\\d+)*\\s*:)( for)?|on the roadmap|in (a )?future (release|version)|stay tuned)\\b"
+    "pattern": "\\b(under construction|work[- ]in[- ]progress|WIP|coming soon|Draft(?!\\s+(?-i:a|an|the|your)\\b)|being (specified|designed|implemented|built)|not yet (implemented|supported|available)|will (eventually|later|soon)\\b|to be (implemented|defined|determined)|TBD|TODO|for now|at the moment|currently(?! (running|active|open|connected|executing|loaded|mounted))|as of (now|writing|today)|planned(?!(?:(?<=^planned)|(?<=\\nplanned)|(?<=[.!?:]\\splanned)|(?<=[-*+]\\splanned))\\s+for\\s+v?\\d+(?:\\.\\d+)*\\s*:)( for)?|on the roadmap|in (a )?future (release|version)|stay tuned)\\b",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a status word that describes what the artifact is going to be."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Status words such as `coming soon` and `not yet implemented` go stale as soon as the code changes, and the reader cannot tell whether the page describes the version they run."
+      },
+      "message": {
+        "source_sha256": "64d9e58f04b29bfd840c0f3b937aa8f93d5ebd63e68f5fbf86410fdd279f9ed7",
+        "value": "status language: {match} -- it goes stale as soon as the code changes. State what the code does now."
+      },
+      "examples": {
+        "source_sha256": "e1fa940df4f4c44275a710f69c56b241c27632302557f7f26ae1e7d738c2d845",
+        "value": [
+          {
+            "bad": "The globbing flag is coming soon.",
+            "good": "The flag accepts a literal path."
+          },
+          {
+            "bad": "Support for MDX is not yet implemented.",
+            "good": "The parser reads Markdown."
+          },
+          {
+            "bad": "This page is a draft that the team still edits.",
+            "good": "Delete the sentence. When the page is ready, publish it."
+          },
+          {
+            "bad": "TODO: document the flags.",
+            "good": "The flags are `--strict` and `--quiet`."
+          }
+        ]
+      }
+    }
   },
   "prose-craft.hyphens": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a word that ends in -ly but is not an adverb (\"family-owned\", \"supply-side\", \"early-stage\", slopvac-sc49.8, rule 174). The owner's rule review (2026-12-24, rule 174) sets the rule text.",
@@ -7961,6 +8101,662 @@
           {
             "bad": "The retry loop proves its worth.",
             "good": "The retry loop recovered 40 failed runs."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-register.anthropomorphised-justification-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 222) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a component given merit in place of a checkable property."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Giving a component intent lets its value go unargued."
+      },
+      "message": {
+        "source_sha256": "57b371ec6b3e90ce741576f0ebb928362a7b1b9e0a73105d06af97a31422268e",
+        "value": "anthropomorphised justification: a component is granted merit, so its value goes unargued. Replace the merit claim with a property a reader can check."
+      },
+      "examples": {
+        "source_sha256": "800711206f8a963a80093c2509337f6f396d7c180a4b65de7fe84f5756e020c0",
+        "value": [
+          {
+            "bad": "The cache more than repays its complexity.",
+            "good": "The cache removes one network round trip per run."
+          },
+          {
+            "bad": "The lock manager justifies its existence.",
+            "good": "The lock manager keeps two workers from writing the same file."
+          },
+          {
+            "bad": "The retry wrapper has earned its place.",
+            "good": "The retry wrapper recovers 9 of 10 timeouts."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-register.disclaimed-claim-core": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 223) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an artifact that disclaims a claim."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A sentence such as `this change makes no claim about endpoint health` reports what an artifact does not claim. The reader still does not know whether anyone checked."
+      },
+      "message": {
+        "source_sha256": "d1d15553bc8aef1b2d936e7b5b64b36dd92699b5b817fb9f25e084726f4dab4f",
+        "value": "disclaimed claim: {match} -- the reader cannot tell whether anyone checked. Say who checked what, or that nobody did."
+      },
+      "examples": {
+        "source_sha256": "cf8ae15f07c686b5cb225061da500893806e488d52f0ab19c35da82a7bbe8eba",
+        "value": [
+          {
+            "bad": "This configuration change makes no claim about endpoint health.",
+            "good": "This branch does not check endpoint health."
+          },
+          {
+            "bad": "Publication does not establish that the server launches on every host.",
+            "good": "This branch does not test whether the server launches."
+          },
+          {
+            "bad": "The release makes no claim about Windows support.",
+            "good": "Nobody tested the release on Windows."
+          },
+          {
+            "bad": "We ship this note without implying a fix date.",
+            "good": "The note gives no fix date."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-register.disclaimed-claim-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 224) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a paraphrased disclaimer that leaves open whether anyone checked."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A paraphrased disclaimer (`is not evidence that`) reports what an artifact does not show, and leaves the reader unsure whether anyone checked."
+      },
+      "message": {
+        "source_sha256": "d8b2876f8c5ba01c0c13b41d4de2799881ba224b3077aebc44ca5812c8e76471",
+        "value": "disclaimed claim: an artifact that disclaims a claim leaves the reader unsure whether anyone checked. Say who checked what, or that nobody did."
+      },
+      "examples": {
+        "source_sha256": "9a3aefd3a05e7bfb79e741c283f7b7cddf4e670383d4e654e9ec658155cc58d9",
+        "value": [
+          {
+            "bad": "The registry metadata is not evidence that the package installs.",
+            "good": "Nobody installed the package from the registry."
+          },
+          {
+            "bad": "These results should not be read as confirming browser support.",
+            "good": "Nobody ran the browser tests on this branch."
+          },
+          {
+            "bad": "The green build is not proof the migration works.",
+            "good": "CI does not run the migration against real data."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.competing-actor-terms": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 225) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for two or more terms for one actor."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Two terms for one subject make the reader ask whether two subjects exist."
+      },
+      "message": {
+        "source_sha256": "a2d04b45d60a86970c92b6fee913e8c1c33ac4e71280f9fa648b57dbc24190bf",
+        "value": "competing actor terms: two terms may name one subject, and the reader asks whether two subjects exist. Pick one term, or define the difference at first use."
+      },
+      "examples": {
+        "source_sha256": "7c3f405d7f07d2a0f72aa1572c903c41151802a157926d70092fdb20449f60e3",
+        "value": [
+          {
+            "bad": "The user submits a job. The customer receives a token. The client then polls for the result.",
+            "good": "The user submits a job, receives a token, and polls for the result."
+          },
+          {
+            "bad": "The caller opens a connection. The consumer must close it.",
+            "good": "The caller opens the connection and must close it."
+          },
+          {
+            "bad": "The developer writes a plugin. The integrator installs it. The author tests it.",
+            "good": "The developer writes a plugin, installs it and tests it."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.frozen-verb": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 226) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a verb plus a noun that freeze one action."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A general-purpose verb plus a noun freezes the action, and the plain verb says it in fewer words."
+      },
+      "message": {
+        "source_sha256": "9fdadb6692c475a98b2b3607e2ce6442656154b368ca2dd4a20711ca13a1c7a9",
+        "value": "frozen verb: {match} -- the noun freezes the action and costs extra words. Use the plain verb."
+      },
+      "examples": {
+        "source_sha256": "41165e816d479eec1eb33de6c4f3f3575d30b0e0e503ebbc594b83c7a4efb8da",
+        "value": [
+          {
+            "bad": "The runner performs an analysis of the coverage report.",
+            "good": "The runner analyzes the coverage report."
+          },
+          {
+            "bad": "Conduct an investigation of the failing shard.",
+            "good": "Investigate the failing shard."
+          },
+          {
+            "bad": "The hook provides validation of the payload.",
+            "good": "The hook validates the payload."
+          },
+          {
+            "bad": "Make a decision on the vendor.",
+            "good": "Choose the vendor."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.run-on": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 227) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence that stitches more than three clauses together."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A sentence that stitches many ideas together makes the reader hold all of them at once."
+      },
+      "message": {
+        "source_sha256": "3d7ccb713c3f863328ab286acd08441a9adb9fd2e8373d96cba8cfbab45c1587",
+        "value": "run-on: {match} clause boundaries, over {replacement} -- the reader holds every idea at once. Split it at the boundary that carries the least shared context."
+      },
+      "examples": {
+        "source_sha256": "cb3c67c6fb55b5311033285ebf35d521f5942eeedb123988a9fb51f8a67ad336",
+        "value": [
+          {
+            "bad": "The parser reads the file, and it normalizes the paths, then it emits the report, but it skips any entry that fails validation, which the caller must handle separately.",
+            "good": "The parser reads the file and normalizes the paths. It emits the report and skips any entry that fails validation. The caller handles those entries separately."
+          },
+          {
+            "bad": "The loader reads the lockfile, so it knows the versions, and it fetches each package, but it skips cached ones, because the cache is trusted, and it then writes the manifest.",
+            "good": "The loader reads the lockfile to learn the versions. It fetches each package that is not cached. It then writes the manifest."
+          },
+          {
+            "bad": "The gate runs the checks, and it collects the findings, but it hides the warnings, so the report stays short, and the reviewer sees only errors.",
+            "good": "The gate runs the checks and collects the findings. It hides the warnings, so the report stays short. The reviewer sees only errors."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.marketing-register": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 229) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a passage that sells and gives no measurable claim."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A passage that sells gives the reader claims they cannot measure."
+      },
+      "message": {
+        "source_sha256": "470020f68563df13e40f166e81fb5ca4e0f66c7e4493c3204f81f127fc937a91",
+        "value": "marketing register: the passage sells and gives the reader claims they cannot measure. State what the artifact does and what a reader can measure."
+      },
+      "examples": {
+        "source_sha256": "5917350b6b97a9a5b9e7ceba9481d6804e54fa1b8f2aae0f5c47bc418144cf99",
+        "value": [
+          {
+            "bad": "Built for teams who care about quality, our approach gives you confidence at every step of the pipeline.",
+            "good": "The gate blocks a merge when coverage drops below 80%."
+          },
+          {
+            "bad": "Designed from the ground up for the modern developer workflow.",
+            "good": "Runs as a pre-commit hook and a GitHub Action."
+          },
+          {
+            "bad": "A powerful platform that scales with your needs.",
+            "good": "Handles 5,000 requests per second on one node."
+          },
+          {
+            "bad": "Experience the difference of intelligent automation.",
+            "good": "The bot closes stale issues after 60 days."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.overloaded-sentence": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 231) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a sentence that carries more than one idea."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A sentence with two ideas makes the reader start holding a second thing before the first is settled."
+      },
+      "message": {
+        "source_sha256": "95b6b3c53d5573ac7176711afe94af187f777f1a4fb5174eada78191a1e4449c",
+        "value": "overloaded sentence: the sentence carries more than one idea, and the reader holds a second thing before the first is settled. Split it where the new idea starts."
+      },
+      "examples": {
+        "source_sha256": "1d9bc1716b511410c18d87683c2d305b5e8560bb29cd40e2ca445bea43aaedb7",
+        "value": [
+          {
+            "bad": "The parser reads the manifest and the resolver walks the dependency graph.",
+            "good": "The parser reads the manifest. The resolver then walks the dependency graph."
+          },
+          {
+            "bad": "Because the cache is keyed by content the migration must run first, and the index rebuild depends on it, so plan for downtime.",
+            "good": "The cache uses the content as its key, so the migration must run first. The index rebuild depends on the migration. Plan for downtime."
+          },
+          {
+            "bad": "We deleted the retry path, which nobody used, and simplified the client.",
+            "good": "The team deleted the retry path. Nobody used it. The client has fewer branches now."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.hedged-into-uselessness": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 232) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a document that hedges its claims until it asserts nothing."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A document that hedges every claim asserts nothing the reader can act on."
+      },
+      "message": {
+        "source_sha256": "ed1805e33c9cbf6b374d45514346c515a2cc06074ee0c90609f64bb524b3e57d",
+        "value": "hedged into uselessness: the document hedges its claims until it asserts nothing. Take the position the evidence supports."
+      },
+      "examples": {
+        "source_sha256": "088ed38962cdf5984b04dc895d93ff7303797ece9c3c523584163b2621a8a61c",
+        "value": [
+          {
+            "bad": "The cache may improve response time in some workloads, though results can vary and it might increase memory use depending on configuration.",
+            "good": "The cache cuts median response time by 40% on repeated prompts. It holds entries in memory, so budget 200 MB per 10,000 entries."
+          },
+          {
+            "bad": "You should probably consider using the strict profile for reference material, although the normal profile may also be suitable in many cases.",
+            "good": "Use the strict profile for reference material."
+          },
+          {
+            "bad": "This could potentially help in some cases.",
+            "good": "Caching cuts build time when the lockfile is unchanged."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.bidirectional-hedge": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 233) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence whose two hedges cancel."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Hedges in both directions cancel, and the reader learns neither the direction nor the size."
+      },
+      "message": {
+        "source_sha256": "4afe3da8d522674a1e9d881bed6a508ff08991245096afacd8c0a874597ceef5",
+        "value": "bidirectional hedge: {match} -- the two hedges cancel, and the reader learns neither the direction nor the size. State which one the evidence supports."
+      },
+      "examples": {
+        "source_sha256": "10b4e216806afb4df0fd68c89f5b5914e650af6793e086511754bc1d8486cbc6",
+        "value": [
+          {
+            "bad": "The cache may improve response time, though it might also increase memory use.",
+            "good": "The cache cuts median response time by 40% and holds 200 MB per 10,000 entries."
+          },
+          {
+            "bad": "Batching can reduce cost, but it may equally add latency.",
+            "good": "Batching cuts cost by 30% and adds one second of latency."
+          },
+          {
+            "bad": "Retries should help, although they can also hide bugs.",
+            "good": "Retries recover 9 of 10 timeouts, and the log records each retry."
+          },
+          {
+            "bad": "Compression tends to shrink files, while it sometimes slows writes.",
+            "good": "Compression shrinks files by 60% and doubles the write time."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.negative-guarantee-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 235) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a promise about what a component never does, with nothing named that enforces it."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A promise about an action a component skips is checkable only when the text names what enforces it."
+      },
+      "message": {
+        "source_sha256": "869d03a1852d110d4525232bdb04baed8548b7ddc29e0241960c70774d111342",
+        "value": "negative guarantee: a promise about what a component never does names nothing that stops the action. State what it does, and name the hook, test or permission that enforces the limit."
+      },
+      "examples": {
+        "source_sha256": "766c9ef1c8adeb40c06b377c6876fb5c3d443bf9a2288b770c0c4ec316e42b75",
+        "value": [
+          {
+            "bad": "The release agent never merges a pull request. It never pushes a tag before the release gate resolves. It runs no deploy step on its own.",
+            "good": "A maintainer merges the release pull request, and branch protection rejects the agent's token on `main`. CI pushes the tag after the release gate resolves."
+          },
+          {
+            "bad": "The sync tool itself never creates a branch, a tag, a release, or a webhook.",
+            "good": "The sync tool writes one file, `.sync/state.json`."
+          },
+          {
+            "bad": "The bot never deletes a user's data.",
+            "good": "The bot runs with a read-only database role, so a delete fails."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.bare-quantifier-with-figure-available": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 236) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a quantifier where the document holds the number."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A quantifier such as `most` or `many` where the figure is known hides information the reader would use to judge scale."
+      },
+      "message": {
+        "source_sha256": "0b897a35e459670e04e70b523887a0a6cdc5dbc8cce247e023896e95370e7594",
+        "value": "bare quantifier: a quantifier stands where the figure was available. Give the number, or say why the set is unmeasured."
+      },
+      "examples": {
+        "source_sha256": "9b329765c56ec0aaed19796e072ace66ce17cf4ed3e9a2ae052aa49c937647eb",
+        "value": [
+          {
+            "bad": "Most requests are cached.",
+            "good": "The cache serves 94% of requests."
+          },
+          {
+            "bad": "The parser handles many formats.",
+            "good": "The parser handles XISF, FITS and TIFF."
+          },
+          {
+            "bad": "Some tests need a live database.",
+            "good": "The four integration tests need a live database."
+          },
+          {
+            "bad": "The loader usually finishes quickly.",
+            "good": "The loader finishes in under 2 s for 95% of runs."
+          }
+        ]
+      }
+    }
+  },
+  "prose-discipline.no-longer-change-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 237) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a sentence that narrates a change from an earlier behavior."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`No longer` narrates a change from an earlier release, so the page describes the delta where the reader came for the current behavior."
+      },
+      "message": {
+        "source_sha256": "763ff29d3ded02bfc94006b7c88f6eae5dd457a4fd6bf9738b91156998005129",
+        "value": "no longer: the phrase narrates a change, and the reader came for the current behavior. State what the artifact does now."
+      },
+      "examples": {
+        "source_sha256": "5364876d780aaab3906d8f9f01226813f2f0a2d05f2a6b85748e079493ac4569",
+        "value": [
+          {
+            "bad": "The importer no longer tolerates trailing commas.",
+            "good": "The importer rejects trailing commas."
+          },
+          {
+            "bad": "Tokens no longer expire after a day.",
+            "good": "Tokens expire after seven days."
+          },
+          {
+            "bad": "The CLI no longer needs Python.",
+            "good": "The CLI is a single static binary."
+          },
+          {
+            "bad": "The cache no longer stores secrets.",
+            "good": "The cache stores hashes only."
+          }
+        ]
+      }
+    }
+  },
+  "docs-discipline.history-narration": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 239) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence that narrates a change from an earlier version."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A delta in a doc body describes the past, and the reader came for the current behavior."
+      },
+      "message": {
+        "source_sha256": "c1f939988b1f28663874c1487ad8a63fb86cb64660e229d0e89232068268a2d3",
+        "value": "history narration: {match} -- a delta describes the past, and the reader came for the current behavior. A changelog or release note carries the delta."
+      },
+      "examples": {
+        "source_sha256": "0ad4f9b59b4b5c44bbcd17e34b67badd2ff932aeceff4af31ee71117dce2e1d3",
+        "value": [
+          {
+            "bad": "The loader was previously named the resolver.",
+            "good": "The loader resolves paths."
+          },
+          {
+            "bad": "The config format used to be YAML.",
+            "good": "The config format is TOML."
+          },
+          {
+            "bad": "We switched from polling to events.",
+            "good": "The loader listens for file events."
+          },
+          {
+            "bad": "The flag was renamed from --fast to --quick.",
+            "good": "The flag is `--quick`."
+          }
+        ]
+      }
+    }
+  },
+  "docs-discipline.no-longer-change": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 240) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags `no longer` that narrates a change."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`No longer` before a change verb describes the old behavior, and the reader came for the current one."
+      },
+      "message": {
+        "source_sha256": "2b667d5457355c34c926ad5ec6a3ded314dd67308283ca91d8b119401d8d5c64",
+        "value": "history narration: {match} -- the phrase describes the old behavior, and the reader came for the current one. State what the artifact does now."
+      },
+      "examples": {
+        "source_sha256": "e5746d0eefc10db5e752e46bc71632d8fbaa5e314355a875024555d3bff33f38",
+        "value": [
+          {
+            "bad": "The loader no longer supports globs.",
+            "good": "The loader accepts literal paths only."
+          },
+          {
+            "bad": "The flag is no longer required.",
+            "good": "The flag is optional."
+          },
+          {
+            "bad": "The importer no longer reads the cache.",
+            "good": "The importer reads each file from disk."
+          },
+          {
+            "bad": "The CLI no longer requires a token.",
+            "good": "The CLI runs without a token."
+          }
+        ]
+      }
+    }
+  },
+  "docs-discipline.internal-refs": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 241) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a pointer to an internal document."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A pointer to an internal spec or process is something the consumer cannot open or act on."
+      },
+      "message": {
+        "source_sha256": "515381a45b0e1682bc1bb6ab165c056c84bcf4183549e0e9654270d6441ae2c6",
+        "value": "internal reference: {match} -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer."
+      },
+      "examples": {
+        "source_sha256": "664d6dc6e5eed2ac255723bdbc39286e08d0a23af754f7046e1477d3567276c0",
+        "value": [
+          {
+            "bad": "The threshold is set per the spec in specs/004.",
+            "good": "The threshold is 34 words."
+          },
+          {
+            "bad": "The ADRs record the cache design.",
+            "good": "The cache holds one entry per path."
+          },
+          {
+            "bad": "The behavior mirrors the sync package.",
+            "good": "The loader reads the same lockfile format as the sync tool."
+          },
+          {
+            "bad": "This follows the design document.",
+            "good": "The loader reads each file once."
+          }
+        ]
+      }
+    }
+  },
+  "docs-discipline.history-internal-reference": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 242) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a commit, PR or ticket pointer in a doc body."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A commit SHA or ticket ID tells how the code got here, which the reader of the released artifact cannot act on."
+      },
+      "message": {
+        "source_sha256": "212018c9d3bffe1b0cf40d3e6033ab2f3d3ce867f3c3a8238457d54699a7f6ff",
+        "value": "internal history reference: {match} -- the origin of the code is not something the reader of the released artifact can act on. State the behavior."
+      },
+      "examples": {
+        "source_sha256": "6e86fe8b416a190b2e5281b2361e924b3de2489b89d6f2a06426fd40173ab1ae",
+        "value": [
+          {
+            "bad": "The retry loop landed in commit 3f9a2c1 after the outage.",
+            "good": "The retry loop waits between attempts."
+          },
+          {
+            "bad": "Timeouts apply to every call (PR 482).",
+            "good": "Timeouts apply to every call."
+          },
+          {
+            "bad": "The cache key changed because of PLAT-1042.",
+            "good": "The cache key includes the tenant ID."
+          },
+          {
+            "bad": "We refactored the loader to read from the config table.",
+            "good": "The loader reads from the config table."
+          }
+        ]
+      }
+    }
+  },
+  "ai-residue.chat-leakage": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 243) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags text left over from a chat session."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A cutoff disclaimer or a tool citation token is residue of the generating session, and it shows the page was not read before it shipped."
+      },
+      "message": {
+        "source_sha256": "8dd828ea7ee45ab489675092bcf928d00a326d3697a1065bfeed0705beff5230",
+        "value": "chat-session leakage: {match} -- it is residue of the generating session and shows the page was not read. Delete it, then re-read the surrounding prose."
+      },
+      "examples": {
+        "source_sha256": "6081e1fc8c2bcc2ca8afb0bbdfe1b17952855d2c76813bcfdf9e3c92dad55a72",
+        "value": [
+          {
+            "bad": "As of my last update, the loader retried twice.",
+            "good": "The loader retries twice."
+          },
+          {
+            "bad": "As a large language model, I cannot browse the internet.",
+            "good": "The loader reads local files only."
+          },
+          {
+            "bad": "The loader retries twice. I hope this helps.",
+            "good": "The loader retries twice."
+          },
+          {
+            "bad": "The cache expires after an hour [cite: 3].",
+            "good": "The cache expires after an hour."
           }
         ]
       }

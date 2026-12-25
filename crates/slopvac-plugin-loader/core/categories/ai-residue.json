@@ -13,7 +13,9 @@
     {
       "id": "chat-leakage",
       "name": "Delete chat-session leakage",
-      "message": "chat-session leakage: {match} -- delete it, then audit the surrounding prose",
+      "message": "chat-session leakage: {match} -- it is residue of the generating session and shows the page was not read. Delete it, then re-read the surrounding prose.",
+      "what": "Flags text left over from a chat session.",
+      "why": "A cutoff disclaimer or a tool citation token is residue of the generating session, and it shows the page was not read before it shipped.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -34,7 +36,15 @@
         },
         {
           "bad": "As a large language model, I cannot browse the internet.",
-          "good": "The documentation describes the supported behaviour."
+          "good": "The loader reads local files only."
+        },
+        {
+          "bad": "The loader retries twice. I hope this helps.",
+          "good": "The loader retries twice."
+        },
+        {
+          "bad": "The cache expires after an hour [cite: 3].",
+          "good": "The cache expires after an hour."
         }
       ],
       "fix": "Delete the artifact, then re-read the surrounding paragraphs, which came from the same session.",

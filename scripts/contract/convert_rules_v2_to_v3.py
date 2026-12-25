@@ -823,6 +823,50 @@ FIX_OVERRIDES = {
         "Name the human. Where no specific person fits, use \"you\" and put the reader in the seat.",
         "Name the human. Where no specific person fits, use `you` and put the reader in the seat. A component that acts, such as a parser, stays.",
     ),
+    "ai-tells-register.disclaimed-claim-core": (
+        "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+        "Name the check and its result, such as `This branch does not test X`, or delete the sentence.",
+    ),
+    "ai-tells-register.disclaimed-claim-remainder": (
+        "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+        "Name the check and its result, such as `This branch does not test X`, or delete the sentence. A component contract stays.",
+    ),
+    "prose-discipline.phrasal-verb": (
+        "Replace with the plain verb the list names.",
+        "Replace it with the plain verb the list names. Names of real operations such as `set up` and `log in` stay.",
+    ),
+    "prose-discipline.hedged-hedge": (
+        "Delete the hedging verbs and the quantifier, then name what actually changes.",
+        "Delete the hedging verbs and the quantifier, then name what changes.",
+    ),
+    "prose-discipline.bare-quantifier-with-figure-available": (
+        "Replace the quantifier with the figure. Where the set is genuinely unmeasured, say so and name why.",
+        "Replace the quantifier with the figure or the list. Where the set is unmeasured, say so and why.",
+    ),
+    "prose-discipline.no-longer-change-remainder": (
+        "State the current behaviour; move the delta to a changelog or release note.",
+        "State the current behavior. Move the delta to a changelog or release note. Runtime state such as `the run is no longer live` stays.",
+    ),
+    "docs-discipline.status-language": (
+        "Delete the passage, or state the behaviour the code has now.",
+        "Delete the passage, or state the behavior the code has now. A plan belongs in a roadmap or a change note with its target.",
+    ),
+    "docs-discipline.history-narration": (
+        "Delete the delta; a changelog or release note carries it.",
+        "Delete the delta. A changelog or release note carries it.",
+    ),
+    "docs-discipline.no-longer-change": (
+        "State the current behaviour; a changelog or release note carries the delta.",
+        "State the current behavior. A changelog or release note carries the delta.",
+    ),
+    "docs-discipline.internal-refs": (
+        "State the behaviour; drop the pointer to internal process.",
+        "State the behavior and drop the pointer to internal process.",
+    ),
+    "docs-discipline.history-internal-reference": (
+        "State the behaviour. Move the commit, PR or ticket pointer to the change note or the tracker.",
+        "State the behavior. Move the commit, PR or ticket pointer to the change note or the tracker.",
+    ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note

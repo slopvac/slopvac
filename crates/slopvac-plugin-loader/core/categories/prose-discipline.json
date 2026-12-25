@@ -19,7 +19,9 @@
     {
       "id": "competing-actor-terms",
       "name": "Pick one term for one subject",
-      "message": "Two or more terms name what may be the same subject. Pick one and use it everywhere, or state the distinction at first use.",
+      "message": "competing actor terms: two terms may name one subject, and the reader asks whether two subjects exist. Pick one term, or define the difference at first use.",
+      "what": "Checks for two or more terms for one actor.",
+      "why": "Two terms for one subject make the reader ask whether two subjects exist.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -29,12 +31,15 @@
       "examples": [
         {
           "bad": "The user submits a job. The customer receives a token. The client then polls for the result.",
-          "good": "The user submits a job, receives a token, and polls for the result.",
-          "note": "Three terms, one actor. The fix is one term, not three synonyms."
+          "good": "The user submits a job, receives a token, and polls for the result."
         },
         {
           "bad": "The caller opens a connection. The consumer must close it.",
           "good": "The caller opens the connection and must close it."
+        },
+        {
+          "bad": "The developer writes a plugin. The integrator installs it. The author tests it.",
+          "good": "The developer writes a plugin, installs it and tests it."
         }
       ],
       "fix": "Choose the narrowest accurate term, replace every other, and define the distinction at first use only when two subjects genuinely differ.",
@@ -49,7 +54,9 @@
     {
       "id": "frozen-verb",
       "name": "Put the action in the verb",
-      "message": "\"{match}\" freezes the action in a noun. Use the plain verb.",
+      "message": "frozen verb: {match} -- the noun freezes the action and costs extra words. Use the plain verb.",
+      "what": "Flags a verb plus a noun that freeze one action.",
+      "why": "A general-purpose verb plus a noun freezes the action, and the plain verb says it in fewer words.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -93,12 +100,8 @@
           "good": "The hook validates the payload."
         },
         {
-          "bad": "The docs provide an explanation of each flag, with migration notes.",
-          "good": "The docs explain each flag and provide migration notes."
-        },
-        {
-          "bad": "Reviewers make a recommendation, then provide guidance on the fix.",
-          "good": "Reviewers recommend a change, then provide guidance on the fix."
+          "bad": "Make a decision on the vendor.",
+          "good": "Choose the vendor."
         }
       ],
       "fix": "Promote the noun to a finite verb and delete the general-purpose verb and its article.",
@@ -114,7 +117,9 @@
     {
       "id": "run-on",
       "name": "Split the run-on",
-      "message": "This sentence stitches {match} independent ideas together; the limit is {replacement}. Split it.",
+      "message": "run-on: {match} clause boundaries, over {replacement} -- the reader holds every idea at once. Split it at the boundary that carries the least shared context.",
+      "what": "Flags a sentence that stitches more than three clauses together.",
+      "why": "A sentence that stitches many ideas together makes the reader hold all of them at once.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -140,8 +145,16 @@
       ],
       "examples": [
         {
-          "bad": "The parser reads the file, and it normalizes the paths; then it emits the report, but it skips any entry that fails validation, which the caller must handle separately.",
-          "good": "The parser reads the file and normalizes the paths. It emits the report and skips any entry that fails validation. The caller handles those separately."
+          "bad": "The parser reads the file, and it normalizes the paths, then it emits the report, but it skips any entry that fails validation, which the caller must handle separately.",
+          "good": "The parser reads the file and normalizes the paths. It emits the report and skips any entry that fails validation. The caller handles those entries separately."
+        },
+        {
+          "bad": "The loader reads the lockfile, so it knows the versions, and it fetches each package, but it skips cached ones, because the cache is trusted, and it then writes the manifest.",
+          "good": "The loader reads the lockfile to learn the versions. It fetches each package that is not cached. It then writes the manifest."
+        },
+        {
+          "bad": "The gate runs the checks, and it collects the findings, but it hides the warnings, so the report stays short, and the reviewer sees only errors.",
+          "good": "The gate runs the checks and collects the findings. It hides the warnings, so the report stays short. The reviewer sees only errors."
         }
       ],
       "fix": "Split at the clause boundary that carries the least shared context.",
@@ -156,7 +169,9 @@
     {
       "id": "phrasal-verb",
       "name": "Use the plain verb",
-      "message": "Use \"{replacement}\" rather than \"{match}\".",
+      "message": "phrasal verb: {match} -- its idiomatic meaning is easy to misread. Use \"{replacement}\".",
+      "what": "Flags an idiomatic phrasal verb.",
+      "why": "A phrasal verb such as `spin up` or `reach out` means something its parts do not. Non-native readers and machine translation often misread it, and the plain verb is as short.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -245,19 +260,23 @@
       ],
       "examples": [
         {
-          "bad": "Spin up a replica before you migrate.",
-          "good": "Start a replica before you migrate."
+          "bad": "Before you migrate, spin up a replica.",
+          "good": "Before you migrate, start a replica."
         },
         {
-          "bad": "We reached out to the maintainers.",
-          "good": "We asked the maintainers."
+          "bad": "The release lead reached out to the maintainers.",
+          "good": "The release lead asked the maintainers."
         },
         {
-          "bad": "This section unpacks the retry logic.",
-          "good": "This section explains the retry logic."
+          "bad": "The guide unpacks the retry logic.",
+          "good": "The guide explains the retry logic."
+        },
+        {
+          "bad": "Kick off the build after the merge.",
+          "good": "Start the build after the merge."
         }
       ],
-      "fix": "Replace with the plain verb the list names.",
+      "fix": "Replace it with the plain verb the list names. Names of real operations such as `set up` and `log in` stay.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -269,7 +288,9 @@
     {
       "id": "marketing-register",
       "name": "Describe, do not sell",
-      "message": "This passage sells rather than describes. State what the artifact does and what a reader can measure.",
+      "message": "marketing register: the passage sells and gives the reader claims they cannot measure. State what the artifact does and what a reader can measure.",
+      "what": "Checks for a passage that sells and gives no measurable claim.",
+      "why": "A passage that sells gives the reader claims they cannot measure.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -279,12 +300,19 @@
       "examples": [
         {
           "bad": "Built for teams who care about quality, our approach gives you confidence at every step of the pipeline.",
-          "good": "The gate blocks a merge when coverage drops below 80%.",
-          "note": "No banned adjective appears in the first version. The defect is the claim shape: nothing in it can be checked."
+          "good": "The gate blocks a merge when coverage drops below 80%."
         },
         {
           "bad": "Designed from the ground up for the modern developer workflow.",
           "good": "Runs as a pre-commit hook and a GitHub Action."
+        },
+        {
+          "bad": "A powerful platform that scales with your needs.",
+          "good": "Handles 5,000 requests per second on one node."
+        },
+        {
+          "bad": "Experience the difference of intelligent automation.",
+          "good": "The bot closes stale issues after 60 days."
         }
       ],
       "fix": "Replace each unmeasurable claim with the fact that motivated it, or delete the sentence.",
@@ -299,7 +327,9 @@
     {
       "id": "marketing-lexicon",
       "name": "Cut the marketing adjective",
-      "message": "\"{match}\" is sales register. State the measurable fact instead.",
+      "message": "marketing lexicon: {match} -- a word from advertising signals selling, and the reader discounts the sentence around it. State the measurable fact.",
+      "what": "Flags a word from advertising.",
+      "why": "A word from advertising signals selling, and the reader discounts the sentence around it.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -369,7 +399,19 @@
       "examples": [
         {
           "bad": "A turnkey, future-proof deployment story.",
-          "good": "Deploys with one command; supported on Kubernetes 1.28 and later."
+          "good": "Deploys with one command. Kubernetes 1.28 and later is supported."
+        },
+        {
+          "bad": "The tool makes setup effortless.",
+          "good": "Setup takes three commands."
+        },
+        {
+          "bad": "A rock-solid parser with blazing speed.",
+          "good": "The parser reads 10 MB of JSON per second."
+        },
+        {
+          "bad": "Unleash your team's potential.",
+          "good": "The dashboard lists each team's open reviews."
         }
       ],
       "fix": "Delete the adjective and state what the reader can measure.",
@@ -383,7 +425,9 @@
     {
       "id": "overloaded-sentence",
       "name": "One sentence, one idea",
-      "message": "This sentence carries more than one idea. Split it at the point where the reader has to start holding something new.",
+      "message": "overloaded sentence: the sentence carries more than one idea, and the reader holds a second thing before the first is settled. Split it where the new idea starts.",
+      "what": "Checks for a sentence that carries more than one idea.",
+      "why": "A sentence with two ideas makes the reader start holding a second thing before the first is settled.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -393,17 +437,15 @@
       "examples": [
         {
           "bad": "The parser reads the manifest and the resolver walks the dependency graph.",
-          "good": "The parser reads the manifest. The resolver then walks the dependency graph.",
-          "note": "Two clauses, two subjects, two ideas. Each stands alone."
+          "good": "The parser reads the manifest. The resolver then walks the dependency graph."
         },
         {
           "bad": "Because the cache is keyed by content the migration must run first, and the index rebuild depends on it, so plan for downtime.",
-          "good": "The cache is keyed by content, so the migration must run first. The index rebuild depends on the migration. Plan for downtime."
+          "good": "The cache uses the content as its key, so the migration must run first. The index rebuild depends on the migration. Plan for downtime."
         },
         {
           "bad": "We deleted the retry path, which nobody used, and simplified the client.",
-          "good": "Nobody used the retry path, so we deleted it. That simplified the client.",
-          "note": "The metric counts two boundaries here and would pass at threshold 3. A reader still holds three things."
+          "good": "The team deleted the retry path. Nobody used it. The client has fewer branches now."
         }
       ],
       "fix": "Split at the boundary where the reader starts holding a second thing, and make the shared noun explicit in the new sentence.",
@@ -418,7 +460,9 @@
     {
       "id": "hedged-into-uselessness",
       "name": "The document must assert something",
-      "message": "This document hedges its own claims to the point of asserting nothing. Take the position the evidence supports.",
+      "message": "hedged into uselessness: the document hedges its claims until it asserts nothing. Take the position the evidence supports.",
+      "what": "Checks for a document that hedges its claims until it asserts nothing.",
+      "why": "A document that hedges every claim asserts nothing the reader can act on.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -428,17 +472,15 @@
       "examples": [
         {
           "bad": "The cache may improve response time in some workloads, though results can vary and it might increase memory use depending on configuration.",
-          "good": "The cache cuts median response time by 40% on repeated prompts. It holds entries in memory: budget 200 MB per 10,000 entries.",
-          "note": "Hedged in both directions, so the two halves cancel and the reader learns nothing they can act on."
+          "good": "The cache cuts median response time by 40% on repeated prompts. It holds entries in memory, so budget 200 MB per 10,000 entries."
         },
         {
           "bad": "You should probably consider using the strict profile for reference material, although the normal profile may also be suitable in many cases.",
           "good": "Use the strict profile for reference material."
         },
         {
-          "bad": "This could potentially help reduce some of the noise in certain cases.",
-          "good": "This removes the 12 findings that fired on code comments.",
-          "note": "A hedge on a hedge on a quantifier. Three layers, no claim."
+          "bad": "This could potentially help in some cases.",
+          "good": "Caching cuts build time when the lockfile is unchanged."
         }
       ],
       "fix": "For each hedged claim, either state it plainly with the evidence, or delete it. Where the uncertainty is real, name its cause and its bound instead of hedging the verb.",
@@ -453,7 +495,9 @@
     {
       "id": "bidirectional-hedge",
       "name": "Do not hedge both ways",
-      "message": "\"{match}\" hedges in both directions, so the two halves cancel. State which one the evidence supports.",
+      "message": "bidirectional hedge: {match} -- the two hedges cancel, and the reader learns neither the direction nor the size. State which one the evidence supports.",
+      "what": "Flags a sentence whose two hedges cancel.",
+      "why": "Hedges in both directions cancel, and the reader learns neither the direction nor the size.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -486,7 +530,15 @@
         },
         {
           "bad": "Batching can reduce cost, but it may equally add latency.",
-          "good": "Batching cuts cost by 30% and adds 15 ms of latency."
+          "good": "Batching cuts cost by 30% and adds one second of latency."
+        },
+        {
+          "bad": "Retries should help, although they can also hide bugs.",
+          "good": "Retries recover 9 of 10 timeouts, and the log records each retry."
+        },
+        {
+          "bad": "Compression tends to shrink files, while it sometimes slows writes.",
+          "good": "Compression shrinks files by 60% and doubles the write time."
         }
       ],
       "fix": "Keep the direction the evidence supports and state its magnitude. Where both hold, give both numbers rather than both hedges.",
@@ -501,7 +553,9 @@
     {
       "id": "hedged-hedge",
       "name": "One hedge or none",
-      "message": "\"{match}\" hedges a hedge. Keep at most one, or state the claim plainly.",
+      "message": "hedged hedge: {match} -- a claim that cannot be wrong says nothing. Keep at most one hedge, or state what changes.",
+      "what": "Flags a hedge wrapped around a vague quantifier.",
+      "why": "A modal wrapped around a vague quantifier (`may help reduce some of the`) hedges twice. The claim cannot be wrong and so tells the reader nothing.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -531,10 +585,18 @@
         },
         {
           "bad": "The flag may help avoid certain failures.",
-          "good": "The flag skips the retry path, so a 429 fails immediately."
+          "good": "The flag skips the retry path, so a 429 fails at once."
+        },
+        {
+          "bad": "It could improve many of the builds.",
+          "good": "It halves build time for projects with more than 50 crates."
+        },
+        {
+          "bad": "In some cases the retry hides the error.",
+          "good": "The retry hides the error when the second attempt succeeds."
         }
       ],
-      "fix": "Delete the hedging verbs and the quantifier, then name what actually changes.",
+      "fix": "Delete the hedging verbs and the quantifier, then name what changes.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -546,7 +608,9 @@
     {
       "id": "negative-guarantee-remainder",
       "name": "Name what stops the action a component never takes",
-      "message": "A guarantee about what a component never does names nothing that stops the action. Name the hook, test, gate, or permission, or state what it does.",
+      "message": "negative guarantee: a promise about what a component never does names nothing that stops the action. State what it does, and name the hook, test or permission that enforces the limit.",
+      "what": "Checks for a promise about what a component never does, with nothing named that enforces it.",
+      "why": "A promise about an action a component skips is checkable only when the text names what enforces it.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -556,33 +620,15 @@
       "examples": [
         {
           "bad": "The release agent never merges a pull request. It never pushes a tag before the release gate resolves. It runs no deploy step on its own.",
-          "good": "A maintainer merges the release pull request; branch protection rejects the agent's token on `main`. CI pushes the tag after the release gate resolves.",
-          "note": "flag: three stacked guarantees for one subject, and the gate is a condition, not what stops the push"
+          "good": "A maintainer merges the release pull request, and branch protection rejects the agent's token on `main`. CI pushes the tag after the release gate resolves."
         },
         {
           "bad": "The sync tool itself never creates a branch, a tag, a release, or a webhook.",
-          "good": "The sync tool writes one file, `.sync/state.json`.",
-          "note": "flag: a list of side effects that do not happen"
+          "good": "The sync tool writes one file, `.sync/state.json`."
         },
         {
-          "bad": "Advisory hooks print a reminder when a Terraform file changes. They never block a command.",
-          "good": "Advisory hooks print a reminder when a Terraform file changes and exit 0, so the command runs."
-        },
-        {
-          "bad": "The pre-push hook rejects a push to `main`, so the agent never pushes there.",
-          "note": "preserve: the passage names the hook that stops the action"
-        },
-        {
-          "bad": "Segments are immutable, so a segment is never modified after it is written.",
-          "note": "preserve: data invariant"
-        },
-        {
-          "bad": "The client MUST NOT retry a request that returned 409.",
-          "note": "preserve: normative specification line"
-        },
-        {
-          "bad": "Never edit the lockfile by hand.",
-          "note": "preserve: imperative directive"
+          "bad": "The bot never deletes a user's data.",
+          "good": "The bot runs with a read-only database role, so a delete fails."
         }
       ],
       "fix": "State what the component does and name what stops the action, or delete the guarantee. In agent guidance, write the limit as a directive (NEVER, MUST NOT).",
@@ -596,7 +642,9 @@
     {
       "id": "bare-quantifier-with-figure-available",
       "name": "Give the bare quantifier its number",
-      "message": "A bare quantifier stands where a figure was available. Give the number.",
+      "message": "bare quantifier: a quantifier stands where the figure was available. Give the number, or say why the set is unmeasured.",
+      "what": "Checks for a quantifier where the document holds the number.",
+      "why": "A quantifier such as `most` or `many` where the figure is known hides information the reader would use to judge scale.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -606,25 +654,22 @@
       "examples": [
         {
           "bad": "Most requests are cached.",
-          "good": "94% of requests are cached.",
-          "note": "The document reports the hit rate two paragraphs later, so the figure was available."
+          "good": "The cache serves 94% of requests."
         },
         {
           "bad": "The parser handles many formats.",
-          "good": "The parser handles XISF, FITS, and TIFF.",
-          "note": "A list the document could have written out."
+          "good": "The parser handles XISF, FITS and TIFF."
         },
         {
           "bad": "Some tests need a live database.",
           "good": "The four integration tests need a live database."
         },
         {
-          "bad": "Most requests complete in 15 ms.",
-          "good": "Most requests complete in 15 ms.",
-          "note": "CORRECT AS WRITTEN, and the reason this is judgement rather than a token list. The figure is present; `most` quantifies the distribution honestly, because not all of them do."
+          "bad": "The loader usually finishes quickly.",
+          "good": "The loader finishes in under 2 s for 95% of runs."
         }
       ],
-      "fix": "Replace the quantifier with the figure. Where the set is genuinely unmeasured, say so and name why.",
+      "fix": "Replace the quantifier with the figure or the list. Where the set is unmeasured, say so and why.",
       "ai_signal": "none",
       "ai_signal_source": "measured",
       "citation": {
@@ -635,7 +680,9 @@
     {
       "id": "no-longer-change-remainder",
       "name": "Judge whether \"no longer\" narrates a change",
-      "message": "\"no longer\" may narrate a change: state what the artifact does now",
+      "message": "no longer: the phrase narrates a change, and the reader came for the current behavior. State what the artifact does now.",
+      "what": "Checks for a sentence that narrates a change from an earlier behavior.",
+      "why": "`No longer` narrates a change from an earlier release, so the page describes the delta where the reader came for the current behavior.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -646,9 +693,21 @@
         {
           "bad": "The importer no longer tolerates trailing commas.",
           "good": "The importer rejects trailing commas."
+        },
+        {
+          "bad": "Tokens no longer expire after a day.",
+          "good": "Tokens expire after seven days."
+        },
+        {
+          "bad": "The CLI no longer needs Python.",
+          "good": "The CLI is a single static binary."
+        },
+        {
+          "bad": "The cache no longer stores secrets.",
+          "good": "The cache stores hashes only."
         }
       ],
-      "fix": "State the current behaviour; move the delta to a changelog or release note.",
+      "fix": "State the current behavior. Move the delta to a changelog or release note. Runtime state such as `the run is no longer live` stays.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

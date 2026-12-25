@@ -20,3 +20,9 @@ Glob support is planned for 2.4: see the roadmap.
 
 <!-- silent: fp, a plan label that names its target, in a list item -->
 - Planned for 2.4: glob support.
+
+<!-- fires: a former rule example (owner rule review 2026-12-24) -->
+The API is in draft.
+
+<!-- silent: the clean case of a former rule example -->
+The API accepts requests.

@@ -717,7 +717,9 @@
     {
       "id": "anthropomorphised-justification-remainder",
       "name": "Judge whether a component is granted intent",
-      "message": "anthropomorphised justification: a component granted intent so its value needs no argument",
+      "message": "anthropomorphised justification: a component is granted merit, so its value goes unargued. Replace the merit claim with a property a reader can check.",
+      "what": "Checks for a component given merit in place of a checkable property.",
+      "why": "Giving a component intent lets its value go unargued.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -728,6 +730,14 @@
         {
           "bad": "The cache more than repays its complexity.",
           "good": "The cache removes one network round trip per run."
+        },
+        {
+          "bad": "The lock manager justifies its existence.",
+          "good": "The lock manager keeps two workers from writing the same file."
+        },
+        {
+          "bad": "The retry wrapper has earned its place.",
+          "good": "The retry wrapper recovers 9 of 10 timeouts."
         }
       ],
       "fix": "Replace the merit claim with the checkable property.",
@@ -741,7 +751,9 @@
     {
       "id": "disclaimed-claim-core",
       "name": "Say what was checked, not what the artifact claims",
-      "message": "disclaimed claim: {match} -- say who checked what, or that nobody did",
+      "message": "disclaimed claim: {match} -- the reader cannot tell whether anyone checked. Say who checked what, or that nobody did.",
+      "what": "Flags an artifact that disclaims a claim.",
+      "why": "A sentence such as `this change makes no claim about endpoint health` reports what an artifact does not claim. The reader still does not know whether anyone checked.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -768,15 +780,15 @@
           "good": "This branch does not test whether the server launches."
         },
         {
-          "bad": "Keep the IaC server configured without claiming it manages the same resources.",
-          "good": "Keep the IaC server configured. It cannot delete stacks directly."
+          "bad": "The release makes no claim about Windows support.",
+          "good": "Nobody tested the release on Windows."
         },
         {
-          "bad": "The brief has no links, so this description cannot independently verify the results.",
-          "good": "The brief has no links, and nobody reran these checks."
+          "bad": "We ship this note without implying a fix date.",
+          "good": "The note gives no fix date."
         }
       ],
-      "fix": "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+      "fix": "Name the check and its result, such as `This branch does not test X`, or delete the sentence.",
       "ai_signal": "weak",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -787,7 +799,9 @@
     {
       "id": "disclaimed-claim-remainder",
       "name": "Judge whether an artifact disclaims instead of a check being named",
-      "message": "disclaimed claim: say who checked what, or that nobody did",
+      "message": "disclaimed claim: an artifact that disclaims a claim leaves the reader unsure whether anyone checked. Say who checked what, or that nobody did.",
+      "what": "Checks for a paraphrased disclaimer that leaves open whether anyone checked.",
+      "why": "A paraphrased disclaimer (`is not evidence that`) reports what an artifact does not show, and leaves the reader unsure whether anyone checked.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -797,18 +811,18 @@
       "examples": [
         {
           "bad": "The registry metadata is not evidence that the package installs.",
-          "good": "Nobody has installed the package from the registry yet."
+          "good": "Nobody installed the package from the registry."
         },
         {
           "bad": "These results should not be read as confirming browser support.",
-          "good": "This branch runs no browser tests."
+          "good": "Nobody ran the browser tests on this branch."
         },
         {
-          "bad": "The queue does not guarantee that jobs run in order.",
-          "note": "preserve: a component contract, not an artifact disclaiming a claim"
+          "bad": "The green build is not proof the migration works.",
+          "good": "CI does not run the migration against real data."
         }
       ],
-      "fix": "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+      "fix": "Name the check and its result, such as `This branch does not test X`, or delete the sentence. A component contract stays.",
       "ai_signal": "weak",
       "ai_signal_source": "unmeasured",
       "citation": {
