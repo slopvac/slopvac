@@ -89,6 +89,7 @@ mod hooks_s2_timeout;
 mod hooks_s3_reporter;
 mod hooks_s4_caps;
 mod hooks_s4_enable;
+mod hooks_s4_lock_swap;
 mod hooks_s4_merge;
 mod hooks_s4_preview;
 mod hooks_s4_protected;

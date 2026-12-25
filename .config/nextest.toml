@@ -675,6 +675,7 @@ not test(/^perf_budget::/) & not (
   )) |
   ((binary_id(slopvac::it) & test(/^hooks_s4_caps::/))) |
   ((binary_id(slopvac::it) & test(/^hooks_s4_shutdown::/))) |
+  ((binary_id(slopvac::it) & test(/^hooks_s4_lock_swap::/))) |
   ((binary_id(slopvac::it) & test(/^hooks_s4_enable::/)) & not test(=hooks_s4_enable::lint_fix_runs_a_listed_fixer_and_the_relint_no_longer_flags_the_word)) |
   ((binary_id(slopvac::it) & test(/^hooks_s4_merge::/)) & not test(=hooks_s4_merge::a_plugin_edit_and_a_built_in_edit_apply_together)) |
   ((binary_id(slopvac::it) & test(/^hooks_s4_preview::/)) & not test(=hooks_s4_preview::a_dry_run_prints_the_plugin_diff_and_writes_nothing)) |
