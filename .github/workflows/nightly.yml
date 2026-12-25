@@ -213,3 +213,40 @@ jobs:
       actions: read
     with:
       languages: '["actions", "python", "rust"]'
+
+  # One tracking issue for a failed nightly: opened or commented with the failing jobs and the
+  # run link, and closed by the next nightly that passes. The lead's pass turns each failure
+  # into a bead. Only this job holds `issues: write`; it checks out nothing but the script.
+  # A scheduled run on main or a dispatch on main counts, so a dispatch on a branch stays quiet.
+  nightly-issue:
+    name: Nightly tracking issue
+    needs:
+      - since
+      - heavy
+      - plugins-check
+      - cache-generated
+      - static-checks
+      - sarif-supply-chain
+      - sarif-security
+      - sarif-secrets-scan
+      - codeql
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci/nightly_issue.py
+          sparse-checkout-cone-mode: false
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 scripts/ci/nightly_issue.py

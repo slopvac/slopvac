@@ -716,7 +716,7 @@ def gate_argv(docs: dict[str, dict], tag_input: str) -> list[str]:
     }
     other = {"${{ github.token }}": "token", "${{ github.repository }}": "owner/repo"}
     resolved = {
-        k: INPUT_TAG.sub(lambda _: tag_input, other.get(v, v)) for k, v in env.items()
+        k: INPUT_TAG.sub(lambda _: tag_input, other.get(str(v), str(v))) for k, v in env.items()
     }
     assert not [k for k, v in resolved.items() if "${{" in v]
     script = 'uv() { printf "%s\\0" "$@"; }\n' + step["run"]

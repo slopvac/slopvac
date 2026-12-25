@@ -45,6 +45,7 @@ DEPARTURES: dict[str, set[tuple[str, str]]] = {
         ("release.yml", "build-local-artifacts"),
     },
     "pages": {("docs-deploy.yml", "deploy")},
+    "issues": {("nightly.yml", "nightly-issue")},
 }
 
 REPOSITORY = "${{ github.event.repository.name }}"
