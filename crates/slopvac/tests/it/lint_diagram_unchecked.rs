@@ -20,14 +20,17 @@ use snapbox::cmd::{Command, cargo_bin};
 
 const DIAGRAM_UNCHECKED: &str = "diagram-unchecked";
 
-/// A 3.x config that turns off the four core vocabulary rules. With no word blocklist set they
-/// would add a `vocabulary-no-blocklist` entry to every document, so with them off a document
-/// whose prose is clean has no `unchecked` entry unless a diagram adds one.
+/// A 3.x config that turns off the four core vocabulary rules and the diagram rules. With no
+/// word blocklist set the vocabulary rules would add a `vocabulary-no-blocklist` entry to every
+/// document, so with them off a document whose prose is clean has no `unchecked` entry unless
+/// a diagram adds one. The diagram rules ship on, so the config turns their category off for
+/// no rule to read a fence.
 const CONFIG: &str = "schema_version = 3\n\n[rules]\n\
 \"ste-verbs.verb-form-not-listed\" = \"off\"\n\
 \"ste-words.word-outside-controlled-vocabulary\" = \"off\"\n\
 \"ste-words.word-used-in-wrong-part-of-speech\" = \"off\"\n\
-\"ste-words.verb-or-adjective-form-not-permitted\" = \"off\"\n";
+\"ste-words.verb-or-adjective-form-not-permitted\" = \"off\"\n\n\
+[categories]\ndiagram = \"off\"\n";
 
 /// What one `slopvac` run returned.
 struct Run {

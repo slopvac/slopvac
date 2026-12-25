@@ -780,7 +780,7 @@ Name the source or own the claim
 
 ### Diagram labels (`core:diagram`)
 
-Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted under the normal Markdown rules, a fenced block inside a label included, and findings appear only for the active rules that match.
+Rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted under the normal Markdown rules, a fenced block inside a label included, and findings appear only for the active rules that match.
 
 Weight **1.0**. Recommended for `consumer`.
 
@@ -789,7 +789,7 @@ Weight **1.0**. Recommended for `consumer`.
 Keep a diagram label to a short noun phrase
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** off (warning when enabled)
+- **Ships as.** warning
 - **Scope.** diagram-label
 - **What.** Flags a diagram label of seven or more words.
 - **Why.** A label of seven or more words is hard to read inside a shape and buries the component name the reader looks for.
@@ -801,7 +801,7 @@ Keep a diagram label to a short noun phrase
 Keep the name in the label and the description in the text
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** off (suggestion when enabled)
+- **Ships as.** suggestion
 - **Scope.** diagram-label
 - **What.** Flags a diagram label that holds a name and its description.
 - **Why.** A name plus a description in one label makes the diagram dense, and the reader must separate the name from the gloss in every shape.
@@ -813,7 +813,7 @@ Keep the name in the label and the description in the text
 Do not point at the diagram
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** off (warning when enabled)
+- **Ships as.** warning
 - **Scope.** prose
 - **What.** Flags a sentence that talks about the diagram and not the system.
 - **Why.** `As shown in the diagram` spends words on the figure and none on the system. The reader learns where to look and not what happens.
@@ -825,7 +825,7 @@ Do not point at the diagram
 Keep a diagram note to a few words
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** off (warning when enabled)
+- **Ships as.** warning
 - **Scope.** diagram-label
 - **What.** Flags a long note in a diagram.
 - **Why.** A long note crowds the diagram and competes with the text beside it.
@@ -837,7 +837,7 @@ Keep a diagram note to a few words
 Add what the diagram cannot show
 
 - **Kind.** structure (block-level shape)
-- **Ships as.** off (suggestion when enabled)
+- **Ships as.** suggestion
 - **Scope.** prose
 - **What.** Flags text that names most of the labels in the diagram next to it.
 - **Why.** Text that only walks through the labels repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.
@@ -3080,7 +3080,7 @@ Judge whether a cited source is checkable
 
 ### Diagram labels (`core:diagram`)
 
-Experimental rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted under the normal Markdown rules, a fenced block inside a label included, and findings appear only for the active rules that match.
+Rules for the text inside diagrams: labels that read as sentences, notes that run long, and prose that points at a diagram or walks through its labels. They run on fenced Mermaid and PlantUML blocks. The embedded source of a PNG is not checked as a diagram: its extracted label text is linted under the normal Markdown rules, a fenced block inside a label included, and findings appear only for the active rules that match.
 
 Weight **1.0**. Recommended for `consumer`.
 
@@ -3089,7 +3089,7 @@ Weight **1.0**. Recommended for `consumer`.
 Judge whether a note adds anything
 
 - **Kind.** judgement (a reader or a reviewing agent settles it)
-- **Ships as.** off (suggestion when enabled)
+- **Ships as.** suggestion
 - **Scope.** document
 - **What.** Checks for a diagram note that repeats what the component name already says.
 - **Why.** A note that repeats the component name and its neighbors adds clutter and no information.
@@ -3104,7 +3104,7 @@ Judge whether a note adds anything
 Judge whether a label carries more than a noun phrase needs
 
 - **Kind.** judgement (a reader or a reviewing agent settles it)
-- **Ships as.** off (suggestion when enabled)
+- **Ships as.** suggestion
 - **Scope.** document
 - **What.** Checks for a diagram label that explains what the shape already shows.
 - **Why.** A label that spells out what the shape and its neighbors already show adds clutter and no information.
@@ -3119,7 +3119,7 @@ Judge whether a label carries more than a noun phrase needs
 Judge whether the text only walks through the diagram
 
 - **Kind.** judgement (a reader or a reviewing agent settles it)
-- **Ships as.** off (suggestion when enabled)
+- **Ships as.** suggestion
 - **Scope.** document
 - **What.** Checks for text that walks through a diagram and adds no insight.
 - **Why.** Text that walks through the diagram repeats it, and the reader gets no insight the figure cannot give.

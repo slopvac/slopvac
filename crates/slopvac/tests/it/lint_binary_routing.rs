@@ -141,14 +141,23 @@ fn a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules() {
 }
 
 /// A fence inside a label is Markdown in a prose segment, so it is handled as it is in a
-/// Markdown file: `diagram-unchecked` while no diagram rule is on, and diagram findings once
-/// one is.
+/// Markdown file: diagram findings while the diagram rules are on, as they ship, and
+/// `diagram-unchecked` once a config turns them off.
 #[test]
 fn a_diagram_fence_inside_a_png_label_is_handled_as_prose_markdown() {
     let png = drawio_png(
         "```mermaid&#10;graph TD&#10;  A[Receives the incoming request from the user and then parses it carefully] --> B&#10;```",
     );
-    let off = lint(&[("flow.drawio.png", &png)], &["flow.drawio.png"]);
+    let off = lint(
+        &[
+            (
+                "slopvac.toml",
+                b"schema_version = 3\n\n[categories]\ndiagram = \"off\"\n",
+            ),
+            ("flow.drawio.png", &png),
+        ],
+        &["flow.drawio.png"],
+    );
     let document = off.document("flow.drawio.png");
     let unchecked = document["unchecked"].as_array().expect("unchecked");
     assert!(
@@ -157,10 +166,7 @@ fn a_diagram_fence_inside_a_png_label_is_handled_as_prose_markdown() {
     );
     let on = lint(
         &[
-            (
-                "slopvac.toml",
-                b"schema_version = 3\n\n[categories]\ndiagram = \"warning\"\n",
-            ),
+            ("slopvac.toml", b"schema_version = 3\n"),
             ("flow.drawio.png", &png),
         ],
         &["flow.drawio.png"],

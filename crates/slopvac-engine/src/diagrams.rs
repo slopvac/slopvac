@@ -66,7 +66,7 @@ pub trait DiagramChecker: Send + Sync {
 /// `diagram.label-run-on`, `diagram.label-title-plus-gloss`, `diagram.note-long`,
 /// `diagram.meta-reference` and `diagram.prose-restates-labels`, plus three judgement rules.
 ///
-/// The rules are experimental and no default pack includes them. Pass this set to
+/// No default pack of the engine includes them. Pass this set to
 /// [`crate::Engine::new`] with the other sets. The engine runs each rule whose
 /// `match.check` names a [`Signal`], and applies its level, `applies_to`, category and
 /// suppression settings to it like any other rule.

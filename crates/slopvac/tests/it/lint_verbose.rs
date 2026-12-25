@@ -201,7 +201,8 @@ const NOTICE: &str = "m.md: UNCHECKED [diagram-unchecked] no diagram rule ran on
 fn findings_and_unchecked_notices_precede_their_documents_first_table_row(#[case] format: &str) {
     let mermaid = "# T\n\nThe cat sat.\n\n```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n";
     let (_, out) = lint_files(
-        &["--format", format, "--verbose"],
+        // The diagram rules ship on: with them disabled, the fence is `diagram-unchecked`.
+        &["--format", format, "--verbose", "--disable", "diagram"],
         &[("bad.md", SLOPPY), ("m.md", mermaid)],
     );
     let lines: Vec<&str> = out.lines().collect();

@@ -32718,7 +32718,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-python-comments"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32756,14 +32756,14 @@ document = { categories = { ai-residue = { clear = [
   "9 error(s), limit 0",
   "score 0.0, minimum 85.0",
 ] }, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 0.0 }, total_findings = 12, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ] }
 
 [[delta]]
 input = "format-javascript-comments"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32798,7 +32798,7 @@ document = { categories = { ai-residue = { clear = [
 ] }, prose-scope = { clear = [
   "budget",
 ] }, ste-descriptive = { budget = 1.0 }, ste-nouns = { budget = 0.5 }, ste-practices = { budget = 1.0, findings = 0, score = 100.0, suggestions = 0, warnings = 0 }, ste-procedural = { budget = 1.0 }, ste-punctuation = { budget = 1.0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0 }, ste-verbs = { budget = 0.5 } }, prose = { findings = 8, errors = 8, warnings = 0, per_100_words = 0.0 }, suggestions = 0, total_findings = 8, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ], warnings = 0 }
 
 [[delta]]
@@ -34988,7 +34988,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-python-comments"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35026,14 +35026,14 @@ document = { categories = { ai-residue = { clear = [
   "9 error(s), limit 0",
   "score 0.0, minimum 70.0",
 ] }, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 0.0 }, suggestions = 0, total_findings = 12, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ], warnings = 3 }
 
 [[delta]]
 input = "format-javascript-comments"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35068,7 +35068,7 @@ document = { categories = { ai-residue = { clear = [
 ] }, prose-scope = { clear = [
   "budget",
 ] }, ste-descriptive = { budget = 1.5 }, ste-practices = { budget = 2.0, findings = 0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0 }, ste-verbs = { budget = 1.5 } }, prose = { findings = 8, errors = 8, warnings = 0, per_100_words = 0.0 }, suggestions = 0, total_findings = 8, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ] }
 
 [[delta]]
@@ -36865,7 +36865,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-python-comments"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36892,14 +36892,14 @@ document = { categories = { ai-residue = { clear = [
 ] }, ste-sentences = { clear = [
   "budget",
 ] } }, errors = 9, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 0.0 }, score = 0.0, suggestions = 0, total_findings = 12, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ], warnings = 3 }
 
 [[delta]]
 input = "format-javascript-comments"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36926,7 +36926,7 @@ document = { categories = { ai-residue = { clear = [
 ] }, ste-sentences = { clear = [
   "budget",
 ] } }, errors = 8, prose = { findings = 8, errors = 8, warnings = 0, per_100_words = 0.0 }, score = 0.0, suggestions = 0, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ], warnings = 0 }
 
 [[delta]]

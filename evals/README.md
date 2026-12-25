@@ -236,7 +236,7 @@ The runner records batch membership from the files it submitted, and rejects a r
 
 The manifest digest does not cover these fields, so a schema 2 file passes the same corpus check as a schema 1 file.
 
-`evals/eval.toml` turns on the `diagram` category, which ships off. Without it, each diagram fence adds a `diagram-unchecked` entry and the document is incomplete. It also turns on `ste-words.word-outside-controlled-vocabulary` with the smoke-test blocklist `evals/eval-blocklist.toml` (see Seeded variants). Pass it to the 3.x engine:
+`evals/eval.toml` sets the `diagram` category to `warning`, the level the eval baselines were recorded at. It also turns on `ste-words.word-outside-controlled-vocabulary` with the smoke-test blocklist `evals/eval-blocklist.toml` (see Seeded variants). Pass it to the 3.x engine:
 
 ```sh
 python -m evals run --engine ./target/release/slopvac --config evals/eval.toml --out rust.json
