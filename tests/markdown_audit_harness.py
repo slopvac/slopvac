@@ -159,7 +159,7 @@ def make_repo(
         f"docs/{HOSTILE_NAME}.md": "# Hostile name\n",
         "CHANGELOG.md": "# Changes\n",
         ".github/action-fixtures/f.md": "# Fixture\n",
-        "tests/fixtures/rules-2x/README.md": "# Rules\n",
+        "docs/journeys/INDEX.md": "# Journeys\n",  # generated, like the old 2.x rules page
         ".slopvac/ci-trust.txt": PIN + "\n",
         "slopvac.toml": 'schema_version = 3\nexclude = [\n  "CHANGELOG.md",\n]\n',
     }
