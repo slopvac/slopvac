@@ -401,7 +401,7 @@ fn dispatch(
                 context.preflight.network().update_check,
             );
             let text = slopvac_update::command::run(m, &rt)
-                .map_err(|f| CliError::new(f.code, f.message))?;
+                .map_err(|f| CliError::from_text(f.code, f.message))?;
             write_stdout(out, text.as_bytes())
         }
         Some(("lint", m)) => lint(m, context, env, globals, out, err_out),
@@ -495,14 +495,14 @@ fn not_wired(command: &str) -> CliError {
     let err = slopvac_plugins::RunError::NotWired {
         command: command.to_owned(),
     };
-    CliError::new(err.code(), err.to_string())
+    CliError::from_coded(&err)
 }
 
 /// A failure to set up `slopvac plugins` before any subcommand runs, as the plugins catalog
 /// words it. The detail names a variable or a directory role and never a value.
 fn plugins_setup_failed(detail: &str) -> CliError {
     let err = slopvac_plugins::RunError::setup_failed(detail);
-    CliError::new(err.code(), err.to_string())
+    CliError::from_coded(&err)
 }
 
 /// The directories of `slopvac plugins`: the plugin store is the per-user data directory and
@@ -579,7 +579,7 @@ impl PythonEnvs {
 /// is the sentence from the plugins catalog, which names the entry and never a value. The
 /// code is the config's own, `config-invalid-value`, as contract ruled on the pull request.
 pub(crate) fn plugin_config_invalid(message: String) -> CliError {
-    CliError::new(slopvac_config::Code::InvalidValue.as_str(), message)
+    CliError::from_text(slopvac_config::Code::InvalidValue.as_str(), message)
 }
 
 /// `slopvac plugins`: build the runner from the environment and the resolved project config,
@@ -595,7 +595,7 @@ fn plugins(
 ) -> Result<u8, CliError> {
     // Refusals that need no store come first, so a damaged store cannot hide them.
     if let Err(e) = slopvac_plugins::preflight(m) {
-        return json_failure(m, Err(CliError::new(e.code(), e.to_string())), out);
+        return json_failure(m, Err(CliError::from_coded(&e)), out);
     }
     // Authoring reads a plugin in place and needs no store, config or network.
     if crate::plugin_author::handles(m) {
@@ -730,9 +730,9 @@ fn write_json_failure(
     {
         let message = crate::redact::strip_url_userinfo(&e.message);
         let code = slopvac_model::KebabName::new(e.code)
-            .map_err(|v| CliError::new(e.code, v.to_string()))?;
+            .map_err(|v| CliError::from_text(e.code, v.to_string()))?;
         slopvac_plugins::write_failed_json(name, code, message, out)
-            .map_err(|w| CliError::new(w.code(), w.to_string()))?;
+            .map_err(|w| CliError::from_coded(&w))?;
     }
     Ok(())
 }
@@ -778,7 +778,7 @@ fn plugins_in(
         } else {
             slopvac_plugins::run_with_notices(m, runner, out, err_out)
         };
-        ran.map_err(|e| CliError::new(e.code(), e.to_string()))
+        ran.map_err(|e| CliError::from_coded(&e))
     })
 }
 
@@ -936,14 +936,13 @@ fn plugin_search(
     use slopvac_plugins::{index, oci, revoke, sync};
     let specs = index_specs(config);
     let index = m.get_one::<String>("index").map(String::as_str);
-    let selected = slopvac_plugins::select_indexes(&specs, index)
-        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    let selected =
+        slopvac_plugins::select_indexes(&specs, index).map_err(|e| CliError::from_coded(&e))?;
     if selected.is_empty() {
         return match streams {
             SearchStreams::Json { out, printed } => {
                 *printed = true;
-                slopvac_plugins::write_empty_search_json(out)
-                    .map_err(|e| CliError::new(e.code(), e.to_string()))
+                slopvac_plugins::write_empty_search_json(out).map_err(|e| CliError::from_coded(&e))
             }
             SearchStreams::Text { .. } => Ok(0),
         };
@@ -980,7 +979,7 @@ fn plugin_search(
             slopvac_plugins::search_with_notices(&search, m, out, notices)
         }
     }
-    .map_err(|e| CliError::new(e.code(), e.to_string()))
+    .map_err(|e| CliError::from_coded(&e))
 }
 
 /// Where `plugins search` writes. The text report prints the credential helper notices as
@@ -1104,12 +1103,12 @@ pub(crate) fn trust_inputs(
         .pinned_map()
         .map_err(|e| {
             let e = slopvac_plugins::RunError::trust_store(root, &e);
-            CliError::new(e.code(), e.to_string())
+            CliError::from_coded(&e)
         })?;
     let source = oci::Reference::parse(revoke::DEFAULT_SOURCE)
         .map_err(|e| plugins_setup_failed(&e.to_string()))?;
     let revocations = revoke::Revocations::with_compiled_root(state_dir, source, &utc_now())
-        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+        .map_err(|e| CliError::from_coded(&e))?;
     let trusted_env =
         slopvac_plugins::trust::TrustEnv::from_os(&env.var_os("SLOPVAC_TRUST").unwrap_or_default());
     Ok((policy, revocations, trusted_env))
@@ -1122,7 +1121,7 @@ pub(crate) fn trust_env_error(
     root: &std::path::Path,
 ) -> CliError {
     let e = slopvac_plugins::RunError::trust_store(root, error);
-    CliError::new(e.code(), e.to_string())
+    CliError::from_coded(&e)
 }
 
 /// `slopvac doctor`: print the report, and exit 2 when something needs attention. The config
@@ -1398,7 +1397,7 @@ fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Resul
         out,
     )
     .map(|()| exit::PASS)
-    .map_err(|e| CliError::new(e.code(), e.to_string()))
+    .map_err(|e| CliError::from_coded(&e))
 }
 
 /// The error for a per-user cache directory that cannot be resolved.

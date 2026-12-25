@@ -183,7 +183,7 @@ pub fn hook_claim_entries() -> &'static [Entry] {
 impl From<RuleCatalogError> for CliError {
     /// The code and the text both come from the catalog entry.
     fn from(error: RuleCatalogError) -> Self {
-        Self::new(error.code(), slopvac_messages::render(&error))
+        Self::from_catalog(&error)
     }
 }
 

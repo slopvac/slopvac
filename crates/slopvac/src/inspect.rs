@@ -9,7 +9,6 @@ use std::fmt::Write as _;
 use clap::ArgMatches;
 use serde::Serialize;
 use slopvac_engine::{allow_directive, disable_directive, enable_directive};
-use slopvac_messages::Catalog as _;
 use slopvac_model::{GenreId, GenreRef};
 use slopvac_report::RenderOptions;
 use slopvac_rules::{Example, LoadedCategory, LoadedRule, Match, MatchKind};
@@ -140,7 +139,7 @@ impl Filter {
                     }
                     .text();
                     let entry = IoMessage::Usage { detail };
-                    CliError::new(entry.code(), entry.text())
+                    CliError::from_catalog(&entry)
                 })
             })
             .transpose()?;
@@ -287,7 +286,7 @@ fn output_failed(kind: std::io::ErrorKind) -> CliError {
     }
     .text();
     let entry = IoMessage::OutputFailed { detail };
-    CliError::new(entry.code(), entry.text())
+    CliError::from_catalog(&entry)
 }
 
 fn rules_text(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Levels) -> String {

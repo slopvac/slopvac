@@ -552,7 +552,7 @@ fn offline_refuses_before_the_search_and_before_a_slot_is_charged() {
 #[test]
 fn a_broken_config_refuses_a_candidate_with_the_config_error() {
     let mut w = World::candidate();
-    w.config_failure = Some(CliError::new(
+    w.config_failure = Some(CliError::from_text(
         slopvac_config::Code::Parse.as_str(),
         "slopvac.toml does not parse",
     ));

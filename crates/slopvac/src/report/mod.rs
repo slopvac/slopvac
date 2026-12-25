@@ -33,7 +33,6 @@ use crate::errors::CliError;
 use crate::exit;
 
 use self::messages::{ReportError, ReportPhrase, ReportText, phrase, say};
-use slopvac_messages::Catalog as _;
 use slopvac_update::messages::UpdateMessage;
 
 /// The repository that receives reports.
@@ -307,10 +306,7 @@ pub fn run(
         let message = UpdateMessage::OfflineNetworkNeeded {
             command: "report --gh --yes".to_owned(),
         };
-        return Err(CliError::new(
-            message.code(),
-            slopvac_messages::render(&message),
-        ));
+        return Err(CliError::from_catalog(&message));
     }
     let scrubber = scrub::Scrubber::from_env(deps.env, &deps.cwd);
     let report = issue::build(
@@ -474,7 +470,7 @@ fn write_all(out: &mut dyn std::io::Write, bytes: &[u8]) -> Result<(), CliError>
     out.write_all(bytes)
         .and_then(|()| out.flush())
         .map_err(|e| {
-            CliError::new(
+            CliError::from_text(
                 "output-failed",
                 say(&ReportText::OutputFailed {
                     kind: e.kind().to_string(),

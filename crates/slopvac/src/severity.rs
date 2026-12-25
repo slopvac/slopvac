@@ -106,12 +106,12 @@ impl Severities {
                 shipped: String::new(),
             }
             .code();
-            return Err(CliError::new(
+            return Err(CliError::under_code(
                 code,
-                slopvac_messages::render(&SeverityMessage::UnknownStyle {
+                &SeverityMessage::UnknownStyle {
                     name: format!("{name:?}"),
                     shipped: lint_settings::shipped_styles(),
-                }),
+                },
             ));
         }
         for notice in lint_settings::validate(&config, &catalog)? {

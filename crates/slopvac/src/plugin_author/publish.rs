@@ -64,7 +64,7 @@ fn verify_refused(
         })
     ) && !policy.holds_keys_for(destination.registry(), destination.namespace());
     if !unpinned {
-        return CliError::new(reported.code(), reported.to_string());
+        return CliError::from_coded(&reported);
     }
     let (refusal, namespace) = (reported.to_string(), destination.namespace().to_owned());
     let message = if destination.registry() == DEFAULT_REGISTRY {
@@ -76,7 +76,7 @@ fn verify_refused(
             registry: destination.registry().to_owned(),
         }
     };
-    CliError::new(reported.code(), slopvac_messages::render(&message))
+    CliError::under_code(reported.code(), &message)
 }
 
 /// Where a publish runs: the working directory and the project config around it.
@@ -146,10 +146,7 @@ pub(super) fn publish(
         let message = UpdateMessage::OfflineNetworkNeeded {
             command: COMMAND.to_owned(),
         };
-        return Err(CliError::new(
-            message.code(),
-            slopvac_messages::render(&message),
-        ));
+        return Err(CliError::under_code(message.code(), &message));
     }
     let destination = destination.to_string();
     let version = layout.version().to_owned();
@@ -170,7 +167,7 @@ pub(super) fn publish(
             Err(e) => {
                 let e = push_refused(e, destination, version);
                 let code = slopvac_model::KebabName::new(e.code)
-                    .map_err(|v| CliError::new(e.code, v.to_string()))?;
+                    .map_err(|v| CliError::from_text(e.code, v.to_string()))?;
                 let message = crate::redact::strip_url_userinfo(&e.message);
                 (Err((code, message)), Err(e))
             }
@@ -178,7 +175,7 @@ pub(super) fn publish(
         *printed = true;
         let written = slopvac_plugins::write_publish_json(&client, document, out);
         let status = ran?;
-        written.map_err(|w| CliError::new(w.code(), w.to_string()))?;
+        written.map_err(|w| CliError::from_coded(&w))?;
         return Ok(status);
     }
     say(
@@ -247,7 +244,7 @@ fn push_refused(e: PushError, destination: String, version: String) -> CliError 
                     reason: reported.to_string(),
                 })
             } else {
-                CliError::new(reported.code(), reported.to_string())
+                CliError::from_coded(&reported)
             }
         }
     }

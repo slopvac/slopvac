@@ -76,13 +76,13 @@ pub(crate) fn run(
         let entry = IoMessage::Usage {
             detail: ReferenceText::CheckNeedsWrite.text(),
         };
-        return Err(CliError::new(entry.code(), entry.text()));
+        return Err(CliError::from_catalog(&entry));
     }
     if target.is_some_and(|path| !ends_in_file_name(path)) {
         let entry = IoMessage::Usage {
             detail: ReferenceText::WriteNeedsFileName.text(),
         };
-        return Err(CliError::new(entry.code(), entry.text()));
+        return Err(CliError::from_catalog(&entry));
     }
     let catalog = Catalog::load()?;
     let doc = render(&catalog);

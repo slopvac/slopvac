@@ -30,7 +30,7 @@ pub use messages::message_entries;
 
 /// An error with the code and the text of one entry.
 fn owned(message: &OwnersMessage) -> CliError {
-    CliError::new(message.code(), slopvac_messages::render(message))
+    CliError::from_catalog(message)
 }
 
 /// The `output-failed` error of a write that failed, with the sentence that says what.
@@ -41,7 +41,7 @@ fn output_failed(err: &std::io::Error) -> CliError {
     let refusal = IoMessage::OutputFailed {
         detail: slopvac_messages::render(&sentence),
     };
-    CliError::new(refusal.code(), refusal.text())
+    CliError::from_catalog(&refusal)
 }
 
 fn cwd() -> PathBuf {
@@ -97,7 +97,7 @@ pub(crate) fn terms_error(err: &TermsError, upgrade: &UpgradeHelp) -> CliError {
     }
     match err {
         // The terms crate owns the code of an oversized file.
-        TermsError::TooLarge { code, .. } => CliError::new(code, detail),
+        TermsError::TooLarge { code, .. } => CliError::from_text(code, detail),
         TermsError::Io { .. } => owned(&OwnersMessage::TermsIo { detail }),
         TermsError::Parse { .. } => owned(&OwnersMessage::TermsParse { detail }),
         TermsError::MissingSchemaVersion { .. } => {
@@ -113,7 +113,7 @@ pub(crate) fn terms_error(err: &TermsError, upgrade: &UpgradeHelp) -> CliError {
 /// project `root`; it is joined to `root` and shown through `shown_path`, so it reads relative
 /// to the run root or as `<external>/<file name>` outside it (policies.md, 1.7).
 pub(crate) fn agents_error(err: &AgentsError, root: &Path) -> CliError {
-    let mut error = CliError::new(err.code(), agents_message(err, root));
+    let mut error = CliError::from_text(err.code(), agents_message(err, root));
     // The report notice of a budget refusal names the input as it is: each report format
     // escapes the notice for its own output, and only stderr shows the escaped name.
     if let AgentsError::InputBudget { shown, source } = err {
@@ -415,7 +415,7 @@ fn genre_of(
     failures.extend(
         engine::block_errors(&shown, src, &blocks)
             .iter()
-            .map(|e| CliError::new(e.code, &e.escaped)),
+            .map(|e| CliError::from_text(e.code, &e.escaped)),
     );
     let none = LoadedConfig::without_files(root.to_path_buf());
     let (loaded, rel) = match &config {
@@ -534,7 +534,7 @@ fn genre_error(m: &ArgMatches, e: slopvac_context::Error) -> CliError {
                 }
                 .text(),
             };
-            CliError::new(refusal.code(), refusal.text())
+            CliError::from_catalog(&refusal)
         }
         _ => owned(&OwnersMessage::GenreFailed { detail: message }),
     }

@@ -28,6 +28,38 @@ pub struct CliError {
     pub path: Option<String>,
 }
 
+/// An error with a stable code and its own rendered text, which [`CliError::from_coded`] turns
+/// into a [`CliError`]. It lets an error of another crate, or one whose code the data decides,
+/// keep its own text.
+pub trait Coded: fmt::Display {
+    /// The stable kebab-case code.
+    fn code(&self) -> &'static str;
+}
+
+impl Coded for slopvac_plugins::RunError {
+    fn code(&self) -> &'static str {
+        slopvac_plugins::RunError::code(self)
+    }
+}
+
+impl Coded for slopvac_plugins::revoke::RevocationError {
+    fn code(&self) -> &'static str {
+        slopvac_plugins::revoke::RevocationError::code(self)
+    }
+}
+
+impl Coded for slopvac_migrate::CliFailure {
+    fn code(&self) -> &'static str {
+        slopvac_migrate::CliFailure::code(self)
+    }
+}
+
+impl Coded for crate::plugin_loader::LoadRefusal {
+    fn code(&self) -> &'static str {
+        crate::plugin_loader::LoadRefusal::code(self)
+    }
+}
+
 /// The safe cause of a [`CliError`]: the kind and raw OS code of an I/O error, or the code of a
 /// renderer failure. It holds no path and no document text, because the source errors it
 /// replaces can carry both.
@@ -79,9 +111,9 @@ impl fmt::Display for Cause {
 impl std::error::Error for Cause {}
 
 impl CliError {
-    /// Build an error. Credentials in URLs are stripped from the message.
-    #[must_use]
-    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
+    /// Build an error. Credentials in URLs are stripped from the message. Private: every error
+    /// is built from a catalog entry, from an error with its own code, or by [`Self::escaping`].
+    fn raw(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: crate::redact::strip_url_userinfo(&message.into()),
@@ -90,6 +122,33 @@ impl CliError {
             cause: None,
             path: None,
         }
+    }
+
+    /// The error of a catalog message: its code and its rendered text.
+    #[must_use]
+    pub fn from_catalog(message: &dyn slopvac_messages::Catalog) -> Self {
+        Self::raw(message.code(), slopvac_messages::render(message))
+    }
+
+    /// The text of a catalog message under the stable error `code`, when the entry's own code
+    /// names a sentence and not the error that reports it.
+    #[must_use]
+    pub fn under_code(code: &'static str, message: &dyn slopvac_messages::Catalog) -> Self {
+        Self::raw(code, slopvac_messages::render(message))
+    }
+
+    /// An error with `code` and a `text` that data or another crate rendered. Prefer
+    /// [`Self::from_catalog`] and [`Self::from_coded`]: this admits a code that no catalog
+    /// entry backs, for the few callers whose code and text both come from outside the CLI.
+    #[must_use]
+    pub fn from_text(code: &'static str, text: impl Into<String>) -> Self {
+        Self::raw(code, text)
+    }
+
+    /// The error of a type with a code and text of its own, such as another crate's error.
+    #[must_use]
+    pub fn from_coded(error: &(impl Coded + ?Sized)) -> Self {
+        Self::raw(error.code(), error.to_string())
     }
 
     /// Name the file this error is about, as a report shows a path.
@@ -110,7 +169,7 @@ impl CliError {
     /// escaped once for the terminal, and the report notice keeps `raw`.
     #[must_use]
     pub fn escaping(code: &'static str, raw: &str) -> Self {
-        Self::new(code, slopvac_sanitize::line(raw)).with_report_message(raw)
+        Self::raw(code, slopvac_sanitize::line(raw)).with_report_message(raw)
     }
 
     /// Set the message a report notice carries, when it differs from the error text.
@@ -172,14 +231,14 @@ mod tests {
     #[test]
     fn renders_the_code_in_brackets() {
         assert_eq!(
-            CliError::new("no-input", "pass paths").to_string(),
+            CliError::from_text("no-input", "pass paths").to_string(),
             "error[no-input]: pass paths"
         );
     }
 
     #[test]
     fn message_credentials_are_stripped() {
-        let e = CliError::new("x", "GET https://u:p@host/a failed");
+        let e = CliError::from_text("x", "GET https://u:p@host/a failed");
         assert_eq!(e.message, "GET https://host/a failed");
     }
 
@@ -188,7 +247,7 @@ mod tests {
     #[test]
     fn an_error_and_its_notice_take_the_code_of_the_data() -> Result<(), Box<dyn std::error::Error>>
     {
-        let error = CliError::new("lint-failed", "docs/a.md: too many tags").with_data(
+        let error = CliError::from_text("lint-failed", "docs/a.md: too many tags").with_data(
             slopvac_model::NoticeData::context_budget_exceeded("tags", 9, "docs/a.md"),
         );
         assert_eq!(error.code, "context-budget-exceeded");
@@ -213,11 +272,11 @@ mod tests {
     /// The cause of an error is its source, and it never changes the error text.
     #[test]
     fn the_cause_is_the_source_and_leaves_the_text_alone() {
-        let plain = CliError::new("output-failed", "cannot write the report");
+        let plain = CliError::from_text("output-failed", "cannot write the report");
         assert!(std::error::Error::source(&plain).is_none());
         let io = std::io::Error::from_raw_os_error(28);
-        let with =
-            CliError::new("output-failed", "cannot write the report").with_cause(Cause::io(&io));
+        let with = CliError::from_text("output-failed", "cannot write the report")
+            .with_cause(Cause::io(&io));
         assert_eq!(with.to_string(), plain.to_string());
         let source = std::error::Error::source(&with).expect("a source");
         assert_eq!(source.to_string(), io.to_string());

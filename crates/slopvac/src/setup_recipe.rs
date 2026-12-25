@@ -164,7 +164,7 @@ impl View {
 
 fn write_json(out: &mut dyn Write, document: &Output) -> Result<(), CliError> {
     let text = serde_json::to_string_pretty(document)
-        .map_err(|e| CliError::new("setup-io", e.to_string()))?;
+        .map_err(|e| CliError::from_text("setup-io", e.to_string()))?;
     crate::owners::write(out, &format!("{text}\n"))
 }
 
@@ -249,7 +249,7 @@ fn single_claimant(
         [(plugin, _)] => Ok(Some(format!("{plugin}:{harness}"))),
         many => {
             let labels: Vec<String> = many.iter().map(|(p, h)| format!("{p}:{h}")).collect();
-            Err(CliError::new(
+            Err(CliError::from_text(
                 slopvac_plugin_loader::harness_collision_code(),
                 slopvac_plugin_loader::harness_collision(harness, &labels),
             ))
@@ -421,7 +421,7 @@ fn plan(
     let env = crate::env::SystemEnv;
     let offline = crate::offline::project(offline_flag, &env, Some(config));
     let options = recipe_options(config, &format!("{plugin}:{hook}"));
-    let refused = |code: &'static str, message: String| CliError::new(code, message);
+    let refused = |code: &'static str, message: String| CliError::from_text(code, message);
     crate::run::with_plugin_runner(true, &env, &config.root, Some(config), |runner, loader| {
         runner
             .require_trust_env()

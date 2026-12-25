@@ -64,7 +64,7 @@ pub(crate) fn notice(data: &PluginContentNotAppliedNoticeData) -> Notice {
 /// The error that makes the run incomplete for `data`, with the notice's code and text. The
 /// text escapes the plugin id, so it goes to stderr as it is.
 pub(crate) fn error(data: &PluginContentNotAppliedNoticeData) -> CliError {
-    CliError::new(entry(data).code(), message(data))
+    CliError::from_text(entry(data).code(), message(data))
 }
 
 /// The registry entry for `data`.

@@ -278,7 +278,7 @@ impl Run {
     /// for their own output, so the notice keeps it raw. The error goes to stderr as it is,
     /// so it carries the message escaped once.
     fn skip(&mut self, code: &'static str, shown: &str, message: String) {
-        let error = CliError::new(code, line(&message));
+        let error = CliError::from_text(code, line(&message));
         self.notices.push(Self::skip_notice(code, shown, message));
         self.incomplete.push(error);
     }
@@ -287,7 +287,7 @@ impl Run {
     /// the code of `data`.
     fn skip_with_data(&mut self, shown: &str, message: String, data: NoticeData) {
         let code = data.code();
-        let error = CliError::new(code, line(&message)).with_data(data);
+        let error = CliError::from_text(code, line(&message)).with_data(data);
         self.notices
             .push(error.notice_with_data(Self::skip_notice(code, shown, message)));
         self.incomplete.push(error);
@@ -331,7 +331,7 @@ impl Run {
             self.notices.push(
                 Notice::from_catalog(NoticeLevel::Warning, message).with_path(item.shown.clone()),
             );
-            self.incomplete.push(CliError::new(e.code, e.escaped));
+            self.incomplete.push(CliError::from_text(e.code, e.escaped));
         }
     }
 
@@ -588,7 +588,7 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
 pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
     let message = config_message(err, root, &|text| line(text));
     let raw = config_message(err, root, &str::to_owned);
-    let mut error = CliError::new(err.code().as_str(), message).with_report_message(&raw);
+    let mut error = CliError::from_text(err.code().as_str(), message).with_report_message(&raw);
     // The notice names the config file as a user can find it: relative to the root, or
     // `<external>/<name>` outside it (config.md, section 1.4.1).
     if let Some(file) = err.source_file() {
@@ -792,7 +792,7 @@ impl Explainer<'_> {
         // them: a block that a lint run refuses makes the explanation incomplete.
         let mut blocks = read_block(item);
         for e in block_errors(&item.shown, &item.text, &blocks) {
-            run.incomplete.push(CliError::new(e.code, e.escaped));
+            run.incomplete.push(CliError::from_text(e.code, e.escaped));
         }
         // A front matter block that names a category or rule that lint refuses is refused
         // here too, and contributes nothing; the input keeps its record. The unknown-rule
@@ -1302,7 +1302,7 @@ fn failure_notice(error: &CliError, root: &Path) -> Notice {
     let raw = error.report_message.as_deref().unwrap_or(&error.message);
     let urls = redact::redact_authorityless_urls(&redact::redact_embedded_urls(raw));
     let notice_message = redact::redact_absolute(&urls, root);
-    // The fallbacks are out of reach for an error from `CliError::new`, but the constructor
+    // The fallbacks are out of reach for an error from `CliError::from_text`, but the constructor
     // accepts an empty message, so they stay. The code is the registered `lint-failed` code.
     let fallback_code = EngineMessage::LintFailed {
         shown: String::new(),
@@ -2951,7 +2951,7 @@ fn push_incomplete(documents: &[Document], request: &LintRequest, run: &mut Run)
                 let mut raw = slopvac_messages::render(&heading);
                 raw.push(' ');
                 raw.push_str(&notice.message.to_string());
-                run.incomplete.push(CliError::new(
+                run.incomplete.push(CliError::from_text(
                     heading.code(),
                     line(&redact::redact_root(&raw, &request.root)),
                 ));
@@ -4180,14 +4180,14 @@ mod input_phrase_tests {
 
     #[test]
     fn a_failure_notice_with_an_empty_message_reads_lint_failed() {
-        let notice = failure_notice(&CliError::new("input-unreadable", ""), Path::new("."));
+        let notice = failure_notice(&CliError::from_text("input-unreadable", ""), Path::new("."));
         assert_eq!(notice.message.to_string(), "lint failed");
         assert_eq!(notice.code.to_string(), "input-unreadable");
     }
 
     #[test]
     fn a_failure_notice_with_a_code_that_is_not_kebab_case_takes_the_lint_failed_code() {
-        let notice = failure_notice(&CliError::new("Not Kebab", "refused"), Path::new("."));
+        let notice = failure_notice(&CliError::from_text("Not Kebab", "refused"), Path::new("."));
         assert_eq!(notice.code.to_string(), "lint-failed");
         assert_eq!(notice.message.to_string(), "refused");
     }

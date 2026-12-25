@@ -792,7 +792,10 @@ mod tests {
         let seen = RefCell::new(Vec::new());
         let untrusted = |plugin: &str| {
             seen.borrow_mut().push(plugin.to_owned());
-            Err(CliError::new("plugin-untrusted", "refused".to_owned()))
+            Err(CliError::from_text(
+                "plugin-untrusted",
+                "refused".to_owned(),
+            ))
         };
 
         let routing = Routing::with_preflight(

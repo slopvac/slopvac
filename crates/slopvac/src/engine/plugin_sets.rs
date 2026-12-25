@@ -495,7 +495,7 @@ pub(crate) fn check_live_hosts(
         limit: MAX_LIVE_HOSTS,
         routed,
     };
-    Err(CliError::new(
+    Err(CliError::from_text(
         "config-budget-exceeded",
         slopvac_sanitize::line(&slopvac_messages::render(&message)),
     )
@@ -523,7 +523,7 @@ fn plugin_sets_exceeded(shown: &str) -> CliError {
         path: shown.to_owned(),
         limit: MAX_PLUGIN_SETS,
     };
-    CliError::new(
+    CliError::from_text(
         "config-budget-exceeded",
         slopvac_sanitize::line(&slopvac_messages::render(&message)),
     )

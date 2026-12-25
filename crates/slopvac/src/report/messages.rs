@@ -517,6 +517,6 @@ pub(super) fn say(text: &ReportText) -> String {
 impl From<ReportError> for crate::errors::CliError {
     /// The code and the text both come from the catalog entry.
     fn from(error: ReportError) -> Self {
-        Self::new(error.code(), slopvac_messages::render(&error))
+        Self::from_catalog(&error)
     }
 }

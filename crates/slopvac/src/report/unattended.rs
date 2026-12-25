@@ -8,7 +8,6 @@
 
 use std::path::Path;
 
-use slopvac_messages::Catalog as _;
 use slopvac_update::messages::UpdateMessage;
 
 use super::Deps;
@@ -84,10 +83,7 @@ pub(super) fn gate(deps: &Deps<'_>) -> Result<Armed, CliError> {
         let message = UpdateMessage::OfflineNetworkNeeded {
             command: "report --gh --unattended".to_owned(),
         };
-        return Err(CliError::new(
-            message.code(),
-            slopvac_messages::render(&message),
-        ));
+        return Err(CliError::from_catalog(&message));
     }
     // The setting comes from the snapshot that decided offline mode: no second read of the file.
     if !deps.project_reports {

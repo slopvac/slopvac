@@ -334,7 +334,7 @@ impl IoMessage {
 
     /// An error with this entry's code and its text.
     fn into_error(self) -> CliError {
-        CliError::new(self.code(), slopvac_messages::render(&self))
+        CliError::from_catalog(&self)
     }
 
     /// A `usage` error whose detail is `sentence`.
@@ -437,7 +437,7 @@ impl IoMessage {
     /// The `document-too-large` error of standard input. The code is the one `slopvac-config`
     /// owns.
     pub(crate) fn stdin_too_large(shown: &str) -> CliError {
-        CliError::new(
+        CliError::from_text(
             slopvac_config::Code::DocumentTooLarge.as_str(),
             Self::StdinDocumentTooLarge {
                 shown: shown.to_owned(),

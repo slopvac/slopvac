@@ -302,9 +302,9 @@ pub(crate) fn check_suffixes(routes: &[Route]) -> Result<(), CliError> {
                 suffix: slopvac_sanitize::line(suffix),
                 segment: slopvac_sanitize::line(segment),
             };
-            return Err(CliError::new(
+            return Err(CliError::under_code(
                 slopvac_config::Code::InvalidValue.as_str(),
-                slopvac_messages::render(&refusal),
+                &refusal,
             ));
         }
     }
@@ -374,9 +374,9 @@ pub(crate) fn check_scorers(routes: &[Route]) -> Result<(), CliError> {
                 place: route.place.clone(),
                 hook: route.label(),
             };
-            return Err(CliError::new(
+            return Err(CliError::under_code(
                 slopvac_config::Code::InvalidValue.as_str(),
-                slopvac_messages::render(&refusal),
+                &refusal,
             ));
         }
     }
@@ -656,7 +656,7 @@ fn inspect_with(
     offline: bool,
     route: Option<&Route>,
 ) -> Result<ExpectedLaunch, CliError> {
-    let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
+    let refused = |e: &slopvac_plugins::RunError| CliError::from_coded(e);
     if let Some(route) = route
         && !runner.loads(id).map_err(|e| refused(&e))?
     {
@@ -670,7 +670,7 @@ fn inspect_with(
     .map_err(|e| refused(&e))?;
     let (plugin, spec) = loader
         .try_load(&locked)
-        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+        .map_err(|e| CliError::from_coded(&e))?;
     if let Some(route) = route {
         let hooks = spec
             .declaration
@@ -683,7 +683,10 @@ fn inspect_with(
     }
     if offline && spec.declaration.network {
         let refusal = PluginError::Offline(slopvac_sanitize::line(id));
-        return Err(CliError::new(refusal.slopvac_code(), refusal.to_string()));
+        return Err(CliError::from_text(
+            refusal.slopvac_code(),
+            refusal.to_string(),
+        ));
     }
     let (launch, state) = runner.trust_state(&plugin, spec).map_err(|e| refused(&e))?;
     match state {
@@ -693,14 +696,17 @@ fn inspect_with(
         }),
         TrustState::Revoked => {
             let refusal = slopvac_plugins::sync::revoked_refusal(&locked);
-            Err(CliError::new(
+            Err(CliError::from_text(
                 slopvac_messages::Catalog::code(&refusal),
                 refusal.to_string(),
             ))
         }
         TrustState::Untrusted { .. } => {
             let refusal = PluginError::Untrusted(slopvac_sanitize::line(id));
-            Err(CliError::new(refusal.slopvac_code(), refusal.to_string()))
+            Err(CliError::from_text(
+                refusal.slopvac_code(),
+                refusal.to_string(),
+            ))
         }
     }
 }
@@ -718,9 +724,9 @@ pub(crate) fn declared_recipes(
 ) -> Result<Vec<(String, Vec<String>)>, CliError> {
     let env = crate::env::SystemEnv;
     crate::run::with_plugin_runner(true, &env, &config.root, Some(config), |runner, loader| {
-        let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
+        let refused = |e: &slopvac_plugins::RunError| CliError::from_coded(e);
         if !runner.loads(id).map_err(|e| refused(&e))? {
-            return Err(CliError::new(
+            return Err(CliError::from_text(
                 "plugins-unknown-plugin",
                 slopvac_sanitize::line(id),
             ));
@@ -728,7 +734,7 @@ pub(crate) fn declared_recipes(
         let locked = runner.locked_code(id).map_err(|e| refused(&e))?;
         let (_, spec) = loader
             .try_load(&locked)
-            .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+            .map_err(|e| CliError::from_coded(&e))?;
         Ok(spec
             .declaration
             .hooks
@@ -1057,7 +1063,7 @@ impl Reporter {
                 let phrase = HookFailurePhrase::Reporter {
                     hook: self.label.clone(),
                 };
-                CliError::new(failure.code(), slopvac_messages::render(&phrase))
+                CliError::under_code(failure.code(), &phrase)
             })
     }
 }
@@ -1206,12 +1212,12 @@ pub(crate) fn finished(
     let code = PluginError::ProtocolViolation(String::new().into()).slopvac_code();
     let mut out: Vec<CliError> = violations
         .into_iter()
-        .map(|v| CliError::new(code, slopvac_sanitize::line(&v)))
+        .map(|v| CliError::from_text(code, slopvac_sanitize::line(&v)))
         .collect();
     if let Some(breach) = budget.and_then(RunBudget::breach) {
         let breach = slopvac_sanitize::line(&breach);
         if !out.iter().any(|e| e.message.contains(&breach)) {
-            out.push(CliError::new(code, breach));
+            out.push(CliError::from_text(code, breach));
         }
     }
     out
