@@ -450,10 +450,12 @@ struct Document<'a> {
 fn check_document(file: &Path, cwd: &Path, doc: &Document<'_>, report: &mut Report) {
     let config = doc.config;
     let shown = shown_path(file, cwd);
+    // The path is relative to the config root when it is under it, else absolute: a nested
+    // config linked from outside the repository has its root there, but an enclosing config
+    // still matches the document by its absolute path, as lint does (`config_for_file`).
     if let Some(c) = config
         && let Ok(canon) = fs::canonicalize(file)
-        && let Ok(rel) = canon.strip_prefix(&c.root)
-        && c.is_excluded(rel)
+        && c.is_excluded(canon.strip_prefix(&c.root).unwrap_or(&canon))
     {
         return;
     }

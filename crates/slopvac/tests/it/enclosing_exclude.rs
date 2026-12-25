@@ -126,6 +126,39 @@ fn a_root_exclude_reaches_a_nested_config_linked_from_outside() {
     assert_named_excluded(&named, "sub/e.md");
 }
 
+/// `validate` skips the documents that lint excludes, through a nested config linked from
+/// outside the repository too: a front-matter error in an excluded document is not reported.
+#[cfg(unix)]
+#[test]
+fn validate_skips_a_root_excluded_document_under_a_linked_nested_config() {
+    let dir = project("schema_version = 3\n");
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    let link = dir.path().join("sub/slopvac.toml");
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("slopvac.toml"), &link).unwrap();
+    fs::write(
+        dir.path().join("sub/a.md"),
+        "---\nslopvac:\n  v: 3\n  genre: no-such-genre\n---\n# A\n",
+    )
+    .unwrap();
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .args(["validate", "sub/a.md"])
+        .output()
+        .unwrap();
+    let errors: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .chain(String::from_utf8_lossy(&out.stderr).lines())
+        .filter(|l| l.starts_with("error["))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+}
+
 /// A named file whose nearest config fails to load, dropped by an exclusion above a valid
 /// config between, gets the same `input-excluded` notice as when its config loads.
 #[test]
