@@ -12,7 +12,7 @@
 
 [[residue]]
 line = "strict/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "6f361e2f30c750e84a35253af6d54db60a7e5da5ecbbb89988c6a33bdf8ad714"
+fingerprint = "8e6ace35a07a1bd1f5147dbf127d992fabc595a26d49188147f9df1a1dfb7b8e"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
 modes = ["parity", "preserve"]
@@ -40,7 +40,7 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "normal/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "a640d347126cd003df6bfb49e3f78da2af43c543d274d02e29906ebfdbfebbfd"
+fingerprint = "8e31f9270d902b549a842f0cb82a422fffd495547d61fdb87127050e53e0b23f"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
 modes = ["parity", "preserve"]
@@ -68,21 +68,21 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "relaxed: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'suggestions']"
-fingerprint = "43b004dedf7d1df42faa8f5075d951f64670c4abef34a1e53d31b6b9609a5148"
+fingerprint = "ac4604080d4ba859eabf0f1c8a70a3fa0c26cf520f35d5df0147065a82cb4f7c"
 class = ["vale", "block-position"]
 reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The relaxed summary matched only while the removed stacklok run deltas held the enforced-invariant tag (slopvac-8l4.5.66)."
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "relaxed/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "4b1ad5c22dd610561bc007e62b0b86139558eafed37792edfbb61164adc7ea03"
+fingerprint = "331b6c2640403c09e5ca9845c1ddb5521bc3d98ea0bebbb2a4db24c304144aee"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "0a95a98900a8f8a9f0ac83336fe59b9cd0718726590d076b2ea11fcef2c05f9c"
+fingerprint = "5c181c59f8266b4dfd439ab410bb7c9f4cbd32ccbf1077fdaff31f9ebc0de9e6"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
 modes = ["policy"]
@@ -96,7 +96,7 @@ modes = ["policy"]
 
 [[residue]]
 line = "normal/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "4fd74230a67e4280b8af58dd271415376e4c481c631663424047870637bfa60d"
+fingerprint = "3a05f1730a6513f8560320b8d35c57309b76ac4d551dcba5e8f173de3114c9cf"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
 modes = ["policy"]
@@ -110,7 +110,7 @@ modes = ["policy"]
 
 [[residue]]
 line = "relaxed/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "a4b247cd986153adc9d6b8f99b4e7ecd1d63e162e07ae5b68c07c0d4bec66314"
+fingerprint = "b2ad06fda3440db66b4f2b7b5cf88eff3d30d5c7966d97b7bf7c4dfbbc67eb38"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
 modes = ["policy"]
@@ -180,7 +180,7 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'warnings']"
-fingerprint = "94e3a522a64090deada3885ab3b38d0a2705582357936634aebf51211bd5fb3d"
+fingerprint = "c4010858c9d8aa4ac88b2d07561af16eb3a25f996cf9a83b80fab6a4c01b1f28"
 class = ["vale", "block-position"]
 reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
 modes = ["parity", "preserve"]
@@ -201,7 +201,7 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "normal: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'warnings']"
-fingerprint = "72decc6bbd018856487a39b75286b97fb7b589985120d38ded1939953a7823e8"
+fingerprint = "9e76ff6184f985105a72a2469037ed047bb06440bc450d86acab3d180f513e43"
 class = ["vale", "block-position"]
 reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
 modes = ["parity", "preserve"]

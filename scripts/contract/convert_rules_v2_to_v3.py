@@ -460,12 +460,29 @@ def _sha256(text: str) -> str:
 
 # The rule keys an override may set whole. `match` and `citation` have their own entries.
 OVERRIDE_RULE_FIELDS = frozenset(
-    {"contexts", "exceptions", "allowlist", "examples", "message", "what", "why"}
+    {"contexts", "exceptions", "allowlist", "examples", "message", "what", "why", "exclude_blocks"}
 )
 # The 3.x-only rule keys that the 2.x YAML never has: an override adds them, guarded by the
 # hash of an absent value.
 OVERRIDE_TEXT_FIELDS = frozenset({"message", "what", "why"})
-OVERRIDE_MATCH_FIELDS = frozenset({"substitutions"})
+# The match keys an override may set, each with the matcher kind that owns it. An override
+# never gives a matcher the payload of another kind (docs/contract/rules.md, the match kinds).
+OVERRIDE_MATCH_FIELDS = {"substitutions": "substitution", "tokens": "tokens"}
+
+
+def _match_value_is_wellformed(name: str, value: object) -> bool:
+    """Whether ``value`` has the shape the schema gives the match field ``name``."""
+    if name == "tokens":
+        return (
+            isinstance(value, list)
+            and bool(value)
+            and all(isinstance(t, str) and t.strip() for t in value)
+        )
+    return (
+        isinstance(value, dict)
+        and bool(value)
+        and all(isinstance(k, str) and k and isinstance(v, str) for k, v in value.items())
+    )
 
 
 def _value_sha256(value: object) -> str:
@@ -484,6 +501,21 @@ def _guarded_value(key: str, name: str, entry: dict, current: dict) -> object:
         raise ConversionError(
             f"{key}: the 3.x {name} override is null or empty; the converter requires nonblank text"
         )
+    return value
+
+
+def _match_field_value(
+    key: str, name: str, kind: str, entry: dict[str, object], match: dict[str, object]
+) -> object:
+    """The replacement of match field ``name``, once ``match`` is of ``kind`` and the value fits."""
+    if match.get("kind") != kind:
+        raise ConversionError(
+            f"{key}: match field {name!r} needs a {kind!r} matcher, "
+            f"not {match.get('kind')!r}"
+        )
+    value = _guarded_value(key, name, entry, match)
+    if not _match_value_is_wellformed(name, value):
+        raise ConversionError(f"{key}: the 3.x {name} override is malformed")
     return value
 
 
@@ -520,9 +552,10 @@ def apply_rule_override(category_id: str, source: dict, rule: dict) -> dict:
     for name, entry in override.get("match_fields", {}).items():
         if name not in OVERRIDE_MATCH_FIELDS:
             raise ConversionError(f"{key}: match field {name!r} cannot be overridden")
+        kind = OVERRIDE_MATCH_FIELDS[name]
         out["match"] = {
             **out["match"],
-            name: _guarded_value(key, name, entry, out["match"]),
+            name: _match_field_value(key, name, kind, entry, out["match"]),
         }
     for name, entry in override.get("fields", {}).items():
         if name not in OVERRIDE_RULE_FIELDS:

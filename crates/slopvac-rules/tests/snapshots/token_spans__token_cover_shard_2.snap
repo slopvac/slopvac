@@ -2,7 +2,6 @@
 source: crates/slopvac-rules/tests/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
-928	core:ste-verbs.passive-voice	452..463	"was written"
 929	core:ste-verbs.passive-voice	149..157	"is given"
 930	core:ste-verbs.complex-tense	655..665	"is missing"
 930	core:ste-verbs.passive-voice	676..683	"be read"
@@ -116,7 +115,6 @@ expression: "spans(&core(), &texts, range)"
 951	core:ste-verbs.passive-voice	1880..1890	"is checked"
 951	core:ste-verbs.passive-voice	1953..1961	"are kept"
 951	core:ste-verbs.passive-voice	2006..2015	"is looked"
-952	core:prose-craft.hyphens	10062..10075	"reply-invalid"
 952	core:prose-craft.self-reference	1878..1890	"this section"
 952	core:ste-practices.phrasal-verb	14770..14777	"turn on"
 952	core:ste-practices.omitted-conjunction-that	664..673	"check the"

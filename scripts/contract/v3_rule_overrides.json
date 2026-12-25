@@ -378,5 +378,289 @@
         "value": "ASD-STE100 caps an explanatory sentence at 25 words. Past that length a reader, and a translator most of all, loses track of which clause belongs to which subject."
       }
     }
+    },
+  "ai-tells-structure.contrastive-inversion-frames": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also catches a sentence that opens on the negation: \"Not A, but B\" (owner 2026-12-24, slopvac-sc49.4) when A is more than one word, and \"Not a A, a B\" or the two-fragment \"Not a A. A B.\" when both sides take the same determiner and the second is a noun phrase of one or two words. A bare word before the comma, the but or the period is left out, because it reads like a status and an instruction (\"Not found, retrying.\", \"Not found, but the cache has a copy.\", \"Not loaded. Retry.\"; PR #1720 review).",
+    "source_pattern_sha256": "75d1ca306a7f8803fd9222a797f9934e1f7f71641355c0c2b48d4967b5d37a7c",
+    "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:(?![\\w'-]+,)[^,;.!?\\n]{1,60},\\s+but\\b|(?:a|an)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+(?:a|an)|\\.\\s+(?-i:A|An))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?])|the\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+the|\\.\\s+(?-i:The))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?]))"
+  },
+  "orwell.stale-figure": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "100222e7d64bc754046d37e5c0e0178c79797daa10c75bbdccefa38262dd922b",
+        "value": [
+          "tip of the iceberg",
+          "double-edged sword",
+          "low-hanging fruit",
+          "move the needle",
+          "game changer",
+          "paradigm shift",
+          "perfect storm",
+          "silver bullet",
+          "holy grail",
+          "secret sauce",
+          "deep dive",
+          "at the end of the day",
+          "a testament to",
+          "unlock the power of",
+          "harness the power of",
+          "navigate the complexities of",
+          "in the realm of",
+          "hit the ground running",
+          "peel back the layers",
+          "the elephant in the room",
+          "moves the needle",
+          "moved the needle",
+          "moving the needle",
+          "unlocks the power of",
+          "unlocked the power of",
+          "unlocking the power of",
+          "harnesses the power of",
+          "harnessed the power of",
+          "harnessing the power of",
+          "navigates the complexities of",
+          "navigated the complexities of",
+          "navigating the complexities of",
+          "hits the ground running",
+          "hitting the ground running",
+          "peels back the layers",
+          "peeled back the layers",
+          "peeling back the layers",
+          "game changers",
+          "paradigm shifts",
+          "silver bullets",
+          "double-edged swords",
+          "deep dives"
+        ]
+      }
+    }
+  },
+  "prose-promotion.promotional-verbs": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "88509ade723e5c683ff0a22b766d20a6c1fb7f2c869688838336580d963029e0",
+        "value": [
+          "showcase",
+          "showcases",
+          "showcasing",
+          "embark",
+          "embarks",
+          "embarking",
+          "foster",
+          "fosters",
+          "fostering",
+          "spearhead",
+          "spearheads",
+          "spearheading",
+          "showcased",
+          "embarked",
+          "fostered",
+          "spearheaded"
+        ]
+      }
+    }
+  },
+  "prose-discipline.marketing-lexicon": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "667b7fbcc4d5b36aa8b419e722d7c3c7be5e422f8b3909a87ac93187dbeb3b06",
+        "value": [
+          "effortless",
+          "effortlessly",
+          "turnkey",
+          "best-in-class",
+          "game-changing",
+          "revolutionary",
+          "next-generation",
+          "supercharge",
+          "supercharged",
+          "unleash",
+          "unleashes",
+          "empower",
+          "empowers",
+          "delightful",
+          "magical",
+          "beautifully",
+          "stunning",
+          "unparalleled",
+          "unmatched",
+          "premier",
+          "first-class",
+          "top-tier",
+          "hassle-free",
+          "pain-free",
+          "zero-effort",
+          "future-proof",
+          "bulletproof",
+          "rock-solid",
+          "blazing",
+          "buttery smooth",
+          "dead simple",
+          "insanely fast",
+          "ridiculously easy",
+          "supercharges",
+          "supercharging",
+          "unleashed",
+          "unleashing",
+          "empowered",
+          "empowering"
+        ]
+      }
+    }
+  },
+  "ai-tells-register.organic-consequence-core": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "ee4e41d25eb368ed9d6d96b2c10b8b14e0dbcdcce302de8b4f07bcd4cb95fff3",
+        "value": [
+          "falls out naturally",
+          "falls out of",
+          "emerges organically",
+          "emerges naturally",
+          "a natural consequence of",
+          "naturally follows from",
+          "comes for free",
+          "happens by itself",
+          "fall out naturally",
+          "fell out naturally",
+          "emerge organically",
+          "emerged organically",
+          "emerge naturally",
+          "emerged naturally",
+          "come for free",
+          "came for free",
+          "happened by itself"
+        ]
+      }
+    }
+  },
+  "ai-tells-register.corporate-analytic-filler-core": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "0762157700b75304ea77ee0b5fe1b6e0258497738302402b6660b077846038b5",
+        "value": [
+          "at its core",
+          "it's worth noting",
+          "it is worth noting",
+          "worth noting that",
+          "importantly",
+          "more importantly",
+          "nuanced",
+          "lean into",
+          "lean in",
+          "at a high level",
+          "the key insight is",
+          "leans into",
+          "leaned into",
+          "leaning into"
+        ]
+      }
+    }
+  },
+  "ste-words.slang-or-jargon-term": {
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "e2d71fdba958102b67e46683cce8593b1b3708f90905fc757f45430e2d62f69b",
+        "value": [
+          "footgun",
+          "gotcha",
+          "hacky",
+          "kludge",
+          "jank",
+          "janky",
+          "yak shaving",
+          "bikeshed",
+          "bikeshedding",
+          "dogfood",
+          "dogfooding",
+          "nuke",
+          "blow away",
+          "yeet",
+          "magic sauce",
+          "secret sauce",
+          "happy path",
+          "wonky",
+          "flaky-ish",
+          "footguns",
+          "gotchas",
+          "kludges",
+          "nukes",
+          "nuked",
+          "nuking",
+          "yeeted",
+          "dogfooded",
+          "bikesheds"
+        ]
+      }
+    }
+  },
+  "orwell.compound-preposition": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x map adds with regard to, in regard to and with reference to (slopvac-sc49.6).",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "c5a84b40cfd653e228233eb144cb4e106c22665b9db34e712d7fd67a5e019800",
+        "value": {
+          "due to the fact that": "because",
+          "in spite of the fact that": "although",
+          "despite the fact that": "although",
+          "in the event that": "if",
+          "for the purpose of": "to",
+          "in order to": "to",
+          "prior to": "before",
+          "subsequent to": "after",
+          "at this point in time": "now",
+          "with respect to": "about",
+          "in view of": "because of",
+          "by dint of": "by",
+          "with regard to": "about",
+          "in regard to": "about",
+          "with reference to": "about"
+        }
+      }
+    }
+  },
+  "ai-tells-structure.vague-attribution-core": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern adds a quantified group noun (\"many developers say\"), claim, and a bare plural source that shows (\"studies show\") (slopvac-sc49.6); reports is left out of that form, because a doc names its own reports (\"Reports show the new id.\"), and a quantified group with found reports first-hand experience (\"Some people found it hard\"); that form must open its clause, so a determiner, a possessive or any modifier before the source names it (\"Our recent studies have shown\", \"The latest surveys show\"; PR #1720 review).",
+    "source_pattern_sha256": "538a164eceb8baf5436d468b19087d05b37abe05e692eda0c7d710020e60c681",
+    "pattern": "\\b(?:(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists)(?!\\s+found\\b)|experts?|researchers?|analysts?|observers?|critics?|studies|surveys?|reports?|sources?|some|many|most)\\s+(?:agree|say|note|suggest|argue|believe|report|found|indicate|point out|warn|claim)\\b|(?:^|(?<=\\n)|(?<=[.!?:;,]\\s)|(?<=[.!?:][\"'”’)]\\s))(?:(?:many|most|some|several|recent)\\s+)?(?:experts|researchers|analysts|critics|studies|surveys|sources|(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists))\\s+(?:have\\s+)?(?:show|shown|claimed)\\b|\\b(?:industry|market|recent)\\s+(?:reports?|studies|research|analysis|data)\\s+(?:shows?|suggests?|indicates?|finds?)\\b|\\bit is (?:widely|generally|commonly) (?:known|believed|accepted|understood|reported)\\b"
+  },
+  "ste-verbs.passive-voice": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips the adjectives green, keen and brown after a form of be (\"the build is green\", slopvac-sc49.8, rule 133).",
+    "source_pattern_sha256": "a1821b455bce0ee3621e067a668ed6332c2f653830195975584d2c71e2b3f22c",
+    "pattern": "\\b(?:am|is|are|was|were|be|been|being)\\s+(?:(?:\\w+ly|often|also|always|never|still|then|now|already)\\s+)?(?:(?:\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\s+by\\b|(?!(?:unlimited|unbounded|unordered|unchanged|undefined|untracked|tired|dedicated|detailed|complicated|interested|involved|related|advanced|limited|fixed|mixed|varied|skilled|aged|red|used|decorrelated|deprecated|often|open|even|seven|eleven|then|when|between|golden|green|keen|brown|wooden|sudden|kitchen|garden|token|oxygen|linen)\\b)(\\w{3,}(?:ed|en|wn)|set|put|cut|run|read|sent|built|rebuilt|made|remade|held|kept|left|lost|told|shut|split|spread|hit|let|found|bound|meant|dealt|felt)\\b)"
+  },
+  "docs-discipline.status-language": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a plan label that names its target (\"Planned for 2.4:\"), the shape the vaporware-description fix asks for, only at the start of a sentence or list item, where a label sits (slopvac-sc49.8, rules 144 and 238).",
+    "source_pattern_sha256": "a77a417b60ff51169f8d0bf4c36a40db4b156cfb602061003aadff9cc71c8511",
+    "pattern": "\\b(under construction|work[- ]in[- ]progress|WIP|coming soon|Draft(?!\\s+(?-i:a|an|the|your)\\b)|being (specified|designed|implemented|built)|not yet (implemented|supported|available)|will (eventually|later|soon)\\b|to be (implemented|defined|determined)|TBD|TODO|for now|at the moment|currently(?! (running|active|open|connected|executing|loaded|mounted))|as of (now|writing|today)|planned(?!(?:(?<=^planned)|(?<=\\nplanned)|(?<=[.!?:]\\splanned)|(?<=[-*+]\\splanned))\\s+for\\s+v?\\d+(?:\\.\\d+)*\\s*:)( for)?|on the roadmap|in (a )?future (release|version)|stay tuned)\\b"
+  },
+  "prose-craft.hyphens": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a word that ends in -ly but is not an adverb (\"family-owned\", \"supply-side\", \"early-stage\", slopvac-sc49.8, rule 174).",
+    "source_pattern_sha256": "0069440f07366f0e452d404e8e2e4ba02f64b5bd5223c361018afdb5deeeef7b",
+    "pattern": "\\b(?!(?i:family|supply|early|only|daily|weekly|monthly|quarterly|yearly|hourly|nightly|friendly|holy|ugly|reply|apply|rely|ally|fly|assembly|anomaly|poly|july|italy|elderly|costly|deadly|lively|lonely|lovely|orderly|timely|curly|silly|jelly|belly|bully|rally|lily|homely|likely|unlikely|unruly|worldly)-)[^\\s-]+ly-\\w+\\b"
+  },
+  "ai-tells-formatting.emoji-list-markers": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also reads a numbered list marker of ASCII digits (\"1. 🚀 Install\", slopvac-sc49.8, rule 163); the rule skips code blocks, because a raw line in fenced or indented output is literal text, not a Markdown list (\"1. 🚀 Install\" in a `text` fence; PR #1720 review).",
+    "source_pattern_sha256": "659746c575f93e8502d3e1252fb8b79c2f21693644caed0c4e5756e62b2fc858",
+    "pattern": "(?m)^[ \\t]*(?:[-*+]|[0-9]{1,9}[.)])[ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]",
+    "fields": {
+      "exclude_blocks": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          "code"
+        ]
+      }
+    }
+  },
+  "prose-craft.future-tense": {
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern reads a sentence-initial contraction (\"You'll need a token.\", slopvac-sc49.8, rule 172).",
+    "source_pattern_sha256": "73e64a4d140bc14d461e93fdffbb186664f1c171abd4e0359d832fad5f5c49cd",
+    "pattern": "\\b(?=(?:will|shall)\\s)(?!(?:(?<=\\bthat\\s{1,3})|(?<=\\b(?:which|where|when|what)(?:\\s{1,3}[\\w-]{1,40}){0,2}\\s{1,3}))(?:will|shall)\\s+(?:not\\s+)?be\\b)(?:will|shall)\\s+(?:not\\s+)?(?=[a-z])|\\b(?:[Ww]e|[Ii]t|[Tt]his|[Tt]hat|[Yy]ou|[Tt]hey)'ll\\b|\\b(?:is|are) going to\\s+(?=[a-z])"
   }
 }

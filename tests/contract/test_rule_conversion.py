@@ -613,6 +613,7 @@ def test_a_fields_override_sets_whole_rule_keys_and_keeps_the_rest(
         monkeypatch,
         fields={
             "allowlist": {"source_sha256": sha(None), "value": ["slide master"]},
+            "exclude_blocks": {"source_sha256": sha(None), "value": ["code"]},
             "examples": {
                 "source_sha256": sha(
                     rule_examples := [{"bad": "utilize it", "good": "use it"}]
@@ -623,6 +624,7 @@ def test_a_fields_override_sets_whole_rule_keys_and_keeps_the_rest(
     )
     out = convert.apply_rule_override("cat", source, rule)
     assert out["allowlist"] == ["slide master"]
+    assert out["exclude_blocks"] == ["code"]
     assert out["examples"][0]["note"] == "n"
     assert out["match"] == rule["match"]
 
@@ -639,6 +641,95 @@ def test_a_match_fields_override_replaces_the_substitutions(
     )
     out = convert.apply_rule_override("cat", source, rule)
     assert out["match"]["substitutions"] == {"utili[sz]e": "use"}
+
+
+def _tokens_override(
+    monkeypatch: pytest.MonkeyPatch, **entry: object
+) -> tuple[dict, dict]:
+    """A tokens rule and its converted form, with ``entry`` registered as its override."""
+    source = {
+        "id": "rule-a",
+        "name": "Rule A",
+        "message": "m",
+        "kind": "tokens",
+        "tokens": ["utilize"],
+        "provenance": {"source": "s", "note": "n"},
+    }
+    monkeypatch.setattr(convert, "RULE_OVERRIDES", {"cat.rule-a": entry})
+    return source, convert.convert_rule(source)
+
+
+def test_a_match_fields_override_replaces_an_existing_token_list(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    sha = convert._value_sha256(["utilize"])
+    source, rule = _tokens_override(
+        monkeypatch,
+        match_fields={"tokens": {"source_sha256": sha, "value": ["utilize", "utilizes"]}},
+    )
+    out = convert.apply_rule_override("cat", source, rule)
+    assert out["match"] == {"kind": "tokens", "tokens": ["utilize", "utilizes"]}
+
+
+def test_a_tokens_override_on_a_substitution_matcher_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A matcher of one kind never gets the payload of another."""
+    source, rule = _synthetic_override(
+        monkeypatch,
+        match_fields={
+            "tokens": {
+                "source_sha256": convert._value_sha256(None),
+                "value": ["utilize", "utilizes"],
+            }
+        },
+    )
+    with pytest.raises(convert.ConversionError, match="needs a 'tokens' matcher"):
+        convert.apply_rule_override("cat", source, rule)
+
+
+def test_a_substitutions_override_on_a_tokens_matcher_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source, rule = _tokens_override(
+        monkeypatch,
+        match_fields={
+            "substitutions": {
+                "source_sha256": convert._value_sha256(None),
+                "value": {"utilize": "use"},
+            }
+        },
+    )
+    with pytest.raises(convert.ConversionError, match="needs a 'substitution' matcher"):
+        convert.apply_rule_override("cat", source, rule)
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("tokens", []),
+        ("tokens", "utilize"),
+        ("tokens", ["utilize", ""]),
+        ("tokens", ["utilize", 3]),
+        ("substitutions", {}),
+        ("substitutions", ["utilize"]),
+        ("substitutions", {"utilize": 3}),
+        ("substitutions", {"": "use"}),
+    ],
+)
+def test_a_match_fields_override_with_a_malformed_value_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: object
+) -> None:
+    make = _tokens_override if name == "tokens" else _synthetic_override
+    current = ["utilize"] if name == "tokens" else {"utilize": "use"}
+    source, rule = make(
+        monkeypatch,
+        match_fields={
+            name: {"source_sha256": convert._value_sha256(current), "value": value}
+        },
+    )
+    with pytest.raises(convert.ConversionError, match="malformed"):
+        convert.apply_rule_override("cat", source, rule)
 
 
 @pytest.mark.parametrize("group", ["fields", "match_fields"])

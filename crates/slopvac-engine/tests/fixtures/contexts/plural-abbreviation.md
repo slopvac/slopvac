@@ -28,3 +28,6 @@ The job installs no uv. CI's `hooks` job gets uv from mise.
 
 <!-- silent: fp, "all" quantifies the plural noun after the possessive, not the initialism -->
 All NASA's missions use UTC.
+
+<!-- silent: fp, a possessive before its noun (rule 190 probe; fixed after rc.9 in #1685) -->
+The API's rate limit is 100.

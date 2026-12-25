@@ -58,7 +58,7 @@ The `citation` note keeps only the source and the implementation detail.
 
 `match.kind` selects the one allowed shape. Each kind forbids the payload keys of the others.
 
-- `tokens`: literal phrases matched at word boundaries.
+- `tokens`: literal phrases matched at word boundaries. A token matches only the form it spells: `unlock the power of` does not match `unlocks the power of`. A rule that means every form lists each one, as the core rules do.
 - `pattern`: a PCRE2 regular expression.
 - `substitution`: a map from a PCRE2 pattern to its replacement.
 - `metric`: a counted measurement compared with a threshold.

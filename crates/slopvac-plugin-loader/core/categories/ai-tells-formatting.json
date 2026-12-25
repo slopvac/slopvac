@@ -244,7 +244,7 @@
       "scope": "raw",
       "match": {
         "kind": "pattern",
-        "pattern": "(?m)^[ \\t]*[-*+][ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]",
+        "pattern": "(?m)^[ \\t]*(?:[-*+]|[0-9]{1,9}[.)])[ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]",
         "ignore_case": false
       },
       "examples": [
@@ -263,7 +263,10 @@
       "citation": {
         "source": "AI tells catalog — formatting.md (\"Emoji as list markers or in headings\")",
         "note": "The list-marker half of the catalog row. The heading half is already mechanised as prose-format.emoji-heading, which the source repo gates at warning; this rule reaches the list position that `scope: heading` cannot see. Same codepoint ranges, `scope: raw` because a list marker is markdown syntax. The 2026-09-12 audit made the markdown list marker mandatory: the optional form also matched an emoji opening a plain paragraph (\"WARN **Whoa there!**\" in an error message), which is emoji residue but not a list marker, and one such line in pre-2022 human prose. GO->PYTHON: the pattern holds the literal characters. Python `regex` rejects `\\x{...}`, and PCRE2 rejects `\\u` and `\\U`; literals work in both."
-      }
+      },
+      "exclude_blocks": [
+        "code"
+      ]
     }
   ]
 }

@@ -1,0 +1,84 @@
+<!-- rule: core:ai-tells-structure.contrastive-inversion-frames -->
+
+<!-- fires: tp, the existing it-is-not frame -->
+It's not a linter, it's a review partner.
+
+<!-- fires: tp, a leading negation with but (owner 2026-12-24, rule 86) -->
+<!-- matches: Not a linter, but -->
+Not a linter, but a review partner.
+
+<!-- fires: tp, a leading negation with a clause before but -->
+<!-- matches: Not because it is fast, but -->
+Not because it is fast, but because it is predictable.
+
+<!-- silent: fp, a status participle before but, then what still works -->
+Not found, but the cache has a copy.
+
+<!-- silent: fp, a lone participle before but -->
+Not loaded, but cached.
+
+<!-- silent: known gap, a bare noun before but reads like a status fragment -->
+Not speed, but determinism.
+
+<!-- fires: tp, a leading negation with a bare comma and a determiner on each side -->
+<!-- matches: Not a linter, a review partner -->
+Not a linter, a review partner.
+
+<!-- silent: known gap, a bare noun before a bare comma reads like a status fragment -->
+Not speed, determinism.
+
+<!-- silent: fp, an irregular participle and a follow-up step after a bare comma -->
+Not found, retrying.
+
+<!-- silent: fp, a status adjective and an instruction after a bare comma -->
+Not ready, retry later.
+
+<!-- silent: fp, a status fragment and a full clause after a bare comma -->
+Not a directory, a file is expected.
+
+<!-- silent: fp, a status cell and an independent outcome, not a contrast (docs/contract/plugin-protocol.md:656) -->
+| Case | Trigger | Outcome |
+| - | - | - |
+| H5 | Plugin returns a version outside the host range. | Not loaded, both ranges printed. (V4) |
+
+<!-- silent: fp, a lone participle and an independent outcome in prose -->
+Not loaded, both ranges printed.
+
+<!-- fires: tp, a leading negation split into two fragments that make one claim -->
+<!-- matches: Not a linter. A review partner -->
+Not a linter. A review partner.
+
+<!-- silent: known gap, two one-word fragments read like a status and an instruction -->
+The design goal? Not speed. Determinism.
+
+<!-- silent: fp, a status and an instruction (PR #1720 review) -->
+Not loaded. Retry.
+
+<!-- silent: fp, an irregular participle and an instruction -->
+Not found. Retry.
+
+<!-- silent: fp, a status fragment and a full sentence with a determiner -->
+Not a directory. A file is expected.
+
+<!-- silent: fp, the second fragment does not repeat the determiner -->
+Not a directory. The path exists.
+
+<!-- silent: fp, a negated quantifier states a real limit -->
+Not every rule applies, but most do.
+
+<!-- silent: fp, the clause after the comma is a full instruction -->
+Not sure which mode to pick, so run the default first.
+
+<!-- silent: fp, a full sentence follows the negated fragment -->
+Not supported. The parser rejects YAML input with exit 2.
+
+<!-- silent: fp, the negation is inside the sentence -->
+The parser does not read YAML, but it reads JSON.
+
+<!-- silent: fp, a status word in a table cell (stacklok permissions-and-posture.before.md:48) -->
+| Mode | Command substitution |
+| - | - |
+| `plan` | Not applicable, read-only |
+
+<!-- silent: fp, a status word before a real alternative -->
+Not required, but recommended for large trees.

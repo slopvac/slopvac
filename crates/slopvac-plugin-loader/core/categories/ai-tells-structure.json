@@ -19,7 +19,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b",
+        "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:(?![\\w'-]+,)[^,;.!?\\n]{1,60},\\s+but\\b|(?:a|an)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+(?:a|an)|\\.\\s+(?-i:A|An))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?])|the\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+the|\\.\\s+(?-i:The))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?]))",
         "ignore_case": true
       },
       "examples": [
@@ -1088,7 +1088,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:experts?|researchers?|analysts?|observers?|critics?|studies|surveys?|reports?|sources?|some|many|most)\\s+(?:agree|say|note|suggest|argue|believe|report|found|indicate|point out|warn)\\b|\\b(?:industry|market|recent)\\s+(?:reports?|studies|research|analysis|data)\\s+(?:shows?|suggests?|indicates?|finds?)\\b|\\bit is (?:widely|generally|commonly) (?:known|believed|accepted|understood|reported)\\b",
+        "pattern": "\\b(?:(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists)(?!\\s+found\\b)|experts?|researchers?|analysts?|observers?|critics?|studies|surveys?|reports?|sources?|some|many|most)\\s+(?:agree|say|note|suggest|argue|believe|report|found|indicate|point out|warn|claim)\\b|(?:^|(?<=\\n)|(?<=[.!?:;,]\\s)|(?<=[.!?:][\"'”’)]\\s))(?:(?:many|most|some|several|recent)\\s+)?(?:experts|researchers|analysts|critics|studies|surveys|sources|(?:many|most|some|several)\\s+(?:developers|engineers|users|people|teams|scientists))\\s+(?:have\\s+)?(?:show|shown|claimed)\\b|\\b(?:industry|market|recent)\\s+(?:reports?|studies|research|analysis|data)\\s+(?:shows?|suggests?|indicates?|finds?)\\b|\\bit is (?:widely|generally|commonly) (?:known|believed|accepted|understood|reported)\\b",
         "ignore_case": true
       },
       "exceptions": [

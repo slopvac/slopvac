@@ -455,7 +455,16 @@
           "secret sauce",
           "happy path",
           "wonky",
-          "flaky-ish"
+          "flaky-ish",
+          "footguns",
+          "gotchas",
+          "kludges",
+          "nukes",
+          "nuked",
+          "nuking",
+          "yeeted",
+          "dogfooded",
+          "bikesheds"
         ],
         "ignore_case": true
       },
