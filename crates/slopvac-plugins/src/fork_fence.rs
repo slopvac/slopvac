@@ -45,6 +45,12 @@ static HOLDERS: Mutex<Holders> = Mutex::new(Holders {
 /// Signalled whenever the fence may have come free.
 static FREED: Condvar = Condvar::new();
 
+/// How many spawns gave up on the fence at their deadline, for tests that must show a spawn
+/// met a held fence.
+#[cfg(test)]
+pub(crate) static TIMED_OUT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
 fn holders() -> MutexGuard<'static, Holders> {
     HOLDERS.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -109,6 +115,8 @@ fn exclusive(deadline: Option<Instant>) -> Option<Spawning> {
     if !free {
         // A writer may be waiting only for this spawn to stop waiting.
         FREED.notify_all();
+        #[cfg(test)]
+        TIMED_OUT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return None;
     }
     h.spawning = true;
@@ -134,4 +142,31 @@ pub(crate) fn spawn_by(cmd: &mut Command, deadline: Instant) -> io::Result<Child
         return Err(io::ErrorKind::TimedOut.into());
     };
     cmd.spawn()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+
+    use super::{spawn_by, writing};
+
+    /// A spawn that gave up on a held fence no longer holds writers off: a new write starts
+    /// while the first writer still holds the fence. If the spawn stayed counted as waiting,
+    /// this test would hang until the runner's timeout ends it.
+    #[test]
+    fn a_spawn_that_gives_up_lets_later_writes_in() {
+        let first = writing();
+        let got = spawn_by(
+            &mut Command::new("/bin/true"),
+            Instant::now() + Duration::from_millis(50),
+        );
+        assert_eq!(
+            got.map(|_| ()).unwrap_err().kind(),
+            std::io::ErrorKind::TimedOut
+        );
+        let second = std::thread::spawn(|| drop(writing()));
+        second.join().unwrap();
+        drop(first);
+    }
 }

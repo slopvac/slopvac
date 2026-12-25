@@ -1476,6 +1476,8 @@ mod tests {
             let _ = release_rx.recv();
         });
         held.recv().unwrap();
+        let timed_out = || crate::fork_fence::TIMED_OUT.load(std::sync::atomic::Ordering::Relaxed);
+        let before = timed_out();
         let table = TableSource {
             program: PathBuf::from("/bin/ps"),
             args: ["-A", "-o", "pid=,ppid=,pgid=,stat=,lstart="]
@@ -1487,7 +1489,9 @@ mod tests {
         };
         let left = tear_down(child.id(), Some(&table), Then::Kill);
         let status = child.wait().unwrap();
-        // Both are seen while the writer still holds the fence.
+        // All three are seen while the writer still holds the fence. The walk met the held
+        // fence and gave up on it, rather than passing its deadline before it reached `ps`.
+        assert!(timed_out() > before, "the walk never waited on the fence");
         assert!(left.incomplete, "{left:?}");
         assert_eq!(status.signal(), Some(9), "{status:?}");
         drop(release);
