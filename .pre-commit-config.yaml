@@ -66,8 +66,8 @@ repos:
         language: system
         pass_filenames: false
         files: ^(dist-workspace\.toml|Cargo\.toml|crates/[^/]+/Cargo\.toml|tests/test_dist_builds\.py)$
-      # The offline CI tier contracts: the ci, ci-pr and nightly nextest filters, the heavy legs'
-      # nightly step (run on a throwaway crate, so it needs cargo and cargo-nextest), the coverage
+      # The offline CI tier contracts: the ci, ci-pr and nightly nextest filters (evaluated on
+      # named tests, with no cargo), the heavy legs' nightly step and gate, the coverage
       # tiers, the ci-workflows checkout of test-tools, the CodSpeed profile and the toolchain
       # bootstrap order of every job. actionlint and zizmor check none of these.
       - id: ci-tier-contracts

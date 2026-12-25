@@ -1,16 +1,16 @@
 """The nextest tiers: `ci-pr`, `ci` (the merge queue) and `nightly`.
 
 Read from the parsed `.config/nextest.toml` and the parsed workflows. The three filters are built
-from one base and two lists (see `[profile.ci]`); the tests pin that algebra, and the regression
-below runs the workflow's own nightly step on a throwaway crate. The selection itself is proved
-with `cargo nextest list` (the PR body records the comparison).
+from one base and two lists (see `[profile.ci]`); the tests pin that algebra, and evaluate each
+filter on named tests with `selects` below, so they need no cargo and no nextest. The full
+selection is compared with `cargo nextest list` by hand (the PR body records the comparison).
 """
 
 from __future__ import annotations
 
 import json
 import os
-import shutil
+import re
 import subprocess
 import tomllib
 from pathlib import Path
@@ -23,6 +23,7 @@ from tests.workflow_expr import evaluate
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())["profile"]
 STRESS = "(binary_id(slopvac-plugins::it) & test(/^runner_start::stress::/))"
+STRESS_SOURCE = ROOT / "crates" / "slopvac-plugins" / "tests" / "it" / "runner_start.rs"
 
 
 def split(filterset: str) -> tuple[str, list[str]]:
@@ -116,29 +117,140 @@ def test_a_full_leg_fails_when_the_nightly_tier_selects_nothing():
     assert "continue-on-error" not in steps_of("heavy.yml", "rust")["Test (nightly tier)"]
 
 
-def throwaway_crate(root: Path, nightly_filter: str) -> None:
-    (root / "src").mkdir(parents=True)
-    _ = (root / "Cargo.toml").write_text('[package]\nname = "tier"\nversion = "0.0.0"\nedition = "2021"\n')
-    _ = (root / "src" / "lib.rs").write_text("#[test]\nfn one() {}\n")
-    _ = shutil.copy(ROOT / "rust-toolchain.toml", root / "rust-toolchain.toml")
-    (root / ".config").mkdir()
-    _ = (root / ".config" / "nextest.toml").write_text(
-        f'[profile.ci]\n[profile.nightly]\ninherits = "ci"\ndefault-filter = "{nightly_filter}"\n'
-    )
+def tokens(filterset: str) -> list[str]:
+    """`(`, `)`, `&`, `|`, `not` and each `binary_id(...)` or `test(...)` predicate.
+
+    A `test(/.../)` regex may hold parens, so a predicate ends at its balanced `)`.
+    """
+    out, i = [], 0
+    while i < len(filterset):
+        if filterset[i].isspace():
+            i += 1
+        elif filterset[i] in "()&|":
+            out.append(filterset[i])
+            i += 1
+        elif filterset.startswith("not", i) and not filterset[i + 3 : i + 4].isalnum():
+            out.append("not")
+            i += 3
+        else:
+            name = re.match(r"(binary_id|test)\(", filterset[i:])
+            assert name, f"unsupported filterset syntax at {filterset[i : i + 40]!r}"
+            depth, start = 0, i + name.end() - 1
+            end = start
+            for end in range(start, len(filterset)):
+                depth += {"(": 1, ")": -1}.get(filterset[end], 0)
+                if depth == 0:
+                    break
+            out.append(filterset[i : end + 1])
+            i = end + 1
+    return out
 
 
-def run_nightly_step(root: Path, target: Path) -> subprocess.CompletedProcess[str]:
-    step = steps_of("heavy.yml", "rust")["Test (nightly tier)"]
-    env = {**os.environ, "PARTITION": "", "EXCLUDE": "", "CARGO_TARGET_DIR": str(target)}
-    return subprocess.run(
-        ["bash", "-c", step["run"]],
-        cwd=root,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=300,
-    )
+def matches(predicate: str, binary: str, name: str) -> bool:
+    kind, arg = predicate.split("(", 1)
+    arg = arg[:-1]
+    if kind == "binary_id":
+        # nextest's binary_id default matcher is a glob; these filters use no glob characters.
+        assert not set(arg) & set("*?[]{}"), predicate
+        return binary == arg
+    if arg.startswith("="):
+        return name == arg[1:]
+    assert arg.startswith("/") and arg.endswith("/"), predicate
+    return re.search(arg[1:-1], name) is not None
+
+
+def selects(filterset: str, binary: str, name: str) -> bool:
+    """Whether `filterset` selects test `name` of binary `binary`.
+
+    nextest's precedence: `not` binds tightest, then `&`, then `|`.
+    """
+    toks = tokens(filterset)
+    pos = 0
+
+    def take(tok: str) -> None:
+        nonlocal pos
+        assert toks[pos] == tok, (pos, toks[pos], tok)
+        pos += 1
+
+    def atom() -> bool:
+        nonlocal pos
+        tok = toks[pos]
+        if tok == "not":
+            pos += 1
+            return not atom()
+        if tok == "(":
+            pos += 1
+            value = either()
+            take(")")
+            return value
+        pos += 1
+        return matches(tok, binary, name)
+
+    def both() -> bool:
+        nonlocal pos
+        value = atom()
+        while pos < len(toks) and toks[pos] == "&":
+            pos += 1
+            value = atom() and value
+        return value
+
+    def either() -> bool:
+        nonlocal pos
+        value = both()
+        while pos < len(toks) and toks[pos] == "|":
+            pos += 1
+            value = both() or value
+        return value
+
+    result = either()
+    assert pos == len(toks), f"trailing tokens from {toks[pos]!r}"
+    return result
+
+
+def stress_tests() -> list[str]:
+    """The full names of the `#[test]` functions in the `stress` module of runner_start.rs."""
+    source = STRESS_SOURCE.read_text()
+    start = source.index("\nmod stress {\n")
+    body = source[start : source.index("\n}\n", start)]
+    names = re.findall(r"#\[test\]\s*fn (\w+)\(", body)
+    return [f"runner_start::stress::{n}" for n in names]
+
+
+def queue_tests(queue: str) -> list[tuple[str, str]]:
+    """Each (binary, exact test name) of the queue list."""
+    pairs, binary = [], None
+    for line in queue.splitlines():
+        found = re.search(r"binary_id\(([^)]+)\)", line)
+        binary = found.group(1) if found else binary
+        pairs += [(binary, n) for n in re.findall(r"test\(=([^)]+)\)", line)]
+    return pairs
+
+
+def test_the_evaluator_reads_precedence_and_both_test_matchers():
+    assert selects("binary_id(a) | binary_id(b) & test(=x)", "a", "y")
+    assert not selects("(binary_id(a) | binary_id(b)) & test(=x)", "a", "y")
+    assert selects("not binary_id(b) & test(/^m::(p|q)::/)", "a", "m::q::t")
+    assert not selects("not (binary_id(a) & test(/^m::/))", "a", "m::t")
+    for name in PROFILES:
+        if "default-filter" in PROFILES[name]:
+            _ = selects(PROFILES[name]["default-filter"], "none", "none")
+
+
+def test_the_nightly_tier_selects_the_stress_and_queue_tests_and_the_queue_tier_does_not():
+    _, _, queue = parts()
+    stress = stress_tests()
+    assert stress
+    queued = queue_tests(queue)
+    assert len(queued) == sum(line.count("test(=") for line in queue.splitlines())
+    nightly, ci, ci_pr = (PROFILES[p]["default-filter"] for p in ("nightly", "ci", "ci-pr"))
+    for name in stress:
+        assert selects(nightly, "slopvac-plugins::it", name), name
+        assert not selects(ci, "slopvac-plugins::it", name), name
+        assert not selects(ci_pr, "slopvac-plugins::it", name), name
+    for binary, name in queued:
+        assert not selects(nightly, binary, name), (binary, name)
+        assert selects(ci, binary, name), (binary, name)
+        assert not selects(ci_pr, binary, name), (binary, name)
 
 
 def candidate_publishes(heavy: str) -> bool:
@@ -157,22 +269,17 @@ def candidate_publishes(heavy: str) -> bool:
     return evaluate(publish["if"], context)
 
 
-def test_an_empty_nightly_tier_fails_the_gate_and_no_candidate_publishes(tmp_path):
-    target = tmp_path / "target"
-    results = {}
-    for name, nightly_filter in (("empty", "none()"), ("one", "all()")):
-        crate = tmp_path / name
-        throwaway_crate(crate, nightly_filter)
-        _ = subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=crate, check=True, timeout=120)
-        results[name] = run_nightly_step(crate, target)
-    assert results["one"].returncode == 0, results["one"].stderr
-    assert results["empty"].returncode != 0
-    assert "no tests to run" in results["empty"].stderr
-    # A failed step fails its leg; the gate then fails and the candidate does not publish.
+def test_an_empty_nightly_tier_fails_the_gate_and_no_candidate_publishes():
+    # The nightly filter selects tests (above), and the step runs with --no-tests=fail, so a
+    # filter that selects nothing fails its leg. A failed leg fails the gate, and then the
+    # candidate does not publish.
+    argv = words(steps_of("heavy.yml", "rust")["Test (nightly tier)"]["run"])
+    assert "--no-tests=fail" in argv
     (gate,) = load("heavy.yml")["jobs"]["heavy-gate"]["steps"]
-    needs = json.dumps({"rust": {"result": "failure", "outputs": {}}})
-    proc = subprocess.run(["bash", "-c", gate["run"]], env={**os.environ, "NEEDS": needs}, check=False)
-    assert proc.returncode != 0
+    for result, code in (("failure", 1), ("success", 0)):
+        needs = json.dumps({"rust": {"result": result, "outputs": {}}})
+        proc = subprocess.run(["bash", "-c", gate["run"]], env={**os.environ, "NEEDS": needs}, check=False)
+        assert proc.returncode == code, result
     assert candidate_publishes("failure") is False
     assert candidate_publishes("success") is True
 
