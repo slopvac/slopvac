@@ -56,7 +56,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:rather than|instead of) [^.!?]{3,60}\\bbecause\\b|\\bwe (?:chose|picked|selected|went with|settled on|opted for)\\b|\\bchosen over\\b|\\b(?:in favou?r of) [^.!?]{3,60}\\bbecause\\b|\\b(?:deliberately|intentionally|on purpose) (?:does not|doesn't|omits|avoids|skips)\\b|\\b(?:does not|doesn't) (?:run|use|do|call|spawn) [^.!?]{0,40}\\bbecause\\b|\\bfor the same reason\\b|\\bthe (?:earlier|first|original|previous|old|naive) (?:implementation|version|approach|design)\\b|\\bwould (?:have (?:been|required|meant|cost)|discard|break|force) [^.!?]{0,50}\\b(?:instead|so|which)\\b",
+        "pattern": "\\b(?:rather than|instead of) [^.!?]{3,60}\\bbecause\\b|\\bwe (?:chose|picked|selected|went with|settled on|opted for)\\b|\\bchosen over\\b|\\b(?:in favou?r of) [^.!?]{3,60}\\bbecause\\b|\\b(?:deliberately|intentionally|on purpose) (?:does not|doesn't|omits|avoids|skips)\\b|\\b(?:does not|doesn't) (?:run|use|do|call|spawn) [^.!?]{0,40}\\bbecause\\b|\\bfor the same reason\\b|\\bthe (?:earlier|first|original|previous|old|naive) (?:implementation|approach|design|version\\b(?!\\s+(?:v?\\d|(?-i:[A-Z][A-Z0-9]*_[A-Z0-9_]+)\\b|[`${<\\x00])))\\b|\\bwould (?:have (?:been|required|meant|cost)|discard|break|force) [^.!?]{0,50}\\b(?:instead|so|which)\\b",
         "ignore_case": true
       },
       "examples": [
@@ -83,7 +83,7 @@
       "citation": {
         "source": "Retired Vale style — prose-scope/RejectedAlternative.yml",
         "url": "https://github.com/srobroek/slopvac/blob/29d6a802562e6454bc2131e8ac7eb24eab72c1bf/packages/slopvac-lint/vale-styles/prose-scope/RejectedAlternative.yml",
-        "note": "Excluded at relaxed and disabled by glob for specs/, .specify/, ADR paths, and CONTRIBUTING/constitution in the retired 2.x .vale.ini: an ADR or spec IS the place for this content, so the disposition inverts by genre rather than by trying to detect the genre from the prose. Anchored to constructions that announce a comparison against a road not taken, never to \"instead\" or \"rather\" alone -- those do ordinary work (\"run this instead of the wrapper\"). \"in favour of\" needs a `because` clause, because a changelog line (\"dropped X in favour of Y\") states the delta, which is that genre's whole job. Mechanised half of the content-shape catalog's \"Over-writing\" entry; the unnamed-alternative case is ai-tells-content-shape.unasked-for-rationale."
+        "note": "Excluded at relaxed and disabled by glob for specs/, .specify/, ADR paths, and CONTRIBUTING/constitution in .vale.ini: an ADR or spec IS the place for this content, so the disposition inverts by genre rather than by trying to detect the genre from the prose. Anchored to constructions that announce a comparison against a road not taken, never to \"instead\" or \"rather\" alone -- those do ordinary work (\"run this instead of the wrapper\"). \"in favour of\" needs a `because` clause, because a changelog line (\"dropped X in favour of Y\") states the delta, which is that genre's whole job. Mechanised half of the content-shape catalog's \"Over-writing\" entry; the unnamed-alternative case is ai-tells-content-shape.unasked-for-rationale. \"the earlier version\" and its kin stay silent when a version id follows (a number, `v1.2`, a code span (masked in the projection), `$VAR`, `{var}` or an upper-case `NAME_WITH_UNDERSCORES` variable): that phrase names a version, which prose-craft.versions asks for, not a road not taken (dogfood slopvac-8l4.24.102)."
       }
     },
     {
