@@ -191,6 +191,34 @@ fn a_provenance_refusal_in_one_config_survives_a_clean_load_in_another() {
     }
 }
 
+/// Compatibility assertion (review r4, P2 #4): validation emits two groups. A named config
+/// that fails to load is reported at once, and the warnings of the configs that loaded follow
+/// the whole group, so a failure under `z/` precedes a warning under `a/`.
+#[test]
+fn a_named_config_failure_precedes_the_config_warnings() {
+    let tree = Tree::new();
+    tree.write(
+        "a/slopvac.toml",
+        "schema_version = 3\n[rules]\n\"core:nope.a\" = \"off\"\n",
+    );
+    tree.write("a/y.md", "# Title\n");
+    tree.write("z/slopvac.toml", "schema_version = 3\nbogus = [\n");
+
+    let run = tree.lint(".", &["a/y.md", "z"]);
+
+    let order: Vec<String> = run
+        .codes()
+        .into_iter()
+        .filter(|code| code == "config-parse" || code == "config-unknown-rule")
+        .collect();
+    assert_eq!(
+        order,
+        ["config-parse", "config-unknown-rule"],
+        "{}",
+        run.report
+    );
+}
+
 /// Compatibility assertion: each config's warnings come in the lexical order of its
 /// directory, whatever the operand order, as before per-file plugins.
 #[test]
