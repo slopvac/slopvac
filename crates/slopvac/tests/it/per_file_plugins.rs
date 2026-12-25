@@ -796,6 +796,8 @@ fn the_plugin_hosts_limit_is_checked_before_any_plugin_is_read(
     let run = tree.lint(".", &["a.md"]);
 
     assert_eq!(run.code, Some(2), "{}", run.text);
+    // The report carries the refusal in its verdict, whatever the level of its notice.
+    assert_eq!(run.report["summary"]["passed"], false, "{}", run.report);
     let data = host_budget_data(&run);
     if refused {
         assert_eq!(

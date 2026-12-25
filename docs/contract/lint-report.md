@@ -270,11 +270,13 @@ The `pretty`, `full`, `markdown` and `html` formats print the words of the `text
 
 ## Root notices in other formats
 
-Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. What a notice does to the outcome of a run:
+Each format maps a root notice to its lowest severity, or to an informational form, with its code and its level. A `warning` notice takes the next level up. A notice is advisory. What a notice does to the outcome of a run:
 
 - The CLI exit code does not change.
 - The JUnit test case for a notice always passes, so a notice adds no failure.
 - In SARIF, a `warning` notice sets `invocations[0].executionSuccessful` to `false`. An `info` notice leaves it unchanged.
+
+A refused run, such as a config past a budget (`config-budget-exceeded`), exits 2 and writes its error on standard error. Its report carries the refusal as a `warning` notice with the refusal's code, because `warning` is the highest notice level, and `summary.passed` is `false`. A consumer reads the outcome from `summary.passed` and the exit code, not from the notice level.
 
 A notice that names a file appears in every format below. A notice that names no file, such as `directory-entries-skipped`, appears only in `json`, `sarif`, `junit`, `markdown`, `html`, `text`, `pretty` and `full`. Rdjsonl, `codeclimate` and `checkstyle` leave it out, because each of those formats places an entry in a file. The reviewdog fork path (docs/ci/github-action.md) reads only the `rdjsonl` report, so it carries findings and the notices that name a file.
 
