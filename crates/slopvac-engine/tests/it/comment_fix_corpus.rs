@@ -5,7 +5,8 @@
 //!
 //! - the code bytes of the fixed file equal those of the original;
 //! - a file this lexer cannot read to the end keeps every byte;
-//! - a second fix run changes nothing.
+//! - a second fix run changes nothing;
+//! - a Rust file keeps every byte, as no Rust comment gets a fix (slopvac-suh3.1).
 
 use crate::common::{category, rule, settings};
 use rstest::rstest;
@@ -243,6 +244,11 @@ fn a_fix_changes_no_code_and_is_idempotent(#[case] source: &str) {
     };
     let e = engine();
     let once = fixed(&e, source, language);
+    if language == Language::Rust {
+        // A Rust comment gets no fix until the Rust reader is total (slopvac-suh3.1).
+        assert_eq!(once, source, "a Rust file keeps every byte");
+        return;
+    }
     match code(source, language) {
         Some(code_before) => {
             assert_eq!(code(&once, language), Some(code_before), "{once:?}");
@@ -261,7 +267,7 @@ fn a_fix_changes_no_code_and_is_idempotent(#[case] source: &str) {
 fn the_corpus_engine_fixes_a_plain_comment() {
     let e = engine();
     assert_eq!(
-        fixed(&e, "fn f() {} // leverage\n", Language::Rust),
-        "fn f() {} // use\n"
+        fixed(&e, "package p\n\nvar x = 1 // leverage\n", Language::Go),
+        "package p\n\nvar x = 1 // use\n"
     );
 }

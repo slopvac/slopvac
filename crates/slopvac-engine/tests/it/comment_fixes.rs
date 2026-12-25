@@ -1,5 +1,5 @@
-//! Comment-mode fixes in Rust and Go, the languages whose comment reader knows every literal
-//! form (`Language::fix_safe`). A fix edits comment text and nothing else: each case checks
+//! Comment-mode fixes in Go, the language whose comment reader knows every literal form
+//! (`Language::fix_safe`), and the Rust cases that wait for a total Rust reader. A fix edits comment text and nothing else: each case checks
 //! the whole fixed file, so a byte changed outside the comment fails it.
 //!
 //! The rules here come from a plugin pack, `acme`: in code-comment mode only the core rules
@@ -89,6 +89,70 @@ fn planted(language: Language, source: &str, start: usize, end: usize, text: &st
 /// A finding in comment text is fixed, and every other byte of the file stays: code, strings,
 /// delimiters and the decoration of a block comment.
 #[rstest]
+#[case::go_line(
+    Language::Go,
+    "package p\n\nvar x = 1 // leverage it\n",
+    "package p\n\nvar x = 1 // use it\n"
+)]
+#[case::go_block(
+    Language::Go,
+    "package p\n\n/* leverage it */\nfunc F() {}\n",
+    "package p\n\n/* use it */\nfunc F() {}\n"
+)]
+#[case::go_doc(
+    Language::Go,
+    "// Package p does leverage.\npackage p\n",
+    "// Package p does use.\npackage p\n"
+)]
+#[case::go_doc_beside_code(
+    Language::Go,
+    "// Package p does leverage.\n//\n//\tleverage()\n//   leverage()\npackage p\n",
+    "// Package p does use.\n//\n//\tleverage()\n//   leverage()\npackage p\n"
+)]
+#[case::go_backtick_string(
+    Language::Go,
+    "package p\n\nvar s = `// leverage\n/* leverage */`\n\n// leverage it\n",
+    "package p\n\nvar s = `// leverage\n/* leverage */`\n\n// use it\n"
+)]
+#[case::go_block_beside_code(
+    Language::Go,
+    "/*\nPackage p does leverage.\n\n\tleverage()\n*/\npackage p\n",
+    "/*\nPackage p does use.\n\n\tleverage()\n*/\npackage p\n"
+)]
+#[case::go_comment_away_from_cgo(
+    Language::Go,
+    "package p\n\n// int f(void);\nimport \"C\"\n\n// leverage it\nfunc F() {}\n",
+    "package p\n\n// int f(void);\nimport \"C\"\n\n// use it\nfunc F() {}\n"
+)]
+#[case::go_link_beside_prose(
+    Language::Go,
+    "// See [docs](leverage.md) and leverage it.\npackage p\n",
+    "// See [docs](leverage.md) and use it.\npackage p\n"
+)]
+#[case::go_string_with_marker(
+    Language::Go,
+    "package p\n\nvar s = \"/* leverage */\" // leverage\n",
+    "package p\n\nvar s = \"/* leverage */\" // use\n"
+)]
+#[case::go_crlf(
+    Language::Go,
+    "package p\r\n\r\n// leverage\r\nfunc F() {}\r\n",
+    "package p\r\n\r\n// use\r\nfunc F() {}\r\n"
+)]
+fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
+    #[case] language: Language,
+    #[case] source: &str,
+    #[case] expected: &str,
+) {
+    let (text, applied, offered) = fix(language, source);
+    assert_eq!(text, expected);
+    assert_eq!(applied, offered);
+    assert!(applied > 0);
+}
+
+/// The Rust cases that a Rust fix must pass once the Rust comment reader is total
+/// (slopvac-suh3.1). Until then a Rust comment gets no fix, so they fail.
+#[rstest]
 #[case::rust_line(Language::Rust, "fn f() {} // leverage it\n", "fn f() {} // use it\n")]
 #[case::rust_block(
     Language::Rust,
@@ -131,52 +195,18 @@ fn planted(language: Language, source: &str, start: usize, end: usize, text: &st
     "// leverage\r\nfn f() {}\r\n",
     "// use\r\nfn f() {}\r\n"
 )]
-#[case::go_line(
-    Language::Go,
-    "package p\n\nvar x = 1 // leverage it\n",
-    "package p\n\nvar x = 1 // use it\n"
-)]
-#[case::go_block(
-    Language::Go,
-    "package p\n\n/* leverage it */\nfunc F() {}\n",
-    "package p\n\n/* use it */\nfunc F() {}\n"
-)]
-#[case::go_doc(
-    Language::Go,
-    "// Package p does leverage.\npackage p\n",
-    "// Package p does use.\npackage p\n"
-)]
-#[case::go_doc_beside_code(
-    Language::Go,
-    "// Package p does leverage.\n//\n//\tleverage()\n//   leverage()\npackage p\n",
-    "// Package p does use.\n//\n//\tleverage()\n//   leverage()\npackage p\n"
-)]
 #[case::rust_doc_beside_a_doc_test(
     Language::Rust,
     "/// Does leverage.\n///\n/// ```\n/// leverage();\n/// ```\nfn f() {}\n",
     "/// Does use.\n///\n/// ```\n/// leverage();\n/// ```\nfn f() {}\n"
-)]
-#[case::go_backtick_string(
-    Language::Go,
-    "package p\n\nvar s = `// leverage\n/* leverage */`\n\n// leverage it\n",
-    "package p\n\nvar s = `// leverage\n/* leverage */`\n\n// use it\n"
 )]
 #[case::rust_link_beside_prose(
     Language::Rust,
     "// See [docs](leverage.md) and leverage it.\nfn f() {}\n",
     "// See [docs](leverage.md) and use it.\nfn f() {}\n"
 )]
-#[case::go_block_beside_code(
-    Language::Go,
-    "/*\nPackage p does leverage.\n\n\tleverage()\n*/\npackage p\n",
-    "/*\nPackage p does use.\n\n\tleverage()\n*/\npackage p\n"
-)]
-#[case::go_comment_away_from_cgo(
-    Language::Go,
-    "package p\n\n// int f(void);\nimport \"C\"\n\n// leverage it\nfunc F() {}\n",
-    "package p\n\n// int f(void);\nimport \"C\"\n\n// use it\nfunc F() {}\n"
-)]
-fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
+#[ignore = "slopvac-suh3.1: Rust comment fixes need compiler-compatible tokenization"]
+fn a_finding_in_a_rust_comment_is_fixed_once_rust_fixes_return(
     #[case] language: Language,
     #[case] source: &str,
     #[case] expected: &str,
@@ -189,22 +219,16 @@ fn a_finding_in_comment_text_is_fixed_and_nothing_else_changes(
 
 /// Code in a doc comment is not prose: a doc test and inline code stay as they are.
 #[rstest]
-#[case::rust_doc_test("/// ```\n/// let leverage = 1;\n/// ```\nfn f() {}\n")]
-#[case::rust_inline_code("/// Call `leverage()`.\nfn f() {}\n")]
+#[case::go_inline_code("// Call `leverage()`.\npackage p\n")]
 #[case::go_indented_code("// Package p.\n//\n//\tleverage()\npackage p\n")]
+#[case::go_block_code("/*\nPackage p.\n\n\tleverage()\n*/\npackage p\n")]
 fn code_in_a_doc_comment_is_not_fixed(#[case] source: &str) {
-    let language = if source.contains("package") {
-        Language::Go
-    } else {
-        Language::Rust
-    };
-    reported_with_no_fix(&swaps(), language, source);
+    reported_with_no_fix(&swaps(), Language::Go, source);
 }
 
 /// A match across a comment delimiter reports with no fix, so the file stays as it is.
 #[rstest]
-#[case::rust_line_comments(Language::Rust, "// make use\n// of it\n")]
-#[case::rust_block_lines(Language::Rust, "/* make use\n * of it */\n")]
+#[case::go_block_lines(Language::Go, "package p\n\n/* make use\n * of it */\n")]
 #[case::go_line_comments(Language::Go, "package p\n\n// make use\n// of it\n")]
 fn a_match_across_a_delimiter_gets_no_fix(#[case] language: Language, #[case] source: &str) {
     reported_with_no_fix(&swaps(), language, source);
@@ -213,12 +237,10 @@ fn a_match_across_a_delimiter_gets_no_fix(#[case] language: Language, #[case] so
 /// A fix that leaves the comment text it starts in, or adds or removes a comment delimiter,
 /// is refused, even when a caller built it.
 #[rstest]
-#[case::rust_across_lines(Language::Rust, "// leverage\n// it\n", 3, 17, "use")]
-#[case::rust_into_code(Language::Rust, "// leverage\nfn f() {}\n", 3, 14, "use")]
-#[case::rust_newline(Language::Rust, "// leverage it\nfn f() {}\n", 3, 11, "use\n")]
-#[case::rust_closes_the_block(Language::Rust, "/* leverage it */\n", 3, 11, "*/ use")]
-#[case::rust_nests_a_pair(Language::Rust, "/* leverage it */\n", 3, 11, "/* use */")]
-#[case::rust_joins_a_slash(Language::Rust, "/* leverage*/\n", 3, 11, "use /")]
+#[case::go_into_code(Language::Go, "package p\n\n// leverage\nfunc F() {}\n", 14, 25, "use")]
+#[case::go_newline(Language::Go, "package p\n\n// leverage it\n", 14, 22, "use\n")]
+#[case::go_opens_a_block(Language::Go, "package p\n\n/* leverage it */\n", 14, 22, "/* use")]
+#[case::go_joins_a_slash(Language::Go, "package p\n\n/* leverage*/\n", 14, 22, "use /")]
 #[case::go_across_lines(Language::Go, "package p\n\n// leverage\n// it\n", 14, 28, "use")]
 #[case::go_closes_the_block(Language::Go, "package p\n\n/* leverage */\n", 14, 22, "*/ use")]
 #[case::go_into_a_string(Language::Go, "package p\n\n// leverage\nvar s = `x`\n", 14, 32, "use")]
@@ -285,9 +307,8 @@ fn a_go_comment_the_toolchain_reads_is_not_fixed(#[case] source: &str) {
 /// the report, so the report offers only a fix that a fix run applies, and the file stays as
 /// it is.
 #[rstest]
-#[case::closes_a_block(Language::Rust, "/* leverage it */\nfn f() {}\n", "*/ use")]
-#[case::nests_a_block(Language::Rust, "/* leverage it */\nfn f() {}\n", "/* use */")]
-#[case::breaks_a_line_comment(Language::Rust, "// leverage it\nfn f() {}\n", "use\nx")]
+#[case::go_opens_a_block(Language::Go, "package p\n\n/* leverage it */\n", "/* use")]
+#[case::go_breaks_a_line_comment(Language::Go, "package p\n\n// leverage it\n", "use\nx")]
 #[case::go_closes_a_block(Language::Go, "package p\n\n/* leverage it */\n", "*/ use")]
 fn a_report_carries_no_fix_that_a_fix_run_refuses(
     #[case] language: Language,
@@ -319,16 +340,11 @@ fn a_fix_that_makes_a_go_directive_is_refused(#[case] source: &str, #[case] repl
 /// `rustc` and `go` read as comment text but the reader as a line end, a NUL, and an
 /// unclosed string or comment. The finding still reports.
 #[rstest]
-#[case::rust_lone_cr(
-    Language::Rust,
-    "// note\r/*\nfn leverage() {}\n// */\nfn main() { leverage(); }\n"
-)]
 #[case::go_lone_cr(Language::Go, "package p\n\n// note\r/*\nfunc leverage() {}\n// */\n")]
-#[case::rust_nul(Language::Rust, "// leverage it\nconst N: &str = \"\0\";\n")]
-#[case::rust_nul_byte(Language::Rust, "// leverage it\nconst N: u8 = 0;\u{0}\n")]
-#[case::rust_unclosed_string(Language::Rust, "// leverage it\nconst S: &str = \"open;\n")]
-#[case::rust_unclosed_raw_string(Language::Rust, "// leverage it\nconst S: &str = r#\"open;\n")]
-#[case::rust_unclosed_block(Language::Rust, "// leverage it\nfn f() {} /* open\n")]
+#[case::go_nul(Language::Go, "package p\n\n// leverage it\nvar s = \"\0\"\n")]
+#[case::go_unclosed_string(Language::Go, "package p\n\n// leverage it\nvar s = \"open\n")]
+#[case::go_unclosed_raw_string(Language::Go, "package p\n\n// leverage it\nvar s = `open\n")]
+#[case::go_unclosed_block(Language::Go, "package p\n\n// leverage it\n/* open\n")]
 #[case::go_syntax_error(Language::Go, "package p\n\n// leverage it\nfunc F( {\n")]
 fn a_file_the_reader_cannot_read_with_certainty_gets_no_fix(
     #[case] language: Language,
@@ -341,11 +357,11 @@ fn a_file_the_reader_cannot_read_with_certainty_gets_no_fix(
 /// counts it as unverified, for the `fix-comment-unverified` notice.
 #[test]
 fn a_planted_fix_in_an_uncertain_file_is_unverified() {
-    let source = "// note\r/*\nfn leverage() {}\n// */\nfn main() { leverage(); }\n";
+    let source = "package p\n\n// note\r/*\nfunc leverage() {}\n// */\n";
     let at = source.find("leverage").unwrap();
     let e = swaps();
-    let input = Input::comments("f", source, Language::Rust);
-    let doc = planted(Language::Rust, source, at, at + 8, "use");
+    let input = Input::comments("f", source, Language::Go);
+    let doc = planted(Language::Go, source, at, at + 8, "use");
     let report = fix_document(&e, &input, &doc, None).unwrap();
     assert_eq!(report.text, source);
     assert_eq!((report.applied, report.unverified), (0, 1));
@@ -367,6 +383,7 @@ fn a_planted_fix_in_an_uncertain_file_is_unverified() {
     "/**\n * Does leverage.\n *\n *     leverage();\n */\nfn f() {}\n",
     "/**\n * Does use.\n *\n *     leverage();\n */\nfn f() {}\n"
 )]
+#[ignore = "slopvac-suh3.1: Rust comment fixes need compiler-compatible tokenization"]
 fn an_indented_rust_doc_test_is_not_fixed(#[case] source: &str, #[case] expected: &str) {
     let (text, applied, offered) = fix(Language::Rust, source);
     assert_eq!((text.as_str(), applied, offered), (expected, 1, 1));
@@ -376,12 +393,12 @@ fn an_indented_rust_doc_test_is_not_fixed(#[case] source: &str, #[case] expected
 #[rstest]
 #[case(100)]
 #[case(200)]
+#[case(20_000)]
 fn many_independent_fixes_all_apply(#[case] n: usize) {
-    let source = (0..n)
-        .map(|i| format!("// leverage {i}\n"))
-        .collect::<Vec<_>>()
-        .concat();
-    let (text, applied, offered) = fix(Language::Rust, &source);
+    let source = std::iter::once("package p\n\n".to_owned())
+        .chain((0..n).map(|i| format!("// leverage {i}\n")))
+        .collect::<String>();
+    let (text, applied, offered) = fix(Language::Go, &source);
     assert_eq!((applied, offered), (n, n));
     assert_eq!(text, source.replace("leverage", "use"));
 }
@@ -390,7 +407,7 @@ fn many_independent_fixes_all_apply(#[case] n: usize) {
 /// it: `core:prose-craft.versions` does; another core rule reports with no fix.
 #[test]
 fn only_a_listed_core_rule_fixes_a_comment() {
-    let source = "// An older version.\nfn f() {}\n";
+    let source = "package p\n\n// An older version.\nfunc F() {}\n";
     let listed = pack_engine(
         "core",
         "prose-craft",
@@ -400,15 +417,162 @@ fn only_a_listed_core_rule_fixes_a_comment() {
             r
         }],
     );
-    let (text, applied, offered, _) = fix_with(&listed, Language::Rust, source);
+    let (text, applied, offered, _) = fix_with(&listed, Language::Go, source);
     assert_eq!(
         (text.as_str(), applied, offered),
-        ("// An earlier version.\nfn f() {}\n", 1, 1)
+        ("package p\n\n// An earlier version.\nfunc F() {}\n", 1, 1)
     );
     let unlisted = pack_engine(
         "core",
         "prose-craft",
         &[swap_rule(&json!({ "older version": "earlier version" }))],
     );
-    reported_with_no_fix(&unlisted, Language::Rust, source);
+    reported_with_no_fix(&unlisted, Language::Go, source);
+}
+
+/// An engine of the core pack whose `prose-craft.versions` rule writes "earlier version"
+/// over "older version": a rule the contract lists, so its fix may apply in a comment.
+fn versions() -> Engine {
+    pack_engine(
+        "core",
+        "prose-craft",
+        &[{
+            let mut r = swap_rule(&json!({ "older version": "earlier version" }));
+            r["id"] = json!("versions");
+            r
+        }],
+    )
+}
+
+/// A Rust comment lints but gets no fix: the check that reads a fixed file again uses the
+/// same lexer, so a lexer that is not total cannot catch its own errors, and the Rust lexer
+/// is not total (slopvac-suh3.1). A fix that a caller built is refused too.
+#[test]
+fn a_rust_comment_is_reported_with_no_fix() {
+    reported_with_no_fix(&versions(), Language::Rust, "// An older version.\nfn f() {}\n");
+    let source = "// leverage it\nfn f() {}\n";
+    let at = source.find("leverage").unwrap();
+    let e = swaps();
+    let input = Input::comments("f", source, Language::Rust);
+    let doc = planted(Language::Rust, source, at, at + 8, "use");
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!((report.text.as_str(), report.applied), (source, 0));
+    assert_eq!(report.skipped[0].reason, SkipReason::Protected);
+}
+
+/// The Rust fixes that a total Rust reader must get right (slopvac-suh3.1): each source
+/// holds one real comment to fix and text that only looks like one.
+#[rstest]
+// Rust reads `r#"…"#` after a U+200E (Rust whitespace) as one raw string, so the `//` in
+// it is string text.
+#[case::raw_string_after_a_non_ascii_byte(
+    "fn main() {\n    let s = \u{200e}r#\"first\" // older version\n\" second\"#;\n}\n// An older version.\n",
+    "fn main() {\n    let s = \u{200e}r#\"first\" // older version\n\" second\"#;\n}\n// An earlier version.\n"
+)]
+// The OS passes the shebang line to the interpreter: it is not a comment.
+#[case::shebang(
+    "#!/opt/bin/dispatcher older version\n// older version\nfn main() {}\n",
+    "#!/opt/bin/dispatcher older version\n// earlier version\nfn main() {}\n"
+)]
+// rustdoc joins the doc attributes of one item, so the `///` line is doc test code.
+#[case::doc_test_across_doc_attributes(
+    "#[doc = \"```rust\"]\n/// assert_eq!(\"older version\", concat!(\"older \", \"version\"));\n#[doc = \"```\"]\nfn f() {}\n// An older version.\n",
+    "#[doc = \"```rust\"]\n/// assert_eq!(\"older version\", concat!(\"older \", \"version\"));\n#[doc = \"```\"]\nfn f() {}\n// An earlier version.\n"
+)]
+#[ignore = "slopvac-suh3.1: Rust comment fixes need compiler-compatible tokenization"]
+fn a_rust_fix_edits_only_what_rustc_reads_as_a_comment(
+    #[case] source: &str,
+    #[case] expected: &str,
+) {
+    let (text, applied, offered, _) = fix_with(&versions(), Language::Rust, source);
+    assert_eq!((text.as_str(), applied, offered), (expected, 1, 1));
+}
+
+/// When the whole-file checks of a Go file run out, the file keeps every byte: no fix
+/// applies, not even one that a check passed before the budget ran out. Every fix but the
+/// first makes a `//go:noinline` directive, which fails its check.
+#[test]
+fn a_file_whose_checks_run_out_keeps_every_byte() {
+    let source = std::iter::once("package p\n\n// leverage\n".to_owned())
+        .chain((0..200).map(|i| format!("//harness\nvar v{i} = {i}\n")))
+        .collect::<String>();
+    let e = engine(&[swap_rule(&json!({"leverage": "use", "harness": "use"}))]);
+    let input = Input::comments("f", &source, Language::Go);
+    let mut doc = e.lint(&input).unwrap();
+    assert_eq!(doc.findings.len(), 201);
+    for finding in &mut doc.findings[1..] {
+        let edit = finding.fix().unwrap().edits()[0].clone();
+        let fix = Fix::new(vec![Edit {
+            text: "go:noinline".to_owned(),
+            ..edit
+        }])
+        .unwrap();
+        *finding = finding.clone().with_fix(Some(fix)).unwrap();
+    }
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.text, source);
+    assert_eq!(report.applied, 0);
+    assert!(report.unverified > 0, "{}", report.unverified);
+
+    // The report path drops every fix of the file as well.
+    let harness = engine(&[swap_rule(&json!({"leverage": "use", "harness": "go:noinline"}))]);
+    let (text, applied, offered, found) = fix_with(&harness, Language::Go, &source);
+    assert_eq!((text.as_str(), applied, offered, found), (source.as_str(), 0, 0, 201));
+}
+
+/// Two fixes whose edits overlap can each be reported, as each holds on its own, but a fix
+/// run applies only the first: report eligibility is per fix, not a promise that every
+/// reported fix applies together.
+#[test]
+fn of_two_overlapping_fixes_a_fix_run_applies_the_first() {
+    let source = "package p\n\n// make use of it\n";
+    let e = engine(&[
+        rule(
+            "a",
+            &json!({"kind": "substitution", "substitutions": {"make use": "employ"}}),
+            &json!({}),
+        ),
+        rule(
+            "b",
+            &json!({"kind": "substitution", "substitutions": {"use of": "of"}}),
+            &json!({}),
+        ),
+    ]);
+    let input = Input::comments("f", source, Language::Go);
+    let doc = e.lint(&input).unwrap();
+    let offered = doc.findings.iter().filter(|f| f.fix().is_some()).count();
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(offered, 2);
+    assert_eq!(report.applied, 1);
+    assert_eq!(report.skipped.len(), 1);
+    assert_eq!(report.skipped[0].reason, SkipReason::Overlap);
+    assert_eq!(report.text, "package p\n\n// employ of it\n");
+}
+
+/// The Go grammar is looser than the compiler: it accepts a statement at the top level, so
+/// a file that does not compile but parses still gets its comment fixes. A grammar error,
+/// as in `func F( {`, keeps every byte.
+#[test]
+fn a_go_file_the_grammar_accepts_is_fixed_though_it_does_not_compile() {
+    let source = "package p\n\nprintln(\"x\") // older version\n";
+    let (text, applied, offered, _) = fix_with(&versions(), Language::Go, source);
+    assert_eq!(
+        (text.as_str(), applied, offered),
+        ("package p\n\nprintln(\"x\") // earlier version\n", 1, 1)
+    );
+    reported_with_no_fix(
+        &versions(),
+        Language::Go,
+        "package p\n\n// older version\nfunc F( {\n",
+    );
+    // The grammar reads an unclosed `/*` after an operand as a division and a dereference.
+    let (text, applied, _, _) = fix_with(
+        &versions(),
+        Language::Go,
+        "package p\n\n// older version\nvar x = 1 /* open\n",
+    );
+    assert_eq!(
+        (text.as_str(), applied),
+        ("package p\n\n// earlier version\nvar x = 1 /* open\n", 1)
+    );
 }

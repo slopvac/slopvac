@@ -200,12 +200,22 @@ pub(crate) fn held(source: &str, language: Language) -> Result<Vec<Span>, Engine
     Ok(held)
 }
 
-/// The end of the last `"C"` in the code of a Go file: outside every comment of `shapes`.
+/// The end of the last `"C"` in the code of a Go file: outside every comment of `shapes`,
+/// which are in order and apart, so each `"C"` costs one binary search.
 fn last_code_c(source: &str, shapes: &[Shape]) -> Option<usize> {
     source
         .match_indices("\"C\"")
         .map(|(at, c)| at + c.len())
-        .filter(|end| !shapes.iter().any(|s| s.span.contains(&(end - 1))))
+        .filter(|end| {
+            #[cfg(test)]
+            crate::fix::visit(1);
+            let quote = end - 1;
+            let next = shapes.partition_point(|s| s.span.start <= quote);
+            !next
+                .checked_sub(1)
+                .and_then(|at| shapes.get(at))
+                .is_some_and(|s| s.span.contains(&quote))
+        })
         .last()
 }
 

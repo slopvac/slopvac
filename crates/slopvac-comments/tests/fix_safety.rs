@@ -3,11 +3,12 @@
 use rstest::rstest;
 use slopvac_comments::{Language, extract, reads_cleanly};
 
-/// Rust is fix-safe, and Go only in a build with its grammar: the fallback lexer reads a
-/// backslash in a Go raw string as an escape.
+/// Go is fix-safe only in a build with its grammar: the fallback lexer reads a backslash in
+/// a Go raw string as an escape. Rust is not: the check that reads a fixed file again uses
+/// the same lexer, which is not total for Rust (slopvac-suh3.1).
 #[test]
 fn go_is_fix_safe_only_with_its_grammar() {
-    assert!(Language::Rust.fix_safe());
+    assert!(!Language::Rust.fix_safe());
     assert_eq!(Language::Go.fix_safe(), cfg!(feature = "lang-go"));
 }
 
@@ -52,10 +53,12 @@ fn a_file_reads_cleanly_unless_the_reader_has_a_doubt(
     Ok(())
 }
 
-/// A Go syntax error is a doubt for the grammar.
+/// A Go syntax error is a doubt for the grammar. The grammar is looser than the compiler: a
+/// statement at the top level is no doubt, though `go build` rejects it.
 #[cfg(feature = "lang-go")]
 #[test]
 fn a_go_syntax_error_does_not_read_cleanly() -> Result<(), slopvac_comments::ExtractError> {
     assert!(!reads_cleanly(Language::Go, "package p\n\nfunc F( {\n")?);
+    assert!(reads_cleanly(Language::Go, "package p\n\nprintln(\"x\") // a\n")?);
     Ok(())
 }

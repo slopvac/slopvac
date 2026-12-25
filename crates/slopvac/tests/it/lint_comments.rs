@@ -184,6 +184,7 @@ mod compat {
 /// report carries none, and the Reviewdog stream carries no suggestion for it. The same text
 /// in a Markdown file does.
 #[rstest]
+#[case::rust("src/a.rs", "// We utilize it.\nfn main() {}\n")]
 #[case::c("a.c", "// We utilize it.\nint main(void) {}\n")]
 #[case::proto("a.proto", "// We utilize it.\nmessage M {}\n")]
 fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] source: &str) {
@@ -272,13 +273,12 @@ fn gate_code(report: &Value) -> i32 {
     i32::from(report["summary"]["passed"] != json!(true))
 }
 
-/// `--fix` writes the fix of a listed core rule into a Rust or Go comment and changes
-/// nothing else, then reports the fixed file: the version finding is gone.
-#[rstest]
-#[case::rust("src/a.rs", "// Read the older version.\nfn main() {}\n")]
-#[case::go("a.go", "package a\n\n// Read the older version.\nfunc F() {}\n")]
-fn a_listed_core_fix_is_written_to_a_rust_or_go_comment(#[case] file: &str, #[case] source: &str) {
-    let (code, report, fixed) = fix_file(file, source);
+/// `--fix` writes the fix of a listed core rule into a Go comment and changes nothing else,
+/// then reports the fixed file: the version finding is gone.
+#[test]
+fn a_listed_core_fix_is_written_to_a_go_comment() {
+    let source = "package a\n\n// Read the older version.\nfunc F() {}\n";
+    let (code, report, fixed) = fix_file("a.go", source);
     assert_eq!(fixed, source.replace("older", "earlier"));
     let (findings, notices) = findings_and_notices(&report);
     assert!(
@@ -289,6 +289,21 @@ fn a_listed_core_fix_is_written_to_a_rust_or_go_comment(#[case] file: &str, #[ca
     );
     assert_eq!(notices, Vec::<String>::new());
     assert_eq!(code, Some(gate_code(&report)), "{findings:?}");
+}
+
+/// A Rust comment gets no fix, not even from a listed core rule: the version finding
+/// reports with no fix, the file keeps every byte under `--fix`, and the run is complete.
+/// The check that reads a fixed file again uses the same lexer, which is not total for Rust
+/// (slopvac-suh3.1).
+#[test]
+fn a_rust_comment_keeps_every_byte_under_fix() {
+    let source = "// Read the older version.\nfn main() {}\n";
+    let (code, report, fixed) = fix_file("src/a.rs", source);
+    assert_eq!(fixed, source);
+    let (findings, notices) = findings_and_notices(&report);
+    assert_eq!(findings, [("core:prose-craft.versions".to_owned(), false)]);
+    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(code, Some(gate_code(&report)));
 }
 
 /// The fix of an unlisted core rule stays out of a comment: the finding reports with no fix,
@@ -305,12 +320,13 @@ fn an_unlisted_core_fix_is_not_written(#[case] file: &str, #[case] source: &str)
     assert_eq!(code, Some(gate_code(&report)));
 }
 
-/// A Rust file with a lone CR keeps every byte under `--fix`, and the report says why with
-/// `fix-comment-unverified`: `rustc` reads the `/*` after the CR as comment text.
+/// A Go file with a lone CR keeps every byte under `--fix`, and the report says why with
+/// `fix-comment-unverified`: `go` reads the `/*` after the CR as comment text.
 #[test]
 fn a_file_that_does_not_read_cleanly_keeps_every_byte() {
-    let source = "// note\r/*\nfn main() {}\n// */\n// Read the older version.\nfn f() {}\n";
-    let (code, report, fixed) = fix_file("src/a.rs", source);
+    let source =
+        "package a\n\n// note\r/*\nfunc F() {}\n// */\n// Read the older version.\nfunc G() {}\n";
+    let (code, report, fixed) = fix_file("a.go", source);
     assert_eq!(fixed, source);
     let (findings, notices) = findings_and_notices(&report);
     assert!(

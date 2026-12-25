@@ -35,8 +35,9 @@
 //! # Source code
 //!
 //! A fix in a source file edits comment text only, and only in a language whose reader
-//! knows every literal form ([`slopvac_comments::Language::fix_safe`]): Rust, and Go in a
-//! build with its grammar. A fix in any other language is refused as
+//! knows every literal form ([`slopvac_comments::Language::fix_safe`]): Go in a build with
+//! its grammar. Rust is not one: the `Verifier` reads a fixed file again with the same
+//! lexer, so a lexer that is not total cannot catch its own errors (slopvac-suh3.1). A fix in any other language is refused as
 //! [`SkipReason::Protected`], because a string the reader misses can read as a comment. So is
 //! the fix of a core rule that `CORE_COMMENT_FIXES` does not list. The edit must lie inside
 //! one run of comment text in the current source (an insertion strictly inside), so it never
@@ -50,12 +51,14 @@
 //! cleanly, every comment keeps its kinds and decoration at its moved place, the code bytes
 //! are the same and no Go directive is new or changed. A file that does not read cleanly
 //! ([`slopvac_comments::reads_cleanly`]) keeps every byte, and so does one whose fixes pass
-//! `MAX_FILE_CHECKS`; [`FixReport::unverified`] counts their fixes, and a fix run reports
-//! `fix-comment-unverified`. Every byte outside the edits stays, so the decoration, the line
+//! `MAX_FILE_CHECKS`, even a fix checked before the budget ran out; [`FixReport::unverified`]
+//! counts their fixes, and a fix run reports `fix-comment-unverified`. Each check of an edit
+//! against other spans is an ordered lookup, so a file with one fix per line costs about
+//! linear work. Every byte outside the edits stays, so the decoration, the line
 //! endings and a BOM are kept.
 //!
 //! Links and addresses in a comment are protected as in Markdown, and so are inline code and
-//! code blocks, such as a Rust doc test. Each comment is read as
+//! code blocks, such as a Go doc code block. Each comment is read as
 //! Markdown on its own, without its decoration, so a code fence in one never reaches the
 //! next, and the protected spans map back to the source. The reference definitions of all the
 //! comments are shared: a reference in one comment resolves against a definition in another,
@@ -195,7 +198,7 @@ pub fn fix_document(
 /// document is read.
 struct Guards {
     /// The RST tables, where an edit keeps the width of the text.
-    tables: Vec<Span>,
+    tables: SpanSet,
     /// The language of a source file.
     language: Option<slopvac_comments::Language>,
     /// No fix is taken: a standalone HTML file, or a source file whose literals are unknown.
@@ -203,9 +206,9 @@ struct Guards {
     /// In a source file, the runs of comment text that an edit must stay inside.
     runs: Vec<std::ops::Range<usize>>,
     /// In a source file, the comments the toolchain reads, which no edit may touch.
-    held: Vec<Span>,
+    held: SpanSet,
     /// Front matter, code and link targets.
-    protected: Vec<Span>,
+    protected: SpanSet,
 }
 
 impl Guards {
@@ -228,16 +231,16 @@ impl Guards {
         let refuse = input.kind == Kind::Html || language.is_some_and(|l| !l.fix_safe());
         // In a source file, the runs of comment text that an edit must stay inside.
         let mut runs = Vec::new();
-        let mut held = Vec::new();
+        let mut held = SpanSet::default();
         let protected = if refuse {
-            Vec::new()
+            SpanSet::default()
         } else if let Some(language) = language {
             let guards = CommentGuards::of(input.source, language)?;
             runs = guards.runs;
             held = guards.held;
             guards.protected
         } else if input.kind != Kind::Rst {
-            protected_spans(input)?
+            SpanSet::of(protected_spans(input)?)
         } else if doc.findings.iter().any(|f| f.fix().is_some()) || proposed {
             let parsed = engine.rst_adapter().parse(input.source)?;
             tables = parsed
@@ -247,12 +250,12 @@ impl Guards {
                 .filter(|b| b.kind == BlockKind::Table)
                 .map(|b| b.span)
                 .collect();
-            parsed.protected
+            SpanSet::of(parsed.protected)
         } else {
-            Vec::new()
+            SpanSet::default()
         };
         Ok(Self {
-            tables,
+            tables: SpanSet::of(tables),
             language,
             refuse,
             runs,
@@ -298,7 +301,7 @@ pub fn fix_document_with(
         protected,
     } = Guards::of(engine, input, doc, !plugin.is_empty())?;
     let index = SourceIndex::new(input.source, input.bom);
-    let mut edits: Vec<Edit> = Vec::new();
+    let mut taken = SpanSet::default();
     let mut accepted: Vec<Taken<'_>> = Vec::new();
     let mut skipped: Vec<(usize, Skipped)> = Vec::new();
     let skip = |finding: &Finding, reason| Skipped {
@@ -339,20 +342,20 @@ pub fn fix_document_with(
             input.source,
             &index,
             &protected,
-            &edits,
+            &taken,
             changed_lines,
             by_plugin,
         );
         if reason.is_none()
             && by_plugin
-            && (ties_itself(fix.edits()) || ties_an_insertion(fix.edits(), &edits))
+            && (ties_itself(fix.edits()) || ties_an_insertion(fix.edits(), &taken))
         {
             reason = Some(SkipReason::Overlap);
         }
         // A table cell keeps the width of its text, or the borders no longer line up.
         if reason.is_none()
             && fix.edits().iter().any(|e| {
-                overlaps_any(e.span, &tables)
+                tables.overlaps(e.span)
                     && !same_width(&input.source[e.span.start()..e.span.end()], &e.text)
             })
         {
@@ -368,7 +371,7 @@ pub fn fix_document_with(
             skipped.push((at, skip(finding, reason)));
             continue;
         }
-        edits.extend(fix.edits().iter().cloned());
+        fix.edits().iter().for_each(|e| taken.insert(e.span));
         accepted.push((at, finding, fix));
     }
     // A fix in a comment must leave every comment where it was, with its delimiters, and
@@ -381,11 +384,11 @@ pub fn fix_document_with(
         let refused = fitted.refused.into_iter().chain(fitted.unverified);
         skipped.extend(refused.map(|(at, finding, _)| (at, skip(finding, SkipReason::Protected))));
         accepted = fitted.kept;
-        edits = accepted
-            .iter()
-            .flat_map(|(_, _, fix)| fix.edits().iter().cloned())
-            .collect();
     }
+    let edits: Vec<Edit> = accepted
+        .iter()
+        .flat_map(|(_, _, fix)| fix.edits().iter().cloned())
+        .collect();
     skipped.sort_by_key(|(at, _)| *at);
     let text = apply_edits(input.source, &edits)?;
     Ok(FixReport {
@@ -408,6 +411,15 @@ pub(crate) const MAX_FILE_CHECKS: usize = 64;
 thread_local! {
     /// The whole-file checks made on this thread, for the test that bounds them.
     pub(crate) static FILE_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The spans visited on this thread while a comment fix is checked against other spans,
+    /// for the test that bounds them.
+    pub(crate) static SPAN_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `n` span visits for the test that bounds them.
+#[cfg(test)]
+pub(crate) fn visit(n: usize) {
+    SPAN_VISITS.with(|c| c.set(c.get() + n));
 }
 
 /// What the edits of a comment fix must keep in a source file, read once: the comments, the
@@ -552,6 +564,13 @@ fn fit_comments<'a>(
         });
     };
     let mut fitted = verifier.fit(accepted, |t| t.2.edits());
+    // A file whose checks ran out keeps every byte: no fix applies, not even one checked
+    // before the budget ran out.
+    if !fitted.unverified.is_empty() {
+        let kept = std::mem::take(&mut fitted.kept);
+        fitted.unverified.extend(kept);
+        return Ok(fitted);
+    }
     let edits: Vec<Edit> = fitted
         .kept
         .iter()
@@ -583,9 +602,9 @@ struct CommentGuards {
     /// The runs of comment text that an edit must stay inside.
     runs: Vec<std::ops::Range<usize>>,
     /// The comment text a tool reads, which no edit may touch.
-    held: Vec<Span>,
+    held: SpanSet,
     /// The links, addresses and code in the comments.
-    protected: Vec<Span>,
+    protected: SpanSet,
 }
 
 impl CommentGuards {
@@ -595,8 +614,8 @@ impl CommentGuards {
         protected.extend(comment_code(&text.parsed)?);
         Ok(Self {
             runs: text.text,
-            held: comments::held(source, language)?,
-            protected,
+            held: SpanSet::of(comments::held(source, language)?),
+            protected: SpanSet::of(protected),
         })
     }
 }
@@ -609,7 +628,8 @@ impl CommentGuards {
 ///
 /// The fixes that pass the local checks are checked in rounds of fixes that do not overlap,
 /// within [`MAX_FILE_CHECKS`] whole-file checks. Returns how many fixes were dropped because
-/// they could not be checked: the file does not read cleanly, or the budget ran out.
+/// they could not be checked: the file does not read cleanly, or the budget ran out. Then
+/// every comment fix of the file is dropped, so the file keeps every byte.
 ///
 /// # Errors
 /// Returns [`EngineError::Comments`] when a limit is hit while the comments are read.
@@ -645,7 +665,7 @@ fn withhold_comment_fixes_with(
     for (at, finding) in findings.iter_mut().enumerate() {
         let passes = finding.fix().map(|fix| {
             fix.edits().iter().all(|e| {
-                !overlaps_any(e.span, &guards.protected)
+                !guards.protected.overlaps(e.span)
                     && comment_edit_allowed(source, e, &guards.runs, &guards.held)
             })
         });
@@ -665,6 +685,10 @@ fn withhold_comment_fixes_with(
             findings[at].clear_fix();
         }
     }
+    if unverified > 0 {
+        unverified += findings.iter().filter(|f| f.fix().is_some()).count();
+        findings.iter_mut().for_each(Finding::clear_fix);
+    }
     Ok(unverified)
 }
 
@@ -672,15 +696,15 @@ fn withhold_comment_fixes_with(
 /// whose edits overlap no earlier one of the round, and the rest.
 fn one_round(findings: &[Finding], pending: Vec<usize>) -> (Vec<(usize, Fix)>, Vec<usize>) {
     let (mut round, mut rest) = (Vec::new(), Vec::new());
-    let mut taken: Vec<Span> = Vec::new();
+    let mut taken = SpanSet::default();
     for at in pending {
         let Some(fix) = findings[at].fix() else {
             continue;
         };
-        if fix.edits().iter().any(|e| overlaps_any(e.span, &taken)) {
+        if fix.edits().iter().any(|e| taken.overlaps(e.span)) {
             rest.push(at);
         } else {
-            taken.extend(fix.edits().iter().map(|e| e.span));
+            fix.edits().iter().for_each(|e| taken.insert(e.span));
             round.push((at, fix.clone()));
         }
     }
@@ -694,7 +718,7 @@ fn comment_fix_allowed(
     finding: &Finding,
     fix: &Fix,
     runs: &[std::ops::Range<usize>],
-    held: &[Span],
+    held: &SpanSet,
 ) -> bool {
     fixes_in_comments(finding.rule_id(), CORE_COMMENT_FIXES)
         && fix
@@ -710,10 +734,10 @@ fn comment_edit_allowed(
     source: &str,
     edit: &Edit,
     runs: &[std::ops::Range<usize>],
-    held: &[Span],
+    held: &SpanSet,
 ) -> bool {
     inside_a_run(edit.span, runs)
-        && !overlaps_any(edit.span, held)
+        && !held.overlaps(edit.span)
         && !edit.text.contains(['\n', '\r'])
         && keeps_delimiters(source, edit)
 }
@@ -761,12 +785,27 @@ fn keeps_shapes(
     let Ok(after) = comments::shapes(text, language) else {
         return false;
     };
-    // Where `at` moves to: every edit that ends at or before it shifts it by its change.
+    // Where `at` moves to: every edit that ends at or before it shifts it by its change. The
+    // edits sorted by their end, with the bytes added and removed by each one and those before
+    // it, give that shift with one binary search.
+    let mut ends: Vec<(usize, usize, usize)> = edits
+        .iter()
+        .map(|e| (e.span.end(), e.text.len(), e.span.len()))
+        .collect();
+    ends.sort_unstable_by_key(|(end, _, _)| *end);
+    let (mut added, mut removed) = (0, 0);
+    for (_, add, remove) in &mut ends {
+        added += *add;
+        removed += *remove;
+        (*add, *remove) = (added, removed);
+    }
     let moved = |at: usize| {
-        edits
-            .iter()
-            .filter(|e| e.span.end() <= at)
-            .fold(at, |at, e| (at + e.text.len()).saturating_sub(e.span.len()))
+        #[cfg(test)]
+        visit(1);
+        match ends.partition_point(|(end, _, _)| *end <= at) {
+            0 => at,
+            n => (at + ends[n - 1].1).saturating_sub(ends[n - 1].2),
+        }
     };
     before.len() == after.len()
         && before.iter().zip(&after).all(|(old, new)| {
@@ -801,8 +840,8 @@ fn refusal(
     fix: &[Edit],
     source: &str,
     index: &SourceIndex<'_>,
-    protected: &[Span],
-    accepted: &[Edit],
+    protected: &SpanSet,
+    taken: &SpanSet,
     changed_lines: Option<&[RangeInclusive<usize>]>,
     same_snapshot: bool,
 ) -> Option<SkipReason> {
@@ -823,11 +862,10 @@ fn refusal(
     {
         return Some(SkipReason::Stale);
     }
-    if fix.iter().any(|e| overlaps_any(e.span, protected)) {
+    if fix.iter().any(|e| protected.overlaps(e.span)) {
         return Some(SkipReason::Protected);
     }
-    let taken: Vec<Span> = accepted.iter().map(|e| e.span).collect();
-    if fix.iter().any(|e| overlaps_any(e.span, &taken)) {
+    if fix.iter().any(|e| taken.overlaps(e.span)) {
         return Some(SkipReason::Overlap);
     }
     if let Some(ranges) = changed_lines
@@ -838,14 +876,10 @@ fn refusal(
     None
 }
 
-/// Whether an insertion of `fix` sits at the offset of an insertion already in `accepted`.
-fn ties_an_insertion(fix: &[Edit], accepted: &[Edit]) -> bool {
-    fix.iter().any(|e| {
-        e.span.start() == e.span.end()
-            && accepted
-                .iter()
-                .any(|a| a.span.start() == a.span.end() && a.span.start() == e.span.start())
-    })
+/// Whether an insertion of `fix` sits at the offset of an insertion already in `taken`.
+fn ties_an_insertion(fix: &[Edit], taken: &SpanSet) -> bool {
+    fix.iter()
+        .any(|e| e.span.start() == e.span.end() && taken.has_insertion_at(e.span.start()))
 }
 
 /// Whether two insertions of `fix` sit at one offset: they overlap, as two fixes' would.
@@ -858,10 +892,54 @@ fn ties_itself(fix: &[Edit]) -> bool {
     })
 }
 
-fn overlaps_any(span: Span, others: &[Span]) -> bool {
-    others
-        .iter()
-        .any(|o| span.start() < o.end() && o.start() < span.end())
+/// Spans in order, none overlapping another, so that whether a span overlaps one of them
+/// costs one ordered lookup and not a scan of them all. Two spans overlap when each starts
+/// before the other ends, so an empty span overlaps only a span it lies strictly inside.
+#[derive(Debug, Default)]
+struct SpanSet(std::collections::BTreeSet<(usize, usize)>);
+
+impl SpanSet {
+    /// The set of `spans`, with spans that overlap joined into one.
+    fn of(spans: impl IntoIterator<Item = Span>) -> Self {
+        let mut sorted: Vec<(usize, usize)> =
+            spans.into_iter().map(|s| (s.start(), s.end())).collect();
+        sorted.sort_unstable();
+        let mut set = std::collections::BTreeSet::new();
+        let mut open: Option<(usize, usize)> = None;
+        for (start, end) in sorted {
+            open = match open {
+                Some((s, e)) if start < e => Some((s, e.max(end))),
+                Some(done) => {
+                    set.insert(done);
+                    Some((start, end))
+                }
+                None => Some((start, end)),
+            };
+        }
+        set.extend(open);
+        Self(set)
+    }
+
+    /// Add `span`, which overlaps no span of the set.
+    fn insert(&mut self, span: Span) {
+        self.0.insert((span.start(), span.end()));
+    }
+
+    /// Whether `span` overlaps a span of the set. In order, the ends of spans that do not
+    /// overlap never fall, so the last span that starts before `span` ends reaches furthest.
+    fn overlaps(&self, span: Span) -> bool {
+        #[cfg(test)]
+        visit(1);
+        self.0
+            .range(..(span.end(), 0))
+            .next_back()
+            .is_some_and(|&(_, end)| span.start() < end)
+    }
+
+    /// Whether the set holds an empty span at `at`.
+    fn has_insertion_at(&self, at: usize) -> bool {
+        self.0.contains(&(at, at))
+    }
 }
 
 /// Whether every line `span` touches is in `ranges`.
@@ -995,11 +1073,11 @@ mod tests {
     /// A source and one edit list per fix.
     type Planted = (String, Vec<Vec<Edit>>);
 
-    /// A Rust file of `n` comment lines, each with one `leverage`, and one edit per line that
+    /// A Go file of `n` comment lines, each with one `leverage`, and one edit per line that
     /// writes `text` over it.
     fn lines(n: usize, text: &str) -> Result<Planted, Box<dyn std::error::Error>> {
         use std::fmt::Write as _;
-        let mut source = String::new();
+        let mut source = String::from("package p\n\n");
         let mut edits = Vec::new();
         for at in 0..n {
             let start = source.len() + 3;
@@ -1009,7 +1087,7 @@ mod tests {
                 text: text.to_owned(),
             }]);
         }
-        source.push_str("fn f() {}\n");
+        source.push_str("func f() {}\n");
         Ok((source, edits))
     }
 
@@ -1017,12 +1095,74 @@ mod tests {
         FILE_CHECKS.with(std::cell::Cell::get)
     }
 
+    fn visits() -> usize {
+        SPAN_VISITS.with(std::cell::Cell::get)
+    }
+
+    /// An engine of the plugin pack `acme` whose one rule writes `use` over `leverage`.
+    fn swap_engine() -> Result<crate::Engine, Box<dyn std::error::Error>> {
+        use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
+        use slopvac_rules::{CompileOptions, RuleSet};
+        let rule = serde_json::json!({
+            "id": "swap", "name": "n", "message": "Found {match}.", "severity": "warning",
+            "match": {"kind": "substitution", "substitutions": {"leverage": "use"}},
+            "citation": {"source": "s"}
+        });
+        let category = serde_json::json!({
+            "schema_version": 3, "id": "cat", "title": "t", "description": "d",
+            "rules": [rule]
+        });
+        let set = RuleSet::from_sources(
+            &PackId::new("acme")?,
+            vec![(std::path::PathBuf::from("cat.json"), category.to_string())],
+            &CompileOptions::default(),
+        )?;
+        let settings = crate::Settings::new(
+            NonEmptyString::new("normal")?,
+            GenreResult {
+                id: GenreRef::new("reference")?,
+                source: GenreSource::Default,
+                reasons: Vec::new(),
+            },
+        );
+        Ok(crate::Engine::new(vec![set], settings)?)
+    }
+
+    /// Linting and fixing a Go file with one fix per comment line visits a number of spans
+    /// linear in the number of fixes, and every fix is offered and applied. Each comment also
+    /// holds a `"C"`, which the cgo preamble scan reads. A check of each fix against every
+    /// other fix, or of each comment against every edit, would visit four times the spans for
+    /// twice the fixes.
+    #[test]
+    fn comment_fix_checks_visit_linear_spans() -> TestResult {
+        use std::fmt::Write as _;
+        let engine = swap_engine()?;
+        let mut work = Vec::new();
+        for n in [100, 200] {
+            let mut source = String::from("package p\n\n");
+            for i in 0..n {
+                writeln!(source, "var v{i} = {i} // leverage \"C\" {i}")?;
+            }
+            let input = crate::Input::comments("f.go", &source, Language::Go);
+            let before = visits();
+            let doc = engine.lint(&input)?;
+            let report = fix_document(&engine, &input, &doc, None)?;
+            work.push(visits() - before);
+            let offered = doc.findings.iter().filter(|f| f.fix().is_some()).count();
+            assert_eq!((offered, report.applied), (n, n));
+            assert_eq!(report.text, source.replace("leverage", "use"));
+        }
+        assert!(work[0] > 0, "{work:?}");
+        assert!(work[1] * 10 <= work[0] * 25, "{work:?}");
+        Ok(())
+    }
+
     /// Independent fixes cost one whole-file check, whatever their number, and all apply.
     #[test]
     fn independent_fixes_cost_one_file_check() -> TestResult {
         for n in [100, 200] {
             let (source, edits) = lines(n, "use")?;
-            let mut verifier = Verifier::of(&source, Language::Rust)?.ok_or("reads cleanly")?;
+            let mut verifier = Verifier::of(&source, Language::Go)?.ok_or("reads cleanly")?;
             let before = checks();
             let fitted = verifier.fit(edits, |e| e.as_slice());
             assert_eq!(
@@ -1043,7 +1183,7 @@ mod tests {
     fn failing_fixes_stop_at_the_budget() -> TestResult {
         for n in [100, 200] {
             let (source, edits) = lines(n, "x\ny")?;
-            let mut verifier = Verifier::of(&source, Language::Rust)?.ok_or("reads cleanly")?;
+            let mut verifier = Verifier::of(&source, Language::Go)?.ok_or("reads cleanly")?;
             let before = checks();
             let fitted = verifier.fit(edits, |e| e.as_slice());
             assert!(checks() - before <= 64, "{}", checks() - before);
@@ -1058,7 +1198,7 @@ mod tests {
     fn one_failing_fix_is_found_by_halving() -> TestResult {
         let (source, mut edits) = lines(200, "use")?;
         edits[137][0].text = "x\ny".to_owned();
-        let mut verifier = Verifier::of(&source, Language::Rust)?.ok_or("reads cleanly")?;
+        let mut verifier = Verifier::of(&source, Language::Go)?.ok_or("reads cleanly")?;
         let before = checks();
         let fitted = verifier.fit(edits, |e| e.as_slice());
         assert!(checks() - before <= 64, "{}", checks() - before);
