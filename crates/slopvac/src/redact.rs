@@ -338,16 +338,14 @@ pub fn redact_absolute(text: &str, cwd: &Path) -> String {
 /// How `--explain-config` shows `path`: as [`shown_path`] does, except that a path outside
 /// `root` in the repository that holds `root` shows relative to `root`, with `..` for each
 /// directory it climbs out of (config.md, section 1.4.1). The repository of a path is the
-/// nearest directory at or above it that holds `.git`, so a path in a repository nested below
-/// the root's, or in another one, keeps the `<external>` form.
+/// nearest directory at or above it, physically, that holds `.git`. A path in another
+/// repository shows as `<external>/<file name>`, even below the root: a repository nested below
+/// the root's is another one, as for a config file (`LoadedConfig::file_labels`).
 #[must_use]
 pub fn shown_in_repository(path: &Path, root: &Path) -> String {
     let shown = shown_path(path, root);
-    if !shown.starts_with(slopvac_fs::EXTERNAL) {
-        return shown;
-    }
     let cwd = std::env::current_dir().unwrap_or_default();
-    let (Ok(path), Ok(root)) = (cwd.join(path).canonicalize(), cwd.join(root).canonicalize())
+    let (Ok(real), Ok(real_root)) = (cwd.join(path).canonicalize(), cwd.join(root).canonicalize())
     else {
         return shown;
     };
@@ -356,10 +354,17 @@ pub fn shown_in_repository(path: &Path, root: &Path) -> String {
             .find(|d| d.join(".git").exists())
             .map(Path::to_path_buf)
     };
-    match repository(&root) {
-        Some(repo) if repository(&path).as_ref() == Some(&repo) => {
-            climb_from(&path, &root).unwrap_or(shown)
-        }
+    let repo = repository(&real_root);
+    let external = shown.starts_with(slopvac_fs::EXTERNAL);
+    if repository(&real) != repo {
+        return if external {
+            shown
+        } else {
+            slopvac_fs::display_external(path)
+        };
+    }
+    match repo {
+        Some(_) if external => climb_from(&real, &real_root).unwrap_or(shown),
         _ => shown,
     }
 }
@@ -411,6 +416,26 @@ mod tests {
         }
         std::fs::write(top.join("a.md"), "x").unwrap();
         assert_eq!(shown_in_repository(&top.join("a.md"), &root), want);
+    }
+
+    /// A path below the root, in a repository nested inside the root's, is in another
+    /// repository: it and its directory show as external, while a path beside that checkout
+    /// stays root-relative.
+    #[rstest]
+    #[case::nested_file("vendor/inner/a.md", "<external>/a.md")]
+    #[case::nested_directory("vendor/inner", "<external>/inner")]
+    #[case::beside_it("vendor/b.md", "vendor/b.md")]
+    fn shown_in_repository_shows_a_checkout_nested_below_the_root_as_external(
+        #[case] rel: &str,
+        #[case] want: &str,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(top.join(".git")).unwrap();
+        std::fs::create_dir_all(top.join("vendor/inner/.git")).unwrap();
+        std::fs::write(top.join("vendor/inner/a.md"), "x").unwrap();
+        std::fs::write(top.join("vendor/b.md"), "x").unwrap();
+        assert_eq!(shown_in_repository(&top.join(rel), &top), want);
     }
 
     #[rstest]

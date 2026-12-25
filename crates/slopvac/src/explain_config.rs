@@ -244,7 +244,7 @@ impl JsonSchema for ShownPath {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "A path made safe to show: relative to the working directory (`.` for the directory itself), `<external>/<file name>` outside it, or `<stdin>`. Never absolute (policies.md, section 1.7).",
+            "description": "A path made safe to show: relative to the working directory (`.` for the directory itself). A path elsewhere in the working directory's repository climbs out with `..`; any other path outside the working directory, and a path in another repository even when nested below it, is `<external>/<file name>`; standard input is `<stdin>`. Never absolute (policies.md, section 1.7; config.md, section 1.4.1).",
             "type": "string",
             "minLength": 1,
             "pattern": "^(?!/)"
