@@ -196,7 +196,8 @@ jobs:
           cargo nextest run --workspace $EXCLUDE --locked --profile ci --no-tests=pass $PARTITION
 
       # The tests of 1 s or more, which the `ci` profile leaves out (.config/nextest.toml). The run
-      # copy's stress test (runner_start::stress) runs only here.
+      # copy's stress test (runner_start::stress) runs only here. The whole suite always holds
+      # nightly tests, so an empty selection fails the leg, the gate and so the candidate.
       - name: Test (nightly tier)
         if: ${{ !matrix.surface || inputs.scope == 'full' }}
         env:
@@ -204,7 +205,7 @@ jobs:
           EXCLUDE: ${{ matrix.musl && '--exclude slopvac-plugin-py' || '' }}
         run: |
           # shellcheck disable=SC2086
-          cargo nextest run --workspace $EXCLUDE --locked --profile nightly --no-tests=pass $PARTITION
+          cargo nextest run --workspace $EXCLUDE --locked --profile nightly --no-tests=fail $PARTITION
 
       # Doctests are not partitioned; the first partition of a split leg runs them. A surface
       # run leaves them to linux-x64; a `full` run runs them on every leg.

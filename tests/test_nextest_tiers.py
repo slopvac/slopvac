@@ -8,11 +8,17 @@ with `cargo nextest list` (the PR body records the comparison).
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
 import tomllib
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from tests.workflow_expr import evaluate
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())["profile"]
@@ -101,3 +107,71 @@ def test_the_heavy_workflow_runs_the_nightly_tier_after_ci_on_every_leg():
     names = list(steps)
     assert names.index("Test") < names.index("Test (nightly tier)")
     assert names.index("Test the OS surface") < names.index("Test the OS surface (nightly tier)")
+
+
+def test_a_full_leg_fails_when_the_nightly_tier_selects_nothing():
+    argv = words(steps_of("heavy.yml", "rust")["Test (nightly tier)"]["run"])
+    assert "--no-tests=fail" in argv
+    assert not [w for w in argv if w.startswith("--no-tests=") and w != "--no-tests=fail"]
+    assert "continue-on-error" not in steps_of("heavy.yml", "rust")["Test (nightly tier)"]
+
+
+def throwaway_crate(root: Path, nightly_filter: str) -> None:
+    (root / "src").mkdir(parents=True)
+    _ = (root / "Cargo.toml").write_text('[package]\nname = "tier"\nversion = "0.0.0"\nedition = "2021"\n')
+    _ = (root / "src" / "lib.rs").write_text("#[test]\nfn one() {}\n")
+    _ = shutil.copy(ROOT / "rust-toolchain.toml", root / "rust-toolchain.toml")
+    (root / ".config").mkdir()
+    _ = (root / ".config" / "nextest.toml").write_text(
+        f'[profile.ci]\n[profile.nightly]\ninherits = "ci"\ndefault-filter = "{nightly_filter}"\n'
+    )
+
+
+def run_nightly_step(root: Path, target: Path) -> subprocess.CompletedProcess[str]:
+    step = steps_of("heavy.yml", "rust")["Test (nightly tier)"]
+    env = {**os.environ, "PARTITION": "", "EXCLUDE": "", "CARGO_TARGET_DIR": str(target)}
+    return subprocess.run(
+        ["bash", "-c", step["run"]],
+        cwd=root,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=300,
+    )
+
+
+def candidate_publishes(heavy: str) -> bool:
+    publish = load("publish-pypi.yml")["jobs"]["publish"]
+    assert "heavy" in publish["needs"]
+    context = {
+        "needs.validate.outputs.publish": "true",
+        "needs.validate.outputs.active": "true",
+        "needs.validate.outputs.stable": "false",
+        "needs.heavy.result": heavy,
+        **{
+            f"needs.{job}.result": "success"
+            for job in ("release-gate", "evals", "wheels", "archives", "sign")
+        },
+    }
+    return evaluate(publish["if"], context)
+
+
+def test_an_empty_nightly_tier_fails_the_gate_and_no_candidate_publishes(tmp_path):
+    target = tmp_path / "target"
+    results = {}
+    for name, nightly_filter in (("empty", "none()"), ("one", "all()")):
+        crate = tmp_path / name
+        throwaway_crate(crate, nightly_filter)
+        _ = subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=crate, check=True, timeout=120)
+        results[name] = run_nightly_step(crate, target)
+    assert results["one"].returncode == 0, results["one"].stderr
+    assert results["empty"].returncode != 0
+    assert "no tests to run" in results["empty"].stderr
+    # A failed step fails its leg; the gate then fails and the candidate does not publish.
+    (gate,) = load("heavy.yml")["jobs"]["heavy-gate"]["steps"]
+    needs = json.dumps({"rust": {"result": "failure", "outputs": {}}})
+    proc = subprocess.run(["bash", "-c", gate["run"]], env={**os.environ, "NEEDS": needs}, check=False)
+    assert proc.returncode != 0
+    assert candidate_publishes("failure") is False
+    assert candidate_publishes("success") is True
