@@ -229,7 +229,7 @@ FIX_OVERRIDES = {
     ),
     "ai-tells-structure.negative-guarantee-core": (
         "State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
-        "Say what the component does, the way that fits the sentence; these show the range, so don't copy one shape. Describe the action precisely (\"The importer appends rows.\"). Fold the limit into a condition (\"retries only a request that returned 503\"). Name what enforces it, such as a hook, test, gate, lock or permission (\"its database role holds no DELETE grant\"). Where the limit does not matter, delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
+        "State what the component does. Where the limit matters, name what enforces it: a hook, a test, a gate, a lock or a permission. Otherwise, delete the sentence. In agent guidance, write the limit as a directive.",
     ),
     "prose-agency.unattributed-recommendation": (
         "Name the recommender, or drop the frame and give the instruction.",
@@ -554,6 +554,86 @@ FIX_OVERRIDES = {
     "ai-tells-structure.meta-narration-remainder": (
         "Delete the navigation sentence; retain the fact, constraint, or purpose it was masking.",
         "Delete the navigation sentence. Retain the fact, constraint, or purpose it was masking.",
+    ),
+    "ai-tells-structure.summary-closer-frames": (
+        "Delete the closer; the last fact ends the section.",
+        "Delete the closer. The last fact ends the section.",
+    ),
+    "ai-tells-structure.summary-closer-remainder": (
+        "Delete the section.",
+        "Delete the section. If it holds one new fact, move that fact up to where it belongs.",
+    ),
+    "ai-tells-structure.listicle-in-a-trench-coat": (
+        "Convert to a list, or rewrite as prose where each paragraph follows from the last.",
+        "If the items are parallel, use a list. If they depend on each other, write prose that says how each follows from the last.",
+    ),
+    "ai-tells-structure.anaphora-abuse": (
+        "Write the subject-verb once and list the objects.",
+        "Write the shared subject and verb once, and list what differs. A list helps when the items are long.",
+    ),
+    "ai-tells-structure.analogy-stack-authority": (
+        "Keep the one comparison that shares a mechanism with the subject, or cut all of them.",
+        "Keep the one comparison that shares a mechanism with the subject, or cut them all and state the mechanism.",
+    ),
+    "ai-tells-structure.cataphoric-lead-in-remainder": (
+        "Delete the forecast unless the reader must budget effort before reading.",
+        "Delete the forecast. Keep it only when the reader must know the size before starting, as in a long procedure.",
+    ),
+    "ai-tells-structure.hollow-acknowledgment": (
+        "State the action, or delete the paragraph.",
+        "State the action or the behaviour that handles the problem, or delete the paragraph.",
+    ),
+    "ai-tells-structure.absolute-assertion-core": (
+        None,
+        "Narrow the claim to the cases the evidence covers, and name them.",
+    ),
+    "ai-tells-structure.absolute-assertion-remainder": (
+        "Narrow the claim to the scope the evidence supports.",
+        "Narrow the claim to the scope the evidence supports. A real invariant, a requirement, or a claim about a named finite set stays.",
+    ),
+    "ai-tells-structure.negative-inventory-core": (
+        "State the actionable behavior, enforced constraint, or reproducible result; delete the inventory otherwise.",
+        "State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.",
+    ),
+    "ai-tells-structure.negative-inventory-remainder": (
+        "Keep the actionable boundary or result and delete inventory narration.",
+        "Keep the boundary or the result that changes what the reader does, and delete the narration around it.",
+    ),
+    "ai-tells-structure.think-of-it-as-remainder": (
+        "State the mechanism; keep the analogy only if it shortens the explanation.",
+        "State the mechanism. Keep an analogy only if it makes the explanation shorter.",
+    ),
+    "ai-tells-structure.false-range": (
+        "List the items, or name the dimension that actually varies.",
+        "List the items, or name the dimension that varies and give its ends.",
+    ),
+    "ai-tells-structure.vague-attribution-core": (
+        "Name the source with a citation, or state the claim in your own voice.",
+        "Cite the source, or state the claim in your own voice with its evidence.",
+    ),
+    "ai-tells-structure.vague-attribution-remainder": (
+        "Add the citation, or restate the claim as your own.",
+        "Add a citation the reader can follow, or restate the claim as your own.",
+    ),
+    "ai-tells-structure.audience-straddle-core": (
+        "Pick the audience the document has and write for it.",
+        "Name the audience the page serves and write for it. Say what the reader must know before starting.",
+    ),
+    "ai-tells-structure.audience-straddle-remainder": (
+        "Pick the audience for the task and cut material that cannot help complete it.",
+        "Pick the audience for the task. Cut material that can't help it, or link to a page for the other audience.",
+    ),
+    "orwell.not-un": (
+        "State the positive.",
+        "State the positive adjective. If the double negative hides a weaker claim, say the weaker claim plainly.",
+    ),
+    "orwell.compound-preposition": (
+        "Substitute the single word.",
+        "Use the single word.",
+    ),
+    "ai-tells-agentic.formulaic-universal-heading": (
+        "Name the section with a noun phrase, or scope the claim and state it as a sentence.",
+        "Name the section with a noun phrase for its topic, or scope the claim and state it as a sentence.",
     ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;

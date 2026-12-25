@@ -229,52 +229,6 @@ fn every_context_fixture_case_holds() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The message of the one finding `rule` reports on `markdown`, under the shipped core rules.
-fn finding_message(rule: &str, markdown: &str) -> String {
-    let doc = core_engine()
-        .lint(&Input::markdown("a.md", markdown))
-        .unwrap();
-    let mut messages = doc
-        .findings
-        .iter()
-        .filter(|f| f.rule_id().as_str() == rule)
-        .map(|f| f.message().to_owned());
-    let message = messages
-        .next()
-        .unwrap_or_else(|| panic!("{rule} reported nothing on {markdown:?}"));
-    assert!(messages.next().is_none(), "{rule} reported twice");
-    message.to_string()
-}
-
-/// The matcher cannot see enforcement in a sentence before the match, so the message must not
-/// call the promise unbacked; it asks for the enforcement only when the text leaves it unclear.
-#[test]
-fn the_negative_guarantee_message_does_not_claim_the_promise_is_unbacked() {
-    let message = finding_message(
-        "core:ai-tells-structure.negative-guarantee-core",
-        "SET handlers are always terminal. They never cascade to more deletes.\n",
-    );
-    assert!(
-        message.contains("if that is not already clear"),
-        "{message}"
-    );
-    assert!(!message.contains("unbacked"), "{message}");
-    assert!(message.contains("the clause states"), "{message}");
-    assert!(!message.contains("leads"), "{message}");
-}
-
-/// The match can start in a clause after a positive one, so the message describes the clause.
-#[test]
-fn the_negative_guarantee_message_describes_the_matched_clause_after_a_positive_one() {
-    let message = finding_message(
-        "core:ai-tells-structure.negative-guarantee-core",
-        "The importer appends rows; it never deletes one.\n",
-    );
-    assert!(message.contains("it never deletes"), "{message}");
-    assert!(message.contains("the clause states"), "{message}");
-    assert!(!message.contains("leads"), "{message}");
-}
-
 #[test]
 #[should_panic(expected = "a second `matches` directive")]
 fn a_second_matches_directive_is_rejected() {

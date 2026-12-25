@@ -51,3 +51,9 @@ The UI validates theme names.
 ## The agent never edits the lockfile
 
 A hook rejects every edit to the lockfile.
+
+<!-- fires: a former rule example (owner rule review 2026-12-24) -->
+The release agent never merges a pull request. It runs no deploy step before the release gate resolves.
+
+<!-- silent: the rewrite of a former rule example -->
+A maintainer merges the release pull request. CI starts the deploy job after the release gate resolves.

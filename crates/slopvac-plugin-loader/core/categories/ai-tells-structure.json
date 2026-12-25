@@ -653,7 +653,9 @@
     {
       "id": "summary-closer-frames",
       "name": "End on the last fact",
-      "message": "summary closer: {match} -- end on the last fact",
+      "message": "summary closer: {match} -- it repeats what the reader just read. End on the last fact",
+      "what": "Flags a closing phrase or sign-off.",
+      "why": "A closing summary repeats what the reader just read and delays the end. Sign-offs like \"Happy coding!\" show up in generated guides and almost never in technical prose written by people.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -693,9 +695,13 @@
         {
           "bad": "Happy migrating!",
           "good": "Restart the worker after the config is written."
+        },
+        {
+          "bad": "And that's it!",
+          "note": "Delete the line."
         }
       ],
-      "fix": "Delete the closer; the last fact ends the section.",
+      "fix": "Delete the closer. The last fact ends the section.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -707,7 +713,9 @@
     {
       "id": "summary-closer-remainder",
       "name": "Judge whether a closing section adds a fact",
-      "message": "summary closer: end on the last fact",
+      "message": "summary closer: {match} -- the closing section repeats the page. Delete it, or end on the last fact",
+      "what": "Checks for a closing section that re-lists the page.",
+      "why": "A closing section that re-lists what came before adds length and no fact. A reader who reached the end has already read it.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -717,11 +725,18 @@
       "examples": [
         {
           "bad": "The gate has three parts, described above: the loader, the checkers, and the scorer.",
-          "good": "",
-          "note": "The document ends on the scorer section."
+          "note": "Delete the paragraph."
+        },
+        {
+          "bad": "## Summary\n\n- The loader\n- The checkers\n- The scorer\n- The report\n- The gate",
+          "note": "Delete the section. Its five bullets repeat the headings."
+        },
+        {
+          "bad": "To recap, install, configure and run.",
+          "note": "Delete it, or keep a link to the quick start if readers need one."
         }
       ],
-      "fix": "Delete the section.",
+      "fix": "Delete the section. If it holds one new fact, move that fact up to where it belongs.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -732,7 +747,9 @@
     {
       "id": "listicle-in-a-trench-coat",
       "name": "Make it a real list or real prose",
-      "message": "listicle in prose: either a real list, or prose with connective logic",
+      "message": "listicle in prose: {match} -- parallel items hidden in paragraphs. Make it a list, or write prose where each part follows from the last",
+      "what": "Checks for paragraphs that are a list in disguise.",
+      "why": "Prose that is really a list hides its parallel items from a reader who scans, and it implies a logical flow between the paragraphs that isn't there.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -742,10 +759,18 @@
       "examples": [
         {
           "bad": "The first wall is latency. The second wall is memory. The third wall is cost.",
-          "good": "Three limits apply:\n\n- latency\n- memory\n- cost"
+          "good": "These limits apply:\n\n- Latency\n- Memory\n- Cost"
+        },
+        {
+          "bad": "Another key point is caching. Yet another point is batching.",
+          "good": "These techniques cut the load:\n\n- Caching serves repeat reads from memory.\n- Batching groups writes into one transaction."
+        },
+        {
+          "bad": "First, the parser. Next, the checker. Finally, the scorer.",
+          "good": "The parser builds a tree, the checker walks it, and the scorer sums the findings."
         }
       ],
-      "fix": "Convert to a list, or rewrite as prose where each paragraph follows from the last.",
+      "fix": "If the items are parallel, use a list. If they depend on each other, write prose that says how each follows from the last.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -756,7 +781,9 @@
     {
       "id": "anaphora-abuse",
       "name": "Say it once and merge the objects",
-      "message": "anaphora: say it once; merge the objects",
+      "message": "anaphora: {match} -- the reader rereads the opener to find what differs. Say it once and merge the objects",
+      "what": "Checks for three or more sentences in a row that open with the same subject and verb.",
+      "why": "Repeating the same opener for each item pads the paragraph, and the reader rereads the repeated part to find what differs.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -766,10 +793,18 @@
       "examples": [
         {
           "bad": "They assume a lockfile. They assume a network. They assume a token.",
-          "good": "They assume a lockfile, a network, and a token."
+          "good": "They assume a lockfile, a network and a token."
+        },
+        {
+          "bad": "It reads the config. It reads the cache. It reads the queue.",
+          "good": "It reads the config, the cache and the queue."
+        },
+        {
+          "bad": "You can filter. You can sort. You can export.",
+          "good": "The table supports filtering, sorting and export."
         }
       ],
-      "fix": "Write the subject-verb once and list the objects.",
+      "fix": "Write the shared subject and verb once, and list what differs. A list helps when the items are long.",
       "ai_signal": "strong",
       "ai_signal_source": "measured",
       "citation": {
@@ -780,7 +815,9 @@
     {
       "id": "analogy-stack-authority",
       "name": "Keep one apt comparison, or none",
-      "message": "analogy stack: one apt comparison, or none",
+      "message": "analogy stack: {match} -- borrowed authority with no mechanism. Keep one comparison that shares the mechanism, or none",
+      "what": "Checks for a stack of famous-name analogies used in place of a mechanism.",
+      "why": "A stack of analogies borrows authority from famous cases without explaining the mechanism, and each analogy invites its own reading.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -790,10 +827,18 @@
       "examples": [
         {
           "bad": "Apple didn't build Uber. Facebook didn't build Spotify.",
-          "good": "The plugin runs in the host process, so it cannot outlive the session."
+          "good": "The plugin runs in the host process, so it can't outlive the session."
+        },
+        {
+          "bad": "Like Git for data, like Docker for models.",
+          "good": "The tool versions each dataset by content hash."
+        },
+        {
+          "bad": "It's the Stripe of logging and the Figma of dashboards.",
+          "good": "One API call ships a log line, and a hosted dashboard shows it."
         }
       ],
-      "fix": "Keep the one comparison that shares a mechanism with the subject, or cut all of them.",
+      "fix": "Keep the one comparison that shares a mechanism with the subject, or cut them all and state the mechanism.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -805,7 +850,9 @@
     {
       "id": "invented-concept-label",
       "name": "Coin nothing",
-      "message": "invented concept label: use the plain description; coin nothing",
+      "message": "invented concept label: {match} -- a new term for a familiar idea. Say the plain description",
+      "what": "Checks for a coined label for a familiar idea.",
+      "why": "A coined label makes the reader learn a new term for something they already understood. It adds no information and sounds like an established idea.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -816,6 +863,14 @@
         {
           "bad": "This is the supervision paradox.",
           "good": "A reviewer who approves faster than they read approves more defects."
+        },
+        {
+          "bad": "We call this the config cliff.",
+          "good": "Past 40 settings, new users stop finishing setup."
+        },
+        {
+          "bad": "The trust tax applies here.",
+          "good": "Each manual approval adds a day to the release."
         }
       ],
       "fix": "Replace the coinage with the plain description.",
@@ -829,7 +884,9 @@
     {
       "id": "cataphoric-lead-in-core",
       "name": "Cut the count forecast",
-      "message": "cataphoric lead-in: {match} -- let the list carry its own length; cut the forecast",
+      "message": "cataphoric lead-in: {match} -- let the list carry its own length. Cut the forecast",
+      "what": "Flags a count announced before a list.",
+      "why": "A count before a list makes the reader check the count, and adds a sentence the list already implies.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -840,7 +897,31 @@
       "examples": [
         {
           "bad": "Three pillars support this: speed, safety, and cost.",
-          "good": "The gate is fast, refuses an unresolvable style, and runs in CI."
+          "good": "The gate is fast, refuses a style it can't resolve, and runs in CI."
+        },
+        {
+          "bad": "The failures fall into four categories.",
+          "good": "The failures are timeouts, bad tokens, missing files and full disks."
+        },
+        {
+          "bad": "It comes down to two things.",
+          "good": "It needs a lockfile and a network connection."
+        },
+        {
+          "bad": "There are five steps to set it up.",
+          "note": "A numbered list of the five steps, with no forecast."
+        },
+        {
+          "bad": "The failures fall into four categories.",
+          "good": "The failures are timeouts, bad tokens, missing files and full disks."
+        },
+        {
+          "bad": "It comes down to two things.",
+          "good": "It needs a lockfile and a network connection."
+        },
+        {
+          "bad": "There are five steps to set it up.",
+          "note": "A numbered list of the five steps, with no forecast."
         }
       ],
       "fix": "Delete the count and let the list carry its own length.",
@@ -855,7 +936,9 @@
     {
       "id": "cataphoric-lead-in-remainder",
       "name": "Judge whether a forecast tells the reader anything",
-      "message": "cataphoric lead-in: cut the forecast",
+      "message": "cataphoric lead-in: {match} -- the forecast says nothing yet. Cut it, unless the reader must budget effort first",
+      "what": "Checks for a forecast of a list that tells the reader nothing yet.",
+      "why": "A forecast like \"a handful of considerations apply\" adds a sentence before the content and gives the reader nothing to use.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -866,9 +949,21 @@
         {
           "bad": "A handful of considerations apply here.",
           "good": "Two limits apply:"
+        },
+        {
+          "bad": "There are a few things to keep in mind.",
+          "note": "Delete it and start with the first constraint."
+        },
+        {
+          "bad": "Keep the following in mind when you configure the gate.",
+          "good": "Set the threshold before the first run."
+        },
+        {
+          "bad": "This takes five steps, about 20 minutes.",
+          "note": "preserve: in a procedure, the size tells the reader what to budget before starting."
         }
       ],
-      "fix": "Delete the forecast unless the reader must budget effort before reading.",
+      "fix": "Delete the forecast. Keep it only when the reader must know the size before starting, as in a long procedure.",
       "ai_signal": "strong",
       "ai_signal_source": "measured",
       "citation": {
@@ -879,7 +974,9 @@
     {
       "id": "hollow-acknowledgment",
       "name": "Solve it, or cut the paragraph that raises it",
-      "message": "hollow acknowledgment: solve it, or cut the paragraph that raises it",
+      "message": "hollow acknowledgment: {match} -- a named problem with no action. State what to do about it, or cut the paragraph",
+      "what": "Checks for a passage that names a problem and leaves it there.",
+      "why": "Naming a problem and leaving it (\"rate limits are a real concern\") signals care and gives the reader no action.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -890,9 +987,17 @@
         {
           "bad": "Rate limits are a real concern here.",
           "good": "The client retries twice, then returns 429 to the caller."
+        },
+        {
+          "bad": "We recognise that migration can be painful.",
+          "good": "The migration script converts the config in one command."
+        },
+        {
+          "bad": "Security is top of mind.",
+          "good": "Tokens expire after one hour."
         }
       ],
-      "fix": "State the action, or delete the paragraph.",
+      "fix": "State the action or the behaviour that handles the problem, or delete the paragraph.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -904,7 +1009,9 @@
     {
       "id": "absolute-assertion-core",
       "name": "State the claim with its actual scope",
-      "message": "absolute assertion: {match} -- state the claim with its actual scope",
+      "message": "absolute assertion: {match} -- one counterexample breaks it, and the page loses trust. State the claim with its scope",
+      "what": "Flags a claim stated with no limit on its scope.",
+      "why": "\"the only way\" and \"every project needs\" overclaim. The reader trusts the claim until one counterexample, then distrusts the page.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -920,6 +1027,14 @@
         {
           "bad": "Every Project Needs A Lockfile.",
           "good": "A project with more than one direct dependency needs a lockfile."
+        },
+        {
+          "bad": "Make no mistake, the cache is fast.",
+          "good": "The cache answers 90% of reads in under 5 ms."
+        },
+        {
+          "bad": "There is no substitute for a lockfile.",
+          "good": "A lockfile is the only record of the exact versions CI installed."
         }
       ],
       "ai_signal": "strong",
@@ -928,12 +1043,15 @@
         "source": "AI tells catalog — structure.md (\"Absolute assertion\")",
         "url": "https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing",
         "note": "Mechanizable core. The catalog calls this the MIRROR of hedge stacking: over-commitment reads as generated too, which is why prose-inflation.hedge-stack and this rule are complements, not duplicates. Judgement remainder in ai-tells-structure.absolute-assertion-remainder. Upstream ai-tells.AbsoluteAssertions and ai-tells.FalseExclusivity stay enabled."
-      }
+      },
+      "fix": "Narrow the claim to the cases the evidence covers, and name them."
     },
     {
       "id": "absolute-assertion-remainder",
       "name": "Judge whether an absolute claim survives one counterexample",
-      "message": "absolute assertion: state the claim with its actual scope",
+      "message": "absolute assertion: {match} -- one counterexample breaks it. Narrow it to the scope the evidence supports",
+      "what": "Checks for an unqualified \"always\", \"every\" or \"never\" that the pattern of ai-tells-structure.absolute-assertion-core misses.",
+      "why": "An unqualified \"always\" or \"every\" overclaims. One counterexample breaks it, and the reader stops trusting the rest of the page.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -946,19 +1064,19 @@
           "good": "A project with more than one direct dependency needs a lockfile."
         },
         {
-          "bad": "Every request to this endpoint requires authentication.",
-          "note": "preserve: bounded endpoint domain"
-        },
-        {
-          "bad": "MUST reject every invalid request.",
-          "note": "preserve: explicit specification invariant"
+          "bad": "Users always prefer dark mode.",
+          "good": "In the 2024 survey, 62% of users chose dark mode."
         },
         {
           "bad": "Every system always behaves correctly.",
-          "note": "flag: unsupported universal; require an observed counterexample"
+          "good": "The test suite covers each public endpoint."
+        },
+        {
+          "bad": "Every request to this endpoint requires authentication.",
+          "note": "preserve: it states a real invariant."
         }
       ],
-      "fix": "Narrow the claim to the scope the evidence supports.",
+      "fix": "Narrow the claim to the scope the evidence supports. A real invariant, a requirement, or a claim about a named finite set stays.",
       "ai_signal": "strong",
       "ai_signal_source": "measured",
       "citation": {
@@ -969,7 +1087,9 @@
     {
       "id": "negative-inventory-core",
       "name": "Cut low-value negative inventory",
-      "message": "negative inventory: {match} -- state the supported behavior or constraint",
+      "message": "negative inventory: {match} -- the reader learns only what's absent. State the behaviour, the constraint, or what to do",
+      "what": "Flags a statement of what's missing, with no behaviour or action.",
+      "why": "A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -990,34 +1110,18 @@
         },
         {
           "bad": "Excluded from this review: browser checks and visual polish.",
-          "good": "Browser checks are not run; use the smoke command before release."
-        },
-        {
-          "bad": "| Coverage | Status |\n|---|---|\n| Outside tooling scope | Not included |",
-          "good": "The parser test suite covers TOML comments; browser behavior is not run here."
+          "good": "This review skips browser checks. Run the smoke command before release."
         },
         {
           "bad": "Config is recorded elsewhere.",
           "good": "The deployment manifest records the region and is the source of truth."
         },
         {
-          "bad": "- Excluded: browser checks and visual polish.",
-          "good": "Trust cannot restore a capability excluded from the child's set."
-        },
-        {
-          "bad": "Visual polish is excluded from this release.",
-          "good": "Dependencies must not be pinned to a branch."
-        },
-        {
-          "bad": "Out of scope: visual polish.",
-          "good": "Do not pin the formatter to a floating tag."
-        },
-        {
-          "bad": "Excluded from verification: accessibility checks.",
-          "good": "Excluded: clients MUST NOT access telemetry."
+          "bad": "Retries are outside the scope of this client.",
+          "good": "A failed call returns its error at once. Wrap the call to retry it."
         }
       ],
-      "fix": "State the actionable behavior, enforced constraint, or reproducible result; delete the inventory otherwise.",
+      "fix": "State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -1033,7 +1137,9 @@
     {
       "id": "negative-inventory-remainder",
       "name": "Judge whether a negative constraint is actionable",
-      "message": "negative inventory: state the supported behavior or constraint",
+      "message": "negative inventory: {match} -- nothing the reader can act on. Keep the enforced boundary or the result, and delete the narration",
+      "what": "Checks for narration of what's missing, or of what changed during the work.",
+      "why": "Narration of what's missing, or of what changed during the work, gives the reader no boundary they can act on.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -1043,7 +1149,7 @@
       "examples": [
         {
           "bad": "The tooling is not pinned, and visual checks are outside scope.",
-          "good": "CI rejects an unpinned formatter; visual checks are not run by this command."
+          "good": "CI rejects an unpinned formatter, and this command runs no visual checks."
         },
         {
           "bad": "Several checks were excluded and recorded elsewhere.",
@@ -1052,13 +1158,9 @@
         {
           "bad": "The cache was warm, then cold, then warmed again during the investigation.",
           "good": "The cache is invalidated when the manifest changes."
-        },
-        {
-          "good": "This release does not include browser checks; run `make browser-smoke` before release.",
-          "bad": "Not included: other things."
         }
       ],
-      "fix": "Keep the actionable boundary or result and delete inventory narration.",
+      "fix": "Keep the boundary or the result that changes what the reader does, and delete the narration around it.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -1069,7 +1171,9 @@
     {
       "id": "negative-guarantee-core",
       "name": "State what a component does, not what it never does",
-      "message": "negative guarantee: {match} -- the clause states an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear",
+      "message": "negative guarantee: {match} -- state what the component does, or name the hook, test, gate or permission that stops it.",
+      "what": "Flags a promise about what a component never does, with nothing named that enforces it.",
+      "why": "A promise about what a component never does gives the reader no way to check it, unless the text names what enforces the limit.",
       "severity": "warning",
       "scope": "paragraph",
       "match": {
@@ -1099,15 +1203,15 @@
       "examples": [
         {
           "bad": "The deploy helper itself never creates a branch, a tag, a release or a webhook.",
-          "good": "The deploy helper writes one file, `.deploy/state.json`; branch protection rejects its token on `main`."
+          "good": "The deploy helper writes one file, `.deploy/state.json`, and branch protection rejects its token on `main`."
         },
         {
           "bad": "| `hooks/` | Advisory reminders on each edit. They never stop a command. |",
-          "good": "| `hooks/` | Advisory reminders on each edit; each hook exits 0, so the command runs. |"
+          "good": "| `hooks/` | Advisory reminders on each edit. Each hook exits 0, so the command runs. |"
         },
         {
-          "bad": "The release agent never merges a pull request. It runs no deploy step before the release gate resolves.",
-          "good": "A maintainer merges the release pull request. CI starts the deploy job after the release gate resolves."
+          "bad": "The release agent never merges a pull request.",
+          "good": "The release agent's token has no merge permission."
         },
         {
           "bad": "The importer appends rows; it never deletes one.",
@@ -1126,7 +1230,7 @@
           "good": "Outside a run the plugin only registers its slash commands."
         }
       ],
-      "fix": "Say what the component does, the way that fits the sentence; these show the range, so don't copy one shape. Describe the action precisely (\"The importer appends rows.\"). Fold the limit into a condition (\"retries only a request that returned 503\"). Name what enforces it, such as a hook, test, gate, lock or permission (\"its database role holds no DELETE grant\"). Where the limit does not matter, delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
+      "fix": "State what the component does. Where the limit matters, name what enforces it: a hook, a test, a gate, a lock or a permission. Otherwise, delete the sentence. In agent guidance, write the limit as a directive.",
       "ai_signal": "weak",
       "ai_signal_source": "measured",
       "citation": {
@@ -1137,7 +1241,9 @@
     {
       "id": "think-of-it-as-core",
       "name": "Explain the mechanism instead of the metaphor",
-      "message": "teacher voice: {match} -- explain the actual mechanism once; cut the teacher voice",
+      "message": "teacher voice: {match} -- a metaphor where the mechanism belongs. State the mechanism",
+      "what": "Flags a \"think of it as\" analogy in place of the mechanism.",
+      "why": "\"think of it as\" hands the reader a metaphor where they need the mechanism, and each reader maps the metaphor differently.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -1149,6 +1255,14 @@
         {
           "bad": "Think of it like a highway system for data.",
           "good": "The bus fans one message out to every registered handler."
+        },
+        {
+          "bad": "Imagine a librarian who knows every book.",
+          "good": "The index maps each term to the files that hold it."
+        },
+        {
+          "bad": "Picture it as a bouncer at the door.",
+          "good": "The gateway rejects requests without a valid token."
         }
       ],
       "fix": "State the mechanism once and delete the analogy.",
@@ -1163,7 +1277,9 @@
     {
       "id": "think-of-it-as-remainder",
       "name": "Judge whether an analogy replaces the mechanism",
-      "message": "teacher voice: explain the actual mechanism once",
+      "message": "teacher voice: {match} -- an image where the mechanism belongs. State what the thing does",
+      "what": "Checks for an analogy that stands in for the mechanism.",
+      "why": "An analogy with no frame (\"the scheduler is the traffic warden\") replaces the mechanism. The reader gets an image and still has to guess what the thing does.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -1174,9 +1290,17 @@
         {
           "bad": "The scheduler is the traffic warden of the cluster.",
           "good": "The scheduler assigns each pod to the node with the most free memory."
+        },
+        {
+          "bad": "The cache is the brain of the system.",
+          "good": "The cache answers 90% of reads."
+        },
+        {
+          "bad": "The lockfile is a contract.",
+          "good": "The lockfile records the exact version of each dependency."
         }
       ],
-      "fix": "State the mechanism; keep the analogy only if it shortens the explanation.",
+      "fix": "State the mechanism. Keep an analogy only if it makes the explanation shorter.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -1187,7 +1311,9 @@
     {
       "id": "false-range",
       "name": "List the actual items or name the real dimension",
-      "message": "false range: list the actual items, or name the real dimension",
+      "message": "false range: {match} -- the ends have no scale between them. List the items, or name the dimension that varies",
+      "what": "Checks for \"from X to Y\" where the ends aren't on a scale.",
+      "why": "\"from X to Y\" with no scale between the ends is a sweep, and gives the reader no range to place themselves on.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -1197,14 +1323,18 @@
       "examples": [
         {
           "bad": "from beef to chicken",
-          "good": "beef, chicken, and pork"
+          "good": "beef, chicken and pork"
         },
         {
           "bad": "from startups to enterprises",
           "good": "teams of 3 to 3,000 engineers"
+        },
+        {
+          "bad": "from logging to security",
+          "good": "logging, metrics and access control"
         }
       ],
-      "fix": "List the items, or name the dimension that actually varies.",
+      "fix": "List the items, or name the dimension that varies and give its ends.",
       "ai_signal": "strong",
       "ai_signal_source": "measured",
       "citation": {
@@ -1215,7 +1345,9 @@
     {
       "id": "vague-attribution-core",
       "name": "Name the source or own the claim",
-      "message": "vague attribution: {match} -- name the source or own the claim",
+      "message": "vague attribution: {match} -- nothing the reader can check. Cite the source, or state the claim as yours",
+      "what": "Flags a claim credited to an unnamed source.",
+      "why": "\"experts agree\" gives the reader nothing to check, and borrows authority the text hasn't shown.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -1233,9 +1365,17 @@
         {
           "bad": "Experts agree that lockfiles reduce drift.",
           "good": "The npm RFC 0012 measured a 40% drop in resolution variance with a lockfile."
+        },
+        {
+          "bad": "Studies show that small PRs merge faster.",
+          "good": "In this repository, PRs under 200 lines merged in a median of 4 hours."
+        },
+        {
+          "bad": "It is widely believed that tabs are faster.",
+          "note": "Delete the sentence, or test the claim."
         }
       ],
-      "fix": "Name the source with a citation, or state the claim in your own voice.",
+      "fix": "Cite the source, or state the claim in your own voice with its evidence.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -1247,7 +1387,9 @@
     {
       "id": "vague-attribution-remainder",
       "name": "Judge whether a cited source is checkable",
-      "message": "vague attribution: name the source or own the claim",
+      "message": "vague attribution: {match} -- the source can't be looked up. Cite it, or restate the claim as yours",
+      "what": "Checks for a source too vague to look up, in the forms the pattern of ai-tells-structure.vague-attribution-core misses.",
+      "why": "A source too vague to look up gives the reader nothing to check.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -1258,9 +1400,17 @@
         {
           "bad": "The literature is clear on this.",
           "good": "RFC 7231 section 6.5.1 defines the status code."
+        },
+        {
+          "bad": "Industry best practice says to rotate keys.",
+          "good": "NIST SP 800-57 recommends a rotation period for each key type."
+        },
+        {
+          "bad": "Many teams have found this useful.",
+          "good": "Two teams at the company adopted it in Q1 2026."
         }
       ],
-      "fix": "Add the citation, or restate the claim as your own.",
+      "fix": "Add a citation the reader can follow, or restate the claim as your own.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -1271,7 +1421,9 @@
     {
       "id": "audience-straddle-core",
       "name": "Write for the one audience the doc has",
-      "message": "audience straddle: {match} -- write for the one audience the doc has",
+      "message": "audience straddle: {match} -- pitched at two audiences, it serves neither. Write for the one the doc has",
+      "what": "Flags text pitched at beginners and experts at once.",
+      "why": "Text pitched at two levels of reader serves neither. Experts skim the basics, and beginners hit terms the page never defines.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -1282,10 +1434,18 @@
       "examples": [
         {
           "bad": "Whether you're a beginner or a seasoned pro, this guide has something for you.",
-          "good": "This guide assumes you have run `apm install` once."
+          "good": "This guide assumes you have run `slopvac init` once."
+        },
+        {
+          "bad": "Beginners and experts alike can use the CLI.",
+          "good": "This page is for operators who already run a cluster."
+        },
+        {
+          "bad": "Whether you are a student or a seasoned developer, the defaults work.",
+          "good": "You need a shell and a GitHub account."
         }
       ],
-      "fix": "Pick the audience the document has and write for it.",
+      "fix": "Name the audience the page serves and write for it. Say what the reader must know before starting.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -1296,7 +1456,9 @@
     {
       "id": "audience-straddle-remainder",
       "name": "Judge whether the document holds one audience",
-      "message": "audience straddle: write for the one audience the doc has",
+      "message": "audience straddle: {match} -- one part is for beginners and another for experts. Pick the audience and cut what can't help it",
+      "what": "Checks for a page that mixes a beginner primer with expert detail.",
+      "why": "A page that defines the basics and then assumes deep knowledge loses both readers: the expert skims and the newcomer stalls.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -1313,11 +1475,11 @@
           "good": "Diagnose the TLS handshake with `openssl s_client`."
         },
         {
-          "good": "This release note gives the migration steps and then records the old behavior.",
-          "bad": "Whether you are a beginner or an expert, every part of this guide is for you."
+          "bad": "Section 1 explains what a terminal is, and section 2 tunes kernel parameters.",
+          "note": "Link to a terminal primer and start with the tuning steps."
         }
       ],
-      "fix": "Pick the audience for the task and cut material that cannot help complete it.",
+      "fix": "Pick the audience for the task. Cut material that can't help it, or link to a page for the other audience.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {

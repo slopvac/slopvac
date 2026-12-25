@@ -15,11 +15,6 @@ core:ai-tells-register.corporate-analytic-filler-core
 core:ai-tells-register.faux-candor-core
 core:ai-tells-register.hedged-symmetry
 core:ai-tells-register.intensifier-tics-core
-core:ai-tells-structure.anaphora-abuse
-core:ai-tells-structure.cataphoric-lead-in-core
-core:ai-tells-structure.invented-concept-label
-core:ai-tells-structure.negative-guarantee-core
-core:ai-tells-structure.think-of-it-as-core
 core:docs-discipline.history-internal-reference
 core:docs-discipline.no-longer-change
 core:prose-craft.politeness
