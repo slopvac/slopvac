@@ -309,7 +309,7 @@ struct Context<'a> {
     diff_scope: Option<crate::diff_scope::Scope>,
     /// The early `--out` probe, made only for a `lint` run with a removed option.
     out_check: Option<Result<(), OutRefusal>>,
-    /// The network policy that a `lint` run found in its participating configs, for the
+    /// The network policy that a `lint` or `genre` run found in the configs of its inputs, for the
     /// update check after it (config.md, section 1.3.5).
     lint_network: RunNetwork,
 }
@@ -489,7 +489,7 @@ fn dispatch(
         Some(("rules", m)) => inspect::rules(m, out, err_out),
         Some(("explain", m)) => inspect::explain(m, out, err_out),
         Some(("terms", m)) => owners::terms(m, context.preflight.upgrade(), out),
-        Some(("genre", m)) => owners::genre(m, out, err_out),
+        Some(("genre", m)) => owners::genre(m, &context.lint_network, out, err_out),
         Some(("validate", m)) => owners::validate(m, context.preflight.upgrade(), out),
         Some(("setup", m)) => owners::setup(m, globals.offline, env, out, err_out),
         Some(("prime", m)) => {

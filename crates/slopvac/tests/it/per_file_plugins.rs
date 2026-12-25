@@ -339,6 +339,35 @@ fn explain_config_names_the_plugin_set_of_each_input() {
     );
 }
 
+/// `genre` takes the plugins of each file's own config (config.md, section 1.3.5), and its
+/// preflight reads no config: from a third directory whose own config does not parse, `a/x.md`
+/// and `b/y.md` each name a genre of their own plugin, and neither is refused.
+#[test]
+fn genre_takes_the_plugins_of_each_files_own_config() {
+    let tree = Tree::new();
+    for (project, id) in [("a", "alpha"), ("b", "beta")] {
+        let plugin = Plugin {
+            provides: "genres = [\"genres/g.yaml\"]",
+            files: &[("genres/g.yaml", "schema_version: 3\nid: g\n")],
+            ..Plugin::new(id, "unusedword")
+        };
+        tree.project(project, "", &[id], &[plugin], true);
+    }
+    tree.write(
+        "a/x.md",
+        "---\nslopvac:\n  v: 3\n  genre: alpha:g\n---\n# Title\n",
+    );
+    tree.write(
+        "b/y.md",
+        "---\nslopvac:\n  v: 3\n  genre: beta:g\n---\n# Title\n",
+    );
+    tree.write("third/slopvac.toml", "schema_version = 3\nbogus = [\n");
+
+    let run = tree.run("third", &["genre", "../a/x.md", "../b/y.md"]);
+
+    assert_eq!(run.code, Some(0), "{}\n{}", run.text, run.stderr);
+}
+
 /// `validate` checks each document's genre against the plugins of its own config: from a
 /// third directory, `a/x.md` and `b/y.md` each name a genre of their own plugin, and neither
 /// is refused. With `--config a/slopvac.toml`, `b/y.md` takes `a/`'s plugins, and its genre is

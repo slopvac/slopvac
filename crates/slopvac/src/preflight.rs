@@ -27,9 +27,9 @@ pub(crate) enum Mode {
     Tolerant,
     /// `doctor` reports a config that does not resolve and does not stop on it.
     Report,
-    /// `lint` resolves the config of each input itself (config.md, section 2.2), so the
+    /// `lint` and `genre` resolve the config of each input themselves (config.md, section 2.2), so the
     /// preflight reads no config, and a broken config that governs none of its inputs does not
-    /// stop it.
+    /// stop them.
     PerInput,
     /// Every other command stops on a config that does not resolve.
     Strict,
@@ -64,7 +64,7 @@ impl Mode {
                 Self::Skip
             }
             Some("report") => Self::Tolerant,
-            Some("lint") => Self::PerInput,
+            Some("lint" | "genre") => Self::PerInput,
             Some("doctor") => Self::Report,
             Some(_) => Self::Strict,
         }

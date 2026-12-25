@@ -236,7 +236,12 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe
 /// engine, with the scores of every genre.
-pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Result<u8, CliError> {
+pub(crate) fn genre(
+    m: &ArgMatches,
+    network: &std::cell::Cell<Option<crate::preflight::Network>>,
+    out: &mut dyn Write,
+    err_out: &mut dyn Write,
+) -> Result<u8, CliError> {
     let root = cwd();
     let discovery = Discovery::new(crate::lint_settings::presets());
     let extra: Vec<Assigned> = slopvac_context::assignments(m)
@@ -248,17 +253,16 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
                 .map(|(index, block)| Assigned::new(index + 1, block))
                 .collect::<Result<Vec<_>, _>>()
         })?;
-    // One plugin set for the run, from the nearest config of the working directory, as `lint`
-    // takes it.
-    let root_config = discovery
-        .nearest(&root)
-        .map_err(|err| engine::config_error(&err, &root))?;
-    let plugins = RunPlugins::of(root_config.as_deref())?;
-    let rules = Catalog::load_with(
-        &plugins,
-        &crate::lint_settings::declared_contexts(),
-        Purpose::Match,
-    )?;
+    // Each file takes the plugins of its own config, as `lint` takes them (config.md,
+    // section 1.3.5).
+    let mut sets = GenreSets {
+        sets: crate::engine::plugin_sets::PluginSets::per_config(
+            Purpose::Match,
+            false,
+            UpgradeHelp::default(),
+        )?,
+        network: crate::preflight::Network::default(),
+    };
     let files: Vec<String> = m
         .get_many::<String>("files")
         .into_iter()
@@ -266,7 +270,6 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
         .cloned()
         .collect();
     let run = GenreRun {
-        rules: &rules,
         discovery: &discovery,
         root: &root,
         extra: &extra,
@@ -277,11 +280,12 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
     for path in &files {
         let src = slopvac_context::read_document(path).map_err(|e| genre_error(m, e))?;
         // A refused file has no result; the others are still reported, as `lint` does.
-        if let Some(result) = genre_of(&run, path, &src, &mut failures)? {
+        if let Some(result) = genre_of(&run, &mut sets, (path, &src), &mut failures)? {
             text.push_str(&slopvac_context::render(path, &result));
         }
     }
     write(out, &text)?;
+    network.set(Some(sets.network));
     // A block that fails validation, or a file that is refused, is an error every time, as in
     // `lint`.
     for failure in &failures {
@@ -294,9 +298,31 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
     })
 }
 
+/// The catalogue of each config of a `slopvac genre` run, and the network policy of those
+/// configs: offline when any is, no update check when any turns it off.
+struct GenreSets {
+    sets: crate::engine::plugin_sets::PluginSets,
+    network: crate::preflight::Network,
+}
+
+impl GenreSets {
+    /// The catalogue of `config`, built once, with its network settings folded into the run's.
+    fn of(&mut self, config: Option<&LoadedConfig>, root: &Path) -> Result<&Catalog, CliError> {
+        if let Some(config) = config {
+            let own = crate::preflight::Network::of(config);
+            self.network.offline |= own.offline;
+            if own.update_check == Some(false) {
+                self.network.update_check = Some(false);
+            }
+        }
+        self.sets
+            .prepare(config, &|path| redact::shown_path(path, root));
+        self.sets.of(config).map(|(_, rules)| rules)
+    }
+}
+
 /// What every file of one `slopvac genre` run shares.
 struct GenreRun<'a> {
-    rules: &'a Catalog,
     discovery: &'a Discovery<'a>,
     /// The working directory.
     root: &'a Path,
@@ -386,18 +412,17 @@ fn assign_path(path: &str, root: &Path) -> String {
 /// refusal of a block or a genre that `lint` refuses, which gives `None`.
 fn genre_of(
     run: &GenreRun<'_>,
-    path: &str,
-    src: &str,
+    sets: &mut GenreSets,
+    (path, src): (&str, &str),
     failures: &mut Vec<CliError>,
 ) -> Result<Option<slopvac_context::GenreResult>, CliError> {
     let GenreRun {
-        rules,
         discovery,
         root,
         extra,
         roots,
     } = run;
-    let (rules, root) = (*rules, *root);
+    let root = *root;
     let absolute = root.join(path);
     // The file was read, so it resolves. Should it stop resolving since, the path keeps its
     // form, as `lint` keeps a path that does not resolve.
@@ -409,6 +434,14 @@ fn genre_of(
         .nearest(dir)
         .map_err(|err| engine::config_error(&err, root))?;
     let shown = shown(path);
+    // A config whose plugins do not load refuses its files only, and the run goes on.
+    let rules = match sets.of(config.as_deref(), root) {
+        Ok(rules) => rules,
+        Err(refused) => {
+            failures.push(refused);
+            return Ok(None);
+        }
+    };
     // The kind comes from the name given, not the file a link resolves to, as in `lint`.
     let kind = slopvac_lsp::buffer_kind(path);
     let blocks = engine::read_block_under(src, &shown, kind, config.as_deref());
@@ -767,22 +800,23 @@ mod tests {
         std::fs::write(&file, src).unwrap();
         let path = file.to_string_lossy().into_owned();
         let discovery = Discovery::new(crate::lint_settings::presets());
-        let plugins = RunPlugins::of(None).unwrap();
-        let rules = Catalog::load_with(
-            &plugins,
-            &crate::lint_settings::declared_contexts(),
-            Purpose::Match,
-        )
-        .unwrap();
+        let mut sets = GenreSets {
+            sets: crate::engine::plugin_sets::PluginSets::per_config(
+                Purpose::Match,
+                false,
+                UpgradeHelp::default(),
+            )
+            .unwrap(),
+            network: crate::preflight::Network::default(),
+        };
         let run = GenreRun {
-            rules: &rules,
             discovery: &discovery,
             root: dir.path(),
             extra: &[],
             roots: genre_roots(dir.path(), std::slice::from_ref(&path)),
         };
         let mut failures = Vec::new();
-        let chosen = genre_of(&run, &path, src, &mut failures).unwrap();
+        let chosen = genre_of(&run, &mut sets, (&path, src), &mut failures).unwrap();
         assert!(chosen.is_none());
         let codes: Vec<_> = failures.iter().map(|f| f.code).collect();
         assert_eq!(codes, ["genre-failed"]);
