@@ -181,6 +181,17 @@ pub(crate) enum SyncText {
         #[count]
         api: u64,
     },
+    /// As [`Self::ApiUnsupported`], for `plugins publish`, which refuses before any push.
+    #[code("plugins-sync-api-unsupported-publish")]
+    #[text(
+        "plugin `{id}`: version {version} targets extension API {api}, which this slopvac does not implement; nothing was published"
+    )]
+    ApiUnsupportedPublish {
+        id: String,
+        version: String,
+        #[count]
+        api: u64,
+    },
     /// The extracted manifest gives no kind. The failure carries the code
     /// `plugin-manifest-mismatch`.
     #[code("plugins-sync-manifest-no-kind")]
@@ -1117,6 +1128,16 @@ pub(crate) fn api_unsupported(
             version: s(version),
             api,
         },
+    }
+    .to_string()
+}
+
+/// `plugin-api-unsupported` for a version that `plugins publish` refuses before any push.
+pub(crate) fn api_unsupported_publish(id: &PackId, version: &impl Display, api: u64) -> String {
+    SyncText::ApiUnsupportedPublish {
+        id: esc(id.as_str()),
+        version: s(version),
+        api,
     }
     .to_string()
 }
