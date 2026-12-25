@@ -129,17 +129,19 @@ impl LoadedConfig {
                     return label.clone();
                 }
                 let lexical = self.root.join(&f.display);
-                // Classify the resolved path: a link inside the root to a file outside it is
-                // external.
+                // Classify the resolved path. A file in another repository is external, even
+                // below the root: a nested repository is another repository, however the
+                // config reaches it. A link inside the root to a file outside it is external
+                // unless that file is in the root's repository.
                 let shown = match &f.resolved {
+                    Some(real) if repository_of(real) != self.repository_root() => {
+                        slopvac_fs::display_external(&lexical)
+                    }
                     Some(real) if !real.starts_with(&self.root) => {
-                        match self.repository_root() {
-                            // A file in the same repository shows relative to the root. A
-                            // nested repository below the root's is another repository.
-                            Some(repo) if repository_of(real) == Some(repo) => {
-                                relative_display(real, &self.root)
-                            }
-                            _ => slopvac_fs::display_external(&lexical),
+                        if self.repository_root().is_some() {
+                            relative_display(real, &self.root)
+                        } else {
+                            slopvac_fs::display_external(&lexical)
                         }
                     }
                     _ => slopvac_fs::display_under_root(&lexical, &self.root),
