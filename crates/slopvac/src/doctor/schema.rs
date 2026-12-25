@@ -159,6 +159,20 @@ pub(super) fn nullable_code(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
+/// The canonical registry host of a pin, as `PinScope` writes it: ASCII lowercase labels of at
+/// most 253 bytes, no port or a port from 1 to 65535 without leading zeros and other than the
+/// default 443. The field is omitted for an older report, never `null`.
+pub(super) fn pin_registry(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "string",
+        "pattern": concat!(
+            r"^(?=[^:]{1,253}(?::|(?![\s\S])))[a-z0-9-]+(\.[a-z0-9-]+)*",
+            r"(:(?!443(?![\s\S]))([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?",
+            r"(?![\s\S])"
+        )
+    })
+}
+
 /// What reading the trust store showed.
 pub(super) fn trust_status(_: &mut SchemaGenerator) -> Schema {
     json_schema!({ "enum": ["absent", "ok", "unreadable"] })

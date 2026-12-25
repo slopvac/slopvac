@@ -444,7 +444,7 @@ struct PinnedKey {
     /// when the pin names one. Pins are scoped by registry host and namespace (trust store
     /// version 2). Doctor reports a store that holds any other text as unreadable.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[schemars(extend("pattern" = r"^[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?(?![\s\S])"))]
+    #[schemars(schema_with = "schema::pin_registry")]
     registry: Option<String>,
     /// The pinned namespace, in the plugin id pattern. Doctor reports a store that holds any
     /// other text as unreadable.
@@ -678,13 +678,17 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
             return invalid_pin();
         };
         let fingerprint = key.fingerprint();
-        let registry = PinScope::new(&p.registry, &p.namespace)
-            .registry()
-            .to_owned();
-        if fingerprint != p.fingerprint || !is_namespace(&p.namespace) || !valid_registry(&registry)
+        // The stored spelling is checked before it is normalized: normalization drops a
+        // default port and leading zeros, which would hide `ghcr.io:000443`.
+        if fingerprint != p.fingerprint
+            || !is_namespace(&p.namespace)
+            || !valid_registry(&p.registry)
         {
             return invalid_pin();
         }
+        let registry = PinScope::new(&p.registry, &p.namespace)
+            .registry()
+            .to_owned();
         pinned.push(PinnedKey {
             registry: Some(registry),
             namespace: p.namespace,

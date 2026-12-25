@@ -173,12 +173,21 @@ fn check_reports_wrong_case_with_position_and_skips_code() {
 }
 
 #[test]
-fn check_counts_columns_in_code_points_across_crlf_lines() {
-    let dir = scratch("check-columns");
-    std::fs::write(dir.join("doc.md"), "caf\u{e9}\r\n\u{e9}\u{e9} Github.\r\n").unwrap();
-    let (code, out) = terms(&dir, &["check", "doc.md"]);
-    assert_eq!((code, out.as_str()), (1, "doc.md:2:4: Github -> GitHub\n"));
-    std::fs::remove_dir_all(&dir).unwrap();
+fn check_counts_columns_in_code_points_across_cr_lines_after_a_bom() {
+    let dir = tempfile::TempDir::new().unwrap();
+    std::fs::write(
+        dir.path().join("doc.md"),
+        "\u{feff}Github.\r\u{e9}\u{e9} Github.\r\n",
+    )
+    .unwrap();
+    let (code, out) = terms(dir.path(), &["check", "doc.md"]);
+    assert_eq!(
+        (code, out.as_str()),
+        (
+            1,
+            "doc.md:1:1: Github -> GitHub\ndoc.md:2:4: Github -> GitHub\n"
+        )
+    );
 }
 
 #[test]

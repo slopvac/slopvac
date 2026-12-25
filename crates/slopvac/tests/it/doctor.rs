@@ -1111,6 +1111,11 @@ fn stored_trust_text_is_validated_before_it_is_printed() {
             p["registry"] = json!(format!("evil.example/{LEAK}\u{1b}[31m"));
             p
         }),
+        ("a registry port with leading zeros past five digits", {
+            let mut p = pin("acme", &real, &good_key);
+            p["registry"] = json!("ghcr.io:000443");
+            p
+        }),
     ];
     for (what, bad) in cases {
         let w = World::new();
@@ -1143,6 +1148,59 @@ fn stored_trust_text_is_validated_before_it_is_printed() {
         doc["trust"]["pinned_keys"],
         json!([{"registry": "ghcr.io", "namespace": "acme", "fingerprint": real}])
     );
+}
+
+/// The stored registry spellings that name pins are reported lowercase, without the default
+/// port, with a nondefault port kept, and sorted by host before namespace.
+#[test]
+fn pinned_registries_are_reported_normalized_and_host_first() {
+    let good = minisign::KeyPair::generate_unencrypted_keypair()
+        .unwrap()
+        .pk
+        .to_base64();
+    let real = slopvac_plugins::sign::PublicKey::from_base64(&good)
+        .unwrap()
+        .fingerprint();
+    let stored = [
+        ("Registry.Example.COM:05000", "zeta"),
+        ("GHCR.io:443", "beta"),
+        ("ghcr.io", "alpha"),
+        ("a.example", "zeta"),
+    ];
+    let w = World::new();
+    fs::create_dir_all(w.state_root()).unwrap();
+    let pins: Vec<Value> = stored
+        .iter()
+        .map(|(registry, namespace)| {
+            let mut p = pin(namespace, &real, &good);
+            p["registry"] = json!(registry);
+            p
+        })
+        .collect();
+    let doc = json!({"schema_version": 2, "records": [], "pins": pins});
+    fs::write(w.state_root().join("trust.json"), doc.to_string()).unwrap();
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
+    assert_eq!(code, 0);
+    let reported: Vec<(String, String)> = doc["trust"]["pinned_keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| {
+            (
+                k["registry"].as_str().unwrap().to_owned(),
+                k["namespace"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    let expected: Vec<(String, String)> = [
+        ("a.example", "zeta"),
+        ("ghcr.io", "alpha"),
+        ("ghcr.io", "beta"),
+        ("registry.example.com:5000", "zeta"),
+    ]
+    .map(|(r, n)| (r.to_owned(), n.to_owned()))
+    .into();
+    assert_eq!(reported, expected);
 }
 
 /// The directory with links resolved, as the OS reports the working directory. On Windows
