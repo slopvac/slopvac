@@ -420,11 +420,28 @@ printf 'schema_version = 3\nextends = ["../base.toml"]\n' > sub/slopvac.toml
 printf 'We leverage a robust parser.\n' > sub/a.md
 "$SLOPVAC" lint sub/a.md --explain-config --format json > e.json
 "$VENV/bin/python" "$JREP" explain e.json | grep -E '^(I|C) |profile\.name'
+"$VENV/bin/python" - e.json <<'PY'
+import json, sys
+
+files = []
+
+def walk(node):
+    if isinstance(node, dict):
+        files.extend(v for k, v in node.items() if k == "file")
+        for v in node.values():
+            walk(v)
+    elif isinstance(node, list):
+        for v in node:
+            walk(v)
+
+walk(json.load(open(sys.argv[1])))
+print("files", len(files), "absolute", sum(f.startswith("/") or f[1:2] == ":" for f in files))
+PY
 ```
 
 - **Expect:** `I sub/a.md root=sub profile=relaxed ...`, then `C sub/a.md extends ../base.toml`, `C sub/a.md project slopvac.toml` and a `V` line for `profile.name "relaxed"` from `extends ../base.toml:2:1`, then an `X` line for the `"normal"` that the genre set. A file of the same repository shows as a path relative to the config root, and `..` names the parent.
-- **Expect (negative):** no `C` or `V` line holds an absolute path.
-- **Trace:** `docs/contract/config.md` section 1.4 (`file` is a path relative to the project root; no origin holds an absolute path), PR #1731. The reference point of `..` is unclear in the contract; the report of this sweep lists it.
+- **Expect (negative):** the last command prints `files 8 absolute 0`: it reads every `file` field in `e.json`, whatever the key above it (origins, replaced values and config sources), and counts the ones that are absolute paths.
+- **Trace:** `docs/contract/config.md` section 1.4.1: a config file below the config root shows relative to it, and an `extends` target above it shows with `..` for each directory up from the config root (lines 179 and 182). The config root is the reference point of `..`, so the contract leaves nothing unclear here. PR #1731.
 
 ## Success criteria
 
