@@ -38,3 +38,54 @@ The quick-start scenario holds seven steps and a config block.
 
 <!-- fires: tp, a forecast of a list -->
 The page lists five reasons: speed, safety, cost, reach and tone.
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+The guide opens with three steps: install, configure, verify.
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+Start with two reasons: speed and safety.
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+The review deals with four kinds of checks: lint, type, test and docs.
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+Under two categories: style and grammar.
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+The page holds seven steps below.
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+The design comes with three principles that follow.
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+It works with five steps, as follows:
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+The tool ships with three types: plain, pretty and json.
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+The checker holds two kinds of rules: lexical and metric.
+
+<!-- fires: tp, a count after a preposition or holds that a colon, below or as follows forecasts -->
+Read the notes (the three steps: plan, build, ship).
+
+<!-- silent: fp, a count after a preposition or holds with no forecast after it -->
+The test runs with two categories and compares the scores.
+
+<!-- silent: fp, a count after a preposition or holds with no forecast after it -->
+A plugin with three kinds of hook loads first.
+
+<!-- silent: fp, a count after a preposition or holds with no forecast after it -->
+The folder holds four types of fixture.
+
+<!-- silent: fp, a count after a preposition or holds with no forecast after it -->
+Files under three categories stay unchanged.
+
+<!-- silent: fp, a count after a preposition or holds with no forecast after it -->
+The tables hold five reasons each.
+
+<!-- silent: fp, a count after a preposition or holds with no forecast after it -->
+Pair it with two steps of setup, then run it.
+
+<!-- silent: fp, a count after a preposition or holds with no forecast after it -->
+Start with two steps and a config block for the CI job: done.

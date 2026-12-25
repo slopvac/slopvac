@@ -123,7 +123,7 @@
   "ai-tells-structure.cataphoric-lead-in-core": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a count that a quantity word qualifies (\"at least three reasons\"). The owner's rule review (2026-12-24, rule 107) sets the rule text.",
     "source_pattern_sha256": "94e0aeaff3ec2d80b286ceefedd6dbb2e6d03d7e7141ed9dfa08f9b1dde3a9a6",
-    "pattern": "\\b(?:there are |falls? into |breaks? down into |comes? down to |divides? into |consists? of |has )?(?<!at least )(?<!at most )(?<!more than )(?<!fewer than )(?<!less than )(?<!up to )(?<!than )(?<!then )(?<!only )(?<!about )(?<!exactly )(?<!costs )(?<!takes )(?<!needs )(?<!requires )(?<!with )(?<!under )(?<!holds )(?<!hold )(?<!\\(the )(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b",
+    "pattern": "\\b(?:there are |falls? into |breaks? down into |comes? down to |divides? into |consists? of |has )?(?<!at least )(?<!at most )(?<!more than )(?<!fewer than )(?<!less than )(?<!up to )(?<!than )(?<!then )(?<!only )(?<!about )(?<!exactly )(?<!costs )(?<!takes )(?<!needs )(?<!requires )(?:(?<!with )(?<!under )(?<!holds )(?<!hold )(?<!\\(the )|(?=(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b(?:\\s+[\\w-]+){0,4}?(?:\\s*:|,?\\s+(?:below|as\\s+follows|that\\s+follows?)\\b)))(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -171,6 +171,10 @@
           {
             "bad": "The quick start has seven steps.",
             "good": "The quick-start scenario holds seven steps and a config block."
+          },
+          {
+            "bad": "The guide opens with three steps: install, configure, verify.",
+            "good": "The guide opens with the install step, then configure and verify."
           }
         ]
       }
