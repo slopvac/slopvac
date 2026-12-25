@@ -585,6 +585,17 @@ fn lint_finds_nothing_in_the_files_init_wrote() {
         .stdout
         .clone();
     let report: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    // The skill is among the documents linted, so zero errors is not an empty scan.
+    let linted: Vec<&str> = report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    assert!(
+        linted.contains(&".agents/skills/slopvac-prose/SKILL.md"),
+        "{linted:?}"
+    );
     assert_eq!(report["summary"]["findings"], 0, "{report}");
     assert_eq!(report["summary"]["errors"], 0, "{report}");
 }
