@@ -137,9 +137,10 @@ impl CliError {
         Self::raw(code, slopvac_messages::render(message))
     }
 
-    /// An error with `code` and a `text` that data or another crate rendered. Prefer
-    /// [`Self::from_catalog`] and [`Self::from_coded`]: this admits a code that no catalog
-    /// entry backs, for the few callers whose code and text both come from outside the CLI.
+    /// An error with `code` and an already rendered `text`. Prefer [`Self::from_catalog`],
+    /// [`Self::under_code`] and [`Self::from_coded`]: this admits a code that no catalog entry
+    /// backs. The migration to those constructors is partial, so some callers still pass a
+    /// code and text that a first-party catalog entry could supply.
     #[must_use]
     pub fn from_text(code: &'static str, text: impl Into<String>) -> Self {
         Self::raw(code, text)

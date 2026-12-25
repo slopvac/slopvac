@@ -437,12 +437,11 @@ impl IoMessage {
     /// The `document-too-large` error of standard input. The code is the one `slopvac-config`
     /// owns.
     pub(crate) fn stdin_too_large(shown: &str) -> CliError {
-        CliError::from_text(
+        CliError::under_code(
             slopvac_config::Code::DocumentTooLarge.as_str(),
-            Self::StdinDocumentTooLarge {
+            &Self::StdinDocumentTooLarge {
                 shown: shown.to_owned(),
-            }
-            .text(),
+            },
         )
     }
 }
