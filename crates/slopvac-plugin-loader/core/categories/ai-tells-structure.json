@@ -36,10 +36,6 @@
         {
           "bad": "It's not a rewrite, it's a port.",
           "good": "The port keeps the public API and replaces the internals."
-        },
-        {
-          "bad": "It's not a rewrite, it's a port.",
-          "good": "The port keeps the public API and replaces the internals."
         }
       ],
       "fix": "Delete the negated half and state what the thing is.",
@@ -551,26 +547,6 @@
         {
           "bad": "We'll walk through each flag below.",
           "note": "Delete the sentence. The flag table follows."
-        },
-        {
-          "bad": "Let's dive into the config file.",
-          "good": "The config file has three sections: lint, terms and plugins."
-        },
-        {
-          "bad": "Let's unpack what the score means.",
-          "good": "The score is the share of words with no finding, from 0 to 100."
-        },
-        {
-          "bad": "Let's take a look at the exit codes.",
-          "good": "Exit 0 means pass, 1 means findings over the threshold, and 2 means the run was incomplete."
-        },
-        {
-          "bad": "Buckle up: the migration has six steps.",
-          "good": "The migration has six steps and takes about ten minutes."
-        },
-        {
-          "bad": "We'll walk through each flag below.",
-          "note": "Delete the sentence. The flag table follows."
         }
       ],
       "fix": "Delete the sentence. The table of contents carries navigation.",
@@ -699,6 +675,10 @@
         {
           "bad": "And that's it!",
           "note": "Delete the line."
+        },
+        {
+          "bad": "To sum up, the worker retries twice.",
+          "good": "The worker retries twice."
         }
       ],
       "fix": "Delete the closer. The last fact ends the section.",
@@ -898,18 +878,6 @@
         {
           "bad": "Three pillars support this: speed, safety, and cost.",
           "good": "The gate is fast, refuses a style it can't resolve, and runs in CI."
-        },
-        {
-          "bad": "The failures fall into four categories.",
-          "good": "The failures are timeouts, bad tokens, missing files and full disks."
-        },
-        {
-          "bad": "It comes down to two things.",
-          "good": "It needs a lockfile and a network connection."
-        },
-        {
-          "bad": "There are five steps to set it up.",
-          "note": "A numbered list of the five steps, with no forecast."
         },
         {
           "bad": "The failures fall into four categories.",
@@ -1373,6 +1341,10 @@
         {
           "bad": "It is widely believed that tabs are faster.",
           "note": "Delete the sentence, or test the claim."
+        },
+        {
+          "bad": "Many developers say the old API is faster.",
+          "good": "The March benchmark measured half the latency on the old API."
         }
       ],
       "fix": "Cite the source, or state the claim in your own voice with its evidence.",

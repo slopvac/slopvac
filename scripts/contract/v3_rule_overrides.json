@@ -122,18 +122,6 @@
           {
             "bad": "There are five steps to set it up.",
             "note": "A numbered list of the five steps, with no forecast."
-          },
-          {
-            "bad": "The failures fall into four categories.",
-            "good": "The failures are timeouts, bad tokens, missing files and full disks."
-          },
-          {
-            "bad": "It comes down to two things.",
-            "good": "It needs a lockfile and a network connection."
-          },
-          {
-            "bad": "There are five steps to set it up.",
-            "note": "A numbered list of the five steps, with no forecast."
           }
         ]
       }
@@ -748,10 +736,6 @@
           {
             "bad": "It's not a rewrite, it's a port.",
             "good": "The port keeps the public API and replaces the internals."
-          },
-          {
-            "bad": "It's not a rewrite, it's a port.",
-            "good": "The port keeps the public API and replaces the internals."
           }
         ]
       }
@@ -1132,6 +1116,10 @@
           {
             "bad": "It is widely believed that tabs are faster.",
             "note": "Delete the sentence, or test the claim."
+          },
+          {
+            "bad": "Many developers say the old API is faster.",
+            "good": "The March benchmark measured half the latency on the old API."
           }
         ]
       }
@@ -2601,10 +2589,6 @@
           {
             "bad": "If the worker calls the scheduler, it will retry on failure.",
             "good": "If the worker calls the scheduler, the worker retries on failure."
-          },
-          {
-            "bad": "If the worker calls the scheduler, it will retry on failure.",
-            "good": "If the worker calls the scheduler, the worker retries on failure."
           }
         ]
       }
@@ -2665,10 +2649,6 @@
           {
             "bad": "Set the actual version in the manifest.",
             "good": "Set the current version in the manifest."
-          },
-          {
-            "bad": "Run the comprehensive test suite before the release.",
-            "good": "Run the complete test suite before the release."
           },
           {
             "bad": "Run the comprehensive test suite before the release.",
@@ -3540,14 +3520,6 @@
           {
             "bad": "The outage was quite inevitable.",
             "good": "The outage was inevitable once the disk filled."
-          },
-          {
-            "bad": "The migration is absolutely impossible without a backup.",
-            "good": "The migration is impossible without a backup."
-          },
-          {
-            "bad": "The outage was quite inevitable.",
-            "good": "The outage was inevitable once the disk filled."
           }
         ]
       }
@@ -3616,14 +3588,6 @@
           {
             "bad": "This page explains how the cache works.",
             "good": "The cache stores each response for one hour."
-          },
-          {
-            "bad": "The purpose of this document is to explain the retry policy.",
-            "good": "The client retries a failed request twice."
-          },
-          {
-            "bad": "This page explains how the cache works.",
-            "good": "The cache stores each response for one hour."
           }
         ]
       }
@@ -3658,6 +3622,10 @@
           {
             "bad": "This is beyond the scope of this note.",
             "note": "Delete the sentence, if the note never needed the topic."
+          },
+          {
+            "bad": "The cache layer warrants further investigation.",
+            "good": "The cache layer misses 12% of reads, and issue 418 tracks the fix."
           }
         ]
       }
@@ -4210,26 +4178,6 @@
           {
             "bad": "We'll walk through each flag below.",
             "note": "Delete the sentence. The flag table follows."
-          },
-          {
-            "bad": "Let's dive into the config file.",
-            "good": "The config file has three sections: lint, terms and plugins."
-          },
-          {
-            "bad": "Let's unpack what the score means.",
-            "good": "The score is the share of words with no finding, from 0 to 100."
-          },
-          {
-            "bad": "Let's take a look at the exit codes.",
-            "good": "Exit 0 means pass, 1 means findings over the threshold, and 2 means the run was incomplete."
-          },
-          {
-            "bad": "Buckle up: the migration has six steps.",
-            "good": "The migration has six steps and takes about ten minutes."
-          },
-          {
-            "bad": "We'll walk through each flag below.",
-            "note": "Delete the sentence. The flag table follows."
           }
         ]
       }
@@ -4315,6 +4263,10 @@
           {
             "bad": "And that's it!",
             "note": "Delete the line."
+          },
+          {
+            "bad": "To sum up, the worker retries twice.",
+            "good": "The worker retries twice."
           }
         ]
       }

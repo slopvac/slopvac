@@ -289,10 +289,6 @@
         {
           "bad": "If the worker calls the scheduler, it will retry on failure.",
           "good": "If the worker calls the scheduler, the worker retries on failure."
-        },
-        {
-          "bad": "If the worker calls the scheduler, it will retry on failure.",
-          "good": "If the worker calls the scheduler, the worker retries on failure."
         }
       ],
       "fix": "Replace the pronoun with the noun it refers to.",
@@ -405,10 +401,6 @@
         {
           "bad": "Set the actual version in the manifest.",
           "good": "Set the current version in the manifest."
-        },
-        {
-          "bad": "Run the comprehensive test suite before the release.",
-          "good": "Run the complete test suite before the release."
         },
         {
           "bad": "Run the comprehensive test suite before the release.",

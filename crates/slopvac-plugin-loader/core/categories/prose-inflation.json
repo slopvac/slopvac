@@ -279,14 +279,6 @@
         {
           "bad": "The outage was quite inevitable.",
           "good": "The outage was inevitable once the disk filled."
-        },
-        {
-          "bad": "The migration is absolutely impossible without a backup.",
-          "good": "The migration is impossible without a backup."
-        },
-        {
-          "bad": "The outage was quite inevitable.",
-          "good": "The outage was inevitable once the disk filled."
         }
       ],
       "fix": "Delete the intensifier. The adjective already means the maximum.",
@@ -407,14 +399,6 @@
         {
           "bad": "This page explains how the cache works.",
           "good": "The cache stores each response for one hour."
-        },
-        {
-          "bad": "The purpose of this document is to explain the retry policy.",
-          "good": "The client retries a failed request twice."
-        },
-        {
-          "bad": "This page explains how the cache works.",
-          "good": "The cache stores each response for one hour."
         }
       ],
       "fix": "Delete the sentence. The document starts on its first fact.",
@@ -451,6 +435,10 @@
         {
           "bad": "This is beyond the scope of this note.",
           "note": "Delete the sentence, if the note never needed the topic."
+        },
+        {
+          "bad": "The cache layer warrants further investigation.",
+          "good": "The cache layer misses 12% of reads, and issue 418 tracks the fix."
         }
       ],
       "fix": "Answer the question, say where the answer lives, or delete the passage that raises it.",

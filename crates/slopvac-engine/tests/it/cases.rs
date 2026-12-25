@@ -12,6 +12,7 @@
 
 use crate::common;
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use common::{engine, id, ruleset, settings, tokens};
@@ -19,7 +20,7 @@ use serde_json::{Value, json};
 use slopvac_engine::cases::{CaseReport, Origin, Outcome, coverage, run_cases};
 use slopvac_engine::{Engine, Input, Level};
 use slopvac_model::PackId;
-use slopvac_rules::{CompileOptions, RuleSet};
+use slopvac_rules::{CompileOptions, LoadedRule, MatchKind, RuleSet};
 
 /// A tokens rule `cat.r` that matches "foo" with the given `cases` and `examples`.
 fn foo_rule(extra: &Value) -> Value {
@@ -460,10 +461,10 @@ fn coverage_flags_rules_that_match_nothing_in_the_corpus() {
 
 // ---- the shipped core rules ----
 
-fn core_engine() -> Engine {
+fn core_set() -> RuleSet {
     let dir =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories");
-    let set = RuleSet::load_dir(
+    RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &dir,
         // The core patterns are trusted and match on the JIT, as in the embedded core load.
@@ -473,8 +474,11 @@ fn core_engine() -> Engine {
             ..CompileOptions::default()
         },
     )
-    .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
-    Engine::new(vec![set], settings()).unwrap()
+    .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
+}
+
+fn core_engine() -> Engine {
+    Engine::new(vec![core_set()], settings()).unwrap()
 }
 
 /// Core rules whose cases or examples fail today, with the reason. Rule data belongs to the
@@ -593,6 +597,42 @@ fn the_core_rules_without_an_executable_check_are_listed() {
         names(NO_EXECUTABLE_CHECK),
         "{report}"
     );
+}
+
+/// The mechanical core rules that the owner reviewed: those whose rule text has a `what`.
+fn reviewed_mechanical_rules(set: &RuleSet) -> Vec<&LoadedRule> {
+    set.rules()
+        .filter(|r| r.kind() != MatchKind::Judgement && r.rule().what.is_some())
+        .collect()
+}
+
+/// Each reviewed mechanical rule shows at least three different rewrites that the runner
+/// checks, never the same pair twice. An example with no `good` is a deletion, which its
+/// `note` must state, and it does not count as a rewrite.
+#[test]
+fn every_reviewed_mechanical_rule_has_three_distinct_checked_pairs() {
+    let set = core_set();
+    let rules = reviewed_mechanical_rules(&set);
+    assert!(rules.len() > 60, "only {} reviewed rules", rules.len());
+    let mut problems = Vec::new();
+    for rule in rules {
+        let examples = rule.rule().examples();
+        let bads: BTreeSet<&str> = examples.iter().map(|e| e.bad.as_str()).collect();
+        if bads.len() != examples.len() {
+            problems.push(format!("{}: a bad text repeats", rule.id()));
+        }
+        let pairs: BTreeSet<(&str, &str)> = examples
+            .iter()
+            .filter_map(|e| Some((e.bad.as_str(), e.good.as_deref()?)))
+            .collect();
+        if pairs.len() < 3 {
+            problems.push(format!("{}: {} checked pairs", rule.id(), pairs.len()));
+        }
+        if examples.iter().any(|e| e.good.is_none() && e.note.is_none()) {
+            problems.push(format!("{}: a deletion without a note", rule.id()));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 fn pack_dir(want: u32) -> tempfile::TempDir {
