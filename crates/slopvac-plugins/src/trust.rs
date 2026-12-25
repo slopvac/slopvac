@@ -2056,7 +2056,9 @@ impl SpawnGate for TrustGate {
 impl TrustGate {
     /// The trust hash and state of a spawn of `spec`, with each failure of [`TrustGate::state`]
     /// as the refusal a spawn reports. A pinned plugin whose launch hashes to another value than
-    /// its pin is refused with `plugin-launch-changed`, before its state is read.
+    /// its pin is refused with `plugin-launch-changed`, whatever state the trust store gives
+    /// that hash: the state is read with the hash, and a new hash that is trusted too is still
+    /// refused.
     fn spawn_state(
         &self,
         vp: &VerifiedPlugin,
