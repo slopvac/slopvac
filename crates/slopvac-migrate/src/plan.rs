@@ -772,9 +772,9 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
 fn extract_tool_table(text: &str, file: &str) -> Result<Option<(String, String)>, Error> {
     crate::nesting::check(text).map_err(|refusal| match refusal {
         Refusal::TooDeep(e) => Error::Dropped(vec![e.dropped(file, crate::nesting::TABLES_KEY)]),
-        Refusal::ParserFailed(e) => Error::Parse {
+        Refusal::ParserFailed => Error::Parse {
             file: file.to_owned(),
-            message: e.message,
+            message: MigratePhrase::ParserFailed.as_static().to_owned(),
         },
         Refusal::Invalid(e) => Error::Parse {
             file: file.to_owned(),

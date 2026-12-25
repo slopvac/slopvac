@@ -99,9 +99,9 @@ pub(crate) fn migrate_config_in(
             file: file.to_owned(),
             message: e.to_string(),
         },
-        Refusal::ParserFailed(e) => Error::Parse {
+        Refusal::ParserFailed => Error::Parse {
             file: file.to_owned(),
-            message: e.message,
+            message: MigratePhrase::ParserFailed.as_static().to_owned(),
         },
     })?;
     let own = key_lines(text).map_err(|e| Error::Parse {
@@ -293,7 +293,9 @@ impl Bounds {
             ]))),
             // The loader would parse what `toml_edit` refused, so it gets no text.
             Err(Refusal::Invalid(e)) => Err(Ok(std::io::Error::other(e.to_string()))),
-            Err(Refusal::ParserFailed(e)) => Err(Ok(std::io::Error::other(e.message))),
+            Err(Refusal::ParserFailed) => Err(Ok(std::io::Error::other(
+                MigratePhrase::ParserFailed.as_static(),
+            ))),
         }
     }
 }
@@ -427,7 +429,7 @@ pub(crate) fn load_scope_text(
     match nesting::check(text) {
         Ok(()) => load_scope(path, &label, text, bounds, budget),
         Err(Refusal::TooDeep(e)) => Err(Error::Dropped(vec![e.dropped(&label, TABLES_KEY)])),
-        Err(Refusal::Invalid(_) | Refusal::ParserFailed(_)) => Ok(None),
+        Err(Refusal::Invalid(_) | Refusal::ParserFailed) => Ok(None),
     }
 }
 

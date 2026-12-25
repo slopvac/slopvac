@@ -188,3 +188,28 @@ fn a_legacy_source_ends_the_enclosing_walk_of_migrate_as_it_ends_lints(
     );
     Ok(())
 }
+
+/// The `exclude` of a config above the migration root reaches a document that a nearer config
+/// covers: lint leaves it out, and both sides of the real comparison leave it out too, while
+/// they still lint the document that it does not exclude.
+#[test]
+fn an_exclude_above_the_root_keeps_a_document_out_of_the_comparison() -> Result {
+    let guard = tempfile::tempdir()?;
+    let (repo, home) = repository(guard.path())?;
+    write(
+        &repo,
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"pkg/sub/**\"]\n",
+    )?;
+    write(&repo, "pkg/slopvac.toml", V3)?;
+    write(&repo, "pkg/sub/a.md", DOC)?;
+    write(&repo, "pkg/b.md", DOC)?;
+    let root = repo.join("pkg");
+    assert_eq!(lint(&root.join("b.md"), &home)?, (Some(1), true));
+    assert_eq!(planned(&root, &home)?, [PathBuf::from("b.md")]);
+    assert_eq!(
+        (slop(&root, Phase::Before)?, slop(&root, Phase::After)?),
+        (1, 1)
+    );
+    Ok(())
+}

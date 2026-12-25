@@ -1021,6 +1021,7 @@ migrate-override-blocks text
 migrate-override-overlap error
 migrate-parse-at-line text
 migrate-parse-failed text
+migrate-parser-failed text
 migrate-path-reason text
 migrate-path-too-large text
 migrate-place-top-level text

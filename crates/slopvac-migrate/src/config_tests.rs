@@ -45,7 +45,8 @@ fn a_parser_panic_in_migrate_config_is_a_parse_error() {
     .unwrap_err();
     assert!(
         matches!(&err, Error::Parse { file, message }
-            if file == "slopvac.toml" && message == "the parser failed on this input"),
+            if file == "slopvac.toml"
+                && message == crate::messages::MigratePhrase::ParserFailed.as_static()),
         "{err:?}"
     );
 }

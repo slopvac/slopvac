@@ -325,11 +325,12 @@ fn rewrite(
                 "entries",
                 MigratePhrase::BlocklistNotToml.as_static().to_owned(),
             ),
-            // The parser panicked, so no line caused it.
-            Refusal::ParserFailed(_) => blocked(
+            // The parser panicked, so no line caused it. A dropped setting always has a line,
+            // so it is the file start, where an unplaced parse error is reported too.
+            Refusal::ParserFailed => blocked(
                 1,
                 "entries",
-                MigratePhrase::BlocklistNotToml.as_static().to_owned(),
+                MigratePhrase::ParserFailed.as_static().to_owned(),
             ),
         });
     }
@@ -575,5 +576,30 @@ fn describe(error: &TermsError) -> String {
         TermsError::UnknownKey { .. } => MigratePhrase::BlocklistUnknownKey.as_static().to_owned(),
         TermsError::Parse { .. } => MigratePhrase::BlocklistBadFormat.as_static().to_owned(),
         _ => MigratePhrase::BlocklistUnreadable.as_static().to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A parser panic in a TOML blocklist drops its `entries` at line 1, the file start, with
+    /// the registry's parser-failure text: no line of the file caused it.
+    #[test]
+    fn a_parser_panic_drops_the_entries_at_the_file_start() {
+        nesting::inject::next_check_panics();
+        let got = rewrite("terms/block.toml", "toml", "a = 1\nb = 2\n");
+        let Err(dropped) = got else {
+            panic!("expected the blocklist to be dropped: {got:?}");
+        };
+        assert_eq!(
+            dropped,
+            [Dropped::new(
+                "terms/block.toml",
+                "entries",
+                1,
+                MigratePhrase::ParserFailed.as_static().to_owned(),
+            )]
+        );
     }
 }

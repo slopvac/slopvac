@@ -740,6 +740,11 @@ pub(crate) enum MigratePhrase {
     #[code("migrate-blocklist-not-toml")]
     #[text("the file is not valid TOML")]
     BlocklistNotToml,
+    /// The TOML parser panicked on a file: no part of it is named, because the panic payload
+    /// can quote it.
+    #[code("migrate-parser-failed")]
+    #[text("the parser failed on this input")]
+    ParserFailed,
     /// A blocklist with a version other than 3.
     #[code("migrate-blocklist-version-not-three")]
     #[text(

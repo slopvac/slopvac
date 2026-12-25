@@ -440,7 +440,15 @@ fn a_parent_config_that_a_nearer_config_shadows_is_still_read() {
     write(dir.path(), "sub/.slopvac.toml", "profile = \"strict\"\n");
     write(dir.path(), "sub/a.md", "Text\n");
     let error = small_budget(&dir.path().join("sub")).unwrap_err();
-    assert!(matches!(error, Error::RunLimit { .. }), "{error:?}");
+    let Error::RunLimit { path, what, limit } = &error else {
+        panic!("{error:?}");
+    };
+    assert_eq!((*what, *limit), ("bytes", 50_000));
+    // The parent config crossed the budget, not the nearer `sub/.slopvac.toml`.
+    assert!(
+        path.ends_with("/slopvac.toml") && !path.contains("sub/"),
+        "{path}"
+    );
 }
 
 /// A parent config that a document needs is charged to the run, and passing the budget stops
@@ -572,22 +580,4 @@ fn an_exclude_above_the_root_drops_a_document_from_the_plan() {
     let root = excluded_from_above(&fs::canonicalize(dir.path()).unwrap());
     let p = plan_of(&root).unwrap();
     assert_eq!(p.documents, [PathBuf::from("b.md")]);
-}
-
-/// The comparison lints only what the plan selects, so it never lints that document.
-#[test]
-fn an_exclude_above_the_root_keeps_a_document_out_of_the_comparison() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = excluded_from_above(&fs::canonicalize(dir.path()).unwrap());
-    let linter = Recording::default();
-    let m = command().get_matches_from(["migrate", root.to_str().unwrap()]);
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let cache = tempfile::tempdir().unwrap();
-    let code = run(&m, &linter, STEERING, cache.path(), &mut out, &mut err);
-    assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
-    let selected = vec![PathBuf::from("b.md")];
-    assert_eq!(
-        linter.asked.into_inner(),
-        [(Phase::Before, selected.clone()), (Phase::After, selected)]
-    );
 }

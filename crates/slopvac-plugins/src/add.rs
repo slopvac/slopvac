@@ -19,7 +19,7 @@ thread_local! {
 }
 
 /// Whether the current thread is inside the contained TOML parse of `plugins add`, so a
-/// panic here is caught and reported as [`AppendError::NotToml`]. A panic hook uses this to
+/// panic here is caught and reported as `AppendError::NotToml`. A panic hook uses this to
 /// print nothing for it.
 #[must_use]
 pub fn panic_is_contained() -> bool {

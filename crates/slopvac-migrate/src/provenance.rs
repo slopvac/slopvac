@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use frontmatter_spans::LineIndex;
 use toml_edit::{Document, Item, Key, TableLike, Value};
 
-use crate::messages::MigrateText;
+use crate::messages::{MigratePhrase, MigrateText};
 use crate::nesting;
 
 /// The node of the empty path.
@@ -270,7 +270,7 @@ pub(crate) fn key_lines(text: &str) -> Result<KeyLines, String> {
         );
         Document::parse(text.to_owned())
     })
-    .map_err(|e| e.message)?
+    .map_err(|_| MigratePhrase::ParserFailed.as_static().to_owned())?
     .map_err(|e| e.to_string())?;
     nesting::check_document(&doc, text).map_err(|_| {
         MigrateText::NestingTooDeep {
@@ -324,12 +324,22 @@ mod tests {
     use rstest::rstest;
     use slopvac_config::MAX_CONFIG_BYTES;
 
+    /// A panic in the parse of `key_lines`, the second contained parse of `migrate_config`
+    /// after the nesting check, is the typed parse error of the file with the registry's text.
     #[test]
-    fn key_lines_contains_a_parser_panic() {
-        crate::nesting::inject::next_check_panics();
-        assert_eq!(
-            key_lines("a = 1\n").err().as_deref(),
-            Some("the parser failed on this input")
+    fn a_parser_panic_in_key_lines_is_a_parse_error_of_migrate_config() {
+        crate::nesting::inject::nth_parse_panics(1);
+        let err = migrate_config(
+            "[profile]\nname = \"x\"\n",
+            "slopvac.toml",
+            &RenameTable::bundled(),
+            Options::default(),
+        )
+        .unwrap_err();
+        let want = crate::messages::MigratePhrase::ParserFailed.as_static();
+        assert!(
+            matches!(&err, Error::Parse { file, message } if file == "slopvac.toml" && message == want),
+            "{err:?}"
         );
     }
 

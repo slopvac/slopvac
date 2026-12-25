@@ -725,6 +725,7 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
             "the suffix is not .toml, .json, .yml or .yaml, so 3.0 cannot load it",
         ),
         (P::BlocklistNotToml, "the file is not valid TOML"),
+        (P::ParserFailed, "the parser failed on this input"),
         (
             P::BlocklistVersionNotThree,
             "a 2.x blocklist has no `schema_version`; this value is not 3, so migrate leaves it for you to fix",

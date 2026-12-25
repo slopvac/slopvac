@@ -73,9 +73,10 @@ pub(crate) enum Refusal {
     /// The text is not valid TOML. The parser's error is plain data, so a caller reports it
     /// without parsing the text again on its own stack.
     Invalid(TomlError),
-    /// The parser panicked on the text. The error is fixed text with no position, because no
-    /// part of the text is the cause and the panic payload can quote it.
-    ParserFailed(slopvac_config::tree::ParseError),
+    /// The parser panicked on the text. A caller reports it with the registry's fixed text
+    /// ([`crate::messages::MigratePhrase::ParserFailed`]) and no position, because no part of
+    /// the text is the cause and the panic payload can quote it.
+    ParserFailed,
 }
 
 /// Parse `text` and check its nesting. A caller parses the text itself only after this
@@ -102,7 +103,7 @@ pub(crate) fn check(text: &str) -> Result<(), Refusal> {
                 match parsed {
                     Ok(Ok(doc)) => check_document(&doc, text).map_err(Refusal::TooDeep),
                     Ok(Err(e)) => Err(Refusal::Invalid(e)),
-                    Err(e) => Err(Refusal::ParserFailed(e)),
+                    Err(_) => Err(Refusal::ParserFailed),
                 }
             });
         match worker {
@@ -181,16 +182,34 @@ pub(crate) mod inject {
     use std::cell::Cell;
 
     thread_local! {
-        static NEXT: Cell<bool> = const { Cell::new(false) };
+        /// How many contained parses on this thread pass before one panics.
+        static NEXT: Cell<Option<usize>> = const { Cell::new(None) };
     }
 
-    /// Make the next [`check`](super::check) on this thread panic inside its parse.
+    /// Make the next contained parse on this thread panic, the parse of
+    /// [`check`](super::check) or of [`key_lines`](crate::provenance::key_lines).
     pub(crate) fn next_check_panics() {
-        NEXT.with(|f| f.set(true));
+        nth_parse_panics(0);
     }
 
+    /// Let `skip` contained parses on this thread pass, then make the next one panic.
+    pub(crate) fn nth_parse_panics(skip: usize) {
+        NEXT.with(|f| f.set(Some(skip)));
+    }
+
+    /// Whether this contained parse panics, counting it.
     pub(crate) fn take() -> bool {
-        NEXT.with(|f| f.replace(false))
+        NEXT.with(|f| match f.get() {
+            Some(0) => {
+                f.set(None);
+                true
+            }
+            Some(n) => {
+                f.set(Some(n - 1));
+                false
+            }
+            None => false,
+        })
     }
 }
 
@@ -203,11 +222,7 @@ mod tests {
     #[test]
     fn a_parser_panic_is_a_refusal_with_fixed_text_and_no_position() {
         inject::next_check_panics();
-        let Err(Refusal::ParserFailed(e)) = check("a = 1\n") else {
-            panic!("expected a contained parser failure");
-        };
-        assert!(e.parser_failure && e.span.is_none());
-        assert_eq!(e.message, "the parser failed on this input");
+        assert!(matches!(check("a = 1\n"), Err(Refusal::ParserFailed)));
         // The injection fired once.
         assert!(check("a = 1\n").is_ok());
     }
