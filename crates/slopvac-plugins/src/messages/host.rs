@@ -71,7 +71,7 @@ pub(crate) enum HostMessage {
         /// Plugin name, escaped.
         plugin: String,
     },
-    /// The trust hash of the prepared launch differs from the one the run checked before it linted: the program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.
+    /// The trust hash of the prepared launch differs from the one the run checked before it linted. The program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.
     #[code("plugin-launch-changed")]
     #[message(
         "the launch of plugin {plugin} changed after the run checked it; run the command again"

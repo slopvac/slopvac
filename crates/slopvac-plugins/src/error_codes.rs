@@ -172,7 +172,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "plugin-launch-changed",
-        "The trust hash of the prepared launch differs from the one the run checked before it linted: the program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.",
+        "The trust hash of the prepared launch differs from the one the run checked before it linted. The program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.",
     ),
     HostCode::new(
         "plugin-not-code",

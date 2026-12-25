@@ -114,7 +114,7 @@ pub enum PluginError {
     /// The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock that no longer holds the entry, or holds it as a data plugin, counts as changed.
     #[error("{}", messages::lock_changed(.0))]
     LockChanged(String),
-    /// The trust hash of the prepared launch differs from the one the run checked before it linted: the program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.
+    /// The trust hash of the prepared launch differs from the one the run checked before it linted. The program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.
     #[error("{}", messages::launch_changed(.0))]
     LaunchChanged(String),
     /// A timer in section 6.3 expired.

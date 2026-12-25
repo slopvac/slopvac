@@ -25,7 +25,7 @@
       "slopvac_code": "plugin-lock-changed"
     },
     {
-      "cause": "The trust hash of the prepared launch differs from the one the run checked before it linted: the program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.",
+      "cause": "The trust hash of the prepared launch differs from the one the run checked before it linted. The program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.",
       "slopvac_code": "plugin-launch-changed"
     },
     {
