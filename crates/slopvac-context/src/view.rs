@@ -31,7 +31,7 @@ pub enum BlockKind {
     Quote,
 }
 
-crate::schema::plain_name_enum!(BlockKind, "BlockKind", [Heading => "heading", Paragraph => "paragraph", ListItem => "list-item", TableRow => "table-row", CodeBlock => "code-block", Quote => "quote"]);
+crate::schema::plain_name_enum!(BlockKind, [Heading => "heading", Paragraph => "paragraph", ListItem => "list-item", TableRow => "table-row", CodeBlock => "code-block", Quote => "quote"]);
 
 /// One block of prose with its structural context.
 #[derive(Debug, Clone)]

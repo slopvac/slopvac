@@ -18,7 +18,8 @@ use slopvac_model::is_slug;
 
 use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
-    MIN_SIGNALS, check_schema_version, plain_name_enum, present, unit_variant,
+    MIN_SIGNALS, NUMBER_TAGS, check_schema_version, plain_name_enum, present, unit_variant,
+    untagged,
 };
 use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_path};
 
@@ -44,7 +45,7 @@ pub enum Profile {
     Relaxed,
 }
 
-plain_name_enum!(Profile, "Profile", [Strict => "strict", Normal => "normal", Relaxed => "relaxed"]);
+plain_name_enum!(Profile, [Strict => "strict", Normal => "normal", Relaxed => "relaxed"]);
 
 impl Profile {
     /// The profile name as written in data files.
@@ -67,10 +68,13 @@ pub enum Budget {
     None(NoBudget),
 }
 
-impl<'de> Deserialize<'de> for Budget {
+/// A budget as the node reads, before its tag is checked.
+struct AnyBudget(Budget);
+
+impl<'de> Deserialize<'de> for AnyBudget {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         struct V;
-        impl<'de> serde::de::Visitor<'de> for V {
+        impl serde::de::Visitor<'_> for V {
             type Value = Budget;
 
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -104,13 +108,16 @@ impl<'de> Deserialize<'de> for Budget {
                     Err(E::invalid_value(serde::de::Unexpected::Str(v), &self))
                 }
             }
-
-            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Budget, A::Error> {
-                NoBudget::deserialize(serde::de::value::MapAccessDeserializer::new(map))
-                    .map(Budget::None)
-            }
         }
-        d.deserialize_any(V)
+        d.deserialize_any(V).map(AnyBudget)
+    }
+}
+
+/// A number, or `none` as a string; the one-entry map form and any other tag are refused.
+impl<'de> Deserialize<'de> for Budget {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let expected = format!("a number or `{BUDGET_NONE}`");
+        untagged(d, NUMBER_TAGS, &expected.as_str()).map(|AnyBudget(budget)| budget)
     }
 }
 
@@ -123,19 +130,25 @@ pub enum NoBudget {
 
 impl<'de> Deserialize<'de> for NoBudget {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        unit_variant(d, "NoBudget", &[BUDGET_NONE], |name| {
+        unit_variant(d, &[BUDGET_NONE], |name| {
             (name == BUDGET_NONE).then_some(NoBudget::None)
         })
     }
 }
 
-/// Read a level. `Level` takes the plain name only, because `ConfigLevel::from_value` relies on
-/// that. A genre file has always taken the one-entry map form too, so this reads the name through
-/// `unit_variant` and `Level`'s own spellings.
+/// Read a level through `unit_variant` and `Level`'s own spellings, so a genre file checks the
+/// YAML node the way every other enum field does.
 fn level<'de, D: serde::Deserializer<'de>>(d: D) -> Result<RuleLevel, D::Error> {
-    unit_variant(d, "RuleLevel", RULE_LEVELS, |name| {
-        RuleLevel::ALL.into_iter().find(|l| l.as_str() == name)
-    })
+    unit_variant(d, RULE_LEVELS, find_level)
+}
+
+fn find_level(name: &str) -> Option<RuleLevel> {
+    RuleLevel::ALL.into_iter().find(|l| l.as_str() == name)
+}
+
+/// The level of a name the caller has read, or the refusal that [`level`] gives.
+fn named_level<E: de::Error>(name: &str) -> Result<RuleLevel, E> {
+    find_level(name).ok_or_else(|| E::unknown_variant(name, RULE_LEVELS))
 }
 
 /// `deserialize_with` for an optional level: absent is `None`, and a present `null` is an error.
@@ -187,7 +200,10 @@ pub enum CategorySettings {
     Table(CategoryTable),
 }
 
-impl<'de> Deserialize<'de> for CategorySettings {
+/// Category settings as the node reads, before its tag is checked.
+struct Settings(CategorySettings);
+
+impl<'de> Deserialize<'de> for Settings {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         struct V;
         impl<'de> Visitor<'de> for V {
@@ -198,12 +214,7 @@ impl<'de> Deserialize<'de> for CategorySettings {
             }
 
             fn visit_str<E: de::Error>(self, v: &str) -> Result<CategorySettings, E> {
-                level(de::value::StrDeserializer::new(v)).map(CategorySettings::Level)
-            }
-
-            /// A scalar that the parser built, such as a decoded `!!binary`, is no level.
-            fn visit_string<E: de::Error>(self, built: String) -> Result<CategorySettings, E> {
-                Err(E::invalid_value(de::Unexpected::Str(&built), &self))
+                named_level(v).map(CategorySettings::Level)
             }
 
             fn visit_map<A: de::MapAccess<'de>>(
@@ -214,7 +225,16 @@ impl<'de> Deserialize<'de> for CategorySettings {
                     .map(CategorySettings::Table)
             }
         }
-        d.deserialize_any(V)
+        d.deserialize_any(V).map(Settings)
+    }
+}
+
+/// A bare level or a table. A bare `off` reads as the boolean `false` when the parser is asked
+/// for any value, so it is refused as a boolean; write `"off"` or `severity: off`.
+impl<'de> Deserialize<'de> for CategorySettings {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        untagged(d, &[], &"a rule level or a table of category settings")
+            .map(|Settings(settings)| settings)
     }
 }
 
@@ -269,7 +289,7 @@ impl SignalKind {
 
 impl<'de> Deserialize<'de> for SignalKind {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        unit_variant(d, "SignalKind", &SIGNAL_KIND_NAMES, |name| {
+        unit_variant(d, &SIGNAL_KIND_NAMES, |name| {
             Self::ALL.into_iter().find(|kind| kind.as_str() == name)
         })
     }

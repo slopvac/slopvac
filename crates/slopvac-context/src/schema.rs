@@ -84,76 +84,99 @@ pub(crate) const MIN_SIGNALS: usize = 1;
 #[cfg(test)]
 mod patterns;
 
-/// Read the name of a unit variant from a plain or quoted string. The one-entry map form
-/// `{<name>: null}` that a derived enum also takes is refused with an error that names the plain
-/// form, so the reader agrees with the schemas and with the config `Level`. The refusal sits at
-/// the enum field and reads through `deserialize_any`, so the parser keeps its default options: a
-/// plain string reaches `visit_str`, a map reaches `visit_map`, and a scalar that the
-/// parser built, such as a decoded `!!binary`, reaches `visit_string` and is refused. `find` maps
-/// a name to its variant, so the spellings stay with the type that owns them.
-///
-/// A deserializer that owns its strings, such as `serde_json::from_value`, hands every name over
-/// as an owned string and is refused too; read a document through `from_str`.
+/// The tags under which the genre and tagger readers take a string: none, `!` and `!!str`.
+const STRING_TAGS: &[&str] = &["!", "!!str", "tag:yaml.org,2002:str"];
+
+/// The tags under which a budget takes a number, besides [`STRING_TAGS`].
+pub(crate) const NUMBER_TAGS: &[&str] = &[
+    "!!int",
+    "tag:yaml.org,2002:int",
+    "!!float",
+    "tag:yaml.org,2002:float",
+];
+
+/// Read a `T` and refuse it when the YAML node carries a tag outside `STRING_TAGS` and `extra`.
+/// The tag check sits at the YAML boundary: `serde_saphyr::Tagged` reports the node's tag, and
+/// any other deserializer reports none, so a JSON or TOML value reads unchanged.
+pub(crate) fn untagged<'de, D, T>(
+    d: D,
+    extra: &[&str],
+    expected: &dyn de::Expected,
+) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let serde_saphyr::Tagged(value, tag) = serde_saphyr::Tagged::<T>::deserialize(d)?;
+    match tag {
+        Some(tag) if !STRING_TAGS.contains(&tag.as_str()) && !extra.contains(&tag.as_str()) => Err(
+            de::Error::invalid_type(de::Unexpected::Other(&tag), expected),
+        ),
+        _ => Ok(value),
+    }
+}
+
+/// A scalar read as a string, however the deserializer delivers it. `deserialize_str` lets the
+/// YAML reader check the node: it refuses a null, a mapping, a sequence and a scalar under a
+/// non-string tag, and it reads `false` or `off` as the text written, not as a boolean.
+struct Name(String);
+
+impl<'de> Deserialize<'de> for Name {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl Visitor<'_> for V {
+            type Value = Name;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a string")
+            }
+
+            fn visit_str<E: de::Error>(self, name: &str) -> Result<Name, E> {
+                Ok(Name(name.to_owned()))
+            }
+
+            fn visit_string<E: de::Error>(self, name: String) -> Result<Name, E> {
+                Ok(Name(name))
+            }
+        }
+        d.deserialize_str(V)
+    }
+}
+
+/// The names of a unit enum, for the refusal of a value that is none of them.
+struct OneOf(&'static [&'static str]);
+
+impl de::Expected for OneOf {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "one of {:?}", self.0)
+    }
+}
+
+/// Read the name of a unit variant from a plain, quoted or `!!str` string, owned or borrowed.
+/// The YAML reader refuses every other node at the field, with its position: a null, a boolean
+/// tag, a number, a mapping such as the one-entry map form `{<name>: null}` that a derived enum
+/// also takes, a sequence, and a scalar under any other tag, such as `!!binary`. A plain `false`
+/// or `no` is the text `false` or `no`, which names no variant. `find` maps a name to its
+/// variant, so the spellings stay with the type that owns them.
 pub(crate) fn unit_variant<'de, D, T>(
     d: D,
-    what: &'static str,
     names: &'static [&'static str],
     find: fn(&str) -> Option<T>,
 ) -> Result<T, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
-    struct V<T> {
-        what: &'static str,
-        names: &'static [&'static str],
-        find: fn(&str) -> Option<T>,
-    }
-
-    impl<'de, T> Visitor<'de> for V<T> {
-        type Value = T;
-
-        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "one of {:?}", self.names)
-        }
-
-        fn visit_str<E: de::Error>(self, name: &str) -> Result<T, E> {
-            (self.find)(name).ok_or_else(|| de::Error::unknown_variant(name, self.names))
-        }
-
-        fn visit_string<E: de::Error>(self, built: String) -> Result<T, E> {
-            Err(de::Error::custom(format!(
-                "{}: write the name as a plain or quoted string, not a tagged one (got `{built}`)",
-                self.what
-            )))
-        }
-
-        /// The parser reads a plain `off` as the boolean `false` when it is asked for any
-        /// value, so a bare `false` reads as the name `off`. No other spelling reads as a
-        /// boolean in an enum field.
-        fn visit_bool<E: de::Error>(self, v: bool) -> Result<T, E> {
-            let name = if v { "true" } else { "off" };
-            (self.find)(name).ok_or_else(|| de::Error::unknown_variant(name, self.names))
-        }
-
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<T, A::Error> {
-            let key = map.next_key::<String>()?.unwrap_or_default();
-            Err(de::Error::custom(format!(
-                "{}: write the plain name `{key}`, not a map with that key",
-                self.what
-            )))
-        }
-    }
-
-    d.deserialize_any(V { what, names, find })
+    let Name(name) = untagged(d, &[], &OneOf(names))?;
+    find(&name).ok_or_else(|| de::Error::unknown_variant(&name, names))
 }
 
-/// Implement `Deserialize` for a unit enum through [`unit_variant`]: `Type, "Name", [Variant =>
+/// Implement `Deserialize` for a unit enum through [`unit_variant`]: `Type, [Variant =>
 /// "spelling", ...]`.
 macro_rules! plain_name_enum {
-    ($ty:ident, $what:literal, [$($variant:ident => $name:literal),+ $(,)?]) => {
+    ($ty:ident, [$($variant:ident => $name:literal),+ $(,)?]) => {
         impl<'de> serde::Deserialize<'de> for $ty {
             fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                $crate::schema::unit_variant(d, $what, &[$($name),+], |name| match name {
+                $crate::schema::unit_variant(d, &[$($name),+], |name| match name {
                     $($name => Some(Self::$variant),)+
                     _ => None,
                 })

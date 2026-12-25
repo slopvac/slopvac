@@ -40,7 +40,7 @@ pub enum Scope {
     Document,
 }
 
-plain_name_enum!(Scope, "Scope", [Sentence => "sentence", Paragraph => "paragraph", Section => "section", Document => "document"]);
+plain_name_enum!(Scope, [Sentence => "sentence", Paragraph => "paragraph", Section => "section", Document => "document"]);
 
 /// Structural conditions. All given conditions must hold. `path` and `front_matter` are
 /// document conditions; `heading_path`, `admonition_title` and `block_kind` are block

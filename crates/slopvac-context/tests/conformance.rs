@@ -91,23 +91,23 @@ mod conformance {
     }
 
     /// Everything the crate checks when it loads a genre file.
-    fn load_genre(v: &Value) -> Result<(), String> {
-        let spec: GenreSpec = serde_json::from_str(&v.to_string()).map_err(|e| e.to_string())?;
+    fn load_genre(v: Value) -> Result<(), String> {
+        let spec: GenreSpec = serde_json::from_value(v).map_err(|e| e.to_string())?;
         spec.validate().map_err(|e| e.to_string())
     }
 
     /// Everything the crate checks when it loads a tagger file.
-    fn load_tagger(v: &Value) -> Result<(), String> {
-        let spec: TaggerSpec = serde_json::from_str(&v.to_string()).map_err(|e| e.to_string())?;
+    fn load_tagger(v: Value) -> Result<(), String> {
+        let spec: TaggerSpec = serde_json::from_value(v).map_err(|e| e.to_string())?;
         spec.compile().map(|_| ()).map_err(|e| e.to_string())
     }
 
-    fn check_corpus(artifact: &str, schema: &str, load_one: fn(&Value) -> Result<(), String>) {
+    fn check_corpus(artifact: &str, schema: &str, load_one: fn(Value) -> Result<(), String>) {
         let v = validator(schema);
         for path in files(artifact, "valid") {
             let value = load(&path);
             assert!(v.is_valid(&value), "schema rejects {}", path.display());
-            let loaded = load_one(&value);
+            let loaded = load_one(value);
             assert!(loaded.is_ok(), "{}: {loaded:?}", name(&path));
         }
         let want = cases(artifact);
@@ -125,7 +125,7 @@ mod conformance {
                 "{}: schema errors at {at:?}, expected {pointer}",
                 name(&path)
             );
-            assert!(load_one(&value).is_err(), "{} loads", name(&path));
+            assert!(load_one(value).is_err(), "{} loads", name(&path));
         }
     }
 
