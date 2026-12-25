@@ -29,7 +29,10 @@ The 2.x report had its own `schema_version` of 1. The 3.0 report uses 3, like ev
 | `config` | Each configuration source with a status. |
 | `plugins` | The lockfile status, and each locked plugin with its state and whether it loads. |
 | `trust` | The trust store status, the number of plugin approvals and the pinned keys. |
+| `routes` | Each hook that the project config routes to a plugin, with its status. Absent when there is none. |
+| `reviewers` | Each reviewer agent file that `slopvac setup` manages, with its model. Absent when there is none. |
 | `directories` | The cache, data and state directories. |
+| `warnings` | Facts worth acting on that leave `ok` alone. Absent when there is none. |
 
 ### 2.1 Update state
 
@@ -141,6 +144,20 @@ The cache directory is `SLOPVAC_CACHE_DIR` when set and not empty. Otherwise eac
 The same locations apply on macOS and under WSL. 3.0 has no native Windows build.
 
 The data directory is the plugin store, and the state directory holds the trust store.
+
+### 2.6 Reviewer agents
+
+`reviewers` lists each reviewer agent file that `slopvac setup` wrote and still marks as its own, in harness order. A file without the slopvac marker belongs to the user and is not listed. Each entry has the `harness`, the `file`, `model_set` and `model`. `model_set` is false when the `model:` line is absent, commented out or `inherit`, so the harness picks the model. `model` is the value when it is a printable model name (`^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}$`), and null otherwise. Doctor reads the files through the agents library and changes none. When the agents library returns an error for the project root, such as an unsafe root, the list is empty.
+
+Each reviewer whose `model_set` is false adds the warning `doctor-reviewer-model-unset`. It does not make `ok` false.
+
+### 2.7 Warnings
+
+`warnings` lists facts that need no repair for a run to work but that the user may want to act on. Each entry has a stable `code` and a `message` with no absolute path and no file content. The `ok` rule of section 2.4 names no warning, so a warning leaves `ok` and the exit code as they are. The text report prints each one as `warning[<code>]: <message>` before the verdict line. The set of codes can grow:
+
+| Code | Cause |
+|---|---|
+| `doctor-reviewer-model-unset` | A reviewer agent sets no model (section 2.6). |
 
 ## 3. Redaction
 
