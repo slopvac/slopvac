@@ -254,11 +254,10 @@ pub(crate) fn genre(
                 .collect::<Result<Vec<_>, _>>()
         })?;
     // Each file takes the plugins of its own config, as `lint` takes them (config.md,
-    // section 1.3.5).
+    // section 1.3.5), and only their declarative catalogue: `genre` calls no hook.
     let mut sets = GenreSets {
-        sets: crate::engine::plugin_sets::PluginSets::per_config(
+        sets: crate::engine::plugin_sets::PluginSets::declarative(
             Purpose::Match,
-            false,
             UpgradeHelp::default(),
         )?,
         network: crate::preflight::Network::default(),
@@ -801,9 +800,8 @@ mod tests {
         let path = file.to_string_lossy().into_owned();
         let discovery = Discovery::new(crate::lint_settings::presets());
         let mut sets = GenreSets {
-            sets: crate::engine::plugin_sets::PluginSets::per_config(
+            sets: crate::engine::plugin_sets::PluginSets::declarative(
                 Purpose::Match,
-                false,
                 UpgradeHelp::default(),
             )
             .unwrap(),

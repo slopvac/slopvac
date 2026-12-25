@@ -407,7 +407,9 @@ not (
     test(=per_file_plugins_hooks::a_child_route_that_fails_its_check_leaves_the_root_inputs_scored) |
     test(=per_file_plugins_hooks::a_named_link_into_a_mapping_config_is_selected_by_its_target) |
     test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
-    test(=per_file_plugins_hooks::the_hook_order_of_one_config_does_not_follow_the_thread_count)
+    test(=per_file_plugins_hooks::the_hook_order_of_one_config_does_not_follow_the_thread_count) |
+    test(/^per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::/) |
+    test(=per_file_plugins_hooks::genre_under_an_offline_config_with_a_network_scorer_gives_its_genre)
   )) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
@@ -1106,7 +1108,9 @@ not
     test(=per_file_plugins_hooks::a_child_route_that_fails_its_check_leaves_the_root_inputs_scored) |
     test(=per_file_plugins_hooks::a_named_link_into_a_mapping_config_is_selected_by_its_target) |
     test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
-    test(=per_file_plugins_hooks::the_hook_order_of_one_config_does_not_follow_the_thread_count)
+    test(=per_file_plugins_hooks::the_hook_order_of_one_config_does_not_follow_the_thread_count) |
+    test(/^per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::/) |
+    test(=per_file_plugins_hooks::genre_under_an_offline_config_with_a_network_scorer_gives_its_genre)
   )) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
@@ -1574,7 +1578,9 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
     test(=per_file_plugins_hooks::a_child_route_that_fails_its_check_leaves_the_root_inputs_scored) |
     test(=per_file_plugins_hooks::a_named_link_into_a_mapping_config_is_selected_by_its_target) |
     test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
-    test(=per_file_plugins_hooks::the_hook_order_of_one_config_does_not_follow_the_thread_count)
+    test(=per_file_plugins_hooks::the_hook_order_of_one_config_does_not_follow_the_thread_count) |
+    test(/^per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::/) |
+    test(=per_file_plugins_hooks::genre_under_an_offline_config_with_a_network_scorer_gives_its_genre)
   )) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (

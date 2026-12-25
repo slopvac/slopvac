@@ -243,8 +243,9 @@ where
 }
 
 /// The update runtime of the notice after a command, offline and checking as follows: the policy of
-/// the participating configs for a `lint` run (config.md, section 1.3.5), else `offline` and the
-/// preflight's `network`.
+/// the participating configs for a `lint` or `genre` run (config.md, section 1.3.5), else `offline`
+/// and the preflight's `network`. A `lint` or `genre` run that ended before it found that policy,
+/// such as one whose `--config` does not load, is offline and checks nothing.
 fn after_run_update(
     context: &Context<'_>,
     env: &dyn Env,
@@ -253,6 +254,7 @@ fn after_run_update(
 ) -> slopvac_update::command::Runtime {
     let (offline, update_check) = match context.lint_network.get() {
         Some(run) => (offline || run.offline, run.update_check),
+        None if context.preflight.per_input() => (true, Some(false)),
         None => (offline, network.update_check),
     };
     update_runtime(env, offline, update_check)
@@ -2170,6 +2172,90 @@ mod tests {
         assert_eq!(
             cache_dir_failed(&reason).to_string(),
             "error[migrate-io-failed]: cache directory: cannot determine the home directory"
+        );
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test code: a panic is a failed test"
+)]
+mod after_run_update_tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::env::MapEnv;
+
+    /// A fetcher that counts its calls and fails each one.
+    #[derive(Default)]
+    struct Counting(AtomicUsize);
+
+    impl slopvac_update::fetch::Fetcher for Counting {
+        fn get(
+            &self,
+            _url: &str,
+            _limit: u64,
+        ) -> Result<Vec<u8>, slopvac_update::fetch::FetchError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(slopvac_update::fetch::FetchError::Network("503".to_owned()))
+        }
+    }
+
+    /// The fetches of the notice after `command` with a stale cache, when the run left the
+    /// policy of its configs as `found`, and whether a notice came from the cache.
+    fn after(command: &str, found: Option<preflight::Network>) -> (usize, bool) {
+        let cwd = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let file = cache.path().join("update-check.json");
+        std::fs::write(&file, r#"{"checked_at":1,"latest":"99.0.0"}"#).unwrap();
+        let matches = crate::cli::command()
+            .try_get_matches_from(["slopvac", command, "x.md"])
+            .unwrap();
+        let preflight = Preflight::run(
+            preflight::Mode::of(&matches),
+            cwd.path(),
+            None,
+            UpgradeHelp::default(),
+        );
+        let context = Context {
+            preflight: &preflight,
+            refusal: None,
+            diff_scope: None,
+            out_check: None,
+            lint_network: RunNetwork::default(),
+        };
+        context.lint_network.set(found);
+        let env = MapEnv::new(
+            &[("SLOPVAC_CACHE_DIR", cache.path().to_str().unwrap())],
+            false,
+        );
+        let mut rt = after_run_update(&context, &env, false, preflight.network());
+        rt.current = "1.0.0".to_owned();
+        let counting = Arc::new(Counting::default());
+        rt.fetcher = Arc::clone(&counting) as _;
+        let notice = rt.notice(Some(command)).is_some();
+        (counting.0.load(Ordering::SeqCst), notice)
+    }
+
+    /// A `lint` or `genre` run that ends before it finds the network policy of its configs, as
+    /// one whose `--config` does not load does, refreshes no stale cache and gives no notice.
+    #[rstest::rstest]
+    #[case::lint("lint")]
+    #[case::genre("genre")]
+    fn a_run_with_no_policy_of_its_configs_fetches_nothing(#[case] command: &str) {
+        assert_eq!(after(command, None), (0, false));
+    }
+
+    /// The control: the same run that found a permissive policy refreshes the stale cache once
+    /// and gives the notice from it.
+    #[test]
+    fn a_run_with_a_permissive_policy_refreshes_the_stale_cache() {
+        assert_eq!(
+            after("lint", Some(preflight::Network::default())),
+            (1, true)
         );
     }
 }

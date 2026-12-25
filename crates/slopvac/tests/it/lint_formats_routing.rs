@@ -512,11 +512,12 @@ fn nested(world: &World, dir: &str) {
 /// their own copy of the extractor; for `a.docx c/b.docx`, the plugin of the root is shut down
 /// before the plugin of `c/` is initialized.
 #[rstest]
-#[case::explain(&["lint", "--explain-config", "--format", "json"][..], 2)]
-#[case::lint(&["lint", "--format", "json"][..], 4)]
+#[case::explain(&["lint", "--explain-config", "--format", "json"][..], 2, "inputs")]
+#[case::lint(&["lint", "--format", "json"][..], 4, "documents")]
 fn the_extractor_of_one_config_ends_before_the_next_config_starts(
     #[case] command: &[&str],
     #[case] requests: usize,
+    #[case] records: &str,
 ) {
     let world = world("docx = \"provider:office\"\n");
     nested(&world, "c");
@@ -531,8 +532,21 @@ fn the_extractor_of_one_config_ends_before_the_next_config_starts(
         .expect("run");
 
     let err = stderr(&out);
-    // `lint` may fail the gate on the words; neither command is incomplete.
-    assert_ne!(out.status.code(), Some(2), "{err}");
+    // `lint` may fail the gate on the words; neither command is incomplete, and each exits.
+    assert!(
+        matches!(out.status.code(), Some(0 | 1)),
+        "{:?}: {err}",
+        out.status
+    );
+    // Each input reaches the output after its plugin is shut down.
+    let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    let paths: Vec<&str> = report[records]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["path"].as_str())
+        .collect();
+    assert_eq!(paths, ["a.docx", "c/b.docx"], "{report}");
     // The probe reads each container once; `lint` reads it again for the lint.
     assert_eq!(extracts(&world).len(), requests, "{err}");
     let lifecycle: Vec<String> = world

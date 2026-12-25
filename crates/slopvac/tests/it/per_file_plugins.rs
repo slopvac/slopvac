@@ -366,6 +366,21 @@ fn genre_takes_the_plugins_of_each_files_own_config() {
     let run = tree.run("third", &["genre", "../a/x.md", "../b/y.md"]);
 
     assert_eq!(run.code, Some(0), "{}\n{}", run.text, run.stderr);
+    let chosen: Vec<(&str, &str)> = run
+        .text
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .filter_map(|line| line.split_once(": "))
+        .collect();
+    assert_eq!(
+        chosen,
+        [
+            ("../a/x.md", "alpha:g (explicit)"),
+            ("../b/y.md", "beta:g (explicit)")
+        ],
+        "{}",
+        run.text
+    );
 }
 
 /// `validate` checks each document's genre against the plugins of its own config: from a

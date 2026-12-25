@@ -86,7 +86,8 @@ pub struct Options {
     pub extracted: Vec<String>,
     /// Select every file that no built-in or binary kind takes as [`FileKind::Extracted`],
     /// whatever its suffix, for a caller that keeps only the files whose own config maps their
-    /// suffix (config.md, section 1.3.4). A code-comments selection ignores it.
+    /// suffix (config.md, section 1.3.4). A code-comments selection ignores it. Discovery then
+    /// leaves the names of one file unmerged, for the caller to merge after its selection.
     pub extracted_any: bool,
     /// Decides which built-in directories a walk opens. `None` reads the nearest config of
     /// each directory.
@@ -216,7 +217,8 @@ pub struct Skipped {
 /// The result of [`discover`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Discovery {
-    /// Files to lint, in deterministic order, without duplicates.
+    /// Files to lint, in deterministic order, without duplicates, unless
+    /// [`Options::extracted_any`] leaves the names of one file for the caller to merge.
     pub files: Vec<DiscoveredFile>,
     /// Explicit files that no selected kind covers.
     pub skipped: Vec<Skipped>,
@@ -290,6 +292,11 @@ pub fn discover<S: AsRef<str>>(
         }
     }
 
+    // A caller that selects mapped suffixes itself merges the listings after its selection,
+    // so the name that a config maps is the one that survives.
+    if options.extracted_any {
+        return Ok(out);
+    }
     // The first listing of a file keeps its place. The listings merge into one
     // (`DiscoveredFile::merge`), whatever their order.
     let mut first: HashMap<PathBuf, usize> = HashMap::new();

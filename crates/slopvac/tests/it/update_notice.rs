@@ -177,6 +177,28 @@ mod conformance {
     }
 
     /// Conformance: N5
+    /// A `--config` file that does not load leaves the run no network policy, so it gives no
+    /// notice, in a lint and in an explanation.
+    #[rstest]
+    #[case::lint(&["lint", "--config", "bad.toml", "doc.md"])]
+    #[case::explain(&["lint", "--explain-config", "--config", "bad.toml", "doc.md"])]
+    fn a_config_option_file_that_does_not_load_gives_no_notice(
+        #[case] args: &[&str],
+    ) -> io::Result<()> {
+        let fx = fixture()?;
+        fs::write(
+            fx.work.path().join("bad.toml"),
+            "schema_version = 3\nbogus = [\n",
+        )?;
+        let cache = seeded_cache()?;
+        let out = run(&fx, cache.path(), args);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "stderr: {stderr}");
+        assert!(!stderr.contains("update-available"), "stderr: {stderr}");
+        Ok(())
+    }
+
+    /// Conformance: N5
     #[rstest]
     #[case::lint(&["lint", "doc.md"])]
     #[case::doctor(&["doctor"])]

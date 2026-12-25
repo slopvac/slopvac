@@ -220,15 +220,16 @@ fn output_that_the_final_drain_cannot_finish_counting_makes_the_run_incomplete()
 /// The root config and `c/` route the same five fixers, each config from its own copy; only the
 /// first process of each plugin, the root's, sends `noise` messages at `shutdown`. The root's
 /// plugins shut down before `c/` starts its own. Past the run's cap of 4,000, the breach makes
-/// the run incomplete, keeps the root's document and starts no plugin of `c/`; at the cap, `c/`
-/// starts and fixes its file.
+/// the run incomplete and starts no plugin of `c/`, whose file is reported with each fixer
+/// failed; at the cap, `c/` starts and fixes its file.
 #[rstest::rstest]
-#[case::past_the_cap(801, 1, Some(2))]
-#[case::at_the_cap(800, 2, Some(1))]
+#[case::past_the_cap(801, 1, Some(2), &["c/a.md"; 5])]
+#[case::at_the_cap(800, 2, Some(1), &[])]
 fn one_output_budget_spans_the_plugins_of_every_config(
     #[case] noise: usize,
     #[case] starts: usize,
     #[case] code: Option<i32>,
+    #[case] failed: &[&str],
 ) {
     let world = fixers(&IDS);
     world.nested("c");
@@ -256,5 +257,14 @@ fn one_output_budget_spans_the_plugins_of_every_config(
         .iter()
         .filter_map(|d| d["path"].as_str())
         .collect();
-    assert!(paths.contains(&"a.md"), "{paths:?}");
+    // Both documents reach the report; past the cap, each fixer of `c/` fails on its file.
+    assert_eq!(paths, ["a.md", "c/a.md"], "{}", run.report());
+    let violations: Vec<&str> = run.report()["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["code"] == "plugin-protocol-violation")
+        .filter_map(|n| n["path"].as_str())
+        .collect();
+    assert_eq!(violations, failed, "{}", run.report());
 }

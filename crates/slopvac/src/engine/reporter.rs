@@ -2,7 +2,8 @@
 //!
 //! A plugin reporter receives the whole report, so every config that can put something into the
 //! report takes part in the choice: the config of each selected input, of each skipped named
-//! input, of each operand whose discovery failed, and of each directory the run validates. The
+//! input (the config of the file it resolves to), of each operand whose discovery failed, and of
+//! each directory the run validates. The
 //! core defaults and a config that does not load each count as a config of their own. Without
 //! `--config`, the reporter runs only when they are all one config.
 
@@ -66,8 +67,8 @@ pub(super) fn participating(
                 list.add_dir(configs, &dir, true);
             }
         }
-        for skipped in &files.skipped {
-            list.add_dir(configs, &config_dir(&request.root, &skipped.path), true);
+        for (_, resolved) in &files.skipped {
+            list.add_dir(configs, &config_dir(&request.root, &resolved.path), true);
         }
     }
     for dir in found.dirs.keys() {
@@ -300,6 +301,69 @@ mod tests {
         let outcome = lint(root, &["a/x.md", "a/y.bin"]);
 
         assert_eq!(codes(&outcome), ["hook-not-allowed"]);
+    }
+
+    /// Whether `lint --format plugin:acme:html <targets>` in `root` records an offline network
+    /// policy. The run records it before the reporter check refuses it, so no input is linted.
+    fn offline(root: &Path, targets: &[&str]) -> bool {
+        let request = LintRequest {
+            root: root.to_path_buf(),
+            targets: targets.iter().map(|t| root.join(t)).collect(),
+            reporter: Some(PluginFormat {
+                plugin: "acme".to_owned(),
+                hook: "html".to_owned(),
+            }),
+            ..LintRequest::default()
+        };
+        let outcome = EngineLinter.lint(&request);
+        outcome
+            .network
+            .expect("the run records its network policy")
+            .offline
+    }
+
+    /// A named link that the run skips takes part under the config of the file it resolves to:
+    /// `link.adoc` at the online root points to `off/page.adoc`, whose config is offline and maps
+    /// no `.adoc`, so the run is offline in either operand order. Without the link it is online.
+    #[cfg(unix)]
+    #[test]
+    fn a_skipped_named_link_folds_the_network_policy_of_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        fs::create_dir_all(root.join("off")).unwrap();
+        fs::write(
+            root.join("off/slopvac.toml"),
+            "schema_version = 3\n\n[network]\noffline = true\n",
+        )
+        .unwrap();
+        fs::write(root.join("off/page.adoc"), "text\n").unwrap();
+        fs::write(root.join("x.md"), "# T\n\nText.\n").unwrap();
+        std::os::unix::fs::symlink("off/page.adoc", root.join("link.adoc")).unwrap();
+
+        assert!(!offline(root, &["x.md"]));
+        assert!(offline(root, &["x.md", "link.adoc"]));
+        assert!(offline(root, &["link.adoc", "x.md"]));
+    }
+
+    /// An offline config folds into the run whichever operand comes first: the root config is
+    /// offline and `c/` is online.
+    #[test]
+    fn an_offline_config_folds_into_the_run_in_either_operand_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("slopvac.toml"),
+            "schema_version = 3\n\n[network]\noffline = true\n",
+        )
+        .unwrap();
+        project(root, "c");
+        fs::write(root.join("x.md"), "# T\n\nText.\n").unwrap();
+        fs::write(root.join("c/x.md"), "# T\n\nText.\n").unwrap();
+
+        assert!(!offline(root, &["c/x.md"]));
+        assert!(offline(root, &["x.md", "c/x.md"]));
+        assert!(offline(root, &["c/x.md", "x.md"]));
     }
 
     /// The message names each config by its shown path, at most five and then a count.

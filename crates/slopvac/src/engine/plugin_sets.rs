@@ -247,7 +247,17 @@ impl PluginSets {
     /// # Errors
     /// As [`Catalog::load_for`].
     pub(crate) fn for_genres(upgrade: UpgradeHelp) -> Result<Self, CliError> {
-        let mut sets = Self::per_config(Purpose::Describe, false, upgrade)?;
+        Self::declarative(Purpose::Describe, upgrade)
+    }
+
+    /// The sets of a run for `purpose` that reads the declarative catalogue of each config and
+    /// calls no hook, as `slopvac genre` and `slopvac validate` do: no `[formats]` or `[hooks]`
+    /// route, so no plugin host starts and no route is preflighted.
+    ///
+    /// # Errors
+    /// As [`Catalog::load_for`].
+    pub(crate) fn declarative(purpose: Purpose, upgrade: UpgradeHelp) -> Result<Self, CliError> {
+        let mut sets = Self::per_config(purpose, false, upgrade)?;
         sets.formats = Formats::Ignored;
         Ok(sets)
     }

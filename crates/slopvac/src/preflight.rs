@@ -173,6 +173,12 @@ impl Preflight {
         &self.upgrade
     }
 
+    /// Whether the command resolves the config of each input itself (`lint` and `genre`), so the
+    /// network policy comes from its run, not from this preflight.
+    pub(crate) fn per_input(&self) -> bool {
+        self.mode == Mode::PerInput
+    }
+
     /// The network settings to run with.
     pub(crate) fn network(&self) -> Network {
         self.network

@@ -377,3 +377,86 @@ fn a_child_route_that_fails_its_check_leaves_the_root_inputs_scored() {
     assert_eq!(paths, ["x.md"], "{}", run.report);
     assert_eq!(world.requests("scorer/score").len(), 1);
 }
+
+/// A named link that the suffix selection skips takes part under the config of its target
+/// (config.md, section 1.3.5). The root config is online and routes the scorer of a plugin that
+/// declares `network = true`; `link.adoc` at the root points to `off/page.adoc`, under an
+/// offline config that maps no `.adoc`. In either operand order the link is skipped, its
+/// target's offline config folds into the run, and the scorer does not start.
+#[rstest::rstest]
+#[case::root_first(&["x.md", "link.adoc"])]
+#[case::link_first(&["link.adoc", "x.md"])]
+fn a_skipped_named_link_takes_part_under_the_config_of_its_target(#[case] operands: &[&str]) {
+    let world = World::networked(
+        &[scorer("quality")],
+        &config("", "[[hooks.scorers]]\nhook = \"acme:quality\"\n"),
+    );
+    world.trust();
+    world.script(&json!({
+        "requires_network": true,
+        "hooks": {"quality": {"default": {"score": 42.5}}}
+    }));
+    world.write(
+        "off/slopvac.toml",
+        "schema_version = 3\n\n[network]\noffline = true\n",
+    );
+    world.write("off/page.adoc", "text\n");
+    world.write("x.md", "# Title\n\nPlain words.\n");
+    std::os::unix::fs::symlink("off/page.adoc", world.project().join("link.adoc")).unwrap();
+
+    let run = world.lint(operands);
+
+    assert_eq!(run.code, Some(2), "{}\n{}", run.report, run.stderr);
+    assert!(
+        run.reported("x.md", "offline-network-needed"),
+        "{}\n{}",
+        run.report,
+        run.stderr
+    );
+    assert_eq!(notices(&run), [("input-unsupported", "off/page.adoc")]);
+    assert_eq!(world.spawns(), 0);
+    assert_eq!(world.requests("scorer/score").len(), 0);
+}
+
+/// `genre` loads only the genres of each config and calls no hook (review r2, P2). The config
+/// is offline and routes the scorer of a plugin that declares `network = true`; `genre x.md`
+/// still gives the genre that the front matter names, and the plugin never starts.
+#[test]
+fn genre_under_an_offline_config_with_a_network_scorer_gives_its_genre() {
+    use slopvac_fs::fork_fence::FencedCommand as _;
+
+    let world = World::networked(
+        &[scorer("quality")],
+        &config(
+            "",
+            "[network]\noffline = true\n\n[[hooks.scorers]]\nhook = \"acme:quality\"\n",
+        ),
+    );
+    world.trust();
+    world.script(&json!({
+        "requires_network": true,
+        "hooks": {"quality": {"default": {"score": 42.5}}}
+    }));
+    world.write(
+        "x.md",
+        "---\nslopvac:\n  v: 3\n  genre: core:reference\n---\n# Title\n\nPlain words.\n",
+    );
+
+    let out = world
+        .slopvac()
+        .args(["genre", "x.md"])
+        .output_fenced()
+        .expect("run");
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stdout}\n{stderr}");
+    let first: Vec<&str> = stdout
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .splitn(2, ": ")
+        .collect();
+    assert_eq!(first, ["x.md", "reference (explicit)"], "{stdout}");
+    assert_eq!(world.spawns(), 0);
+}

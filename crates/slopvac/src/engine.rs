@@ -792,11 +792,9 @@ impl Linter for EngineLinter {
         for (catalog, part) in set_parts(&items, &sets) {
             let mut reads = preparse(request, &items, part.as_deref(), &sets);
             reads.skip_unreadable(&items, &mut run);
-            for index in 0..items.len() {
-                if part.as_ref().is_none_or(|mask| mask[index]) {
-                    unreadable[index] = reads.unreadable(index);
-                    detected[index] = reads.detected[index].take();
-                }
+            for &index in members(part.as_deref(), items.len()).iter() {
+                unreadable[index] = reads.unreadable(index);
+                detected[index] = reads.detected[index].take();
             }
             drop(reads);
             if part.is_some() {
@@ -1237,7 +1235,7 @@ fn names_input(
             .files
             .iter()
             .map(|(_, resolved)| &resolved.path)
-            .chain(found.skipped.iter().map(|skipped| &skipped.path));
+            .chain(found.skipped.iter().map(|(skipped, _)| &skipped.path));
         for path in paths {
             if is_report(path)? {
                 return Err(IoMessage::out_names_input(shown.to_owned()));
@@ -1253,8 +1251,9 @@ fn names_input(
 struct TargetFiles {
     /// Each file to lint, with its one resolution.
     files: Vec<(DiscoveredFile, Resolved)>,
-    /// Explicit files that no selected kind covers.
-    skipped: Vec<Skipped>,
+    /// Explicit files that no selected kind covers, each with its one resolution: the config
+    /// of the file it resolves to takes part in the run, as it would decide its lint.
+    skipped: Vec<(Skipped, Resolved)>,
 }
 
 /// For each target of `request`, in order: one discovery, and one resolution of each file. A
@@ -1293,7 +1292,14 @@ fn discover_targets(
                     (file, resolved)
                 })
                 .collect();
-            let mut skipped = found.skipped;
+            let mut skipped = found
+                .skipped
+                .into_iter()
+                .map(|skipped| {
+                    let resolved = resolve(&skipped.path);
+                    (skipped, resolved)
+                })
+                .collect();
             let files = suffixes_of.select(files, &mut skipped, configs, &request.root);
             Ok(TargetFiles { files, skipped })
         })
@@ -1309,25 +1315,44 @@ impl SuffixCache {
     /// Keep each of `files` that discovery took for an extractor only when the config of the
     /// file it resolves to maps the suffix of its own name. A walked file that it does not map
     /// is dropped, and a named one goes to `skipped` as discovery skips a named file of no
-    /// selected kind.
+    /// selected kind, unless another name of the same file is kept. The kept names of one file
+    /// then merge into one listing ([`DiscoveredFile::merge`]), so the name that its config
+    /// maps is the one linted, whichever name came first.
     fn select(
         &mut self,
         files: Vec<(DiscoveredFile, Resolved)>,
-        skipped: &mut Vec<Skipped>,
+        skipped: &mut Vec<(Skipped, Resolved)>,
         configs: &Configs<'_>,
         root: &Path,
     ) -> Vec<(DiscoveredFile, Resolved)> {
-        let mut kept = Vec::with_capacity(files.len());
+        let mut kept: Vec<(DiscoveredFile, Resolved)> = Vec::with_capacity(files.len());
+        let mut first: HashMap<PathBuf, usize> = HashMap::new();
+        let mut unmapped = Vec::new();
         for (file, resolved) in files {
             if file.kind != FileKind::Extracted
                 || self.maps(&file.path, &resolved.path, configs, root)
             {
-                kept.push((file, resolved));
+                match first.entry(resolved.path.clone()) {
+                    hash_map::Entry::Occupied(at) => {
+                        kept[*at.get()].0.merge(file);
+                    }
+                    hash_map::Entry::Vacant(slot) => {
+                        slot.insert(kept.len());
+                        kept.push((file, resolved));
+                    }
+                }
             } else if file.named {
-                skipped.push(Skipped {
-                    path: file.path,
+                unmapped.push((file.path, resolved));
+            }
+        }
+        let mut seen = HashSet::new();
+        for (path, resolved) in unmapped {
+            if !first.contains_key(&resolved.path) && seen.insert(resolved.path.clone()) {
+                let skip = Skipped {
+                    path,
                     reason: slopvac_engine::discover::kind_skipped_reason(),
-                });
+                };
+                skipped.push((skip, resolved));
             }
         }
         kept
@@ -1838,7 +1863,7 @@ impl Collector<'_> {
         };
         #[cfg(test)]
         after_discovery::run();
-        for skipped in &found.skipped {
+        for (skipped, _) in &found.skipped {
             let shown = redact::shown_path(&skipped.path, root);
             run.skip_unsupported(&shown, &skipped.reason);
         }
@@ -2420,7 +2445,7 @@ impl Reads {
 fn preparse(
     request: &LintRequest,
     items: &[Item],
-    part: Option<&[bool]>,
+    part: Option<&[usize]>,
     sets: &PluginSets,
 ) -> Reads {
     #[cfg(test)]
@@ -2435,10 +2460,8 @@ fn preparse(
     };
     let overrides = sets.overrides(&request.overrides);
     let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
-    for (index, item) in items.iter().enumerate() {
-        if part.is_some_and(|part| !part[index]) {
-            continue;
-        }
+    for &index in members(part, items.len()).iter() {
+        let item = &items[index];
         let key = item.config.as_ref().map(|(c, _)| Arc::as_ptr(c) as usize);
         by_config.entry(key).or_default().push(index);
     }
@@ -2582,7 +2605,7 @@ fn binary_input<'a>(
 fn group_by_settings(
     request: &LintRequest,
     items: &[Item],
-    part: Option<&[bool]>,
+    part: Option<&[usize]>,
     sets: &PluginSets,
     run: &mut Run,
 ) -> Result<(Groups, Reads), CliError> {
@@ -2591,8 +2614,9 @@ fn group_by_settings(
     let reads = preparse(request, items, part, sets);
     reads.skip_unreadable(items, run);
     let overrides = sets.overrides(&request.overrides);
-    for (index, item) in items.iter().enumerate() {
-        if reads.unreadable(index) || part.is_some_and(|part| !part[index]) {
+    for &index in members(part, items.len()).iter() {
+        let item = &items[index];
+        if reads.unreadable(index) {
             continue;
         }
         let Ok((catalog, rules)) = sets.of(item.config.as_ref().map(|(c, _)| c.as_ref())) else {
@@ -2930,33 +2954,34 @@ fn lint_items(
     outcome_of(documents, items, request, run)
 }
 
-/// The catalogue of each plugin set of the run with the inputs that take it, as a mask over
-/// `items`, in the order of each set's first input. A run with one set gets `None`, every input.
-fn set_parts(items: &[Item], sets: &PluginSets) -> Vec<(usize, Option<Vec<bool>>)> {
-    let mut order: Vec<usize> = Vec::new();
-    let of: Vec<Option<usize>> = items
-        .iter()
-        .map(|item| {
-            let index = sets
-                .of(item.config.as_ref().map(|(c, _)| c.as_ref()))
-                .ok()?
-                .0;
-            if !order.contains(&index) {
-                order.push(index);
-            }
-            Some(index)
-        })
-        .collect();
-    if order.len() <= 1 {
-        return vec![(order.first().copied().unwrap_or(0), None)];
+/// The catalogue of each plugin set of the run with the indexes of the inputs that take it, in
+/// input order, and the sets in the order of each one's first input. One pass partitions the
+/// inputs. A run with one set gets `None`, every input.
+fn set_parts(items: &[Item], sets: &PluginSets) -> Vec<(usize, Option<Vec<usize>>)> {
+    let mut parts: Vec<(usize, Vec<usize>)> = Vec::new();
+    let mut at: HashMap<usize, usize> = HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        let Ok((catalog, _)) = sets.of(item.config.as_ref().map(|(c, _)| c.as_ref())) else {
+            continue;
+        };
+        let slot = *at.entry(catalog).or_insert_with(|| {
+            parts.push((catalog, Vec::new()));
+            parts.len() - 1
+        });
+        parts[slot].1.push(index);
     }
-    order
+    if parts.len() <= 1 {
+        return vec![(parts.first().map_or(0, |(catalog, _)| *catalog), None)];
+    }
+    parts
         .into_iter()
-        .map(|catalog| {
-            let mask = of.iter().map(|index| *index == Some(catalog)).collect();
-            (catalog, Some(mask))
-        })
+        .map(|(catalog, members)| (catalog, Some(members)))
         .collect()
+}
+
+/// The indexes of the inputs of `part`, or of each of `len` inputs for `None`.
+fn members(part: Option<&[usize]>, len: usize) -> std::borrow::Cow<'_, [usize]> {
+    part.map_or_else(|| (0..len).collect::<Vec<_>>().into(), Into::into)
 }
 
 /// The lint of the inputs of one plugin set.
@@ -2974,7 +2999,7 @@ impl SetLint<'_> {
     fn run(
         &mut self,
         items: &mut [Item],
-        part: Option<&[bool]>,
+        part: Option<&[usize]>,
         documents: &mut [Option<Document>],
         run: &mut Run,
     ) -> Result<(), CliError> {
@@ -4589,5 +4614,178 @@ mod config_dirs_tests {
 
         assert_eq!(items.len(), 1);
         assert_eq!(notice_count(&run, "config-unknown-rule"), 0);
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    /// Review r2, P2: aliases merge after the suffix selection. One glob matches `c/a.aaa` and
+    /// `c/b.adoc`, a link to it; the config of `c/` maps `.adoc` only. The file is linted once,
+    /// by the alias whose suffix its config maps, and no alias is skipped.
+    #[cfg(unix)]
+    #[test]
+    fn a_glob_keeps_the_alias_that_the_config_of_its_target_maps() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        std::fs::create_dir_all(root.join("c")).expect("dir");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("root config");
+        std::fs::write(
+            root.join("c/slopvac.toml"),
+            "schema_version = 3\n\n[hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n",
+        )
+        .expect("child config");
+        std::fs::write(root.join("c/a.aaa"), "text\n").expect("file");
+        std::os::unix::fs::symlink("a.aaa", root.join("c/b.adoc")).expect("link");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("c/[ab].*")],
+            ..LintRequest::default()
+        };
+        let configs = configs_of(&request).expect("configs");
+
+        let targets = discover_targets(&request, &configs);
+
+        let found = targets[0].as_ref().expect("discovery");
+        let files: Vec<&Path> = found.files.iter().map(|(f, _)| f.path.as_path()).collect();
+        assert_eq!(files, [root.join("c/b.adoc")]);
+        let skipped: Vec<&Path> = found
+            .skipped
+            .iter()
+            .map(|(s, _)| s.path.as_path())
+            .collect();
+        assert!(skipped.is_empty(), "{skipped:?}");
+    }
+
+    /// A named link is selected by the config of the file it resolves to: only `c/` maps
+    /// `.adoc`, so `link.adoc` at the root, which points into `c/`, is kept, and `c/back.adoc`,
+    /// which points to the root, is skipped.
+    #[cfg(unix)]
+    #[test]
+    fn a_named_link_is_selected_by_the_config_of_its_target() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        std::fs::create_dir_all(root.join("c")).expect("dir");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("root config");
+        std::fs::write(
+            root.join("c/slopvac.toml"),
+            "schema_version = 3\n\n[hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n",
+        )
+        .expect("child config");
+        std::fs::write(root.join("page.adoc"), "text\n").expect("root file");
+        std::fs::write(root.join("c/page.adoc"), "text\n").expect("child file");
+        std::os::unix::fs::symlink("c/page.adoc", root.join("link.adoc")).expect("link");
+        std::os::unix::fs::symlink("../page.adoc", root.join("c/back.adoc")).expect("back");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("link.adoc"), root.join("c/back.adoc")],
+            ..LintRequest::default()
+        };
+        let configs = configs_of(&request).expect("configs");
+
+        let targets = discover_targets(&request, &configs);
+
+        let kept: Vec<Vec<&Path>> = targets
+            .iter()
+            .map(|t| {
+                let found = t.as_ref().expect("discovery");
+                found.files.iter().map(|(f, _)| f.path.as_path()).collect()
+            })
+            .collect();
+        assert_eq!(kept, [vec![root.join("link.adoc")], vec![]]);
+        let skipped: Vec<&Path> = targets[1]
+            .as_ref()
+            .expect("discovery")
+            .skipped
+            .iter()
+            .map(|(_, r)| r.path.as_path())
+            .collect();
+        assert_eq!(skipped, [root.join("page.adoc")]);
+    }
+
+    /// Two names of one file that no config maps are skipped once, by the first name.
+    #[cfg(unix)]
+    #[test]
+    fn two_unmapped_names_of_one_file_are_skipped_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        std::fs::create_dir_all(root.join("c")).expect("dir");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("root config");
+        std::fs::write(root.join("c/a.aaa"), "text\n").expect("file");
+        std::os::unix::fs::symlink("a.aaa", root.join("c/b.adoc")).expect("link");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("c/[ab].*")],
+            ..LintRequest::default()
+        };
+        let configs = configs_of(&request).expect("configs");
+
+        let targets = discover_targets(&request, &configs);
+
+        let found = targets[0].as_ref().expect("discovery");
+        assert!(found.files.is_empty());
+        let skipped: Vec<&Path> = found
+            .skipped
+            .iter()
+            .map(|(s, _)| s.path.as_path())
+            .collect();
+        assert_eq!(skipped, [root.join("c/a.aaa")]);
+    }
+}
+
+#[cfg(test)]
+mod explain_budget_tests {
+    use super::*;
+
+    /// `lint --explain-config` checks the plugin-hosts limit for a binary input that `[formats]`
+    /// maps to an extractor: 9 routed code plugins make the input incomplete with the
+    /// `{budget, limit, path}` of the limit, and explain nothing, before any plugin is read.
+    #[test]
+    fn explain_config_reports_the_plugin_hosts_limit_with_its_data() {
+        use std::fmt::Write as _;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        let mut config = String::from("schema_version = 3\n");
+        let mut routes = Vec::new();
+        for i in 0..9 {
+            write!(
+                config,
+                "[[plugins]]\nid = \"p{i}\"\nsource = \"plugins/p{i}\"\n"
+            )
+            .expect("write");
+            routes.push(format!("\"p{i}:t\""));
+        }
+        let routes = routes.join(", ");
+        write!(
+            config,
+            "[hooks]\ntaggers = [{routes}]\n\n[formats]\ndocx = \"p0:office\"\n"
+        )
+        .expect("write");
+        std::fs::write(root.join("slopvac.toml"), config).expect("config");
+        std::fs::write(root.join("a.docx"), "PK not a real archive").expect("input");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("a.docx")],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.explain_config(&request);
+
+        let budgets: Vec<Option<&slopvac_model::NoticeData>> = outcome
+            .incomplete
+            .iter()
+            .filter(|e| e.code == "config-budget-exceeded")
+            .map(|e| e.data.as_deref())
+            .collect();
+        let want =
+            slopvac_model::NoticeData::config_budget_exceeded("plugin-hosts", 8, "slopvac.toml");
+        assert_eq!(budgets, [Some(&want)], "{:?}", outcome.incomplete);
+        assert!(outcome.inputs.is_empty());
     }
 }
