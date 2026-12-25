@@ -31574,7 +31574,7 @@ set = { message = "negative guarantee: Later chat assent never starts -- the cla
 input = "rule-examples-ai-residue"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -31614,7 +31614,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ai-tells-agentic"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -31656,7 +31656,7 @@ document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, 
 input = "rule-examples-ai-tells-content-shape"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 12, errors = 5, warnings = 7, per_100_words = 8.333 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -31700,7 +31700,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-ai-tells-figurative"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.351 }, weak = { findings = 18, errors = 0, warnings = 18, per_100_words = 6.316 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -31744,7 +31744,7 @@ document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, 
 input = "rule-examples-ai-tells-formatting"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -31787,7 +31787,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ai-tells-register"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 2, warnings = 0, per_100_words = 0.976 }, weak = { findings = 13, errors = 8, warnings = 5, per_100_words = 6.341 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -31831,7 +31831,7 @@ document = { ai_register = { strong = { findings = 2, errors = 2, warnings = 0, 
 input = "rule-examples-ai-tells-structure"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 7, errors = 4, warnings = 3, per_100_words = 0.856 }, weak = { findings = 44, errors = 6, warnings = 38, per_100_words = 5.379 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -31875,7 +31875,7 @@ document = { ai_register = { strong = { findings = 7, errors = 4, warnings = 3, 
 input = "rule-examples-docs-discipline"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -31919,7 +31919,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-orwell"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -31963,7 +31963,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-agency"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32007,7 +32007,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-craft"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32051,7 +32051,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-discipline"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32096,7 +32096,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-format"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32140,7 +32140,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-inclusive"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32184,7 +32184,7 @@ exit_code = 1
 input = "rule-examples-prose-inflation"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32229,7 +32229,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-promotion"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32273,7 +32273,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-scope"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32317,7 +32317,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-descriptive"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32359,7 +32359,7 @@ exit_code = 0
 input = "rule-examples-ste-nouns"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32401,7 +32401,7 @@ exit_code = 0
 input = "rule-examples-ste-practices"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32443,7 +32443,7 @@ exit_code = 0
 input = "rule-examples-ste-procedural"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32485,7 +32485,7 @@ exit_code = 0
 input = "rule-examples-ste-punctuation"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32527,7 +32527,7 @@ exit_code = 0
 input = "rule-examples-ste-safety"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32569,7 +32569,7 @@ exit_code = 0
 input = "rule-examples-ste-sentences"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32611,7 +32611,7 @@ exit_code = 0
 input = "rule-examples-ste-verbs"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32656,7 +32656,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-words"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32700,7 +32700,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -32742,7 +32742,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
 input = "stacklok-after"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32784,7 +32784,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-252"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32824,7 +32824,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-253"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32864,7 +32864,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-254"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32906,7 +32906,7 @@ exit_code = 0
 input = "issue-255"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32949,7 +32949,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-256"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32989,7 +32989,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-257"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33032,7 +33032,7 @@ exit_code = 1
 input = "format-mdx"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33075,7 +33075,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-html"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33118,7 +33118,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-rst"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33161,7 +33161,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-python-comments"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33206,7 +33206,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-javascript-comments"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33248,7 +33248,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 6, errors = 0, warnings = 6, per_100_words = 1.791 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33292,7 +33292,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.352 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33336,7 +33336,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33380,7 +33380,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33424,7 +33424,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 2.21 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33469,7 +33469,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.cert-manager-website.content-v1-9-docs-installation-code-signing-md.35ce0d"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.735 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33511,7 +33511,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.481 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33553,7 +33553,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.769 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33596,7 +33596,7 @@ document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, 
 input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33638,7 +33638,7 @@ exit_code = 0
 input = "corpus-reference.rust-lang-reference.src-identifiers-md.521af8"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.385 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33680,7 +33680,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33722,7 +33722,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-tutorials.rust-lang-rust-by-example.src-macros-designators-md.708d1c"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33764,7 +33764,7 @@ exit_code = 0
 input = "corpus-tutorials.rust-lang-rust-by-example.src-scope-lifetime-lifetime-bounds-md.805d13"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33806,7 +33806,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-javascript-comments"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "code-comments:javascript", summary = { categories = { ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, findings = 8, per_100_words = 23.529, prose = { findings = 8, errors = 8, warnings = 0, per_100_words = 23.529 }, suggestions = 0, warnings = 0 } }
 
@@ -33814,7 +33814,7 @@ run = { group = "code-comments:javascript", summary = { categories = { ste-pract
 input = "format-python-comments"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "code-comments:python", summary = { categories = { prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 } }, errors = 9, findings = 12, per_100_words = 36.364, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 36.364 } } }
 
@@ -33822,7 +33822,7 @@ run = { group = "code-comments:python", summary = { categories = { prose-discipl
 input = "format-html"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:html", summary = { categories = { prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, errors = 10, findings = 13, per_100_words = 34.211, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 34.211 }, suggestions = 0 } }
 
@@ -33830,7 +33830,7 @@ run = { group = "prose:html", summary = { categories = { prose-discipline = { er
 input = "rule-examples-ai-residue"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 14, errors = 6, warnings = 8, per_100_words = 0.09 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-content-shape = { errors = 6, score = 98.7, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 11, score = 98.5, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { score = 98.2 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, suggestions = 0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 94.4, warnings = 13 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { errors = 30, findings = 41, per_100_words = 0.265, score = 95.7, warnings = 11 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, warnings = 5 }, ste-descriptive = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-procedural = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 145, findings = 476, per_100_words = 3.071, prose = { findings = 330, errors = 118, warnings = 212, per_100_words = 2.129 }, score = 69.9, suggestions = 0, warnings = 331 } }
 
@@ -33838,7 +33838,7 @@ run = { group = "prose:markdown", summary = { ai_register = { strong = { finding
 input = "format-mdx"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:mdx", summary = { categories = { prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 } } }
 
@@ -33846,7 +33846,7 @@ run = { group = "prose:mdx", summary = { categories = { prose-discipline = { err
 input = "format-rst"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:rst", summary = { categories = { prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 } } }
 
@@ -33854,7 +33854,7 @@ run = { group = "prose:rst", summary = { categories = { prose-discipline = { err
 input = "rule-examples-ai-residue"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33894,7 +33894,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ai-tells-agentic"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33936,7 +33936,7 @@ document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, 
 input = "rule-examples-ai-tells-content-shape"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 12, errors = 5, warnings = 7, per_100_words = 8.333 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -33980,7 +33980,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-ai-tells-figurative"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.351 }, weak = { findings = 18, errors = 0, warnings = 18, per_100_words = 6.316 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -34024,7 +34024,7 @@ document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, 
 input = "rule-examples-ai-tells-formatting"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34067,7 +34067,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ai-tells-register"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 2, warnings = 0, per_100_words = 0.976 }, weak = { findings = 13, errors = 8, warnings = 5, per_100_words = 6.341 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -34111,7 +34111,7 @@ document = { ai_register = { strong = { findings = 2, errors = 2, warnings = 0, 
 input = "rule-examples-ai-tells-structure"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 7, errors = 4, warnings = 3, per_100_words = 0.856 }, weak = { findings = 44, errors = 6, warnings = 38, per_100_words = 5.379 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -34155,7 +34155,7 @@ document = { ai_register = { strong = { findings = 7, errors = 4, warnings = 3, 
 input = "rule-examples-docs-discipline"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34199,7 +34199,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-orwell"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34243,7 +34243,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-agency"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34287,7 +34287,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-craft"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34331,7 +34331,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-discipline"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34376,7 +34376,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-format"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -34420,7 +34420,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-prose-inclusive"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34464,7 +34464,7 @@ exit_code = 1
 input = "rule-examples-prose-inflation"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34509,7 +34509,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-promotion"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34553,7 +34553,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-scope"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 2.83 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -34597,7 +34597,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-ste-descriptive"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34637,7 +34637,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-nouns"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34677,7 +34677,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-practices"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34719,7 +34719,7 @@ exit_code = 0
 input = "rule-examples-ste-procedural"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34761,7 +34761,7 @@ exit_code = 0
 input = "rule-examples-ste-punctuation"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34801,7 +34801,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-safety"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34843,7 +34843,7 @@ exit_code = 0
 input = "rule-examples-ste-sentences"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34883,7 +34883,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-verbs"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34926,7 +34926,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-words"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -34968,7 +34968,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35011,7 +35011,7 @@ exit_code = 1
 input = "stacklok-after"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35054,7 +35054,7 @@ exit_code = 1
 input = "issue-252"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35094,7 +35094,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-253"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35134,7 +35134,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-254"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35174,7 +35174,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "issue-255"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35217,7 +35217,7 @@ exit_code = 1
 input = "issue-256"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35257,7 +35257,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-257"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35297,7 +35297,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "format-mdx"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35340,7 +35340,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-html"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35383,7 +35383,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-rst"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35426,7 +35426,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-python-comments"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35471,7 +35471,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-javascript-comments"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35513,7 +35513,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 6, errors = 0, warnings = 6, per_100_words = 1.791 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35555,7 +35555,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.352 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35599,7 +35599,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35643,7 +35643,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35683,7 +35683,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 2.21 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35728,7 +35728,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.cert-manager-website.content-v1-9-docs-installation-code-signing-md.35ce0d"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.735 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35768,7 +35768,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.481 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35808,7 +35808,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.769 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35850,7 +35850,7 @@ exit_code = 0
 input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35890,7 +35890,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-reference.rust-lang-reference.src-identifiers-md.521af8"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.385 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35932,7 +35932,7 @@ exit_code = 0
 input = "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35972,7 +35972,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-tutorials.rust-lang-rust-by-example.src-macros-designators-md.708d1c"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36012,7 +36012,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-tutorials.rust-lang-rust-by-example.src-scope-lifetime-lifetime-bounds-md.805d13"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36052,7 +36052,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-javascript-comments"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "code-comments:javascript", summary = { categories = { ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, findings = 8, per_100_words = 23.529, prose = { findings = 8, errors = 8, warnings = 0, per_100_words = 23.529 }, suggestions = 0 } }
 
@@ -36060,7 +36060,7 @@ run = { group = "code-comments:javascript", summary = { categories = { ste-pract
 input = "format-python-comments"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "code-comments:python", summary = { categories = { prose-craft = { score = 80.0, suggestions = 0, warnings = 2 }, prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 9, findings = 12, per_100_words = 36.364, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 36.364 }, suggestions = 0, warnings = 3 } }
 
@@ -36068,7 +36068,7 @@ run = { group = "code-comments:python", summary = { categories = { prose-craft =
 input = "format-html"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:html", summary = { categories = { prose-craft = { score = 80.0, suggestions = 0, warnings = 2 }, prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 10, findings = 13, per_100_words = 34.211, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 34.211 }, suggestions = 0, warnings = 3 } }
 
@@ -36076,7 +36076,7 @@ run = { group = "prose:html", summary = { categories = { prose-craft = { score =
 input = "rule-examples-ai-residue"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 14, errors = 6, warnings = 8, per_100_words = 0.09 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-content-shape = { score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 11, score = 98.5, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, warnings = 0 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, suggestions = 0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 96.0, warnings = 13 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { findings = 41, per_100_words = 0.265, score = 95.7, suggestions = 0, warnings = 11 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, suggestions = 0, warnings = 5 }, ste-descriptive = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-verbs = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, errors = 145, findings = 476, per_100_words = 3.071, prose = { findings = 330, errors = 118, warnings = 212, per_100_words = 2.129 }, score = 82.2, suggestions = 0, warnings = 331 } }
 
@@ -36084,7 +36084,7 @@ run = { group = "prose:markdown", summary = { ai_register = { strong = { finding
 input = "format-mdx"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:mdx", summary = { categories = { prose-craft = { score = 80.0, suggestions = 0, warnings = 2 }, prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 }, suggestions = 0, warnings = 3 } }
 
@@ -36092,7 +36092,7 @@ run = { group = "prose:mdx", summary = { categories = { prose-craft = { score = 
 input = "format-rst"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:rst", summary = { categories = { prose-craft = { score = 80.0, suggestions = 0, warnings = 2 }, prose-discipline = { errors = 0, score = 90.0, warnings = 1 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 }, suggestions = 0, warnings = 3 } }
 
@@ -36100,7 +36100,7 @@ run = { group = "prose:rst", summary = { categories = { prose-craft = { score = 
 input = "rule-examples-ai-residue"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36132,7 +36132,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ai-tells-agentic"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36164,7 +36164,7 @@ document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, 
 input = "rule-examples-ai-tells-content-shape"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 12, errors = 5, warnings = 7, per_100_words = 8.333 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36198,7 +36198,7 @@ exit_code = 0
 input = "rule-examples-ai-tells-figurative"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.351 }, weak = { findings = 18, errors = 0, warnings = 18, per_100_words = 6.316 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36230,7 +36230,7 @@ document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, 
 input = "rule-examples-ai-tells-formatting"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 5.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36262,7 +36262,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-ai-tells-register"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 2, warnings = 0, per_100_words = 0.976 }, weak = { findings = 13, errors = 8, warnings = 5, per_100_words = 6.341 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36294,7 +36294,7 @@ document = { ai_register = { strong = { findings = 2, errors = 2, warnings = 0, 
 input = "rule-examples-ai-tells-structure"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 7, errors = 4, warnings = 3, per_100_words = 0.856 }, weak = { findings = 44, errors = 6, warnings = 38, per_100_words = 5.379 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36326,7 +36326,7 @@ document = { ai_register = { strong = { findings = 7, errors = 4, warnings = 3, 
 input = "rule-examples-docs-discipline"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36358,7 +36358,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-orwell"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36392,7 +36392,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-agency"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36427,7 +36427,7 @@ exit_code = 1
 input = "rule-examples-prose-craft"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.34 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36459,7 +36459,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-prose-discipline"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36494,7 +36494,7 @@ exit_code = 1
 input = "rule-examples-prose-format"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36526,7 +36526,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-prose-inclusive"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36558,7 +36558,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-inflation"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36592,7 +36592,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-prose-promotion"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36626,7 +36626,7 @@ exit_code = 0
 input = "rule-examples-prose-scope"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 2.83 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36661,7 +36661,7 @@ exit_code = 1
 input = "rule-examples-ste-descriptive"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36693,7 +36693,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-nouns"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36725,7 +36725,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-practices"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36757,7 +36757,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-procedural"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36789,7 +36789,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-punctuation"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36821,7 +36821,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-safety"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36855,7 +36855,7 @@ exit_code = 0
 input = "rule-examples-ste-sentences"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36887,7 +36887,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-verbs"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36919,7 +36919,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-words"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36951,7 +36951,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -36983,7 +36983,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
 input = "stacklok-after"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.114 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37015,7 +37015,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "issue-252"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37047,7 +37047,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-253"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37079,7 +37079,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-254"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37111,7 +37111,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "issue-255"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37143,7 +37143,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-256"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37175,7 +37175,7 @@ document = { categories = { ai-residue = { clear = [
 input = "issue-257"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.0 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37207,7 +37207,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "format-mdx"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37239,7 +37239,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-html"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37271,7 +37271,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-rst"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37303,7 +37303,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-python-comments"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37337,7 +37337,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-javascript-comments"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37371,7 +37371,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 6, errors = 0, warnings = 6, per_100_words = 1.791 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37403,7 +37403,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.352 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37435,7 +37435,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.24 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37467,7 +37467,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.33 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37499,7 +37499,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 2.21 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37531,7 +37531,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.cert-manager-website.content-v1-9-docs-installation-code-signing-md.35ce0d"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.735 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37563,7 +37563,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.kubernetes-website.content-en-docs-concepts-services-networking-ser.bbb967"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.481 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37595,7 +37595,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.769 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37627,7 +37627,7 @@ document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, 
 input = "corpus-reference.kubernetes-website.content-en-docs-reference-setup-tools-kubeadm-ku.0cbbcf"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37659,7 +37659,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-reference.rust-lang-reference.src-identifiers-md.521af8"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.385 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37691,7 +37691,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37723,7 +37723,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-tutorials.rust-lang-rust-by-example.src-macros-designators-md.708d1c"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -37755,7 +37755,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-tutorials.rust-lang-rust-by-example.src-scope-lifetime-lifetime-bounds-md.805d13"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 1.235 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37787,7 +37787,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "format-javascript-comments"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "code-comments:javascript", summary = { categories = { orwell = { errors = 2, score = 60.0, suggestions = 0 }, prose-inflation = { errors = 4, score = 20.0, suggestions = 0, warnings = 0 } }, errors = 8, prose = { findings = 8, errors = 8, warnings = 0, per_100_words = 23.529 }, score = 0.0, suggestions = 0, warnings = 0 } }
 
@@ -37795,7 +37795,7 @@ run = { group = "code-comments:javascript", summary = { categories = { orwell = 
 input = "format-python-comments"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "code-comments:python", summary = { categories = { orwell = { errors = 3, score = 40.0, suggestions = 0 }, prose-craft = { findings = 2, per_100_words = 6.061, score = 80.0, warnings = 2 }, prose-discipline = { score = 90.0, suggestions = 0, warnings = 1 }, prose-inflation = { errors = 5, score = 0.0, suggestions = 0, warnings = 0 } }, errors = 9, findings = 12, per_100_words = 36.364, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 36.364 }, score = 0.0, suggestions = 0, warnings = 3 } }
 
@@ -37803,7 +37803,7 @@ run = { group = "code-comments:python", summary = { categories = { orwell = { er
 input = "format-html"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:html", summary = { categories = { orwell = { errors = 3, score = 40.0, suggestions = 0 }, prose-craft = { findings = 2, per_100_words = 5.263, score = 80.0, warnings = 2 }, prose-discipline = { score = 90.0, suggestions = 0, warnings = 1 }, prose-inflation = { errors = 5, score = 0.0, suggestions = 0, warnings = 0 } }, errors = 10, findings = 13, per_100_words = 34.211, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 34.211 }, score = 0.0, suggestions = 0, warnings = 3 } }
 
@@ -37811,7 +37811,7 @@ run = { group = "prose:html", summary = { categories = { orwell = { errors = 3, 
 input = "rule-examples-ai-residue"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 14, errors = 6, warnings = 8, per_100_words = 0.09 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-agentic = { findings = 3, per_100_words = 0.019, score = 99.4, warnings = 3 }, ai-tells-content-shape = { errors = 6, findings = 13, per_100_words = 0.084, score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { findings = 18, per_100_words = 0.116, score = 99.3, warnings = 18 }, ai-tells-formatting = { findings = 28, per_100_words = 0.181, score = 97.5, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, suggestions = 0, warnings = 4 }, ai-tells-structure = { errors = 11, findings = 70, per_100_words = 0.452, score = 98.5, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, findings = 16, per_100_words = 0.103, score = 97.7, suggestions = 0, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, suggestions = 0 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 98.1, suggestions = 0, warnings = 13 }, prose-format = { errors = 5, score = 98.9, suggestions = 0, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { errors = 30, findings = 41, per_100_words = 0.265, score = 95.7, suggestions = 0, warnings = 11 }, prose-promotion = { errors = 6, findings = 11, per_100_words = 0.071, warnings = 5 }, prose-scope = { errors = 9, findings = 14, per_100_words = 0.09, score = 98.2, warnings = 5 }, ste-safety = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 145, findings = 476, per_100_words = 3.071, prose = { findings = 330, errors = 118, warnings = 212, per_100_words = 2.129 }, score = 92.5, suggestions = 0, warnings = 331 } }
 
@@ -37819,7 +37819,7 @@ run = { group = "prose:markdown", summary = { ai_register = { strong = { finding
 input = "format-mdx"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:mdx", summary = { categories = { orwell = { errors = 3, score = 40.0, suggestions = 0 }, prose-craft = { findings = 2, per_100_words = 4.878, score = 80.0, warnings = 2 }, prose-discipline = { score = 90.0, suggestions = 0, warnings = 1 }, prose-inflation = { errors = 6, score = 0.0, suggestions = 0, warnings = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 }, score = 0.0, suggestions = 0, warnings = 3 } }
 
@@ -37827,6 +37827,6 @@ run = { group = "prose:mdx", summary = { categories = { orwell = { errors = 3, s
 input = "format-rst"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, and the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
 approved_by = "lead"
 run = { group = "prose:rst", summary = { categories = { orwell = { errors = 3, score = 40.0, suggestions = 0 }, prose-craft = { findings = 2, per_100_words = 4.878, score = 80.0, warnings = 2 }, prose-discipline = { score = 90.0, suggestions = 0, warnings = 1 }, prose-inflation = { errors = 6, score = 0.0, suggestions = 0, warnings = 0 } }, errors = 10, findings = 13, per_100_words = 31.707, prose = { findings = 13, errors = 10, warnings = 3, per_100_words = 31.707 }, score = 0.0, suggestions = 0, warnings = 3 } }

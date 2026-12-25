@@ -1479,6 +1479,50 @@ def test_derive_reads_the_reviewed_deltas_only_and_rewrites_the_derived_ones(
     assert sorted(p.name for p in tmp_path.iterdir()) == ["deltas.toml"]
 
 
+def _derive_with(monkeypatch, tmp_path, derived_rows):
+    path = _deltas_copy(monkeypatch, tmp_path)
+    base = tomllib.loads(path.read_text(encoding="utf-8"))["delta"]
+    monkeypatch.setattr(golden, "derived_deltas", lambda candidate, reviewed: derived_rows)
+    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
+    return base, tomllib.loads(path.read_text(encoding="utf-8"))["delta"]
+
+
+def test_derive_cites_no_ruling_for_an_unrelated_score_or_gate_change(monkeypatch, tmp_path):
+    # A score and a gate change that no reviewed delta supports: derive cannot approve them.
+    rows = [
+        ("issue-254", "normal", {"document": {"score": 12.5}}),
+        ("issue-254", "strict", {"document": {"gate": {"passed": False, "reasons": ["x"]}}}),
+    ]
+    base, head = _derive_with(monkeypatch, tmp_path, rows)
+    missing = golden.uncited_deltas(base, head)
+    assert [(d["input"], d["profile"], d["document"]) for d in missing] == [
+        (input_id, profile, delta["document"]) for input_id, profile, delta in rows
+    ]
+
+
+def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(monkeypatch, tmp_path):
+    # A reviewer writes the ruling into a derived delta's reason; a rerun with the same
+    # values keeps it, and a rerun that moves the values drops it.
+    row = ("issue-254", "normal", {"document": {"score": 12.5}})
+    _ = _derive_with(monkeypatch, tmp_path, [row])
+    text = golden.DELTAS_TOML.read_text(encoding="utf-8")
+    reviewed = "Reviewed move (lead ruling 2026-12-25)."
+    golden.DELTAS_TOML.write_text(
+        text.replace(golden.toml_value(golden.DERIVED_REASON), golden.toml_value(reviewed)),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(golden, "derived_deltas", lambda candidate, reviewed: [row])
+    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
+    kept = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+    assert kept[-1]["reason"] == reviewed
+    moved = ("issue-254", "normal", {"document": {"score": 13.0}})
+    monkeypatch.setattr(golden, "derived_deltas", lambda candidate, reviewed: [moved])
+    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
+    after = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+    assert after[-1]["reason"] == golden.DERIVED_REASON
+    assert golden.RULING_CITATION not in golden.DERIVED_REASON
+
+
 # --- flavor isolation through compare ---------------------------------------
 
 

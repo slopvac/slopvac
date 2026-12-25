@@ -1339,18 +1339,36 @@ DERIVED_MARKER = (
 )
 DERIVED_REASON = (
     "Derived by `golden.py derive` from the candidate: the counts, scores, gates, "
-    "unchecked notes and exit status that the rule and finding deltas above move, and "
-    "the removal of the locale spelling rule (rule 134, owner rule review 2026-12-25, "
-    "lead ruling 2026-12-25)."
+    "unchecked notes and exit status that the rule and finding deltas above move."
 )
 
 
 # What the reason of a delta that a change adds or alters must cite: the approval.
 RULING_CITATION = "lead ruling"
 
-def _derived_reason(profile: str, input_id: str, delta: dict, reviewed: list[dict]) -> str:
-    """The reason of a derived `policy` delta: the ruling that moves it, when one does."""
-    return DERIVED_REASON
+# The keys of a derived delta that name it rather than state the values it moves.
+DERIVED_META_KEYS = frozenset({"input", "profile", "kind", "reason", "approved_by", "modes"})
+
+
+def _derived_key(input_id: str, profile: str, values: dict) -> str:
+    """The identity of a derived delta: where it applies and the values it moves."""
+    body = {k: v for k, v in values.items() if k not in DERIVED_META_KEYS}
+    return json.dumps([input_id, profile, body], sort_keys=True)
+
+
+def _reviewed_reasons(derived: list[dict]) -> dict[str, str]:
+    """The reasons a reviewer wrote into derived deltas, keyed by the values they move.
+
+    ``derive`` writes ``DERIVED_REASON``, which cites no ruling. A reviewer who approves a
+    derived delta replaces its reason with one that cites the ruling. A rerun keeps that
+    reason only while the delta moves the same values, so a new or changed delta always
+    starts uncited and ``uncited_deltas`` reports it.
+    """
+    return {
+        _derived_key(d["input"], d["profile"], d): d["reason"]
+        for d in derived
+        if d.get("reason") != DERIVED_REASON
+    }
 
 
 def uncited_deltas(
@@ -1459,26 +1477,25 @@ def cmd_derive(args: argparse.Namespace) -> int:
     """Rewrite the derived document deltas from the candidate output.
 
     Everything below ``DERIVED_MARKER`` in deltas.toml is replaced. The rest of the
-    file is the reviewed input, so a rerun after a rule delta changes starts over.
+    file is the reviewed input, so a rerun after a rule delta changes starts over. A derived
+    delta gets ``DERIVED_REASON``, which cites no ruling, unless the file held one that moves
+    the same values with a reason a reviewer wrote (``_reviewed_reasons``).
     The `policy` deltas come from the 3.0 default styles. The replacement is rendered in memory and
     swapped in atomically, so a failed candidate run leaves the file as it was.
     """
-    head = DELTAS_TOML.read_text(encoding="utf-8").split(f"\n{DERIVED_MARKER}\n")[0]
+    text = DELTAS_TOML.read_text(encoding="utf-8")
+    head = text.split(f"\n{DERIVED_MARKER}\n")[0]
     reviewed = tomllib.loads(head).get("delta", [])
+    kept = _reviewed_reasons(tomllib.loads(text).get("delta", [])[len(reviewed) :])
     lines = [head.rstrip("\n"), "", DERIVED_MARKER]
-    derived = [
-        (i, p, d, _derived_reason(p, i, d, reviewed), None)
-        for i, p, d in derived_deltas(args.candidate, reviewed)
-    ]
-    for input_id, profile, delta, reason, modes in derived:
+    for input_id, profile, delta in derived_deltas(args.candidate, reviewed):
         delta = {k: v for k, v in delta.items() if v != {}}
         if not delta:
             continue
+        reason = kept.get(_derived_key(input_id, profile, delta), DERIVED_REASON)
         lines += ["", "[[delta]]", f'input = "{input_id}"', f'profile = "{profile}"']
         lines += ['kind = "document"', f"reason = {toml_value(reason)}"]
         lines += ['approved_by = "lead"']
-        if modes:
-            lines += [f"modes = {toml_value(modes)}"]
         lines += [f"{k} = {toml_value(v)}" for k, v in delta.items()]
     write_atomically(DELTAS_TOML, "\n".join(lines) + "\n")
     return 0
