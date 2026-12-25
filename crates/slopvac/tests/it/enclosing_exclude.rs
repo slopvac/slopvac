@@ -109,3 +109,19 @@ fn a_root_exclude_reaches_past_a_malformed_config_between() {
     let named = report(dir.path(), "sub/deep/e.md");
     assert_named_excluded(&named, "sub/deep/e.md");
 }
+
+/// A nested config linked from outside the repository has its root outside it, but its
+/// documents sit under the root config, whose `exclude` still drops them.
+#[cfg(unix)]
+#[test]
+fn a_root_exclude_reaches_a_nested_config_linked_from_outside() {
+    let dir = project("schema_version = 3\n");
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    let link = dir.path().join("sub/slopvac.toml");
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("slopvac.toml"), &link).unwrap();
+    assert_eq!(linted(dir.path()), ["a.md"]);
+    let named = report(dir.path(), "sub/e.md");
+    assert_named_excluded(&named, "sub/e.md");
+}

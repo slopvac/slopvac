@@ -591,6 +591,29 @@ fn terms_suggest_skips_a_broken_config_that_the_enclosing_one_excludes() {
     assert_eq!(terms, ["Zephyrix"], "{rows:?}");
 }
 
+/// A nested config linked from outside the repository has its root there, but its files sit
+/// under the enclosing config, whose `exclude` still drops them, as in `lint`.
+#[cfg(unix)]
+#[test]
+fn terms_suggest_skips_a_file_under_a_linked_config_that_the_enclosing_one_excludes() {
+    let dir = nested_project();
+    let outside = tempfile::tempdir().expect("outside");
+    fs::write(
+        dir.path().join("docs/slopvac.toml"),
+        "schema_version = 3\nexclude = [\"sub/**\"]\n",
+    )
+    .expect("config");
+    fs::write(outside.path().join("slopvac.toml"), "schema_version = 3\n").expect("linked");
+    std::os::unix::fs::symlink(
+        outside.path().join("slopvac.toml"),
+        dir.path().join("docs/sub/slopvac.toml"),
+    )
+    .expect("link");
+    let rows = suggest_rows(dir.path(), &["docs"]);
+    let terms: Vec<&str> = rows.iter().map(|r| r.term.as_str()).collect();
+    assert_eq!(terms, ["Zephyrix"], "{rows:?}");
+}
+
 /// Operands that overlap read each file once, so the counts of `suggest docs docs/sub` and of a
 /// file named twice are those of `suggest docs`.
 #[test]

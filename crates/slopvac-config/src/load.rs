@@ -245,18 +245,20 @@ impl LoadedConfig {
 
     /// The `exclude` pattern, as a config states it, that puts `rel` outside the lint run, or
     /// `None` when none does. The config itself is asked first, then each enclosing config,
-    /// nearest first: an enclosing exclusion cannot be undone from below. A path outside the
-    /// root is never excluded.
+    /// nearest first: an enclosing exclusion cannot be undone from below. This config never
+    /// excludes a path outside its root, but an enclosing config still matches it by its
+    /// absolute path: a nested config linked from outside the repository has its root there,
+    /// while its documents sit under the enclosing configs.
     #[must_use]
     pub fn excluded_by(&self, rel: &Path) -> Option<String> {
-        if !is_under_root(rel) {
-            return None;
-        }
-        let hit = |matcher: &Gitignore, rel: &Path| match matcher
-            .matched_path_or_any_parents(rel, false)
-        {
-            ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
-            _ => None,
+        let hit = |matcher: &Gitignore, rel: &Path| {
+            if !is_under_root(rel) {
+                return None;
+            }
+            match matcher.matched_path_or_any_parents(rel, false) {
+                ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
+                _ => None,
+            }
         };
         hit(&self.exclude, rel).or_else(|| {
             let absolute = self.root.join(rel);
@@ -276,8 +278,8 @@ impl LoadedConfig {
     }
 
     /// Whether `rel`, a path relative to the project root, is outside the lint run, by this
-    /// config's `exclude` or by that of an enclosing config. A path outside the root is never
-    /// excluded.
+    /// config's `exclude` or by that of an enclosing config, as [`LoadedConfig::excluded_by`]
+    /// decides it.
     #[must_use]
     pub fn is_excluded(&self, rel: &Path) -> bool {
         self.excluded_by(rel).is_some()
