@@ -228,35 +228,7 @@ impl TermsDoc {
             ));
         }
         match self.doc.get_mut("terms") {
-            Some(Item::Value(Value::Array(a))) => {
-                let mut t = InlineTable::new();
-                for (k, v) in fields(entry) {
-                    t.insert(k, v);
-                }
-                let indent = multiline_indent(a);
-                if !a.trailing_comma() {
-                    end_after_last(a);
-                }
-                let carried = take_line_end(a);
-                a.push(t);
-                let at = a.len() - 1;
-                match indent {
-                    Some(indent) => {
-                        if let Some(v) = a.get_mut(at) {
-                            v.decor_mut().set_prefix(format!("{carried}\n{indent}"));
-                            v.decor_mut().set_suffix("");
-                        }
-                    }
-                    None => {
-                        if let Some(v) = a.get_mut(at)
-                            && !carried.is_empty()
-                        {
-                            v.decor_mut().set_prefix(format!("{carried}\n  "));
-                        }
-                        tidy(a);
-                    }
-                }
-            }
+            Some(Item::Value(Value::Array(a))) => push_inline(a, entry),
             Some(Item::ArrayOfTables(tables)) => tables.push(Self::table(entry)),
             _ => {
                 let mut tables = ArrayOfTables::new();
@@ -305,6 +277,36 @@ impl TermsDoc {
             }
             _ => false,
         }
+    }
+}
+
+/// Push `entry` to an inline `terms` array on a line of its own. An array that is already one
+/// entry per line keeps its layout and the new line copies the last entry's indent; a one-line
+/// array is laid out one entry per line. A comment that ends the last entry's line stays there.
+fn push_inline(a: &mut Array, entry: &TermEntry) {
+    let mut t = InlineTable::new();
+    for (k, v) in fields(entry) {
+        t.insert(k, v);
+    }
+    let indent = multiline_indent(a);
+    if !a.trailing_comma() {
+        end_after_last(a);
+    }
+    let carried = take_line_end(a);
+    a.push(t);
+    let at = a.len() - 1;
+    if let Some(indent) = indent {
+        if let Some(v) = a.get_mut(at) {
+            v.decor_mut().set_prefix(format!("{carried}\n{indent}"));
+            v.decor_mut().set_suffix("");
+        }
+    } else {
+        if let Some(v) = a.get_mut(at)
+            && !carried.is_empty()
+        {
+            v.decor_mut().set_prefix(format!("{carried}\n  "));
+        }
+        tidy(a);
     }
 }
 
