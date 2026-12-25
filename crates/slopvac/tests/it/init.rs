@@ -392,6 +392,65 @@ fn a_refusal_by_a_later_harness_leaves_the_config_and_every_steering_file_unwrit
     );
 }
 
+/// Every entry under `root` with its type and contents: a file's bytes, a link's target, and
+/// a directory with no entries as its own row, so a leftover temporary file or empty
+/// directory shows.
+fn tree(root: &Path) -> Vec<(String, &'static str, Vec<u8>)> {
+    fn walk(dir: &Path, root: &Path, out: &mut Vec<(String, &'static str, Vec<u8>)>) {
+        let mut entries: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap()).collect();
+        entries.sort_by_key(fs::DirEntry::file_name);
+        for e in entries {
+            let rel = e.path().strip_prefix(root).unwrap().display().to_string();
+            let meta = fs::symlink_metadata(e.path()).unwrap();
+            if meta.is_dir() {
+                out.push((rel, "dir", Vec::new()));
+                walk(&e.path(), root, out);
+            } else if meta.is_symlink() {
+                let to = fs::read_link(e.path()).unwrap();
+                out.push((rel, "link", to.display().to_string().into_bytes()));
+            } else {
+                out.push((rel, "file", fs::read(e.path()).unwrap()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(root, root, &mut out);
+    out
+}
+
+#[test]
+fn a_config_path_where_a_harness_needs_a_directory_is_refused_before_any_write() {
+    // The second case puts the project in a directory that does not exist yet.
+    for path in [".omp", "new/.omp"] {
+        let work = tempfile::tempdir().unwrap();
+        fs::write(work.path().join("README.md"), "# x\n").unwrap();
+        let before = tree(work.path());
+        slopvac(work.path())
+            .args(["init", "--path", path, "--harness", "agents", "--harness", "omp"])
+            .assert()
+            .code(2)
+            .stdout("")
+            .stderr(format!(
+                "error[usage]: {path} cannot be a file: harness omp writes {path}/AGENTS.md under it.\n"
+            ));
+        assert_eq!(tree(work.path()), before, "{path}");
+    }
+}
+
+#[test]
+fn a_config_path_that_a_harness_writes_is_refused_before_any_write() {
+    let work = tempfile::tempdir().unwrap();
+    fs::write(work.path().join("README.md"), "# x\n").unwrap();
+    let before = tree(work.path());
+    slopvac(work.path())
+        .args(["init", "--path", "AGENTS.md", "--harness", "agents"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr("error[usage]: --path AGENTS.md is a file that harness agents writes.\n");
+    assert_eq!(tree(work.path()), before);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_setup_error_under_a_symlinked_run_root_is_not_reported_as_external() {

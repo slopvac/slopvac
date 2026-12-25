@@ -317,19 +317,8 @@ fn list(project: &Project) -> Result<Outcome, AgentsError> {
 }
 
 fn plan(opts: &Options) -> Result<Plan, AgentsError> {
-    let name = opts
-        .harness
-        .as_deref()
-        .ok_or_else(|| usage(AgentsPhrase::HarnessRequired.as_static()))?;
-    let harness = harness::find(name).ok_or_else(|| {
-        usage(
-            AgentsText::HarnessUnknown {
-                name: quoted(name),
-                choices: harness::names().join(", "),
-            }
-            .to_string(),
-        )
-    })?;
+    let harness = chosen(opts)?;
+    let name = harness.name;
     if opts.check && opts.remove {
         return Err(usage(AgentsPhrase::CheckRemove.as_static()));
     }
@@ -376,6 +365,23 @@ fn plan(opts: &Options) -> Result<Plan, AgentsError> {
             .map(|fmt| content::reviewer_agent(fmt, model)),
         reviewer_model_unset: opts.agent && model.is_none(),
         harness,
+    })
+}
+
+/// The harness `opts` names, or the usage error for a missing or unknown one.
+fn chosen(opts: &Options) -> Result<Harness, AgentsError> {
+    let name = opts
+        .harness
+        .as_deref()
+        .ok_or_else(|| usage(AgentsPhrase::HarnessRequired.as_static()))?;
+    harness::find(name).ok_or_else(|| {
+        usage(
+            AgentsText::HarnessUnknown {
+                name: quoted(name),
+                choices: harness::names().join(", "),
+            }
+            .to_string(),
+        )
     })
 }
 
@@ -786,14 +792,33 @@ pub fn install_keeping_unrequested(opts: &Options) -> Result<Outcome, AgentsErro
 }
 
 /// Run every check [`install_keeping_unrequested`] makes before its first write, and write
-/// nothing. `slopvac init` runs it for every harness before it publishes any file, so a
-/// later harness's refusal leaves nothing behind.
+/// nothing. Return the project-relative files the install writes or deletes, steering file
+/// first. `slopvac init` runs it for every harness and checks those files with its config
+/// path as one set before it publishes any file, so a refusal that the tree as it stands, or
+/// the layout of the planned files, predicts leaves nothing behind. A change by another
+/// writer after this check can still fail a later write, and the files written before it stay.
 ///
 /// # Errors
 /// As [`install_keeping_unrequested`], for the refusals that precede a write.
-pub fn preflight_keeping_unrequested(opts: &Options) -> Result<(), AgentsError> {
+pub fn preflight_keeping_unrequested(opts: &Options) -> Result<Vec<PathBuf>, AgentsError> {
     if opts.list || opts.remove || opts.check {
         return Err(usage(AgentsPhrase::InstallFlags.as_static()));
     }
-    preflight_install(&plan(opts)?, Unrequested::Keep).map(drop)
+    if !opts.root.is_dir() {
+        // A project that does not exist yet holds nothing to refuse, and no override.
+        let h = chosen(opts)?;
+        let skill = h.skill_path()?.filter(|_| !opts.no_skill);
+        let agent = h.agent_path()?.filter(|_| opts.agent);
+        return Ok(std::iter::once(h.default_steering_path()?)
+            .chain(skill)
+            .chain(agent)
+            .collect());
+    }
+    let p = plan(opts)?;
+    let (skill, agent) = preflight_install(&p, Unrequested::Keep)?;
+    Ok(std::iter::once(&p.steering)
+        .chain(skill)
+        .chain(agent)
+        .cloned()
+        .collect())
 }

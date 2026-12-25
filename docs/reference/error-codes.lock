@@ -163,10 +163,12 @@ cli-help-rules-category text
 cli-help-rules-genre text
 cli-help-rules-include-excluded text
 cli-help-rules-kind text
+cli-init-config-is-harness-file text
 cli-init-directory-path text
 cli-init-harnesses text
 cli-init-house-style text
 cli-init-kept text
+cli-init-layout-conflict text
 cli-init-next text
 cli-init-output-failed text
 cli-init-skip-agents-conflict text

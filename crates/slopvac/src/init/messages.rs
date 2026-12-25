@@ -51,6 +51,29 @@ pub(super) enum InitText {
     #[code("cli-init-skip-agents-conflict")]
     #[text("--skip-agents writes no steering; drop --harness and --no-skills.")]
     SkipAgentsConflict,
+    /// The config file is a file that a harness writes.
+    #[code("cli-init-config-is-harness-file")]
+    #[text("--path {path} is a file that harness {harness} writes.")]
+    ConfigIsHarnessFile {
+        /// The config path, as shown to the user.
+        #[display_path]
+        path: String,
+        /// The harness that writes it.
+        harness: String,
+    },
+    /// A file that init writes is a directory that a harness writes into.
+    #[code("cli-init-layout-conflict")]
+    #[text("{path} cannot be a file: harness {harness} writes {target} under it.")]
+    LayoutConflict {
+        /// The file, as shown to the user.
+        #[display_path]
+        path: String,
+        /// The harness that writes under it.
+        harness: String,
+        /// The file that harness writes, as shown to the user.
+        #[display_path]
+        target: String,
+    },
     /// The config file could not be written.
     #[code("cli-init-write-failed")]
     #[text("{path}: cannot write: {kind}")]

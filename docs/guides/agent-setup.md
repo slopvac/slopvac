@@ -25,6 +25,8 @@ The recorded run below checks, installs and removes the steering for `claude`, a
 
 You do not always need to run setup yourself. `slopvac init` runs the same setup for the default harness when it creates a project config. Add `--harness <name>` to set up another harness instead, or `--skip-agents` to skip the steering.
 
+`slopvac init` checks every chosen harness, and the config path together with every file the harnesses write, before it writes anything. A refusal at that point leaves the project as it was. Examples are `--path .omp` with `--harness omp`, which needs `.omp` as a directory, and `--path AGENTS.md` with `--harness agents`, which writes that file. Names that differ only in case count as one, so the check holds on a filesystem that ignores case. Another process that changes the project after those checks can still make a later write fail. The config and the files written before that failure then stay, and `init` does not roll them back.
+
 ## Set up a harness from a plugin recipe
 
 A plugin recipe supports a harness that slopvac does not ship. The recipe plans the files for that harness, and slopvac writes them only when you ask it to. Follow these steps:
