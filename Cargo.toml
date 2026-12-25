@@ -110,7 +110,7 @@ quick-xml = { version = "0.42", default-features = false }
 quote = "1"
 rayon = "1.11"
 regex = "1"
-roxmltree = "0.21"
+roxmltree = "0.21.2"
 rstest = "0.28"
 rustix = { version = "1", default-features = false, features = [
   "std",
@@ -166,7 +166,7 @@ syn = "3"
 tar = { version = "0.4", default-features = false }
 tempfile = "3"
 thiserror = "2"
-toml = "1"
+toml = "1.2.1"
 toml_edit = "0.25"
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", default-features = false, features = [
