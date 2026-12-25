@@ -27,7 +27,7 @@ use crate::errors::CliError;
 use crate::output::PluginFormat;
 use crate::plugin_fixers::{Fixers, PluginFixer};
 use crate::plugin_hooks::{PluginScorer, PluginTagger};
-use crate::plugin_host::{self, PluginHost, Reporter, Route, RouteKind};
+use crate::plugin_host::{self, ExpectedLaunch, PluginHost, Reporter, Route, RouteKind};
 
 /// The plugin id that names a built-in extractor in a mapping. It is reserved for the
 /// built-in plugin, so no synced plugin takes it.
@@ -313,7 +313,7 @@ impl Routing {
         packs: Option<&Packs>,
         map: &FormatMap,
         purpose: Purpose,
-        preflight: &dyn Fn(&str) -> Result<(), CliError>,
+        preflight: &dyn Fn(&str) -> Result<ExpectedLaunch, CliError>,
     ) -> Result<Self, CliError> {
         let claims = claims(packs);
         let mut routing = Self::default();
@@ -514,7 +514,7 @@ fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
 /// The first preflight refusal, in plugin order.
 fn hosts(
     map: &FormatMap,
-    preflight: &dyn Fn(&str) -> Result<(), CliError>,
+    preflight: &dyn Fn(&str) -> Result<ExpectedLaunch, CliError>,
 ) -> Result<BTreeMap<String, Arc<PluginHost>>, CliError> {
     let mut routed: BTreeMap<String, Vec<(slopvac_plugins::HookKind, String)>> = BTreeMap::new();
     let every = map.routes();
@@ -529,8 +529,14 @@ fn hosts(
     }
     let mut hosts = BTreeMap::new();
     for (plugin, hooks) in routed {
-        preflight(&plugin)?;
-        let host = PluginHost::for_plugin(plugin.clone(), hooks, map.config.clone(), map.offline);
+        let expected = preflight(&plugin)?;
+        let host = PluginHost::for_plugin(
+            plugin.clone(),
+            hooks,
+            map.config.clone(),
+            map.offline,
+            expected,
+        );
         hosts.insert(plugin, Arc::new(host));
     }
     Ok(hosts)
@@ -650,10 +656,12 @@ mod tests {
     }
 
     /// A preflight that passes and records the plugins it saw.
-    fn passing(seen: &RefCell<Vec<String>>) -> impl Fn(&str) -> Result<(), CliError> + '_ {
+    fn passing(
+        seen: &RefCell<Vec<String>>,
+    ) -> impl Fn(&str) -> Result<ExpectedLaunch, CliError> + '_ {
         move |plugin| {
             seen.borrow_mut().push(plugin.to_owned());
-            Ok(())
+            Ok(ExpectedLaunch::unstarted(plugin))
         }
     }
 

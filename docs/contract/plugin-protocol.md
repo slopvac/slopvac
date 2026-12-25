@@ -472,6 +472,8 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 | `trust-key-mismatch` | The trust records were made under another key than the store's. |
 | `trust-key-unusable` | The trust key file is not private to the user or does not hold a key. |
 | `plugin-hash-mismatch` | The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check. |
+| `plugin-lock-changed` | The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. |
+| `plugin-launch-changed` | The trust hash of the prepared launch differs from the one the run checked before it linted: the program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between. |
 | `plugin-not-code` | A command that would start a plugin process named a data plugin, which runs no code. |
 | `plugin-timeout` | A timer in section 6.3 expired. |
 | `plugin-exited` | The process ended with requests pending. |

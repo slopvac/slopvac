@@ -167,6 +167,14 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
         "The installed tree hash, which covers paths and executable flags, differs from the hash that trust recorded. The same code covers a tree snapshot or verification that does not succeed (an unreadable root or directory, or a refused entry), a mismatched launch directory, and a failed managed Python environment check.",
     ),
     HostCode::new(
+        "plugin-lock-changed",
+        "The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between.",
+    ),
+    HostCode::new(
+        "plugin-launch-changed",
+        "The trust hash of the prepared launch differs from the one the run checked before it linted: the program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.",
+    ),
+    HostCode::new(
         "plugin-not-code",
         "A command that would start a plugin process named a data plugin, which runs no code.",
     ),

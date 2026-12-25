@@ -205,6 +205,43 @@ fn a_trusted_plugin_passes_the_gate() {
     g.check(&spec).unwrap();
 }
 
+/// A launch pinned to its preflight hash spawns only as that launch. Both launches are trusted,
+/// so only the pin tells them apart.
+#[test]
+fn a_pinned_launch_with_another_trusted_hash_is_refused_as_changed() {
+    let s = Scratch::new("pinned");
+    let vp = install(&s, "1.0.0", "");
+    let spec = spec_for(&vp, decl());
+    let mut other = spec.clone();
+    other.args.push("--extra".into());
+    let g = gate(&s, &vp);
+    trust(&g, &vp, &spec);
+    trust(&g, &vp, &other);
+    let pin = hash_of(&g, &vp, &spec);
+    let g = gate(&s, &vp).with_expected_launch(&vp.name, pin);
+
+    let err = g.check(&other).unwrap_err();
+
+    assert!(matches!(err, PluginError::LaunchChanged(_)), "{err:?}");
+    assert_eq!(err.slopvac_code(), "plugin-launch-changed");
+    g.check(&spec).unwrap();
+}
+
+/// The pin does not replace the fresh trust answer of the spawn: a launch that matches its pin
+/// but lost its trust since the preflight is still refused as untrusted.
+#[test]
+fn a_pinned_launch_that_lost_its_trust_is_refused_as_untrusted() {
+    let s = Scratch::new("pinned-untrusted");
+    let vp = install(&s, "1.0.0", "");
+    let spec = spec_for(&vp, decl());
+    let pin = hash_of(&gate(&s, &vp), &vp, &spec);
+    let g = gate(&s, &vp).with_expected_launch(&vp.name, pin);
+
+    let err = g.check(&spec).unwrap_err();
+
+    assert!(matches!(err, PluginError::Untrusted(_)), "{err:?}");
+}
+
 #[test]
 fn tm9_an_update_with_a_changed_declaration_needs_new_trust_and_shows_the_diff() {
     let s = Scratch::new("tm9");

@@ -62,6 +62,24 @@ pub(crate) enum HostMessage {
         /// Plugin name, escaped.
         plugin: String,
     },
+    /// The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between.
+    #[code("plugin-lock-changed")]
+    #[message(
+        "the lock entry of plugin {plugin} changed after the run checked it; run the command again"
+    )]
+    LockChanged {
+        /// Plugin name, escaped.
+        plugin: String,
+    },
+    /// The trust hash of the prepared launch differs from the one the run checked before it linted: the program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between.
+    #[code("plugin-launch-changed")]
+    #[message(
+        "the launch of plugin {plugin} changed after the run checked it; run the command again"
+    )]
+    LaunchChanged {
+        /// Plugin name, escaped.
+        plugin: String,
+    },
     /// A timer of the protocol expired.
     #[code("plugin-timeout")]
     #[message("plugin {plugin} timed out: {what}")]
@@ -1122,6 +1140,20 @@ pub(crate) fn trust_key_mismatch(plugin: &str) -> String {
 
 pub(crate) fn trust_key_unusable(plugin: &str) -> String {
     HostMessage::TrustKeyUnusable {
+        plugin: esc(plugin),
+    }
+    .to_string()
+}
+
+pub(crate) fn lock_changed(plugin: &str) -> String {
+    HostMessage::LockChanged {
+        plugin: esc(plugin),
+    }
+    .to_string()
+}
+
+pub(crate) fn launch_changed(plugin: &str) -> String {
+    HostMessage::LaunchChanged {
         plugin: esc(plugin),
     }
     .to_string()

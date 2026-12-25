@@ -1298,12 +1298,28 @@
       "summary": "`plugins new --kind` names a kind that `new` cannot create yet."
     },
     {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-launch-changed",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The trust hash of the prepared launch differs from the one the run checked before it linted: the program, its arguments, the managed environment, the tree location, `PATH` or a committed environment variable changed in between."
+    },
+    {
       "catalog": "plugin authoring",
       "code": "plugin-layer-refused",
       "kind": "error",
       "retired": false,
       "source": "AuthorText",
       "summary": "The pack layer breaks a rule that sync applies when it extracts an artifact."
+    },
+    {
+      "catalog": "slopvac-plugins",
+      "code": "plugin-lock-changed",
+      "kind": "error",
+      "retired": false,
+      "source": "HostMessage",
+      "summary": "The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between."
     },
     {
       "catalog": "slopvac-plugin-loader",

@@ -1203,6 +1203,7 @@ plugin-input-scan-limit error
 plugin-invalid error
 plugin-key-id-invalid error
 plugin-kind-unsupported error
+plugin-launch-changed error
 plugin-layer-refused error
 plugin-loader-command-unsafe text
 plugin-loader-manifest-invalid text
@@ -1210,6 +1211,7 @@ plugin-loader-manifest-unreadable text
 plugin-loader-not-code text
 plugin-loader-phrase-source-invalid text
 plugin-loader-phrase-source-unusable text
+plugin-lock-changed error
 plugin-manifest-mismatch error
 plugin-manifest-schema-version text
 plugin-name-ambiguous error
