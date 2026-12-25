@@ -95,10 +95,7 @@ pub(crate) fn migrate_config_in(
 ) -> Result<Rewrite, Error> {
     nesting::check(text).map_err(|refusal| match refusal {
         Refusal::TooDeep(e) => Error::Dropped(vec![e.dropped(file, TABLES_KEY)]),
-        Refusal::Invalid(e) => Error::Parse {
-            file: file.to_owned(),
-            message: e.to_string(),
-        },
+        Refusal::Invalid(e) => Error::toml(file, text, &e),
         Refusal::ParserFailed => Error::Parse {
             file: file.to_owned(),
             message: MigratePhrase::ParserFailed.as_static().to_owned(),
@@ -111,10 +108,7 @@ pub(crate) fn migrate_config_in(
     let lines = Lines { own: &own, outer };
     let mut doc: DocumentMut = text
         .parse()
-        .map_err(|e: toml_edit::TomlError| Error::Parse {
-            file: file.to_owned(),
-            message: e.to_string(),
-        })?;
+        .map_err(|e: toml_edit::TomlError| Error::toml(file, text, &e))?;
     if !is_legacy(text, file)? {
         return Err(Error::AlreadyMigrated {
             file: file.to_owned(),
@@ -292,7 +286,11 @@ impl Bounds {
                 e.dropped(&self.shown(file), TABLES_KEY),
             ]))),
             // The loader would parse what `toml_edit` refused, so it gets no text.
-            Err(Refusal::Invalid(e)) => Err(Ok(std::io::Error::other(e.to_string()))),
+            Err(Refusal::Invalid(e)) => Err(Ok(std::io::Error::other(crate::parse_detail(
+                &text,
+                e.span(),
+                e.message(),
+            )))),
             Err(Refusal::ParserFailed) => Err(Ok(std::io::Error::other(
                 MigratePhrase::ParserFailed.as_static(),
             ))),
@@ -531,10 +529,8 @@ impl Presets for NoPacks {
 /// agree. A file the gate refuses as 2.x needs the step. A file it accepts, or one from a
 /// newer slopvac, needs none.
 fn is_legacy(text: &str, file: &str) -> Result<bool, Error> {
-    let root = slopvac_config::tree::parse_toml(text).map_err(|e| Error::Parse {
-        file: file.to_owned(),
-        message: e.message,
-    })?;
+    let root = slopvac_config::tree::parse_toml(text)
+        .map_err(|e| Error::parse(file, text, e.span, &e.message))?;
     // The version gate leaves a non-integer to the schema, so a value like `"3"` would pass
     // for migrated. Refuse it here, with its line.
     if let Some(entry) = root.entry("schema_version")

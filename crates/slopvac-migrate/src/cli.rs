@@ -144,7 +144,7 @@ pub fn execute(
         .get_one::<PathBuf>("path")
         .cloned()
         .unwrap_or_else(|| PathBuf::from("."));
-    let result = if matches.get_one::<String>("format").map(String::as_str) == Some("json") {
+    let result = if is_json(matches) {
         execute_json(matches, linter, steering, state, out, &root)
     } else {
         execute_in(matches, linter, steering, state, out, &root)
@@ -269,13 +269,7 @@ fn execute_json(
     out: &mut dyn Write,
     root: &Path,
 ) -> Result<(), Error> {
-    let mode = if matches.get_flag("restore") {
-        Mode::Restore
-    } else if matches.get_flag("write") {
-        Mode::Write
-    } else {
-        Mode::Preview
-    };
+    let mode = mode_of(matches);
     let result = json_document(matches, linter, steering, state, root, mode);
     let (doc, outcome) = match result {
         Ok(doc) => (doc, Ok(())),
@@ -304,7 +298,7 @@ fn json_document(
         doc.kept = done
             .kept
             .iter()
-            .map(|k| sanitize::line(&k.display().to_string()))
+            .map(|k| k.to_string_lossy().into_owned())
             .collect();
         return Ok(doc);
     }
@@ -326,4 +320,40 @@ fn json_document(
         apply(root, &plan, state)?;
     }
     Ok(doc)
+}
+
+fn is_json(matches: &ArgMatches) -> bool {
+    matches.get_one::<String>("format").map(String::as_str) == Some("json")
+}
+
+fn mode_of(matches: &ArgMatches) -> Mode {
+    if matches.get_flag("restore") {
+        Mode::Restore
+    } else if matches.get_flag("write") {
+        Mode::Write
+    } else {
+        Mode::Preview
+    }
+}
+
+/// Under `--format json`, print on `out` the document of a run that the caller stopped
+/// before [`execute`] could start, such as a per-user cache directory it could not resolve,
+/// with the stable `code` and the unescaped `message` of that failure. Standard output then
+/// holds that document alone, and the caller prints the message on standard error as for
+/// any other failure. Under `--format text` it prints nothing.
+///
+/// # Errors
+/// The failure to write `out`.
+pub fn print_refused(
+    matches: &ArgMatches,
+    code: &str,
+    message: &str,
+    out: &mut dyn Write,
+) -> std::io::Result<()> {
+    if !is_json(matches) {
+        return Ok(());
+    }
+    let doc = Output::refused(mode_of(matches), code, message);
+    let text = serde_json::to_string_pretty(&doc).map_err(std::io::Error::other)?;
+    writeln!(out, "{text}")
 }

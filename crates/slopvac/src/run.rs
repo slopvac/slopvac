@@ -1453,11 +1453,19 @@ fn update_runtime(
 }
 
 fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Result<u8, CliError> {
-    // The rule sets are built on the first lint: `--restore` and an empty plan lint nothing.
-    let linter = crate::migrate_lint::engine_linter()?;
-    // The backup record lives in the per-user cache, outside the project it vouches for.
-    let state = slopvac_fs::cache_dir_with(&|name| env.lookup(name), &std::env::home_dir)
-        .map_err(|e| cache_dir_failed(&IoMessage::dir_failed(&e)))?;
+    let (linter, state) = match migrate_setup(env) {
+        Ok(setup) => setup,
+        Err(e) => {
+            // Under `--format json` standard output still holds one document for the failure.
+            let raw = e.report_message.as_deref().unwrap_or(&e.message);
+            slopvac_migrate::print_refused(m, e.code, raw, out).map_err(|err| {
+                IoMessage::output_failed(&IoMessage::RunOutputFailed {
+                    kind: err.kind().to_string(),
+                })
+            })?;
+            return Err(e);
+        }
+    };
     slopvac_migrate::execute(
         m,
         &linter,
@@ -1467,6 +1475,19 @@ fn migrate(m: &ArgMatches, env: &dyn Env, out: &mut dyn std::io::Write) -> Resul
     )
     .map(|()| exit::PASS)
     .map_err(|e| CliError::from_coded(&e))
+}
+
+/// What `migrate` needs before it reads the project: the engine linter and the per-user
+/// state directory.
+fn migrate_setup(
+    env: &dyn Env,
+) -> Result<(slopvac_migrate::EngineLinter, std::path::PathBuf), CliError> {
+    // The rule sets are built on the first lint: `--restore` and an empty plan lint nothing.
+    let linter = crate::migrate_lint::engine_linter()?;
+    // The backup record lives in the per-user cache, outside the project it vouches for.
+    let state = slopvac_fs::cache_dir_with(&|name| env.lookup(name), &std::env::home_dir)
+        .map_err(|e| cache_dir_failed(&IoMessage::dir_failed(&e)))?;
+    Ok((linter, state))
 }
 
 /// The error for a per-user cache directory that cannot be resolved.

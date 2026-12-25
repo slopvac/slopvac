@@ -271,7 +271,7 @@ pub(crate) fn key_lines(text: &str) -> Result<KeyLines, String> {
         Document::parse(text.to_owned())
     })
     .map_err(|_| MigratePhrase::ParserFailed.as_static().to_owned())?
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| crate::parse_detail(text, e.span(), e.message()))?;
     nesting::check_document(&doc, text).map_err(|_| {
         MigrateText::NestingTooDeep {
             limit: nesting::MAX_DEPTH,

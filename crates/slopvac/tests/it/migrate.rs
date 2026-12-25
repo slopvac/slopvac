@@ -623,3 +623,90 @@ fn lint_selects_exactly_the_documents_migrate_selects() {
     paths.sort_unstable();
     assert_eq!(paths, ["a.md", "docs/b.md", "sub/e.md"], "{report}");
 }
+
+/// The exit code, standard output and standard error of one run.
+type Ran = (Option<i32>, Vec<u8>, String);
+
+/// Run the built `slopvac` with `args`, the update check off and `SLOPVAC_CACHE_DIR` set to
+/// `cache`. Returns the exit code and both outputs.
+fn run_migrate(
+    args: &[&std::ffi::OsStr],
+    cache: &std::ffi::OsStr,
+) -> Result<Ran, Box<dyn std::error::Error>> {
+    use slopvac_fs::fork_fence::FencedCommand as _;
+    let mut cmd = std::process::Command::new(snapbox::cmd::cargo_bin!("slopvac"));
+    cmd.args(args)
+        .current_dir(crate::support::neutral_dir())
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("SLOPVAC_CACHE_DIR", cache);
+    for var in ["SLOPVAC_OFFLINE", "SLOPVAC_LOG", "XDG_CACHE_HOME"] {
+        cmd.env_remove(var);
+    }
+    let out = cmd.output_fenced()?;
+    Ok((
+        out.status.code(),
+        out.stdout,
+        String::from_utf8(out.stderr)?,
+    ))
+}
+
+/// A per-user cache directory that cannot be resolved stops `migrate` before it reads the
+/// project. Under `--format json` standard output still holds one `migrate-output` document
+/// with that failure (policies.md, section 3.2).
+#[cfg(unix)]
+#[test]
+fn json_output_reports_a_setup_failure_as_one_document() -> Result<(), Box<dyn std::error::Error>> {
+    use std::os::unix::ffi::OsStringExt as _;
+    let dir = project("profile = \"strict\"\n");
+    let cache = std::ffi::OsString::from_vec(b"/tmp/\xff".to_vec());
+    let (code, stdout, stderr) = run_migrate(
+        &[
+            "migrate".as_ref(),
+            "--format".as_ref(),
+            "json".as_ref(),
+            dir.path().as_os_str(),
+        ],
+        &cache,
+    )?;
+    assert_eq!(code, Some(2), "{stderr}");
+    let doc: serde_json::Value = serde_json::from_slice(&stdout)?;
+    let errors: Vec<String> = crate::support::published_validator("migrate-output.schema.json")
+        .iter_errors(&doc)
+        .map(|e| e.to_string())
+        .collect();
+    assert_eq!(errors, Vec::<String>::new(), "{doc}");
+    assert_eq!(
+        (&doc["exit"], &doc["mode"], &doc["error"]["code"]),
+        (
+            &serde_json::json!(2),
+            &serde_json::json!("preview"),
+            &serde_json::json!("migrate-io-failed")
+        ),
+        "{doc}"
+    );
+    assert!(stderr.starts_with("error[migrate-io-failed]: "), "{stderr}");
+    assert!(!dir.path().join("slopvac.toml").exists());
+    Ok(())
+}
+
+/// `--format text` is the default: both spellings print the same bytes and exit alike.
+#[test]
+fn the_default_format_is_the_text_report_byte_for_byte() -> Result<(), Box<dyn std::error::Error>> {
+    let dir = project("profile = \"strict\"\n");
+    let cache = tempfile::tempdir()?;
+    let path = dir.path().as_os_str();
+    let default = run_migrate(&["migrate".as_ref(), path], cache.path().as_os_str())?;
+    let text = run_migrate(
+        &[
+            "migrate".as_ref(),
+            "--format".as_ref(),
+            "text".as_ref(),
+            path,
+        ],
+        cache.path().as_os_str(),
+    )?;
+    assert_eq!(default.0, Some(0), "{}", default.2);
+    assert_ne!(default.1.len(), 0);
+    assert_eq!(default, text);
+    Ok(())
+}

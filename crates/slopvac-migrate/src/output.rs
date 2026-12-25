@@ -38,7 +38,8 @@ pub enum FileAction {
 /// One file the migration edits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct FileChange {
-    /// The path, relative to the project root.
+    /// The path, relative to the project root, as the file system spells it. JSON escapes
+    /// its control characters; no terminal escaping changes it.
     pub path: String,
     /// What happens to it.
     pub action: FileAction,
@@ -60,7 +61,8 @@ pub struct RuleCount {
 pub struct Blocker {
     /// The stable code of the blocker.
     pub code: String,
-    /// The file that holds the setting, relative to the project root.
+    /// The file that holds the setting, relative to the project root, as the file system
+    /// spells it.
     pub path: String,
     /// One-based line of the key.
     pub line: usize,
@@ -76,7 +78,8 @@ pub struct Blocker {
 pub struct Failure {
     /// The stable error code.
     pub code: String,
-    /// The message, escaped for a terminal.
+    /// The message, rendered from the message catalog and escaped for a terminal. A parser
+    /// failure gives its line and description, never a line of the file.
     pub message: String,
 }
 
@@ -105,7 +108,8 @@ pub struct Output {
     pub blockers_suppressed: usize,
     /// For `--restore`, how many files are back in their state before the write.
     pub restored: usize,
-    /// For `--restore`, the files left as they are, relative to the project root.
+    /// For `--restore`, the files left as they are, relative to the project root, as the
+    /// file system spells them.
     pub kept: Vec<String>,
     /// The failure that stopped the run, when it is not a blocker.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -155,10 +159,23 @@ impl Output {
             other => {
                 doc.error = Some(Failure {
                     code: other.code().to_owned(),
-                    message: slopvac_sanitize::line(&other.to_string()),
+                    message: slopvac_sanitize::line(&crate::messages::text(other)),
                 });
             }
         }
+        doc
+    }
+
+    /// The document of a run that stopped with `code` before the migration started, exit 2.
+    /// `message` is the unescaped text of the failure.
+    #[must_use]
+    pub fn refused(mode: Mode, code: &str, message: &str) -> Self {
+        let mut doc = Self::new(mode);
+        doc.exit = 2;
+        doc.error = Some(Failure {
+            code: code.to_owned(),
+            message: slopvac_sanitize::line(message),
+        });
         doc
     }
 
@@ -167,7 +184,7 @@ impl Output {
         self.changes = changes
             .iter()
             .map(|c| FileChange {
-                path: slopvac_sanitize::line(&c.path.display().to_string()),
+                path: c.path.to_string_lossy().into_owned(),
                 action: match c.kind {
                     ChangeKind::Write => FileAction::Write,
                     ChangeKind::Delete => FileAction::Delete,
@@ -192,7 +209,7 @@ impl Output {
 fn blocker(code: &str, record: &Dropped) -> Blocker {
     Blocker {
         code: code.to_owned(),
-        path: slopvac_sanitize::line(&record.file),
+        path: record.file.clone(),
         line: record.line,
         key: slopvac_sanitize::line(&record.key),
         reason: slopvac_sanitize::line(&record.reason),

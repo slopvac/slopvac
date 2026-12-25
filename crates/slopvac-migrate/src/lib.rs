@@ -44,7 +44,7 @@ use slopvac_config::Code;
 use crate::messages::{MigrateMessage, MigrateText};
 
 pub use backup::{Point, Restored, apply, apply_hooked, restore, restore_hooked};
-pub use cli::{CliFailure, command, execute, run};
+pub use cli::{CliFailure, command, execute, print_refused, run};
 pub use config::{Layers, LoadRefusal, Rewrite, migrate_config};
 pub use directives::{Found, RemovedId, UnknownId, rewrite_directives};
 pub use guide::{doc as guide_doc, prime_migrate};
@@ -200,6 +200,22 @@ impl fmt::Display for Dropped {
 /// What separates the records of [`Error::Dropped`] in its message: each record on its own
 /// indented line.
 const DROPPED_SEPARATOR: &str = "\n  ";
+
+/// Where the TOML parser stopped in `text` and what it said, for a message: the line of
+/// `span` and the parser's `message`, never a line of `text` itself.
+pub(crate) fn parse_detail(
+    text: &str,
+    span: Option<std::ops::Range<usize>>,
+    message: &str,
+) -> String {
+    MigrateText::ParseAtLine {
+        line: span
+            .map_or(1, |s| crate::config::line_of(text, s.start))
+            .to_string(),
+        message: message.to_owned(),
+    }
+    .to_string()
+}
 
 /// Failures of a migration.
 #[derive(Debug, thiserror::Error)]
@@ -381,6 +397,28 @@ pub enum Error {
 }
 
 impl Error {
+    /// [`Self::Parse`] for `file`, whose `text` the TOML parser refused at `span` with `message`.
+    ///
+    /// The message is the parser's description and the line it stopped at, never the parser's
+    /// rendering of the error, which quotes the offending source line (policies.md, 1.7).
+    #[must_use]
+    pub(crate) fn parse(
+        file: &str,
+        text: &str,
+        span: Option<std::ops::Range<usize>>,
+        message: &str,
+    ) -> Self {
+        Self::Parse {
+            file: file.to_owned(),
+            message: parse_detail(text, span, message),
+        }
+    }
+
+    /// [`Self::parse`] for an error of `toml_edit`.
+    #[must_use]
+    pub(crate) fn toml(file: &str, text: &str, e: &toml_edit::TomlError) -> Self {
+        Self::parse(file, text, e.span(), e.message())
+    }
     /// The stable error code (docs/contract/policies.md, section 3.5).
     ///
     /// The four codes that `slopvac-config` publishes come from its [`Code`]; the others come

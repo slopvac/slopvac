@@ -17,7 +17,7 @@
           "type": "integer"
         },
         "path": {
-          "description": "The file that holds the setting, relative to the project root.",
+          "description": "The file that holds the setting, relative to the project root, as the file system spells it.",
           "type": "string"
         },
         "reason": {
@@ -42,7 +42,7 @@
           "description": "What happens to it."
         },
         "path": {
-          "description": "The path, relative to the project root.",
+          "description": "The path, relative to the project root, as the file system spells it. JSON escapes its control characters; no terminal escaping changes it.",
           "type": "string"
         }
       },
@@ -60,7 +60,7 @@
           "type": "string"
         },
         "message": {
-          "description": "The message, escaped for a terminal.",
+          "description": "The message, rendered from the message catalog and escaped for a terminal. A parser failure gives its line and description, never a line of the file.",
           "type": "string"
         }
       },
@@ -159,7 +159,7 @@
       "type": "array"
     },
     "kept": {
-      "description": "For `--restore`, the files left as they are, relative to the project root.",
+      "description": "For `--restore`, the files left as they are, relative to the project root, as the file system spells them.",
       "items": {
         "type": "string"
       },

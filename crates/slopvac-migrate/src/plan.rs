@@ -800,24 +800,11 @@ fn extract_tool_table(text: &str, file: &str) -> Result<Option<(String, String)>
             file: file.to_owned(),
             message: MigratePhrase::ParserFailed.as_static().to_owned(),
         },
-        Refusal::Invalid(e) => Error::Parse {
-            file: file.to_owned(),
-            message: MigrateText::ParseAtLine {
-                line: e
-                    .span()
-                    .map_or(1, |s| crate::config::line_of(text, s.start))
-                    .to_string(),
-                message: e.message().to_owned(),
-            }
-            .to_string(),
-        },
+        Refusal::Invalid(e) => Error::toml(file, text, &e),
     })?;
     let mut doc: DocumentMut = text
         .parse()
-        .map_err(|e: toml_edit::TomlError| Error::Parse {
-            file: file.to_owned(),
-            message: e.to_string(),
-        })?;
+        .map_err(|e: toml_edit::TomlError| Error::toml(file, text, &e))?;
     Ok(split_tool_table(&mut doc))
 }
 
