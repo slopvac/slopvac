@@ -102,6 +102,8 @@ cli-doctor-line-update-available-upgrade text
 cli-doctor-line-update-current text
 cli-doctor-line-update-none text
 cli-doctor-line-update-off text
+cli-doctor-line-update-off-unresolved text
+cli-doctor-line-update-older text
 cli-doctor-lock-no-data-dir text
 cli-doctor-lock-not-regular text
 cli-doctor-lock-store-unreadable text
