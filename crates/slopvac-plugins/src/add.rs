@@ -14,6 +14,50 @@ pub(crate) enum AppendError {
     NotAList,
 }
 
+thread_local! {
+    static DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether the current thread is inside the contained TOML parse of `plugins add`, so a
+/// panic here is caught and reported as [`AppendError::NotToml`]. A panic hook uses this to
+/// print nothing for it.
+#[must_use]
+pub fn panic_is_contained() -> bool {
+    DEPTH.with(|d| d.get() > 0)
+}
+
+/// Restores the depth on every exit path, including an unwind.
+struct Guard;
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static INJECT_PANIC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Parse `text` as TOML. `toml_edit` can panic on odd input, and the payload can hold the
+/// text, so a panic is dropped and reported like any other text that is not TOML.
+fn parse_contained(text: &str) -> Result<DocumentMut, AppendError> {
+    DEPTH.with(|d| d.set(d.get().saturating_add(1)));
+    let _guard = Guard;
+    let parsed = std::panic::catch_unwind(|| {
+        #[cfg(test)]
+        assert!(
+            !INJECT_PANIC.with(|f| f.replace(false)),
+            "injected panic with secret text at /home/user/x"
+        );
+        text.parse::<DocumentMut>()
+    });
+    parsed
+        .map_err(|_| AppendError::NotToml)?
+        .map_err(|_| AppendError::NotToml)
+}
+
 /// The fields of the new entry, as the config spells them.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NewEntry<'a> {
@@ -26,7 +70,7 @@ pub(crate) struct NewEntry<'a> {
 /// `[[plugins]]` table at its end. A file that writes the list as an inline array keeps that
 /// form and gets one more inline table.
 pub(crate) fn append_entry(text: &str, entry: NewEntry<'_>) -> Result<String, AppendError> {
-    let mut doc: DocumentMut = text.parse().map_err(|_| AppendError::NotToml)?;
+    let mut doc = parse_contained(text)?;
     match doc.get_mut("plugins") {
         None => {
             let mut list = ArrayOfTables::new();
@@ -151,6 +195,18 @@ mod tests {
         let out = append_entry("schema_version = 3", ENTRY).unwrap();
         assert!(out.starts_with("schema_version = 3\n"), "{out}");
         assert!(out.ends_with('\n'));
+    }
+
+    #[test]
+    fn a_parser_panic_is_contained_and_reported_as_not_toml() {
+        INJECT_PANIC.with(|f| f.set(true));
+        assert_eq!(
+            append_entry("schema_version = 3\n", ENTRY),
+            Err(AppendError::NotToml)
+        );
+        assert!(!panic_is_contained());
+        // The injection fired once; the same text parses on the next call.
+        assert!(append_entry("schema_version = 3\n", ENTRY).is_ok());
     }
 
     #[test]

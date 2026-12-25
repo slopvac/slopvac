@@ -30,3 +30,22 @@ fn the_repository_prefix_check_compares_the_canonical_path() {
         fs::canonicalize(top.join("repo/proj/shared/base.toml")).unwrap()
     );
 }
+
+/// A panic in the TOML parser is a parse error with the fixed text and no line, not a panic
+/// out of `migrate_config`.
+#[test]
+fn a_parser_panic_in_migrate_config_is_a_parse_error() {
+    crate::nesting::inject::next_check_panics();
+    let err = migrate_config(
+        "[profile]\nname = \"x\"\n",
+        "slopvac.toml",
+        &RenameTable::bundled(),
+        Options::default(),
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&err, Error::Parse { file, message }
+            if file == "slopvac.toml" && message == "the parser failed on this input"),
+        "{err:?}"
+    );
+}

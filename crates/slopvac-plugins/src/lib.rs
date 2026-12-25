@@ -63,6 +63,7 @@ mod code_totality;
 #[cfg(test)]
 mod protocol_corpus;
 
+pub use add::panic_is_contained;
 pub use api::{DocOutcome, plan_batches};
 pub use budget::{BudgetCaps, RunBudget};
 pub use cli::{

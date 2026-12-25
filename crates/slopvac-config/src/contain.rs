@@ -63,6 +63,16 @@ pub(crate) fn maybe_panic() {
     assert!(!injected, "injected panic with secret text at /home/user/x");
 }
 
+/// Run `f` as a contained region of any caller that parses TOML itself. A panic in it becomes
+/// a [`ParseError`] with a fixed message, no span and `parser_failure` set; the payload is
+/// dropped. While `f` runs on this thread, [`panic_is_contained`] is true.
+///
+/// # Errors
+/// The fixed parser-failure error, when `f` panics.
+pub fn contained<T>(f: impl FnOnce() -> T) -> Result<T, ParseError> {
+    contain(|| Ok(f()))
+}
+
 /// Run `f`. A panic in it becomes a [`ParseError`] with a fixed message and no span.
 pub(crate) fn contain<T>(f: impl FnOnce() -> Result<T, ParseError>) -> Result<T, ParseError> {
     let _guard = Guard::enter();

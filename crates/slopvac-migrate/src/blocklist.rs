@@ -325,6 +325,12 @@ fn rewrite(
                 "entries",
                 MigratePhrase::BlocklistNotToml.as_static().to_owned(),
             ),
+            // The parser panicked, so no line caused it.
+            Refusal::ParserFailed(_) => blocked(
+                1,
+                "entries",
+                MigratePhrase::BlocklistNotToml.as_static().to_owned(),
+            ),
         });
     }
     let Err(refused) = Blocklist::parse(label, format, text) else {

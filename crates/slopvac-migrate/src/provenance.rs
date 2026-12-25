@@ -260,7 +260,18 @@ impl KeyLines {
 /// # Errors
 /// The parser's message when `text` is not valid TOML.
 pub(crate) fn key_lines(text: &str) -> Result<KeyLines, String> {
-    let doc = Document::parse(text.to_owned()).map_err(|e| e.to_string())?;
+    // A parser panic is contained like the one in `nesting::check`: it reports the fixed
+    // message of the failure, which names no line and quotes no text.
+    let doc = slopvac_config::contained(|| {
+        #[cfg(test)]
+        assert!(
+            !nesting::inject::take(),
+            "injected panic with secret text at /home/user/x"
+        );
+        Document::parse(text.to_owned())
+    })
+    .map_err(|e| e.message)?
+    .map_err(|e| e.to_string())?;
     nesting::check_document(&doc, text).map_err(|_| {
         MigrateText::NestingTooDeep {
             limit: nesting::MAX_DEPTH,
@@ -312,6 +323,15 @@ mod tests {
     use super::{KeyPath, key_lines};
     use rstest::rstest;
     use slopvac_config::MAX_CONFIG_BYTES;
+
+    #[test]
+    fn key_lines_contains_a_parser_panic() {
+        crate::nesting::inject::next_check_panics();
+        assert_eq!(
+            key_lines("a = 1\n").err().as_deref(),
+            Some("the parser failed on this input")
+        );
+    }
 
     use super::largest_built;
     use crate::{Error, Options, RenameTable, migrate_config};
