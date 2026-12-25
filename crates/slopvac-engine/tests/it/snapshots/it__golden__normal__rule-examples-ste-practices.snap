@@ -229,20 +229,6 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": 31,
-      "end_line": 25,
-      "fix": null,
-      "line": 25,
-      "matched_text": "Show the user the target, then",
-      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
-      "severity": "warning",
-      "span": {
-        "end": 676,
-        "start": 646
-      }
-    },
-    {
-      "column": 1,
       "end_column": 14,
       "end_line": 27,
       "fix": null,
@@ -379,10 +365,10 @@ expression: project(&doc)
     "reason_count": 1
   },
   "paragraphs": 36,
-  "score": 80.8,
+  "score": 82.2,
   "sentences": 46,
   "suggestions": 19,
-  "total_findings": 22,
-  "warnings": 2,
+  "total_findings": 21,
+  "warnings": 1,
   "words": 352
 }

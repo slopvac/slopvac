@@ -3229,7 +3229,27 @@
     }
   },
   "ste-practices.false-friend-term": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 49) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the 2.x YAML is frozen. \"eventual consistency\" mapped to itself and \"realize\" is wrong for most senses, so both leave the list (slopvac-sc49.12). The owner's rule review (2026-12-24, rule 49) sets the rule text and this matching change.",
+    "source_note_sha256": "123d4ac13e2126f223f09fe65b0a22994a1966e80423dab46255317ba7dbdad5",
+    "note": "New in Issue 9. The pair list is ours, chosen for words that mislead a reader whose first language is Romance or Germanic. Two of these collide with software terms of art where the misleading sense is the correct one, so the allowlist keeps \"eventual consistency\", \"eventually consistent\", \"actual value\" and \"actual result\" silent; the pair list holds no entry that maps a phrase to itself. \"realize\" is not on the list: in most senses (notice, understand) the only safe rewrite depends on the sentence. Advisory at normal tier because these words are not wrong in English, only risky in translation.",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "db02ba72d75db1ec42ed74c043f232637209b7fb906305855c3ee0d0be4b0aff",
+        "value": {
+          "eventual": "possible",
+          "eventually": "later",
+          "actual": "current",
+          "actually": "in fact",
+          "sensible": "noticeable",
+          "comprehensive": "complete",
+          "pretend": "claim",
+          "assist to": "help",
+          "individuate": "identify",
+          "exigency": "requirement",
+          "argument list": "parameter list"
+        }
+      }
+    },
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3395,11 +3415,15 @@
     }
   },
   "ste-procedural.multiple-instructions-per-sentence": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 54) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the 2.x YAML is frozen. The owner's rule review (2026-12-24, rule 54) sets the rule text and allows exactly two commands joined by a comma plus \"then\" (slopvac-sc49.12). The pattern recognises the boundary between two commands, so a third command still fires whatever its separator.",
+    "source_note_sha256": "c99e4ab1f673ccded8202d6a12b83e5210af1ef8df2b9fbcf2823516e0ce7132",
+    "note": "The rule permits two actions in one sentence when they happen at the same time, which is the simultaneous-actions exception; a checker cannot detect simultaneity, so the exception is reviewer-applied. The pattern finds command boundaries, not separators. A command boundary is \"then\", a semicolon, or a comma or \"and\" followed by an imperative verb from a closed list that takes its own object (the, a, it, a name, a quote or code), or by an object-less verb (confirm, save, wait) that ends the clause. The rule fires on \"and then\", on a bare \"then\", on \"and\" plus a second verb from the 2.x list, and on three commands joined by commas. Exactly two commands joined by a comma plus \"then\" are allowed: the sentence splits at that one \", then\" into two parts, and neither part holds a command boundary. A parenthetical counts whole, so its commas are no boundary, and a leading condition (If, When, After ...) is no command. So \"Open the dialog, then select Save.\" and \"Open the dialog, then check the certificate and key.\" do not match, while \"Open the dialog, then select Save and confirm.\", \"Open the dialog, select Save, then close it.\" and \"Open the dialog, then select Save, then confirm.\" do. A noun list with verb-shaped modifiers (\"Check the build, install, deploy, and rollback logs.\") has no boundary, because no object follows the verb-shaped word. A third command whose verb is not on the list is missed.",
+    "source_pattern_sha256": "a6ed0c656aa119e537e678f4e8ce89e855880c2b732a4541552896277277e086",
+    "pattern": "^(?!\\s*(?:(?:If|When|Once|After|Before|Unless|Until|While)\\b[^,;()]*,\\s+)?(?:\\([^()]*\\)|\\[[^\\[\\]]*\\]|(?!(?i:\\bthen\\b)|\\band\\s+(?:also\\s+)?(?:(?:add|apply|attach|build|change|check|choose|clear|click|clone|close|commit|configure|confirm|copy|create|delete|deploy|disable|download|drag|edit|enable|enter|export|fetch|fix|generate|import|insert|install|kill|launch|load|mark|merge|move|open|paste|pick|press|publish|pull|push|read|rebuild|record|reload|remove|rename|replace|reset|restart|restore|revoke|rotate|run|save|select|send|set|start|stop|submit|tag|tap|test|type|uninstall|update|upgrade|upload|use|verify|write)\\s+(?:(?:the|a|an|this|that|these|those|each|every|all|any|some|your|its|their|our|it|them|both)\\b|[A-Z0-9\\\"'`“‘*_<\\[(])|(?:confirm|continue|proceed|retry|restart|reboot|wait|exit|quit|repeat|save|submit|apply|cancel|close|exit)\\b(?=\\s*(?:[,.;!?)]|$)))|,\\s+(?:and\\s+)?(?:also\\s+)?(?:(?:add|apply|attach|build|change|check|choose|clear|click|clone|close|commit|configure|confirm|copy|create|delete|deploy|disable|download|drag|edit|enable|enter|export|fetch|fix|generate|import|insert|install|kill|launch|load|mark|merge|move|open|paste|pick|press|publish|pull|push|read|rebuild|record|reload|remove|rename|replace|reset|restart|restore|revoke|rotate|run|save|select|send|set|start|stop|submit|tag|tap|test|type|uninstall|update|upgrade|upload|use|verify|write)\\s+(?:(?:the|a|an|this|that|these|those|each|every|all|any|some|your|its|their|our|it|them|both)\\b|[A-Z0-9\\\"'`“‘*_<\\[(])|(?:confirm|continue|proceed|retry|restart|reboot|wait|exit|quit|repeat|save|submit|apply|cancel|close|exit)\\s*[.!?]?\\s*$))(?:[^,;()\\[\\].!?]|[.!?](?=\\S)|,))+,\\s+then\\s+(?:\\([^()]*\\)|\\[[^\\[\\]]*\\]|(?!(?i:\\bthen\\b)|\\band\\s+(?:also\\s+)?(?:(?:add|apply|attach|build|change|check|choose|clear|click|clone|close|commit|configure|confirm|copy|create|delete|deploy|disable|download|drag|edit|enable|enter|export|fetch|fix|generate|import|insert|install|kill|launch|load|mark|merge|move|open|paste|pick|press|publish|pull|push|read|rebuild|record|reload|remove|rename|replace|reset|restart|restore|revoke|rotate|run|save|select|send|set|start|stop|submit|tag|tap|test|type|uninstall|update|upgrade|upload|use|verify|write)\\s+(?:(?:the|a|an|this|that|these|those|each|every|all|any|some|your|its|their|our|it|them|both)\\b|[A-Z0-9\\\"'`“‘*_<\\[(])|(?:confirm|continue|proceed|retry|restart|reboot|wait|exit|quit|repeat|save|submit|apply|cancel|close|exit)\\b(?=\\s*(?:[,.;!?)]|$)))|,\\s+(?:and\\s+)?(?:also\\s+)?(?:(?:add|apply|attach|build|change|check|choose|clear|click|clone|close|commit|configure|confirm|copy|create|delete|deploy|disable|download|drag|edit|enable|enter|export|fetch|fix|generate|import|insert|install|kill|launch|load|mark|merge|move|open|paste|pick|press|publish|pull|push|read|rebuild|record|reload|remove|rename|replace|reset|restart|restore|revoke|rotate|run|save|select|send|set|start|stop|submit|tag|tap|test|type|uninstall|update|upgrade|upload|use|verify|write)\\s+(?:(?:the|a|an|this|that|these|those|each|every|all|any|some|your|its|their|our|it|them|both)\\b|[A-Z0-9\\\"'`“‘*_<\\[(])|(?:confirm|continue|proceed|retry|restart|reboot|wait|exit|quit|repeat|save|submit|apply|cancel|close|exit)\\s*[.!?]?\\s*$))(?:[^,;()\\[\\].!?]|[.!?](?=\\S)|,))+(?:,\\s*)?(?:[.!?](?=\\s|$)|\\s*$))(?:\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?,?\\s+(?:and\\s+then|then|and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b|\\s*(?:(?:If|When|Once|After|Before|Unless|Until|While)\\b[^,;]*,\\s*|(?!(?:If|When|Once|After|Before|Unless|Until|While)\\b))[A-Za-z][a-z]+\\b[^.:!?]*?(?:,\\s+(?:also\\s+)?(?:add|apply|attach|build|change|check|choose|clear|click|clone|close|commit|configure|confirm|copy|create|delete|deploy|disable|download|drag|edit|enable|enter|export|fetch|fix|generate|import|insert|install|kill|launch|load|mark|merge|move|open|paste|pick|press|publish|pull|push|read|rebuild|record|reload|remove|rename|replace|reset|restart|restore|revoke|rotate|run|save|select|send|set|start|stop|submit|tag|tap|test|type|uninstall|update|upgrade|upload|use|verify|write)\\s+(?:(?:the|a|an|this|that|these|those|each|every|all|any|some|your|its|their|our|it|them|both)\\b|[A-Z0-9\\\"'`“‘*_<\\[(]))[^.:!?]*?(?:,\\s+(?:and\\s+)?(?:also\\s+)?(?:(?:add|apply|attach|build|change|check|choose|clear|click|clone|close|commit|configure|confirm|copy|create|delete|deploy|disable|download|drag|edit|enable|enter|export|fetch|fix|generate|import|insert|install|kill|launch|load|mark|merge|move|open|paste|pick|press|publish|pull|push|read|rebuild|record|reload|remove|rename|replace|reset|restart|restore|revoke|rotate|run|save|select|send|set|start|stop|submit|tag|tap|test|type|uninstall|update|upgrade|upload|use|verify|write)\\s+(?:(?:the|a|an|this|that|these|those|each|every|all|any|some|your|its|their|our|it|them|both)\\b|[A-Z0-9\\\"'`“‘*_<\\[(])|(?:confirm|continue|proceed|retry|restart|reboot|wait|exit|quit|repeat|save|submit|apply|cancel|close|exit)\\s*[.!?]?\\s*$)|\\band\\s+(?:also\\s+)?(?:(?:add|apply|attach|build|change|check|choose|clear|click|clone|close|commit|configure|confirm|copy|create|delete|deploy|disable|download|drag|edit|enable|enter|export|fetch|fix|generate|import|insert|install|kill|launch|load|mark|merge|move|open|paste|pick|press|publish|pull|push|read|rebuild|record|reload|remove|rename|replace|reset|restart|restore|revoke|rotate|run|save|select|send|set|start|stop|submit|tag|tap|test|type|uninstall|update|upgrade|upload|use|verify|write)\\s+(?:(?:the|a|an|this|that|these|those|each|every|all|any|some|your|its|their|our|it|them|both)\\b|[A-Z0-9\\\"'`“‘*_<\\[(])|(?:confirm|continue|proceed|retry|restart|reboot|wait|exit|quit|repeat|save|submit|apply|cancel|close|exit)\\b(?=\\s*(?:[,.;!?)]|$)))))",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a step that gives two instructions in one sentence."
+        "value": "Flags a step that gives more than one instruction in one sentence, except two joined in order by a comma plus \"then\"."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3407,18 +3431,22 @@
       },
       "message": {
         "source_sha256": "6613f5948b220c50daeebe4c8b727af6af5fd86b5542e70d67b99a98cf96f86a",
-        "value": "step carries more than one instruction: {match} -- the reader can miss one or swap the order. Give one instruction per sentence"
+        "value": "step carries more than one instruction: {match} -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"."
       },
       "examples": {
         "source_sha256": "b099d667680eb793ff35e868ba5195e7ee905702dcdc70aeea62e155361c7726",
         "value": [
           {
             "bad": "Delete the stale branch and then push the new tag.",
-            "good": "Delete the stale branch. Then push the new tag."
+            "good": "Delete the stale branch, then push the new tag."
           },
           {
             "bad": "Edit the manifest and restart the worker.",
             "good": "1. Edit the manifest.\n2. Restart the worker."
+          },
+          {
+            "bad": "Open the dialog, select Save, then close it.",
+            "good": "Open the dialog, then select Save. Close the dialog."
           },
           {
             "bad": "Stop the service and copy the data directory.",
