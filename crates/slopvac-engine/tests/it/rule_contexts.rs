@@ -31,7 +31,7 @@ use crate::common;
 use std::path::{Path, PathBuf};
 
 use common::{engine, rule, settings};
-use serde_json::Value;
+use serde_json::{Value, json};
 use slopvac_engine::{Engine, Input};
 use slopvac_model::PackId;
 use slopvac_rules::{CompileOptions, RuleSet};
@@ -474,6 +474,75 @@ fn at_first_before_a_pronoun_and_a_past_verb_is_a_known_miss() {
     assert_eq!(
         history_narration_matches(&engine, "At first, we kept every row."),
         Vec::<String>::new()
+    );
+}
+
+/// An engine with the shipped history-narration matcher and no contexts, so the change-note tag
+/// of a version sentence does not hide what the pattern itself matches.
+fn raw_history_narration_engine() -> Engine {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../slopvac-plugin-loader/core/categories/docs-discipline.json");
+    let doc: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let shipped = doc["rules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "history-narration")
+        .unwrap();
+    let set = RuleSet::from_sources(
+        &PackId::new("core").unwrap(),
+        vec![common::category(
+            "cat",
+            &[rule("history-narration", &shipped["match"], &json!({}))],
+        )],
+        // The shipped pattern is a core pattern, so it compiles as trusted, as in `core_set`.
+        &CompileOptions {
+            trusted_patterns: true,
+            ..CompileOptions::default()
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    Engine::new(vec![set], settings()).unwrap()
+}
+
+/// `until` reads a number only after a version marker (v, version, release) or as a semver with
+/// two dots, so a bare decimal before a unit is not a version.
+#[test]
+fn until_reads_a_marked_version_and_not_a_bare_decimal() {
+    let engine = raw_history_narration_engine();
+    let matched = |sentence: &str| -> Vec<String> {
+        engine
+            .lint(&Input::markdown("a.md", &format!("{sentence}\n")))
+            .unwrap()
+            .findings
+            .iter()
+            .map(|f| f.matched_text().to_owned())
+            .collect()
+    };
+    let got: Vec<(&str, Vec<String>)> = [
+        "The receiver buffers until 2.5 MiB of data is available.",
+        "Until 2.5.1, the flag took a path.",
+        "Until v2.5, the flag took a path.",
+    ]
+    .iter()
+    .map(|s| (*s, matched(s)))
+    .collect();
+    assert_eq!(
+        got,
+        vec![
+            (
+                "The receiver buffers until 2.5 MiB of data is available.",
+                Vec::<String>::new()
+            ),
+            (
+                "Until 2.5.1, the flag took a path.",
+                vec!["Until 2.5.1".to_owned()]
+            ),
+            (
+                "Until v2.5, the flag took a path.",
+                vec!["Until v2.5".to_owned()]
+            ),
+        ]
     );
 }
 
