@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
+import signal
 import shutil
 import subprocess
 import sys
@@ -177,7 +179,6 @@ def test_an_interrupted_api_index_publication_leaves_nothing_and_a_retry_complet
         with pytest.raises(KeyboardInterrupt):
             pages_artifact.finish(dist, SITE)
     assert sorted(p.name for p in (dist / "api").iterdir()) == ["slopvac"]
-    assert not [p for p in dist.parent.iterdir() if p.name.startswith(".api-index-")]
     pages_artifact.finish(dist, SITE)
     assert _index_links(dist) == ["slopvac/"]
 
@@ -200,7 +201,6 @@ def test_two_publishers_that_interleave_leave_a_complete_index(
     pages_artifact.publish_api_index(dist, "<html>first page, complete</html>")
     assert (dist / "api/index.html").read_text() == rival
     assert sorted(p.name for p in (dist / "api").iterdir()) == ["index.html", "slopvac"]
-    assert not [p for p in dist.parent.iterdir() if p.name.startswith(".api-index-")]
 
 
 KILL_AFTER_LINK = """
@@ -220,16 +220,21 @@ pages_artifact.finish(Path(sys.argv[1]), pages_artifact.load_site())
 """
 
 
-def test_a_run_killed_right_after_the_link_ships_no_staging_file_and_a_retry_keeps_the_index(
+def test_a_run_killed_right_after_the_link_is_refused_until_its_staging_file_is_removed(
     dist: Path,
 ) -> None:
     script = ROOT / "scripts" / "docs"
     done = subprocess.run(
         [sys.executable, "-c", KILL_AFTER_LINK, str(dist), str(script)], check=False
     )
-    assert done.returncode != 0
+    assert done.returncode == -signal.SIGKILL
     written = (dist / "api/index.html").read_bytes()
-    assert sorted(p.name for p in (dist / "api").iterdir()) == ["index.html", "slopvac"]
+    left = [p for p in (dist / "api").iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1
+    with pytest.raises(SystemExit, match="staging"):
+        pages_artifact.finish(dist, SITE)
+    assert not (dist / "CNAME").exists()
+    left[0].unlink()
     pages_artifact.finish(dist, SITE)
     assert (dist / "api/index.html").read_bytes() == written
     assert _index_links(dist) == ["slopvac/"]
@@ -238,6 +243,45 @@ def test_a_run_killed_right_after_the_link_ships_no_staging_file_and_a_retry_kee
         "api/slopvac/index.html",
         "api/slopvac/struct.Thing.html",
     ]
+
+
+def _populate_legacy(dist: Path) -> None:
+    (dist / "slopvac/old.html").write_text("old page")
+
+
+def test_a_filesystem_without_hard_links_publishes_by_rename_and_ships_no_staging(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _populate_legacy(dist)
+
+    def no_link(src: object, dst: object) -> None:
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    monkeypatch.setattr(pages_artifact.os, "link", no_link)
+    pages_artifact.finish(dist, SITE)
+    assert _index_links(dist) == ["slopvac/"]
+    assert not [p for p in _files(dist) if p.endswith(".tmp")]
+    assert not (dist / "slopvac/old.html").exists()
+
+
+def test_a_failed_publication_leaves_the_old_tree_and_no_staging_file(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _populate_legacy(dist)
+    before = _files(dist)
+
+    def no_link(src: object, dst: object) -> None:
+        raise OSError(errno.EXDEV, "Invalid cross-device link")
+
+    def no_rename(src: object, dst: object) -> None:
+        raise OSError(errno.EIO, "I/O error")
+
+    monkeypatch.setattr(pages_artifact.os, "link", no_link)
+    monkeypatch.setattr(pages_artifact.os, "replace", no_rename)
+    with pytest.raises(OSError, match="I/O"):
+        pages_artifact.finish(dist, SITE)
+    assert _files(dist) == before
+    assert not (dist / "CNAME").exists()
 
 
 def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> None:

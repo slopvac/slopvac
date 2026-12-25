@@ -23,13 +23,14 @@ strictly below the directory it is given.
 from __future__ import annotations
 
 import argparse
+import errno
 import html
 import json
 import os
 import posixpath
+import secrets
 import shutil
 import sys
-import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -194,37 +195,75 @@ def check_api_unlinked(dist: Path) -> None:
             raise SystemExit(f"{path} is a link; the API index is written only inside {dist}")
 
 
+_NO_HARD_LINK = frozenset({errno.EXDEV, errno.EPERM, errno.ENOTSUP, errno.EMLINK})
+
+
+def staging_files(api: Path) -> list[str]:
+    """Names of staging files left in ``api``; none may ship."""
+    return sorted(p.name for p in api.iterdir() if p.name.endswith(".tmp"))
+
+
+def _stage(api: Path, page: str) -> Path:
+    """Write ``page`` to a new hidden file inside ``api``, so it shares ``api``'s mount."""
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
+    staged = api / f".index.html.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+    fd = os.open(staged, flags, 0o644)
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write(page)
+            out.flush()
+            os.fsync(out.fileno())
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+    return staged
+
+
 def publish_api_index(dist: Path, page: str) -> None:
     """Write ``api/index.html`` whole or not at all, and never replace an existing page.
 
-    The page goes to a staging file that this call alone creates, in a fresh directory
-    beside ``dist`` (the same filesystem, outside the published tree), and a hard link
-    publishes it. Another publisher or a killed run therefore cannot share or leave a
-    file in the artifact, and an interrupted run leaves no partial ``index.html``.
+    The page goes to a hidden file inside ``api`` itself, created by this call alone, so
+    the file is on the same mount as its destination by construction. A hard link
+    publishes it without replacing a page that appeared meanwhile. Where the filesystem
+    has no hard links and no page exists, the staging file is renamed into place. The
+    staging file is removed on every path, so it never ships.
     """
-    staging = Path(tempfile.mkdtemp(prefix=".api-index-", dir=dist.resolve().parent))
+    api = dist / "api"
+    staged = _stage(api, page)
     try:
-        staged = staging / "index.html"
-        staged.write_text(page)
         try:
-            os.link(staged, dist / "api" / "index.html")
+            os.link(staged, api / "index.html")
         except FileExistsError:
             pass
+        except OSError as err:
+            if err.errno not in _NO_HARD_LINK:
+                raise
+            if not (api / "index.html").exists():
+                os.replace(staged, api / "index.html")
     finally:
-        shutil.rmtree(staging, ignore_errors=True)
+        staged.unlink(missing_ok=True)
 
 
 def finish(dist: Path, site: Site) -> dict[str, Entry]:
-    """Write ``CNAME``, the API index and the legacy tree into ``dist``; return the legacy plan."""
+    """Write ``CNAME``, the API index and the legacy tree into ``dist``; return the legacy plan.
+
+    The new index is staged and published before the old-base tree is deleted, so a
+    failed publication leaves the old URLs in place.
+    """
     check_api_unlinked(dist)
     legacy = legacy_dir(dist, site)
+    api = dist / "api"
+    if api.is_dir():
+        if left := staging_files(api):
+            raise SystemExit(f"{api} holds staging files {left}; remove them before finishing")
+        if not (api / "index.html").exists():
+            page = api_index(api)
+            if page is not None:
+                publish_api_index(dist, page)
+        if left := staging_files(api):
+            raise SystemExit(f"{api} holds staging files {left} after publication")
     if legacy is not None and legacy.exists():
         shutil.rmtree(legacy)
-    api = dist / "api"
-    if api.is_dir() and not (api / "index.html").exists():
-        page = api_index(api)
-        if page is not None:
-            publish_api_index(dist, page)
     plan = legacy_plan(files_below(dist), site)
     (dist / "CNAME").write_text(cname(site))
     for path, entry in plan.items():
