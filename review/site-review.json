@@ -21775,6 +21775,7 @@
     "\"(today `slopvac-plugins` and `slopvac-plugin-loader`)\" became \"(at this revision ...)\" (relative date)."
    ]
   },
+  "restructure_note": "The line ranges and verdicts above describe docs/engineering.md at page_revision 80221f5e3cb4843844623dd00b1db1af7fa8df28, where the departures were a table. Bead slopvac-8l4.24.66 later replaced the table with labelled entries and split the crate-edge bullets into sections. That text is unreviewed: no verdict is recorded for it, and the 197-281 exclusion stays incomplete until a reviewer reads the new sections.",
   "open_work": [
    {
     "bead": "slopvac-8l4.24.66",

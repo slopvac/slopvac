@@ -8,6 +8,7 @@ failure.
 from __future__ import annotations
 
 import collections
+import hashlib
 import json
 import re
 from pathlib import Path
@@ -47,12 +48,10 @@ def _section(text: str, heading: str) -> list[str]:
     return lines[start:end]
 
 
-def _table_data_rows(lines: list[str]) -> int:
-    """Count the data rows of the first pipe table in ``lines``."""
-    pipe = [ln for ln in lines if ln.startswith("|")]
-    assert len(pipe) >= 2, "no table in range"
-    assert re.fullmatch(r"\|(\s*:?-+:?\s*\|)+", pipe[1]), pipe[1]
-    return len(pipe) - 2
+def _blob_sha(path: Path) -> str:
+    """Return the git blob SHA-1 of ``path``, the form ``page_revision`` uses."""
+    data = path.read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
 
 
 def test_every_verdict_is_known(ledger: dict) -> None:
@@ -100,15 +99,39 @@ def test_engineering_fabricated_citations_is_not_a_page_pass(ledger: dict) -> No
     assert [e["lines"] for e in row["excluded"]] == ["197-281"]
 
 
-def test_departures_table_is_not_a_one_sentence_table(ledger: dict) -> None:
-    """The Approved departures table has many rows, so table-wrapping-one-sentence cannot fail on it."""
+def test_departures_are_labelled_entries_and_ledger_credits_no_new_review(
+    ledger: dict,
+) -> None:
+    """The departures became labelled entries; the ledger still judges only the pinned old revision.
+
+    The recorded verdicts and the 197-281 exclusion name the table of the old page blob.
+    The restructured section is unreviewed text, so the ledger must keep that blob, keep
+    the range excluded, and credit no verdict to the new format.
+    """
     text = (ROOT / ENGINEERING).read_text(encoding="utf-8")
-    assert _table_data_rows(_section(text, "## Approved departures")) >= 2
+    section = _section(text, "## Approved departures")
+    assert not [ln for ln in section if ln.startswith("|")], "departures must not be a table"
+    entries = [i for i, ln in enumerate(section) if ln.startswith("### ")]
+    assert len(entries) >= 2
+    for start, end in zip(entries, [*entries[1:], len(section)]):
+        labels = {
+            m.group(1)
+            for ln in section[start:end]
+            if (m := re.match(r"- (Departure|Standard|Reason|Source|Alternatives|Residual risk):", ln))
+        }
+        assert {"Departure", "Standard", "Reason", "Source"} <= labels, section[start]
     row = _row(
         ledger, ENGINEERING, "core:ai-tells-formatting.table-wrapping-one-sentence"
     )
     assert row["verdict"] not in {"fail-fixed", "fail-open"}
     assert row.get("line") != DEPARTURES[0]
+    fabricated = _row(
+        ledger, ENGINEERING, "core:ai-tells-content-shape.fabricated-citations-remainder"
+    )
+    assert fabricated["verdict"] == "incomplete"
+    assert fabricated["page_revision"] != _blob_sha(ROOT / ENGINEERING), (
+        "the page changed since the ledger pinned it: re-review before crediting the new text"
+    )
 
 
 def test_open_table_work_names_the_long_sentence_rules(ledger: dict) -> None:
