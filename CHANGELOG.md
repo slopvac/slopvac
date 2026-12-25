@@ -1,5 +1,99 @@
 # Changelog
 
+## [3.0.0-rc.11](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.10...rc/v3.0.0-rc.11) (2026-12-25)
+
+
+### Features
+
+* **build:** Rust 1.100.1 everywhere and drop Intel macOS ([#1651](https://github.com/slopvac/slopvac/issues/1651)) ([254c448](https://github.com/slopvac/slopvac/commit/254c44888f5c13f0f4110ea8b8ca15806148b4bf))
+* **config:** a file under no config gets the core defaults, whatever the working directory ([#1694](https://github.com/slopvac/slopvac/issues/1694)) ([558e1e2](https://github.com/slopvac/slopvac/commit/558e1e2a0bdf9c3ef2a3527103e1543f7077f0fb))
+* **config:** a notice for an excluded named input, the nearest-config rule documented, and the compat styles listed ([#1690](https://github.com/slopvac/slopvac/issues/1690)) ([26fdfce](https://github.com/slopvac/slopvac/commit/26fdfce1f64e135b9e3515002e65d9c42a3a6a51))
+* **config:** per-file config slice 3, plugin sets per config ([#1712](https://github.com/slopvac/slopvac/issues/1712)) ([0753993](https://github.com/slopvac/slopvac/commit/0753993f2474dfe2202d84eca8de0461eeda1e1e))
+* **examples:** Python SDK validation plugins, two or more per decorator ([#1647](https://github.com/slopvac/slopvac/issues/1647)) ([59abcc3](https://github.com/slopvac/slopvac/commit/59abcc3a8d547a0050fc7d838a7331a9fc378608))
+* **examples:** validation plugins for every type (data packs, Rust and TypeScript SDK) ([#1646](https://github.com/slopvac/slopvac/issues/1646)) ([988a3d7](https://github.com/slopvac/slopvac/commit/988a3d770012082e53289648f0995db581fa855c))
+* **hooks:** wire the fixer hook into lint --fix (S4) ([#1621](https://github.com/slopvac/slopvac/issues/1621)) ([609e14a](https://github.com/slopvac/slopvac/commit/609e14aee0d56ec6a9bbc51c9f6238784bb04559))
+* **hooks:** wire the tagger and scorer hooks into lint (S2, partial) ([#1610](https://github.com/slopvac/slopvac/issues/1610)) ([2036212](https://github.com/slopvac/slopvac/commit/2036212f5bbc2c718debb7ec782520626bcdead8))
+* **lint:** hook wiring S3, reporter (--format plugin:&lt;plugin&gt;:&lt;hook&gt;) ([#1616](https://github.com/slopvac/slopvac/issues/1616)) ([5a98b13](https://github.com/slopvac/slopvac/commit/5a98b13f9ac23ca5819fc1012268abf9ad754458))
+* **plugin:** one slopvac-plugin core crate shared by the host and the SDKs ([#1625](https://github.com/slopvac/slopvac/issues/1625)) ([9fc0576](https://github.com/slopvac/slopvac/commit/9fc0576f27cb90c80a5b90f1cd52741c08821102))
+* **plugins:** [hooks] config, generic plugin host and route table, data-plugin trust ([#1608](https://github.com/slopvac/slopvac/issues/1608)) ([f721a09](https://github.com/slopvac/slopvac/commit/f721a09038065ab4193806ea49abe2c47bc9c7ef))
+* **plugins:** JSON Pointers in live host errors, test-only git memory seam, trusted_path owner tests ([#1658](https://github.com/slopvac/slopvac/issues/1658)) ([263ba0d](https://github.com/slopvac/slopvac/commit/263ba0d2c00ecb577a206172fbc3cb1cda1ebd14))
+* **plugin:** the Rust driver and hook trait API for every hook kind ([#1639](https://github.com/slopvac/slopvac/issues/1639)) ([ba28d91](https://github.com/slopvac/slopvac/commit/ba28d913473eb12ea14e15fb4678a4b4e84555c7))
+* **rules:** what and why fields in rule data, explain, the docs page and findings ([#1717](https://github.com/slopvac/slopvac/issues/1717)) ([e1dca1b](https://github.com/slopvac/slopvac/commit/e1dca1b765a11679cb22c729583923c7683e7388))
+* **sdk:** per-hook reply validators and wire types in slopvac-plugin core ([#1661](https://github.com/slopvac/slopvac/issues/1661)) ([8e22a75](https://github.com/slopvac/slopvac/commit/8e22a754f2ebb58609c6e2712d0276ac0080de6c))
+* **sdk:** the Python plugin SDK on PyO3 over the Rust driver ([#1641](https://github.com/slopvac/slopvac/issues/1641)) ([56ff5b5](https://github.com/slopvac/slopvac/commit/56ff5b55964077cb1e5a4bd28ddc1a63c3c4b419))
+* **sdk:** the TypeScript plugin SDK on napi-rs over the Rust driver ([#1642](https://github.com/slopvac/slopvac/issues/1642)) ([c22acf4](https://github.com/slopvac/slopvac/commit/c22acf4fdd7e1abd279fc342b4c25851e1136725))
+* **setup:** hook wiring S5, setup safety for plugin recipes ([#1611](https://github.com/slopvac/slopvac/issues/1611)) ([be954e7](https://github.com/slopvac/slopvac/commit/be954e71a129ed4033e511cf34045ee4742490c2))
+* **setup:** hook wiring S6, setup apply for plugin recipes ([#1618](https://github.com/slopvac/slopvac/issues/1618)) ([90ee551](https://github.com/slopvac/slopvac/commit/90ee551f7629d76f3a01909b907a17cb00ed68ee))
+* **setup:** name the pi harness, and add an input and output formats page ([#1702](https://github.com/slopvac/slopvac/issues/1702)) ([419721c](https://github.com/slopvac/slopvac/commit/419721c6f558d63cf44d797ac1e3261f3bde801e))
+
+
+### Bug Fixes
+
+* **ci:** build the PyO3 Python SDK before the release gate's Python rows ([#1662](https://github.com/slopvac/slopvac/issues/1662)) ([986e656](https://github.com/slopvac/slopvac/commit/986e6560d9330830b66536dc34481461021b7fa3))
+* **config:** one bad nested config fails only its files; name config files; count real dashes; explain-config thresholds and keys ([#1679](https://github.com/slopvac/slopvac/issues/1679)) ([0647d0a](https://github.com/slopvac/slopvac/commit/0647d0ae9fe9415f627964deba11a17d9825fa52))
+* **config:** read the mode key once per run from the root config; --mode overrides it ([#1700](https://github.com/slopvac/slopvac/issues/1700)) ([d51c26e](https://github.com/slopvac/slopvac/commit/d51c26e44d8e99fc5df462911b68eb2068e13b5c))
+* **contract:** an annotation-only change under an applicator no longer breaks the schema check ([#1701](https://github.com/slopvac/slopvac/issues/1701)) ([1687c9c](https://github.com/slopvac/slopvac/commit/1687c9c620bad3a4f5c893b602289e1fe0ebb6d0))
+* **docs:** accept the Pages domain redirect in the post-deploy probe ([#1628](https://github.com/slopvac/slopvac/issues/1628)) ([ceeabe7](https://github.com/slopvac/slopvac/commit/ceeabe79a3feb74f4528f7e4ea93c0cd9be17140))
+* **explain:** label path-setting values from a closed classification of the configured text ([#1669](https://github.com/slopvac/slopvac/issues/1669)) ([2bebb5d](https://github.com/slopvac/slopvac/commit/2bebb5de9f9868829f578235eb56cebbfd1a43ff))
+* **init,terms:** a fresh init lints clean, and terms add, suggest and remove behave ([#1721](https://github.com/slopvac/slopvac/issues/1721)) ([56e4088](https://github.com/slopvac/slopvac/commit/56e4088c5ea70b0650c65b69f65531e0577892c2))
+* **plugins:** build and use the managed Python environment from every CLI path ([#1649](https://github.com/slopvac/slopvac/issues/1649)) ([4063f53](https://github.com/slopvac/slopvac/commit/4063f531874125df5c98742f9915e87ac9967d87))
+* **plugins:** fence run-copy writes against concurrent spawns so exec never sees ETXTBSY ([#1722](https://github.com/slopvac/slopvac/issues/1722)) ([3cc1054](https://github.com/slopvac/slopvac/commit/3cc1054bd5535c743fca8612a574a2701a889f40))
+* **plugins:** settle every protocol corpus disagreement (host fixes and contract text) ([#1620](https://github.com/slopvac/slopvac/issues/1620)) ([8522b3c](https://github.com/slopvac/slopvac/commit/8522b3ccedc490d9840f9005181edd626e4fe8cf))
+* **plugins:** TypeScript plugins load and exit cleanly (manifest-only size cap, main-thread exit) ([#1648](https://github.com/slopvac/slopvac/issues/1648)) ([358d86e](https://github.com/slopvac/slopvac/commit/358d86e2520e18c879ed5b213f4639946e43f60d))
+* rc.11 correctness: orphan hooks options, terms.toml default, LSP oversize, docs base, inactive category weight ([#1644](https://github.com/slopvac/slopvac/issues/1644)) ([578496a](https://github.com/slopvac/slopvac/commit/578496a7c1ae783865f4cb15296fa51f847d538a))
+* rc.12 CLI and config polish, part 2 (help line, parser-failure rendering) ([#1659](https://github.com/slopvac/slopvac/issues/1659)) ([462d16b](https://github.com/slopvac/slopvac/commit/462d16b34e5e4c983f7fe0460d5e0f66ff9fdf66))
+* rc.12 plugin and config polish (key pin at load, typed TOML errors) ([#1656](https://github.com/slopvac/slopvac/issues/1656)) ([917697a](https://github.com/slopvac/slopvac/commit/917697a2f47369da6822aa54281ddaaf1c62af57))
+* **release:** refuse removed 2.x Action inputs, check release.yml against dist, pin candidate tools ([#1703](https://github.com/slopvac/slopvac/issues/1703)) ([f408f9f](https://github.com/slopvac/slopvac/commit/f408f9fad12a796a61e85365700d1a2bbff73050))
+* **report:** sanitize plugin text in SARIF output like the JSON report ([#1687](https://github.com/slopvac/slopvac/issues/1687)) ([e1c9f20](https://github.com/slopvac/slopvac/commit/e1c9f2078c49263929383df00c0f557a9c33123e))
+* **rules:** close the matching gaps found in the owner rule review ([#1720](https://github.com/slopvac/slopvac/issues/1720)) ([abe36fc](https://github.com/slopvac/slopvac/commit/abe36fcb71e498f422bb1174e4f7637c19419f6b))
+* **rules:** contrastive-appositive and negative-guarantee-core say why they fired ([#1698](https://github.com/slopvac/slopvac/issues/1698)) ([290d057](https://github.com/slopvac/slopvac/commit/290d0571f3473fedeb506c8230eed71cc0a73b29))
+* **rules:** dogfood rule fixes F5-F9, F11, F12 and negative-inventory-core ([#1685](https://github.com/slopvac/slopvac/issues/1685)) ([b3941c9](https://github.com/slopvac/slopvac/commit/b3941c94fab22a82c276e128d59e9f9d6ede57ed))
+* **rules:** split table cells into sentences; omitted-conjunction-that needs a following clause ([#1681](https://github.com/slopvac/slopvac/issues/1681)) ([5baa68a](https://github.com/slopvac/slopvac/commit/5baa68aa00284ed6cdba43b098a8383ef6ad1b4e))
+* **terms:** name where a terms or blocklist refusal is, never quote the file's text ([#1704](https://github.com/slopvac/slopvac/issues/1704)) ([41799ab](https://github.com/slopvac/slopvac/commit/41799ab79215d63c9ec1ceed89474e9f9afdec52))
+* **text:** end a sentence before a numbered point or a lowercase name ([#1699](https://github.com/slopvac/slopvac/issues/1699)) ([3dbf4a7](https://github.com/slopvac/slopvac/commit/3dbf4a7d79861d47af7027f67ae501f61b5517d0))
+
+
+### Refactors
+
+* **engine:** split the lint-path functions under the complexity limit, behind a characterization gate ([#1693](https://github.com/slopvac/slopvac/issues/1693)) ([0f9f715](https://github.com/slopvac/slopvac/commit/0f9f71524458724156ebf7d0c5fffcb291431681))
+* remove dead code and allowlist vulture and cargo-shear false positives ([#1666](https://github.com/slopvac/slopvac/issues/1666)) ([5bf9549](https://github.com/slopvac/slopvac/commit/5bf954960792c15a09ce391c66a6a26abb51fb7d))
+* simplify four eval functions and add a complexity baseline ([#1668](https://github.com/slopvac/slopvac/issues/1668)) ([f7fb514](https://github.com/slopvac/slopvac/commit/f7fb514fa3e3b6d355e4fd42e7a373f2aef989a1))
+
+
+### Documentation
+
+* **agents:** tell agents to read why a rule fired before rewriting or suppressing ([912fded](https://github.com/slopvac/slopvac/commit/912fdedeb970f9a6e9a9856abe31881e6ffbddbf))
+* **agents:** tell agents to read why a rule fired before they rewrite ([#1706](https://github.com/slopvac/slopvac/issues/1706)) ([912fded](https://github.com/slopvac/slopvac/commit/912fdedeb970f9a6e9a9856abe31881e6ffbddbf))
+* **contract:** move the schema $id base from https://slopvac.github.io/slopvac/schemas/v3/ to https://slopvac.dev/schemas/v3/; see migrate-2-to-3.md section 7 ([6a919a0](https://github.com/slopvac/slopvac/commit/6a919a0b5ae6d3fff982cb917fd4209f39527c85))
+* **contract:** state invariants directly instead of as contrasts and negations ([#1697](https://github.com/slopvac/slopvac/issues/1697)) ([27fb8cd](https://github.com/slopvac/slopvac/commit/27fb8cd14406206f1d33a373dd45ec436ebe8c74))
+* fix the repo's own slopvac findings across the reference and contract docs ([#1691](https://github.com/slopvac/slopvac/issues/1691)) ([4e5f2f3](https://github.com/slopvac/slopvac/commit/4e5f2f3798088ff27e6ba0dd88cb0fb103c76d0a))
+* **guides:** link the Install page for installing ([#1695](https://github.com/slopvac/slopvac/issues/1695)) ([425deef](https://github.com/slopvac/slopvac/commit/425deef71f176157b595ec934355f7a259858aa5))
+* **guides:** rewrite the guides as full, explained prose ([#1692](https://github.com/slopvac/slopvac/issues/1692)) ([2af3a64](https://github.com/slopvac/slopvac/commit/2af3a6451a48f950ca1710cc42eb15c3525245e8))
+* **journeys:** a network-deny sandbox that keeps real directory owners ([#1707](https://github.com/slopvac/slopvac/issues/1707)) ([3a56bf9](https://github.com/slopvac/slopvac/commit/3a56bf9c3d4b5e14b7fe6c01b72a26d57e3cf286))
+* **journeys:** follow the rc.11 features in the journeys ([#1708](https://github.com/slopvac/slopvac/issues/1708)) ([1b19c53](https://github.com/slopvac/slopvac/commit/1b19c53505c7ca9777522835fd7a3e55d575cf4b))
+* **journeys:** J01 to J06 checked and rewritten for 3.0 ([#1636](https://github.com/slopvac/slopvac/issues/1636)) ([09a4985](https://github.com/slopvac/slopvac/commit/09a4985fc5aae19829145ab24f77a07bdb59ace4))
+* **journeys:** J01 to J19 describe slopvac 3.0 as it will ship ([#1650](https://github.com/slopvac/slopvac/issues/1650)) ([478014a](https://github.com/slopvac/slopvac/commit/478014a9cd1a6c3de4693b2fc2f86f9dc2a9a6ee))
+* **journeys:** J07 to J12 checked and rewritten for 3.0 ([#1638](https://github.com/slopvac/slopvac/issues/1638)) ([dbb0b2f](https://github.com/slopvac/slopvac/commit/dbb0b2fc044a7fb7cd140a66150f00966ce62933))
+* **journeys:** J13 to J17 checked and rewritten for 3.0 ([#1633](https://github.com/slopvac/slopvac/issues/1633)) ([f531840](https://github.com/slopvac/slopvac/commit/f5318403a5698c45ff69e69ac914b57bad88c2d3))
+* **journeys:** new journeys J18 to J19 checked and rewritten for 3.0 ([#1634](https://github.com/slopvac/slopvac/issues/1634)) ([af6b810](https://github.com/slopvac/slopvac/commit/af6b81071396b8bb34e9617c336bcc6ced1449a3))
+* **journeys:** rc.11 steps for config, plugins, output and site (J03, J05, J07, J08, J10, J18, J19) ([1b19c53](https://github.com/slopvac/slopvac/commit/1b19c53505c7ca9777522835fd7a3e55d575cf4b))
+* **journeys:** steps for the rc.11 changes no journey covered ([#1718](https://github.com/slopvac/slopvac/issues/1718)) ([d79bfab](https://github.com/slopvac/slopvac/commit/d79bfab7e139e2fb186b1e680cf8ede6758e7af7))
+* **journeys:** sweep every journey against rc.11 before the cut ([#1715](https://github.com/slopvac/slopvac/issues/1715)) ([a1b9cb4](https://github.com/slopvac/slopvac/commit/a1b9cb4dd4ef3cf100431220ffd89ee05f4ad7dd))
+* **plugins:** a Bun-compiled plugin is a native entry hashed whole, with a threat-model note ([e15dd20](https://github.com/slopvac/slopvac/commit/e15dd20f644fdb93d2b322df5ad037d12cebb8c4))
+* **plugins:** Bun-compiled plugins as native entries in the contract and the threat model ([#1709](https://github.com/slopvac/slopvac/issues/1709)) ([e15dd20](https://github.com/slopvac/slopvac/commit/e15dd20f644fdb93d2b322df5ad037d12cebb8c4))
+* **release:** carry the unpinned 2.x Action warning into the 3.0.0 notes ([#1711](https://github.com/slopvac/slopvac/issues/1711)) ([083f9bf](https://github.com/slopvac/slopvac/commit/083f9bf5a7b0f4edbcc2ffd9924b44c9086ebafd))
+* rewrite the quick start as a step-by-step guide ([#1680](https://github.com/slopvac/slopvac/issues/1680)) ([32fb70e](https://github.com/slopvac/slopvac/commit/32fb70e1d6e48f029e12bad418795cd155b46936))
+* **scenarios:** the binary-extractor example reports the paragraph's bytes, not the ZIP entry ([#1671](https://github.com/slopvac/slopvac/issues/1671)) ([e3bc36e](https://github.com/slopvac/slopvac/commit/e3bc36ef919f54848d0603c41580edbb6ac1551b))
+* **site:** a landing page for slopvac.dev, generated from the catalog and the binary ([#1635](https://github.com/slopvac/slopvac/issues/1635)) ([b0840ce](https://github.com/slopvac/slopvac/commit/b0840ce6f78fbe1a22a0fb5943f3a64b0829a3ce))
+* **site:** judgment-review the remaining 12 site pages ([#1683](https://github.com/slopvac/slopvac/issues/1683)) ([ade1a0e](https://github.com/slopvac/slopvac/commit/ade1a0ee5413f9f6302033ca9b74fdfd82cc6349))
+* **site:** landing-page theme and a reader-ordered, generated navigation ([#1688](https://github.com/slopvac/slopvac/issues/1688)) ([44923df](https://github.com/slopvac/slopvac/commit/44923dfc52b83eec3fce98fdca57433da3ddb374))
+* **site:** light is the default theme on a first visit ([#1696](https://github.com/slopvac/slopvac/issues/1696)) ([b6552b8](https://github.com/slopvac/slopvac/commit/b6552b8864975102117d3545644ab67cd7cac044))
+* **site:** lint and judgment-review 14 of 26 site pages; rest tracked in slopvac-8l4.24.34 ([#1660](https://github.com/slopvac/slopvac/issues/1660)) ([b97bfeb](https://github.com/slopvac/slopvac/commit/b97bfebae18d1922f5c798e511c4ef50e9de78d8))
+* **site:** move the site and schema ids to slopvac.dev ([6a919a0](https://github.com/slopvac/slopvac/commit/6a919a0b5ae6d3fff982cb917fd4209f39527c85))
+* **site:** scenario runner, generated fragments, llms files and the 3.0 guides ([#1612](https://github.com/slopvac/slopvac/issues/1612)) ([8befa30](https://github.com/slopvac/slopvac/commit/8befa30ad14b4d884536b1825bbd4d7576dd05fb))
+* **site:** scenarios for every hook kind and the recipe sections, gated on host tests ([#1657](https://github.com/slopvac/slopvac/issues/1657)) ([88b2244](https://github.com/slopvac/slopvac/commit/88b2244fff947ed79454dbf16ac7d509deab8f68))
+* **site:** SDK sections for Rust, Python and TypeScript, generated from rustdoc and the committed stubs ([#1655](https://github.com/slopvac/slopvac/issues/1655)) ([db4e46b](https://github.com/slopvac/slopvac/commit/db4e46b0616526400c57e9b3bc46524efd3bcc78))
+
 ## [3.0.0-rc.10](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.9...rc/v3.0.0-rc.10) (2026-12-22)
 
 
