@@ -1500,26 +1500,66 @@ def test_derive_cites_no_ruling_for_an_unrelated_score_or_gate_change(monkeypatc
     ]
 
 
-def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(monkeypatch, tmp_path):
-    # A reviewer writes the ruling into a derived delta's reason; a rerun with the same
-    # values keeps it, and a rerun that moves the values drops it.
-    row = ("issue-254", "normal", {"document": {"score": 12.5}})
-    _ = _derive_with(monkeypatch, tmp_path, [row])
+def _derive_from(monkeypatch, baseline: float, candidate: float) -> list[dict]:
+    """Run ``cmd_derive`` over one document whose reviewed score and candidate score vary.
+
+    The candidate run and the reviewed expectation are the two independent inputs of a
+    derived delta, so the fixture sets each one alone.
+    """
+    want = {"document": {"score": baseline}, "exit_code": 0}
+    got = {"document": {"score": candidate}, "exit_code": 0}
+    monkeypatch.setattr(golden, "PROFILES", ("normal",))
+    monkeypatch.setattr(golden, "load_inputs", lambda: [{"id": "issue-254", "surface": "s", "language": "l"}])
+    monkeypatch.setattr(golden, "expected", lambda *a, **k: json.loads(json.dumps(want)))
+    monkeypatch.setattr(golden, "expected_runs", lambda *a, **k: {})
+    monkeypatch.setattr(
+        golden, "run_binary", lambda *a: ({"issue-254": json.loads(json.dumps(got))}, {})
+    )
+    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
+    return tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+
+
+def _cite_last_derived(reason: str) -> None:
     text = golden.DELTAS_TOML.read_text(encoding="utf-8")
-    reviewed = "Reviewed move (lead ruling 2026-12-25)."
     golden.DELTAS_TOML.write_text(
-        text.replace(golden.toml_value(golden.DERIVED_REASON), golden.toml_value(reviewed)),
+        text.replace(golden.toml_value(golden.DERIVED_REASON), golden.toml_value(reason)),
         encoding="utf-8",
     )
-    monkeypatch.setattr(golden, "derived_deltas", lambda candidate, reviewed: [row])
-    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
-    kept = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+
+
+def test_derive_keeps_the_reviewed_reason_of_an_unchanged_derived_delta(monkeypatch, tmp_path):
+    # A reviewer writes the ruling into a derived delta's reason. The ruling approves one
+    # transition: a rerun keeps it only while both the reviewed value and the candidate
+    # value stay the same.
+    _deltas_copy(monkeypatch, tmp_path)
+    first = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
+    assert (first[-1]["input"], first[-1]["document"]) == ("issue-254", {"score": 80.0})
+    reviewed = "Reviewed move (lead ruling 2026-12-25)."
+    _cite_last_derived(reviewed)
+    cited = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+
+    kept = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
     assert kept[-1]["reason"] == reviewed
-    moved = ("issue-254", "normal", {"document": {"score": 13.0}})
-    monkeypatch.setattr(golden, "derived_deltas", lambda candidate, reviewed: [moved])
-    assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
-    after = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
-    assert after[-1]["reason"] == golden.DERIVED_REASON
+    assert golden.uncited_deltas(cited, kept) == []
+
+    # Only the reviewed baseline moves (90 to 70); the candidate stays 80. The approved
+    # transition was 90 to 80, so the 70 to 80 one is new and needs its own ruling.
+    rebased = _derive_from(monkeypatch, baseline=70.0, candidate=80.0)
+    assert rebased[-1]["document"] == {"score": 80.0}
+    assert rebased[-1]["reason"] == golden.DERIVED_REASON
+    assert [(d["input"], d["document"]) for d in golden.uncited_deltas(cited, rebased)] == [
+        ("issue-254", {"score": 80.0})
+    ]
+
+    # Only the candidate moves (80 to 85) under the approved baseline: also uncited.
+    _ = _derive_from(monkeypatch, baseline=90.0, candidate=80.0)
+    _cite_last_derived(reviewed)
+    cited = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+    moved = _derive_from(monkeypatch, baseline=90.0, candidate=85.0)
+    assert moved[-1]["reason"] == golden.DERIVED_REASON
+    assert [(d["input"], d["document"]) for d in golden.uncited_deltas(cited, moved)] == [
+        ("issue-254", {"score": 85.0})
+    ]
     assert golden.RULING_CITATION not in golden.DERIVED_REASON
 
 
@@ -1882,3 +1922,63 @@ def test_every_delta_that_a_branch_adds_or_changes_cites_a_lead_ruling():
     head = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
     missing = golden.uncited_deltas(base, head)
     assert not missing, [(d["input"], d["profile"], d["kind"]) for d in missing]
+
+
+def test_no_delta_that_a_branch_leaves_unchanged_acquires_a_ruling():
+    # A ruling is credited only to the deltas a change moves: a delta with the same input,
+    # profile, run group, payload and baseline as on origin/main keeps its reason's rulings.
+    base = _deltas_of_origin_main()
+    if base is None:
+        pytest.skip("origin/main is not present, so there is nothing to compare with")
+    head = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
+    gained = golden.misattributed_rulings(base, head)
+    assert not gained, [
+        (d.get("input"), d["profile"], d.get("run", {}).get("group")) for d in gained
+    ]
+
+
+# The strict run of the JavaScript comment group, which held no spelling finding: the
+# removal of the locale spelling rule moves none of its values.
+_STRICT_JAVASCRIPT_RUN: dict = {
+    "input": "format-javascript-comments",
+    "profile": "strict",
+    "kind": "document",
+    "approved_by": "lead",
+    "run": {
+        "group": "code-comments:javascript",
+        "summary": {"categories": {"ste-practices": {"findings": 0, "score": 100.0}}},
+    },
+}
+
+
+def test_an_unchanged_derived_delta_that_acquires_the_rule_134_ruling_is_reported():
+    reason = "Ste-practices row (lead ruling 2026-12-12)."
+    old = _STRICT_JAVASCRIPT_RUN | {"reason": reason}
+    spelling = "Locale spelling removed (rule 134, lead ruling 2026-12-25)."
+    retold = old | {"reason": f"{reason} {spelling}"}
+    assert golden.misattributed_rulings([old], [retold]) == [retold]
+    assert golden.misattributed_rulings([old], [old]) == []
+    # The same row with a baseline digest, against a base that predates the digest.
+    digested = retold | {"baseline": "sha256:0123456789abcdef"}
+    assert golden.misattributed_rulings([old], [digested]) == [digested]
+    # A delta the change moves may cite the ruling that approves the move.
+    moved = retold | {"run": _STRICT_JAVASCRIPT_RUN["run"] | {"exit_code": 1}}
+    assert golden.misattributed_rulings([old], [moved]) == []
+    # Once the base carries digests, a new baseline is a new transition, not a retelling.
+    based = old | {"baseline": "sha256:aaaaaaaaaaaaaaaa"}
+    rebased = retold | {"baseline": "sha256:bbbbbbbbbbbbbbbb"}
+    assert golden.misattributed_rulings([based], [rebased]) == []
+    assert golden.misattributed_rulings([based], [retold | {"baseline": based["baseline"]}]) == [
+        retold | {"baseline": based["baseline"]}
+    ]
+
+
+def test_a_base_with_baseline_digests_binds_each_ruling_to_its_transition():
+    old = _reasoned_delta("moved (lead ruling 2026-12-12)", document={"score": 80.0})
+    head = old | {"baseline": "sha256:0000000000000000"}
+    # A base that predates the digest holds the same transition without it.
+    assert golden.uncited_deltas([old | {"reason": "moved"}], [head | {"reason": "moved"}]) == []
+    based = head | {"reason": "moved"}
+    rebased = based | {"baseline": "sha256:1111111111111111"}
+    assert golden.uncited_deltas([based], [based]) == []
+    assert golden.uncited_deltas([based], [rebased]) == [rebased]

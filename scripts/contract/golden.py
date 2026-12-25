@@ -572,7 +572,7 @@ DELTA_KEYS = {
     "removed": ("rule_id", "line", "column"),
     "changed": ("rule_id", "line", "column", "set", "clear"),
     "added": ("finding", "clear"),
-    "document": ("exit_code",),
+    "document": ("exit_code", "baseline"),
 }
 # The range keys mark an unverifiable 2.x range when null, so no delta clears them.
 RANGE_KEYS = ("span", "end_line", "end_column")
@@ -1351,9 +1351,29 @@ DERIVED_META_KEYS = frozenset({"input", "profile", "kind", "reason", "approved_b
 
 
 def _derived_key(input_id: str, profile: str, values: dict) -> str:
-    """The identity of a derived delta: where it applies and the values it moves."""
+    """The identity of a derived delta: where it applies and the transition it makes.
+
+    The body holds the values the delta moves to and its ``baseline``, the digest of the
+    reviewed values it moves away from, so a ruling binds to both ends of the transition.
+    """
     body = {k: v for k, v in values.items() if k not in DERIVED_META_KEYS}
     return json.dumps([input_id, profile, body], sort_keys=True)
+
+
+def baseline_digest(values: dict) -> str:
+    """A short digest of the reviewed ``values`` a derived delta moves away from."""
+    text = json.dumps(values, sort_keys=True, ensure_ascii=False)
+    return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _moved_from(want: dict, moved: dict) -> dict:
+    """The values of ``want`` under the top-level keys of ``moved``, recursing into tables."""
+    return {
+        k: _moved_from(want.get(k, {}), v)
+        if k in ("document", "summary") and isinstance(v, dict)
+        else want.get(k)
+        for k, v in moved.items()
+    }
 
 
 def _reviewed_reasons(derived: list[dict]) -> dict[str, str]:
@@ -1377,14 +1397,53 @@ def uncited_deltas(
     """The deltas of ``head`` that ``base`` lacks or holds in another form, with no citation.
 
     ``base`` and ``head`` are the parsed `delta` arrays of two versions of deltas.toml.
-    A delta that is new or changed needs ``citation`` in its reason.
+    A delta that is new or changed needs ``citation`` in its reason. A derived delta carries
+    the ``baseline`` digest of the values it moves away from, so a new baseline under an
+    unchanged target is a new delta too. A ``base`` that predates the digest (no delta of it
+    has one) is compared without it, once, so the change that adds the digest can keep the
+    rulings of the transitions it does not move.
     """
-    held = {json.dumps(d, sort_keys=True) for d in base}
+    legacy = not any("baseline" in d for d in base)
+
+    def shown(d: dict) -> str:
+        kept = {k: v for k, v in d.items() if not (legacy and k == "baseline")}
+        return json.dumps(kept, sort_keys=True)
+
+    held = {shown(d) for d in base}
     return [
         d
         for d in head
-        if json.dumps(d, sort_keys=True) not in held
+        if shown(d) not in held
         and citation not in d.get("reason", "")
+    ]
+
+
+# A ruling a reason cites, by its date.
+RULING_PATTERN = re.compile(r"lead ruling \d{4}-\d{2}-\d{2}")
+
+
+def misattributed_rulings(base: list[dict], head: list[dict]) -> list[dict]:
+    """The deltas of ``head`` that ``base`` holds unchanged but whose reason cites a new ruling.
+
+    A ruling approves the deltas a change moves. A delta whose input, profile, run group,
+    payload and baseline stay as they were moves nothing, so it keeps the reason it had; a
+    ruling it acquires is credited to a change it does not show. ``base`` that predates the
+    ``baseline`` digest is compared without it, as in ``uncited_deltas``.
+    """
+    legacy = not any("baseline" in d for d in base)
+    ignored = {"reason", "approved_by"} | ({"baseline"} if legacy else set())
+
+    def payload(d: dict) -> str:
+        return json.dumps({k: v for k, v in d.items() if k not in ignored}, sort_keys=True)
+
+    cited: dict[str, set[str]] = {}
+    for d in base:
+        cited.setdefault(payload(d), set()).update(RULING_PATTERN.findall(d.get("reason", "")))
+    return [
+        d
+        for d in head
+        if payload(d) in cited
+        and set(RULING_PATTERN.findall(d.get("reason", ""))) - cited[payload(d)]
     ]
 
 
@@ -1438,6 +1497,8 @@ def derived_deltas(candidate: str, reviewed: list[dict]) -> list[tuple[str, str,
             delta = {"document": changed_values(want["document"], got["document"])}
             if want["exit_code"] != got["exit_code"]:
                 delta["exit_code"] = got["exit_code"]
+            if delta["document"] or "exit_code" in delta:
+                delta["baseline"] = baseline_digest(_moved_from(want, delta))
             out.append((entry["id"], profile, delta))
         out += _run_group_deltas(
             "policy", profile, runs, results, reviewed, DOCUMENT_KEYS
@@ -1469,7 +1530,16 @@ def _run_group_deltas(
         if mode == "policy" and want["exit_code"] != runs[key]["exit_code"]:
             run["exit_code"] = runs[key]["exit_code"]
         if run["summary"] or "exit_code" in run:
-            out.append((first[key], profile, {"run": {"group": key, **run}}))
+            moved = _moved_from(
+                {"summary": summary, "exit_code": want["exit_code"]}, run
+            )
+            out.append(
+                (
+                    first[key],
+                    profile,
+                    {"run": {"group": key, **run}, "baseline": baseline_digest(moved)},
+                )
+            )
     return out
 
 
