@@ -70,7 +70,7 @@
       "text_type": "procedural",
       "match": {
         "kind": "pattern",
-        "pattern": "^\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?,?\\s+(?:and\\s+then|then|and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b",
+        "pattern": "^\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?(?:,?\\s+and\\s+then|[^,.:!?\\s]\\s+then|,?\\s+and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b|^\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?,\\s+(?:then\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop)\\b[^.:!?]*?,\\s+(?:and\\s+)?(?:then\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop)\\b",
         "ignore_case": false
       },
       "exceptions": [

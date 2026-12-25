@@ -30951,6 +30951,55 @@ approved_by = "owner rule review 2026-12-24 (rule 243)"
 modes = ["parity", "preserve", "policy"]
 set = { message = "chat-session leakage: I cannot browse -- it is residue of the generating session and shows the page was not read. Delete it, then re-read the surrounding prose." }
 
+# --- rule 54 and rule 49 matching (bead slopvac-sc49.12, owner rule review 2026-12-24)
+# multiple-instructions-per-sentence no longer reports a comma plus "then". The false-friend-term
+# substitution list drops "eventual consistency" and "realize"; no golden input holds either.
+
+[[delta]]
+input = "rule-examples-ste-practices"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
+line = 25
+column = 1
+reason = "owner rule review 2026-12-24 (rule 54): a comma plus \"then\" joins two ordered steps, so multiple-instructions-per-sentence no longer reports \"Show the user the target, then\" in a bad example of another rule (lead ruling 2026-12-24)."
+approved_by = "owner rule review 2026-12-24 (rule 54)"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "rule-examples-ste-practices"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
+line = 25
+column = 1
+reason = "owner rule review 2026-12-24 (rule 54): a comma plus \"then\" joins two ordered steps, so multiple-instructions-per-sentence no longer reports \"Show the user the target, then\" in a bad example of another rule (lead ruling 2026-12-24)."
+approved_by = "owner rule review 2026-12-24 (rule 54)"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "rule-examples-ste-practices"
+profile = "normal"
+kind = "document"
+reason = "owner rule review 2026-12-24 (rule 54): counts, scores and gate follow the removed multiple-instructions-per-sentence finding; the 3.0 binary no longer reports a comma plus \"then\" (lead ruling 2026-12-24)."
+approved_by = "owner rule review 2026-12-24 (rule 54)"
+modes = ["parity", "preserve"]
+document = { prose = { errors = 1, findings = 21, per_100_words = 5.966, warnings = 1 }, total_findings = 21, per_100_words = 5.966, score = 82.2, warnings = 1, categories = { ste-procedural = { findings = 6, warnings = 0, per_100_words = 1.705, gating_per_100_words = 0.0, score = 95.7 } } }
+
+[[delta]]
+input = "rule-examples-ste-practices"
+profile = "strict"
+kind = "document"
+reason = "owner rule review 2026-12-24 (rule 54): counts, scores and gate follow the removed multiple-instructions-per-sentence finding; the 3.0 binary no longer reports a comma plus \"then\" (lead ruling 2026-12-24)."
+approved_by = "owner rule review 2026-12-24 (rule 54)"
+modes = ["parity", "preserve"]
+document = { prose = { errors = 1, findings = 23, per_100_words = 6.534, warnings = 12 }, total_findings = 23, per_100_words = 6.534, score = 55.3, errors = 1, gate = { passed = false, reasons = [
+  "1 error(s), limit 0",
+  "1.99 severity-weighted findings per 100 words, budget 1.5",
+  "score 55.3, minimum 85.0",
+  "ste-practices at 1.42 severity-weighted findings per 100 words, budget 0.5",
+] }, categories = { ste-procedural = { findings = 6, errors = 0, per_100_words = 1.705, gating_per_100_words = 0.0, score = 95.7 } } }
+
 # --- derived by `golden.py derive`: rewritten on each run, review before commit
 
 [[delta]]

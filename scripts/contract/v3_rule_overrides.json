@@ -3229,7 +3229,25 @@
     }
   },
   "ste-practices.false-friend-term": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 49) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the 2.x YAML is frozen. \"eventual consistency\" mapped to itself and \"realize\" is wrong for most senses, so both leave the list (slopvac-sc49.12). The owner's rule review (2026-12-24, rule 49) sets the rule text and this matching change.",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "db02ba72d75db1ec42ed74c043f232637209b7fb906305855c3ee0d0be4b0aff",
+        "value": {
+          "eventual": "possible",
+          "eventually": "later",
+          "actual": "current",
+          "actually": "in fact",
+          "sensible": "noticeable",
+          "comprehensive": "complete",
+          "pretend": "claim",
+          "assist to": "help",
+          "individuate": "identify",
+          "exigency": "requirement",
+          "argument list": "parameter list"
+        }
+      }
+    },
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3395,7 +3413,9 @@
     }
   },
   "ste-procedural.multiple-instructions-per-sentence": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 54) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the 2.x YAML is frozen. A comma plus \"then\" joins two steps the reader takes in order, so \"Delete the stale branch, then push the new tag.\" stays silent; \"and\" plus a second command, and three or more instructions in one sentence, still fire (slopvac-sc49.12). The owner's rule review (2026-12-24, rule 54) sets the rule text and this matching change.",
+    "source_pattern_sha256": "a6ed0c656aa119e537e678f4e8ce89e855880c2b732a4541552896277277e086",
+    "pattern": "^\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?(?:,?\\s+and\\s+then|[^,.:!?\\s]\\s+then|,?\\s+and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b|^\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?,\\s+(?:then\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop)\\b[^.:!?]*?,\\s+(?:and\\s+)?(?:then\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop)\\b",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
