@@ -301,7 +301,8 @@ impl PluginSets {
             let (packs, lock) = self.load(&plugins, &core, &shown(&config_file(config)))?;
             (Some(packs), Some(lock))
         };
-        let synced = plugins.synced_from(packs, self.purpose)?;
+        let checked = packs.zip(lock.as_deref());
+        let synced = plugins.synced_from(checked, self.purpose)?;
         let catalog = core.share_core().with_synced(synced);
         let info = SetInfo::of(Some(config), &plugins, lock.as_deref());
         self.catalogs.push((Arc::new(catalog), info));

@@ -539,10 +539,12 @@ impl ExpectedLaunch {
 }
 
 /// Check that the code plugin `id` may start for a run over `config`, without starting it: it
-/// is locked and installed, offline mode allows its launch, and the trust gate that a spawn
-/// goes through authorizes its hash. Only a hash that `plugins trust` recorded or that
-/// `SLOPVAC_TRUST` names passes. Returns the lock entry and the launch hash it checked, which
-/// the plugin's host pins.
+/// is locked in `lock` and installed, offline mode allows its launch, and the trust gate that a
+/// spawn goes through authorizes its hash. Only a hash that `plugins trust` recorded or that
+/// `SLOPVAC_TRUST` names passes. `lock` is the lock that the run's catalogue checked the
+/// plugin's manifest against, so the routes approved from that manifest and the launch checked
+/// here come from one entry: the project's lock is not read again. Returns that entry and the
+/// launch hash it checked, which the plugin's host pins.
 ///
 /// # Errors
 /// The refusal under its own code, such as `plugins-unknown-plugin`, `plugin-not-installed`,
@@ -550,10 +552,11 @@ impl ExpectedLaunch {
 /// `trust-env-invalid`.
 pub(crate) fn preflight(
     id: &str,
+    lock: &slopvac_plugins::lock::Lockfile,
     config: Option<&LoadedConfig>,
     offline_flag: bool,
 ) -> Result<ExpectedLaunch, CliError> {
-    inspect(id, config, offline_flag, None)
+    inspect(id, Some(lock), config, offline_flag, None)
 }
 
 /// The checks of a run for the one route `route`: the plugin is one the run loads and declares
@@ -566,7 +569,7 @@ pub(crate) fn check_route(
     config: Option<&LoadedConfig>,
     offline_flag: bool,
 ) -> Result<(), CliError> {
-    inspect(&route.plugin, config, offline_flag, Some(route)).map(drop)
+    inspect(&route.plugin, None, config, offline_flag, Some(route)).map(drop)
 }
 
 /// Where the route `route` of a run over `config` stands, for `slopvac doctor`, checked in the
@@ -578,70 +581,100 @@ pub(crate) fn route_status(
     config: Option<&LoadedConfig>,
     offline_flag: bool,
 ) -> RouteStatus {
-    match inspect(&route.plugin, config, offline_flag, Some(route)) {
+    match inspect(&route.plugin, None, config, offline_flag, Some(route)) {
         Err(error) => RouteStatus::of_code(error.code),
         Ok(_) if !route.kind.is_called() => RouteStatus::Unsupported,
         Ok(_) => RouteStatus::Ready,
     }
 }
 
-/// The checks of [`preflight`]. With `route`, the route's claim is checked first, as a run
-/// checks it: a plugin that the run does not load, or whose declaration lacks the hook, fails
-/// with `config-hook-unclaimed`.
+/// The checks of [`preflight`], on the entry of `lock` when given, else of the project's lock,
+/// read once. With `route`, the route's claim is checked first, as a run checks it: a plugin
+/// that the run does not load, or whose declaration lacks the hook, fails with
+/// `config-hook-unclaimed`.
 fn inspect(
     id: &str,
+    lock: Option<&slopvac_plugins::lock::Lockfile>,
     config: Option<&LoadedConfig>,
     offline_flag: bool,
     route: Option<&Route>,
 ) -> Result<ExpectedLaunch, CliError> {
     let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
-    let env = crate::env::SystemEnv;
-    let offline = crate::offline::project(offline_flag, &env, config);
-    crate::run::with_plugin_runner(true, &env, &root, config, |runner, loader| {
-        let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
-        if let Some(route) = route
-            && !runner.loads(id).map_err(|e| refused(&e))?
-        {
+    with_run_env(|env| {
+        let offline = crate::offline::project(offline_flag, env, config);
+        crate::run::with_plugin_runner(true, env, &root, config, |runner, loader| {
+            inspect_with(runner, loader, id, lock, offline, route)
+        })
+    })
+}
+
+/// The environment that the plugin checks and starts of a run read: the process's, or under a
+/// unit test the one that [`crate::rule_catalog::test_seam`] gives this thread, so a test can
+/// run them with per-user directories and a `SLOPVAC_TRUST` of its own.
+fn with_run_env<T>(f: impl FnOnce(&dyn crate::env::Env) -> T) -> T {
+    #[cfg(test)]
+    if let Some(env) = crate::rule_catalog::test_seam::env() {
+        return f(&env);
+    }
+    f(&crate::env::SystemEnv)
+}
+
+/// [`inspect`] with the runner and loader built.
+fn inspect_with(
+    runner: &slopvac_plugins::Runner<'_>,
+    loader: &crate::plugin_loader::InstalledPlugins<'_>,
+    id: &str,
+    lock: Option<&slopvac_plugins::lock::Lockfile>,
+    offline: bool,
+    route: Option<&Route>,
+) -> Result<ExpectedLaunch, CliError> {
+    let refused = |e: &slopvac_plugins::RunError| CliError::new(e.code(), e.to_string());
+    if let Some(route) = route
+        && !runner.loads(id).map_err(|e| refused(&e))?
+    {
+        return Err(unclaimed(route));
+    }
+    runner.require_trust_env().map_err(|e| refused(&e))?;
+    let locked = match lock {
+        Some(lock) => runner.locked_code_of(lock, id),
+        None => runner.locked_code(id),
+    }
+    .map_err(|e| refused(&e))?;
+    let (plugin, spec) = loader
+        .try_load(&locked)
+        .map_err(|e| CliError::new(e.code(), e.to_string()))?;
+    if let Some(route) = route {
+        let hooks = spec
+            .declaration
+            .hooks
+            .iter()
+            .map(|h| (h.kind.as_str(), h.id.as_str(), declared_claims(h)));
+        if !claims_route(route, hooks) {
             return Err(unclaimed(route));
         }
-        runner.require_trust_env().map_err(|e| refused(&e))?;
-        let locked = runner.locked_code(id).map_err(|e| refused(&e))?;
-        let (plugin, spec) = loader
-            .try_load(&locked)
-            .map_err(|e| CliError::new(e.code(), e.to_string()))?;
-        if let Some(route) = route {
-            let hooks = spec
-                .declaration
-                .hooks
-                .iter()
-                .map(|h| (h.kind.as_str(), h.id.as_str(), declared_claims(h)));
-            if !claims_route(route, hooks) {
-                return Err(unclaimed(route));
-            }
+    }
+    if offline && spec.declaration.network {
+        let refusal = PluginError::Offline(slopvac_sanitize::line(id));
+        return Err(CliError::new(refusal.slopvac_code(), refusal.to_string()));
+    }
+    let (launch, state) = runner.trust_state(&plugin, spec).map_err(|e| refused(&e))?;
+    match state {
+        TrustState::Trusted | TrustState::TrustedByEnv => Ok(ExpectedLaunch {
+            entry: locked,
+            launch,
+        }),
+        TrustState::Revoked => {
+            let refusal = slopvac_plugins::sync::revoked_refusal(&locked);
+            Err(CliError::new(
+                slopvac_messages::Catalog::code(&refusal),
+                refusal.to_string(),
+            ))
         }
-        if offline && spec.declaration.network {
-            let refusal = PluginError::Offline(slopvac_sanitize::line(id));
-            return Err(CliError::new(refusal.slopvac_code(), refusal.to_string()));
+        TrustState::Untrusted { .. } => {
+            let refusal = PluginError::Untrusted(slopvac_sanitize::line(id));
+            Err(CliError::new(refusal.slopvac_code(), refusal.to_string()))
         }
-        let (launch, state) = runner.trust_state(&plugin, spec).map_err(|e| refused(&e))?;
-        match state {
-            TrustState::Trusted | TrustState::TrustedByEnv => Ok(ExpectedLaunch {
-                entry: locked,
-                launch,
-            }),
-            TrustState::Revoked => {
-                let refusal = slopvac_plugins::sync::revoked_refusal(&locked);
-                Err(CliError::new(
-                    slopvac_messages::Catalog::code(&refusal),
-                    refusal.to_string(),
-                ))
-            }
-            TrustState::Untrusted { .. } => {
-                let refusal = PluginError::Untrusted(slopvac_sanitize::line(id));
-                Err(CliError::new(refusal.slopvac_code(), refusal.to_string()))
-            }
-        }
-    })
+    }
 }
 
 /// The recipe hooks that the manifest of the plugin `id` declares, each with the harnesses it
@@ -1124,36 +1157,37 @@ fn start_plugin(
     budget: &Arc<RunBudget>,
 ) -> Result<Box<dyn Hosted>, &'static str> {
     let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
-    let env = crate::env::SystemEnv;
-    let offline = crate::offline::project(offline_flag, &env, config);
-    crate::run::with_plugin_runner(true, &env, &root, config, |runner, loader| {
-        let started = runner
-            .locked_code(id)
-            .map_err(|e| e.code())
-            .and_then(|locked| unchanged_lock(id, locked, expected))
-            .and_then(|locked| {
-                runner
-                    .require_trust_env()
-                    .map(|()| locked)
-                    .map_err(|e| e.code())
-            })
-            .and_then(|locked| loader.try_load(&locked).map_err(|e| e.code()))
-            .and_then(|(plugin, spec)| {
-                runner
-                    .start_pinned(
-                        &plugin,
-                        spec,
-                        &HostConfig {
-                            budget: Arc::clone(budget),
-                            ..host_config(offline)
-                        },
-                        expected.launch.clone(),
-                    )
-                    .map_err(|e| e.code())
-            });
-        Ok(started.map(|plugin| Box::new(plugin) as Box<dyn Hosted>))
+    with_run_env(|env| {
+        let offline = crate::offline::project(offline_flag, env, config);
+        crate::run::with_plugin_runner(true, env, &root, config, |runner, loader| {
+            let started = runner
+                .locked_code(id)
+                .map_err(|e| e.code())
+                .and_then(|locked| unchanged_lock(id, locked, expected))
+                .and_then(|locked| {
+                    runner
+                        .require_trust_env()
+                        .map(|()| locked)
+                        .map_err(|e| e.code())
+                })
+                .and_then(|locked| loader.try_load(&locked).map_err(|e| e.code()))
+                .and_then(|(plugin, spec)| {
+                    runner
+                        .start_pinned(
+                            &plugin,
+                            spec,
+                            &HostConfig {
+                                budget: Arc::clone(budget),
+                                ..host_config(offline)
+                            },
+                            expected.launch.clone(),
+                        )
+                        .map_err(|e| e.code())
+                });
+            Ok(started.map(|plugin| Box::new(plugin) as Box<dyn Hosted>))
+        })
+        .unwrap_or_else(|e: CliError| Err(e.code))
     })
-    .unwrap_or_else(|e: CliError| Err(e.code))
 }
 
 /// `locked`, the lock entry that a start of the plugin `id` read, when it is the entry that the

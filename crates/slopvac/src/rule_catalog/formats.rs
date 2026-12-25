@@ -21,6 +21,7 @@ use slopvac_engine::{BinaryExtractor, CodeScorer, CodeTagger, Engine, EngineErro
 use slopvac_extract::{BinaryFormat, Deadline, Extractor, Failure, Family, Reply};
 use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
 use slopvac_plugins::RunBudget;
+use slopvac_plugins::lock::Lockfile;
 
 use super::Purpose;
 use super::messages::{ClaimantLabel, RuleCatalogError};
@@ -298,13 +299,24 @@ impl Routing {
     /// refusal of a routed plugin's preflight, such as `plugin-untrusted` or `plugin-revoked`;
     /// then, for a [`Purpose::Match`] run, `config-hook-unsupported` for a `[hooks]` route of a
     /// kind that slopvac does not call yet.
+    ///
+    /// `lock` is the lock that the load of `packs` checked their manifests against. Each
+    /// preflight reads the plugin's entry from it, not from the project's lock again, so the
+    /// manifest whose declarations approved the routes and the launch that the host pins come
+    /// from one lock entry (config.md, section 1.3.5).
     pub(crate) fn new(
         packs: Option<&Packs>,
+        lock: Option<&Lockfile>,
         map: &FormatMap,
         purpose: Purpose,
     ) -> Result<Self, CliError> {
-        Self::with_preflight(packs, map, purpose, &|plugin| {
-            plugin_host::preflight(plugin, map.config(), map.is_offline())
+        Self::with_preflight(packs, map, purpose, &|plugin| match lock {
+            Some(lock) => plugin_host::preflight(plugin, lock, map.config(), map.is_offline()),
+            // A route reaches a plugin only through a loaded manifest, and a load reads a lock,
+            // so this is a defect: the route is refused rather than checked against another read.
+            None => Err(CliError::from(RuleCatalogError::RulesUnavailable {
+                detail: "no lock was checked for a routed plugin".to_owned(),
+            })),
         })
     }
 
@@ -839,5 +851,179 @@ mod tests {
             lint_host_count(&map(dir.path(), &hooks, "plugin:r:html")),
             8
         );
+    }
+
+    /// A project whose config lists the code plugin `acme` from `plugins/<dir>`, with its
+    /// selected reporter `acme:html`, for the pinned-lock cases below.
+    #[cfg(unix)]
+    mod pinned {
+        use std::fs;
+        use std::os::unix::fs::PermissionsExt;
+        use std::path::{Path, PathBuf};
+
+        use crate::env::MapEnv;
+        use crate::rule_catalog::{Purpose, RunPlugins, test_seam, test_trust};
+
+        /// Write the plugin `acme` at `plugins/<dir>` of `root`, declaring the reporter `html`
+        /// and the tagger `t` with the tag `tag`, and return the lock entry that pins it there.
+        pub(super) fn plugin(root: &Path, dir: &str, tag: &str) -> String {
+            let plugin = root.join("plugins").join(dir);
+            fs::create_dir_all(plugin.join("bin")).unwrap();
+            fs::write(
+                plugin.join("slopvac-plugin.toml"),
+                format!(
+                    "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+                     kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/acme\"\nargs = []\n\
+                     network = false\nhooks = [{{ kind = \"reporter\", id = \"html\" }}, \
+                     {{ kind = \"tagger\", id = \"t\", tags = [\"{tag}\"] }}]\n\
+                     features = {{ required = [], optional = [] }}\n"
+                ),
+            )
+            .unwrap();
+            let script = plugin.join("bin/acme");
+            fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::write(plugin.join(".slopvac-exec"), "bin/acme\n").unwrap();
+            let digest = slopvac_plugins::extract::tree_hash_as(
+                &plugin,
+                slopvac_plugins::extract::ExecSource::Modes,
+            )
+            .unwrap();
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\n\
+                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/{dir}\"\n\
+                 digest = \"{digest}\"\n"
+            )
+        }
+
+        pub(super) struct Project {
+            pub(super) dir: tempfile::TempDir,
+        }
+
+        impl Project {
+            pub(super) fn root(&self) -> PathBuf {
+                fs::canonicalize(self.dir.path()).unwrap()
+            }
+
+            pub(super) fn lock_path(&self) -> PathBuf {
+                self.root().join(".slopvac/plugins.lock")
+            }
+
+            /// A project with the config listing `acme` at `plugins/a`, and the lock `lock`.
+            pub(super) fn new() -> Self {
+                let project = Self {
+                    dir: tempfile::tempdir().unwrap(),
+                };
+                let root = project.root();
+                fs::create_dir_all(root.join(".slopvac")).unwrap();
+                fs::write(
+                    root.join("slopvac.toml"),
+                    "schema_version = 3\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/a\"\n\
+                     [hooks]\nreporters = [\"acme:html\"]\n",
+                )
+                .unwrap();
+                project
+            }
+
+            pub(super) fn config(&self) -> std::sync::Arc<slopvac_config::LoadedConfig> {
+                slopvac_config::Discovery::new(crate::lint_settings::presets())
+                    .nearest(&self.root())
+                    .unwrap()
+                    .expect("the project's config")
+            }
+
+            /// The per-user directories of this project, with `trust` as `SLOPVAC_TRUST`.
+            pub(super) fn env(&self, trust: &str) -> MapEnv {
+                let home = self.root().join("home");
+                let (data, state) = (home.join("data"), home.join("state"));
+                MapEnv::new(
+                    &[
+                        ("XDG_DATA_HOME", data.to_str().unwrap()),
+                        ("XDG_STATE_HOME", state.to_str().unwrap()),
+                        ("SLOPVAC_TRUST", trust),
+                    ],
+                    false,
+                )
+            }
+
+            /// The launch trust hash of the plugin the current lock pins.
+            pub(super) fn launch_hash(&self, config: &slopvac_config::LoadedConfig) -> String {
+                let env = self.env("");
+                crate::run::with_plugin_runner(true, &env, &self.root(), Some(config), |r, l| {
+                    let locked = r.locked_code("acme").unwrap();
+                    let (plugin, spec) = l.try_load(&locked).unwrap();
+                    Ok(r.trust_state(&plugin, spec).unwrap().0.to_string())
+                })
+                .unwrap()
+            }
+        }
+
+        /// Run `f` with this project's directories and `trust` trusted.
+        pub(super) fn trusted<T>(project: &Project, trust: &str, f: impl FnOnce() -> T) -> T {
+            test_seam::with(project.env(trust), None, || test_trust::with(trust, f))
+        }
+
+        /// The checked load of the project's plugins under the lock on disk, and that lock.
+        pub(super) fn load(
+            plugins: &RunPlugins,
+        ) -> (
+            slopvac_plugin_loader::Packs,
+            slopvac_plugins::lock::Lockfile,
+        ) {
+            let core = crate::rule_catalog::Catalog::load_for(Purpose::Match).unwrap();
+            let lock = plugins.lock().unwrap();
+            let packs = plugins
+                .packs(
+                    &lock,
+                    &[],
+                    &core.built_in(),
+                    &mut slopvac_plugin_loader::Budget::new(Purpose::Match.limits()),
+                )
+                .map_err(|r| r.error.code)
+                .unwrap();
+            (packs, lock)
+        }
+    }
+
+    /// A `plugins sync` after the catalogue checked the manifests against lock A, and before
+    /// the preflight, swaps in lock B: another trusted version of `acme`, from another tree,
+    /// with other claims. The preflight checks the entry of lock A, so the host is pinned to A,
+    /// and its start finds lock B and refuses with `plugin-lock-changed` before any spawn. A
+    /// preflight that read the lock again would pin B and start it.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_swapped_after_the_catalogue_load_refuses_the_start_as_changed() {
+        let project = pinned::Project::new();
+        let root = project.root();
+        let lock_a = pinned::plugin(&root, "a", "acme-a");
+        let lock_b = pinned::plugin(&root, "b", "acme-b");
+        std::fs::write(project.lock_path(), &lock_b).unwrap();
+        let config = project.config();
+        let hash_b = project.launch_hash(&config);
+        std::fs::write(project.lock_path(), &lock_a).unwrap();
+        let hash_a = project.launch_hash(&config);
+        assert_ne!(hash_a, hash_b, "the two versions differ");
+        let trust = format!("{hash_a},{hash_b}");
+        let plugins = crate::rule_catalog::RunPlugins::of(Some(&config))
+            .unwrap()
+            .offline(true);
+        let map = FormatMap::of(Some(&config))
+            .offline(true)
+            .with_reporter(PluginFormat::parse("plugin:acme:html"));
+
+        let rendered = pinned::trusted(&project, &trust, || {
+            let (packs, lock) = pinned::load(&plugins);
+            std::fs::write(project.lock_path(), &lock_b).unwrap();
+            let routing = Routing::new(Some(&packs), Some(&lock), &map, Purpose::Match)
+                .map_err(|e| e.code)
+                .expect("the routes check against lock A");
+            routing
+                .reporter()
+                .expect("the selected reporter")
+                .render(&serde_json::json!({}))
+                .map_err(|e| e.code)
+        });
+
+        assert_eq!(rendered, Err("plugin-lock-changed"));
     }
 }

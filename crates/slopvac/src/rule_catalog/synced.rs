@@ -180,10 +180,8 @@ impl RunPlugins {
             built_in,
             &mut Budget::new(purpose.limits()),
         )?;
-        Ok((
-            self.synced_from(Some(Arc::new(packs)), purpose)?,
-            Some(lock),
-        ))
+        let synced = self.synced_from(Some((Arc::new(packs), &lock)), purpose)?;
+        Ok((synced, Some(lock)))
     }
 
     /// The lock under the root of these plugins, read once by the bounded lock reader.
@@ -213,19 +211,21 @@ impl RunPlugins {
         self.checked(lock, reserved, LoadFor::Run(built_in), budget)
     }
 
-    /// What `packs`, the checked load of these plugins, adds to the built-in catalogue, with
-    /// the routes of these plugins' `[formats]` for `purpose`. With no load, no plugin claims
-    /// a format, so a mapping can name a built-in extractor only.
+    /// What `loaded`, the checked load of these plugins with the lock it checked them against,
+    /// adds to the built-in catalogue, with the routes of these plugins' `[formats]` for
+    /// `purpose`. The preflight of each routed plugin reads its entry from that lock, so the run
+    /// reads no second lock. With no load, no plugin claims a format, so a mapping can name a
+    /// built-in extractor only.
     ///
     /// # Errors
     /// As [`RunPlugins::load_typed`], after the load.
     pub(crate) fn synced_from(
         &self,
-        packs: Option<Arc<Packs>>,
+        loaded: Option<(Arc<Packs>, &Lockfile)>,
         purpose: Purpose,
     ) -> Result<Synced, Refused> {
-        let Some(packs) = packs else {
-            super::formats::Routing::new(None, &self.formats, purpose)?;
+        let Some((packs, lock)) = loaded else {
+            super::formats::Routing::new(None, None, &self.formats, purpose)?;
             return Ok(Synced::default());
         };
         let not_applied = super::not_applied::of(&self.ids, packs.packs());
@@ -233,7 +233,7 @@ impl RunPlugins {
         let ignored = packs.ignored_settings();
         // The core pack comes first. The binary's core rules come from the catalogue itself.
         let sets = packs.shared_rule_sets().into_iter().skip(1).collect();
-        let context = RunContext::of(packs, &self.ids, &self.formats, purpose)?;
+        let context = RunContext::of(packs, lock, &self.ids, &self.formats, purpose)?;
         Ok(Synced {
             sets,
             not_applied,
@@ -498,7 +498,7 @@ pub(crate) mod test_seam {
         f()
     }
 
-    pub(super) fn env() -> Option<MapEnv> {
+    pub(crate) fn env() -> Option<MapEnv> {
         ENV.with_borrow(Clone::clone)
     }
 

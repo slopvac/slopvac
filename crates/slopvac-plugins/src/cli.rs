@@ -636,6 +636,15 @@ impl<'a> Runner<'a> {
         locked_code_in(&read_lock(self, false)?, id)
     }
 
+    /// The lock entry of the code plugin `id` in `lock`, a lock the caller already read, so a
+    /// run checks the entry of the lock its catalogue checked and reads no second one.
+    ///
+    /// # Errors
+    /// As [`Self::locked_code`], after the read.
+    pub fn locked_code_of(&self, lock: &Lockfile, id: &str) -> Result<LockedPack, RunError> {
+        locked_code_in(lock, id)
+    }
+
     /// Whether a run loads the plugin `id`: the config lists it, or a plugin that a run loads
     /// requires it, as the lock records. A plugin that is locked but no longer listed or
     /// required is not loaded, so no route can reach it.
