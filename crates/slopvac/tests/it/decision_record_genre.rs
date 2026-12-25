@@ -1,7 +1,7 @@
-//! The `decision-record` genre reaches the lint report: detection by path and by MADR and
-//! log4brains headings, a level map that lowers the rules a record breaks by purpose, and
-//! the explicit genre sources that still beat detection. Each run lints a whole tree, so the
-//! file starts the binary once per config.
+//! The `decision-record` genre reaches the lint report: detection by path and by a numbered
+//! file name with MADR and log4brains headings, a level map that lowers the rules a record
+//! breaks by purpose, and the explicit genre sources that still beat detection. Each run
+//! lints a whole tree, so the file starts the binary once per config.
 #![allow(
     clippy::unwrap_used,
     clippy::panic,
@@ -21,9 +21,13 @@ const TRIPS: &str = "The parser previously ran 3 subprocesses. We refactored it 
 
 const COMMIT: &str = "The retry loop landed in commit 3f9a2c1 after the outage.\n";
 
-/// An ordinary ADR: the `adr/` path, one heading that `internal` also reads, and the bare
-/// abbreviation that `internal-refs` reports outside a record.
-const STATUS_ADR: &str = "# T\n\n## Status\n\nAccepted.\n\nThis ADR records the choice.\n";
+/// An ordinary ADR: the `adr/` path, one heading that `internal` also reads, and a spec path
+/// that `internal-refs` reports outside a record.
+const STATUS_ADR: &str = "# T\n\n## Status\n\nAccepted.\n\nSee specs/004 for the choice.\n";
+
+/// A breaking-change PR write-up with MADR headings and a spec path: a change communication,
+/// which keeps `internal-refs`.
+const PR_604: &str = "# Drop the v1 API\n\n## Summary\n\nSee specs/004 for it.\n\n## Breaking Changes\n\nA.\n\n## Considered Options\n\nB.\n\n## Decision Drivers\n\nC.\n\n## Decision Outcome\n\nD.\n\n## Negative Consequences\n\nE.\n\n## Test Plan\n\nF.\n";
 
 const ADR_PATH: &str = "docs/adr/0001.md";
 
@@ -106,7 +110,8 @@ fn a_decision_record_lowers_the_rules_it_breaks_by_purpose_and_a_guide_keeps_the
             ("docs/guide.md", TRIPS),
             ("docs/adr/0002-retry.md", COMMIT),
             ("docs/retry.md", COMMIT),
-            ("notes.md", &madr),
+            ("0007-use-postgres.md", &madr),
+            ("pr/604.md", PR_604),
             (ADR_PATH, STATUS_ADR),
             ("docs/status.md", STATUS_ADR),
         ],
@@ -120,7 +125,7 @@ fn a_decision_record_lowers_the_rules_it_breaks_by_purpose_and_a_guide_keeps_the
         ]
     };
     let none = || -> [Vec<&'static str>; 4] { [vec![], vec![], vec![], vec![]] };
-    let cases: [(&str, Outcome<'_>); 7] = [
+    let cases: [(&str, Outcome<'_>); 8] = [
         (
             "docs/adr/0001-choice.md",
             ("decision-record", "detected", lowered()),
@@ -149,7 +154,18 @@ fn a_decision_record_lowers_the_rules_it_breaks_by_purpose_and_a_guide_keeps_the
                 [vec![], vec!["warning"], vec![], vec![]],
             ),
         ),
-        ("notes.md", ("decision-record", "detected", lowered())),
+        (
+            "0007-use-postgres.md",
+            ("decision-record", "detected", lowered()),
+        ),
+        (
+            "pr/604.md",
+            (
+                "change-comms",
+                "detected",
+                [vec![], vec![], vec!["error"], vec![]],
+            ),
+        ),
         (ADR_PATH, ("decision-record", "detected", none())),
         (
             "docs/status.md",

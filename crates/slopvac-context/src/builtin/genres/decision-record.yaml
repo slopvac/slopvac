@@ -1,7 +1,7 @@
 schema_version: 3
 id: decision-record
 extends: [internal]
-description: Decision records. MADR and log4brains documents, and files under adr/ and decisions/. A record narrates the past on purpose.
+description: Decision records. Files under adr/ and decisions/, and MADR and log4brains documents with a numbered file name. A record narrates the past on purpose.
 profile: normal
 detect:
   min_score: 3
@@ -9,15 +9,12 @@ detect:
     # Above 4.5, the score of `internal` for its own adr/ or decisions/ path plus one of its
     # headings, such as `Status`, so an ordinary record under those paths is detected.
     - { kind: path, glob: '**/{adr,adrs,decisions,decision-records}/**', weight: 5 }
-    # The MADR problem heading decides alone. Each other heading is half the threshold,
-    # so any two of them decide and one alone, which a guide may have, does not.
-    - { kind: heading, pattern: '^\W*context and problem statement\W*$', weight: 3 }
-    - { kind: heading, pattern: '^\W*decision outcome\W*$', weight: 1.5 }
-    - { kind: heading, pattern: '^\W*decision drivers\W*$', weight: 1.5 }
-    - { kind: heading, pattern: '^\W*considered options\W*$', weight: 1.5 }
-    - { kind: heading, pattern: '^\W*pros and cons of the options\W*$', weight: 1.5 }
-    - { kind: heading, pattern: '^\W*positive consequences\W*$', weight: 1.5 }
-    - { kind: heading, pattern: '^\W*negative consequences\W*$', weight: 1.5 }
+    # Outside those paths a record needs both a numbered file name, as MADR (0001-) and
+    # log4brains (20201010-) write them, and a MADR heading. Each is half the threshold, and
+    # the headings are one signal, so no set of headings decides alone and a PR write-up
+    # with MADR headings stays a change communication.
+    - { kind: path, glob: '**/{[0-9][0-9][0-9][0-9]-*,[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-*,adr-[0-9]*}', weight: 1.5 }
+    - { kind: heading, pattern: '^\W*(?:context and problem statement|decision outcome|decision drivers|considered options|pros and cons of the options|positive consequences|negative consequences)\W*$', weight: 1.5 }
 rules:
   docs-discipline.history-internal-reference: suggestion
   docs-discipline.history-narration: suggestion

@@ -168,11 +168,13 @@ ranks above the project config. `slopvac prime configure --level full` prints th
 ### Decision records
 
 The `decision-record` genre extends `internal`. Slopvac detects it from a path under `adr/`,
-`adrs/`, `decisions/` or `decision-records/`, or from MADR and log4brains headings:
-`Context and Problem Statement` alone, or two of `Decision Outcome`, `Decision Drivers`,
-`Considered Options`, `Pros and Cons of the Options`, `Positive Consequences` and
-`Negative Consequences`. One of those six alone does not make a page a record. A record narrates the past and cites its sources on purpose, so the
-genre lowers `docs-discipline.history-narration`, `docs-discipline.history-internal-reference` and
+`adrs/`, `decisions/` or `decision-records/`. Outside those paths a record needs a numbered file
+name, such as `0001-use-postgres.md` or `20201010-choice.md`, and a MADR or log4brains heading:
+`Context and Problem Statement`, `Decision Outcome`, `Decision Drivers`, `Considered Options`,
+`Pros and Cons of the Options`, `Positive Consequences` or `Negative Consequences`. Headings
+alone never make a page a record, so a PR write-up with them stays a change communication.
+A record narrates the past and cites its sources on purpose, so the genre lowers
+`docs-discipline.history-narration`, `docs-discipline.history-internal-reference` and
 `prose-scope.implementation-leak` to `suggestion` and turns `docs-discipline.internal-refs` off.
 Set `genre: decision-record` in front matter, or list the file in a `[[genres]]` block, for a
 record that matches none of these.
