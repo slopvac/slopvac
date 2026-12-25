@@ -1,7 +1,7 @@
 """The frozen 2.x results that `migrate --preserve-behavior` must reproduce.
 
 The 2.x engine results are data in ``fixtures/profile_mapping_2x.json``, recorded once
-from the `v2.18.1` tag (see ``fixtures/README`` in ``tests/golden/v3/README.md`` for how
+from the `slopvac-2x-oracle-final` tag (see ``fixtures/README`` in ``tests/golden/v3/README.md`` for how
 to record again from a checkout of that tag). This module holds the scenarios and the
 loader; ``test_preserve_behavior_frozen_2x.py`` compares the 3.0 binary with the data.
 """

@@ -1,7 +1,7 @@
 """The generated legacy styles follow the frozen 2.x results.
 
 The legacy styles under ``docs/contract/compat/profiles/`` came from the 2.x engine at the
-`v2.18.1` tag. These tests read them and the reference resolver in ``preserve_expansion``.
+`slopvac-2x-oracle-final` tag. These tests read them and the reference resolver in ``preserve_expansion``.
 The recurring check of the promise runs the 3.0 binary against frozen 2.x results:
 ``test_preserve_behavior_frozen_2x.py``.
 """

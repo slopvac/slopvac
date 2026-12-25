@@ -1,7 +1,7 @@
 """Every 2.x lint JSON key has a stated v3 fate in docs/contract/lint-report.md.
 
 The 2.x report is the pydantic models in ``slopvac.report`` and ``slopvac.model``, recorded
-in ``fixtures/lint_report_2x_keys.json`` from the `v2.18.1` tag.
+in ``fixtures/lint_report_2x_keys.json`` from the `slopvac-2x-oracle-final` tag.
 The spec lists each key as ``Model.field`` in code ticks, so a key added to or
 removed from 2.x without a row here fails.
 """

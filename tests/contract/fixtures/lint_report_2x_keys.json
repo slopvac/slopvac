@@ -1,5 +1,5 @@
 {
- "_about": "The fields of the 2.x report models at the v2.18.1 tag (slopvac.report and slopvac.model).",
+ "_about": "The fields of the 2.x report models at the slopvac-2x-oracle-final tag (slopvac.report and slopvac.model).",
  "models": {
   "AiRegisterSummary": [
    "errors",

@@ -3,8 +3,8 @@
 2.x resolved a rule's state from the profile's category table, the profile's per-rule
 table and the rule's tier. 3.0 keeps that in one style per profile, ``core:legacy-strict``,
 ``core:legacy-normal`` and ``core:legacy-relaxed``, committed under
-``docs/contract/compat/profiles/``. The styles came from the 2.x engine at the `v2.18.1`
-tag. This module holds only the constants and loaders that tests read; it runs no 2.x code.
+``docs/contract/compat/profiles/``. The styles came from the 2.x engine at the
+`slopvac-2x-oracle-final` tag. This module holds only the constants and loaders that tests read; it runs no 2.x code.
 """
 
 from __future__ import annotations

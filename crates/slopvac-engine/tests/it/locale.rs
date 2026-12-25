@@ -1,6 +1,6 @@
 //! Parity of the generated spelling rule with 2.x on the interim locale fixture.
 //!
-//! `fixtures/locale-parity.json` holds what 2.x builds and reports (recorded from the `v2.18.1` tag).
+//! `fixtures/locale-parity.json` holds what 2.x builds and reports (recorded from the `slopvac-2x-oracle-final` tag).
 //! The golden runs cover the default locale (`en-US`, no `locale.allow`) only, so this fixture
 //! stays the reference for the other locales and for allowed words.
 //! `fixtures/locale-divergences.json` lists the documents whose positions differ on purpose,

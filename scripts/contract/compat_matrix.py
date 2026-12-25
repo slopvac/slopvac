@@ -38,7 +38,7 @@ BEHAVIOR_PREFIX = "behavior:"
 
 
 def click_rows() -> list[dict]:
-    """The 2.x click tree, recorded from `slopvac.cli:main` at the `v2.18.1` tag."""
+    """The 2.x click tree, recorded from `slopvac.cli:main` at the `slopvac-2x-oracle-final` tag."""
     return json.loads(
         (COMPAT / "sources" / "click-2x.json").read_text(encoding="utf-8")
     )

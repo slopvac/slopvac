@@ -1,6 +1,6 @@
 """The bundled STE preset must match the 2.x normal profile it replaces.
 
-The 2.x results are recorded data from the `v2.18.1` tag: the frozen engine results and
+The 2.x results are recorded data from the `slopvac-2x-oracle-final` tag: the frozen engine results and
 the rule YAML under `tests/fixtures/rules-2x/`.
 """
 
@@ -10,7 +10,7 @@ import json
 import tomllib
 from pathlib import Path
 
-# The 2.x profile results and rule definitions are recorded data, from the `v2.18.1` tag:
+# The 2.x profile results and rule definitions are recorded data, from the `slopvac-2x-oracle-final` tag:
 # the frozen engine results of `migrate --preserve-behavior` and the 2.x rule catalogue.
 ROOT = Path(__file__).resolve().parents[1]
 FROZEN = json.loads(

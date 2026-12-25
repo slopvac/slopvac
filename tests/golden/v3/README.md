@@ -1,6 +1,6 @@
 # Golden suite v3
 
-This suite fixes what a slopvac 3.0 binary must reproduce. The 2.x package is no longer in the tree: every 2.x expectation here is recorded data, from the `v2.18.1` tag. Three modes share one set of inputs and one projection of the lint report.
+This suite fixes what a slopvac 3.0 binary must reproduce. The 2.x package is no longer in the tree: every 2.x expectation here is recorded data, from the `slopvac-2x-oracle-final` tag. Three modes share one set of inputs and one projection of the lint report.
 
 | Mode | Candidate configuration | Expectation |
 | --- | --- | --- |
@@ -64,15 +64,23 @@ The rule is ASCII-only because Python and Rust ship different Unicode versions, 
 
 Each run of a binary has a process exit status and a summary that the document gates do not determine. The runner groups the inputs by surface and format, runs each group once, and records both for each group in `runs/<profile>.json`. A check compares them apart from the documents, so a binary that changes only the summary score or only its exit status fails.
 
-## Regenerating from v2.18.1
+## Regenerating from the 2.x oracle
 
-The expectations in `parity/`, `runs/` and `tests/contract/fixtures/profile_mapping_2x.json` came from the 2.x reference, a hybrid of the 2.x CLI that ran the metric and text-type rules in the native engine. The package is gone from the tree, so nothing here runs it, and no pin guards it: the tag is the pin. To record a result again, check out `v2.18.1` in a worktree:
+The expectations in `parity/`, `runs/` and `tests/contract/fixtures/profile_mapping_2x.json` came from the 2.x reference, a hybrid of the 2.x CLI that ran the metric and text-type rules in the native engine. They were recorded with `scripts/contract/golden.py record` and the hybrid launcher `scripts/contract/golden_reference.py` of the last tree that held the 2.x package. That tree is the oracle pin:
+
+- tag: `slopvac-2x-oracle-final`
+- commit: `af28bb8735a57e119015caf877326eb151eeecf6`
+
+The `v2.18.1` release tag holds neither `golden.py` nor the launcher, and its rule data differs, so it cannot record these files. Nothing in this tree runs the reference. To record a result again, check out the oracle commit in a worktree, with Vale 3.24.0 on `PATH`:
 
 ```sh
-git worktree add ../slopvac-2x v2.18.1
+git worktree add --detach ../slopvac-2x-oracle af28bb8735a57e119015caf877326eb151eeecf6
+cd ../slopvac-2x-oracle
+uv sync --locked --extra dev
+uv run --no-sync python scripts/contract/golden.py record
 ```
 
-Run the 2.x code there, copy only the recorded data back, and say in the pull request why the data moved. A 2.x security fix, if one is ever needed, also branches from that tag.
+Copy only the recorded data back, and say in the pull request why the data moved. `tests/test_oracle_pin.py` fails when the commit is not an ancestor of the checkout, or when the tag names another commit. A 2.x security fix, if one is ever needed, branches from the `v2.18.1` tag.
 
 ## Approved changes
 

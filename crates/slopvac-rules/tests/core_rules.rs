@@ -132,7 +132,7 @@ fn every_core_category_file_validates_against_both_schemas() {
     assert_eq!(n, 27);
 }
 
-/// Compares with the recorded 2.x rule YAML (`tests/fixtures/rules-2x`, from the `v2.18.1` tag).
+/// Compares with the recorded 2.x rule YAML (`tests/fixtures/rules-2x`, from the `slopvac-2x-oracle-final` tag).
 #[test]
 fn the_core_pack_loads_every_category_and_rule() {
     let set = core();

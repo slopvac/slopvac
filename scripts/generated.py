@@ -235,7 +235,7 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("crates/slopvac-engine/tests/fixtures/rst",),
     ),
     # The 2.x generators that imported the `slopvac` package are gone with it. Their output is
-    # recorded data that Rust tests read; to record it again, check out the `v2.18.1` tag
+    # recorded data that Rust tests read; to record it again, check out the `slopvac-2x-oracle-final` tag
     # (see tests/golden/v3/README.md).
     *(
         Entry(

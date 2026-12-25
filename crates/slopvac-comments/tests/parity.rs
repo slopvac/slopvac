@@ -6,7 +6,7 @@
 //! that blanked code and strings and kept comments (`_comment_projection` in
 //! `pipeline.py`). `fixtures/parity/reference_2x.txt` holds every `ZZZ` marker that
 //! projection keeps in the `sample.*` files, recorded from
-//! the `v2.18.1` tag.
+//! the `slopvac-2x-oracle-final` tag.
 //!
 //! The contract: every position 2.x kept is still extracted, and the only additions are
 //! the ones listed in `extra_over_2x.txt`, each with its reason.
