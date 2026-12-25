@@ -418,7 +418,7 @@ def test_a_3x_candidate_runs_the_default_styles_in_policy_mode(captured):
 
 def test_a_2x_reference_gets_a_profile_flag_and_a_config_with_spelling_off(captured):
     for call in captured("parity", "2x", "strict"):
-        assert call["config"] == golden.CONFIG_2X
+        assert tomllib.loads(call["config"]) == {"rules": {"ste-words.spelling": "off"}}
         assert call["argv"][call["argv"].index("--profile") + 1] == "strict"
 
 
