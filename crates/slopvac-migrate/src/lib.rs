@@ -24,6 +24,7 @@ mod limits;
 mod lint;
 mod messages;
 mod nesting;
+mod output;
 mod overlap;
 mod overrides;
 mod plan;
@@ -55,6 +56,7 @@ pub use messages::{
     cache_directory_place, config_symlink, error_entries, io_failed, phrase_entries,
     plugins_not_loaded, text_entries,
 };
+pub use output::{Blocker, Failure, FileAction, FileChange, Mode, Output, RuleCount};
 pub use plan::{
     BACKUP_DIR, Change, ChangeKind, Plan, plan, plan_in_home, plan_with_limits, render_diff,
 };
