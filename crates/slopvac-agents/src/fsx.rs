@@ -10,6 +10,10 @@
 //! setup only leaves alone, such as a peer harness's steering file or a skill it keeps. It reads
 //! metadata only, follows every link (also absolute ones and ones that leave the project), and
 //! applies no target policy. On Unix it is a `stat` relative to the project directory handle.
+//!
+//! Identity limit: on a platform without inodes, two targets are compared by resolved path,
+//! so a hard link or other alias of a written target is not caught there. A file identity
+//! through the platform file id needs a Windows binding that the workspace does not carry.
 
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
