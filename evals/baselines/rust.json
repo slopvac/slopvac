@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "b3cc329abaa64cf4f6709a619e7b5430a5af264f",
+  "commit": "b2f143fcbe4accde97c55a313a5d9d892c462602",
   "manifest_sha256": "b6f5450e4a569f257a9d11343071b4d0be303f9317e7aa2d98094b9307f40596",
   "human_words": 395045,
   "rules": {
@@ -524,11 +524,7 @@
     "core:orwell.unsupported-evaluative": {
       "recall": {
         "hits": 0,
-        "n": 6
-      },
-      "control_fpr": {
-        "hits": 0,
-        "n": 2
+        "n": 4
       },
       "human_findings": 0
     },
@@ -915,16 +911,16 @@
         "hits": 0,
         "n": 2
       },
-      "human_findings": 86
+      "human_findings": 147
     },
     "core:prose-inflation.slop-lexicon": {
       "recall": {
-        "hits": 12,
-        "n": 12
+        "hits": 14,
+        "n": 14
       },
       "control_fpr": {
         "hits": 0,
-        "n": 1
+        "n": 3
       },
       "precision": {
         "hits": 11,
