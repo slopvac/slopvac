@@ -11,18 +11,33 @@ use slopvac_plugins::sign::utc_seconds;
 
 use super::{RevocationFacts, RevocationProbe};
 
+/// Opens the cache file at a path: `Ok(None)` when it does not exist, `Err` when it is not a
+/// file doctor reads.
+pub type Opener = fn(&Path) -> Result<Option<std::fs::File>, ()>;
+
 /// Reads the revocation list cache of the per-user state directory at the time `now`.
+///
+/// `O` opens the cache file; [`CachedRevocations::at`] uses [`open_regular`].
 #[derive(Debug, Clone)]
-pub struct CachedRevocations {
+pub struct CachedRevocations<O = Opener> {
     /// The time of the run, as `YYYY-MM-DDTHH:MM:SSZ`.
     now: String,
+    /// Opens the cache file once; the list is read from the file it returns.
+    open: O,
 }
 
 impl CachedRevocations {
     /// A probe for a run at `now`, as `YYYY-MM-DDTHH:MM:SSZ`.
     #[must_use]
-    pub const fn at(now: String) -> Self {
-        Self { now }
+    pub fn at(now: String) -> Self {
+        Self::opening_with(now, open_regular)
+    }
+}
+
+impl<O: Fn(&Path) -> Result<Option<std::fs::File>, ()>> CachedRevocations<O> {
+    /// A probe for a run at `now` that opens the cache file with `open`.
+    const fn opening_with(now: String, open: O) -> Self {
+        Self { now, open }
     }
 
     fn read(&self, state_dir: &Path) -> RevocationFacts {
@@ -37,7 +52,7 @@ impl CachedRevocations {
         // link, checks that descriptor is a regular file and reads the list from it, so a file
         // that replaces the path after the check is never opened. Only a missing file is an
         // absent cache: a path through a file is one the library cannot read either.
-        let file = match open_regular(&revocations.cache_file()) {
+        let file = match (self.open)(&revocations.cache_file()) {
             Ok(Some(file)) => file,
             Ok(None) => return RevocationFacts::absent(),
             Err(()) => return RevocationFacts::invalid(),
@@ -98,7 +113,7 @@ fn days_until(end: &str, now: &str) -> Option<i64> {
     Some((utc_seconds(end)? - utc_seconds(now)?).div_euclid(86_400))
 }
 
-impl RevocationProbe for CachedRevocations {
+impl<O: Fn(&Path) -> Result<Option<std::fs::File>, ()>> RevocationProbe for CachedRevocations<O> {
     fn facts(&self, state_dir: Option<&Path>) -> Option<RevocationFacts> {
         Some(state_dir.map_or_else(RevocationFacts::absent, |dir| self.read(dir)))
     }
@@ -154,27 +169,39 @@ mod tests {
         assert!(made.success());
     }
 
-    /// The list is read from the descriptor doctor checked. With the path gone after that
-    /// check, a reader that opened the path again would find no cache and say `absent`; the
-    /// damaged file doctor opened says `invalid`.
+    /// The list is read from the file the probe opened. The opener here opens the cache and
+    /// then unlinks its path, as a concurrent writer could: a probe that opened the path again
+    /// would find no cache and say `absent`; the damaged file it opened says `invalid`.
     #[test]
-    fn the_cache_is_read_from_the_file_doctor_opened_not_from_the_path_again() {
+    fn the_cache_is_read_from_the_file_the_probe_opened_not_from_the_path_again() {
         let dir = tempfile::tempdir().unwrap();
-        let revocations = revocations(dir.path());
-        let path = revocations.cache_file();
+        let path = revocations(dir.path()).cache_file();
         std::fs::write(&path, b"{\"schema_version\":1}").unwrap();
-        let file = open_regular(&path).unwrap().unwrap();
-        std::fs::remove_file(&path).unwrap();
-        let probe = CachedRevocations::at("2026-12-05T00:00:00Z".to_owned());
-        assert_eq!(probe.read_opened(&revocations, file).status, "invalid");
-        // A FIFO swapped in at the path is not opened either.
+        let open_then_unlink = |at: &Path| {
+            let file = open_regular(at);
+            std::fs::remove_file(at).unwrap();
+            file
+        };
+        let probe =
+            CachedRevocations::opening_with("2026-12-05T00:00:00Z".to_owned(), open_then_unlink);
+        let facts = probe.facts(Some(dir.path())).unwrap();
+        assert_eq!(facts, RevocationFacts::invalid());
+        // A FIFO swapped in at the path after the open is not opened either.
         #[cfg(unix)]
         {
             std::fs::write(&path, b"{}").unwrap();
-            let file = open_regular(&path).unwrap().unwrap();
-            std::fs::remove_file(&path).unwrap();
-            mkfifo(&path);
-            assert_eq!(probe.read_opened(&revocations, file).status, "invalid");
+            let open_then_fifo = |at: &Path| {
+                let file = open_regular(at);
+                std::fs::remove_file(at).unwrap();
+                mkfifo(at);
+                file
+            };
+            let probe =
+                CachedRevocations::opening_with("2026-12-05T00:00:00Z".to_owned(), open_then_fifo);
+            assert_eq!(
+                probe.facts(Some(dir.path())).unwrap(),
+                RevocationFacts::invalid()
+            );
         }
     }
 
