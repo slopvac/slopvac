@@ -382,8 +382,8 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
 }
 
 /// F5: the mechanism may come in the next sentence of the same paragraph, or in the sentence
-/// before when the two share a content word, and a heading counts only when the first paragraph
-/// of its section names it.
+/// before when its enforcement covers the guaranteed action and object, and a heading counts
+/// only when the first paragraph of its section names it.
 #[rstest]
 #[case::next_sentence(
     "# T\n\nAn index never grants access. The server rejects every grant.\n",
@@ -450,6 +450,18 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     "The agent never edits the lockfile.",
     "enforced-invariant",
     false
+)]
+#[case::previous_sentence_enforces_the_action_on_another_object(
+    "# T\n\nA hook rejects edits to the cache. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_prevents_the_same_short_action_on_the_same_object(
+    "# T\n\nA policy prevents logging any IP. The agent never logs an IP.\n",
+    "The agent never logs an IP.",
+    "enforced-invariant",
+    true
 )]
 #[case::a_pronoun_in_the_previous_sentence_does_not_point_ahead(
     "# T\n\nA hook rejects it. The agent never edits the lockfile.\n",

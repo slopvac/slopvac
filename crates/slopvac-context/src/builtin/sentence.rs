@@ -29,9 +29,9 @@ type Addresses<'a> = &'a dyn Fn(&str, &str) -> Result<bool, Error>;
 struct Reach<'a> {
     /// A sentence also tags when the next sentence of its block would and is about it.
     next_sentence: Option<Addresses<'a>>,
-    /// A sentence also tags when the sentence before it in its block would and shares a
-    /// content word with it.
-    previous_sentence: bool,
+    /// A sentence also tags when the sentence before it in its block would and its enforcement
+    /// covers what this sentence guarantees.
+    previous_sentence: Option<Addresses<'a>>,
     /// A block that opens with this label gets the second tag kind on every sentence.
     label: Option<(&'a Pattern, &'a str)>,
     /// A heading tags when a sentence of the first paragraph of its section would and is about
@@ -95,7 +95,7 @@ fn block_label<'a>(reach: &Reach<'a>, block: &BlockView<'_>) -> Result<Option<&'
 }
 
 /// The evidence of sentence `n`: its own, else the next sentence's when that is about it, else
-/// the previous sentence's when the reach allows it and the two share a content word.
+/// the previous sentence's when the reach allows it and that sentence covers this one.
 fn sentence_evidence(
     this: &Read<'_>,
     n: usize,
@@ -107,7 +107,7 @@ fn sentence_evidence(
     if let Some(next) = next_evidence(this, n, reach)? {
         return Ok(Some(next));
     }
-    Ok(previous_evidence(this, n, reach))
+    previous_evidence(this, n, reach)
 }
 
 /// The next sentence's evidence, when the reach reads it and it is about sentence `n`.
@@ -125,17 +125,24 @@ fn next_evidence(this: &Read<'_>, n: usize, reach: &Reach<'_>) -> Result<Option<
     Ok(addresses(this.sentences[n].text, next.text)?.then(|| format!("{found} (next sentence)")))
 }
 
-/// The previous sentence's evidence, when the reach reads it and it shares a content word with
-/// sentence `n`. A pronoun in the earlier sentence cannot point ahead to the later one, so only
-/// a shared word counts.
-fn previous_evidence(this: &Read<'_>, n: usize, reach: &Reach<'_>) -> Option<String> {
-    if !reach.previous_sentence {
-        return None;
-    }
-    let before = n.checked_sub(1)?;
-    let found = this.found[before].as_ref()?;
-    shares_content_word(this.sentences[n].text, this.sentences[before].text)
-        .then(|| format!("{found} (previous sentence)"))
+/// The previous sentence's evidence, when the reach reads it and that sentence covers sentence
+/// `n`.
+fn previous_evidence(
+    this: &Read<'_>,
+    n: usize,
+    reach: &Reach<'_>,
+) -> Result<Option<String>, Error> {
+    let Some(covers) = reach.previous_sentence else {
+        return Ok(None);
+    };
+    let Some(before) = n.checked_sub(1) else {
+        return Ok(None);
+    };
+    let Some(found) = &this.found[before] else {
+        return Ok(None);
+    };
+    Ok(covers(this.sentences[n].text, this.sentences[before].text)?
+        .then(|| format!("{found} (previous sentence)")))
 }
 
 fn sentence_tags(
@@ -266,6 +273,184 @@ fn shares_content_word(guarantee: &str, evidence: &str) -> bool {
     })
 }
 
+/// Words that name no action or object of their own: articles, quantifiers, prepositions,
+/// possessives, demonstratives and auxiliaries.
+const FILLER: [&str; 58] = [
+    "a", "an", "the", "any", "every", "each", "all", "some", "its", "their", "our", "his",
+    "her", "my", "your", "to", "of", "on", "in", "by", "for", "from", "into", "onto", "with",
+    "at", "and", "or", "that", "which", "who", "this", "these", "those", "be", "is", "are",
+    "was", "were", "been", "will", "would", "can", "could", "may", "might", "must", "shall",
+    "should", "do", "does", "did", "also", "always", "still", "ever", "only", "other",
+];
+
+/// Words that open a new clause, so the scope of the action before them ends there.
+const CLAUSE_BREAKS: [&str; 15] = [
+    "because", "since", "when", "whenever", "unless", "if", "while", "but", "so", "until",
+    "although", "though", "whereas", "before", "after",
+];
+
+/// Object pronouns. In the sentence before a guarantee they cannot point ahead to it; as the
+/// guarantee's object they refer back to the enforced one.
+const PRONOUNS: [&str; 2] = ["it", "them"];
+
+/// Words between a negation and the verb it negates (`never directly edits`, `does not ever
+/// edit`, `will never be`).
+const NEGATED_VERB_LEAD: [&str; 26] = [
+    "be", "been", "ever", "even", "once", "again", "also", "will", "would", "can", "could",
+    "may", "might", "must", "shall", "should", "do", "does", "did", "is", "are", "was", "were",
+    "has", "have", "had",
+];
+
+/// One word of a sentence: lowercased without surrounding punctuation, and whether a clause
+/// ends right after it.
+struct Word {
+    raw: String,
+    ends_clause: bool,
+}
+
+/// The words of `text` in order.
+fn words(text: &str) -> Vec<Word> {
+    let tokens: Vec<&str> = text.split_whitespace().collect();
+    let mut out = Vec::with_capacity(tokens.len());
+    for (i, token) in tokens.iter().enumerate() {
+        let raw = token
+            .trim_matches(|c: char| !c.is_alphanumeric() && c != '\'' && c != '’')
+            .trim_matches(['\'', '’'])
+            .to_lowercase();
+        if raw.is_empty() {
+            continue;
+        }
+        let next_opens = tokens.get(i + 1).is_some_and(|t| t.starts_with(['(', '[']));
+        let ends_clause = next_opens
+            || token
+                .trim_end_matches(['"', '\'', '’', '”', '*', '_'])
+                .ends_with([',', ';', ':', '.', '!', '?', ')', ']', '—']);
+        out.push(Word { raw, ends_clause });
+    }
+    out
+}
+
+/// The root of a word for comparing an action with its noun and a plural with its singular:
+/// `edits`, `edited`, `editing` and `edit`, `logging` and `logs`, `deletion` and `deletes`,
+/// `connections` and `connects`, `caches` and `cache` share one. Unlike [`stem`] it keeps
+/// short words, so `IPs` and `IP` match.
+fn root(raw: &str) -> String {
+    let mut w = raw.to_string();
+    let n = w.chars().count();
+    if n > 4 && w.ends_with("ies") {
+        w.truncate(w.len() - 3);
+        w.push('y');
+    } else if ["sses", "shes", "ches", "xes", "zes"].iter().any(|s| w.ends_with(s)) {
+        w.truncate(w.len() - 2);
+    } else if n >= 3 && w.ends_with('s') && !["ss", "us", "is"].iter().any(|s| w.ends_with(s)) {
+        w.pop();
+    }
+    for suffix in ["ing", "ion", "ed"] {
+        if w.ends_with(suffix) && w.chars().count() >= suffix.len() + 3 {
+            w.truncate(w.len() - suffix.len());
+            break;
+        }
+    }
+    if w.chars().count() >= 4 && w.ends_with('e') {
+        w.pop();
+    }
+    let mut tail = w.chars().rev();
+    if let (Some(last), Some(before)) = (tail.next(), tail.next())
+        && last == before
+        && last.is_alphabetic()
+        && !"slz".contains(last)
+        && w.chars().count() >= 3
+    {
+        w.pop();
+    }
+    w
+}
+
+/// The roots of the words that carry meaning: no [`FILLER`].
+fn roots<'w>(words: impl Iterator<Item = &'w Word>) -> Vec<String> {
+    words
+        .filter(|w| !FILLER.contains(&w.raw.as_str()))
+        .map(|w| root(&w.raw))
+        .collect()
+}
+
+/// The roots of the first clause of `words`: up to the first clause end or clause break.
+fn clause_head(words: &[Word]) -> Vec<String> {
+    let mut end = words.len();
+    for (i, w) in words.iter().enumerate() {
+        if CLAUSE_BREAKS.contains(&w.raw.as_str()) {
+            end = i;
+            break;
+        }
+        if w.ends_clause {
+            end = i + 1;
+            break;
+        }
+    }
+    roots(words[..end].iter())
+}
+
+/// The roots of the last clause of `words`: after the last clause end or clause break.
+fn clause_tail(words: &[Word]) -> Vec<String> {
+    let start = words
+        .iter()
+        .rposition(|w| w.ends_clause || CLAUSE_BREAKS.contains(&w.raw.as_str()))
+        .map_or(0, |i| i + 1);
+    roots(words[start..].iter())
+}
+
+/// What a negative guarantee promises: the action it rules out, who does not do it and what
+/// it is not done to.
+struct Promise {
+    action: String,
+    subject: Vec<String>,
+    object: Vec<String>,
+    object_is_pronoun: bool,
+}
+
+impl Promise {
+    /// Reads `never <verb> <object>`, `does not <verb> <object>`, `cannot <verb> <object>`
+    /// and `<verb> no <object>`. Another sentence promises nothing this can read.
+    fn read(text: &str) -> Option<Self> {
+        let words = words(text);
+        let negation = words.iter().position(|w| {
+            let raw = w.raw.as_str();
+            ["never", "not", "cannot"].contains(&raw) || raw.ends_with("n't") || raw.ends_with("n’t")
+        });
+        let no_form = words.iter().enumerate().position(|(i, w)| {
+            w.raw == "no" && i > 0 && !words[i - 1].ends_clause && !FILLER.contains(&words[i - 1].raw.as_str())
+        });
+        let (verb, subject_end, object_start) = match (negation, no_form) {
+            (Some(n), no) if no.is_none_or(|no| n < no) => {
+                if words[n].ends_clause {
+                    return None;
+                }
+                let lead = words[n + 1..].iter().take_while(|w| {
+                    !w.ends_clause
+                        && (NEGATED_VERB_LEAD.contains(&w.raw.as_str()) || w.raw.ends_with("ly"))
+                });
+                let verb = n + 1 + lead.count();
+                (verb, n, verb + 1)
+            }
+            (_, Some(no)) => (no - 1, no - 1, no + 1),
+            _ => return None,
+        };
+        let verb_word = words.get(verb)?;
+        let object_words = if verb_word.ends_clause {
+            &words[..0]
+        } else {
+            &words[object_start.min(words.len())..]
+        };
+        let object = clause_head(object_words);
+        Some(Self {
+            action: root(&verb_word.raw),
+            subject: clause_tail(&words[..subject_end]),
+            object_is_pronoun: object.first().is_some_and(|w| PRONOUNS.contains(&w.as_str())),
+            object,
+        })
+    }
+}
+
 /// Tags sentences that state a requirement.
 pub struct RequirementTagger {
     normative: Pattern,
@@ -386,6 +571,13 @@ impl EnforcedInvariantTagger {
 
     /// An enforcement verb that is not itself negated ("never rejects", "does not block").
     fn enforcement_verb(&self, text: &str) -> Result<Option<String>, Error> {
+        Ok(self
+            .enforcement_at(text)?
+            .map(|(start, end)| text[start..end].to_lowercase()))
+    }
+
+    /// The byte span of the first enforcement verb in `text` that is not itself negated.
+    fn enforcement_at(&self, text: &str) -> Result<Option<(usize, usize)>, Error> {
         let mut from = 0;
         let mut preceding = Preceding::new(text);
         while let Some(m) = self.enforcement.find(&text[from..])? {
@@ -393,11 +585,54 @@ impl EnforcedInvariantTagger {
             let end = from + m.end;
             preceding.advance_to(start);
             if !preceding.negated() && self.cue_allows(&text[start..end], preceding.previous())? {
-                return Ok(Some(text[start..end].to_lowercase()));
+                return Ok(Some((start, end)));
             }
             from = end;
         }
         Ok(None)
+    }
+
+    /// Whether the enforcement verb of `evidence`, the sentence before the guarantee, covers
+    /// what `guarantee` promises. Its clause must name the guaranteed action (`rejects edits`,
+    /// `prevents logging`, `every edit ... fails`), and the scope it gives that action must be
+    /// the guarantee's: no other noun, only words of the guarantee, or the guarantee's object.
+    /// A pronoun in the sentence before cannot point ahead, so it names no object; a pronoun
+    /// object in the guarantee refers back to the enforced one.
+    fn covers_guarantee(&self, guarantee: &str, evidence: &str) -> Result<bool, Error> {
+        let Some(promise) = Promise::read(&clean(guarantee)) else {
+            return Ok(false);
+        };
+        let cleaned = clean(evidence);
+        let Some((start, end)) = self.enforcement_at(&cleaned)? else {
+            return Ok(false);
+        };
+        let enforcer = clause_tail(&words(&cleaned[..start]));
+        let target = clause_head(&words(&cleaned[end..]));
+        let scope = if target.contains(&promise.action) {
+            target
+        } else if enforcer.contains(&promise.action) {
+            enforcer.clone()
+        } else {
+            return Ok(false);
+        };
+        if promise.object_is_pronoun {
+            return Ok(true);
+        }
+        let named: Vec<&String> = scope
+            .iter()
+            .filter(|w| **w != promise.action)
+            .collect();
+        if named.iter().any(|w| PRONOUNS.contains(&w.as_str())) {
+            return Ok(false);
+        }
+        let in_guarantee = |w: &String| promise.subject.contains(w) || promise.object.contains(w);
+        Ok(named.is_empty()
+            || named.iter().all(|w| in_guarantee(w))
+            || named
+                .iter()
+                .copied()
+                .chain(enforcer.iter())
+                .any(|w| promise.object.contains(w)))
     }
 
     /// Whether a match may tag, given the token right before it. Forms outside [`NOUN_FORMS`]
@@ -541,13 +776,14 @@ impl Tagger for EnforcedInvariantTagger {
     fn tag_into(&self, doc: &dyn DocumentView, sink: &mut TagSink) -> Result<(), Error> {
         let addresses =
             |guarantee: &str, evidence: &str| self.addresses_guarantee(guarantee, evidence);
+        let covers = |guarantee: &str, evidence: &str| self.covers_guarantee(guarantee, evidence);
         sentence_tags(
             doc,
             "enforced-invariant",
             0.7,
             Reach {
                 next_sentence: Some(&addresses),
-                previous_sentence: true,
+                previous_sentence: Some(&covers),
                 headings: Some(&addresses),
                 ..Reach::default()
             },
