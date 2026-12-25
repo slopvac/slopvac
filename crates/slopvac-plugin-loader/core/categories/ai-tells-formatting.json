@@ -70,20 +70,20 @@
       },
       "examples": [
         {
-          "bad": "## Install The Plugin From Source",
-          "good": "## Install the plugin from source"
+          "bad": "Install The Plugin From Source",
+          "good": "Install the plugin from source"
         },
         {
-          "bad": "## Quick Start Guide",
-          "good": "## Quick start guide"
+          "bad": "Quick Start Guide",
+          "good": "Quick start guide"
         },
         {
-          "bad": "## Configure The GitHub Integration",
-          "good": "## Configure the GitHub integration"
+          "bad": "Configure The GitHub Integration",
+          "good": "Configure the GitHub integration"
         },
         {
-          "bad": "## Check Replication Lag",
-          "good": "## Check replication lag"
+          "bad": "Check Replication Lag",
+          "good": "Check replication lag"
         }
       ],
       "fix": "Lower-case every word but the first and any proper noun.",
@@ -163,16 +163,16 @@
       },
       "examples": [
         {
-          "bad": "- **Speed:** fast. / - **Safety:** safe. / - **Scale:** scales. / - **Cost:** low.",
+          "bad": "- **Speed:** fast.\n- **Safety:** safe.\n- **Scale:** scales.\n- **Cost:** low.",
           "good": "The service answers each request from the nearest region, tolerates one replica failure and costs $12 a month."
         },
         {
-          "bad": "- **us-east:** a.example.com / - **us-west:** b.example.com / - **eu-west:** c.example.com / - **ap-south:** d.example.com",
-          "good": "| Region | Endpoint | / |---|---| / | us-east | a.example.com | / | us-west | b.example.com | / | eu-west | c.example.com | / | ap-south | d.example.com |"
+          "bad": "- **us-east:** a.example.com\n- **us-west:** b.example.com\n- **eu-west:** c.example.com\n- **ap-south:** d.example.com",
+          "good": "| Region | Endpoint |\n|---|---|\n| us-east | a.example.com |\n| us-west | b.example.com |\n| eu-west | c.example.com |\n| ap-south | d.example.com |"
         },
         {
-          "bad": "- **Step 1:** install / - **Step 2:** configure / - **Step 3:** run / - **Step 4:** verify",
-          "good": "1. Install the package. / 2. Edit the config file. / 3. Run the loader. / 4. Check the exit code."
+          "bad": "- **Step 1:** install\n- **Step 2:** configure\n- **Step 3:** run\n- **Step 4:** verify",
+          "good": "1. Install the package.\n2. Edit the config file.\n3. Run the loader.\n4. Check the exit code."
         }
       ]
     },
@@ -197,16 +197,16 @@
       },
       "examples": [
         {
-          "bad": "## Install / #### Options",
-          "good": "## Install / ### Options"
+          "bad": "## Install\n#### Options",
+          "good": "## Install\n### Options"
         },
         {
-          "bad": "# Title / ### First section",
-          "good": "# Title / ## First section"
+          "bad": "# Title\n### First section",
+          "good": "# Title\n## First section"
         },
         {
-          "bad": "## Setup / ## Config / #### Keys",
-          "good": "## Setup / ## Config / ### Keys"
+          "bad": "## Setup\n## Config\n#### Keys",
+          "good": "## Setup\n## Config\n### Keys"
         }
       ]
     },
@@ -224,15 +224,15 @@
       },
       "examples": [
         {
-          "bad": "| Note | / |---| / | The loader reads the lockfile. |",
+          "bad": "| Note |\n|---|\n| The loader reads the lockfile. |",
           "good": "The loader reads the lockfile."
         },
         {
-          "bad": "| Warning | / |---| / | The upgrade deletes the old index. |",
+          "bad": "| Warning |\n|---|\n| The upgrade deletes the old index. |",
           "good": "Warning: the upgrade deletes the old index."
         },
         {
-          "bad": "| Notes | / |---| / | The loader reads the lockfile first. | / | It then reads the manifest. |",
+          "bad": "| Notes |\n|---|\n| The loader reads the lockfile first. |\n| It then reads the manifest. |",
           "good": "The loader reads the lockfile first. It then reads the manifest."
         }
       ],

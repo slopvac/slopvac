@@ -227,11 +227,11 @@
           "good": "The loader reads the lockfile."
         },
         {
-          "bad": "The loader retries twice. / =======",
+          "bad": "The loader retries twice.\n=======",
           "good": "The loader retries twice."
         },
         {
-          "bad": "<<<<<<< HEAD / Retry limit: 3 / ======= / Retry limit: 5 / >>>>>>> feature/retries",
+          "bad": "<<<<<<< HEAD\nRetry limit: 3\n=======\nRetry limit: 5\n>>>>>>> feature/retries",
           "good": "Retry limit: 5"
         }
       ],
@@ -477,20 +477,20 @@
       ],
       "examples": [
         {
-          "bad": "## Installing the plugin",
-          "good": "## Install the plugin"
+          "bad": "Installing the plugin",
+          "good": "Install the plugin"
         },
         {
-          "bad": "## Configuring the retry limit",
-          "good": "## Configure the retry limit"
+          "bad": "Configuring the retry limit",
+          "good": "Configure the retry limit"
         },
         {
-          "bad": "## Upgrading your cluster",
-          "good": "## Upgrade your cluster"
+          "bad": "Upgrading your cluster",
+          "good": "Upgrade your cluster"
         },
         {
-          "bad": "## Writing a custom rule",
-          "good": "## Write a custom rule"
+          "bad": "Writing a custom rule",
+          "good": "Write a custom rule"
         }
       ],
       "fix": "Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.",
@@ -713,12 +713,8 @@
           "good": "After the backup finishes, run the job."
         },
         {
-          "bad": "The API will not respond until you send a token.",
-          "good": "The API responds after you send a token."
-        },
-        {
-          "bad": "The loader does not start unless the lockfile exists.",
-          "good": "The loader starts when the lockfile exists."
+          "bad": "You must not merge until you rerun the tests.",
+          "good": "Rerun the tests, then merge."
         }
       ],
       "fix": "Invert the sentence to state the requirement. A spec may state a constraint negatively on purpose.",
@@ -995,7 +991,7 @@
       "examples": [
         {
           "bad": "The loader reads the lockfile, the manifest, the workspace config, the user config, the environment variables, the command line flags and the cache index, and then it merges all seven sources into a single settings object before it starts.",
-          "good": "The loader merges seven sources into one settings object: / - the lockfile / - the manifest / - the workspace config / - the user config / - the environment variables / - the flags / - the cache index"
+          "good": "The loader merges seven sources into one settings object:\n- the lockfile\n- the manifest\n- the workspace config\n- the user config\n- the environment variables\n- the flags\n- the cache index"
         },
         {
           "bad": "Every request must carry a signed token that the gateway checks against the key store before it forwards the call, except for the health endpoint, which any caller may reach without a token because the load balancer polls it every few seconds.",

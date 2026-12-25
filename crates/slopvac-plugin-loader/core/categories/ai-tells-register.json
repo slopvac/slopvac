@@ -250,11 +250,11 @@
       },
       "examples": [
         {
-          "bad": "| Field | Value | / |---|---| / | Purpose | It loads things |",
+          "bad": "| Field | Value |\n|---|---|\n| Purpose | It loads things |",
           "good": "The loader reads the lockfile."
         },
         {
-          "bad": "- **Cache:** it stores results / - **Retries:** it retries twice",
+          "bad": "- **Cache:** it stores results\n- **Retries:** it retries twice",
           "good": "The cache stores results, and the loader retries twice."
         },
         {

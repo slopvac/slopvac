@@ -101,20 +101,20 @@
         "source_sha256": "d9ba308b59e3b7b3ec6d243a9d57d927c743bb75aec1d674f1e0c2237fd77540",
         "value": [
           {
-            "bad": "## Install The Plugin From Source",
-            "good": "## Install the plugin from source"
+            "bad": "Install The Plugin From Source",
+            "good": "Install the plugin from source"
           },
           {
-            "bad": "## Quick Start Guide",
-            "good": "## Quick start guide"
+            "bad": "Quick Start Guide",
+            "good": "Quick start guide"
           },
           {
-            "bad": "## Configure The GitHub Integration",
-            "good": "## Configure the GitHub integration"
+            "bad": "Configure The GitHub Integration",
+            "good": "Configure the GitHub integration"
           },
           {
-            "bad": "## Check Replication Lag",
-            "good": "## Check replication lag"
+            "bad": "Check Replication Lag",
+            "good": "Check replication lag"
           }
         ]
       }
@@ -410,12 +410,8 @@
             "good": "After the backup finishes, run the job."
           },
           {
-            "bad": "The API will not respond until you send a token.",
-            "good": "The API responds after you send a token."
-          },
-          {
-            "bad": "The loader does not start unless the lockfile exists.",
-            "good": "The loader starts when the lockfile exists."
+            "bad": "You must not merge until you rerun the tests.",
+            "good": "Rerun the tests, then merge."
           }
         ]
       }
@@ -6467,16 +6463,16 @@
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": [
           {
-            "bad": "- **Speed:** fast. / - **Safety:** safe. / - **Scale:** scales. / - **Cost:** low.",
+            "bad": "- **Speed:** fast.\n- **Safety:** safe.\n- **Scale:** scales.\n- **Cost:** low.",
             "good": "The service answers each request from the nearest region, tolerates one replica failure and costs $12 a month."
           },
           {
-            "bad": "- **us-east:** a.example.com / - **us-west:** b.example.com / - **eu-west:** c.example.com / - **ap-south:** d.example.com",
-            "good": "| Region | Endpoint | / |---|---| / | us-east | a.example.com | / | us-west | b.example.com | / | eu-west | c.example.com | / | ap-south | d.example.com |"
+            "bad": "- **us-east:** a.example.com\n- **us-west:** b.example.com\n- **eu-west:** c.example.com\n- **ap-south:** d.example.com",
+            "good": "| Region | Endpoint |\n|---|---|\n| us-east | a.example.com |\n| us-west | b.example.com |\n| eu-west | c.example.com |\n| ap-south | d.example.com |"
           },
           {
-            "bad": "- **Step 1:** install / - **Step 2:** configure / - **Step 3:** run / - **Step 4:** verify",
-            "good": "1. Install the package. / 2. Edit the config file. / 3. Run the loader. / 4. Check the exit code."
+            "bad": "- **Step 1:** install\n- **Step 2:** configure\n- **Step 3:** run\n- **Step 4:** verify",
+            "good": "1. Install the package.\n2. Edit the config file.\n3. Run the loader.\n4. Check the exit code."
           }
         ]
       }
@@ -6501,16 +6497,16 @@
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": [
           {
-            "bad": "## Install / #### Options",
-            "good": "## Install / ### Options"
+            "bad": "## Install\n#### Options",
+            "good": "## Install\n### Options"
           },
           {
-            "bad": "# Title / ### First section",
-            "good": "# Title / ## First section"
+            "bad": "# Title\n### First section",
+            "good": "# Title\n## First section"
           },
           {
-            "bad": "## Setup / ## Config / #### Keys",
-            "good": "## Setup / ## Config / ### Keys"
+            "bad": "## Setup\n## Config\n#### Keys",
+            "good": "## Setup\n## Config\n### Keys"
           }
         ]
       }
@@ -6535,15 +6531,15 @@
         "source_sha256": "402cc3a4035269139cf430fa43e7f874361048e05c238d29c373830a53241a79",
         "value": [
           {
-            "bad": "| Note | / |---| / | The loader reads the lockfile. |",
+            "bad": "| Note |\n|---|\n| The loader reads the lockfile. |",
             "good": "The loader reads the lockfile."
           },
           {
-            "bad": "| Warning | / |---| / | The upgrade deletes the old index. |",
+            "bad": "| Warning |\n|---|\n| The upgrade deletes the old index. |",
             "good": "Warning: the upgrade deletes the old index."
           },
           {
-            "bad": "| Notes | / |---| / | The loader reads the lockfile first. | / | It then reads the manifest. |",
+            "bad": "| Notes |\n|---|\n| The loader reads the lockfile first. |\n| It then reads the manifest. |",
             "good": "The loader reads the lockfile first. It then reads the manifest."
           }
         ]
@@ -6801,11 +6797,11 @@
             "good": "The loader reads the lockfile."
           },
           {
-            "bad": "The loader retries twice. / =======",
+            "bad": "The loader retries twice.\n=======",
             "good": "The loader retries twice."
           },
           {
-            "bad": "<<<<<<< HEAD / Retry limit: 3 / ======= / Retry limit: 5 / >>>>>>> feature/retries",
+            "bad": "<<<<<<< HEAD\nRetry limit: 3\n=======\nRetry limit: 5\n>>>>>>> feature/retries",
             "good": "Retry limit: 5"
           }
         ]
@@ -6945,20 +6941,20 @@
         "source_sha256": "3800590ec01dd66a86d6374029cf09fc0496de2dc03fce1d1091611991f34798",
         "value": [
           {
-            "bad": "## Installing the plugin",
-            "good": "## Install the plugin"
+            "bad": "Installing the plugin",
+            "good": "Install the plugin"
           },
           {
-            "bad": "## Configuring the retry limit",
-            "good": "## Configure the retry limit"
+            "bad": "Configuring the retry limit",
+            "good": "Configure the retry limit"
           },
           {
-            "bad": "## Upgrading your cluster",
-            "good": "## Upgrade your cluster"
+            "bad": "Upgrading your cluster",
+            "good": "Upgrade your cluster"
           },
           {
-            "bad": "## Writing a custom rule",
-            "good": "## Write a custom rule"
+            "bad": "Writing a custom rule",
+            "good": "Write a custom rule"
           }
         ]
       }
@@ -7250,7 +7246,7 @@
         "value": [
           {
             "bad": "The loader reads the lockfile, the manifest, the workspace config, the user config, the environment variables, the command line flags and the cache index, and then it merges all seven sources into a single settings object before it starts.",
-            "good": "The loader merges seven sources into one settings object: / - the lockfile / - the manifest / - the workspace config / - the user config / - the environment variables / - the flags / - the cache index"
+            "good": "The loader merges seven sources into one settings object:\n- the lockfile\n- the manifest\n- the workspace config\n- the user config\n- the environment variables\n- the flags\n- the cache index"
           },
           {
             "bad": "Every request must carry a signed token that the gateway checks against the key store before it forwards the call, except for the health endpoint, which any caller may reach without a token because the load balancer polls it every few seconds.",
@@ -7757,11 +7753,11 @@
         "source_sha256": "838f6165c3ba7f4ffd4cc2d937d2d6fa074535fafe1539a5c56c38f1c1632773",
         "value": [
           {
-            "bad": "| Field | Value | / |---|---| / | Purpose | It loads things |",
+            "bad": "| Field | Value |\n|---|---|\n| Purpose | It loads things |",
             "good": "The loader reads the lockfile."
           },
           {
-            "bad": "- **Cache:** it stores results / - **Retries:** it retries twice",
+            "bad": "- **Cache:** it stores results\n- **Retries:** it retries twice",
             "good": "The cache stores results, and the loader retries twice."
           },
           {
