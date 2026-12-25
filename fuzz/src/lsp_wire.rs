@@ -17,7 +17,7 @@ use lsp_server::Message;
 use lsp_types::{InitializeParams, Uri, WorkspaceFolder};
 use slopvac_lsp::frame::{FrameError, read_message};
 
-use crate::lsp::MAX_DOCUMENT_BYTES;
+use crate::lsp::MAX_FRAME_BYTES;
 
 /// The most messages one input decodes into.
 pub const MAX_MESSAGES: usize = 64;
@@ -125,20 +125,20 @@ pub fn decode(data: &[u8]) -> Decoded {
     }
 }
 
-/// Assert that no read allocated more than the document cap plus [`ALLOCATION_SLACK`].
+/// Assert that no read allocated more than the frame cap plus [`ALLOCATION_SLACK`].
 ///
 /// `slopvac_lsp::frame::read_message` refuses a `Content-Length` above `MAX_FRAME_BYTES`
 /// before it allocates, and reads a body in steps of `BODY_CHUNK`, so the buffer grows with the
-/// bytes that arrive. The cap of a document is 64 MiB (`docs/design/0003-release-validation.md`
-/// part 3), and a claim above it must fail without an allocation of its size.
+/// bytes that arrive. The frame cap is the 64 MiB document cap plus a 1 MiB envelope
+/// (`docs/design/0003-release-validation.md` part 3), and a claim above it must fail without an allocation of its size.
 ///
 /// # Panics
-/// When `largest_alloc` is over [`MAX_DOCUMENT_BYTES`] plus [`ALLOCATION_SLACK`].
+/// When `largest_alloc` is over [`MAX_FRAME_BYTES`] plus [`ALLOCATION_SLACK`].
 pub fn assert_allocation_within_cap(largest_alloc: usize) {
-    let limit = MAX_DOCUMENT_BYTES + ALLOCATION_SLACK as u64;
+    let limit = MAX_FRAME_BYTES + ALLOCATION_SLACK as u64;
     assert!(
         u64::try_from(largest_alloc).is_ok_and(|n| n <= limit),
-        "a read allocated {largest_alloc} bytes at once; the cap is {MAX_DOCUMENT_BYTES} \
+        "a read allocated {largest_alloc} bytes at once; the cap is {MAX_FRAME_BYTES} \
          plus {ALLOCATION_SLACK} of slack"
     );
 }
@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn the_allocator_catches_a_deliberate_oversized_allocation() {
-        let over = usize::try_from(MAX_DOCUMENT_BYTES).unwrap() + ALLOCATION_SLACK + 1;
+        let over = usize::try_from(MAX_FRAME_BYTES).unwrap() + ALLOCATION_SLACK + 1;
         let ((), largest) = largest_allocation(|| {
             drop(std::hint::black_box(Vec::<u8>::with_capacity(over)));
         });
@@ -234,7 +234,7 @@ mod tests {
 
     #[test]
     fn a_claim_at_the_cap_is_read_to_the_end_of_the_input_and_refused_as_short() {
-        let cap = usize::try_from(MAX_DOCUMENT_BYTES).unwrap();
+        let cap = usize::try_from(MAX_FRAME_BYTES).unwrap();
         let decoded = decode(format!("Content-Length: {cap}\r\n\r\n{{}}").as_bytes());
         assert!(decoded.largest_alloc < 2 * BODY_CHUNK, "{decoded:?}");
         assert_eq!(decoded.failed, Some(FrameError::ShortBody));
@@ -245,7 +245,7 @@ mod tests {
     #[should_panic(expected = "bytes at once")]
     fn an_allocation_one_byte_over_the_limit_fails_the_assertion() {
         assert_allocation_within_cap(
-            usize::try_from(MAX_DOCUMENT_BYTES).unwrap() + ALLOCATION_SLACK + 1,
+            usize::try_from(MAX_FRAME_BYTES).unwrap() + ALLOCATION_SLACK + 1,
         );
     }
 
@@ -253,7 +253,7 @@ mod tests {
     /// size.
     #[test]
     fn a_claim_over_the_cap_does_not_allocate_its_size() {
-        let over = usize::try_from(MAX_DOCUMENT_BYTES).unwrap() + ALLOCATION_SLACK + 1;
+        let over = usize::try_from(MAX_FRAME_BYTES).unwrap() + ALLOCATION_SLACK + 1;
         let decoded = decode(format!("Content-Length: {over}\r\n\r\n{{}}").as_bytes());
         assert_eq!(decoded.failed, Some(FrameError::TooLarge));
         assert_allocation_within_cap(decoded.largest_alloc);

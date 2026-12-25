@@ -69,6 +69,10 @@ use slopvac_plugin_loader::Packs;
 /// ([`check_contract`]).
 pub const MAX_DOCUMENT_BYTES: u64 = 64 * 1024 * 1024;
 
+/// The frame cap: the document cap plus the 1 MiB envelope of `slopvac_lsp::frame`. Pinned here
+/// like [`MAX_DOCUMENT_BYTES`] ([`check_contract`]).
+pub const MAX_FRAME_BYTES: u64 = MAX_DOCUMENT_BYTES + 1024 * 1024;
+
 /// The server's `WORKER_WAIT` (`crates/slopvac-lsp/src/server.rs`), mirrored because the
 /// constant is private to the server. `serve_deadline_covers_the_servers_waits` fails when the
 /// two differ.
@@ -138,7 +142,7 @@ const INVALID_PARAMS: i32 = -32602;
 ///
 /// # Panics
 /// When `slopvac_fs::MAX_DOCUMENT_BYTES` or `slopvac_lsp::frame::MAX_FRAME_BYTES` is not
-/// [`MAX_DOCUMENT_BYTES`].
+/// [`MAX_DOCUMENT_BYTES`] or [`MAX_FRAME_BYTES`] respectively.
 pub fn check_contract() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -150,8 +154,8 @@ pub fn check_contract() {
         );
         assert_eq!(
             slopvac_lsp::frame::MAX_FRAME_BYTES,
-            MAX_DOCUMENT_BYTES,
-            "the frame cap changed: update MAX_DOCUMENT_BYTES in fuzz/src/lsp.rs and \
+            MAX_FRAME_BYTES,
+            "the frame cap changed: update MAX_FRAME_BYTES in fuzz/src/lsp.rs and \
              docs/design/0003-release-validation.md together"
         );
     });

@@ -712,6 +712,36 @@ def test_the_fuzz_lock_step_runs_exactly_when_routed(true_outputs, runs):
     )
 
 
+@pytest.mark.parametrize(
+    ("true_outputs", "runs"),
+    [
+        (set(), False),
+        ({"force_all"}, False),
+        ({"fuzz-locks"}, False),
+        ({"code", "rust", "docs"}, False),
+        ({"fuzz-crate"}, True),
+    ],
+)
+def test_the_fuzz_crate_step_runs_only_for_the_fuzz_crate_class(true_outputs, runs):
+    assert part_runs("fast-checks", "Fuzz crate fmt, clippy and unit tests", true_outputs) is runs
+
+
+@pytest.mark.parametrize(
+    ("path", "routed"),
+    [
+        ("fuzz/src/lsp.rs", True),
+        ("fuzz/fuzz_targets/lsp.rs", True),
+        ("fuzz/Cargo.toml", True),
+        ("fuzz/Cargo.lock", True),
+        ("fuzz/seeds/config_load/rv-panic-x", False),
+        ("fuzz/budgets.toml", False),
+        ("crates/slopvac-engine/src/lint.rs", False),
+    ],
+)
+def test_only_the_fuzz_crate_sources_route_to_the_fuzz_crate_class(path, routed):
+    assert ("fuzz-crate" in classes_of([path])) is routed
+
+
 PLUGIN_ROUTED = (
     "Plugins: Refuse a releasing title on a plugin directory change",
     "Plugins: Select the changed plugins",

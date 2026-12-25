@@ -5,7 +5,7 @@
 //! into messages and caps a frame at `MAX_FRAME_BYTES`, a header line at `MAX_HEADER_LINE`, the
 //! header count at `MAX_HEADERS` and each body read at `BODY_CHUNK`. A counting global
 //! allocator records the largest single allocation of each read, and the target asserts that
-//! it is at most the 64 MiB document cap (`MAX_DOCUMENT_BYTES`, pinned in `slopvac_fuzz::lsp`)
+//! it is at most the frame cap (`MAX_FRAME_BYTES`, pinned in `slopvac_fuzz::lsp`)
 //! plus a stated slack. Then `Server::serve` serves the decoded messages over
 //! `Connection::memory`, after a handshake when the first message is not `initialize`, with
 //! the properties of `slopvac_fuzz::lsp`.
