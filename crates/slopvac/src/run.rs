@@ -228,17 +228,34 @@ where
         refusal,
         diff_scope,
         out_check,
+        lint_network: RunNetwork::default(),
     };
     match dispatch(&matches, globals, &context, env, out, err_out) {
         Ok(code) => {
             if let Some((command, _)) = matches.subcommand() {
-                let rt = update_runtime(env, offline, network.update_check);
+                let rt = after_run_update(&context, env, offline, network);
                 crate::update_notice::emit(&rt, command, err_out);
             }
             exit::code(code)
         }
         Err(err) => finish_failed(&err, err_out),
     }
+}
+
+/// The update runtime of the notice after a command, offline and checking as follows: the policy of
+/// the participating configs for a `lint` run (config.md, section 1.3.5), else `offline` and the
+/// preflight's `network`.
+fn after_run_update(
+    context: &Context<'_>,
+    env: &dyn Env,
+    offline: bool,
+    network: preflight::Network,
+) -> slopvac_update::command::Runtime {
+    let (offline, update_check) = match context.lint_network.get() {
+        Some(run) => (offline || run.offline, run.update_check),
+        None => (offline, network.update_check),
+    };
+    update_runtime(env, offline, update_check)
 }
 
 /// End a run whose command failed: print the error on `err_out` and exit 2.
@@ -292,7 +309,13 @@ struct Context<'a> {
     diff_scope: Option<crate::diff_scope::Scope>,
     /// The early `--out` probe, made only for a `lint` run with a removed option.
     out_check: Option<Result<(), OutRefusal>>,
+    /// The network policy that a `lint` run found in its participating configs, for the
+    /// update check after it (config.md, section 1.3.5).
+    lint_network: RunNetwork,
 }
+
+/// Where a `lint` run leaves the network policy of its participating configs.
+type RunNetwork = std::rc::Rc<std::cell::Cell<Option<preflight::Network>>>;
 
 /// What `lint` takes from the run before it starts.
 struct Resolved {
@@ -304,6 +327,8 @@ struct Resolved {
     upgrade: UpgradeHelp,
     /// The mode of the run: `--mode`, else the `mode` of the root config, else prose.
     mode: lint_settings::RunMode,
+    /// Where the run leaves the network policy of its participating configs.
+    network: RunNetwork,
 }
 
 /// The changed-line scope of a `lint` invocation that asks for one, resolved from `cwd`.
@@ -1505,6 +1530,7 @@ fn lint(
             diff_scope: context.diff_scope.clone(),
             upgrade: context.preflight.upgrade().clone(),
             mode: run_mode(m, strict_config(context.preflight).as_deref()),
+            network: std::rc::Rc::clone(&context.lint_network),
         },
         &mut std::io::stdin().lock(),
         &EngineLinter,
@@ -1785,12 +1811,15 @@ fn lint_with(
     }
     let root = std::env::current_dir().unwrap_or_default();
     log_inputs(&targets, stdin.is_some(), &root);
+    let network = std::rc::Rc::clone(&resolved.network);
     let request = lint_request(m, resolved, console, (root, targets), (plan, stdin));
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);
+        network.set(explained.network);
         return deliver_explained(m, explained, console, out, err_out);
     }
     let mut outcome = linter.lint(&request);
+    network.set(outcome.network);
     if let Some(refusal) = outcome.refusal {
         return out_refused(m, refusal, out);
     }
@@ -1987,6 +2016,7 @@ mod tests {
                 diff_scope: None,
                 upgrade: UpgradeHelp::default(),
                 mode: lint_settings::RunMode::new(flag_mode(m), None),
+                network: RunNetwork::default(),
             },
             &mut &*input,
             &recorder,

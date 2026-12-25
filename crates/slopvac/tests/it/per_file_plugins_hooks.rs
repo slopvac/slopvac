@@ -173,3 +173,43 @@ fn hooks_run_config_by_config_in_the_order_of_each_configs_first_input() {
     assert_eq!(order, ["one.", "three.", "two."]);
     assert_eq!(world.spawns(), 2);
 }
+
+/// Offline for document hooks comes from each input's own config (config.md, section 1.3.5).
+/// The plugin declares `network = true`. The root config is online and scores `x.md`; `c/` sets
+/// `offline = true`, so its scorer does not start and `c/x.md` is incomplete with
+/// `offline-network-needed`. A compatibility assertion: the host of each config already read
+/// that config's `offline` before this slice; the check now also runs at the preflight.
+#[test]
+fn an_offline_child_config_starts_no_network_plugin_for_its_files() {
+    let world = World::networked(
+        &[scorer("quality")],
+        &config("", "[[hooks.scorers]]\nhook = \"acme:quality\"\n"),
+    );
+    world.trust();
+    world.child(
+        "c",
+        "[network]\noffline = true\n\n[[hooks.scorers]]\nhook = \"acme:quality\"\n",
+    );
+    world.script(&json!({
+        "requires_network": true,
+        "hooks": {"quality": {"default": {"score": 42.5}}}
+    }));
+    world.write("c/x.md", "# Title\n\nPlain words.\n");
+    world.write("x.md", "# Title\n\nPlain words.\n");
+
+    let run = world.lint(&["x.md", "c/x.md"]);
+
+    assert_eq!(run.code, Some(2), "{}\n{}", run.report, run.stderr);
+    assert_eq!(
+        run.doc("x.md")["plugin_scores"],
+        json!([{"hook": "acme:quality", "score": 42.5, "status": "scored"}]),
+        "{}",
+        run.stderr
+    );
+    assert!(
+        run.reported("c/x.md", "offline-network-needed"),
+        "{}",
+        run.report
+    );
+    assert_eq!(world.requests("scorer/score").len(), 1);
+}

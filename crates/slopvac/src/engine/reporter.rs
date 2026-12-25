@@ -16,6 +16,7 @@ use super::messages::EngineMessage;
 use super::plugin_sets::config_file;
 use super::{Configs, Discovered, LintRequest, config_dir, config_error};
 use crate::errors::CliError;
+use crate::preflight::Network;
 use crate::redact;
 
 /// The most configs that the `reporter-config-ambiguous` message names.
@@ -123,13 +124,12 @@ impl List {
 /// the one config when it does not load.
 pub(super) fn config(
     request: &LintRequest,
-    found: &Discovered,
+    mut list: Vec<Participant>,
     configs: &Configs<'_>,
 ) -> Result<Option<Arc<LoadedConfig>>, CliError> {
     if let Some(explicit) = &configs.explicit {
         return Ok(Some(Arc::clone(explicit)));
     }
-    let mut list = participating(request, found, configs);
     if list.len() > 1 {
         return Err(ambiguous(request, &list));
     }
@@ -138,6 +138,33 @@ pub(super) fn config(
         Some(Participant::Unknown(_, err)) => Err(config_error(&err, &request.root)),
         Some(Participant::Core) | None => Ok(None),
     }
+}
+
+/// The network policy of the run's own network actions, the update check and the reporter
+/// (config.md, section 1.3.5): offline when the run is, or when any of `list` is offline or did
+/// not load; no update check when any of them sets `update_check = false` or did not load.
+pub(super) fn network(request: &LintRequest, list: &[Participant]) -> Network {
+    let mut network = Network {
+        offline: request.offline,
+        ..Network::default()
+    };
+    for participant in list {
+        match participant {
+            Participant::Core => {}
+            Participant::File(config) => {
+                let own = Network::of(config);
+                network.offline |= own.offline;
+                if own.update_check == Some(false) {
+                    network.update_check = Some(false);
+                }
+            }
+            Participant::Unknown(..) => {
+                network.offline = true;
+                network.update_check = Some(false);
+            }
+        }
+    }
+    network
 }
 
 /// The refusal of a plugin reporter in a run that takes the configs of `list`.

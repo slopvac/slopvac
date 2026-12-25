@@ -116,6 +116,10 @@ pub struct RunOutcome {
     pub(crate) reporter: Option<crate::plugin_host::Reporter>,
     /// The unified diff of every file that a `--dry-run` fix would change, in file order.
     pub diff: String,
+    /// The network policy of the run's own network actions, the update check and the reporter:
+    /// the strictest of its participating configs (config.md, section 1.3.5). `None` when the
+    /// run stopped before it found them.
+    pub(crate) network: Option<crate::preflight::Network>,
 }
 
 impl Default for RunOutcome {
@@ -129,6 +133,7 @@ impl Default for RunOutcome {
             refusal: None,
             reporter: None,
             diff: String::new(),
+            network: None,
         }
     }
 }
@@ -172,6 +177,8 @@ pub struct ExplainOutcome {
     /// What `lint` would report when the run could not start, as when a config cannot be
     /// read. `--format json` prints it as `lint --format json` does.
     pub refusal: Option<RunOutcome>,
+    /// The network policy of the run, as [`RunOutcome`] has it.
+    pub(crate) network: Option<crate::preflight::Network>,
 }
 
 /// The linter backed by `slopvac-engine`.
@@ -243,6 +250,8 @@ struct Run {
     notices: Vec<Notice>,
     /// What stops a lint run before it writes a fix or a report.
     refusal: Option<CliError>,
+    /// The network policy of the run, once its participating configs are known.
+    network: Option<crate::preflight::Network>,
     /// The notices and incomplete entries spliced in at collection slots so far, as
     /// `(notice slot, notices, incomplete slot, entries)`, so a later set's splice lands at
     /// its own place.
@@ -742,6 +751,7 @@ impl Linter for EngineLinter {
                 if let Some(refusal) = run.refusal {
                     return RunOutcome {
                         refusal: Some(refusal),
+                        network: run.network,
                         ..RunOutcome::default()
                     };
                 }
@@ -769,6 +779,7 @@ impl Linter for EngineLinter {
                 let refusal = failed(request, run, &err);
                 return ExplainOutcome {
                     incomplete: refusal.incomplete.clone(),
+                    network: refusal.network,
                     refusal: Some(refusal),
                     ..ExplainOutcome::default()
                 };
@@ -803,6 +814,7 @@ impl Linter for EngineLinter {
             incomplete: run.incomplete,
             content_not_applied,
             refusal: None,
+            network: run.network,
         }
     }
 }
@@ -985,7 +997,7 @@ fn prepare(
     purpose: Purpose,
 ) -> Result<(PluginSets, Vec<Item>), CliError> {
     let configs = configs_of(request)?;
-    let (sets, Discovered { targets, dirs }) = plugin_sets(request, &configs, purpose)?;
+    let (sets, Discovered { targets, dirs }) = plugin_sets(request, &configs, purpose, run)?;
     if purpose == Purpose::Match {
         run.refusal = out_names_input(request, &targets);
         if run.refusal.is_some() {
@@ -1055,11 +1067,14 @@ fn plugin_sets(
     request: &LintRequest,
     configs: &Configs<'_>,
     purpose: Purpose,
+    run: &mut Run,
 ) -> Result<(PluginSets, Discovered), CliError> {
     // Each file of a mapped suffix is selected under its own config's `[hooks.extractors]`.
     let found = Discovered::of(request, discover_targets(request, configs));
+    let participants = reporter::participating(request, &found, configs);
+    run.network = Some(reporter::network(request, &participants));
     if request.reporter.is_some() {
-        let root = reporter::config(request, &found, configs)?;
+        let root = reporter::config(request, participants, configs)?;
         return Ok((reporter_sets(request, root.as_deref(), purpose)?, found));
     }
     let reached = reached_configs(request, &found, configs);
@@ -1081,8 +1096,9 @@ fn reporter_sets(
 ) -> Result<PluginSets, CliError> {
     // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
     // extractor to read a binary input, so the limit on routed code plugins applies to both.
+    let offline = request.offline || root.is_some_and(|c| crate::preflight::Network::of(c).offline);
     let plugins = RunPlugins::of(root)?
-        .offline(request.offline)
+        .offline(offline)
         .with_reporter(request.reporter.clone())
         .with_upgrade(request.upgrade.clone())
         .calling_hooks();
@@ -1474,6 +1490,7 @@ fn failed(request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome {
     run.notices.push(failure_notice(error, &request.root));
     run.incomplete.push(error.clone());
     RunOutcome {
+        network: run.network,
         incomplete: run.incomplete,
         report: assemble(&[], run.notices, false),
         ..RunOutcome::default()
@@ -3156,6 +3173,7 @@ fn outcome_of(
         refusal: None,
         reporter: None,
         diff: run.diff,
+        network: run.network,
     }
 }
 

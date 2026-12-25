@@ -150,6 +150,34 @@ mod conformance {
 
     /// Conformance: N5
     #[rstest]
+    #[case::offline("offline = true")]
+    #[case::no_update_check("update_check = false")]
+    fn the_config_of_the_input_decides_the_notice_not_the_working_directory(
+        #[case] key: &str,
+    ) -> io::Result<()> {
+        let fx = fixture()?;
+        fs::create_dir_all(fx.work.path().join("p"))?;
+        fs::write(
+            fx.work.path().join("p/slopvac.toml"),
+            format!("schema_version = 3\n[network]\n{key}\n"),
+        )?;
+        fs::write(
+            fx.work.path().join("p/doc.md"),
+            "# Title\n\nPlain words here.\n",
+        )?;
+        let cache = seeded_cache()?;
+        let out = run(&fx, cache.path(), &["lint", "p/doc.md"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!stderr.contains("update-available"), "stderr: {stderr}");
+        // The control: the same run over the working directory's own file gives the notice.
+        let out = run(&fx, cache.path(), &["lint", "doc.md"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(NOTICE), "stderr: {stderr}");
+        Ok(())
+    }
+
+    /// Conformance: N5
+    #[rstest]
     #[case::lint(&["lint", "doc.md"])]
     #[case::doctor(&["doctor"])]
     #[case::prime(&["prime"])]

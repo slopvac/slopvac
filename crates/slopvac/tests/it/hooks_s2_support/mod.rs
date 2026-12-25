@@ -150,6 +150,22 @@ impl World {
         Self::with_files(hooks, config, &[], "")
     }
 
+    /// As [`World::new`], with a plugin whose manifest declares `network = true`.
+    pub fn networked(hooks: &[Hook], config: &str) -> Self {
+        let world = Self::new(hooks, config);
+        let plugin = world.project().join("plugins/acme");
+        let manifest = plugin.join("slopvac-plugin.toml");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(&manifest, text.replace("network = false", "network = true")).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
+        world.write(".slopvac/plugins.lock", lock_text(&digest));
+        world
+    }
+
     /// As [`World::new`], with more plugin files and `provides` lines.
     pub fn with_files(
         hooks: &[Hook],
@@ -195,15 +211,7 @@ impl World {
             slopvac_plugins::extract::ExecSource::Modes,
         )
         .unwrap();
-        fs::write(
-            project.join(".slopvac/plugins.lock"),
-            format!(
-                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\n\
-                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
-                 digest = \"{digest}\"\n"
-            ),
-        )
-        .unwrap();
+        fs::write(project.join(".slopvac/plugins.lock"), lock_text(&digest)).unwrap();
         world
     }
 
@@ -497,4 +505,13 @@ fn copy_tree(from: &Path, to: &Path) {
             fs::copy(entry.path(), target).unwrap();
         }
     }
+}
+
+/// The lock that pins the plugin at `plugins/acme` to the tree hash `digest`.
+fn lock_text(digest: &impl std::fmt::Display) -> String {
+    format!(
+        "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\n\
+         version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
+         digest = \"{digest}\"\n"
+    )
 }
