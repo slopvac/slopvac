@@ -1499,7 +1499,8 @@ jobs:
           cargo test $RUST_AFFECTED --doc --locked
 
       # slopvac-plugin::conformance runs the pure-Python conformance suite, which needs
-      # jsonschema, through `uv run`. In CI the test fails when uv is missing.
+      # jsonschema, on a uv environment that `uv sync --locked` builds from uv.lock. In CI the
+      # test fails when uv is missing.
       # slopvac-plugin-py::conformance runs it on the repository's uv environment, which its
       # setup script builds, with the Python SDK and its native module.
       - name: Install uv for the plugin conformance suite

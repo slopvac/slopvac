@@ -4,8 +4,9 @@
 //! Each test takes the built examples and runs `python -m slopvac_plugin.conformance`
 //! from `packages/slopvac-plugin/src` against each, with the example's declaration and inputs
 //! from `tests/conformance/`. It reads the suite's JSON report. The suite needs Python 3.11 and
-//! `jsonschema`: it uses a `python3` that meets both, else `uv run --with jsonschema`. Outside CI a
-//! machine with neither skips with a note; in CI that fails.
+//! `jsonschema`: it uses a `python3` that meets both, else the uv environment that `uv.lock`
+//! pins for the SDK's `conformance` extra. Outside CI a machine with neither skips with a note;
+//! in CI that fails.
 //!
 //! The binary builds code in the run (`BUILD_TREE_TESTS` in `.github/workflows/test.yml`): in
 //! CI one nextest setup script per case builds its examples first (`.config/nextest.toml`), and
@@ -135,21 +136,29 @@ mod referee {
                 .output()
                 .is_ok_and(|o| o.status.success())
         };
-        let uv = [
-            "uv",
-            "run",
-            "-q",
-            "--no-project",
-            "--python",
-            ">=3.11",
-            "--with",
-            "jsonschema>=4.18",
-            "python",
-        ];
-        [vec!["python3"], uv.to_vec()]
-            .into_iter()
-            .find(|args| has(args))
-            .map(|args| args.into_iter().map(str::to_owned).collect())
+        if has(&["python3"]) {
+            return Some(vec!["python3".to_owned()]);
+        }
+        let env = locked_env("conformance-env")?;
+        let python = env.join("bin/python");
+        has(&[python.to_str()?]).then(|| vec![python.to_string_lossy().into_owned()])
+    }
+
+    /// The uv environment that `uv.lock` pins for the SDK's `conformance` extra
+    /// (`packages/slopvac-plugin/pyproject.toml`), in `name` under `CARGO_TARGET_TMPDIR`, or
+    /// `None` when uv is missing or fails. `uv sync --locked` resolves nothing: it installs the
+    /// locked versions and checks their hashes, so a warm uv cache needs no network. The
+    /// environment is its own, so the sync never touches the repository's `.venv`.
+    fn locked_env(name: &str) -> Option<PathBuf> {
+        let env = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let synced = Command::new("uv")
+            .args(["sync", "-q", "--locked", "--package", "slopvac-plugin"])
+            .args(["--extra", "conformance", "--no-install-workspace"])
+            .env("UV_PROJECT_ENVIRONMENT", &env)
+            .current_dir(ROOT)
+            .status()
+            .is_ok_and(|s| s.success());
+        synced.then_some(env)
     }
 
     /// Run the suite against `example` and return each case's status.
