@@ -227,3 +227,31 @@ fn a_restatement_rule_loads_only_without_block_and_text_type_filters(
         assert!(Engine::new(vec![set], settings()).is_ok());
     }
 }
+
+/// A fenced diagram with four labels that [`RESTATING`] names.
+const NAMED_FENCE: &str = "```mermaid\nflowchart TD\n  A[Load Balancer] --> B[API Gateway]\n  B --> C[Auth Service]\n  C --> D[User Database]\n```\n";
+/// A paragraph of more than 40 words that names every label of [`NAMED_FENCE`].
+const RESTATING: &str = "Each request enters at the edge of the network. It reaches the load balancer first, and the balancer forwards it to the API gateway. The gateway asks the auth service to check the token, and the user database returns the account record. Responses travel back over the same path to the client.";
+/// The quote of the restatement: from the first label word of [`RESTATING`] to the last.
+const QUOTE: &str = "load balancer first, and the balancer forwards it to the API gateway. The gateway asks the auth service to check the token, and the user database";
+
+/// A restatement reports the span from the first label word to the last, and its allowlist
+/// drops it only when an allowlisted phrase holds that whole span: a phrase inside the span or
+/// beside it does not.
+#[rstest]
+#[case::the_quote(QUOTE, Vec::<&str>::new())]
+#[case::the_paragraph(RESTATING, Vec::<&str>::new())]
+#[case::inside_the_quote("the API gateway", vec![QUOTE])]
+#[case::overlapping_its_start("It reaches the load balancer first", vec![QUOTE])]
+#[case::before_the_quote("the edge of the network", vec![QUOTE])]
+fn a_restatement_is_allowlisted_only_by_a_phrase_that_holds_its_quote(
+    #[case] allowed: &str,
+    #[case] expected: Vec<&str>,
+) {
+    let e = engine(
+        "diagram-prose-restates-labels",
+        &json!({"scope": "prose", "allowlist": [allowed]}),
+    );
+    let source = format!("{RESTATING}\n\n{NAMED_FENCE}");
+    assert_eq!(matched(&e, &Input::markdown("a.md", &source)), expected);
+}
