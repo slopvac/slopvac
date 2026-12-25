@@ -222,7 +222,7 @@
 "Let's dive into the config file.",
 "The config file has three sections: lint, terms and plugins.",
 "Let's unpack what the score means.",
-"The score is the share of words with no finding, from 0 to 100.",
+"The score starts at 100 and falls as weighted findings add up.",
 "Let's take a look at the exit codes.",
 "Exit 0 means pass, 1 means findings over the threshold, and 2 means the run was incomplete.",
 "Buckle up: the migration has six steps.",

@@ -4165,7 +4165,7 @@
           },
           {
             "bad": "Let's unpack what the score means.",
-            "good": "The score is the share of words with no finding, from 0 to 100."
+            "good": "The score starts at 100 and falls as weighted findings add up."
           },
           {
             "bad": "Let's take a look at the exit codes.",
