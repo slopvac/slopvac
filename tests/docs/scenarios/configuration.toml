@@ -98,6 +98,40 @@ parse = "json"
 "notices.0.path" = "docs/broken/slopvac.toml"
 
 [[steps]]
+name = "Two blocks with one scope"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"slopvac.toml" = """
+schema_version = 3
+[[overrides]]
+files = ["docs/a/**", "docs/b/**"]
+profile = "relaxed"
+[[overrides]]
+files = [" docs/b/** ", "docs/a/**"]
+profile = "strict"
+"""
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "config-duplicate-scope"
+
+[[steps]]
+name = "An x- key under categories"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"slopvac.toml" = """
+schema_version = 3
+[categories]
+"x-note" = "off"
+"""
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "config-unknown-category"
+
+[[steps]]
 name = "A broken config in the working directory"
 argv = ["lint", ".", "--format", "json"]
 exit = 2

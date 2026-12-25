@@ -30,7 +30,7 @@ Run `slopvac init --skip-agents` in the project directory. It writes a `slopvac.
 
 The new config leaves `profile` unset. While no layer sets it, each document takes the strictness tier of its own genre, so a tutorial and a security policy are not held to one bar. Set `profile` only when you want one tier for every file.
 
-Unknown keys are errors, and each error names the file, line and nearest valid key. Keys that start with `x-` are ignored, so you can keep your own notes in the file.
+Unknown keys are errors, and each error names the file, line and nearest valid key. Keys that start with `x-` are ignored, so you can keep your own notes in the file. The exception is a key inside `[rules]` or `[categories]`: those keys name rules and categories, so an `x-` key there is checked like any other name. An unknown category stops the run with exit 2.
 
 ## Know which config applies
 
@@ -74,7 +74,7 @@ A file that you name on the command line and `exclude` covers is not checked, an
 
 An `[[overrides]]` block patches the settings of the files its `files` globs match. A `[[genres]]` block has `files` and `genre`: it assigns a genre to those files and patches their settings too. For example, `[[overrides]]` with `files = ["docs/**"]` and `profile = "relaxed"` relaxes every document under `docs`.
 
-Every matching block applies in file order, and the last writer of a field wins. A later, more general glob beats an earlier, narrower one, because file order needs no ranking of globs. Two blocks with the same `files` list are an error. A block cannot set a project-wide table such as `exclude` or `plugins`.
+Every matching block applies in file order, and the last writer of a field wins. A later, more general glob beats an earlier, narrower one, because file order needs no ranking of globs. Two blocks with the same `files` globs are an error, whatever the order of the globs or the spaces around them. A block cannot set a project-wide table such as `exclude` or `plugins`.
 
 The built-in genres are on the [genres page](../genres/index.md). Run `slopvac genre <file>` to see which genre slopvac picked for a file and why.
 
