@@ -395,7 +395,7 @@ done
 - **Do:** exclude one file in the root config, give the directory of that file its own config with an empty `exclude`, and lint the project by directory walk and the excluded file by name.
 
 ```sh
-cd "$JROOT/work/j05"; rm -rf ee; mkdir -p ee/sub; cd ee; git init -q
+cd "$JROOT/work/j05" && rm -rf ee && mkdir -p ee/sub && cd ee && git init -q || exit 1
 printf 'schema_version = 3\nexclude = ["sub/skip.md"]\n' > slopvac.toml
 printf 'schema_version = 3\nexclude = []\n' > sub/slopvac.toml
 printf 'We leverage a robust parser.\n' > sub/skip.md; cp sub/skip.md sub/keep.md; cp sub/skip.md top.md
@@ -414,7 +414,7 @@ rc=0; "$SLOPVAC" lint sub/skip.md --json > n.json 2>/dev/null || rc=$?; echo "na
 - **Do:** extend a config from the parent directory of its own directory, explain a file under it, and read the file of each config layer and of the value that came from the extended file.
 
 ```sh
-cd "$JROOT/work/j05"; rm -rf rp; mkdir -p rp/sub; cd rp; git init -q
+cd "$JROOT/work/j05" && rm -rf rp && mkdir -p rp/sub && cd rp && git init -q || exit 1
 printf 'schema_version = 3\nprofile = "relaxed"\n' > base.toml
 printf 'schema_version = 3\nextends = ["../base.toml"]\n' > sub/slopvac.toml
 printf 'We leverage a robust parser.\n' > sub/a.md
@@ -435,7 +435,7 @@ printf 'We leverage a robust parser.\n' > sub/a.md
 - SC5: Step S11 refuses all 4 invalid `[hooks]` tables and the orphan options table with exit 2 and a code, and accepts the empty table with exit 0.
 - SC6: Step S12 gives 1 mode for the run: the root config sets it for 2 of 2 Python files, and `--mode` overrides it. Step S13 gives 1 `input-excluded` notice for the named file and 0 for the walk. Step S14 refuses 1 `root` key and gives `strict`, `normal`, `strict` for the 3 `HOME` values.
 - SC7: Step S15 lints 2 of 3 inputs and leaves out the 1 under the config that fails, and S16 fails the ceiling of 1 and passes the ceiling of 2 on the same 2 dashes.
-- SC8: Step S17 lints 2 documents in the walk whatever the nested `exclude` holds, and gives 1 notice for the named file. Step S18 shows 0 absolute paths in the origins.
+- SC8: Step S17, whose nested config has `exclude = []`, lints 2 documents in the walk and gives 1 notice for the named file. Step S18 shows 0 absolute paths in the origins.
 
 ## Known gaps
 
