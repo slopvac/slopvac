@@ -516,21 +516,34 @@ fn tear_down(pid: u32, _table: Option<&TableSource>, then: Then) -> Teardown {
 
 /// Run `taskkill /T /F` on `pid` and return its exit code, or `None` if it
 /// did not start, could not be watched or passed the deadline.
+///
+/// The OCI credential helpers' cleanup (`oci::process`) uses it too, so a
+/// writer that holds the fork fence delays neither cleanup past the deadline.
 #[cfg(not(unix))]
-fn taskkill(pid: u32) -> Option<i32> {
-    use std::process::{Command, Stdio};
+pub(crate) fn taskkill(pid: u32) -> Option<i32> {
+    use std::process::Command;
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
     let program = std::path::Path::new(&root)
         .join("System32")
         .join("taskkill.exe");
-    // The fence wait spends the same deadline.
-    let deadline = Instant::now() + WALK_DEADLINE;
-    let mut child = slopvac_fs::fork_fence::spawn_by(
+    run_by(
         Command::new(program)
             .args(["/T", "/F", "/PID", &pid.to_string()])
             .env_clear()
-            .env("SystemRoot", &root)
-            .stdin(Stdio::null())
+            .env("SystemRoot", &root),
+        Instant::now() + WALK_DEADLINE,
+    )
+}
+
+/// Run `cmd` with null stdio and return its exit code, or `None` if it did not
+/// start by `deadline`, could not be watched or was still running at
+/// `deadline`, when it is killed. The fork fence wait spends the same
+/// deadline.
+#[cfg(any(not(unix), test))]
+fn run_by(cmd: &mut std::process::Command, deadline: Instant) -> Option<i32> {
+    use std::process::Stdio;
+    let mut child = slopvac_fs::fork_fence::spawn_by(
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null()),
         deadline,
@@ -1503,6 +1516,53 @@ mod tests {
         assert_eq!(status.signal(), Some(9), "{status:?}");
         drop(release);
         writer.join().unwrap();
+    }
+
+    /// A cleanup command does not start while a writer holds the fork fence: `run_by` gives up
+    /// on the fence at its deadline. On a cleanup that waits for the fence, this test hangs until
+    /// the runner's timeout ends it; on one that skips the fence, `true` runs and exits 0.
+    #[cfg(unix)]
+    #[test]
+    fn a_cleanup_blocked_by_a_writer_gives_up_at_its_deadline() {
+        let (held_tx, held) = crossbeam_channel::bounded(0);
+        let (release, release_rx) = crossbeam_channel::bounded::<()>(0);
+        let writer = std::thread::spawn(move || {
+            let _writing = slopvac_fs::fork_fence::writing();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        });
+        held.recv().unwrap();
+        let timed_out = slopvac_fs::fork_fence::timed_out;
+        let before = timed_out();
+        let code = run_by(
+            &mut std::process::Command::new("/bin/true"),
+            Instant::now() + Duration::from_millis(200),
+        );
+        // Both are seen while the writer still holds the fence.
+        assert_eq!(code, None);
+        assert!(
+            timed_out() > before,
+            "the cleanup never waited on the fence"
+        );
+        drop(release);
+        writer.join().unwrap();
+        // The fence is free again: the same command now runs to its exit.
+        let code = run_by(
+            &mut std::process::Command::new("/bin/true"),
+            Instant::now() + WALK_DEADLINE,
+        );
+        assert_eq!(code, Some(0));
+    }
+
+    /// A cleanup command still running at its deadline is killed rather than waited for.
+    #[cfg(unix)]
+    #[test]
+    fn a_cleanup_still_running_at_its_deadline_is_killed() {
+        let code = run_by(
+            std::process::Command::new("/bin/sleep").arg("60"),
+            Instant::now() + Duration::from_millis(200),
+        );
+        assert_eq!(code, None);
     }
 
     #[cfg(unix)]

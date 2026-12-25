@@ -468,9 +468,9 @@ const BUSY_FIRST_WAIT: Duration = Duration::from_millis(10);
 /// The plugin runs from a run copy that the host has just written. A process the host forks
 /// while a file of the copy is open for writing holds that descriptor until its own `exec`,
 /// and starting the file meanwhile fails with `ETXTBSY`. The shared fork fence of
-/// `slopvac_fs` keeps every spawn of the workspace apart from those writes. This retry covers
-/// a fork that the workspace's lint cannot see, such as one inside a dependency. Such a child
-/// reaches its `exec` within milliseconds.
+/// `slopvac_fs` keeps each fenced spawn of the workspace apart from those writes. This retry
+/// covers a fork outside the fence that the workspace's lint cannot see, such as one inside a
+/// dependency. Such a child reaches its `exec` within milliseconds.
 #[cfg(unix)]
 fn retry_busy<T>(
     mut wait: impl FnMut(u32, Duration),
