@@ -538,17 +538,22 @@ pub(crate) fn taskkill(pid: u32) -> Option<i32> {
 
 /// Run the tree cleanup `cmd` with null stdio and return its exit code, or
 /// `None` if it did not start, could not be watched or was still running at
-/// `deadline`, when it is killed and reaped. It spawns through
-/// `fork_fence::spawn_cleanup`, outside the fork fence.
+/// `deadline`, when it is killed and reaped. It spawns outside the fork fence.
 #[cfg(any(not(unix), test))]
 fn run_by(cmd: &mut std::process::Command, deadline: Instant) -> Option<i32> {
     use std::process::Stdio;
-    let mut child = slopvac_fs::fork_fence::spawn_cleanup(
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null()),
-    )
-    .ok()?;
+    // Unfenced on purpose: the fence guards the Linux `ETXTBSY` race between a `fork` and
+    // its `exec`, and a tree cleanup must not wait on a writer that holds it.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the fork fence guards a Linux ETXTBSY race, and the Windows tree cleanup must not wait on it"
+    )]
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.code(),
