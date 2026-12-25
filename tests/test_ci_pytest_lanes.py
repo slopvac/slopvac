@@ -190,6 +190,29 @@ def test_the_uv_workspace_and_lock_hold_no_2x_package():
     assert "slopvac" not in dependencies
 
 
+def test_the_dev_extra_locks_the_markdown_parser_the_audit_action_pins():
+    """The docs and audit tests import markdown-it-py from the `uv sync --extra dev` environment.
+
+    The 2.x package used to pull it in. The tooling and contracts lanes stub `uv`, so the
+    composite action's `--with` pin does not install it there; the dev extra must.
+    """
+    import tomllib
+
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = {package["name"]: package for package in lock["package"]}
+    dev = {dep["name"] for dep in packages["slopvac-workspace"]["optional-dependencies"]["dev"]}
+    assert "markdown-it-py" in dev, sorted(dev)
+    action = yaml.safe_load(
+        (ROOT / ".github/actions/markdown-audit/action.yml").read_text(encoding="utf-8")
+    )
+    pins = {
+        match
+        for step in action["runs"]["steps"]
+        for match in re.findall(r"--with=markdown-it-py==([\w.]+)", step.get("run", ""))
+    }
+    assert pins == {packages["markdown-it-py"]["version"]}, pins
+
+
 @pytest.mark.parametrize("job", sorted(LANE_OF_JOB))
 def test_no_pytest_lane_names_the_retired_2x_package(job):
     script = _lane_script(job)
