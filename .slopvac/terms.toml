@@ -42,6 +42,9 @@ terms = [
   { term = "Codex", kind = "product", case_sensitive = true },
   { term = "Simplified Technical English", kind = "proper-noun" },
   { term = "Contributor Covenant", kind = "proper-noun" },
+  # Product and feature names whose capitals are their own spelling in headings.
+  { term = "Code Climate", kind = "product" },
+  { term = "PyPI Trusted Publishing", kind = "product" },
   # The identifier is lowercase; "Base64" names the encoding in running prose.
   { term = "base64", kind = "identifier", variants = [
     "Base64",
