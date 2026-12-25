@@ -36,6 +36,7 @@ pub struct Reference {
 }
 
 /// Whether `s` is a registry host with an optional port, as a reference names it.
+#[must_use]
 pub fn valid_registry(s: &str) -> bool {
     let (host, port) = match s.rsplit_once(':') {
         Some((h, p)) => (h, Some(p)),
