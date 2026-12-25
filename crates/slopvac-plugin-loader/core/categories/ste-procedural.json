@@ -105,7 +105,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:5.2",
-        "note": "The rule permits two actions in one sentence when they happen at the same time, which is the simultaneous-actions exception; a checker cannot detect simultaneity, so the exception is reviewer-applied. The pattern anchors on an imperative-initial line plus a coordinating connector followed by a second imperative verb from a closed list, rather than on \"and\" alone, which would fire on every coordinated object. Tested: both bad examples match; both good examples do not; and \"Set the retry limit and the backoff in the client config\" does not match, because \"the\" is not a verb in the list."
+        "note": "The rule permits two actions in one sentence when they happen at the same time, which is the simultaneous-actions exception; a checker cannot detect simultaneity, so the exception is reviewer-applied. The pattern anchors on an imperative-initial line plus a coordinating connector followed by a second imperative verb from a closed list, rather than on \"and\" alone, which would fire on every coordinated object. A comma plus \"then\" before the second command is allowed, so \"Delete the stale branch, then push the new tag.\" does not match; a bare \"then\" (\"Run then verify the job.\"), a second comma plus \"then\" whatever its verb (\"Open the dialog, then select Save, then confirm.\") and three commands from the list still match. Tested: every bad example matches; every good example does not; and \"Set the retry limit and the backoff in the client config\" does not match, because \"the\" is not a verb in the list."
       }
     },
     {

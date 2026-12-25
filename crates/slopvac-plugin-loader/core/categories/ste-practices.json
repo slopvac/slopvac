@@ -411,7 +411,7 @@
       "citation": {
         "source": "ASD-STE100",
         "ste_ref": "9:GR-5",
-        "note": "New in Issue 9. The pair list is ours, chosen for words that mislead a reader whose first language is Romance or Germanic. Two of these collide with software terms of art where the misleading sense is the correct one, so \"eventual consistency\" and \"actual value\" are allowlisted and the identity mapping documents that the collision is known rather than overlooked. Advisory at normal tier because these words are not wrong in English, only risky in translation."
+        "note": "New in Issue 9. The pair list is ours, chosen for words that mislead a reader whose first language is Romance or Germanic. Two of these collide with software terms of art where the misleading sense is the correct one, so the allowlist keeps \"eventual consistency\", \"eventually consistent\", \"actual value\" and \"actual result\" silent; the pair list holds no entry that maps a phrase to itself. Advisory at normal tier because these words are not wrong in English, only risky in translation."
       }
     },
     {

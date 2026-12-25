@@ -3230,6 +3230,8 @@
   },
   "ste-practices.false-friend-term": {
     "why": "3.x only: the 2.x YAML is frozen. \"eventual consistency\" mapped to itself and \"realize\" is wrong for most senses, so both leave the list (slopvac-sc49.12). The owner's rule review (2026-12-24, rule 49) sets the rule text and this matching change.",
+    "source_note_sha256": "123d4ac13e2126f223f09fe65b0a22994a1966e80423dab46255317ba7dbdad5",
+    "note": "New in Issue 9. The pair list is ours, chosen for words that mislead a reader whose first language is Romance or Germanic. Two of these collide with software terms of art where the misleading sense is the correct one, so the allowlist keeps \"eventual consistency\", \"eventually consistent\", \"actual value\" and \"actual result\" silent; the pair list holds no entry that maps a phrase to itself. Advisory at normal tier because these words are not wrong in English, only risky in translation.",
     "match_fields": {
       "substitutions": {
         "source_sha256": "db02ba72d75db1ec42ed74c043f232637209b7fb906305855c3ee0d0be4b0aff",
@@ -3414,6 +3416,8 @@
   },
   "ste-procedural.multiple-instructions-per-sentence": {
     "why": "3.x only: the 2.x YAML is frozen. A comma plus \"then\" joins two steps the reader takes in order, so \"Delete the stale branch, then push the new tag.\" stays silent; \"and\" plus a second command, and three or more instructions in one sentence, still fire, and so does a second comma plus \"then\" whatever its verb (slopvac-sc49.12). The owner's rule review (2026-12-24, rule 54) sets the rule text and this matching change.",
+    "source_note_sha256": "c99e4ab1f673ccded8202d6a12b83e5210af1ef8df2b9fbcf2823516e0ce7132",
+    "note": "The rule permits two actions in one sentence when they happen at the same time, which is the simultaneous-actions exception; a checker cannot detect simultaneity, so the exception is reviewer-applied. The pattern anchors on an imperative-initial line plus a coordinating connector followed by a second imperative verb from a closed list, rather than on \"and\" alone, which would fire on every coordinated object. A comma plus \"then\" before the second command is allowed, so \"Delete the stale branch, then push the new tag.\" does not match; a bare \"then\" (\"Run then verify the job.\"), a second comma plus \"then\" whatever its verb (\"Open the dialog, then select Save, then confirm.\") and three commands from the list still match. Tested: every bad example matches; every good example does not; and \"Set the retry limit and the backoff in the client config\" does not match, because \"the\" is not a verb in the list.",
     "source_pattern_sha256": "a6ed0c656aa119e537e678f4e8ce89e855880c2b732a4541552896277277e086",
     "pattern": "^\\s*(?:[A-Z][a-z]+)\\b(?:[^.:!?]*?,?\\s+and\\s+then|(?:[^.:!?]*?[^,.:!?\\s])?\\s+then|[^.:!?]*?,?\\s+and\\s+(?:also\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop))\\b|^\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?,\\s+then\\b(?=[^.:!?]*?,\\s+(?:and\\s+)?then\\b)|^\\s*(?:[A-Z][a-z]+)\\b[^.:!?]*?,\\s+(?:then\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop)\\b[^.:!?]*?,\\s+(?:and\\s+)?(?:then\\s+)?(?:restart|delete|remove|run|set|open|close|apply|commit|push|deploy|verify|check|update|install|configure|enable|disable|rotate|revoke|copy|move|rename|start|stop)\\b",
     "fields": {
