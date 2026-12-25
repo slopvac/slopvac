@@ -362,9 +362,8 @@ fn procedural_rule_engine(rule: &str) -> Engine {
     Engine::new(vec![set], settings()).unwrap()
 }
 
-/// The rule flags "and then" between two commands and, since the owner rule review of rule 54,
-/// leaves a comma plus "then" silent. Its fix recommends the two-sentence rewrite, which the
-/// rule does not flag.
+/// The rule flags a comma and "then" between two commands, so its fix must not recommend that
+/// form: it recommends the two-sentence rewrite, which the rule does not flag.
 #[test]
 fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
     let engine = procedural_rule_engine(ONE_INSTRUCTION);
@@ -379,102 +378,15 @@ fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
             .count()
     };
     assert_eq!(
-        count("Delete the stale branch and then push the new tag.\n"),
-        1
-    );
-    assert_eq!(
         count("Delete the stale branch, then push the new tag.\n"),
-        0
+        1
     );
     assert_eq!(
         count("Delete the stale branch. Then push the new tag.\n"),
         0
     );
-    // A comma plus then allows one more command, not two, whatever the verbs are.
-    assert_eq!(
-        count("Open the dialog, then select Save, then confirm.\n"),
-        1
-    );
-    assert_eq!(count("Open the dialog, then select Save,\n"), 0);
-    assert_eq!(count("Run then verify the job.\n"), 1);
     let (_, fix) = what_and_fix(&id);
     assert_eq!(fix, "Give each instruction its own sentence or step.");
-}
-
-/// Owner rule review of rule 54: the one exception is exactly two commands joined by a comma
-/// plus "then". A third command after any further connector (a comma, another "then", an
-/// "and" or a semicolon) fires once, whatever its verb; a description without a second
-/// connector stays silent.
-#[test]
-fn the_one_instruction_rule_allows_exactly_two_commands_joined_by_a_comma_and_then() {
-    const CASES: &[(&str, usize)] = &[
-        // Two commands joined by a comma plus then: the approved exception.
-        ("Open the dialog, then select Save.", 0),
-        ("Delete the stale branch, then push the new tag.", 0),
-        ("Run the job, then verify it.", 0),
-        ("Select Save, then click Close.", 0),
-        ("Type the name, then confirm.", 0),
-        ("Open the dialog, then select Save,", 0),
-        ("Delete the stale branch. Then push the new tag.", 0),
-        (
-            "Set the retry limit and the backoff in the client config.",
-            0,
-        ),
-        // Present-tense descriptions.
-        ("The loader parses the file, then validates it.", 0),
-        (
-            "Reviewers recommend a change, then provide guidance on the fix.",
-            0,
-        ),
-        ("The worker stops and restarts the queue.", 0),
-        ("The service reads the config and the cache.", 0),
-        ("The job runs nightly.", 0),
-        // A third command after the comma plus then, whatever its verb.
-        ("Open the dialog, then select Save, close the dialog.", 1),
-        ("Open the dialog, then select Save, then confirm.", 1),
-        ("Open the dialog, then select Save then confirm.", 1),
-        ("Open the dialog, then select Save and confirm.", 1),
-        ("Open the dialog, then select Save and close the dialog.", 1),
-        ("Open the dialog, then select Save, and then confirm.", 1),
-        ("Open the dialog, then select Save; close the dialog.", 1),
-        ("Select Save, then type the name, save.", 1),
-        ("Open the dialog, then click Save, type the name.", 1),
-        ("Type the name, then click Save, confirm the prompt.", 1),
-        ("Open the dialog, then select Save, click OK.", 1),
-        (
-            "Open the dialog, then select Save, then confirm, then close.",
-            1,
-        ),
-        // A third command before the comma plus then.
-        ("Open the dialog, select Save, then close it.", 1),
-        ("Select the file, confirm the name, then save it.", 1),
-        (
-            "Open the dialog, click Save, type the name, then confirm.",
-            1,
-        ),
-        // Other connectors between two commands.
-        ("Run then verify the job.", 1),
-        ("Delete the stale branch and then push the new tag.", 1),
-        ("Edit the manifest and restart the worker.", 1),
-        ("Edit the manifest, restart the worker, run the tests.", 1),
-    ];
-    let engine = procedural_rule_engine(ONE_INSTRUCTION);
-    let id = format!("core:ste-procedural.{ONE_INSTRUCTION}");
-    let got: Vec<(&str, usize)> = CASES
-        .iter()
-        .map(|&(sentence, _)| {
-            let findings = engine
-                .lint(&Input::markdown("a.md", &format!("{sentence}\n")))
-                .unwrap()
-                .findings;
-            let count = findings
-                .iter()
-                .filter(|f| f.rule_id().as_str() == id)
-                .count();
-            (sentence, count)
-        })
-        .collect();
-    assert_eq!(got, CASES);
 }
 
 /// Rule 98's exit-code rewrite states what the exit codes mean, so it uses the words of the

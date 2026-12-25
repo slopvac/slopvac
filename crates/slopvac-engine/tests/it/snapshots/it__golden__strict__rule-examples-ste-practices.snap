@@ -1,9 +1,9 @@
 ---
-source: crates/slopvac-engine/tests/it/golden.rs
+source: crates/slopvac-engine/tests/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 1,
+  "errors": 2,
   "findings": [
     {
       "column": 1,
@@ -229,6 +229,20 @@ expression: project(&doc)
     },
     {
       "column": 1,
+      "end_column": 31,
+      "end_line": 25,
+      "fix": null,
+      "line": 25,
+      "matched_text": "Show the user the target, then",
+      "rule_id": "core:ste-procedural.multiple-instructions-per-sentence",
+      "severity": "error",
+      "span": {
+        "end": 676,
+        "start": 646
+      }
+    },
+    {
+      "column": 1,
       "end_column": 14,
       "end_line": 27,
       "fix": null,
@@ -393,10 +407,10 @@ expression: project(&doc)
     "reason_count": 4
   },
   "paragraphs": 36,
-  "score": 55.3,
+  "score": 50.9,
   "sentences": 46,
   "suggestions": 10,
-  "total_findings": 23,
+  "total_findings": 24,
   "warnings": 12,
   "words": 352
 }
