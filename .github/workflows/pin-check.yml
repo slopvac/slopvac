@@ -61,8 +61,7 @@ jobs:
           latest=$(gh api repos/vale-cli/vale/releases/latest --jq '.tag_name | ltrimstr("v")')
           [ -n "$latest" ] || { echo "::error::Vale latest release not found"; exit 1; }
           # One row per tool whose bump differs from the current version.
-          jq -r 'to_entries[] | select(.value.bump != null and .value.bump != .value.current)
-            | "- \(.key): \(.value.current) -> \(.value.bump)"' mise-outdated.json > mise-rows.txt
+          jq -r -f scripts/ci/pin-rows.jq mise-outdated.json > mise-rows.txt
           outdated=false
           [ -s mise-rows.txt ] && outdated=true
           [ "$pinned" != "$latest" ] && outdated=true
