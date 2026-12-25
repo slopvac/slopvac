@@ -29089,7 +29089,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: This configuration change makes no claim -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: This configuration change makes no claim -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-register"
@@ -29101,7 +29101,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: This configuration change makes no claim -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: This configuration change makes no claim -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-register"
@@ -29113,7 +29113,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: This configuration change makes no claim -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: This configuration change makes no claim -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29173,7 +29173,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The deploy helper itself never creates -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The deploy helper itself never creates -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29197,7 +29197,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The release agent never merges -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The release agent never merges -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29209,7 +29209,7 @@ column = 48
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: It runs no deploy -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: It runs no deploy -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29221,7 +29221,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: it never deletes -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: it never deletes -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29233,7 +29233,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The client never retries -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The client never retries -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29245,7 +29245,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The agent never edits -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The agent never edits -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29257,7 +29257,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Outside a run the plugin spawns no process -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: Outside a run the plugin spawns no process -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29269,7 +29269,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The deploy helper itself never creates -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The deploy helper itself never creates -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29293,7 +29293,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The release agent never merges -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The release agent never merges -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29305,7 +29305,7 @@ column = 48
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: It runs no deploy -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: It runs no deploy -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29317,7 +29317,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: it never deletes -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: it never deletes -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29329,7 +29329,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The client never retries -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The client never retries -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29341,7 +29341,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The agent never edits -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The agent never edits -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29353,7 +29353,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Outside a run the plugin spawns no process -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: Outside a run the plugin spawns no process -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29413,7 +29413,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The deploy helper itself never creates -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The deploy helper itself never creates -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29437,7 +29437,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The release agent never merges -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The release agent never merges -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29449,7 +29449,7 @@ column = 48
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: It runs no deploy -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: It runs no deploy -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29461,7 +29461,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: it never deletes -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: it never deletes -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29473,7 +29473,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The client never retries -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The client never retries -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29485,7 +29485,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: The agent never edits -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: The agent never edits -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-ai-tells-structure"
@@ -29497,7 +29497,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Outside a run the plugin spawns no process -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: Outside a run the plugin spawns no process -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-prose-craft"
@@ -29509,7 +29509,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Repos with release-please never hand-edit -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: Repos with release-please never hand-edit -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-prose-craft"
@@ -29521,7 +29521,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Repos with release-please never hand-edit -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: Repos with release-please never hand-edit -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-prose-craft"
@@ -29533,7 +29533,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: Repos with release-please never hand-edit -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: Repos with release-please never hand-edit -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "rule-examples-prose-scope"
@@ -29593,7 +29593,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-after"
@@ -29605,7 +29605,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: An allow-always decision never overrides -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: An allow-always decision never overrides -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-after"
@@ -29641,7 +29641,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-after"
@@ -29653,7 +29653,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: An allow-always decision never overrides -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: An allow-always decision never overrides -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-after"
@@ -29689,7 +29689,7 @@ column = 28
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-after"
@@ -29701,7 +29701,7 @@ column = 1
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: An allow-always decision never overrides -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: An allow-always decision never overrides -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-after"
@@ -29737,7 +29737,7 @@ column = 52
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: a permission mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: a permission mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-before"
@@ -29749,7 +29749,7 @@ column = 20
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-before"
@@ -29761,7 +29761,7 @@ column = 5
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: A mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-before"
@@ -29785,7 +29785,7 @@ column = 52
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: a permission mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: a permission mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-before"
@@ -29797,7 +29797,7 @@ column = 20
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-before"
@@ -29809,7 +29809,7 @@ column = 5
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: A mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-before"
@@ -29833,7 +29833,7 @@ column = 52
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: a permission mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: a permission mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-before"
@@ -29845,7 +29845,7 @@ column = 20
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: A mode change never stops -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-before"
@@ -29857,7 +29857,7 @@ column = 5
 reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): the finding says why the rule fired, so its message names the tell and how to rewrite it. Its message follows the owner rule review 2026-12-24 (rule 114), lead ruling 2026-12-24."
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
-set = { message = "negative guarantee: A mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it." }
+set = { message = "negative guarantee: A mode never grants -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one." }
 
 [[delta]]
 input = "stacklok-before"

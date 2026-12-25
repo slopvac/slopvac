@@ -229,7 +229,7 @@ FIX_OVERRIDES = {
     ),
     "ai-tells-structure.negative-guarantee-core": (
         "State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
-        "State what the component does. Where the limit matters, name what enforces it: a hook, a test, a gate, a lock or a permission. Otherwise, delete the sentence. In agent guidance, write the limit as a directive.",
+        "State what the component does. Where the limit matters and the text names nothing that enforces it, name what does: a hook, a test, a gate, a lock or a permission. Otherwise, delete the sentence. In agent guidance, write the limit as a directive.",
     ),
     "prose-agency.unattributed-recommendation": (
         "Name the recommender, or drop the frame and give the instruction.",

@@ -136,10 +136,10 @@ fn fixtures() -> Vec<Fixture> {
         .collect()
 }
 
-fn core_engine() -> Engine {
+fn core_set() -> RuleSet {
     let core =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../slopvac-plugin-loader/core/categories");
-    let set = RuleSet::load_dir(
+    RuleSet::load_dir(
         &PackId::new("core").unwrap(),
         &core,
         // The core patterns are trusted, as in the embedded core load (`CompileOptions`).
@@ -148,8 +148,11 @@ fn core_engine() -> Engine {
             ..CompileOptions::default()
         },
     )
-    .unwrap_or_else(|e| panic!("{e}"));
-    Engine::new(vec![set], settings()).unwrap()
+    .unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn core_engine() -> Engine {
+    Engine::new(vec![core_set()], settings()).unwrap()
 }
 
 /// The engine for a fixture: its own for a synthetic rule, the core rules otherwise.
@@ -242,6 +245,75 @@ fn every_context_fixture_case_holds() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+const NEGATIVE_GUARANTEE: &str = "core:ai-tells-structure.negative-guarantee-core";
+
+/// The matched text and message of the one finding `rule` reports on `markdown`, under the
+/// shipped core rules.
+fn only_finding(rule: &str, markdown: &str) -> (String, String) {
+    let doc = core_engine()
+        .lint(&Input::markdown("a.md", markdown))
+        .unwrap();
+    let found: Vec<(String, String)> = doc
+        .findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == rule)
+        .map(|f| (f.matched_text().to_owned(), f.message().to_string()))
+        .collect();
+    assert_eq!(found.len(), 1, "{rule} on {markdown:?}: {found:?}");
+    found.into_iter().next().unwrap()
+}
+
+/// The shipped `what` and `fix` of a core rule.
+fn what_and_fix(rule: &str) -> (String, String) {
+    let set = core_set();
+    let loaded = set
+        .rules()
+        .find(|r| r.id().as_str() == rule)
+        .unwrap_or_else(|| panic!("no rule {rule}"));
+    let spec = loaded.rule();
+    (
+        spec.what.as_ref().map(ToString::to_string).unwrap_or_default(),
+        spec.fix.clone().unwrap_or_default(),
+    )
+}
+
+/// The matcher does not see enforcement in the sentence before the match. Here that sentence
+/// states it, so the guidance must ask for enforcement only where the text names none.
+#[test]
+fn the_negative_guarantee_guidance_does_not_ask_again_for_enforcement_already_stated() {
+    let (matched, message) = only_finding(
+        NEGATIVE_GUARANTEE,
+        "SET handlers are always terminal. They never cascade to more deletes.\n",
+    );
+    assert!(matched.contains("never cascade"), "{matched:?}");
+    assert!(
+        message.ends_with("that stops it, unless the text already names one."),
+        "{message}"
+    );
+    let (what, fix) = what_and_fix(NEGATIVE_GUARANTEE);
+    assert!(
+        what.ends_with("with nothing named in that sentence or the next that enforces it."),
+        "{what}"
+    );
+    assert!(
+        fix.contains("Where the limit matters and the text names nothing that enforces it"),
+        "{fix}"
+    );
+}
+
+/// The match can start in a clause after a positive one, so the guidance speaks of the clause.
+#[test]
+fn the_negative_guarantee_matches_the_clause_after_a_positive_one() {
+    let (matched, message) = only_finding(
+        NEGATIVE_GUARANTEE,
+        "The importer appends rows; it never deletes one.\n",
+    );
+    assert!(matched.starts_with("it never deletes"), "{matched:?}");
+    assert!(message.contains(&matched), "{message}");
+    let (what, _) = what_and_fix(NEGATIVE_GUARANTEE);
+    assert!(what.starts_with("Flags a clause "), "{what}");
 }
 
 #[test]

@@ -237,11 +237,11 @@
       },
       "message": {
         "source_sha256": "a88fac32b8c1398bb96a4fad5ef790f58609b77d636401f25531da3e49356f05",
-        "value": "negative guarantee: {match} -- state what the component does, or name the hook, test, gate or permission that stops it."
+        "value": "negative guarantee: {match} -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one."
       },
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a promise about what a component never does, with nothing named that enforces it."
+        "value": "Flags a clause that promises what a component never does, with nothing named in that sentence or the next that enforces it."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
