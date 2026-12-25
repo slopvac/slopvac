@@ -134,3 +134,30 @@ fn the_published_config_schema_states_the_built_in_exclude_list_as_the_default()
         ])
     );
 }
+
+/// `locale` is deprecated and has no effect (docs/contract/config.md, section 1.2): the schema
+/// marks it so and keeps its values, so an existing config still validates. Front matter
+/// refers to the same definition.
+#[test]
+fn the_config_schema_marks_locale_deprecated_and_keeps_its_values() {
+    for schema in [published("config.schema.json"), config_schema()] {
+        let locale = &schema["$defs"]["Locale"];
+        assert_eq!(
+            (&locale["deprecated"], &locale["enum"]),
+            (
+                &Value::Bool(true),
+                &serde_json::json!(["en-US", "en-GB", "und"])
+            ),
+            "{locale}"
+        );
+        assert_eq!(
+            schema["$defs"]["Settings"]["properties"]["locale"]["$ref"],
+            "#/$defs/Locale"
+        );
+    }
+    let front = published("frontmatter.schema.json");
+    assert_eq!(
+        front["$defs"]["Block"]["properties"]["locale"]["$ref"],
+        "config.schema.json#/$defs/Settings/properties/locale"
+    );
+}
