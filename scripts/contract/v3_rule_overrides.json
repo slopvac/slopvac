@@ -8684,14 +8684,6 @@
           }
         ]
       }
-    },
-    "source_pattern_sha256": "bb5ba90d8d1a8b6bc19a78e333b13d04498be829574009f38fdafefecb91b3de",
-    "pattern": "((?:(?<!\\S)|(?<=[(\"'“‘\\[])(?<!\\S[(\"'“‘\\[]))(?<!(?-i:[A-Z]{2})\\s)(?-i:ADR)(?!\\s?\\d|\\s(?-i:[A-Z]{2}))(?=(?:['’]s)?[)\\]\"'”’.,;:!?]*(?:\\s|$))|\\b(?!(?-i:ADRS?\\b))ADRs?\\b|\\b(?!(?-i:ADR[- ]?\\d))ADR[- ]?\\d+|\\b(?!(?-i:SPECS?/))specs?/|(?!(?-i:\\.SPECIFY/))\\.specify/|\\b(?!(?-i:CONSTITUTION\\b))constitution\\b|\\b(?!(?-i:DESIGN DOC(?:UMENT)?\\b))design doc(ument)?\\b|(?!(?-i:PER (?:the|THE) SPEC\\b))per the spec\\b|(?!(?-i:(?:as|AS) SPECIFIED (?:in|IN)\\b))as specified in\\b|(?!(?-i:EXTRACTED (?:from|FROM)\\b))extracted from\\b|(?!(?-i:MIRRORS (?:THE )?[A-Z0-9_]{1,64} (?:PACKAGE|REPO)\\b|MIRRORS (?:(?:the|THE) )?(?:[A-Z0-9_]{0,63}[A-Z][A-Z0-9_]{0,63}[A-Z][A-Z0-9_]{0,63}|[0-9_]{1,64}|is|are|was|were|be|been|being|am|the|a|an|this|that|these|those|and|or|not|to|of|in|on|for|with|as|at|it|its|if|then|by|from) (?:PACKAGE|REPO)\\b))mirrors (the )?\\w+ (package|repo)|(?!(?-i:ALIGNED (?:with|WITH)\\b))aligned with\\b)",
-    "match_fields": {
-      "match_all_caps": {
-        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": true
-      }
     }
   },
   "docs-discipline.history-internal-reference": {

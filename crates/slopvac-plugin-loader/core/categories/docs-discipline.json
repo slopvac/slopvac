@@ -168,9 +168,8 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "((?:(?<!\\S)|(?<=[(\"'“‘\\[])(?<!\\S[(\"'“‘\\[]))(?<!(?-i:[A-Z]{2})\\s)(?-i:ADR)(?!\\s?\\d|\\s(?-i:[A-Z]{2}))(?=(?:['’]s)?[)\\]\"'”’.,;:!?]*(?:\\s|$))|\\b(?!(?-i:ADRS?\\b))ADRs?\\b|\\b(?!(?-i:ADR[- ]?\\d))ADR[- ]?\\d+|\\b(?!(?-i:SPECS?/))specs?/|(?!(?-i:\\.SPECIFY/))\\.specify/|\\b(?!(?-i:CONSTITUTION\\b))constitution\\b|\\b(?!(?-i:DESIGN DOC(?:UMENT)?\\b))design doc(ument)?\\b|(?!(?-i:PER (?:the|THE) SPEC\\b))per the spec\\b|(?!(?-i:(?:as|AS) SPECIFIED (?:in|IN)\\b))as specified in\\b|(?!(?-i:EXTRACTED (?:from|FROM)\\b))extracted from\\b|(?!(?-i:MIRRORS (?:THE )?[A-Z0-9_]{1,64} (?:PACKAGE|REPO)\\b|MIRRORS (?:(?:the|THE) )?(?:[A-Z0-9_]{0,63}[A-Z][A-Z0-9_]{0,63}[A-Z][A-Z0-9_]{0,63}|[0-9_]{1,64}|is|are|was|were|be|been|being|am|the|a|an|this|that|these|those|and|or|not|to|of|in|on|for|with|as|at|it|its|if|then|by|from) (?:PACKAGE|REPO)\\b))mirrors (the )?\\w+ (package|repo)|(?!(?-i:ALIGNED (?:with|WITH)\\b))aligned with\\b)",
-        "ignore_case": true,
-        "match_all_caps": true
+        "pattern": "(\\bspecs?/|\\.specify/|\\bADRs?\\b|\\bADR[- ]?\\d+|\\bconstitution\\b|\\bdesign doc(ument)?\\b|per the spec\\b|as specified in\\b|extracted from\\b|mirrors (the )?\\w+ (package|repo)|aligned with\\b)",
+        "ignore_case": true
       },
       "exceptions": [
         {
