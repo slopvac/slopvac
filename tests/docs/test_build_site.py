@@ -392,12 +392,17 @@ def test_packs_index_links_every_pack_page(sources: dict[str, Path]) -> None:
 
 
 def _index_rows(sources: dict[str, Path]) -> dict[str, list[str]]:
-    rows = (
-        [c.strip() for c in line.strip("|").split(" | ")]
-        for line in _read(sources, "plugins/bundled/index.md").splitlines()
-        if line.startswith("| [")
-    )
-    return {cells[0]: cells[4:] for cells in rows}
+    """Rendered text of each body cell of the plugins table, keyed by the first cell."""
+    tokens = MarkdownIt("commonmark").enable("table").parse(_read(sources, "plugins/bundled/index.md"))
+    rows: list[list[str]] = []
+    for token in tokens:
+        if token.type == "tr_open":
+            rows.append([])
+        elif token.type == "inline" and rows:
+            rows[-1].append(
+                "".join(c.content for c in token.children or [] if c.type in {"text", "code_inline"})
+            )
+    return {cells[0]: cells[4:] for cells in rows[1:]}
 
 
 def test_packs_index_says_what_each_pack_provides_and_how_to_install_it(
@@ -407,16 +412,16 @@ def test_packs_index_says_what_each_pack_provides_and_how_to_install_it(
     monkeypatch.setattr(build_site, "INDEXED_DIR", sources["packs"])
     assert _run(sources) == 0
     rows = _index_rows(sources)
-    assert rows["[style-pack](style-pack/index.md)"] == [
+    assert rows["style-pack"] == [
         "1 styles; 2 terms",
-        "`slopvac plugins add style-pack`",
+        "slopvac plugins add style-pack",
     ]
-    assert rows["[plug](plug/index.md)"] == ["No data files", "`slopvac plugins add plug`"]
+    assert rows["plug"] == ["No data files", "slopvac plugins add plug"]
 
 
 def test_a_pack_outside_the_default_index_gets_no_install_line(sources: dict[str, Path]) -> None:
     assert _run(sources) == 0
-    assert _index_rows(sources)["[plug](plug/index.md)"][1] == "Not in the plugin index"
+    assert _index_rows(sources)["plug"][1] == "Not in the plugin index"
 
 
 def test_manifest_that_breaks_the_schema_stops_the_build(
