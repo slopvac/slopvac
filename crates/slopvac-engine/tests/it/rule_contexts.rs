@@ -343,9 +343,11 @@ const ONE_INSTRUCTION: &str = "multiple-instructions-per-sentence";
 
 const HISTORY_NARRATION: &str = "core:docs-discipline.history-narration";
 
-/// `At first,` before current behaviour. Each sentence is present tense, so the error-severity
-/// rule must stay silent; a regular -ed form after a noun and a noun phrase longer than one
-/// word are ambiguous and stay silent too, even where the sentence is past tense.
+/// `At first,` before anything but a pronoun subject and a closed past-tense verb. The rule is
+/// error severity, so it stays silent on every shape it cannot name for certain: present tense,
+/// participles and reduced relative clauses, adverbials such as `one by one` and `the week before`,
+/// names, plural nouns, `at first` inside a sentence, and a noun subject even where the sentence is
+/// past tense (`At first, the team shipped a stub.`).
 const AT_FIRST_PRESENT: &[&str] = &[
     "At first, the loader reads cached responses.",
     "At first, the cache keeps stale entries.",
@@ -393,28 +395,70 @@ const AT_FIRST_PRESENT: &[&str] = &[
     "At first, the team shipped yesterday consists of two people.",
     "At first, the team kept in reserve is small.",
     "At first, the maintainers made redundant are rehired.",
+    "At first, the developers migrated one by one keep their existing permissions.",
+    "At first, the team switched the week before rollout sees the legacy dashboard.",
+    "At first, the team shipped a stub.",
+    "At first, the response was stale.",
+    "At first, the loader took every file.",
+    "At first, this was a single binary.",
+    "At first, the maintainers made every flag global.",
+    "At first, the developers switched the loader to events.",
+    "At first, our importer ran once a day.",
+    "At first, the rows were unsorted.",
+    "At first, you needed a token for each call.",
+    "At first, you see the welcome screen.",
+    "At first, we need a token.",
+    "At first, they see an empty list.",
+    "At first, it reads the config.",
+    "At first, I run the setup script.",
+    "At first, he has read-only access.",
+    "At first, she gets a welcome email.",
+    "At first, it is empty.",
+    "At first, we're offline.",
+    "At first, its cache is cold.",
+    "At first, Alice kept the keys.",
+    "At first, Bob and Carol share a key.",
+    "At first, everyone sees the default theme.",
+    "At first, nobody has write access.",
+    "At first, users kept on the old plan see the legacy price.",
+    "At first, rows kept by the filter are logged.",
+    "At first, migrated accounts keep their roles.",
+    "At first, the clients connected one by one share a lease.",
+    "At first, the jobs queued the day before run first.",
+    "At first, the users moved the week before see the old menu.",
+    "At first, the team switched to the new plan keeps its quota.",
+    "At first, the developers migrated last keep read-only access.",
+    "At first, the maintainers added in March review docs only.",
+    "At first, the developers who switched report fewer errors.",
+    "At first, the person who wrote the file owns it.",
+    "At first, items that they archived are hidden.",
+    "At first, the files we kept are listed.",
+    "At first, Kubernetes schedules one pod.",
+    "The cache is empty at first, and the loader fills it.",
+    "It is slow at first, but the cache warms up.",
+    "Nothing is cached at first, so we read every file.",
+    "Each node is idle at first, then it takes a shard.",
 ];
 
-/// `At first,` before a subject and a past-tense verb the matcher can name: a pronoun, an agent
-/// noun such as `the team` with an object after the verb, or one word after a determiner before an
-/// irregular past form.
+/// `At first,` before a pronoun subject (`we`, `I`, `they`, `he`, `she`, `it`) and a verb from the
+/// closed past-tense list: the only shape the error-severity rule reports.
 const AT_FIRST_PAST: &[&str] = &[
     "At first, we kept every row.",
-    "At first, the team shipped a stub.",
     "At first, they used a flat file.",
     "At first, it was a shell script.",
     "At first, I wrote the parser by hand.",
     "At first, he tried a lock file.",
     "At first, she built the index in memory.",
-    "At first, the response was stale.",
-    "At first, the loader took every file.",
-    "At first, this was a single binary.",
-    "At first, the maintainers made every flag global.",
-    "At first, you needed a token for each call.",
-    "At first, our importer ran once a day.",
-    "At first, the rows were unsorted.",
     "At first, we did no caching.",
-    "At first, the developers switched the loader to events.",
+    "At first, they stored tokens in plain text.",
+    "At first, it ran once a day.",
+    "At first, we shipped a stub.",
+    "At first, I needed a token for each call.",
+    "At first, they were unsorted.",
+    "At first, she chose a flat layout.",
+    "At first, he wrote one test per module.",
+    "At first, it cached every response.",
+    "At first, we copied each table by hand.",
 ];
 
 /// `At first,` reports only a past tense it can identify from the subject and the verb after it,
