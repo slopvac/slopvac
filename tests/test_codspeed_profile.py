@@ -13,7 +13,7 @@ def test_the_codspeed_profile_links_with_thin_lto_and_many_codegen_units():
     codspeed = PROFILES["codspeed"]
     assert codspeed["inherits"] == "release"
     assert codspeed["lto"] == "thin"
-    assert codspeed["codegen-units"] > 1
+    assert codspeed["codegen-units"] == 16
     assert codspeed["strip"] == "none"
 
 
