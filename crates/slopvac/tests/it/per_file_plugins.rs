@@ -849,7 +849,10 @@ fn explain_config_checks_the_plugin_hosts_limit_for_a_mapped_binary_input() {
     tree.write("slopvac.toml", &config);
     tree.write("a.docx", "PK not a real archive");
 
-    let run = tree.run(".", &["lint", "--explain-config", "--format", "json", "a.docx"]);
+    let run = tree.run(
+        ".",
+        &["lint", "--explain-config", "--format", "json", "a.docx"],
+    );
 
     assert_eq!(run.code, Some(2), "{}", run.text);
     assert_eq!(

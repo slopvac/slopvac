@@ -304,20 +304,29 @@ impl World {
     pub(crate) fn second_version(&self, id: &str, dir: &str, hook: (&str, &str)) -> String {
         use std::os::unix::fs::PermissionsExt;
         let project = self.project();
-        let (first, second) = (project.join("plugins").join(id), project.join("plugins").join(dir));
+        let (first, second) = (
+            project.join("plugins").join(id),
+            project.join("plugins").join(dir),
+        );
         fs::create_dir_all(second.join("bin")).unwrap();
         let manifest = fs::read_to_string(first.join("slopvac-plugin.toml"))
             .unwrap()
             .replace(&format!(":{}'", hook.0), &format!(":{}'", hook.1))
-            .replace(&format!("id = \"{}\" }}", hook.0), &format!("id = \"{}\" }}", hook.1));
+            .replace(
+                &format!("id = \"{}\" }}", hook.0),
+                &format!("id = \"{}\" }}", hook.1),
+            );
         fs::write(second.join("slopvac-plugin.toml"), manifest).unwrap();
         fs::copy(first.join("bin/plugin"), second.join("bin/plugin")).unwrap();
         fs::set_permissions(second.join("bin/plugin"), fs::Permissions::from_mode(0o755)).unwrap();
         fs::copy(first.join(".slopvac-exec"), second.join(".slopvac-exec")).unwrap();
         let digest = |root: &Path| {
-            slopvac_plugins::extract::tree_hash_as(root, slopvac_plugins::extract::ExecSource::Modes)
-                .unwrap()
-                .to_string()
+            slopvac_plugins::extract::tree_hash_as(
+                root,
+                slopvac_plugins::extract::ExecSource::Modes,
+            )
+            .unwrap()
+            .to_string()
         };
         let (lock_path, config_path) = (
             project.join(".slopvac/plugins.lock"),

@@ -803,7 +803,10 @@ mod tests {
         let target = dir.path().join("r.out");
         for args in [
             vec![],
-            vec!["--out".to_owned(), target.to_str().expect("utf-8").to_owned()],
+            vec![
+                "--out".to_owned(),
+                target.to_str().expect("utf-8").to_owned(),
+            ],
         ] {
             let budget = std::sync::Arc::new(slopvac_plugins::RunBudget::new(
                 slopvac_plugins::BudgetCaps {

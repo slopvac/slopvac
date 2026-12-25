@@ -58,7 +58,11 @@ fn a_lock_swapped_after_the_catalogue_load_refuses_the_reporter_start_as_changed
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
     assert_eq!(world.spawns("p2"), 1, "the fixer ran and swapped the lock");
     assert_eq!(fs::read_to_string(&lock_path).unwrap(), lock_b);
-    assert_eq!(world.spawns("acme"), 0, "no version of the reporter started");
+    assert_eq!(
+        world.spawns("acme"),
+        0,
+        "no version of the reporter started"
+    );
     let stderr = run.stderr();
     let codes: Vec<&str> = stderr
         .lines()
