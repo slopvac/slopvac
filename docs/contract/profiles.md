@@ -32,7 +32,7 @@ When `slopvac migrate --preserve-behavior` moves a top-level `vocabulary.path` i
 
 ### Removed rules
 
-The file lists five 2.x rules that 3.0 drops. [`compat/removed-rules.toml`](compat/removed-rules.toml) is the source of truth for the list: each entry has the rule id, a reason and the decision behind it. `slopvac migrate` drops every config entry and suppression directive that names one of them, and a test checks that each id is a 2.x rule.
+The file lists the 2.x rules that 3.0 drops. [`compat/removed-rules.toml`](compat/removed-rules.toml) is the source of truth for the list: each entry has the rule id, a reason and the decision behind it. `slopvac migrate` drops every config entry and suppression directive that names one of them, and a test checks that each id is a 2.x rule.
 
 ### Migrate decisions
 
