@@ -379,9 +379,10 @@ fn core_rules() -> slopvac_rules::RuleSet {
 /// A PR description is detected as change-comms, which turns the shipped history-narration
 /// rule off. The same sentence in a consumer document reports at the shipped level. The
 /// sentence sits under `Summary`, outside the `Breaking changes` section that the
-/// change-note context covers, so only the genre keeps it silent. A heading signal counts
-/// once, so the `Breaking changes` heading (3) and not `Summary` and `Testing` (1.5 together)
-/// reaches the genre's `min_score` of 3.
+/// change-note context covers, so only the genre keeps it silent. The `Breaking changes`
+/// heading (3) reaches the genre's `min_score` of 3 on its own; `Summary` (1.5) and a
+/// `Testing` or `Test plan` heading (1.5) reach it only as a pair, so a document with one
+/// of them stays a consumer document.
 #[test]
 fn the_shipped_history_narration_rule_is_off_in_a_detected_pr_description() {
     const SENTENCE: &str = "Originally, the loader read every file.";
@@ -391,6 +392,10 @@ fn the_shipped_history_narration_rule_is_off_in_a_detected_pr_description() {
         format!(
             "## Summary\n\n{SENTENCE}\n\n## Breaking changes\n\nNone.\n\n## Testing\n\nThe unit tests pass.\n"
         ),
+        format!("## Summary\n\n{SENTENCE}\n\n## Testing\n\nThe unit tests pass.\n"),
+        format!("## Summary\n\n{SENTENCE}\n\n## Test plan\n\nRun the unit tests.\n"),
+        format!("## Summary\n\n{SENTENCE}\n"),
+        format!("# Usage\n\n{SENTENCE}\n\n## Testing\n\nThe unit tests pass.\n"),
         format!("# Usage\n\n{SENTENCE}\n"),
     ]
     .iter()
@@ -409,6 +414,10 @@ fn the_shipped_history_narration_rule_is_off_in_a_detected_pr_description() {
         got,
         [
             ("change-comms".to_owned(), vec![]),
+            ("change-comms".to_owned(), vec![]),
+            ("change-comms".to_owned(), vec![]),
+            ("consumer".to_owned(), vec![Severity::Error]),
+            ("consumer".to_owned(), vec![Severity::Error]),
             ("consumer".to_owned(), vec![Severity::Error]),
         ]
     );
