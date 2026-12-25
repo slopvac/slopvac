@@ -13,6 +13,7 @@ mod contain;
 pub mod diag;
 pub mod directives;
 pub mod discover;
+pub mod document;
 pub mod error;
 pub mod files;
 pub mod flatten;

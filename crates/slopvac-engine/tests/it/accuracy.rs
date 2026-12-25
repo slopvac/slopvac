@@ -6,6 +6,27 @@
 //! getting worse. It is not an absolute accuracy bar.
 //!
 //! Record the baseline with `task accuracy-baseline`.
+//!
+//! # Inputs
+//!
+//! A corpus document runs as `lint` runs a Markdown file with no config: its upstream
+//! `source.path` is its relative path, its own `slopvac:` front matter and inline directives
+//! declare its genre (read through `slopvac_config::document`, as `lint` reads them), and the
+//! engine detects the genre otherwise. Three limits remain:
+//!
+//! - Every document is parsed as Markdown. `lint` picks the parser from the file kind, so the
+//!   22 `.rst` entries and the 45 source-comment excerpts (`.rs`, `.py`, `.go`, `.c`, `.js`,
+//!   `.ts`) read differently under `lint`: an RST heading underlined with `~` is not a
+//!   heading here. The 22 Django `.txt` release notes hold RST, but `lint` reads `.txt` as
+//!   Markdown too. A pathless entry (commit messages, pull requests) or one whose upstream
+//!   file has no `lint` kind (JSON fields, diagram XML, SVG, `.drawio`, INI) is read as
+//!   Markdown. 202 entries are `.md`.
+//! - `lint` refuses a front-matter block that names an unknown category, and the block then
+//!   declares no genre. The harness does not check the names against a catalogue.
+//! - Project config (`[[genres]]` assignments, rule overrides) does not apply.
+//!
+//! A defect-bank snippet runs at the run's fixed genre: it has no genre of its own, and a
+//! detected genre would silence the rule it exists to test.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -30,8 +51,10 @@ mod accuracy {
     use serde::{Deserialize, Serialize};
     use serde_json::Value;
     use sha2::{Digest, Sha256};
+    use slopvac_config::document::Blocks;
+    use slopvac_config::frontmatter::Policy;
     use slopvac_engine::{Engine, Input};
-    use slopvac_model::PackId;
+    use slopvac_model::{Document, PackId};
     use slopvac_rules::{CompileOptions, RuleSet};
     use stats::{
         Comparison, Counts, RecordContext, Scorecard, check_baseline, check_gated, check_inputs,
@@ -164,29 +187,46 @@ mod accuracy {
         Engine::new(vec![set], corpus_settings()).unwrap()
     }
 
-    /// A document of the run: its id, its text and the path it came from, which the genre
-    /// detection reads as `lint` reads the path of a file.
-    type Doc = (String, String, Option<String>);
+    /// A document of the run.
+    struct Doc {
+        id: String,
+        text: String,
+        /// The path it came from, which genre detection reads as `lint` reads the path of a
+        /// file.
+        rel: Option<String>,
+        /// The genre its own `slopvac:` front matter or inline directives declare.
+        declared: Option<String>,
+    }
 
-    /// Lint each text as Markdown and return the `(rule, line, matched text)` of its findings.
-    fn lint_all(engine: &Engine, texts: &[Doc]) -> Vec<Found> {
+    /// Lint each text as Markdown and return the report of each.
+    fn lint_documents(engine: &Engine, texts: &[Doc]) -> Vec<Document> {
         let inputs: Vec<Input<'_>> = texts
             .iter()
-            .map(|(id, text, rel)| {
-                let input = Input::new(id, text);
-                match rel {
-                    Some(rel) => input.with_relative_path(rel),
-                    None => input,
+            .map(|doc| {
+                let mut input = Input::new(&doc.id, &doc.text);
+                if let Some(rel) = &doc.rel {
+                    input = input.with_relative_path(rel);
                 }
+                if let Some(genre) = &doc.declared {
+                    input = input.with_declared_genre(genre);
+                }
+                input
             })
             .collect();
         engine
             .lint_all(&inputs)
             .into_iter()
             .zip(texts)
-            .map(|(doc, (path, _, _))| {
-                doc.unwrap_or_else(|e| panic!("{path}: {e}"))
-                    .findings
+            .map(|(report, doc)| report.unwrap_or_else(|e| panic!("{}: {e}", doc.id)))
+            .collect()
+    }
+
+    /// Lint each text as Markdown and return the `(rule, line, matched text)` of its findings.
+    fn lint_all(engine: &Engine, texts: &[Doc]) -> Vec<Found> {
+        lint_documents(engine, texts)
+            .iter()
+            .map(|doc| {
+                doc.findings
                     .iter()
                     .map(|f| {
                         (
@@ -342,8 +382,20 @@ mod accuracy {
         docs.iter()
             .map(|d| {
                 let id = d["id"].as_str().unwrap().to_owned();
+                let text = read(&dir.join(d["path"].as_str().unwrap()));
                 let rel = d["source"]["path"].as_str().map(str::to_owned);
-                (id, read(&dir.join(d["path"].as_str().unwrap())), rel)
+                // As `lint` reads a file with no config: the core policy, the front matter
+                // read, and the directive syntax of the file name. `lint` also refuses a
+                // block that names an unknown category; the harness does not check names
+                // against the catalogue.
+                let shown = rel.as_deref().unwrap_or(&id);
+                let declared = Blocks::read(&text, shown, true, &Policy::core()).declared_genre();
+                Doc {
+                    rel,
+                    declared,
+                    id,
+                    text,
+                }
             })
             .collect()
     }
@@ -362,7 +414,7 @@ mod accuracy {
         let findings = lint_all(&engine, &texts);
         let by_id: BTreeMap<&str, &Found> = texts
             .iter()
-            .map(|(id, _, _)| id.as_str())
+            .map(|doc| doc.id.as_str())
             .zip(&findings)
             .collect();
 
@@ -382,12 +434,11 @@ mod accuracy {
         let sides: Vec<Doc> = entries
             .iter()
             .flat_map(|e| {
-                ["bad", "good"].map(|side| {
-                    (
-                        format!("bank:{}:{side}", e["rule"].as_str().unwrap()),
-                        e[side].as_str().unwrap().to_owned(),
-                        None,
-                    )
+                ["bad", "good"].map(|side| Doc {
+                    id: format!("bank:{}:{side}", e["rule"].as_str().unwrap()),
+                    text: e[side].as_str().unwrap().to_owned(),
+                    rel: None,
+                    declared: None,
                 })
             })
             .collect();
@@ -585,6 +636,32 @@ mod accuracy {
         let found = lint_all(&history_engine(), &corpus_inputs(repo.path(), &docs));
         let counts: Vec<usize> = found.iter().map(Vec::len).collect();
         assert_eq!(counts, [0, 1]);
+    }
+
+    /// A corpus document's own declaration picks its genre, as `lint` reads it: a `slopvac:`
+    /// front-matter block or an inline directive makes `guide.md` change-comms, which turns
+    /// the history rule off. The plain Markdown control under the same path reports the
+    /// finding. The harness lints every document as Markdown, so an RST declaration or
+    /// heading is not read as `lint` reads it: see the module documentation.
+    #[test]
+    fn a_declared_genre_reaches_the_engine_through_the_corpus_loader() {
+        let body = "We refactored the parser.\n";
+        let front_matter = format!("---\nslopvac: {{v: 3, genre: change-comms}}\n---\n\n{body}");
+        let directive = format!("<!-- slopvac: genre=change-comms -->\n\n{body}");
+        let (repo, manifest) = corpus_fixture(&[
+            ("guide.md", &front_matter),
+            ("guide.md", &directive),
+            ("guide.md", body),
+        ]);
+        let docs = committed_documents(repo.path(), &manifest);
+        let reports = lint_documents(&history_engine(), &corpus_inputs(repo.path(), &docs));
+        let seen: Vec<(&str, usize)> = reports
+            .iter()
+            .map(|r| (r.genre.id.as_str(), r.findings.len()))
+            .collect();
+        assert_eq!(seen[..2], [("change-comms", 0), ("change-comms", 0)]);
+        assert_ne!(seen[2].0, "change-comms");
+        assert_eq!(seen[2].1, 1);
     }
 
     /// Two findings of one rule on one line pair with two rows, one each, so neither row
