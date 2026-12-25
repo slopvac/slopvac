@@ -123,8 +123,12 @@ fn the_published_config_schema_states_the_built_in_exclude_list_as_the_default()
             "**/node_modules/**",
             "**/apm_modules/**",
             "**/.venv/**",
+            "**/venv/**",
             "**/dist/**",
             "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
             "**/CHANGELOG.md",
             "**/.git/**",
         ])

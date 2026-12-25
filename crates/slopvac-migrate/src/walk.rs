@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use slopvac_engine::discover::{self, FileKind};
+use slopvac_engine::discover::FileKind;
 
 use crate::Error;
 use crate::capped::Capped;
@@ -134,7 +134,7 @@ fn walk(
         if kind.is_dir() {
             // A backup directory, `.slopvac/migrate-backup`, at any depth.
             let backups = name == BACKUPS_NAME && dir.file_name().is_some_and(|n| n == PROJECT_DIR);
-            if !backups && !discover::SKIP_DIRS.contains(&name.as_ref()) && !is_repository(&path) {
+            if !backups && !slopvac_config::is_default_skipped(&name) && !is_repository(&path) {
                 subdirs.push(path);
             }
         } else if kind.is_symlink() {

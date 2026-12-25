@@ -2,32 +2,20 @@
 //! and which file names count as prose. Gitignore filtering and the refusal of typed roots are
 //! caller-specific and live with the engine, not here.
 
-/// Directory names a walk never enters (below the target itself). A walk also skips every
-/// symlink it meets below the target. `lint` and `validate` both use this list for entry
-/// admission. Gitignore filtering and typed-root refusal are not part of it: the engine applies
-/// them for its own walk.
-pub const SKIP_DIRS: &[&str] = &[
-    ".git",
-    ".hg",
-    ".svn",
-    ".venv",
-    "venv",
-    "node_modules",
-    "vendor",
-    "build",
-    "dist",
-    "target",
-    "__pycache__",
-];
+/// The version-control directories that every walk refuses below its target, whatever the
+/// config says. The other directories that a walk leaves out belong to the default `exclude`
+/// list of the config (`docs/contract/config.md`, section 4).
+pub const VCS_DIRS: &[&str] = &[".git", ".hg", ".svn", ".jj"];
 
 /// Whether a directory walk admits an entry. `depth` is 0 for the walk root. `file_type` is
 /// `None` when the entry could not be typed, which the walk refuses.
 ///
-/// A typed root is always admitted. Below it, the walk skips every symlink and every directory in
-/// [`SKIP_DIRS`]. Hidden names are admitted: a dotfile or dot-directory is walked unless it is
-/// in [`SKIP_DIRS`]. Both callers turn off the walker's own hidden filter, so this predicate
-/// is the whole admission rule. It does not cover gitignore filtering or typed-root refusal,
-/// which are caller-specific: the engine applies them and `validate` does not.
+/// A typed root is always admitted. Below it, the walk skips every symlink and every directory
+/// in [`VCS_DIRS`]. Hidden names are admitted: a dotfile or dot-directory is walked. Both
+/// callers turn off the walker's own hidden filter, so this predicate and the built-in
+/// directories of the default `exclude` list are the whole admission rule. It does not cover
+/// gitignore filtering or typed-root refusal, which are caller-specific: the engine applies
+/// them and `validate` does not.
 #[must_use]
 pub fn walk_admits(
     depth: usize,
@@ -39,7 +27,7 @@ pub fn walk_admits(
     };
     depth == 0
         || !(file_type.is_symlink()
-            || file_type.is_dir() && SKIP_DIRS.contains(&name.to_string_lossy().as_ref()))
+            || file_type.is_dir() && VCS_DIRS.contains(&name.to_string_lossy().as_ref()))
 }
 
 /// A prose document kind, classified from a file name. `lint` and `validate` share this
@@ -142,7 +130,7 @@ mod tests {
     #[test]
     fn root_is_always_admitted() {
         let dir = type_of(|p| fs::create_dir(p).unwrap());
-        assert!(walk_admits(0, dir, OsStr::new("node_modules")));
+        assert!(walk_admits(0, dir, OsStr::new(".git")));
     }
 
     #[test]
@@ -152,14 +140,15 @@ mod tests {
     }
 
     #[test]
-    fn skip_dirs_are_pruned_only_as_directories() {
+    fn vcs_dirs_are_pruned_only_as_directories() {
         let dir = type_of(|p| fs::create_dir(p).unwrap());
         let file = type_of(|p| fs::write(p, "x").unwrap());
-        for name in SKIP_DIRS {
+        for name in VCS_DIRS {
             assert!(!walk_admits(1, dir, OsStr::new(name)), "{name} dir");
             assert!(walk_admits(1, file, OsStr::new(name)), "{name} file");
         }
         assert!(walk_admits(1, dir, OsStr::new("docs")));
+        assert!(walk_admits(1, dir, OsStr::new("node_modules")));
     }
 
     #[test]

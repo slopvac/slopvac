@@ -93,6 +93,8 @@ pub struct LoadedConfig {
     pub files: Vec<Arc<ConfigFile>>,
     dependencies: Vec<PathBuf>,
     exclude: Gitignore,
+    /// The list of the last layer that sets `exclude`, without the built-in entries.
+    listed_exclude: Arc<Vec<String>>,
     /// The `exclude` of each config that encloses this one, nearest first, with its root.
     outer: Vec<(PathBuf, Gitignore)>,
 }
@@ -234,8 +236,16 @@ impl LoadedConfig {
             files: Vec::new(),
             dependencies: Vec::new(),
             exclude: Gitignore::empty(),
+            listed_exclude: Arc::default(),
             outer: Vec::new(),
         }
+    }
+
+    /// The `exclude` list of the last layer that sets it, in order and without the built-in
+    /// entries that the effective list starts with. Empty when no layer sets it.
+    #[must_use]
+    pub fn listed_exclude(&self) -> &[String] {
+        self.listed_exclude.as_slice()
     }
 
     /// This config with the `exclude` of `enclosing` and of every config that encloses it, so
@@ -261,7 +271,7 @@ impl LoadedConfig {
                 return None;
             }
             match matcher.matched_path_or_any_parents(rel, false) {
-                ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
+                ignore::Match::Ignore(glob) => Some(shown_pattern(glob)),
                 _ => None,
             }
         };
@@ -477,7 +487,8 @@ fn load_from(
     if let Err(error) = outcome {
         return Err(error.with_reads(loader.attempted));
     }
-    let exclude = build_exclude(&loader.files, &root);
+    let listed_exclude = listed_exclude(&loader.files);
+    let exclude = build_exclude(&listed_exclude, &root);
     let reads = loader.reads;
     let dependencies = loader.attempted;
     let files = loader.files.into_iter().map(|a| a.file).collect();
@@ -487,38 +498,59 @@ fn load_from(
             files,
             dependencies,
             exclude,
+            listed_exclude: Arc::new(listed_exclude),
             outer: Vec::new(),
         },
         reads,
     ))
 }
 
-fn build_exclude(files: &[Applied], root: &Path) -> Gitignore {
-    let patterns = files
+/// The marker that [`build_exclude`] gives a built-in entry as its source, so a match reports
+/// the entry as the built-in list writes it.
+const BUILT_IN: &str = "<built-in>";
+
+/// The list of the last layer that sets `exclude`.
+fn listed_exclude(files: &[Applied]) -> Vec<String> {
+    files
         .iter()
         .flat_map(|a| a.file.settings.iter())
         .rfind(|s| s.path == ["exclude"])
-        .map_or_else(
-            || {
-                crate::resolve::core_defaults()
-                    .into_iter()
-                    .find(|s| s.path == ["exclude"])
-                    .map(|s| s.value)
-            },
-            |s| Some(s.value.clone()),
-        );
-    let mut builder = GitignoreBuilder::new(root);
-    for p in patterns
-        .iter()
-        .filter_map(Json::as_array)
+        .and_then(|s| s.value.as_array())
+        .into_iter()
         .flatten()
         .filter_map(Json::as_str)
-    {
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The matcher of the effective list: the built-in entries, then `listed`. A built-in
+/// `**/<name>/**` entry is compiled as the directory `**/<name>/`, so it matches the directory
+/// itself and a `!` pattern that names the directory brings its files back. A pattern of
+/// `listed` that restates the entry matches every file below it.
+fn build_exclude(listed: &[String], root: &Path) -> Gitignore {
+    let mut builder = GitignoreBuilder::new(root);
+    for entry in crate::schema::DEFAULT_EXCLUDE {
+        let line = entry
+            .strip_suffix("/**")
+            .map_or_else(|| (*entry).to_owned(), |dir| format!("{dir}/"));
+        let _ = builder.add_line(Some(PathBuf::from(BUILT_IN)), &line);
+    }
+    for p in listed {
         // Patterns were validated as non-empty strings; a glob the matcher cannot compile is skipped
         // here and reported against its block or file by `compile`.
         let _ = builder.add_line(None, p);
     }
     builder.build().unwrap_or_else(|_| Gitignore::empty())
+}
+
+/// The pattern of `glob` as the list that holds it writes it.
+fn shown_pattern(glob: &ignore::gitignore::Glob) -> String {
+    let original = glob.original();
+    if glob.from().is_some_and(|f| f == Path::new(BUILT_IN)) && original.ends_with('/') {
+        format!("{original}**")
+    } else {
+        original.to_owned()
+    }
 }
 
 /// Lexically normalise `path`, as every other part of slopvac does, so a path that a watcher

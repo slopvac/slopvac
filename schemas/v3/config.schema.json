@@ -697,8 +697,12 @@
         "**/node_modules/**",
         "**/apm_modules/**",
         "**/.venv/**",
+        "**/venv/**",
         "**/dist/**",
         "**/build/**",
+        "**/vendor/**",
+        "**/target/**",
+        "**/__pycache__/**",
         "**/CHANGELOG.md",
         "**/.git/**"
       ],

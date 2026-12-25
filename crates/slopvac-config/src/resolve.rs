@@ -173,6 +173,15 @@ pub struct Resolved {
     genre_layer_off: bool,
 }
 
+/// The effective `exclude` of a layer that sets it: the built-in entries, then its list.
+fn extend_built_in(listed: Json) -> Json {
+    let mut list: Vec<Json> = DEFAULT_EXCLUDE.iter().map(|p| json!(p)).collect();
+    if let Json::Array(own) = listed {
+        list.extend(own);
+    }
+    Json::Array(list)
+}
+
 fn is_sticky(path: &[String]) -> bool {
     path == ["network", "offline"]
 }
@@ -200,6 +209,8 @@ impl Resolved {
         ) && setting.value == json!(BUDGET_NONE);
         let value = if clears_budget {
             Json::Null
+        } else if setting.path == ["exclude"] && setting.source.layer != ConfigLayer::Core {
+            extend_built_in(setting.value)
         } else {
             setting.value
         };

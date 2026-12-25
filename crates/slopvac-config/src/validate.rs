@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use ignore::WalkBuilder;
-use slopvac_fs::{ProseKind, walk_admits};
+use slopvac_fs::ProseKind;
 use slopvac_messages::Catalog;
 
 use crate::diag::{Code, SourceFile, render};
@@ -24,6 +24,7 @@ use crate::frontmatter::{self, Policy};
 use crate::load::LoadedConfig;
 use crate::messages::{ConfigMessage, ConfigPhrase, ConfigText};
 use crate::presets::Presets;
+use crate::prune::WalkPruner;
 use crate::read::{MAX_DOCUMENT_BYTES, ReadFailure, read_text};
 use crate::version::UpgradeHelp;
 
@@ -360,6 +361,7 @@ fn config_problem(e: &ConfigError) -> Problem {
 
 fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
     let mut out = Vec::new();
+    let pruner = Arc::new(WalkPruner::new());
     for p in paths {
         let p = if p.is_absolute() {
             p.clone()
@@ -369,13 +371,11 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
         let shown = shown_path(&p, cwd);
         if p.is_dir() {
             let mut found = Vec::new();
-            for entry in WalkBuilder::new(&p)
-                .standard_filters(false)
+            let mut walk = WalkBuilder::new(&p);
+            walk.standard_filters(false)
                 .hidden(false)
-                .follow_links(false)
-                .filter_entry(|e| walk_admits(e.depth(), e.file_type(), e.file_name()))
-                .build()
-            {
+                .follow_links(false);
+            for entry in pruner.walk(walk) {
                 match entry {
                     Ok(e) => {
                         let f = e.into_path();
