@@ -46,6 +46,17 @@ repos:
         language: system
         pass_filenames: false
         files: ^(\.github/workflows/test\.yml|tests/(test_ci_routing|workflow_expr)\.py)$
+      # The offline snapshot-tier assertions: a heavy.yml or nextest.toml change that drops a
+      # snapshot reader from `--unreferenced=reject`, or moves the tier off the docutils leg, is
+      # caught before the push. They read parsed YAML and TOML only, so no build runs.
+      - id: heavy-snapshot-tier
+        name: heavy snapshot tier
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider
+          tests/test_heavy_workflow.py -k snapshot_tier
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/heavy\.yml|\.config/nextest\.toml|tests/(test_heavy_workflow|workflow_expr)\.py)$
       # dist builds each release on its own (`precise-builds`), so the musl archive never compiles
       # a cdylib workspace member. The test reads parsed TOML only, so the hook runs pytest through
       # uvx with no build. CI's tools lane (tests/ root) stays the authority.

@@ -1392,6 +1392,14 @@ fn a_busy_plugin_file_fails_its_start_alike_with_and_without_debug_logging() {
         .write(true)
         .open(&program)
         .unwrap();
+    // Linux refuses to run a file open for writing with `ETXTBSY`; macOS runs it. The probe
+    // tells which this system does, and the test asserts the same outcome for both starts
+    // either way, plus the busy-file failure itself only where exec refuses the file.
+    let refuses = match std::process::Command::new(&program).status() {
+        Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => true,
+        Ok(_) => false,
+        Err(e) => panic!("probe the busy file: {e}"),
+    };
     let mut spec = spec("ok");
     spec.program = program;
     spec.args = vec![];
@@ -1399,20 +1407,26 @@ fn a_busy_plugin_file_fails_its_start_alike_with_and_without_debug_logging() {
     c.caps.stderr_bytes = 200;
     let (info, info_lines) = busy_start(tracing::Level::INFO, &spec, &c);
     let (debug, debug_lines) = busy_start(tracing::Level::DEBUG, &spec, &c);
-    // The launcher's own failure after its last try, through its exit status and stderr.
-    let PluginError::Exited { status, stderr, .. } = &info.error else {
-        panic!("not an exit: {info:?}");
-    };
-    assert_eq!(status, "exit status: 127");
-    assert!(stderr.contains("Text file busy"), "{stderr:?}");
+    // Both starts fail the same way whatever the log level, on every platform.
     assert_eq!(debug.error, info.error);
     assert_eq!(debug.to_string(), info.to_string());
     assert!(info_lines.is_empty(), "{info_lines:?}");
-    assert_eq!(debug_lines.len(), 1, "{debug_lines:?}");
-    assert!(
-        debug_lines[0].contains("cannot run the plugin"),
-        "{debug_lines:?}"
-    );
+    if refuses {
+        // The launcher's own failure after its last try, through its exit status and stderr.
+        let PluginError::Exited { status, stderr, .. } = &info.error else {
+            panic!("not an exit: {info:?}");
+        };
+        assert_eq!(status, "exit status: 127");
+        assert!(stderr.contains("Text file busy"), "{stderr:?}");
+        assert_eq!(debug_lines.len(), 1, "{debug_lines:?}");
+        assert!(
+            debug_lines[0].contains("cannot run the plugin"),
+            "{debug_lines:?}"
+        );
+    } else {
+        // The file ran, so no start found it busy and the launcher logged no failure.
+        assert!(debug_lines.is_empty(), "{debug_lines:?}");
+    }
 }
 
 #[test]

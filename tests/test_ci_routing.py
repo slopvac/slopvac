@@ -2550,8 +2550,9 @@ def test_the_shards_and_the_doctests_job_split_the_profile_selection():
 
 
 def test_the_doctests_job_installs_uv_before_the_build_tree_tests():
-    # slopvac-plugin::conformance runs the Python conformance suite through `uv run`, and in
-    # CI it fails when uv is missing. The step is the rust job's uv step, pin and inputs alike.
+    # slopvac-plugin::conformance runs the Python conformance suite on a uv environment built
+    # from uv.lock, and it fails when uv is missing. The step is the rust job's uv step,
+    # pin and inputs alike.
     steps = JOBS["rust-doctests"]["steps"]
     names = [s.get("name") for s in steps]
     uv = steps[names.index("Install uv for the plugin conformance suite")]

@@ -689,6 +689,18 @@ not test(/^perf_budget::/) & not (
 )
 '''
 
+# The nightly snapshot tier of `.github/workflows/heavy.yml`: every test that reads a snapshot in
+# slopvac-engine and slopvac-rules, so `cargo insta test --unreferenced=reject` can fail on a
+# snapshot file that no test reads. cargo-insta forwards no filterset to nextest (it places
+# arguments after `--`, where nextest takes test-name filters only), so the step selects this
+# profile with `--nextest-profile snapshots`.
+[profile.snapshots]
+inherits = "ci"
+default-filter = '''
+binary_id(slopvac-rules::core_rules) | binary_id(slopvac-rules::token_spans) |
+(binary_id(slopvac-engine::it) & test(/^golden::/))
+'''
+
 [profile.perf]
 fail-fast = false
 retries = 0

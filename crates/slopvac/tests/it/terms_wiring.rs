@@ -460,7 +460,9 @@ fn suggest_rows(dir: &Path, args: &[&str]) -> Vec<Suggested> {
     suggested(&out)
 }
 
-/// A walked file is read by its own path, so a name that is not UTF-8 still reads.
+/// A walked file is read by its own path, so a name that is not UTF-8 still reads. A file
+/// system that refuses such a name, as APFS does with `EILSEQ`, can hold no such file, so the
+/// test skips there and says so.
 #[cfg(unix)]
 #[test]
 fn terms_suggest_reads_a_walked_file_whose_name_is_not_utf8() {
@@ -469,7 +471,14 @@ fn terms_suggest_reads_a_walked_file_whose_name_is_not_utf8() {
     let docs = dir.path().join("docs");
     fs::create_dir_all(&docs).expect("docs");
     let raw = docs.join(std::ffi::OsStr::from_bytes(b"\xff.md"));
-    fs::write(raw, "Ask Zephyrix about Zephyrix today.\n").expect("raw");
+    match fs::write(raw, "Ask Zephyrix about Zephyrix today.\n") {
+        Ok(()) => {}
+        Err(e) if e.raw_os_error() == Some(rustix::io::Errno::ILSEQ.raw_os_error()) => {
+            eprintln!("skipped: this file system refuses a name that is not UTF-8 ({e})");
+            return;
+        }
+        Err(e) => panic!("raw: {e}"),
+    }
     let rows = suggest_rows(dir.path(), &["docs"]);
     let zephyrix = rows
         .iter()

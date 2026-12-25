@@ -114,6 +114,52 @@ def test_every_leg_tests_the_whole_workspace():
     assert "RUST_AFFECTED" not in json.dumps(RUST)
 
 
+NEXTEST = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text(encoding="utf-8"))
+
+# The snapshot readers that `--unreferenced=reject` judges, as (package, test binary): pinned
+# here, not read from the step, so a selector dropped from both the step and the profile fails.
+SNAPSHOT_BINARIES = [
+    ("slopvac-engine", "it"),
+    ("slopvac-rules", "core_rules"),
+    ("slopvac-rules", "token_spans"),
+]
+SNAPSHOT_FILTER = (
+    "binary_id(slopvac-rules::core_rules) | binary_id(slopvac-rules::token_spans) | "
+    "(binary_id(slopvac-engine::it) & test(/^golden::/))"
+)
+
+
+def test_the_snapshot_tier_selects_its_tests_through_a_nextest_profile():
+    """cargo-insta 1.49 puts the arguments after `--` behind nextest's own `--`.
+
+    nextest takes only test-name filters there, so `-- -E <filterset>` fails with
+    "arguments are unsupported" (run 51744276909). The filterset lives in a nextest profile.
+    """
+    step = step_named("Snapshot tier (nightly)")
+    words = shlex.split(step["run"])
+    assert words[:3] == ["cargo", "insta", "test"]
+    assert "--" not in words
+    assert not {"-E", "--filterset", "--filter-expr"} & set(words)
+    assert words[words.index("--test-runner") + 1] == "nextest"
+    assert "--unreferenced=reject" in words
+    profile = NEXTEST["profile"][words[words.index("--nextest-profile") + 1]]
+    selection = " ".join(profile["default-filter"].split())
+    packages = [words[i + 1] for i, w in enumerate(words) if w == "-p"]
+    binaries = [words[i + 1] for i, w in enumerate(words) if w == "--test"]
+    assert sorted(packages) == sorted({package for package, _ in SNAPSHOT_BINARIES})
+    assert sorted(binaries) == sorted(binary for _, binary in SNAPSHOT_BINARIES)
+    # The engine's `it` binary holds more than the snapshot readers: only `golden::` reads one.
+    assert selection == SNAPSHOT_FILTER
+
+
+def test_the_snapshot_tier_runs_once_on_the_docutils_leg():
+    """The RST snapshots need docutils, which only the linux-x64 legs install."""
+    step = step_named("Snapshot tier (nightly)")
+    rows = [r for r in ROWS if runs_on_row(step, r)]
+    assert [(r["name"], str(r.get("part"))) for r in rows] == [("linux-x64", "1")]
+    assert runs_on_row(step_named("Install the pinned docutils for the RST tests"), rows[0])
+
+
 @pytest.mark.parametrize("row", ROWS, ids=lambda r: f"{r['name']}-{r.get('part', '')}")
 def test_only_the_musl_legs_leave_out_the_python_binding(row):
     """The binding is a cdylib, which a musl target cannot build; wheels.yml covers musl."""
