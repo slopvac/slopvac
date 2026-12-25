@@ -92,11 +92,6 @@ mod accuracy {
         Engine::new(vec![set], settings).unwrap()
     }
 
-    /// The settings of the harness.
-    fn harness_settings() -> slopvac_engine::Settings {
-        settings()
-    }
-
     /// A committed baseline: the run it came from and the counts it recorded.
     #[derive(Debug, Serialize, Deserialize)]
     struct Baseline {
