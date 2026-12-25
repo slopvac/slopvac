@@ -7,6 +7,7 @@ the plan that scripts/ci/ci_plan.py writes for a class of changed paths.
 from __future__ import annotations
 
 import importlib.util
+import re
 import subprocess
 
 import pytest
@@ -166,8 +167,30 @@ def _lane_script(job):
     return runs[0].replace("\\\n", " ")  # join the continued lines of each command
 
 
+def test_the_uv_workspace_and_lock_hold_no_2x_package():
+    """The 2.x `slopvac` package is gone, so no lane's `uv sync` can install it."""
+    import tomllib
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert project["tool"]["uv"]["workspace"]["members"] == ["packages/slopvac-plugin"]
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    names = {package["name"] for package in lock["package"]}
+    assert "slopvac" not in names
+    dependencies = {
+        dep["name"]
+        for package in lock["package"]
+        for key in ("dependencies", "dev-dependencies", "optional-dependencies")
+        for group in (
+            [package.get(key, [])]
+            if key == "dependencies"
+            else package.get(key, {}).values()
+        )
+        for dep in group
+    }
+    assert "slopvac" not in dependencies
+
+
 @pytest.mark.parametrize("job", sorted(LANE_OF_JOB))
-def test_no_pytest_lane_installs_or_excludes_the_retired_2x_package(job):
-    """The 2.x `slopvac` package is gone from the workspace, so no lane names it."""
+def test_no_pytest_lane_names_the_retired_2x_package(job):
     script = _lane_script(job)
-    assert "--no-install-package slopvac" not in script, script
+    assert not re.search(r"(?:package|--with)[ =]slopvac(?![-\w])", script), script
