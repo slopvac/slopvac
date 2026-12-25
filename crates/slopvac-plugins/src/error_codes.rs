@@ -168,7 +168,7 @@ pub(crate) const HOST_CODES: &[HostCode] = &[
     ),
     HostCode::new(
         "plugin-lock-changed",
-        "The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between.",
+        "The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock that no longer holds the entry, or holds it as a data plugin, counts as changed.",
     ),
     HostCode::new(
         "plugin-launch-changed",

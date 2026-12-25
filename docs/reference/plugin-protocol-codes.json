@@ -21,7 +21,7 @@
       "slopvac_code": "plugin-hash-mismatch"
     },
     {
-      "cause": "The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between.",
+      "cause": "The plugin's lock entry differs from the one the run checked before it linted, because the lock changed in between. A lock that no longer holds the entry, or holds it as a data plugin, counts as changed.",
       "slopvac_code": "plugin-lock-changed"
     },
     {
