@@ -820,7 +820,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a hedge wrapped around a vague quantifier."
+        "value": "Flags a hedge wrapped around a vague quantifier, and `in some cases` that does not name the cases in a bracketed list."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6056,7 +6056,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a document where nearly every noun carries an adjective."
+        "value": "Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6462,7 +6462,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a document with more than 20 bold spans per 1,000 words."
+        "value": "Flags a document with more than 20 bold spans per 1,000 words. A bold span that opens a table cell is the key of its row and is not counted."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

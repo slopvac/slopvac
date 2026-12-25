@@ -554,7 +554,7 @@
       "id": "hedged-hedge",
       "name": "One hedge or none",
       "message": "hedged hedge: {match} -- a claim that cannot be wrong says nothing. Keep at most one hedge, or state what changes.",
-      "what": "Flags a hedge wrapped around a vague quantifier.",
+      "what": "Flags a hedge wrapped around a vague quantifier, and `in some cases` that does not name the cases in a bracketed list.",
       "why": "A modal wrapped around a vague quantifier (`may help reduce some of the`) hedges twice. The claim cannot be wrong and so tells the reader nothing.",
       "severity": "warning",
       "scope": "prose",
