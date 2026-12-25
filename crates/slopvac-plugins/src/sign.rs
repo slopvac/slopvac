@@ -512,6 +512,7 @@ impl Statement {
     /// # Panics
     /// Never: the type always serialises.
     #[must_use]
+    #[expect(clippy::expect_used, reason = "a statement always serialises")]
     pub fn canonical_bytes(&self) -> Vec<u8> {
         canonical_json(&serde_json::to_value(self).expect("statement serialises"))
     }

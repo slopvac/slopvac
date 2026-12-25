@@ -14,12 +14,6 @@
 //! Python environments for plugins ([`pyenv`]), [`update`], which moves the
 //! lock to newer in-range versions, and the artifact that `plugins build`
 //! writes ([`author`]).
-#![allow(
-    clippy::allow_attributes_without_reason,
-    clippy::expect_used,
-    clippy::print_stderr,
-    reason = "TEMPORARY: burn-down in slopvac-8l4.2.32"
-)]
 
 mod add;
 pub mod api;

@@ -187,6 +187,7 @@ impl TermsFile {
     /// # Panics
     /// If the bundled data is malformed; the crate's tests prevent that.
     #[must_use]
+    #[expect(clippy::expect_used, reason = "tests prove the bundled data parses")]
     pub fn builtin() -> Self {
         Self::parse("builtin terms", include_str!("../data/builtin.toml"))
             .expect("bundled terms file is valid")

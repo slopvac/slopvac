@@ -613,6 +613,7 @@ impl ManagedEnv {
     /// # Panics
     /// Never: canonical JSON is UTF-8.
     #[must_use]
+    #[expect(clippy::expect_used, reason = "canonical JSON is UTF-8")]
     pub fn interpreter_identity(&self) -> String {
         let i = &self.record.interpreter;
         let files: Vec<_> = i
