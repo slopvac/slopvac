@@ -408,31 +408,24 @@ impl std::fmt::Debug for Layers<'_> {
     }
 }
 
-/// Load the config at `path`, which lies above the migration root, as [`load_scope`] does.
-/// The read is charged to `budget`, and the text passes [`nesting::check`] before the loader
-/// parses it.
+/// Load `text`, the config at `path` above the migration root, as [`load_scope`] does, after
+/// [`nesting::check`] passes it.
 ///
-/// `Ok(None)` when the file cannot be read, is not UTF-8 or is over a cap, or when the loader
-/// refuses it as [`load_scope`] says. Lint refuses such a config too, but it does not stop
-/// `migrate`, which skips the command preflight (`docs/contract/config.md`, section 2.2). No
-/// document is excluded then.
+/// `Ok(None)` when the text is not TOML, or when the loader refuses it as [`load_scope`] says.
+/// Lint skips such a config when it encloses a nearer one and refuses it when it is the
+/// nearest, as the comparison does, so no document is excluded by it here.
 ///
 /// # Errors
-/// As [`load_scope`], and a read that passes the run's [`Limits`](crate::Limits) or text that
-/// nests too deep.
-pub(crate) fn load_scope_file(
+/// As [`load_scope`], and text that nests too deep.
+pub(crate) fn load_scope_text(
     path: &Path,
+    text: &str,
     bounds: &Bounds,
     budget: &mut Budget,
 ) -> Result<Option<LoadedConfig>, Error> {
-    let text = match budget.read(path, Kind::Config) {
-        Ok(text) => text,
-        Err(e @ Error::RunLimit { .. }) => return Err(e),
-        Err(_) => return Ok(None),
-    };
     let label = bounds.shown(path);
-    match nesting::check(&text) {
-        Ok(()) => load_scope(path, &label, &text, bounds, budget),
+    match nesting::check(text) {
+        Ok(()) => load_scope(path, &label, text, bounds, budget),
         Err(Refusal::TooDeep(e)) => Err(Error::Dropped(vec![e.dropped(&label, TABLES_KEY)])),
         Err(Refusal::Invalid(_) | Refusal::ParserFailed(_)) => Ok(None),
     }

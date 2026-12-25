@@ -9,15 +9,16 @@ use slopvac_config::LoadedConfig;
 use slopvac_engine::discover::FileKind;
 use toml_edit::{DocumentMut, Item, RawString, Table, Value};
 
+use crate::above::configs_above;
 use crate::blocklist::{self, Planned};
 use crate::capped::{Blockers, Capped, Listed};
-use crate::config::{Bounds, check_loads, load_scope, load_scope_file, migrate_config_in};
+use crate::config::{Bounds, check_loads, load_scope, load_scope_text, migrate_config_in};
 use crate::directives::before_directives;
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
 use crate::nesting::Refusal;
 use crate::provenance::{KeyLines, KeyPath, key_lines};
-use crate::walk::{Dir, capped_by_home, discover, enclosing_dirs, is_ceiling};
+use crate::walk::{Dir, capped_by_home, discover, enclosing_dirs};
 use crate::{Dropped, Error, Options, RenameTable, rewrite_directives, rewrite_steering};
 
 /// Where `apply` keeps backups, relative to the project root. Each run writes its own
@@ -300,45 +301,23 @@ impl Above {
     }
 }
 
-/// The configs that `slopvac lint` finds above the canonical migration root, nearest first:
-/// the `slopvac.toml` of each parent directory that holds one. The search ends at a directory
-/// that holds `.git`, after its own `slopvac.toml` is checked, and does not start when the
-/// root itself is a repository root
-/// (`docs/contract/config.md`, section 2).
+/// The configs that `slopvac lint` finds above the canonical migration root, nearest first, as
+/// [`configs_above`] finds and reads them. One that cannot be read or loaded is `None`.
 ///
 /// # Errors
-/// A `slopvac.toml` there that is a symlink, which lint follows and `migrate` does not
-/// (`docs/contract/config.md`, section 5), and the errors of [`load_scope_file`].
+/// Those of [`configs_above`], and of [`load_scope_text`].
 fn scope_above(
     bounds: &Bounds,
     home: Option<&Path>,
     budget: &mut Budget,
 ) -> Result<Vec<Option<LoadedConfig>>, Error> {
-    let base = &bounds.base;
-    let mut found = Vec::new();
-    if is_ceiling(base, home) {
-        return Ok(found);
-    }
-    for dir in base.ancestors().skip(1) {
-        let config = dir.join("slopvac.toml");
-        // The link comes first, so a dangling one is refused rather than skipped. A link to
-        // a directory or another non-file is no config, as for lint.
-        let target = std::fs::metadata(&config);
-        if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
-            && target.as_ref().map_or(true, std::fs::Metadata::is_file)
-        {
-            return Err(crate::messages::config_symlink(
-                &slopvac_fs::display_under_root(&config, base),
-            ));
-        }
-        if target.is_ok_and(|m| m.is_file()) {
-            found.push(load_scope_file(&config, bounds, budget)?);
-        }
-        if is_ceiling(dir, home) {
-            break;
-        }
-    }
-    Ok(found)
+    configs_above(bounds, home, budget)?
+        .into_iter()
+        .map(|found| match found.text {
+            Ok(text) => load_scope_text(&found.dir.join("slopvac.toml"), &text, bounds, budget),
+            Err(_) => Ok(None),
+        })
+        .collect()
 }
 
 /// Whether `nearest`, the nearest config of `doc`, excludes it, as `slopvac lint` decides
