@@ -1140,7 +1140,7 @@
       "id": "negative-guarantee-core",
       "name": "State what a component does, not what it never does",
       "message": "negative guarantee: {match} -- state what the component does, or name the hook, test, gate or permission that stops it, unless the text already names one.",
-      "what": "Flags a clause that promises what a component never does, with nothing named in that sentence or the next that enforces it.",
+      "what": "Flags a promise about what a component never does, with nothing named that enforces it.",
       "why": "A promise about what a component never does gives the reader no way to check it, unless the text names what enforces the limit.",
       "severity": "warning",
       "scope": "paragraph",

@@ -678,7 +678,7 @@ State what a component does, not what it never does
 - **Ships as.** warning
 - **Scope.** paragraph
 - **Contexts.** skip `requirement`, `expectation`, `enforced-invariant`
-- **What.** Flags a clause that promises what a component never does, with nothing named in that sentence or the next that enforces it.
+- **What.** Flags a promise about what a component never does, with nothing named that enforces it.
 - **Why.** A promise about what a component never does gives the reader no way to check it, unless the text names what enforces the limit.
 - **Fix.** State what the component does. Where the limit matters and the text names nothing that enforces it, name what does: a hook, a test, a gate, a lock or a permission. Otherwise, delete the sentence. In agent guidance, write the limit as a directive.
 - **Suppressible with.** `quotation`, `normative-keyword`, `enforced-invariant`. Any other reason is reported, not honoured.

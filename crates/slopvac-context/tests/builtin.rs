@@ -381,8 +381,9 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     assert_eq!(has(&kinds, "enforced-invariant"), want, "{kinds:?}");
 }
 
-/// F5: the mechanism may come in the next sentence of the same paragraph, and a heading counts
-/// only when the first paragraph of its section names it.
+/// F5: the mechanism may come in the next sentence of the same paragraph, or in the sentence
+/// before when the two share a content word, and a heading counts only when the first paragraph
+/// of its section names it.
 #[rstest]
 #[case::next_sentence(
     "# T\n\nAn index never grants access. The server rejects every grant.\n",
@@ -437,6 +438,24 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     "The agent never edits the lockfile.",
     "enforced-invariant",
     true
+)]
+#[case::previous_sentence_names_the_same_object(
+    "# T\n\nA hook rejects every edit to the lockfile. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
+#[case::previous_sentence_unrelated_enforcement(
+    "# T\n\nThe UI validates theme names. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
+#[case::a_pronoun_in_the_previous_sentence_does_not_point_ahead(
+    "# T\n\nA hook rejects it. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
 )]
 #[case::next_sentence_demonstrative_names_a_new_noun(
     "# T\n\nThe agent never edits the lockfile. This validator rejects malformed themes.\n",

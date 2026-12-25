@@ -29,6 +29,9 @@ type Addresses<'a> = &'a dyn Fn(&str, &str) -> Result<bool, Error>;
 struct Reach<'a> {
     /// A sentence also tags when the next sentence of its block would and is about it.
     next_sentence: Option<Addresses<'a>>,
+    /// A sentence also tags when the sentence before it in its block would and shares a
+    /// content word with it.
+    previous_sentence: bool,
     /// A block that opens with this label gets the second tag kind on every sentence.
     label: Option<(&'a Pattern, &'a str)>,
     /// A heading tags when a sentence of the first paragraph of its section would and is about
@@ -91,7 +94,8 @@ fn block_label<'a>(reach: &Reach<'a>, block: &BlockView<'_>) -> Result<Option<&'
     }
 }
 
-/// The evidence of sentence `n`: its own, else the next sentence's when that is about it.
+/// The evidence of sentence `n`: its own, else the next sentence's when that is about it, else
+/// the previous sentence's when the reach allows it and the two share a content word.
 fn sentence_evidence(
     this: &Read<'_>,
     n: usize,
@@ -100,6 +104,14 @@ fn sentence_evidence(
     if let Some(own) = &this.found[n] {
         return Ok(Some(own.clone()));
     }
+    if let Some(next) = next_evidence(this, n, reach)? {
+        return Ok(Some(next));
+    }
+    Ok(previous_evidence(this, n, reach))
+}
+
+/// The next sentence's evidence, when the reach reads it and it is about sentence `n`.
+fn next_evidence(this: &Read<'_>, n: usize, reach: &Reach<'_>) -> Result<Option<String>, Error> {
     let Some(addresses) = reach.next_sentence else {
         return Ok(None);
     };
@@ -111,6 +123,19 @@ fn sentence_evidence(
         return Ok(None);
     };
     Ok(addresses(this.sentences[n].text, next.text)?.then(|| format!("{found} (next sentence)")))
+}
+
+/// The previous sentence's evidence, when the reach reads it and it shares a content word with
+/// sentence `n`. A pronoun in the earlier sentence cannot point ahead to the later one, so only
+/// a shared word counts.
+fn previous_evidence(this: &Read<'_>, n: usize, reach: &Reach<'_>) -> Option<String> {
+    if !reach.previous_sentence {
+        return None;
+    }
+    let before = n.checked_sub(1)?;
+    let found = this.found[before].as_ref()?;
+    shares_content_word(this.sentences[n].text, this.sentences[before].text)
+        .then(|| format!("{found} (previous sentence)"))
 }
 
 fn sentence_tags(
@@ -522,6 +547,7 @@ impl Tagger for EnforcedInvariantTagger {
             0.7,
             Reach {
                 next_sentence: Some(&addresses),
+                previous_sentence: true,
                 headings: Some(&addresses),
                 ..Reach::default()
             },

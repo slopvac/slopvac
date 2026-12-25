@@ -42,6 +42,18 @@ The agent never edits the lockfile. A hook rejects every edit to the lockfile.
 <!-- silent: fp, the next sentence refers back with a pronoun -->
 The agent never edits the lockfile. A hook rejects it.
 
+<!-- silent: fp, the sentence before names the hook that enforces it -->
+A hook rejects every edit to the lockfile. The agent never edits the lockfile.
+
+<!-- silent: fp, the sentence before names the mechanism for the same object -->
+The server rejects every grant. The index never grants access.
+
+<!-- fires: tp, the sentence before enforces something else -->
+The UI validates theme names. The agent never edits the lockfile.
+
+<!-- fires: tp, the enforcement is two sentences before -->
+A hook rejects every edit to the lockfile. The agent runs in CI. It never edits the lockfile.
+
 <!-- fires: tp, a heading whose section enforces something else -->
 ## The agent never edits the lockfile
 

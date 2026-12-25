@@ -281,30 +281,6 @@ fn what_and_fix(rule: &str) -> (String, String) {
     )
 }
 
-/// The matcher does not see enforcement in the sentence before the match. Here that sentence
-/// states it, so the guidance must ask for enforcement only where the text names none.
-#[test]
-fn the_negative_guarantee_guidance_does_not_ask_again_for_enforcement_already_stated() {
-    let (matched, message) = only_finding(
-        NEGATIVE_GUARANTEE,
-        "SET handlers are always terminal. They never cascade to more deletes.\n",
-    );
-    assert!(matched.contains("never cascade"), "{matched:?}");
-    assert!(
-        message.ends_with("that stops it, unless the text already names one."),
-        "{message}"
-    );
-    let (what, fix) = what_and_fix(NEGATIVE_GUARANTEE);
-    assert!(
-        what.ends_with("with nothing named in that sentence or the next that enforces it."),
-        "{what}"
-    );
-    assert!(
-        fix.contains("Where the limit matters and the text names nothing that enforces it"),
-        "{fix}"
-    );
-}
-
 /// The match can start in a clause after a positive one, so the guidance speaks of the clause.
 #[test]
 fn the_negative_guarantee_matches_the_clause_after_a_positive_one() {
@@ -314,8 +290,6 @@ fn the_negative_guarantee_matches_the_clause_after_a_positive_one() {
     );
     assert!(matched.starts_with("it never deletes"), "{matched:?}");
     assert!(message.contains(&matched), "{message}");
-    let (what, _) = what_and_fix(NEGATIVE_GUARANTEE);
-    assert!(what.starts_with("Flags a clause "), "{what}");
 }
 
 /// For "A, not B" the message keeps the negation only where it limits the reader.
