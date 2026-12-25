@@ -452,9 +452,16 @@ fn plan(
                 hook: slopvac_sanitize::line(&format!("{plugin}:{hook}")),
             }))
         };
-        // The plan is final, so the outcome of the shutdown changes nothing.
-        drop(started.shutdown());
-        Ok((planned?, locked.digest.to_string()))
+        // The plan holds only once the plugin shut down within its caps: what the final drain
+        // finds, such as output past a cap, refuses the plan, so nothing is written (threat
+        // model P3). A failure of the request itself comes first.
+        let name = started.name().to_owned();
+        let drained = plugin_host::finished(started.shutdown().run_failure(&name), None);
+        let planned = planned?;
+        if let Some(failure) = drained.into_iter().next() {
+            return Err(failure);
+        }
+        Ok((planned, locked.digest.to_string()))
     })
 }
 

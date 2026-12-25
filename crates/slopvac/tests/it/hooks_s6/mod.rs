@@ -418,6 +418,16 @@ impl World {
         self.save(&script);
     }
 
+    /// Make `plugin` send `n` unsolicited notifications when it receives `shutdown`.
+    pub fn shutdown_noise(&self, plugin: &str, n: usize) {
+        let mut script = self.script.borrow_mut();
+        let entry = script
+            .entry(plugin.to_owned())
+            .or_insert_with(|| json!({"plans": {}}));
+        entry["shutdown_noise"] = json!(n);
+        self.save(&script);
+    }
+
     fn save(&self, script: &serde_json::Map<String, Value>) {
         fs::write(
             self.logs().join("script.json"),
