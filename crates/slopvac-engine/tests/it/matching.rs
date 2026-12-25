@@ -975,4 +975,22 @@ fn the_spacing_rule_reads_a_comment_between_two_spaces_as_one(
 ) {
     let doc = lint(&common::legacy_engine("strict"), source);
     assert_eq!(spans_of(&doc, "core:prose-craft.spacing"), expected);
+
+/// `max_unicode_dashes` counts the dashes in an extracted file, not the findings of the dash
+/// rule: no rule is loaded here, so there are no findings and the count is all that gates.
+#[test]
+fn an_extracted_file_counts_its_dashes_against_the_ceiling() {
+    let mut settings = crate::common::settings();
+    settings.thresholds.max_unicode_dashes = Some(1);
+    let e = slopvac_engine::Engine::new(Vec::new(), settings).unwrap();
+    let source = "== Title\nOne \u{2014} two \u{2014} three \u{2013} four.\n";
+    let input = slopvac_engine::ExtractedInput::new("doc.adoc", source, "acme:asciidoc");
+    let segment = slopvac_engine::ExtractedSegment {
+        span: 9..source.len(),
+        context: "prose".to_owned(),
+        text: None,
+    };
+    let doc = e.lint_extracted(&input, Ok(vec![segment])).unwrap().0;
+    assert!(doc.findings.is_empty());
+    assert_eq!(doc.gate.reasons(), ["3 Unicode dash(es), limit 1"]);
 }

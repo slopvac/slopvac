@@ -3595,7 +3595,7 @@ impl Preparsed {
 
 /// The Unicode em and en dashes in `source`, limited to the lines in `ranges` (one-based,
 /// inclusive) when a changed-line scope is active.
-fn count_unicode_dashes(source: &str, ranges: Option<&[RangeInclusive<u32>]>) -> usize {
+pub(crate) fn count_unicode_dashes(source: &str, ranges: Option<&[RangeInclusive<u32>]>) -> usize {
     let is_dash = |c: char| matches!(c, '\u{2014}' | '\u{2013}');
     let Some(ranges) = ranges else {
         return source.chars().filter(|c| is_dash(*c)).count();
