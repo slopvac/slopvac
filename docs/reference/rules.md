@@ -70,6 +70,8 @@ Delete chat-session leakage
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags text left over from a chat session.
+- **Why.** A cutoff disclaimer or a tool citation token is residue of the generating session, and it shows the page was not read before it shipped.
 - **Fix.** Delete the artifact, then re-read the surrounding paragraphs, which came from the same session.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
@@ -105,7 +107,9 @@ Cut decorative modifiers
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** document
-- **Fix.** Keep adjectives that change what the reader does; cut decoration.
+- **What.** Flags a document where nearly every noun carries an adjective.
+- **Why.** When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration.
+- **Fix.** Keep adjectives that change what the reader does. Cut decoration.
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-content-shape.durable-vocabulary-habits`
@@ -115,7 +119,9 @@ Use the concrete verb
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Replace with the concrete verb or noun.
+- **What.** Flags an indirect verb that stands in for a plain `is`, `has` or action verb.
+- **Why.** `Serves as`, `is designed to` and `features` stand in for a plain `is`, `does` or `has`. They add length and blur the action.
+- **Fix.** Replace it with the concrete verb or noun.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (catalog)
 
@@ -126,7 +132,9 @@ Strip citation junk
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** raw
-- **Fix.** Strip the tracking parameters from the URL.
+- **What.** Flags a link that still carries tracking parameters.
+- **Why.** A tracking parameter such as `utm_source=chatgpt.com` shows the link was pasted from a chat session without being read. The reader cannot trust that the page says what the sentence claims.
+- **Fix.** Open the reference and confirm it supports the claim, then strip the tracking parameters from the URL.
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
 - **AI register signal.** `weak` (catalog)
 
@@ -137,7 +145,9 @@ Give the number or drop the quantifier
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** Give the count, or delete the quantifier.
+- **What.** Flags a number or range word that sounds exact and names nothing.
+- **Why.** `Over 100+` sounds exact and contradicts itself, and `a wide range of` sounds broad and names nothing. The reader gets false precision they cannot check.
+- **Fix.** Give the count, list the items, or delete the quantifier.
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-content-shape.superficial-ing-analysis`
@@ -147,7 +157,9 @@ State the analysis as a fact or delete it
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** State the claim as its own sentence, or delete the clause.
+- **What.** Flags a trailing clause that claims significance and states no fact.
+- **Why.** A trailing `-ing` clause such as `ensuring reliability` claims significance without stating a fact the reader can check.
+- **Fix.** If the clause hides a fact, state the fact. If it does not, delete the clause.
 - **AI register signal.** `weak` (catalog)
 
 ### AI tells -- figurative verbs (`core:ai-tells-figurative`)
@@ -325,6 +337,8 @@ Bold at most the first definitional use
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** document
+- **What.** Flags a document with more than 20 bold spans per 1,000 words.
+- **Why.** When many spans are bold, none stands out, and the reader loses the one definition or warning that mattered. Human prose measured 2.64 bold spans per 1,000 words against 6.32 in model prose.
 - **Fix.** Keep bold on the first definitional use of a term and delete the rest.
 - **AI register signal.** `weak` (catalog)
 
@@ -335,6 +349,8 @@ Delete the cross-reference signpost
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a phrase that points at other text in the document.
+- **Why.** A document with a table of contents is not read in order, so `as mentioned above` points at text the reader may not have seen.
 - **Fix.** Delete the signpost, or link the named section.
 - **AI register signal.** `weak` (catalog)
 
@@ -345,7 +361,9 @@ Keep only the em dashes that mark a real aside
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** document
-- **Fix.** Convert each dash that is not marking a real aside into a comma, a colon, or two sentences. Every em or en dash is also flagged by `prose-format.no-unicode-dash`, on by default.
+- **What.** Flags a document with more than 6 dashes per 1,000 words.
+- **Why.** Heavy dash use is a measured trait of generated prose, and each dash replaces a sentence boundary or a clause relation the reader needs. The count includes `--`, because swapping the glyph keeps the habit.
+- **Fix.** Keep a dash only where it marks a real aside. Give each other dash the punctuation it needs: a comma, a colon, parentheses or a full stop.
 - **Reference.** <https://techcrunch.com/2025/11/14/openai-says-its-fixed-chatgpts-em-dash-problem/>
 - **AI register signal.** `weak` (catalog)
 
@@ -356,7 +374,9 @@ Delete emoji used as list markers
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** raw
-- **Fix.** Delete the emoji; use a plain list marker.
+- **What.** Flags an emoji directly after a list marker.
+- **Why.** An emoji before a list item adds decoration, and a screen reader reads its name aloud.
+- **Fix.** Delete the emoji and use a plain list marker.
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.heading-hierarchy`
@@ -366,7 +386,9 @@ Fix a skipped heading level
 - **Kind.** structure (block-level shape)
 - **Ships as.** warning
 - **Scope.** document
-- **Fix.** Use the next level down, and delete any horizontal rule immediately before a heading.
+- **What.** Flags a skipped heading level.
+- **Why.** A skipped heading level breaks screen-reader navigation and table-of-contents generators.
+- **Fix.** Use the next level down.
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.inline-header-list`
@@ -376,7 +398,9 @@ Convert a repeated bold-colon bullet run to prose or a table
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** document
-- **Fix.** Rewrite as prose, or as a table when there are real columns.
+- **What.** Flags a run of four or more bold-colon bullets.
+- **Why.** A run of bold-colon bullets gives prose the look of structure. The reader scans for columns that are absent and gets sentences in a list.
+- **Fix.** Rewrite as prose when the bullets are sentences. Use a table when the items share real columns, and a numbered list for steps.
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.italicised-copula`
@@ -386,7 +410,9 @@ Delete manufactured emphasis
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** raw
-- **Fix.** Delete the emphasis; rewrite so word order carries the contrast if it is real.
+- **What.** Flags an italic copula or helper verb used for stress.
+- **Why.** Italic `is` or `are` stresses a contrast the text never states. The reader is told something matters and not why.
+- **Fix.** Delete the emphasis. If the contrast is real, state it in words.
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-formatting.title-case-heading`
@@ -396,6 +422,8 @@ Use sentence case in headings
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** heading
+- **What.** Flags a heading written in title case.
+- **Why.** Headings in mixed casing make the page look unedited. Sentence case also keeps proper nouns visible, because they are the only capitalized words.
 - **Fix.** Lower-case every word but the first and any proper noun.
 - **Suppressible with.** `declared-term`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (catalog)
@@ -413,6 +441,8 @@ State the measured property, not the desert
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags a merit claim about a component with no measurement.
+- **Why.** `Load-bearing` and `earns its keep` give a component merit with no evidence. The reader gets a verdict where a measured property belongs.
 - **Fix.** State the measured property that would justify the claim.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `strong` (measured)
@@ -424,6 +454,8 @@ Delete the analysis wrapper and keep the noun
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags a consultant-style wrapper around a plain noun.
+- **Why.** A wrapper such as `it's worth noting that, at its core,` adds length and a consultant's tone, and carries nothing beyond the noun inside it.
 - **Fix.** Delete the wrapper and keep the noun it packaged.
 - **AI register signal.** `weak` (catalog)
 
@@ -434,7 +466,9 @@ Say what was checked, not what the artifact claims
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Name the check and its result, such as "This branch does not test X", or delete the sentence.
+- **What.** Flags an artifact that disclaims a claim.
+- **Why.** A sentence such as `this change makes no claim about endpoint health` reports what an artifact does not claim. The reader still does not know whether anyone checked.
+- **Fix.** Name the check and its result, such as `This branch does not test X`, or delete the sentence.
 - **Suppressible with.** `quotation`, `legal-force`. Any other reason is reported, not honoured.
 - **AI register signal.** `weak` (unmeasured)
 
@@ -445,6 +479,8 @@ Cut the intimacy performance
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags a candor frame in front of a claim.
+- **Why.** A candor frame (`let's be real`) performs honesty in place of making the claim.
 - **Fix.** Delete the frame and make the claim it was protecting.
 - **Reference.** <https://tropes.fyi/>
 - **AI register signal.** `weak` (catalog)
@@ -456,7 +492,9 @@ State the judgement literally
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** State the judgement as a claim, with the observation that supports it.
+- **What.** Flags a verdict delivered by a figurative verb.
+- **Why.** A metaphor such as `earns its keep` carries the verdict, so no evidence has to.
+- **Fix.** State the judgment as a claim, with the observation that supports it.
 - **AI register signal.** `weak` (catalog)
 
 #### `core:ai-tells-register.intensifier-tics-core`
@@ -466,6 +504,8 @@ Drop the unearned intensifier
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags an intensifier that announces a feeling.
+- **Why.** `Genuinely` and `deeply` announce a feeling and give the reader no claim to check.
 - **Fix.** Delete the adverb and add the claim that would have justified it.
 - **Reference.** <https://github.com/conorbronsdon/avoid-ai-writing>
 - **AI register signal.** `weak` (catalog)
@@ -477,6 +517,8 @@ Say the choice was made, and why
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags a decision presented as something that happened on its own.
+- **Why.** `Falls out naturally` presents a choice as something that happened, and the person who chose disappears.
 - **Fix.** Name the person who chose it and the constraint that drove the choice.
 - **AI register signal.** `weak` (catalog)
 
@@ -487,6 +529,8 @@ Delete the approval residue and audit the surrounding text
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags praise left over from a chat session.
+- **Why.** Praise such as `Great question!` is residue of the generating session and shows the page was not read.
 - **Fix.** Delete the phrase, then re-read the surrounding prose, which came from the same session.
 - **AI register signal.** `weak` (catalog)
 
@@ -497,6 +541,8 @@ Name what breaks, or drop the framing
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags asserted stakes with no named consequence.
+- **Why.** Asserted stakes stand in for the consequence, and the reader still does not know what breaks.
 - **Fix.** Name the consequence, or delete the framing.
 - **AI register signal.** `weak` (catalog)
 
@@ -745,7 +791,9 @@ Keep a diagram label to a short noun phrase
 - **Kind.** structure (block-level shape)
 - **Ships as.** off (warning when enabled)
 - **Scope.** diagram-label
-- **Fix.** Cut the label to a noun phrase of at most four words and put the rest in the surrounding text.
+- **What.** Flags a diagram label of seven or more words.
+- **Why.** A label of seven or more words is hard to read inside a shape and buries the component name the reader looks for.
+- **Fix.** Cut the label to a noun phrase of at most four words. Put the rest in the text around the diagram.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:diagram.label-title-plus-gloss`
@@ -755,7 +803,9 @@ Keep the name in the label and the description in the text
 - **Kind.** structure (block-level shape)
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** diagram-label
-- **Fix.** Keep the component name and move the description to the text.
+- **What.** Flags a diagram label that holds a name and its description.
+- **Why.** A name plus a description in one label makes the diagram dense, and the reader must separate the name from the gloss in every shape.
+- **Fix.** Keep the component name in the label and move the description to the text.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:diagram.meta-reference`
@@ -765,6 +815,8 @@ Do not point at the diagram
 - **Kind.** structure (block-level shape)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
+- **What.** Flags a sentence that talks about the diagram and not the system.
+- **Why.** `As shown in the diagram` spends words on the figure and none on the system. The reader learns where to look and not what happens.
 - **Fix.** Say what the system does and let the diagram show the shape.
 - **AI register signal.** `none` (unmeasured)
 
@@ -775,7 +827,9 @@ Keep a diagram note to a few words
 - **Kind.** structure (block-level shape)
 - **Ships as.** off (warning when enabled)
 - **Scope.** diagram-label
-- **Fix.** Name the component, or cut the note to a few words.
+- **What.** Flags a long note in a diagram.
+- **Why.** A long note crowds the diagram and competes with the text beside it.
+- **Fix.** Name the component, or cut the note to a few words and move the rest to the text.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:diagram.prose-restates-labels`
@@ -785,6 +839,8 @@ Add what the diagram cannot show
 - **Kind.** structure (block-level shape)
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
+- **What.** Flags text that names most of the labels in the diagram next to it.
+- **Why.** Text that walks through the labels repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.
 - **Fix.** If the text only walks through the diagram, say what the diagram cannot show instead: reasons, limits, numbers and failure modes. Text that already says them can stay.
 - **AI register signal.** `none` (unmeasured)
 
@@ -801,7 +857,9 @@ Keep commit, PR and ticket references out of a doc body
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** State the behaviour. Move the commit, PR or ticket pointer to the change note or the tracker.
+- **What.** Flags a commit, PR or ticket pointer in a doc body.
+- **Why.** A commit SHA or ticket ID tells how the code got here, which the reader of the released artifact cannot act on.
+- **Fix.** State the behavior. Move the commit, PR or ticket pointer to the change note or the tracker.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
@@ -813,7 +871,9 @@ Keep deltas out of a doc body
 - **Ships as.** error
 - **Scope.** prose
 - **Contexts.** skip `change-note`
-- **Fix.** Delete the delta; a changelog or release note carries it.
+- **What.** Flags a sentence that narrates a change from an earlier version.
+- **Why.** A delta in a doc body describes the past, and the reader came for the current behavior.
+- **Fix.** Delete the delta. A changelog or release note carries it.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
@@ -824,7 +884,9 @@ Keep internal references out of consumer docs
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** State the behaviour; drop the pointer to internal process.
+- **What.** Flags a pointer to an internal document.
+- **Why.** A pointer to an internal spec or process is something the consumer cannot open or act on.
+- **Fix.** State the behavior and drop the pointer to internal process.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
@@ -835,7 +897,9 @@ Keep "no longer" change claims out of a doc body
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** State the current behaviour; a changelog or release note carries the delta.
+- **What.** Flags `no longer` that narrates a change.
+- **Why.** `No longer` before a change verb describes the old behavior, and the reader came for the current one.
+- **Fix.** State the current behavior. A changelog or release note carries the delta.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
@@ -846,7 +910,9 @@ State what the artifact does at HEAD
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** Delete the passage, or state the behaviour the code has now.
+- **What.** Flags a status word that describes what the artifact is going to be.
+- **Why.** Status words such as `coming soon` and `not yet implemented` go stale as soon as the code changes, and the reader cannot tell whether the page describes the version they run.
+- **Fix.** Delete the passage, or state the behavior the code has now. A plan belongs in a roadmap or a change note with its target.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
@@ -925,6 +991,8 @@ Name who acted in a passive
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags a passive that removes the person who acted.
+- **Why.** `It was decided` and `mistakes were made` remove the actor on purpose. The reader cannot tell who decided, who erred, or whom to ask.
 - **Fix.** Put the actor in the subject slot.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
@@ -936,7 +1004,9 @@ Name the mechanism, not a mind
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** Replace the cognition verb with the mechanism -- matches, requires, selects, branches.
+- **What.** Flags a machine that is said to think, know or want.
+- **Why.** A cognition verb gives a machine a mind and hides the mechanism the reader needs.
+- **Fix.** Replace the cognition verb with the mechanism: matches, requires, selects, branches.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-agency.false-agency`
@@ -946,7 +1016,9 @@ Name who acted
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** Name the human, or use "you" and put the reader in the seat.
+- **What.** Flags a sentence where an abstraction acts and the person who acted disappears.
+- **Why.** When an abstraction acts (`the data tells us`, `the complaint becomes a fix`), the person who decided or acted disappears. The reader cannot tell who to ask or who is responsible.
+- **Fix.** Name the person or team who acted, or address the reader as `you` when the reader acts.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-agency.narrator-distance`
@@ -956,7 +1028,9 @@ Put the reader in the scene
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** Name the actor, or address the reader directly with a concrete action.
+- **What.** Flags a sentence that talks about the reader from outside the scene.
+- **Why.** A lecturer opener (`Look, developers tend to`) talks about the reader from outside. The reader cannot tell whether the point applies to them or what to do.
+- **Fix.** Name the actor, or address the reader directly with the concrete action or condition.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-agency.unattributed-recommendation`
@@ -966,7 +1040,9 @@ Name who recommends it
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** Name the recommender, or drop the frame and say what to do.
+- **What.** Flags advice that comes from nobody.
+- **Why.** `It is recommended` hides who recommends. The reader cannot weigh the advice or tell whether it is a requirement.
+- **Fix.** Drop the frame and state the step, or name the recommender.
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose craft (`core:prose-craft`)
@@ -982,6 +1058,8 @@ Write an initialism unpunctuated
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags an initialism written with periods.
+- **Why.** Periods inside an initialism (`A.P.I.`) break sentence splitting in every downstream tool, this linter included, and break search for the plain form.
 - **Fix.** Delete the periods.
 - **AI register signal.** `none` (unmeasured)
 
@@ -992,7 +1070,9 @@ Pick the reading you meant
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** State the reading you meant -- "a and b", "a or b", or "a, b, or both".
+- **What.** Flags a word or time with two or more readings.
+- **Why.** `And/or` has three readings, and `bi-weekly` means twice a week or every two weeks. The reader cannot tell which one the writer meant.
+- **Fix.** State the reading you meant: "a and b", "a or b", or "a, b, or both".
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.articles`
@@ -1002,7 +1082,9 @@ Match the article to the initialism's pronunciation
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Use the article the initialism's spoken form takes.
+- **What.** Flags a wrong article before a listed initialism.
+- **Why.** The article follows how the initialism is spoken: `an HTML file`, `a URL`. The wrong article reads as text assembled without being read aloud.
+- **Fix.** Use the article that the initialism's spoken form takes.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.command-prompt`
@@ -1012,7 +1094,9 @@ Drop the shell prompt from a command
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** raw
-- **Fix.** Show the command alone; name the shell in the fence's language tag if it matters.
+- **What.** Flags a command shown with its prompt character.
+- **Why.** A prompt character in a command block gets copied with the command and breaks it when pasted.
+- **Fix.** Show the command alone. Name the shell in the fence's language tag if it matters.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.conflict-markers`
@@ -1022,6 +1106,8 @@ Resolve the merge conflict
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** raw
+- **What.** Flags a leftover merge conflict marker.
+- **Why.** A merge conflict marker is a broken file, and the rendered view can hide it.
 - **Fix.** Resolve the conflict and delete the markers.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1032,7 +1118,9 @@ Start the sentence with its real subject
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Move the real subject into the subject slot.
+- **What.** Flags a sentence that opens with filler before the real subject.
+- **Why.** `There is` and `It is important to note that` push the real subject back. The reader reads filler before the sentence starts.
+- **Fix.** Move the real subject into the subject slot and delete the opener.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.directional-ref`
@@ -1042,7 +1130,9 @@ Link the heading by name instead of by position
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Name or link the target section, table, or element.
+- **What.** Flags a reference by position instead of by name.
+- **Why.** `Above` and `below` break when the page reflows, when a screen reader lists it, or when one section is read alone from search. WCAG 2.2 SC 1.3.3 names this. A name or a link survives.
+- **Fix.** Name or link the target section, table or element.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **Reference.** <https://www.w3.org/WAI/WCAG22/Understanding/sensory-characteristics>
 - **AI register signal.** `none` (unmeasured)
@@ -1054,7 +1144,9 @@ Name the artifact, not the vendor
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Put the artifact in the subject slot.
+- **What.** Flags first-person plural voice in documentation.
+- **Why.** In product documentation `we` hides which artifact or team acts. The reader cannot tell whether the tool does it or a person does.
+- **Fix.** Put the artifact in the subject slot. In a commit, a decision record or CONTRIBUTING, `we` is correct voice.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1065,7 +1157,9 @@ Describe what it does now
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Put the verb in the present tense.
+- **What.** Flags a verb in the future tense.
+- **Why.** A doc describes what the artifact does now. `Will` also hides the roadmap case: `the flag will support globs` reads as documentation and is a promise.
+- **Fix.** Put the verb in the present tense. If the behavior does not exist yet, move it to the roadmap with its target.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.gerund-heading`
@@ -1075,7 +1169,9 @@ Use the imperative in a task heading
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** heading
-- **Fix.** Rewrite the heading in the imperative.
+- **What.** Flags a task heading written as a gerund.
+- **Why.** A task heading in the imperative (`Install the plugin`) tells the reader the action. A gerund reads as a topic and breaks the pattern the other task headings set.
+- **Fix.** Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.hyphens`
@@ -1085,6 +1181,8 @@ Drop the hyphen after an -ly adverb
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a hyphen after an `-ly` adverb.
+- **Why.** An `-ly` adverb can only modify the word after it, so a hyphen there adds nothing.
 - **Fix.** Delete the hyphen.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1095,7 +1193,9 @@ Use the English phrase
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **Fix.** Write the English phrase.
+- **What.** Flags a Latin abbreviation or word.
+- **Why.** `E.g.` and `i.e.` are often swapped for each other, and a screen reader reads them letter by letter. `Etc.` means the writer stopped a list.
+- **Fix.** Write the English phrase. For `etc.`, finish the list or delete the tail.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1106,6 +1206,8 @@ Name the destination in the link text
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** raw
+- **What.** Flags a link label that names no destination.
+- **Why.** A screen reader can list a page's links on their own, so `here` becomes an entry with no destination. A scanning eye lands on link text first.
 - **Fix.** Replace the label with the target's name.
 - **Reference.** <https://www.w3.org/WAI/WCAG22/Understanding/link-purpose-in-context>
 - **AI register signal.** `none` (unmeasured)
@@ -1117,6 +1219,8 @@ Drop the word the initialism already contains
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags an initialism followed by a word it already contains.
+- **Why.** The initialism already contains the trailing word, so `API interface` says interface twice.
 - **Fix.** Delete the trailing noun.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1127,7 +1231,9 @@ State what is required
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Invert the sentence to state the requirement.
+- **What.** Flags a requirement written as a prohibition.
+- **Why.** A requirement stated as a prohibition makes the reader invert it to find what to do, and a non-native reader may need more than one pass.
+- **Fix.** Invert the sentence to state the requirement. A spec may state a constraint negatively on purpose.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.optional-plural`
@@ -1137,6 +1243,8 @@ Use the plural
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a plural written as an option.
+- **Why.** `File(s)` makes the reader resolve the parenthetical, and the answer never matters. It also breaks search and translation.
 - **Fix.** Write the plural.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1147,7 +1255,9 @@ Write the word ordinal, or let the list carry the order
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Use "first", or drop the ordinal and let the list marker carry it.
+- **What.** Flags an ordinal adverb or a numeral ordinal.
+- **Why.** `Firstly` adds `-ly` to a word that is already the ordinal, and `1st` reads like a date fragment in running prose. A list marker can carry the order.
+- **Fix.** Use `first`, or drop the ordinal and let a numbered list carry the order.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.plural-abbreviation`
@@ -1157,6 +1267,8 @@ Drop the apostrophe from a plural initialism
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags an apostrophe in a plural initialism.
+- **Why.** An apostrophe in a plural initialism (`API's`) reads as a possessive, and the reader looks for the thing the API owns.
 - **Fix.** Delete the apostrophe.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1167,6 +1279,8 @@ State the step, not a request
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a courtesy word in an instruction.
+- **Why.** `Please` in a procedure reads as doubt about whether the step is required.
 - **Fix.** Delete the courtesy word and state the step.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1177,6 +1291,8 @@ Cut the repeated half
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a phrase whose second word repeats the first.
+- **Why.** The repeated half says what the other half already says.
 - **Fix.** Delete the repeated half.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1187,6 +1303,8 @@ Give the absolute date or version
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a date word that is right only on the day it is written.
+- **Why.** `Recently` and `last month` are right on the day they are written and wrong every day after. The doc does not carry its own write date, so a later reader cannot resolve them.
 - **Fix.** Give the absolute date or the version number.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1197,6 +1315,8 @@ Start with the first new fact
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a sentence that announces its own section.
+- **Why.** A clause that names the section repeats the heading and delays the first fact.
 - **Fix.** Delete the navigation clause.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1207,7 +1327,9 @@ Split a long sentence
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** sentence
-- **Fix.** Split the sentence, or turn the enumeration into a list.
+- **What.** Flags a sentence of more than 34 words.
+- **Why.** Past 34 words the reader holds too many clauses at once, and a sentence this long often holds two sentences or a list. The cap sits above Microsoft's 30 and Red Hat's 32, chosen by measurement.
+- **Fix.** Find what makes the sentence long. A series becomes a list, a second idea gets its own sentence, and a parenthetical aside may go.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.spacing`
@@ -1217,7 +1339,9 @@ Use one space after a period
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Use exactly one space.
+- **What.** Flags a sentence break with no space or with two spaces.
+- **Why.** No space after a period is a paste artifact, and two spaces are a typewriter habit. Both show in the source and diff, and the zero-space form can break sentence splitting.
+- **Fix.** Use exactly one space after the period.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.unclear-antecedent`
@@ -1227,6 +1351,8 @@ Name the noun the demonstrative points at
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a demonstrative that points at nothing named.
+- **Why.** `This is why` makes the reader guess what `this` points at.
 - **Fix.** Add the noun after the demonstrative.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1237,7 +1363,9 @@ State version order, not magnitude
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Use "and later" or "and earlier".
+- **What.** Flags a version range written with higher, lower, newer or older.
+- **Why.** `3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order.
+- **Fix.** Use `and later` or `and earlier`.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.wordiness`
@@ -1247,7 +1375,9 @@ Use the short word
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Substitute the short word.
+- **What.** Flags a long phrase that a short word replaces.
+- **Why.** The long phrase says what the short word says, so the reader spends words for no meaning.
+- **Fix.** Use the short word.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1264,6 +1394,8 @@ Do not hedge both ways
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** sentence
+- **What.** Flags a sentence whose two hedges cancel.
+- **Why.** Hedges in both directions cancel, and the reader learns neither the direction nor the size.
 - **Fix.** Keep the direction the evidence supports and state its magnitude. Where both hold, give both numbers rather than both hedges.
 - **Suppressible with.** `genuine-uncertainty`, `measured-variance`, `quotation`, `legal-force`, `safety-critical`. Any other reason is reported, not honoured.
 - **Reference.** Orwell 1946, rule cut-what-cuts
@@ -1276,6 +1408,8 @@ Put the action in the verb
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
+- **What.** Flags a verb plus a noun that freeze one action.
+- **Why.** A general-purpose verb plus a noun freezes the action, and the plain verb says it in fewer words.
 - **Fix.** Promote the noun to a finite verb and delete the general-purpose verb and its article.
 - **Suppressible with.** `identifier-fidelity`, `quotation`, `code-span`, `legal-force`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.7
@@ -1288,7 +1422,9 @@ One hedge or none
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Delete the hedging verbs and the quantifier, then name what actually changes.
+- **What.** Flags a hedge wrapped around a vague quantifier.
+- **Why.** A modal wrapped around a vague quantifier (`may help reduce some of the`) hedges twice. The claim cannot be wrong and so tells the reader nothing.
+- **Fix.** Delete the hedging verbs and the quantifier, then name what changes.
 - **Suppressible with.** `genuine-uncertainty`, `measured-variance`, `quotation`, `legal-force`. Any other reason is reported, not honoured.
 - **Reference.** Orwell 1946, rule cut-what-cuts
 - **AI register signal.** `none` (unmeasured)
@@ -1300,6 +1436,8 @@ Cut the marketing adjective
 - **Kind.** tokens (literal phrases, matched on word boundaries)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a word from advertising.
+- **Why.** A word from advertising signals selling, and the reader discounts the sentence around it.
 - **Fix.** Delete the adjective and state what the reader can measure.
 - **Suppressible with.** `quotation`, `identifier-fidelity`, `landing-page`, `api-name`, `proper-noun`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
@@ -1311,7 +1449,9 @@ Use the plain verb
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** warning
 - **Scope.** prose
-- **Fix.** Replace with the plain verb the list names.
+- **What.** Flags an idiomatic phrasal verb.
+- **Why.** A phrasal verb such as `spin up` or `reach out` means something its parts do not. Non-native readers and machine translation often misread it, and the plain verb is as short.
+- **Fix.** Replace it with the plain verb the list names. Names of real operations such as `set up` and `log in` stay.
 - **Suppressible with.** `identifier-fidelity`, `quotation`, `code-span`, `api-name`, `ui-label`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 3.5
 - **AI register signal.** `none` (unmeasured)
@@ -1323,6 +1463,8 @@ Split the run-on
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** sentence
+- **What.** Flags a sentence that stitches more than three clauses together.
+- **Why.** A sentence that stitches many ideas together makes the reader hold all of them at once.
 - **Fix.** Split at the clause boundary that carries the least shared context.
 - **Suppressible with.** `quotation`, `code-span`, `vertical-list`, `legal-force`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 4.1
@@ -1341,7 +1483,9 @@ Delete emoji from a heading
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** heading
-- **Fix.** Delete the emoji; the heading text carries the meaning.
+- **What.** Flags an emoji inside a heading.
+- **Why.** An emoji in a heading gives the anchor an odd slug, and a screen reader reads its name aloud. It adds decoration and no meaning.
+- **Fix.** Delete the emoji. The heading text carries the meaning.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-format.no-unicode-dash`
@@ -1351,7 +1495,9 @@ Write ASCII double-hyphen instead of an em or en dash
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** raw
-- **Fix.** Replace with `--`, a comma, a colon, or two sentences. For a range, write "to".
+- **What.** Flags a Unicode em dash or en dash.
+- **Why.** A Unicode dash is the strongest single sign of generated text: 6.79 per 1,000 words in unguided model prose against 0.28 in human prose. It also pastes as the wrong glyph in terminals and source.
+- **Fix.** Pick the punctuation the sentence needs: `--` in this house style, a comma, a colon, a full stop, or `to` for a range.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-format.prose-block`
@@ -1361,7 +1507,9 @@ Convert a long paragraph to a list or table
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** paragraph
-- **Fix.** Split the paragraph, or turn the enumeration into a list or a table.
+- **What.** Flags a long paragraph that hides a series of items.
+- **Why.** A paragraph over the word cap that strings a series through three or more sentences hides the items. The reader cannot scan or compare them.
+- **Fix.** Pull the series out into a list or a table. If the paragraph holds one argument, split it where the argument turns.
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose inclusive (`core:prose-inclusive`)
@@ -1377,6 +1525,8 @@ Replace a disability metaphor with the plainer word
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a disability word used as a metaphor or label.
+- **Why.** A disability used as a metaphor for a shortcoming insults readers, and it is less exact than the word the writer meant.
 - **Fix.** Use the plainer word that was meant.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1387,6 +1537,8 @@ Do not assume the reader's input device
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a verb that assumes a mouse or a touch screen.
+- **Why.** `Click` and `hover` assume a mouse, so keyboard, touch and screen-reader users are left out. The neutral verb costs the same number of words.
 - **Fix.** Use the device-neutral verb.
 - **Reference.** <https://www.w3.org/WAI/WCAG22/Understanding/>
 - **AI register signal.** `none` (unmeasured)
@@ -1398,7 +1550,9 @@ Replace an exclusionary term with its settled form
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
-- **Fix.** Use the settled replacement.
+- **What.** Flags a term with exclusionary history that has a settled replacement.
+- **Why.** Terms like `whitelist` and `master/slave` carry exclusionary history, and the Linux kernel, IETF and Google style guides document replacements that are as clear.
+- **Fix.** Use the settled replacement. An identifier such as a branch name or an API field stays as written.
 - **AI register signal.** `none` (unmeasured)
 
 ### Prose inflation (`core:prose-inflation`)
@@ -1629,7 +1783,9 @@ Cut the closing flourish
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** paragraph
-- **Fix.** Delete it; the paragraph or table above already carried the content.
+- **What.** Flags a quotable flourish built on parallel sentences.
+- **Why.** A closing epigram repeats the point the section already made, in a form chosen to sound quotable.
+- **Fix.** Delete it. The paragraph or table above already carried the content.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-scope.formulaic-subject-verb-slogan`
@@ -1639,6 +1795,8 @@ Replace a paired subject-verb slogan with a title
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** paragraph
+- **What.** Flags a two-clause slogan used as a title or paragraph.
+- **Why.** A two-clause title slogan (`The Harness Reports, The Customer Decides`) sounds conclusive and states no fact. A scanning reader cannot tell what the section covers.
 - **Fix.** Name the section with a noun phrase, or state the one fact the two clauses gesture at.
 - **AI register signal.** `none` (unmeasured)
 
@@ -1649,6 +1807,8 @@ Move a benchmark result out of the doc
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** paragraph
+- **What.** Flags a benchmark figure in prose.
+- **Why.** A benchmark figure without its conditions gives the reader nothing to act on and goes stale with the code.
 - **Fix.** Delete the measurement, or move it to a benchmarks page that carries its conditions and a reproduction command.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
 - **AI register signal.** `none` (unmeasured)
@@ -1660,7 +1820,9 @@ Move the decision to an ADR, spec, or commit
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** Cut to the behaviour; move the decision to an ADR, a spec, or the commit that made it.
+- **What.** Flags the road not taken.
+- **Why.** The road not taken is decision history. In a doc body it delays the behavior and goes stale. A decision record, spec or commit keeps it where readers look for decisions.
+- **Fix.** Cut to the behavior. Move the decision to a decision record, a spec, or the commit that made it.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-scope.unrequested-reassurance`
@@ -1670,7 +1832,9 @@ State the positive, or say nothing
 - **Kind.** pattern (a regular expression)
 - **Ships as.** error
 - **Scope.** prose
-- **Fix.** Keep the positive statement alone, or delete the sentence -- a step that needs no setup has no setup step.
+- **What.** Flags a sentence that answers a worry the reader did not raise.
+- **Why.** Reassurance such as `no configuration required` answers a worry the reader did not raise. It reads as sales copy and invites the reader to doubt the claim.
+- **Fix.** Keep the positive statement alone, or delete the sentence. If the reader has nothing to configure, leave configuration out of the page.
 - **AI register signal.** `none` (unmeasured)
 
 ### Spelling (`core:spelling`)
@@ -2283,6 +2447,8 @@ Spell a term the way its owner does
 - **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
 - **Ships as.** warning
 - **Scope.** prose
+- **What.** Flags a term spelled differently from the way its owner writes it.
+- **Why.** A product name with a second spelling makes the reader ask whether a second product exists, and a search for one spelling misses the other.
 - **Fix.** Use the canonical spelling from the terms list. Declare a variant for a spelling the project accepts.
 - **AI register signal.** `none` (unmeasured)
 
@@ -2307,10 +2473,13 @@ Repeat the noun
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
+- **What.** Checks for one thing that carries two or more names.
+- **Why.** A second name for the same thing makes the reader think a second thing exists.
 - **Fix.** Pick one name and use it every time.
 - **Question.** Does this document refer to one thing by two or more different names without saying they are the same thing?
 - **AI register signal.** `weak` (measured)
 - **Not this.** `The loader reads it. The resolver caches it. The component then exits.` **This.** `The loader reads it, caches it, then exits.`
+- **Not this.** `The client sends the request. The caller waits for the reply. The consumer then retries.` **This.** `The client sends the request, waits for the reply, then retries.`
 
 #### `core:ai-tells-content-shape.epigram-closer-remainder`
 
@@ -2319,10 +2488,13 @@ Judge whether a closing line adds a fact
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
+- **What.** Checks for a closing line that performs a conclusion.
+- **Why.** A quotable closing line repeats what the paragraph already carried and adds no fact.
 - **Fix.** Delete it.
 - **Question.** Does this closing line state a fact the paragraph or table above did not, or does it perform having concluded?
 - **AI register signal.** `weak` (catalog)
-- **Not this.** `The linter is deterministic. The reviewer is not.` **This.** *(delete it)*
+- **Not this.** `The linter is deterministic. The reviewer is not.` **This.** `The linter is deterministic.`
+- **Not this.** `The gate checks each file. Simple tools are better tools.` **This.** `The gate checks each file.`
 
 #### `core:ai-tells-content-shape.fabricated-citations-remainder`
 
@@ -2331,11 +2503,14 @@ Verify every reference you did not fetch yourself
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
-- **Fix.** Fetch each reference, or delete the claim that rests on it.
+- **What.** Asks whether each reference was fetched and says what the sentence claims.
+- **Why.** Generated text invents plausible references: DOIs that resolve to unrelated papers, invented ISBNs and dead URLs. A citation nobody fetched can send the reader to a source that does not exist or does not say that.
+- **Fix.** Fetch each reference and confirm it says what the sentence claims. Delete the claim if the source cannot be found.
 - **Question.** For each reference in this document, did you fetch it yourself and confirm it says what the sentence claims?
 - **Reference.** <https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing>
 - **AI register signal.** `weak` (catalog)
-- **Not this.** `Smith (2019) reports a 40% reduction, doi:10.1000/182.` **This.** `The npm RFC 0012 measured a 40% drop in resolution variance.` The catalog's failure modes: DOIs that resolve to unrelated papers, invented ISBNs, dead URLs, and book cites with no page numbers.
+- **Not this.** `Smith (2019) reports a 40% reduction, doi:10.1000/182.` **This.** `The npm RFC 0012 measured a 40% drop in resolution variance.`
+- **Not this.** `See the Kubernetes docs on lease timing.` **This.** `See the Lease API reference at https://kubernetes.io/docs/reference/kubernetes-api/cluster-resources/lease-v1/.`
 
 #### `core:ai-tells-content-shape.one-point-dilution`
 
@@ -2344,11 +2519,13 @@ Say it once and stop
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
-- **Fix.** Delete each restatement after the first unless it carries a distinct required fact or purpose.
+- **What.** Checks for a passage that says the same point again in new words.
+- **Why.** Saying one point again in new words lengthens the page. The reader searches each restatement for a second fact that is not there.
+- **Fix.** Keep the clearest statement and delete each restatement after it, unless one carries a distinct required fact.
 - **Question.** Does a later passage restate a point the document already made without adding a fact, constraint, reproduction step, decision, or dated change? Keep it when it has its own job: a required change note, a plan or specification entry, a historical record, or a scoped recommendation that names a concrete action or condition.
 - **AI register signal.** `none` (measured)
 - **Not this.** `Determinism matters. Put another way, the same input gives the same output. Think of it as a pure function.` **This.** `The gate produces the same findings on every run.`
-- **Not this.** `The cache is deterministic. In other words, it behaves predictably. Think of it as a stable map.` **This.** `The cache returns the same value for the same key until invalidation.`
+- **Not this.** `The cache is deterministic. In other words, it behaves predictably.` **This.** `The cache returns the same value for the same key until invalidation.`
 
 #### `core:ai-tells-content-shape.over-writing-remainder`
 
@@ -2357,7 +2534,9 @@ Judge whether the reader acts differently for having read it
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
-- **Fix.** Cut to the behavior; move decision history to an ADR, spec, commit, or change record.
+- **What.** Checks for a paragraph of reasoning that buries the current behavior.
+- **Why.** Reasoning appended to a finished section buries the behavior the reader came for, and it goes stale as the code changes. A decision record or commit keeps the reasoning at no cost to the page.
+- **Fix.** Cut the passage to the behavior. Move decision history to a decision record, spec, commit or change note.
 - **Question.** If this paragraph were removed, would the reader lose a current behavior, constraint, reproduction step, or explicit change/decision purpose? Flag it when its reasoning is an implementation journey, cache-style operational archaeology, or a postscript whose removal preserves the reader's task and current contract. Keep rationale in a decision, plan, specification, change communication, or historical record when that is the document's purpose.
 - **AI register signal.** `weak` (catalog)
 - **Not this.** `A paragraph of loosely related reasoning appended to a section that had already finished.` **This.** `The loader reads the lockfile, then falls back to the manifest.`
@@ -2370,10 +2549,13 @@ Let a section be two sentences
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
-- **Fix.** Delete the padding and let the section be short.
+- **What.** Checks for a section padded to match its neighbors.
+- **Why.** Sections padded to match their neighbors make the reader read filler to reach a short fact.
+- **Fix.** Delete the padding. A section of one or two sentences is fine.
 - **Question.** Does any section exist to match a sibling's length, or does any FAQ/Tips/Troubleshooting section answer a question nobody asked?
 - **AI register signal.** `weak` (catalog)
-- **Not this.** `## Troubleshooting If the loader fails, check the logs.` **This.** *(delete it)* A troubleshooting section for problems that do not exist.
+- **Not this.** `A Troubleshooting section with four paragraphs around one tip.` **This.** `A Failures section with one sentence: If the loader fails, check the logs.`
+- **Not this.** `Each feature section has an intro, a body and a recap of the same fact.` **This.** `Each feature section states its fact once.`
 
 #### `core:ai-tells-content-shape.textbook-connector-runs`
 
@@ -2382,10 +2564,13 @@ Do not open consecutive sentences on a textbook connector
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
-- **Fix.** Delete the connectors; if the relation is real, rewrite so the sentences carry it.
+- **What.** Checks for a run of sentences that open on a textbook connector.
+- **Why.** Consecutive sentences that open on `moreover` and `furthermore` assert a relation without naming it, and the run is a cadence generated prose reaches for.
+- **Fix.** Delete the connectors. If a real relation exists, name it with because, so, then or but.
 - **Question.** Do two consecutive sentences in this paragraph open on a textbook connector (moreover, furthermore, additionally, consequently)?
 - **AI register signal.** `weak` (catalog)
 - **Not this.** `Moreover, the cache is warm. Furthermore, the lockfile is present.` **This.** `The cache is warm and the lockfile is present.`
+- **Not this.** `Additionally, it retries. Moreover, it logs.` **This.** `It retries, and it logs each retry.`
 
 #### `core:ai-tells-content-shape.unasked-for-rationale`
 
@@ -2394,10 +2579,12 @@ Delete the clause and keep the behavior
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
-- **Fix.** Delete the rationale and keep the behavior, or move the reason to the appropriate decision or change record.
+- **What.** Checks for a reason the reader did not ask for.
+- **Why.** A reason the reader did not ask for delays the behavior and goes stale. The reader of a reference page needs what the thing does.
+- **Fix.** Delete the rationale and keep the behavior, or move the reason to the decision or change record.
 - **Question.** If this rationale were removed, would the reader lose a constraint, invariant, gotcha, measured threshold, reproduction step, or explicit change/decision purpose? Flag a clause that only defends an implementation or narrates its journey when the behavior and current contract remain unchanged without it. Keep reasons in safety explanations, decisions, plans, specifications, change communications, and historical records when that is their purpose.
 - **AI register signal.** `weak` (catalog)
-- **Not this.** `This keeps the logic in one place.` **This.** `The helper is shared by both parsers.`
+- **Not this.** `This keeps the logic in one place.` **This.** `Both parsers share the helper.`
 - **Not this.** `We chose this cache layout after trying several alternatives.` **This.** `The cache key is the manifest path and content hash.`
 
 #### `core:ai-tells-content-shape.vaporware-description`
@@ -2407,11 +2594,13 @@ Cut the claim, not the qualifier
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
-- **Fix.** For current artifacts, delete an unsupported claim or keep only the documented opt-in behavior. For change, history, decisions, plans, and specifications, label the status and date or target explicitly instead of disguising it as current behavior.
+- **What.** Checks for a claim that presents planned or unavailable behavior as shipped.
+- **Why.** A page that reads as shipped and hedges in the margins (`coming soon`) makes the reader plan around behavior that does not exist. Deleting only the hedge makes the page lie.
+- **Fix.** For a current artifact, delete the unsupported claim and keep the documented behavior. For a change note, plan or spec, label the status and the date or target.
 - **Question.** In a current consumer or internal artifact, does each present-tense behavior claim match code at HEAD? Flag a claim that presents planned, historical, or unavailable behavior as shipped; do not apply this test to a change communication, release note, historical record, decision, future plan, or specification whose purpose is to state that other time or intent.
 - **AI register signal.** `weak` (catalog)
-- **Not this.** `The loader supports globs (coming soon).` **This.** `The loader accepts a literal path.` Deleting the hedge alone converts an honest roadmap note into a false claim: the lint passes and the document now lies.
-- **Not this.** `The current loader supports globs.` **This.** `Release 2.4 adds glob support; version 2.3 accepts literal paths only.`
+- **Not this.** `The loader supports globs (coming soon).` **This.** `The loader accepts a literal path.`
+- **Not this.** `The current loader supports globs.` **This.** `Release 2.4 adds glob support. Version 2.3 accepts literal paths only.`
 
 ### AI tells -- formatting and punctuation (`core:ai-tells-formatting`)
 
@@ -2426,10 +2615,13 @@ Unwrap a table that holds one sentence
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
+- **What.** Checks for a table that holds one sentence.
+- **Why.** A table that holds one sentence adds markup and no columns. The reader gets less than a plain sentence gives.
 - **Fix.** Unwrap the table into the sentence it holds.
 - **Question.** Does each table in this document have at least two rows whose cells vary in the same dimension, or is it one sentence in a grid?
 - **AI register signal.** `weak` (catalog)
 - **Not this.** `| Note | |---| | The loader reads the lockfile. |` **This.** `The loader reads the lockfile.`
+- **Not this.** `| Warning | |---| | The upgrade deletes the old index. |` **This.** `Warning: the upgrade deletes the old index.`
 
 ### AI tells -- the chat-assistant register (`core:ai-tells-register`)
 
@@ -2444,10 +2636,13 @@ Judge whether a component is granted intent
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** sentence
+- **What.** Checks for a component given merit in place of a checkable property.
+- **Why.** Giving a component intent lets its value go unargued.
 - **Fix.** Replace the merit claim with the checkable property.
 - **Question.** Does this sentence assert a component's value by granting it merit rather than by naming a property a reader could check?
 - **AI register signal.** `strong` (measured)
 - **Not this.** `The cache more than repays its complexity.` **This.** `The cache removes one network round trip per run.`
+- **Not this.** `The lock manager justifies its existence.` **This.** `The lock manager keeps two workers from writing the same file.`
 
 #### `core:ai-tells-register.disclaimed-claim-remainder`
 
@@ -2456,11 +2651,13 @@ Judge whether an artifact disclaims instead of a check being named
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** sentence
-- **Fix.** Name the check and its result, such as "This branch does not test X", or delete the sentence.
+- **What.** Checks for a paraphrased disclaimer that leaves open whether anyone checked.
+- **Why.** A paraphrased disclaimer (`is not evidence that`) reports what an artifact does not show, and leaves the reader unsure whether anyone checked.
+- **Fix.** Name the check and its result, such as `This branch does not test X`, or delete the sentence. A component contract stays.
 - **Question.** Does this sentence make an artifact disclaim a claim or a proof, instead of naming who did or did not check what?
 - **AI register signal.** `weak` (unmeasured)
-- **Not this.** `The registry metadata is not evidence that the package installs.` **This.** `Nobody has installed the package from the registry yet.`
-- **Not this.** `These results should not be read as confirming browser support.` **This.** `This branch runs no browser tests.`
+- **Not this.** `The registry metadata is not evidence that the package installs.` **This.** `Nobody installed the package from the registry.`
+- **Not this.** `These results should not be read as confirming browser support.` **This.** `Nobody ran the browser tests on this branch.`
 
 #### `core:ai-tells-register.false-agency-remainder`
 
@@ -2469,7 +2666,9 @@ Judge whether an abstraction occupies the subject slot
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** sentence
-- **Fix.** Name the human. Where no specific person fits, use "you" and put the reader in the seat.
+- **What.** Checks for an abstraction that acts where a person would.
+- **Why.** An abstraction in the subject slot (`a bet lives or dies`) hides the person who decided or acts, so the reader cannot tell who to ask or what to do.
+- **Fix.** Name the human. Where no specific person fits, use `you` and put the reader in the seat. A component that acts, such as a parser, stays.
 - **Question.** Is the subject performing deliberate intent or choice, or is it a checkable technical actor under a specification? If it is a MUST/MUST NOT/DEFAULT line, imperative steering, quoted text, or a component causally operating, PRESERVE; flag only unowned intent, merit, or self-causation.
 - **AI register signal.** `weak` (measured)
 - **Not this.** `The complaint becomes a fix.` **This.** `The team fixed it that week.`
@@ -2482,10 +2681,13 @@ Judge whether an admission carries risk
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
+- **What.** Checks for an admission that costs the author nothing.
+- **Why.** An admission that costs nothing performs honesty and gives the reader no real fact.
 - **Fix.** Replace the performance with the specific admission and its cost.
 - **Question.** Does this admission cost the author anything -- a named mistake, a measured failure, a refused feature -- or is it performed vulnerability with no exposure?
 - **AI register signal.** `weak` (catalog)
-- **Not this.** `We're not perfect, and we're always learning.` **This.** `The 3.0 release shipped with a broken lockfile path for six days.`
+- **Not this.** `We're not perfect, and we're always learning.` **This.** `Version 3.0 shipped with a broken lockfile path for six days.`
+- **Not this.** `Frankly, we make mistakes too.` **This.** `Version 2.3 deleted user caches because the cache key included an absolute path.`
 
 #### `core:ai-tells-register.figurative-verb-verdict-remainder`
 
@@ -2494,10 +2696,13 @@ Judge whether a metaphor carries a verdict with no evidence
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** sentence
-- **Fix.** Replace the metaphor with the observation and the judgement it supports.
+- **What.** Checks for a verdict carried by a metaphor with no observation behind it.
+- **Why.** A metaphor that carries the verdict lets the sentence skip the evidence.
+- **Fix.** Replace the metaphor with the observation and the judgment it supports.
 - **Question.** Does this sentence deliver a judgement through a metaphor while stating no observation that would let a reader disagree?
 - **AI register signal.** `weak` (catalog)
 - **Not this.** `The design pays for itself.` **This.** `The design removes the second config file, so there is one place to look.`
+- **Not this.** `The path module is the backbone of the loader.` **This.** `Every loader command calls the path module.`
 
 #### `core:ai-tells-register.hedged-symmetry`
 
@@ -2506,11 +2711,14 @@ Take the position the evidence supports
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
-- **Fix.** Delete the invented counter-claim and state the position the evidence supports.
+- **What.** Checks for a counter-claim invented to balance a statement.
+- **Why.** A counter-claim invented to balance every statement (`though some argue`) leaves the reader with no position to act on, and the `some` often has no holder.
+- **Fix.** Delete the invented counter-claim and state the position the evidence supports. A real trade-off with a named cost stays.
 - **Question.** Is each counter-claim in this passage one somebody actually makes, or was it added so the passage reads even-handed?
 - **Reference.** <https://rlhfbook.com/c/18-style>
 - **AI register signal.** `weak` (catalog)
 - **Not this.** `Lockfiles help reproducibility, though some argue they add friction.` **This.** `The lockfile pins every transitive dependency.`
+- **Not this.** `Tabs are clearer, but others prefer spaces.` **This.** `The formatter writes four spaces.`
 
 #### `core:ai-tells-register.intensifier-tics-remainder`
 
@@ -2519,10 +2727,13 @@ Judge whether emotion is announced or earned
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** sentence
+- **What.** Checks for an adverb that announces an emotion the passage does not support.
+- **Why.** An announced emotion gives the reader a feeling where a claim belongs.
 - **Fix.** Supply the support, or delete the adverb.
 - **Question.** Is the reaction this adverb announces supported anywhere in the passage by a measurement, an example, or a named consequence?
 - **AI register signal.** `weak` (catalog)
 - **Not this.** `The rewrite is remarkably clean.` **This.** `The rewrite deletes 400 lines and adds one function.`
+- **Not this.** `The interface is refreshingly simple.` **This.** `The interface has three commands.`
 
 #### `core:ai-tells-register.organic-consequence-remainder`
 
@@ -2531,10 +2742,13 @@ Judge whether a design is presented as self-caused
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** sentence
+- **What.** Checks for a designed decision described as something that happened.
+- **Why.** A design presented as self-caused hides who chose it and why.
 - **Fix.** Name the chooser and the reason.
 - **Question.** Did a person choose the thing this sentence describes as arising on its own?
 - **AI register signal.** `weak` (catalog)
 - **Not this.** `The threshold settles at 34 words.` **This.** `The maintainers set the threshold at 34 words after measuring 30 and 32.`
+- **Not this.** `The design settled on one config file.` **This.** `The team chose one config file so there is one place to look.`
 
 #### `core:ai-tells-register.over-formatting-reflex`
 
@@ -2543,11 +2757,14 @@ Format only when the data has columns
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
+- **What.** Checks for structure that wraps data with no columns.
+- **Why.** A table or list for data with no columns adds markup and splits prose that should flow.
 - **Fix.** Unwrap the structure into prose where the items are neither columnar nor independent.
 - **Question.** Does each table, heading, and bold-colon bullet in this document carry data with real columns or items that are parallel AND independent, or would two sentences of prose say the same thing?
 - **Reference.** <https://rlhfbook.com/c/18-style>
 - **AI register signal.** `weak` (catalog)
 - **Not this.** `| Field | Value | |---|---| | Purpose | It loads things |` **This.** `The loader reads the lockfile.`
+- **Not this.** `- **Cache:** it stores results - **Retries:** it retries twice` **This.** `The cache stores results, and the loader retries twice.`
 
 #### `core:ai-tells-register.urgency-inflation-remainder`
 
@@ -2556,10 +2773,13 @@ Judge whether stakes name a consequence
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
+- **What.** Checks for urgency with no failure mode.
+- **Why.** Asserted stakes stand in for the consequence, and the reader still does not know what breaks.
 - **Fix.** State the failure mode, or delete the urgency.
 - **Question.** Does this passage name what breaks if the reader ignores it, or only that the matter is urgent?
 - **AI register signal.** `weak` (catalog)
 - **Not this.** `Getting this right is critical.` **This.** `A wrong value here silently skips every file.`
+- **Not this.** `It is vital that you read the warning.` **This.** `Skipping the warning deletes the cache.`
 
 ### AI tells -- rhetorical structure (`core:ai-tells-structure`)
 
@@ -2871,9 +3091,13 @@ Judge whether a note adds anything
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** document
-- **Fix.** Delete the note, or say what the name and the neighbours leave out.
+- **What.** Checks for a diagram note that repeats what the component name already says.
+- **Why.** A note that repeats the component name and its neighbors adds clutter and no information.
+- **Fix.** Delete the note, or say what the name and the neighbors leave out.
 - **Question.** Does each note or annotation on a component tell the reader something that is not obvious from the component's name and its neighbours?
 - **AI register signal.** `none` (unmeasured)
+- **Not this.** `note right of Queue: the queue stores messages` **This.** `note right of Queue: holds 10,000 messages, then blocks the producer`
+- **Not this.** `note over Gateway: the gateway sends requests to the auth service` **This.** `note over Gateway: no retries, so a slow auth service fails the request`
 
 #### `core:diagram.over-explained`
 
@@ -2882,9 +3106,13 @@ Judge whether a label carries more than a noun phrase needs
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** document
+- **What.** Checks for a diagram label that explains what the shape already shows.
+- **Why.** A label that spells out what the shape and its neighbors already show adds clutter and no information.
 - **Fix.** Replace each quoted label with a short noun phrase.
 - **Question.** For each node, edge and note in this diagram, would a short noun phrase of at most 4 words carry the same meaning for the intended reader? Quote any label that bundles a name with a description, any note that explains something the component name already says, and any edge label that is a sentence. Exempt sequence-diagram message verbs and legends. Answer yes/no per quoted item.
 - **AI register signal.** `none` (unmeasured)
+- **Not this.** `A[The service that receives requests from users]` **This.** `A[Frontend]`
+- **Not this.** `A -->|sends the data over to the next step| B` **This.** `A -->|data| B`
 
 #### `core:diagram.prose-restates`
 
@@ -2893,9 +3121,13 @@ Judge whether the text only walks through the diagram
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** document
+- **What.** Checks for text that walks through a diagram and adds no insight.
+- **Why.** Text that walks through the diagram repeats it, and the reader gets no insight the figure cannot give.
 - **Fix.** Delete the quoted sentences, or replace them with one sentence that adds the insight.
 - **Question.** Does the paragraph before or after this diagram only walk through the nodes and edges in the diagram's own order, or enumerate the components that the diagram already names, without adding a reason, constraint, number, failure mode or decision? If yes, quote the sentences that can be deleted or replaced by one sentence of added insight.
 - **AI register signal.** `none` (unmeasured)
+- **Not this.** `The request goes from the browser to the load balancer, then to the gateway, then to the auth service.` **This.** `Auth runs last so a rejected token never costs a database call.`
+- **Not this.** `The diagram shows a router, three workers and a cache. The router sends work to the workers. The workers read the cache.` **This.** `Workers read the shared cache, so a cache outage stops all three.`
 
 ### Orwell's rules, modernized (`core:orwell`)
 
@@ -2932,11 +3164,13 @@ Give the bare quantifier its number
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
-- **Fix.** Replace the quantifier with the figure. Where the set is genuinely unmeasured, say so and name why.
+- **What.** Checks for a quantifier where the document holds the number.
+- **Why.** A quantifier such as `most` or `many` where the figure is known hides information the reader would use to judge scale.
+- **Fix.** Replace the quantifier with the figure or the list. Where the set is unmeasured, say so and why.
 - **Question.** Find every bare quantifier: most, some, many, few, often, usually, frequently, generally, typically, several times, much, little. For each, ask one question -- does the writer have the number? A quantifier over something the document itself counts elsewhere, over a list it contains, or over a measurement it reports is a withheld figure and must be replaced. A quantifier over a genuinely unbounded or unmeasured set is correct and stays.
 - **AI register signal.** `none` (measured)
-- **Not this.** `Most requests are cached.` **This.** `94% of requests are cached.` The document reports the hit rate two paragraphs later, so the figure was available.
-- **Not this.** `The parser handles many formats.` **This.** `The parser handles XISF, FITS, and TIFF.` A list the document could have written out.
+- **Not this.** `Most requests are cached.` **This.** `The cache serves 94% of requests.`
+- **Not this.** `The parser handles many formats.` **This.** `The parser handles XISF, FITS and TIFF.`
 
 #### `core:prose-discipline.competing-actor-terms`
 
@@ -2945,11 +3179,13 @@ Pick one term for one subject
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
+- **What.** Checks for two or more terms for one actor.
+- **Why.** Two terms for one subject make the reader ask whether two subjects exist.
 - **Fix.** Choose the narrowest accurate term, replace every other, and define the distinction at first use only when two subjects genuinely differ.
 - **Question.** List every term this document uses for a person or system that acts: user, customer, client, consumer, caller, requester, tenant, account, operator, admin, developer, integrator, subscriber, end user. For each pair, do they name the same subject? If yes, that is rotation and one term must win. If no, does the document define the difference at first use?
 - **Reference.** ASD-STE100 issue 9, rule 1.11
 - **AI register signal.** `none` (measured)
-- **Not this.** `The user submits a job. The customer receives a token. The client then polls for the result.` **This.** `The user submits a job, receives a token, and polls for the result.` Three terms, one actor. The fix is one term, not three synonyms.
+- **Not this.** `The user submits a job. The customer receives a token. The client then polls for the result.` **This.** `The user submits a job, receives a token, and polls for the result.`
 - **Not this.** `The caller opens a connection. The consumer must close it.` **This.** `The caller opens the connection and must close it.`
 
 #### `core:prose-discipline.hedged-into-uselessness`
@@ -2959,11 +3195,13 @@ The document must assert something
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
+- **What.** Checks for a document that hedges its claims until it asserts nothing.
+- **Why.** A document that hedges every claim asserts nothing the reader can act on.
 - **Fix.** For each hedged claim, either state it plainly with the evidence, or delete it. Where the uncertainty is real, name its cause and its bound instead of hedging the verb.
 - **Question.** List the load-bearing claims: the sentences a reader would act on. For each, is it hedged? Then ask three things. First, could the reader act on the document as written, or does every path out of it end in "it depends"? Second, is any claim hedged in BOTH directions, so that the hedge and its counter-hedge cancel ("this may improve latency, though it might also increase it")? Third, is any hedge itself hedged ("this could potentially help in some cases")? A document where the majority of load-bearing claims carry a hedge is a document that says nothing, whatever each sentence looks like on its own.
 - **Reference.** Orwell 1946, rule cut-what-cuts
 - **AI register signal.** `none` (measured)
-- **Not this.** `The cache may improve response time in some workloads, though results can vary and it might increase memory use depending on configuration.` **This.** `The cache cuts median response time by 40% on repeated prompts. It holds entries in memory: budget 200 MB per 10,000 entries.` Hedged in both directions, so the two halves cancel and the reader learns nothing they can act on.
+- **Not this.** `The cache may improve response time in some workloads, though results can vary and it might increase memory use depending on configuration.` **This.** `The cache cuts median response time by 40% on repeated prompts. It holds entries in memory, so budget 200 MB per 10,000 entries.`
 - **Not this.** `You should probably consider using the strict profile for reference material, although the normal profile may also be suitable in many cases.` **This.** `Use the strict profile for reference material.`
 
 #### `core:prose-discipline.marketing-register`
@@ -2973,11 +3211,13 @@ Describe, do not sell
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
+- **What.** Checks for a passage that sells and gives no measurable claim.
+- **Why.** A passage that sells gives the reader claims they cannot measure.
 - **Fix.** Replace each unmeasurable claim with the fact that motivated it, or delete the sentence.
 - **Question.** For each evaluative claim in this passage, is there a number, a benchmark, a named limit, a version, or a citation within the same sentence or the next one? And would the claim's opposite be recognized as a disagreement about fact rather than a difference of opinion? A claim that fails both is marketing.
 - **Reference.** Orwell 1946, rule empty-evaluative-word
 - **AI register signal.** `none` (unmeasured)
-- **Not this.** `Built for teams who care about quality, our approach gives you confidence at every step of the pipeline.` **This.** `The gate blocks a merge when coverage drops below 80%.` No banned adjective appears in the first version. The defect is the claim shape: nothing in it can be checked.
+- **Not this.** `Built for teams who care about quality, our approach gives you confidence at every step of the pipeline.` **This.** `The gate blocks a merge when coverage drops below 80%.`
 - **Not this.** `Designed from the ground up for the modern developer workflow.` **This.** `Runs as a pre-commit hook and a GitHub Action.`
 
 #### `core:prose-discipline.negative-guarantee-remainder`
@@ -2987,11 +3227,13 @@ Name what stops the action a component never takes
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
+- **What.** Checks for a promise about what a component never does, with nothing named that enforces it.
+- **Why.** A promise about an action a component skips is checkable only when the text names what enforces it.
 - **Fix.** State what the component does and name what stops the action, or delete the guarantee. In agent guidance, write the limit as a directive (NEVER, MUST NOT).
 - **Question.** Does a sentence in this passage reassure the reader that a component, tool, agent, or role never takes an action with a side effect or authority (writes, deletes, pushes, creates, sends, blocks, approves, resolves, or contacts an external system), as in "X never Y", "X runs no Z", "X itself never creates A, B, or C", or "X is never Y-ed", while nothing in the passage stops that action? Flag it when the passage names no hook, test, check, lock, permission, type, or code path that prevents the action, when two or more such guarantees stack up for one subject, or when the sentence lists side effects that do not happen. A condition the guarantee waits on ("before the gate resolves") does not prevent the action. Preserve a guarantee the passage explains or enforces, a consequence the passage derives, how an operation handles a class of input, a language, protocol, or data invariant, a specification line with a normative keyword (MUST NOT, NEVER), an imperative or elliptical directive ("Never edit ...", "..., never X"), and a past or measured fact.
 - **AI register signal.** `weak` (measured)
-- **Not this.** `The release agent never merges a pull request. It never pushes a tag before the release gate resolves. It runs no deploy step on its own.` **This.** ``A maintainer merges the release pull request; branch protection rejects the agent's token on `main`. CI pushes the tag after the release gate resolves.`` flag: three stacked guarantees for one subject, and the gate is a condition, not what stops the push
-- **Not this.** `The sync tool itself never creates a branch, a tag, a release, or a webhook.` **This.** ``The sync tool writes one file, `.sync/state.json`.`` flag: a list of side effects that do not happen
+- **Not this.** `The release agent never merges a pull request. It never pushes a tag before the release gate resolves. It runs no deploy step on its own.` **This.** ``A maintainer merges the release pull request, and branch protection rejects the agent's token on `main`. CI pushes the tag after the release gate resolves.``
+- **Not this.** `The sync tool itself never creates a branch, a tag, a release, or a webhook.` **This.** ``The sync tool writes one file, `.sync/state.json`.``
 
 #### `core:prose-discipline.no-longer-change-remainder`
 
@@ -3000,10 +3242,13 @@ Judge whether "no longer" narrates a change
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** paragraph
-- **Fix.** State the current behaviour; move the delta to a changelog or release note.
+- **What.** Checks for a sentence that narrates a change from an earlier behavior.
+- **Why.** `No longer` narrates a change from an earlier release, so the page describes the delta where the reader came for the current behavior.
+- **Fix.** State the current behavior. Move the delta to a changelog or release note. Runtime state such as `the run is no longer live` stays.
 - **Question.** Does this "no longer" tell the reader what the artifact used to do, or does it describe runtime state (a run that is no longer live, a node that is no longer healthy)? Runtime state is legitimate; preserve it. In change communications (a changelog, release note, migration guide, or a labelled, versioned change note) the delta is the content; preserve it. Flag only a change claim in a consumer or reference doc body that the checked rule's change-verb list does not name.
 - **AI register signal.** `none` (unmeasured)
 - **Not this.** `The importer no longer tolerates trailing commas.` **This.** `The importer rejects trailing commas.`
+- **Not this.** `Tokens no longer expire after a day.` **This.** `Tokens expire after seven days.`
 
 #### `core:prose-discipline.overloaded-sentence`
 
@@ -3012,12 +3257,14 @@ One sentence, one idea
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** sentence
+- **What.** Checks for a sentence that carries more than one idea.
+- **Why.** A sentence with two ideas makes the reader start holding a second thing before the first is settled.
 - **Fix.** Split at the boundary where the reader starts holding a second thing, and make the shared noun explicit in the new sentence.
 - **Question.** Read the sentence once and stop. How many separate things must the reader now remember? If more than one, could each stand as its own sentence without repeating a noun phrase to make sense? If yes, it is overloaded. A list of parallel actions sharing one subject and one verb is ONE idea, however long; two clauses joined by "and" that could each stand alone are two.
 - **Reference.** ASD-STE100 issue 9, rule 4.1
 - **AI register signal.** `none` (unmeasured)
-- **Not this.** `The parser reads the manifest and the resolver walks the dependency graph.` **This.** `The parser reads the manifest. The resolver then walks the dependency graph.` Two clauses, two subjects, two ideas. Each stands alone.
-- **Not this.** `Because the cache is keyed by content the migration must run first, and the index rebuild depends on it, so plan for downtime.` **This.** `The cache is keyed by content, so the migration must run first. The index rebuild depends on the migration. Plan for downtime.`
+- **Not this.** `The parser reads the manifest and the resolver walks the dependency graph.` **This.** `The parser reads the manifest. The resolver then walks the dependency graph.`
+- **Not this.** `Because the cache is keyed by content the migration must run first, and the index rebuild depends on it, so plan for downtime.` **This.** `The cache uses the content as its key, so the migration must run first. The index rebuild depends on the migration. Plan for downtime.`
 
 ### Prose scope (`core:prose-scope`)
 
@@ -3032,9 +3279,13 @@ Keep code-change prose scoped
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
-- **Fix.** Revert unrelated prose changes; retain directly related stale-comment corrections and explicitly requested prose edits.
+- **What.** Checks for prose changed in a code edit without a link to that edit.
+- **Why.** Unrelated prose edits in a code change widen the review and hide the change the reviewer must check.
+- **Fix.** Revert unrelated prose changes. Keep corrections of stale comments about the changed behavior, and prose edits the user asked for.
 - **Question.** For every changed comment or documentation passage, does the code diff show that it directly explains or specifies the changed code? If not, did the user explicitly request that prose edit? Treat unrelated same-file comments and documentation elsewhere as defects, while correcting a stale comment that describes changed behavior.
 - **AI register signal.** `none` (unmeasured)
+- **Not this.** `A change to the retry logic that also rewords three unrelated comments in the same file.` **This.** `A change to the retry logic that updates only the comment above the retry loop.`
+- **Not this.** `A bug fix whose diff also rewrites the README introduction.` **This.** `A bug fix whose diff leaves the README alone.`
 
 #### `core:prose-scope.mixed-content-types`
 
@@ -3043,12 +3294,14 @@ Serve one reader need per page
 - **Kind.** judgement (a reader or a reviewing agent settles it)
 - **Ships as.** suggestion
 - **Scope.** document
+- **What.** Checks for a page that mixes tutorial, how-to, reference or explanation content.
+- **Why.** A page that mixes tutorial, how-to, reference and explanation content serves none of its readers well.
 - **Fix.** Split the page by content type and link the pages to each other.
 - **Question.** Does this page serve more than one reader need, such as teaching a first task (tutorial), solving a stated problem (how-to), listing facts (reference) or explaining why (explanation)? Brief cross-links to a page of another type are not a defect; flag the page only when two or more types each take a section of their own that a separate page could hold.
 - **Reference.** <https://diataxis.fr/>
 - **AI register signal.** `none` (unmeasured)
-- **Not this.** `A tutorial page that has a "How to deploy" section with its own steps.` **This.** `The tutorial page ends with a link to a separate how-to page that holds the deploy steps.` split: the deploy steps belong in a how-to page
-- **Not this.** `A reference page that ends with a one-line link to the matching how-to.` **This.** `A reference page that ends with a one-line link to the matching how-to.` preserve: a cross-link is not a second content type
+- **Not this.** `A tutorial page that has a "How to deploy" section with its own steps.` **This.** `The tutorial page ends with a link to a separate how-to page that holds the deployment steps.`
+- **Not this.** `A reference page with a long section explaining why the cache design works as it does.` **This.** `The reference page lists the cache keys and links to an explanation page that covers the design.`
 
 ### STE Descriptive Writing (`core:ste-descriptive`)
 

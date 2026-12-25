@@ -113,7 +113,8 @@ fn a_single_long_sentence_in_a_cell_still_fires() {
     assert_eq!(rule_ids(&found), [SENTENCE_LENGTH], "{found:?}");
     assert_eq!(
         found[0]["message"],
-        "sentence of 40 words > 34 -- split it, or convert the enumeration to a list"
+        "sentence of 40 words, over 34 -- the reader holds too many clauses at once. Split it, or \
+         turn the series into a list."
     );
 }
 

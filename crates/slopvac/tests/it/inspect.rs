@@ -412,31 +412,19 @@ fn unknown_rule_is_an_incomplete_run() {
         ));
 }
 
-/// An example's `good` text is absent, empty or present, and an example may carry a note. Each
-/// case prints a different line, so a swapped branch changes the output of one rule here.
+/// An example with no `good` text prints that it has none, and its note. The empty `good` text
+/// has a unit test in `inspect.rs`, because no core rule ships one.
 #[test]
-fn explain_markdown_tells_an_absent_good_from_an_empty_one_and_prints_a_note() {
-    let empty = stdout(&[
-        "explain",
-        "core:ai-tells-content-shape.padded-symmetry",
-        "--format",
-        "md",
-    ]);
-    assert!(
-        empty.contains("`good`: empty, so the fix deletes the text."),
-        "{empty}"
-    );
-    assert!(!empty.contains("`good`: none."), "{empty}");
-
+fn explain_markdown_tells_an_absent_good_from_a_present_one_and_prints_a_note() {
     let absent = stdout(&[
         "explain",
-        "core:ai-tells-register.false-agency-remainder",
+        "core:ai-tells-structure.cataphoric-lead-in-remainder",
         "--format",
         "md",
     ]);
     assert!(absent.contains("`good`: none."), "{absent}");
     assert!(
-        absent.contains("Note: preserve: technical actor performing a checkable operation"),
+        absent.contains("Note: preserve: in a procedure, the size tells the reader"),
         "{absent}"
     );
     assert!(!absent.contains("so the fix deletes the text"), "{absent}");

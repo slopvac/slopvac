@@ -7,11 +7,11 @@ exit: Some(2)
     <testcase classname="zz/zz.md" name="gate"></testcase>
   </testsuite>
   <testsuite name="ok.md" tests="7" failures="1">
-    <testcase classname="ok.md" name="core:prose-craft.first-person-plural 1:1"><system-out>1:1 warning core:prose-craft.first-person-plural: first-person plural: We  -- name the artifact instead of the vendor</system-out></testcase>
-    <testcase classname="ok.md" name="core:prose-craft.future-tense 1:4"><system-out>1:4 warning core:prose-craft.future-tense: future tense: will  -- describe what it does now</system-out></testcase>
-    <testcase classname="ok.md" name="core:prose-craft.wordiness 1:9"><system-out>1:9 warning core:prose-craft.wordiness: wordy: use &#39;use&#39; instead of &#39;utilize&#39;</system-out></testcase>
+    <testcase classname="ok.md" name="core:prose-craft.first-person-plural 1:1"><system-out>1:1 warning core:prose-craft.first-person-plural: first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.</system-out></testcase>
+    <testcase classname="ok.md" name="core:prose-craft.future-tense 1:4"><system-out>1:4 warning core:prose-craft.future-tense: future tense: will  -- a future verb can read as a promise. Describe what it does now.</system-out></testcase>
+    <testcase classname="ok.md" name="core:prose-craft.wordiness 1:9"><system-out>1:9 warning core:prose-craft.wordiness: wordy: utilize -- the short word carries the same meaning. Use &quot;use&quot;.</system-out></testcase>
     <testcase classname="ok.md" name="core:orwell.compound-preposition 1:33"><system-out>1:33 warning core:orwell.compound-preposition: compound preposition: use &quot;to&quot; for &quot;in order to&quot; -- the extra words add length and no meaning</system-out></testcase>
-    <testcase classname="ok.md" name="core:prose-craft.wordiness 1:33"><system-out>1:33 warning core:prose-craft.wordiness: wordy: use &#39;to&#39; instead of &#39;in order to&#39;</system-out></testcase>
+    <testcase classname="ok.md" name="core:prose-craft.wordiness 1:33"><system-out>1:33 warning core:prose-craft.wordiness: wordy: in order to -- the short word carries the same meaning. Use &quot;to&quot;.</system-out></testcase>
     <testcase classname="ok.md" name="core:prose-inflation.slop-lexicon 1:45"><system-out>1:45 error core:prose-inflation.slop-lexicon: slop lexicon: leverage -- it claims quality the reader can&#39;t check. Delete it, or give the number or feature behind it</system-out></testcase>
     <testcase classname="ok.md" name="gate"><failure type="gate" message="1 error(s), limit 0; score 30.0, minimum 70.0">1 error(s), limit 0; score 30.0, minimum 70.0</failure></testcase>
   </testsuite>
@@ -20,7 +20,7 @@ exit: Some(2)
   </testsuite>
   <testsuite name="dir/a.md" tests="4" failures="1">
     <testcase classname="dir/a.md" name="core:orwell.compound-preposition 1:13"><system-out>1:13 warning core:orwell.compound-preposition: compound preposition: use &quot;to&quot; for &quot;in order to&quot; -- the extra words add length and no meaning</system-out></testcase>
-    <testcase classname="dir/a.md" name="core:prose-craft.wordiness 1:13"><system-out>1:13 warning core:prose-craft.wordiness: wordy: use &#39;to&#39; instead of &#39;in order to&#39;</system-out></testcase>
+    <testcase classname="dir/a.md" name="core:prose-craft.wordiness 1:13"><system-out>1:13 warning core:prose-craft.wordiness: wordy: in order to -- the short word carries the same meaning. Use &quot;to&quot;.</system-out></testcase>
     <testcase classname="dir/a.md" name="core:prose-inflation.slop-lexicon 1:25"><system-out>1:25 error core:prose-inflation.slop-lexicon: slop lexicon: leverage -- it claims quality the reader can&#39;t check. Delete it, or give the number or feature behind it</system-out></testcase>
     <testcase classname="dir/a.md" name="gate"><failure type="gate" message="1 error(s), limit 0; score 60.0, minimum 70.0">1 error(s), limit 0; score 60.0, minimum 70.0</failure></testcase>
   </testsuite>

@@ -285,16 +285,17 @@ fn a_non_core_plugin_loads_its_taggers() {
 }
 
 /// A caller's `allowed_words` reach the core patterns through the `allowed-words` placeholder,
-/// so the embedded core load still checks those rules' examples. Allowing `Started` makes the
-/// `Getting Started` example of `title-case-heading` stop matching, and the load fails.
+/// so the embedded core load still checks those rules' examples. Allowing `Replication` and
+/// `Lag` makes the `Check Replication Lag` example of `title-case-heading` stop matching, and
+/// the load fails.
 #[test]
 fn core_with_allowed_words_that_break_a_core_example_fails_the_load() {
     let options = CompileOptions {
-        allowed_words: vec!["Started".into()],
+        allowed_words: vec!["Replication".into(), "Lag".into()],
         ..CompileOptions::default()
     };
     let Err(PackError::Rules { problems }) = Packs::core_with(&options) else {
-        panic!("allowing `Started` breaks a core example");
+        panic!("allowing `Replication` and `Lag` breaks a core example");
     };
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert_eq!(problems[0].file, "categories/ai-tells-formatting.json");
@@ -304,7 +305,7 @@ fn core_with_allowed_words_that_break_a_core_example_fails_the_load() {
     assert!(
         detail.contains("ai-tells-formatting.title-case-heading")
             && detail.contains("'bad' text does not match its own pattern")
-            && detail.contains("Getting Started"),
+            && detail.contains("Check Replication Lag"),
         "{detail}"
     );
 }

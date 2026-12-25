@@ -2,9 +2,9 @@
 source: crates/slopvac/tests/it/conformance_output.rs
 expression: stripped
 ---
-doc.md:3:1 suggestion core:prose-craft.first-person-plural first-person plural: We  -- name the artifact instead of the vendor
+doc.md:3:1 suggestion core:prose-craft.first-person-plural first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.
 doc.md:3:4 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
-doc.md:5:1 warning core:prose-craft.dead-opener dead opener: It is important to note -- start the sentence with its real subject
+doc.md:5:1 warning core:prose-craft.dead-opener dead opener: It is important to note -- the reader reads filler before the subject. Start with the real subject.
 doc.md:5:40 error core:prose-inflation.slop-lexicon slop lexicon: game-changer -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 doc.md: FAIL score 47.5
 doc.md: 2 error(s), limit 0

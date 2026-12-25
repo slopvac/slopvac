@@ -618,7 +618,10 @@ fn client_with_variant(term: &str, variant: &str) -> Client {
 fn the_hover_escapes_markdown_in_a_term_and_the_fix_keeps_it() {
     let mut client = client_with_markup_term();
     let published = client.open("We use GIZMO here.\n");
-    let message = format!("\"GIZMO\" is not the canonical spelling: write \"{MARKUP_TERM}\".");
+    let message = format!(
+        "\"GIZMO\" is not the canonical spelling -- a variant breaks search and suggests a \
+         second thing. Write \"{MARKUP_TERM}\"."
+    );
     assert_eq!(
         published["diagnostics"][0]["message"], message,
         "{published}"
@@ -631,7 +634,7 @@ fn the_hover_escapes_markdown_in_a_term_and_the_fix_keeps_it() {
     let value = over["contents"]["value"].as_str().unwrap();
     assert!(
         value.contains(
-            r#"\"GIZMO\" is not the canonical spelling: write \"\*Giz\*\_\[x\]\(y\)\`\"\."#
+            r#"\"GIZMO\" is not the canonical spelling \-\- a variant breaks search and suggests a second thing\. Write \"\*Giz\*\_\[x\]\(y\)\`\"\."#
         ),
         "{value}"
     );
@@ -779,7 +782,7 @@ fn the_hover_shows_lf_and_tab_in_a_finding_message_and_a_fix_as_escapes() {
     assert_eq!(lines.len(), 7, "{lines:?}");
     assert_eq!(
         lines[2],
-        r#"\"GIZMO\" is not the canonical spelling: write \"Gi\\u\{a\}z\\u\{9\}mo\"\."#
+        r#"\"GIZMO\" is not the canonical spelling \-\- a variant breaks search and suggests a second thing\. Write \"Gi\\u\{a\}z\\u\{9\}mo\"\."#
     );
     assert_eq!(lines[6], r#"Fix: replace with "Gi\\u\{a\}z\\u\{9\}mo""#);
     client.finish().unwrap();

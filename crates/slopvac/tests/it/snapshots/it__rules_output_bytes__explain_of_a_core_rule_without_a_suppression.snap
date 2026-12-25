@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac/tests/rules_output_bytes.rs
+source: crates/slopvac/tests/it/rules_output_bytes.rs
 expression: "raw(&[\"explain\", \"core:terms.casing\", \"--format\", \"json\"])"
 ---
 {
@@ -20,6 +20,10 @@ expression: "raw(&[\"explain\", \"core:terms.casing\", \"--format\", \"json\"])"
     {
       "bad": "The Javascript runtime starts first.",
       "good": "The JavaScript runtime starts first."
+    },
+    {
+      "bad": "Install it with NPM.",
+      "good": "Install it with npm."
     }
   ],
   "exclude_blocks": [
@@ -33,12 +37,14 @@ expression: "raw(&[\"explain\", \"core:terms.casing\", \"--format\", \"json\"])"
     "check": "term-casing",
     "kind": "vocabulary"
   },
-  "message": "\"{match}\" is not the canonical spelling: write \"{replacement}\".",
+  "message": "\"{match}\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"{replacement}\".",
   "name": "Spell a term the way its owner does",
   "plugin": "core",
   "schema_version": 3,
   "scope": "prose",
   "severity": "warning",
   "text_type": "any",
-  "url": "https://slopvac.dev/v3/rules/terms/casing/"
+  "url": "https://slopvac.dev/v3/rules/terms/casing/",
+  "what": "Flags a term spelled differently from the way its owner writes it.",
+  "why": "A product name with a second spelling makes the reader ask whether a second product exists, and a search for one spelling misses the other."
 }

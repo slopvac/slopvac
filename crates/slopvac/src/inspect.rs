@@ -1154,4 +1154,36 @@ mod tests {
         );
         assert!(!out.contains(['\u{202e}', '\u{2066}']), "{out:?}");
     }
+
+    /// An example's `good` text is absent, empty or present, and each prints its own line.
+    #[test]
+    fn an_example_tells_an_absent_good_from_an_empty_one() {
+        let lines = |good: Option<&str>| {
+            example_lines(1, &Example::new("bad".to_owned(), good.map(str::to_owned))).join("\n")
+        };
+        let absent = lines(None);
+        assert!(
+            absent.contains(&InspectMessage::MdGoodNone.text()),
+            "{absent}"
+        );
+        assert!(
+            !absent.contains(&InspectMessage::MdGoodEmpty.text()),
+            "{absent}"
+        );
+        let empty = lines(Some(" "));
+        assert!(
+            empty.contains(&InspectMessage::MdGoodEmpty.text()),
+            "{empty}"
+        );
+        assert!(
+            !empty.contains(&InspectMessage::MdGoodNone.text()),
+            "{empty}"
+        );
+        let present = lines(Some("good"));
+        assert!(
+            present.contains(&InspectMessage::MdGood.text()),
+            "{present}"
+        );
+        assert!(present.ends_with("good\n  ```"), "{present}");
+    }
 }
