@@ -105,6 +105,9 @@ Until release 3, the flag took a path.
 <!-- matches: Originally -->
 Originally, the loader read every file.
 
+<!-- silent: originally before a participle describes runtime state -->
+The cache returns the originally requested URL.
+
 <!-- fires: back in a bare version, owner probe -->
 <!-- matches: Back in 2.4 -->
 Back in 2.4, the gate had no score.
