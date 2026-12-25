@@ -658,6 +658,62 @@ fn an_add_reports_an_over_cap_api_before_a_manifest_mismatch_and_after_it_otherw
     assert!(f.nothing_locked_or_trusted());
 }
 
+/// An OCI candidate takes its version from the signed statement, so a manifest version that is
+/// not a version is no parse failure there: the layer is read and the over-cap API is reported
+/// first (`plugins.md`, section 3).
+#[test]
+fn an_oci_add_reports_an_over_cap_api_before_a_manifest_version_that_does_not_parse() {
+    let f = Fixture::new();
+    f.write_config(CONFIG);
+    let manifest = common::plugin_manifest("style", "bad", "data")
+        .replace("slopvac_api = 1", "slopvac_api = 4294967296");
+    let p = signed_fixture::publish_as(
+        DATA_TYPE,
+        &Key::primary(),
+        "acme",
+        "style",
+        "2.0.0",
+        "2026-11-10T00:00:00Z",
+        &[("slopvac-plugin.toml", manifest.as_bytes())],
+    );
+    let server = style_registry(&["2.0.0"], "2.0.0", &p);
+    let source = format!("oci://{}/acme/style", server.registry());
+    let client = client();
+    let remote = Remote {
+        client: Some(&client),
+        policy: pinned(&server.registry(), &Key::primary()),
+    };
+
+    let ran = f.add_with(
+        &["style", "--source", &source],
+        &["first"],
+        &Config::Own,
+        &remote,
+    );
+
+    assert_eq!(refusal(&ran).0, "plugin-api-unsupported");
+    assert!(f.nothing_locked_or_trusted());
+}
+
+/// A path, an archive or a commit has no statement, so a manifest version that does not parse is
+/// refused as a mismatch before the API is read, even when the API is over the cap.
+#[test]
+fn a_path_add_reports_a_manifest_version_that_does_not_parse_before_an_over_cap_api() {
+    let f = Fixture::new();
+    f.write_config("schema_version = 3\n");
+    let manifest = common::plugin_manifest("acme", "bad", "data")
+        .replace("slopvac_api = 1", "slopvac_api = 4294967296");
+    write_files(
+        &f.project().join("plugins/acme"),
+        &[("slopvac-plugin.toml", manifest.into_bytes())],
+    );
+
+    let ran = f.add(&["acme", "--source", "plugins/acme"], &[], &Config::Own);
+
+    assert_eq!(refusal(&ran).0, "plugin-manifest-mismatch");
+    assert!(!f.lock_path().exists(), "a lock was written");
+}
+
 #[test]
 fn offline_add_needs_the_network_and_writes_nothing() {
     let f = Fixture::new();
