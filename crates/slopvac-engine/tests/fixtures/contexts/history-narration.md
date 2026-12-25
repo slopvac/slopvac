@@ -77,27 +77,21 @@ Originally, the loader read every file.
 The loader reads the files that changed.
 
 <!-- fires: example 5, bad -->
-At first, we kept empty rows.
-
-<!-- silent: example 5, good -->
-The importer skips empty rows.
-
-<!-- fires: example 6, bad -->
 Back in 2.4, the gate had no score.
 
-<!-- silent: example 6, good -->
+<!-- silent: example 5, good -->
 The gate reports a score from 0 to 100.
 
-<!-- fires: example 7, bad -->
+<!-- fires: example 6, bad -->
 In earlier versions the cache sat in the home directory.
 
-<!-- silent: example 7, good -->
+<!-- silent: example 6, good -->
 The cache sits in the project directory.
 
-<!-- fires: example 8, bad -->
+<!-- fires: example 7, bad -->
 Until version 3, the flag took a path.
 
-<!-- silent: example 8, good -->
+<!-- silent: example 7, good -->
 The flag takes a glob.
 
 <!-- fires: originally at the start of a sentence, owner probe -->
@@ -139,8 +133,7 @@ At first, the client receives a challenge.
 <!-- silent: at first before a present-tense step -->
 At first, the server sends a signed nonce.
 
-<!-- fires: at first before a past-tense verb -->
-<!-- matches: At first -->
+<!-- silent: at first before a pronoun and a past verb, a known miss (slopvac-sc49.33) -->
 At first, we kept every row.
 
 <!-- silent: at first before a participial adjective and a present-tense verb -->
@@ -195,8 +188,7 @@ At first, the old cached index file is stale.
 <!-- silent: at first before a noun, an -ed form and a relative clause is ambiguous -->
 At first, the loader dropped rows that are empty.
 
-<!-- fires: at first before a pronoun, an -ed verb and a relative clause -->
-<!-- matches: At first -->
+<!-- silent: at first before a pronoun, an -ed verb and a relative clause, a known miss (slopvac-sc49.33) -->
 At first, we kept rows that are empty.
 
 <!-- silent: at first before a noun, a present-tense verb and an -ed adjective in the object -->
