@@ -474,7 +474,7 @@ pub(crate) enum CliPhrase {
     HelpConfig,
     /// Command help for `doctor`.
     #[code("cli-help-doctor-about")]
-    #[text("Check the binary, configuration and plugin health.")]
+    #[text("Check the binary, configuration, plugins, reviewer agents and the revocation list.")]
     HelpDoctorAbout,
     /// Command help for `explain`.
     #[code("cli-help-explain-about")]

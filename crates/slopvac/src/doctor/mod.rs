@@ -324,9 +324,10 @@ pub struct Report {
     #[schemars(schema_with = "schema::schema_version")]
     schema_version: u8,
     /// True when nothing needs attention: configuration is valid, the lockfile parses, no plugin
-    /// is tampered, every installed plugin loads or only awaits `plugins trust`, and the trust
-    /// store is readable. The exit code is 0 when true and 2 when false. An available update, a
-    /// missing lockfile, an empty trust store or a plugin that awaits trust do not make it false.
+    /// is tampered, every installed plugin loads or only awaits `plugins trust`, every route needs no
+    /// repair, the trust store is readable and the revocation list cache is not `invalid`. The exit code is 0 when true and 2 when false. An available update, a
+    /// missing lockfile, an empty trust store, a plugin that awaits trust or a warning do not
+    /// make it false.
     pub ok: bool,
     slopvac: Binary,
     platform: Platform,
