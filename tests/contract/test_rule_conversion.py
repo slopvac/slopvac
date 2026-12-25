@@ -946,11 +946,3 @@ def test_an_added_rule_in_an_unknown_category_fails_the_core_conversion(
     assert not out.exists()
     with pytest.raises(convert.ConversionError, match="unknown category"):
         convert.convert_dir(rules_dir)
-
-
-def test_an_added_rule_in_an_unknown_category_fails(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _added(monkeypatch, ADDED_SOURCE, key="nowhere.rule-b")
-    with pytest.raises(convert.ConversionError, match="unknown category"):
-        convert.check_added_categories([{"id": "cat"}])
