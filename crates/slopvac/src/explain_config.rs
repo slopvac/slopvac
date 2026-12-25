@@ -175,11 +175,9 @@ impl ExplainInput {
         Self {
             path: ShownPath(path.to_owned()),
             config_root: ShownPath(config_root.to_owned()),
-            config_sources: settings
-                .config_sources
-                .iter()
-                .map(|source| redacted_in(source, config))
-                .collect(),
+            // The sources already carry the labels of `LoadedConfig::file_labels`; labelling
+            // them again would read a `..` label as a path and show a linked file as external.
+            config_sources: settings.config_sources.clone(),
             profile: settings.profile.as_str().to_owned(),
             genre: ExplainGenre {
                 id: settings.genre.id.as_str().to_owned(),

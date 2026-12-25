@@ -236,3 +236,13 @@ fn a_base_in_a_nested_repository_is_external() {
     let (_guard, app) = repository(true, true);
     assert_base_label(&app, "<external>/link.toml");
 }
+
+/// A base elsewhere in the root's repository shows relative to the root, in both reports,
+/// whether it is reached by a `..` path or by a link.
+#[test]
+fn a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root() {
+    let (_guard, app) = repository(false, false);
+    assert_base_label(&app, "../vendor/private/base.toml");
+    let (_guard, app) = repository(false, true);
+    assert_base_label(&app, "../vendor/private/base.toml");
+}
