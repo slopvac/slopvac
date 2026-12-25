@@ -6,7 +6,15 @@ Then lock the earlier version J08_OLD_VERSION.
 <!-- silent: fp, a version number names a version -->
 Install the old version 2.4 first.
 
-<!-- silent: fp, a version in code names a version -->
+<!-- silent: fp, a version id names a version -->
+Pin the previous version v1.8.0 in the lockfile.
+
+<!-- fires: tp, inline code after the version is masked, so it may name a function, not a version -->
+<!-- matches: The earlier version -->
+The earlier version `refresh()` replaced was slower.
+
+<!-- fires: tp, inline code after the version is masked, so it cannot be read as a version id -->
+<!-- matches: the previous version -->
 Pin the previous version `v1.8.0` in the lockfile.
 
 <!-- silent: fp, a shell variable names a version -->
