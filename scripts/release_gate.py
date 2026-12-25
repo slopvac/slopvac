@@ -13,7 +13,7 @@ policies document) pass only when `release-evidence.toml` records them.
 least one test that passes (a skipped test does not count), while an `rc/vX.Y.Z-rc.N` tag, or no `--tag`, only reports both.
 Any other tag makes the run incomplete.
 
-`--nightly-repo OWNER/NAME` adds the nightly check: the latest completed run of nightly.yml
+`--nightly-repo OWNER/NAME` adds the nightly check: the latest completed scheduled run of nightly.yml
 on main must have succeeded, or each of its failed jobs needs an entry in
 `nightly-waivers.toml` that names that run, a bead and a reason. An unreadable status is
 incomplete (exit 2).
@@ -663,8 +663,50 @@ def _waiver_problem(entry: object) -> str | None:
     return None
 
 
+_JOBS_PAGE = 100
+# GitHub caps a run at a few hundred jobs; more pages than this means a broken reply.
+_JOBS_MAX_PAGES = 20
+
+
+def _nightly_jobs(runner: Runner, repo: str, run_id: int) -> list[tuple[str, str]]:
+    """Every (name, conclusion) of the run's latest jobs, across all pages.
+
+    The whole reply is checked before any waiver applies: a row without a string `name`
+    and `conclusion`, a missing `total_count`, or pages that end short of it or overrun it
+    raise ValueError, so a partial list is never judged.
+    """
+    rows: list[object] = []
+    total: object = None
+    for page in range(1, _JOBS_MAX_PAGES + 1):
+        reply = _gh_json(
+            runner,
+            f"repos/{repo}/actions/runs/{run_id}/jobs"
+            f"?filter=latest&per_page={_JOBS_PAGE}&page={page}",
+        )
+        total, batch = reply.get("total_count"), reply.get("jobs")
+        if not isinstance(total, int) or isinstance(total, bool) or not isinstance(batch, list):
+            raise ValueError(f"run {run_id}: the jobs list is unreadable")
+        rows += batch
+        if len(rows) >= total or not batch:
+            break
+    if len(rows) != total:
+        raise ValueError(
+            f"run {run_id}: the jobs list has {len(rows)} of {total} jobs; reply incomplete"
+        )
+    jobs = []
+    for row in rows:
+        if not (
+            isinstance(row, dict)
+            and isinstance(row.get("name"), str)
+            and isinstance(row.get("conclusion"), str)
+        ):
+            raise ValueError(f"run {run_id}: a job lacks a string `name` or `conclusion`")
+        jobs.append((row["name"], row["conclusion"]))
+    return jobs
+
+
 def check_nightly(runner: Runner, repo: str, waivers: Path) -> Result:
-    """Pass when the latest completed nightly run on main succeeded.
+    """Pass when the latest completed scheduled nightly run on main succeeded.
 
     Otherwise every failed job of that run needs a waiver in `waivers` that names the run,
     a bead and a reason. Anything that cannot be read is incomplete, never a pass: no
@@ -673,7 +715,7 @@ def check_nightly(runner: Runner, repo: str, waivers: Path) -> Result:
     runs = _gh_json(
         runner,
         f"repos/{repo}/actions/workflows/nightly.yml/runs"
-        "?branch=main&status=completed&per_page=1",
+        "?event=schedule&branch=main&status=completed&per_page=1",
     ).get("workflow_runs")
     if not isinstance(runs, list) or not runs or not isinstance(runs[0], dict):
         raise ValueError("no completed nightly run on main to judge")
@@ -684,15 +726,9 @@ def check_nightly(runner: Runner, repo: str, waivers: Path) -> Result:
     where = f"run {run_id} ({run.get('html_url', 'no url')})"
     if conclusion == "success":
         return Result(_NIGHTLY_ID, _NIGHTLY_TITLE, PASS, f"{where} succeeded")
-    jobs = _gh_json(
-        runner, f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100"
-    ).get("jobs")
-    if not isinstance(jobs, list):
-        raise ValueError(f"run {run_id}: the jobs list is unreadable")
+    jobs = _nightly_jobs(runner, repo, run_id)
     failed = sorted(
-        str(j.get("name"))
-        for j in jobs
-        if isinstance(j, dict) and j.get("conclusion") in _NIGHTLY_FAILED
+        name for name, job_conclusion in jobs if job_conclusion in _NIGHTLY_FAILED
     ) or [_WHOLE_RUN]
     try:
         entries = load_toml(waivers).get("waiver", [])

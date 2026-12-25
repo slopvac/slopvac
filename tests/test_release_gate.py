@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -1655,23 +1656,60 @@ def test_the_sdk_conformance_item_fails_on_a_skip_or_noncollection(code, report,
 NIGHTLY_RUN = 51569786147
 
 
-def fake_nightly(conclusion: str, failed_jobs=(), runs_code: int = 0, runs=None):
-    """A `gh api` stand-in for the latest completed nightly run and its jobs."""
+def fake_nightly(
+    conclusion: str,
+    failed_jobs=(),
+    runs_code: int = 0,
+    runs=None,
+    *,
+    jobs=None,
+    page_cap: int = 100,
+    total_count=None,
+):
+    """A `gh api` stand-in for the nightly run list and the jobs of a run.
+
+    It keeps GitHub's contract rather than answering any request alike: the run list
+    honours `event`, `branch` and `status` and lists newest first; the jobs list honours
+    `per_page` up to `page_cap` and `page`, and reports `total_count`.
+    """
     listed = (
         runs
         if runs is not None
         else [{"id": NIGHTLY_RUN, "conclusion": conclusion, "html_url": "u"}]
     )
-    jobs = [{"name": n, "conclusion": "failure"} for n in failed_jobs]
-    jobs.append({"name": "fine", "conclusion": "success"})
+    if jobs is None:
+        jobs = [{"name": n, "conclusion": "failure"} for n in failed_jobs]
+        jobs.append({"name": "fine", "conclusion": "success"})
+    total = len(jobs) if total_count is None else total_count
 
     def runner(argv):
         assert argv[:2] == ["gh", "api"]
-        if "/jobs" in argv[2]:
-            return subprocess.CompletedProcess(argv, 0, json.dumps({"jobs": jobs}), "")
-        return subprocess.CompletedProcess(
-            argv, runs_code, json.dumps({"workflow_runs": listed}), "rate limited"
-        )
+        assert len(argv) == 3, argv
+        path, _, query = argv[2].partition("?")
+        params = urllib.parse.parse_qs(query)
+        if path.endswith("/jobs"):
+            size = min(int(params.get("per_page", ["30"])[0]), page_cap)
+            page = int(params.get("page", ["1"])[0])
+            rows = jobs[(page - 1) * size : page * size]
+            body = {"total_count": total, "jobs": rows}
+            return subprocess.CompletedProcess(argv, 0, json.dumps(body), "")
+        assert path == "repos/o/r/actions/workflows/nightly.yml/runs", path
+        kept = [
+            r
+            for r in listed
+            if all(
+                r.get(key, default) == params[key][0]
+                for key, default in (
+                    ("event", "schedule"),
+                    ("branch", "main"),
+                    ("status", "completed"),
+                )
+                if key in params
+            )
+        ]
+        size = int(params.get("per_page", ["30"])[0])
+        body = {"total_count": len(kept), "workflow_runs": kept[:size]}
+        return subprocess.CompletedProcess(argv, runs_code, json.dumps(body), "rate limited")
 
     return runner
 
@@ -1732,6 +1770,52 @@ def test_a_malformed_waiver_is_incomplete(tmp_path):
     path = tmp_path / "w.toml"
     path.write_text('[[waiver]]\nrun = 5\njob = "heavy"\n', encoding="utf-8")
     assert nightly(fake_nightly("failure", ["heavy"]), path).status == "incomplete"
+
+
+def test_a_newer_green_dispatch_does_not_mask_a_red_scheduled_nightly(tmp_path):
+    runs = [
+        {"id": 9, "conclusion": "success", "event": "workflow_dispatch", "html_url": "u"},
+        {"id": NIGHTLY_RUN, "conclusion": "failure", "event": "schedule", "html_url": "u"},
+    ]
+    waivers = write_waivers(tmp_path, (9, "heavy", "b-1", "dispatch only"))
+    result = nightly(fake_nightly("", ["heavy"], runs=runs), waivers)
+    assert (result.status, str(NIGHTLY_RUN) in result.evidence) == ("fail", True)
+
+
+def test_an_unwaived_failure_on_the_second_jobs_page_blocks(tmp_path):
+    jobs = [{"name": f"ok-{i}", "conclusion": "success"} for i in range(3)]
+    jobs += [{"name": "heavy", "conclusion": "failure"}, {"name": "late", "conclusion": "failure"}]
+    waivers = write_waivers(tmp_path, (NIGHTLY_RUN, "heavy", "b-1", "tracked"))
+    result = nightly(fake_nightly("failure", jobs=jobs, page_cap=2), waivers)
+    assert (result.status, "late" in result.evidence) == ("fail", True)
+
+
+@pytest.mark.parametrize(
+    "jobs_args",
+    [
+        {"jobs": [{"name": "heavy", "conclusion": "failure"}], "total_count": 3},
+        {"jobs": [{"name": "heavy", "conclusion": "failure"}, "row"]},
+        {"jobs": [{"name": "heavy", "conclusion": "failure"}, {"conclusion": "failure"}]},
+        {"jobs": [{"name": "heavy", "conclusion": "failure"}, {"name": "x"}]},
+    ],
+    ids=["truncated", "not-a-table", "no-name", "no-conclusion"],
+)
+def test_an_unreadable_jobs_reply_is_incomplete_while_all_else_passes(
+    evidence, tmp_path, jobs_args
+):
+    waivers = write_waivers(tmp_path, (NIGHTLY_RUN, "heavy", "b-1", "tracked"))
+    github, rest = fake_nightly("failure", page_cap=1, **jobs_args), fake_runner({})
+
+    def runner(argv):
+        return (github if argv[0] == "gh" else rest)(argv)
+
+    results = gate.run_gate(
+        CONFIG, runner, evidence, candidate=CANDIDATE_TAG, nightly_repo="o/r", waivers=waivers
+    )
+    others = {r.id: r.status for r in results if r.id != "nightly-green"}
+    assert by_id(results)["nightly-green"].status == "incomplete"
+    assert set(others.values()) == {"pass"}
+    assert gate.exit_code(results) == 2
 
 
 def test_run_gate_adds_the_nightly_item_only_when_asked(evidence, tmp_path):
