@@ -43,7 +43,7 @@ use crate::sync::{
     Syncer, coded_update_notices, pack_notices, status, status_with_python,
 };
 use crate::trust::{
-    NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
+    DataKey, NamedFile, RotationFiles, TrustEnv, TrustError, TrustGate, TrustState, TrustStore,
     VerifiedPlugin,
 };
 use crate::update::{
@@ -2752,6 +2752,26 @@ fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunE
     Ok(result)
 }
 
+/// Call `f` with the key of the data plugin `pack`'s trust hash: a project directory that its
+/// path source names, found by the walk from `root`, and the lock's digest for any other source.
+/// The lock's digest of a directory is never read (plugins.md, section 5).
+fn with_data_key<T>(
+    root: &Path,
+    pack: &LockedPack,
+    f: impl FnOnce(&DataKey<'_>) -> T,
+) -> Result<T, SyncError> {
+    if let SourceKind::Path(rel) = pack.source.kind()
+        && let Some((dir, opened)) = crate::sync::in_place_tree(root, &pack.id, rel)?
+    {
+        return Ok(f(&DataKey::InPlace {
+            rel,
+            dir: &dir,
+            opened: &opened,
+        }));
+    }
+    Ok(f(&DataKey::Locked(pack.digest.as_str())))
+}
+
 /// One notice for each data plugin of `lock` whose content hash has no trust record, so the
 /// user learns at sync, not at the first lint, that `plugins trust` is the next step. A store
 /// or a `SLOPVAC_TRUST` that cannot answer adds no notice: `plugins status` reports it.
@@ -2763,8 +2783,10 @@ fn say_untrusted_data(
     let env = runner.trusted_hashes().unwrap_or_default();
     let store = runner.trust_store();
     for pack in lock.packs().iter().filter(|p| p.kind == PackKind::Data) {
-        let state = crate::trust::data_state(&store, env, pack.id.as_str(), pack.digest.as_str());
-        if let Ok((_, TrustState::Untrusted { .. })) = state {
+        let state = with_data_key(&runner.dirs.project_root, pack, |key| {
+            crate::trust::data_state(&store, env, pack.id.as_str(), key)
+        });
+        if let Ok(Ok((_, TrustState::Untrusted { .. }))) = state {
             let text = CliText::SyncUntrusted {
                 id: line(pack.id.as_str()),
             };
@@ -3290,7 +3312,7 @@ fn run_trust_data(
     // Only this pack is checked, and against the lock: the tree a load reads must hash to what
     // the lock pins, from the cached archive or the project directory, never from a store
     // record (threat model E8). Trust that a load cannot verify is not recorded.
-    verify_data_tree(runner, &pack)?;
+    let tree = verify_data_tree(runner, &pack)?;
     let (kind, source) = provenance(&runner.dirs.project_root, &pack);
     let record = runner
         .trust_store()
@@ -3298,7 +3320,7 @@ fn run_trust_data(
             pack.id.as_str(),
             &pack.version.to_string(),
             &format!("{kind}:{source}"),
-            pack.digest.as_str(),
+            &DataKey::of(&pack, &tree),
             &runner.now,
         )
         .map_err(|e| store_failed(&runner.dirs.project_root, &e))?;
@@ -3334,7 +3356,10 @@ fn run_trust_data(
 /// # Errors
 /// `plugins-trust-inputs` when the tree or its archive is missing or hashes to something else;
 /// the sync failure when the store cannot be read.
-fn verify_data_tree(runner: &Runner<'_>, pack: &LockedPack) -> Result<(), RunError> {
+fn verify_data_tree(
+    runner: &Runner<'_>,
+    pack: &LockedPack,
+) -> Result<crate::sync::VerifiedTree, RunError> {
     let root = &runner.dirs.project_root;
     let not_installed = || RunError::TrustInputs {
         id: line(pack.id.as_str()),
@@ -3350,7 +3375,7 @@ fn verify_data_tree(runner: &Runner<'_>, pack: &LockedPack) -> Result<(), RunErr
         Err(e) => return Err(failed(&e)),
     };
     match tree.hash_capturing(crate::pyenv::MANIFEST_FILE) {
-        Ok((hash, _)) if hash == tree.hash => Ok(()),
+        Ok((hash, _)) if hash == tree.hash => Ok(tree),
         Ok(_) => Err(not_installed()),
         Err(source) => Err(failed(&SyncError::Extract {
             id: pack.id.clone(),
@@ -3362,12 +3387,19 @@ fn verify_data_tree(runner: &Runner<'_>, pack: &LockedPack) -> Result<(), RunErr
 /// The trust state of the data plugin `pack`, for `plugins status`: its content hash named in
 /// `env` or recorded in the store.
 fn data_trust_part(runner: &Runner<'_>, env: &[Digest], pack: &LockedPack) -> CliText {
-    match crate::trust::data_state(
-        &runner.trust_store(),
-        env,
-        pack.id.as_str(),
-        pack.digest.as_str(),
-    ) {
+    let store = runner.trust_store();
+    let state = with_data_key(&runner.dirs.project_root, pack, |key| {
+        crate::trust::data_state(&store, env, pack.id.as_str(), key)
+    });
+    let state = match state {
+        Ok(state) => state,
+        Err(e) => {
+            return CliText::PartTrustUnknown {
+                why: cause::sync(&runner.dirs.project_root, &e).to_string(),
+            };
+        }
+    };
+    match state {
         Ok((_, TrustState::Trusted)) => CliText::PartTrusted,
         Ok((_, TrustState::TrustedByEnv)) => CliText::PartTrustedEnv,
         Ok((_, TrustState::Revoked)) => CliText::PartTrustRevoked,

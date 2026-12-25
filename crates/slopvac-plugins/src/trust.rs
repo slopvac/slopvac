@@ -459,6 +459,10 @@ pub fn trust_hash(i: &TrustInputs<'_>, key: &TrustKey) -> Digest {
 /// `{"kind": "data", "name": <name>, "tree": <tree>, "v": 3}`, where `tree` is the content
 /// hash that the lock pins. A data plugin runs no code, so its launch is not part of the hash,
 /// and the `kind` key keeps the hash apart from every code plugin's (plugins.md, section 5).
+///
+/// For a project directory read in place, `SLOPVAC_TRUST` names this hash with `tree` set to
+/// the stand-in of [`crate::lock::Digest::of_path_source`]: it names the path text, never
+/// the lock's digest or the content (policies.md, section 1.6).
 #[must_use]
 pub fn data_trust_hash(name: &str, tree: &str) -> Digest {
     let doc = json!({
@@ -470,22 +474,121 @@ pub fn data_trust_hash(name: &str, tree: &str) -> Digest {
     Digest::of(&canonical_json(&doc))
 }
 
-/// Where the data plugin `name` at the content hash `tree` stands: named in `env`
-/// (`SLOPVAC_TRUST`), recorded in `store`, or not trusted. A revocation is the caller's check,
-/// against the lock entry, as for a code plugin's load.
+/// The trust hash that the trust store records for a data plugin read in place from a project
+/// directory: the SHA-256 of the canonical JSON of
+/// `{"kind": "data", "location": <location>, "name": <name>, "v": 3}`, where `location` is the
+/// canonical absolute path of the directory. The lock pins no content for such a plugin and its
+/// digest never enters the hash, so a digest that a lock copies from another plugin trusts
+/// nothing, and the same id and relative path in another project is another hash
+/// (plugins.md, section 5).
+#[must_use]
+pub fn data_trust_hash_in_place(name: &str, location: &str) -> Digest {
+    let doc = json!({
+        "v": 3,
+        "kind": "data",
+        "name": name,
+        "location": location,
+    });
+    Digest::of(&canonical_json(&doc))
+}
+
+/// What the trust hash of a data plugin covers.
+#[derive(Debug, Clone, Copy)]
+pub enum DataKey<'a> {
+    /// A plugin the lock content-locks: the digest the lock pins, which the load verified the
+    /// tree against.
+    Locked(&'a str),
+    /// A project directory read in place, as the walk from the project root found it: the path
+    /// source text `rel`, the directory `dir` and its handle `opened`.
+    InPlace {
+        /// The path source text of the lock entry.
+        rel: &'a str,
+        /// The directory, under the project root.
+        dir: &'a Path,
+        /// The handle that the walk opened and the load reads through.
+        opened: &'a cap_std::fs::Dir,
+    },
+}
+
+impl<'a> DataKey<'a> {
+    /// The key of `pack` installed as `tree`: in place when the load reads a project directory,
+    /// whose handle `tree` holds, and the lock's digest for any other source.
+    #[must_use]
+    pub fn of(pack: &'a crate::lock::LockedPack, tree: &'a crate::sync::VerifiedTree) -> Self {
+        match (pack.source.kind(), &tree.opened) {
+            (crate::lock::SourceKind::Path(rel), Some(opened)) => Self::InPlace {
+                rel,
+                dir: &tree.dir,
+                opened: opened.dir(),
+            },
+            _ => Self::Locked(pack.digest.as_str()),
+        }
+    }
+}
+
+impl DataKey<'_> {
+    /// The hash that `SLOPVAC_TRUST` names for the plugin `name`.
+    #[must_use]
+    pub fn env_hash(&self, name: &str) -> Digest {
+        match self {
+            Self::Locked(tree) => data_trust_hash(name, tree),
+            Self::InPlace { rel, .. } => {
+                data_trust_hash(name, crate::lock::Digest::of_path_source(rel).as_str())
+            }
+        }
+    }
+
+    /// The hash that the trust store records for the plugin `name`.
+    ///
+    /// # Errors
+    /// [`TrustError::TreeUnresolved`] when the directory has no canonical UTF-8 path, or when
+    /// that path no longer names the directory of `opened`.
+    pub fn store_hash(&self, name: &str) -> Result<Digest, TrustError> {
+        match self {
+            Self::Locked(tree) => Ok(data_trust_hash(name, tree)),
+            Self::InPlace { dir, opened, .. } => Ok(data_trust_hash_in_place(
+                name,
+                &in_place_location(dir, opened)?,
+            )),
+        }
+    }
+}
+
+/// The canonical absolute path of the in-place directory `dir`, checked to name the directory of
+/// `opened`: the canonical path resolves every link, so a segment swapped for a link after the
+/// walk from the project root would name another directory, and then no location is given.
+fn in_place_location(dir: &Path, opened: &cap_std::fs::Dir) -> Result<String, TrustError> {
+    use cap_std::fs::MetadataExt as _;
+    let location = canonical_location(dir)?;
+    let unresolved = |e: io::Error| TrustError::TreeUnresolved(e.kind());
+    let at = cap_std::fs::Dir::open_ambient_dir(&location, cap_std::ambient_authority())
+        .and_then(|d| d.dir_metadata())
+        .map_err(unresolved)?;
+    let read = opened.dir_metadata().map_err(unresolved)?;
+    if (at.dev(), at.ino()) != (read.dev(), read.ino()) {
+        return Err(TrustError::TreeUnresolved(io::ErrorKind::NotFound));
+    }
+    Ok(location)
+}
+
+/// Where the data plugin `name` with the key `key` stands: named in `env` (`SLOPVAC_TRUST`)
+/// by [`DataKey::env_hash`], recorded in `store` under [`DataKey::store_hash`], or not trusted.
+/// A revocation is the caller's check, against the lock entry, as for a code plugin's load.
+/// The digest returned is the store hash.
 ///
 /// # Errors
-/// [`TrustError::Corrupt`] for a damaged store.
+/// [`TrustError::Corrupt`] for a damaged store, and the errors of [`DataKey::store_hash`].
 pub fn data_state(
     store: &TrustStore,
     env: &[Digest],
     name: &str,
-    tree: &str,
+    key: &DataKey<'_>,
 ) -> Result<(Digest, TrustState), TrustError> {
-    let hash = data_trust_hash(name, tree);
-    if env.contains(&hash) {
-        return Ok((hash, TrustState::TrustedByEnv));
+    let env_hash = key.env_hash(name);
+    if env.contains(&env_hash) {
+        return Ok((env_hash, TrustState::TrustedByEnv));
     }
+    let hash = key.store_hash(name)?;
     if store.is_trusted(&hash)? {
         return Ok((hash, TrustState::Trusted));
     }
@@ -500,23 +603,24 @@ pub fn data_state(
 }
 
 impl TrustStore {
-    /// Record trust in the data plugin `name`, version `version`, from `source`, at the content
-    /// hash `tree`. Only `slopvac plugins trust` calls this. A data plugin declares no hook, no
-    /// network use and no feature.
+    /// Record trust in the data plugin `name`, version `version`, from `source`, under the store
+    /// hash of `key` ([`DataKey::store_hash`]). Only `slopvac plugins trust` calls this. A data
+    /// plugin declares no hook, no network use and no feature.
     ///
     /// # Errors
-    /// Lock, read or write failures.
+    /// Lock, read or write failures, and the errors of [`DataKey::store_hash`].
     pub fn record_data(
         &self,
         name: &str,
         version: &str,
         source: &str,
-        tree: &str,
+        key: &DataKey<'_>,
         now: &str,
     ) -> Result<TrustRecord, TrustError> {
+        let hash = key.store_hash(name)?;
         self.record_with_key(|key| {
             Ok(TrustRecord {
-                hash: data_trust_hash(name, tree).to_string(),
+                hash: hash.to_string(),
                 name: name.to_owned(),
                 version: Some(version.to_owned()),
                 source: source.to_owned(),

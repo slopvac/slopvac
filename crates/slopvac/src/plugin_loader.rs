@@ -24,7 +24,7 @@ use slopvac_plugins::revoke::Revocations;
 use slopvac_plugins::sign::{KeyPolicy, PublicKey};
 use slopvac_plugins::sync::{InPlace, Store, SyncError, VerifiedTree};
 use slopvac_plugins::trust::{
-    TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
+    DataKey, TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
 };
 use slopvac_plugins::{LoadError, PluginLoader};
 
@@ -399,9 +399,10 @@ impl TrustQuery for RecordedTrust {
 }
 
 impl RecordedTrust {
-    /// The trust answer for a data plugin: its content hash, the lock's digest that the load
-    /// verified the tree against, named in `SLOPVAC_TRUST` or recorded by `plugins trust`, and
-    /// the lock entry not revoked.
+    /// The trust answer for a data plugin: its trust hash named in `SLOPVAC_TRUST` or recorded by
+    /// `plugins trust`, and the lock entry not revoked. The hash covers the lock's digest, which
+    /// the load verified the tree against, or, for a project directory read in place, its
+    /// location ([`DataKey`]).
     fn data_trust(
         &self,
         subject: &TrustSubject<'_>,
@@ -416,11 +417,21 @@ impl RecordedTrust {
                 Err(TrustQueryError::RevocationInvalid(refusal))
             };
         }
+        // A project directory read in place is keyed on its location and path text, never on
+        // the lock's digest, which a lock can copy from another plugin (plugins.md, section 5).
+        let key = match (subject.locked.source.kind(), subject.in_place) {
+            (slopvac_plugins::lock::SourceKind::Path(rel), Some(opened)) => DataKey::InPlace {
+                rel,
+                dir: subject.root,
+                opened: opened.dir(),
+            },
+            _ => DataKey::Locked(subject.locked.digest.as_str()),
+        };
         let state = slopvac_plugins::trust::data_state(
             &TrustStore::open(&self.trust_dir),
             trusted_env,
             subject.locked.id.as_str(),
-            subject.locked.digest.as_str(),
+            &key,
         );
         match state {
             Ok((_, TrustState::Trusted | TrustState::TrustedByEnv)) => Ok(Trust::Trusted),
