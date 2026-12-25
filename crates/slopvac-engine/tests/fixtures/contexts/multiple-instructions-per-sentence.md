@@ -186,3 +186,21 @@ Open the vault, then click Save, close it.
 
 <!-- fires: tp, a third command in a list step -->
 1. Type a name, then click Save and close the dialog.
+
+<!-- silent: fp, a nested parenthetical counts whole -->
+Open the vault, then select Save (under Settings (advanced), not Help).
+
+<!-- silent: fp, a quoted string counts whole -->
+Print "stop, then wait" as the banner, then close the dialog.
+
+<!-- fires: tp, a command boundary inside a parenthetical still counts -->
+<!-- matches: Open the vault, then -->
+Open the vault, then select Save (then close it).
+
+<!-- fires: tp, a command boundary inside a nested parenthetical still counts -->
+<!-- matches: Open the vault, then -->
+Open the vault, then select Save (under Settings (advanced), then close it).
+
+<!-- fires: tp, an unclosed parenthetical is not read whole -->
+<!-- matches: Open the vault, then -->
+Open the vault, then select Save (under Settings.
