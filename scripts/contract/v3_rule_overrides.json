@@ -8201,8 +8201,20 @@
           {
             "bad": "We ship this note without implying a fix date.",
             "good": "The note gives no fix date."
+          },
+          {
+            "bad": "Publication makes no representation about uptime.",
+            "good": "Nobody measured uptime after publication."
           }
         ]
+      },
+      "contexts": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": {
+          "skip": [
+            "expectation"
+          ]
+        }
       }
     }
   },
