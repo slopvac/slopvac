@@ -3,3 +3,7 @@
 # Policy and the rest of it (match limits, version check): bead slopvac-8l4.3.20.
 [env]
 PCRE2_SYS_STATIC = "1"
+# Test default (bead slopvac-8l4.13.87): cargo exports this to every test process and to the
+# binaries it spawns, so no test reaches the update fetcher. `force` stays off, so a shell value
+# wins. The update-notice and doctor update tests remove the variable to opt in.
+SLOPVAC_NO_UPDATE_CHECK = "1"
