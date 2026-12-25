@@ -127,16 +127,59 @@ fn a_log4brains_document_is_a_decision_record() {
     );
 }
 
+/// The decision-record score of a guide with only `headings`, one level-2 heading each.
+fn heading_score(headings: &[&str]) -> (String, f64) {
+    let src: String = std::iter::once("# T\n\n".to_string())
+        .chain(headings.iter().map(|h| format!("## {h}\n\nA.\n\n")))
+        .collect();
+    let r = resolve("docs/guide.md", &src);
+    (r.id.clone(), score(&r, "decision-record"))
+}
+
+/// `Context and Problem Statement` is the one heading that decides alone. Every other listed
+/// heading weighs half the threshold, so any two of them decide.
+#[test]
+fn one_madr_heading_or_two_of_the_others_make_a_decision_record() {
+    let others = [
+        "Decision Outcome",
+        "Decision Drivers",
+        "Considered Options",
+        "Pros and Cons of the Options",
+        "Positive Consequences",
+        "Negative Consequences",
+    ];
+    assert_eq!(
+        heading_score(&["Context and Problem Statement"]),
+        ("decision-record".to_string(), 3.0)
+    );
+    for one in others {
+        let (id, got) = heading_score(&[one]);
+        assert_ne!(id, "decision-record", "{one}");
+        assert!((got - 1.5).abs() < f64::EPSILON, "{one}: {got}");
+    }
+    for (i, a) in others.iter().enumerate() {
+        for b in &others[i + 1..] {
+            assert_eq!(
+                heading_score(&[a, b]),
+                ("decision-record".to_string(), 3.0),
+                "{a} + {b}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_lone_similar_heading_is_not_a_decision_record() {
-    for src in [
-        "# T\n\n## Considered Options\n\nA.\n",
-        "# T\n\n## Decision Drivers\n\nA.\n",
-        "# T\n\n## Context\n\nA.\n\n## Decision\n\nB.\n",
-        "# T\n\n## Consequences of the change\n\nA.\n",
+    for headings in [
+        &["Context", "Decision"][..],
+        &["Status"],
+        &["Consequences"],
+        &["Context", "Decision", "Status", "Consequences"],
+        &["Consequences of the change"],
     ] {
-        let r = resolve("docs/guide.md", src);
-        assert_ne!(r.id, "decision-record", "{src}");
+        let (id, got) = heading_score(headings);
+        assert_ne!(id, "decision-record", "{headings:?}");
+        assert!(got.abs() < f64::EPSILON, "{headings:?}: {got}");
     }
 }
 
