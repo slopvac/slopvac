@@ -109,3 +109,20 @@ fn a_model_line_is_read_as_a_yaml_scalar() {
         assert_eq!(found[0].model.as_deref(), Some(want), "{raw}");
     }
 }
+
+/// A managed agent file over the cap is skipped unread, and the other reviewers are still
+/// found.
+#[test]
+fn an_oversized_agent_file_is_skipped_and_hides_no_other_reviewer() {
+    let dir = tempfile::tempdir().unwrap();
+    install(dir.path(), "claude", Some("opus"));
+    install(dir.path(), "opencode", Some("openai/gpt-5"));
+    let big = dir.path().join(".opencode/agents/slopvac-reviewer.md");
+    let mut text = fs::read(&big).unwrap();
+    let cap = usize::try_from(slopvac_agents::reviewers::MAX_AGENT_BYTES).unwrap();
+    text.resize(cap + 1, b'\n');
+    fs::write(&big, text).unwrap();
+    let found = reviewer_agents(dir.path()).unwrap();
+    let harnesses: Vec<&str> = found.iter().map(|a| a.harness).collect();
+    assert_eq!(harnesses, ["claude"]);
+}

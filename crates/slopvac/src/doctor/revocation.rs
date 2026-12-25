@@ -11,9 +11,6 @@ use slopvac_plugins::sign::utc_seconds;
 
 use super::{RevocationFacts, RevocationProbe};
 
-/// The cache cap of the plugins library, which keeps the signed list and its signature.
-const MAX_CACHE_PROBE_BYTES: u64 = 3 << 20;
-
 /// Reads the revocation list cache of the per-user state directory at the time `now`.
 #[derive(Debug, Clone)]
 pub struct CachedRevocations {
@@ -38,14 +35,14 @@ impl CachedRevocations {
         // The cache reader of the plugins library opens the file as it stands, so a FIFO there
         // would block it. Doctor's bounded reader opens it without blocking first and stops
         // at anything but a regular file.
-        // A state path below a file is a cache the library cannot read, not a missing one.
-        if below_a_file(state_dir) {
-            return RevocationFacts::invalid();
-        }
-        match super::read::read_bounded(&revocations.cache_file(), MAX_CACHE_PROBE_BYTES) {
-            Ok(None) => return RevocationFacts::absent(),
-            Ok(Some(_)) => {}
-            Err(_) => return RevocationFacts::invalid(),
+        // The cache reader of the plugins library opens the file as it stands, so a FIFO there
+        // would block it. Doctor opens it without blocking first and stops at anything but a
+        // regular file. Only a missing file is an absent cache: a path through a file is one
+        // the library cannot read either.
+        match regular_file(&revocations.cache_file()) {
+            Ok(true) => {}
+            Ok(false) => return RevocationFacts::absent(),
+            Err(()) => return RevocationFacts::invalid(),
         }
         let Ok(current) = revocations.cached() else {
             return RevocationFacts::invalid();
@@ -69,12 +66,26 @@ impl CachedRevocations {
     }
 }
 
-/// Whether the nearest existing ancestor of `dir`, `dir` included, is something other than a
-/// directory, so no file below it can be read.
-fn below_a_file(dir: &Path) -> bool {
-    dir.ancestors()
-        .find_map(|a| std::fs::metadata(a).ok())
-        .is_some_and(|meta| !meta.is_dir())
+/// Whether `path` is a regular file, opened without blocking: `Ok(false)` when it does not
+/// exist, and `Err` for any other failure or any other kind of file.
+fn regular_file(path: &Path) -> Result<bool, ()> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        // A FIFO with no writer would block an ordinary open.
+        opts.custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
+    }
+    match opts.open(path) {
+        Ok(file) => file
+            .metadata()
+            .map(|m| m.is_file())
+            .map_err(|_| ())
+            .and_then(|regular| if regular { Ok(true) } else { Err(()) }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(_) => Err(()),
+    }
 }
 
 /// Whole days from `now` to `end`, both `YYYY-MM-DDTHH:MM:SSZ`, rounded down, so negative once
@@ -115,6 +126,13 @@ mod tests {
         assert_eq!(facts.status, "invalid");
         let missing = dir.path().join("missing/slopvac");
         assert_eq!(probe.facts(Some(&missing)).unwrap().status, "absent");
+        // A symlink whose target runs through the file is just as unreadable.
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(file.join("slopvac"), &link).unwrap();
+            assert_eq!(probe.facts(Some(&link)).unwrap().status, "invalid");
+        }
     }
 
     #[test]
