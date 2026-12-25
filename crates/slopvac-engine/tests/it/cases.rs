@@ -677,7 +677,12 @@ fn the_vocabulary_examples_pass_under_a_blocklist_of_their_words() {
         let report = run_cases(&engine, Some(&id(rule))).unwrap();
         let origins: Vec<(Origin, bool)> = outcomes(&report);
         let want: Vec<(Origin, bool)> = (0..3)
-            .flat_map(|i| [(Origin::ExampleBad(i), true), (Origin::ExampleGood(i), true)])
+            .flat_map(|i| {
+                [
+                    (Origin::ExampleBad(i), true),
+                    (Origin::ExampleGood(i), true),
+                ]
+            })
             .collect();
         assert_eq!(origins, want, "{rule}: {report}");
         ran.push(*rule);
@@ -724,7 +729,10 @@ fn every_reviewed_mechanical_rule_has_three_distinct_checked_pairs() {
         if pairs.len() < 3 {
             problems.push(format!("{}: {} checked pairs", rule.id(), pairs.len()));
         }
-        if examples.iter().any(|e| e.good.is_none() && e.note.is_none()) {
+        if examples
+            .iter()
+            .any(|e| e.good.is_none() && e.note.is_none())
+        {
             problems.push(format!("{}: a deletion without a note", rule.id()));
         }
     }

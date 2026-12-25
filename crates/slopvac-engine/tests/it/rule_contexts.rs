@@ -274,7 +274,9 @@ fn what_and_fix(rule: &str) -> (String, String) {
         .unwrap_or_else(|| panic!("no rule {rule}"));
     let spec = loaded.rule();
     (
-        spec.what.as_ref().map_or_else(String::new, ToString::to_string),
+        spec.what
+            .as_ref()
+            .map_or_else(String::new, ToString::to_string),
         spec.fix.clone().unwrap_or_default(),
     )
 }
@@ -330,7 +332,9 @@ fn the_appositive_message_keeps_a_negation_only_as_a_limit() {
     );
     let (_, fix) = what_and_fix("core:ai-tells-structure.contrastive-appositive");
     assert!(
-        fix.starts_with("If a reader would assume the negated thing, state the limit as its own sentence."),
+        fix.starts_with(
+            "If a reader would assume the negated thing, state the limit as its own sentence."
+        ),
         "{fix}"
     );
 }
