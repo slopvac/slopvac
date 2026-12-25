@@ -9,13 +9,14 @@ use std::path::PathBuf;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use slopvac_sanitize::line;
 
+use crate::messages::ContextMessage;
 use crate::{Error, GenreAssignment, GenreResult, GenreSource};
 
 /// The `genre` subcommand.
 #[must_use]
 pub fn command() -> Command {
     Command::new("genre")
-        .about("Print the genre of each file, with scores and the reasons for the choice")
+        .about(ContextMessage::GenreCommandAbout.to_string())
         .arg(
             Arg::new("files")
                 .num_args(1..)
@@ -27,7 +28,7 @@ pub fn command() -> Command {
                 .long("assign")
                 .value_name("GLOB=GENRE")
                 .action(ArgAction::Append)
-                .help("Assign a genre to files that match a glob, as a `[[genres]]` block would"),
+                .help(ContextMessage::GenreAssignHelp.to_string()),
         )
 }
 
@@ -35,21 +36,35 @@ pub fn command() -> Command {
 /// the config, so each is escaped for a terminal.
 #[must_use]
 pub fn render(path: &str, r: &GenreResult) -> String {
-    let source = match r.source {
-        GenreSource::Explicit => "explicit",
-        GenreSource::Detected => "detected",
-        GenreSource::Default => "default",
+    let origin = match r.source {
+        GenreSource::Explicit => ContextMessage::GenreSourceExplicit,
+        GenreSource::Detected => ContextMessage::GenreSourceDetected,
+        GenreSource::Default => ContextMessage::GenreSourceDefault,
     };
-    let mut out = format!("{}: {} ({source})\n", line(path), line(&r.id));
+    let mut out = format!(
+        "{}\n",
+        ContextMessage::GenreResultHeader {
+            path: line(path),
+            id: line(&r.id),
+            origin: origin.to_string(),
+        }
+    );
     for reason in &r.reasons {
-        let _ = writeln!(out, "  {}: {}", line(&reason.signal), line(&reason.detail));
+        let text = ContextMessage::GenreResultReason {
+            signal: line(&reason.signal),
+            detail: line(&reason.detail),
+        };
+        let _ = writeln!(out, "  {text}");
     }
     let scores: Vec<String> = r
         .scores
         .iter()
         .map(|(id, s)| format!("{} {s}", line(id)))
         .collect();
-    let _ = writeln!(out, "  scores: {}", scores.join(", "));
+    let text = ContextMessage::GenreResultScores {
+        scores: scores.join(", "),
+    };
+    let _ = writeln!(out, "  {text}");
     out
 }
 

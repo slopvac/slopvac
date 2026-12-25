@@ -16,6 +16,7 @@ use slopvac_config::{
 };
 use slopvac_model::is_slug;
 
+use crate::messages::ContextMessage;
 use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
     MIN_SIGNALS, check_schema_version, present, unit_variant,
@@ -377,14 +378,22 @@ impl GenreSpec {
     /// Check the rules that the schema states beyond field types.
     pub fn validate(&self) -> Result<(), Error> {
         let id = &self.id;
-        let fail = |msg: String| Error::Parse(format!("genre `{id}`: {msg}"));
+        let fail = |reason: ContextMessage| {
+            Error::Parse(
+                ContextMessage::GenreInvalid {
+                    genre: id.clone(),
+                    reason: reason.to_string(),
+                }
+                .to_string(),
+            )
+        };
         check_schema_version(
             &format!("genre `{id}`"),
             self.schema_version,
             GENRE_SCHEMA_VERSION,
         )?;
         if !is_slug(id) {
-            return Err(fail("id must be lowercase kebab-case".into()));
+            return Err(fail(ContextMessage::GenreIdNotSlug));
         }
         for (what, text) in [
             ("title", &self.title),
@@ -392,42 +401,52 @@ impl GenreSpec {
             ("surfaces", &self.surfaces),
         ] {
             if text.as_deref().is_some_and(|t| !has_min_length(t)) {
-                return Err(fail(format!("{what} needs at least one character")));
+                return Err(fail(ContextMessage::GenreFieldEmpty {
+                    what: what.to_string(),
+                }));
             }
         }
         let mut seen = BTreeSet::new();
         for r in &self.extends {
             if !is_ref(r) {
-                return Err(fail(format!("`extends` entry `{r}` is not a genre name")));
+                return Err(fail(ContextMessage::GenreExtendsEntryInvalid {
+                    entry: r.clone(),
+                }));
             }
             if !seen.insert(r) {
-                return Err(fail(format!("`extends` repeats `{r}`")));
+                return Err(fail(ContextMessage::GenreExtendsRepeats {
+                    entry: r.clone(),
+                }));
             }
         }
         if let Some(r) = self.styles.iter().find(|r| !is_ref(r)) {
-            return Err(fail(format!("`styles` entry `{r}` is not a style name")));
+            return Err(fail(ContextMessage::GenreStylesEntryInvalid {
+                entry: r.clone(),
+            }));
         }
         let mut tags = BTreeSet::new();
         for c in &self.contexts {
             if !is_slug(c) {
-                return Err(fail(format!(
-                    "`contexts` entry `{c}` is not a context tag (lowercase kebab-case)"
-                )));
+                return Err(fail(ContextMessage::GenreContextsEntryInvalid {
+                    entry: c.clone(),
+                }));
             }
             if !tags.insert(c) {
-                return Err(fail(format!("`contexts` repeats `{c}`")));
+                return Err(fail(ContextMessage::GenreContextsRepeats {
+                    entry: c.clone(),
+                }));
             }
         }
         let mut keys = self.categories.keys().chain(self.rules.keys());
         if let Some(k) = keys.find(|k| !is_rule_key(k)) {
-            return Err(fail(format!("`{k}` is not a rule or category name")));
+            return Err(fail(ContextMessage::GenreKeyInvalid { key: k.clone() }));
         }
         for c in self.categories.values() {
             if let CategorySettings::Table(t) = c
                 && (matches!(t.max_per_100_words, Some(Budget::Limit(n)) if !at_least_zero(n))
                     || t.weight.is_some_and(|w| !at_least_zero(w)))
             {
-                return Err(fail("budgets and weights are at least 0".into()));
+                return Err(fail(ContextMessage::GenreBudgetNegative));
             }
         }
         if let Some(d) = &self.detect {
@@ -439,36 +458,43 @@ impl GenreSpec {
 
 impl Detect {
     fn validate(&self, genre: &str) -> Result<(), Error> {
-        let fail = |msg: &str| Error::Parse(format!("genre `{genre}`: {msg}"));
+        let fail = |reason: ContextMessage| {
+            Error::Parse(
+                ContextMessage::GenreInvalid {
+                    genre: genre.to_string(),
+                    reason: reason.to_string(),
+                }
+                .to_string(),
+            )
+        };
         if !above_zero(self.min_score) {
-            return Err(fail("`min_score` must be greater than 0"));
+            return Err(fail(ContextMessage::GenreMinScoreZero));
         }
         if self.signals.len() < MIN_SIGNALS {
-            return Err(fail("`detect.signals` needs at least one signal"));
+            return Err(fail(ContextMessage::GenreSignalsMissing));
         }
         for s in &self.signals {
             if !above_zero(s.weight) {
-                return Err(fail("signal weight must be greater than 0"));
+                return Err(fail(ContextMessage::GenreSignalWeightZero));
             }
             let (own, others) = s.fields();
             if !own {
-                return Err(fail(&format!(
-                    "a `{}` signal is missing its field",
-                    s.kind.as_str()
-                )));
+                return Err(fail(ContextMessage::GenreSignalFieldMissing {
+                    kind: s.kind.as_str().to_string(),
+                }));
             }
             if let Some(name) = others {
-                return Err(fail(&format!(
-                    "a `{}` signal does not take `{name}`",
-                    s.kind.as_str()
-                )));
+                return Err(fail(ContextMessage::GenreSignalFieldUnexpected {
+                    kind: s.kind.as_str().to_string(),
+                    name: name.to_string(),
+                }));
             }
             if [&s.glob, &s.key, &s.pattern]
                 .into_iter()
                 .flatten()
                 .any(|s| !has_min_length(s))
             {
-                return Err(fail("signal fields need at least one character"));
+                return Err(fail(ContextMessage::GenreSignalFieldEmpty));
             }
         }
         Ok(())
@@ -660,7 +686,12 @@ impl GenreRegistry {
     /// then, and no qualified reference resolves in it.
     pub fn in_pack(mut self, pack: &str) -> Result<Self, Error> {
         if !is_slug(pack) {
-            return Err(Error::Parse(format!("`{pack}` is not a plugin id")));
+            return Err(Error::Parse(
+                ContextMessage::PluginIdInvalid {
+                    pack: pack.to_string(),
+                }
+                .to_string(),
+            ));
         }
         self.label = Some(pack.to_string());
         Ok(self)
@@ -672,15 +703,23 @@ impl GenreRegistry {
         for s in &specs {
             s.validate()?;
             if !seen.insert(s.id.clone()) {
-                return Err(Error::Parse(format!("genre `{}` is defined twice", s.id)));
+                return Err(Error::Parse(
+                    ContextMessage::GenreDefinedTwice {
+                        genre: s.id.clone(),
+                    }
+                    .to_string(),
+                ));
             }
         }
         for s in &specs {
             if let Some(p) = s.extends.iter().find(|r| !seen.contains(ref_name(r))) {
-                return Err(Error::Parse(format!(
-                    "genre `{}` extends unknown genre `{p}`",
-                    s.id
-                )));
+                return Err(Error::Parse(
+                    ContextMessage::GenreExtendsUnknown {
+                        genre: s.id.clone(),
+                        parent: p.clone(),
+                    }
+                    .to_string(),
+                ));
             }
         }
         let genres = specs
@@ -760,10 +799,13 @@ impl GenreRegistry {
         for mut genre in genres {
             let pack = genre.pack.clone().unwrap_or_default();
             if !seen.insert((pack.clone(), genre.spec.id.clone())) {
-                return Err(Error::Parse(format!(
-                    "genre `{}` is defined twice in plugin `{pack}`",
-                    genre.spec.id
-                )));
+                return Err(Error::Parse(
+                    ContextMessage::GenreDefinedTwiceInPlugin {
+                        genre: genre.spec.id.clone(),
+                        pack,
+                    }
+                    .to_string(),
+                ));
             }
             if bare == Some(pack.as_str()) {
                 genre.key.clone_from(&genre.spec.id);
@@ -784,10 +826,13 @@ impl GenreRegistry {
                 .iter()
                 .find(|r| reg.find(g.pack.as_deref(), r).is_none())
             {
-                return Err(Error::Parse(format!(
-                    "genre `{}` extends unknown genre `{p}`",
-                    g.key
-                )));
+                return Err(Error::Parse(
+                    ContextMessage::GenreExtendsUnknown {
+                        genre: g.key.clone(),
+                        parent: p.clone(),
+                    }
+                    .to_string(),
+                ));
             }
             reg.chain_genres(g.pack.as_deref(), &g.key)?;
         }
@@ -828,9 +873,13 @@ impl GenreRegistry {
             .key
             .clone();
         if let Some(t) = tags.iter().find(|t| !is_slug(t)) {
-            return Err(Error::Parse(format!(
-                "genre `{genre}`: `{t}` is not a context tag (lowercase kebab-case)"
-            )));
+            return Err(Error::Parse(
+                ContextMessage::GenreContextTagInvalid {
+                    genre: genre.to_string(),
+                    tag: t.to_string(),
+                }
+                .to_string(),
+            ));
         }
         // The tags belong to the resolved genre, so a qualified and a bare reference agree.
         self.contexts
@@ -924,10 +973,12 @@ impl GenreRegistry {
             .find(from, id)
             .ok_or_else(|| Error::UnknownGenre(id.to_string()))?;
         if path.contains(&g.key) {
-            return Err(Error::Parse(format!(
-                "genre `{}` has an `extends` cycle",
-                g.spec.id
-            )));
+            return Err(Error::Parse(
+                ContextMessage::GenreExtendsCycle {
+                    genre: g.spec.id.clone(),
+                }
+                .to_string(),
+            ));
         }
         if out.iter().any(|s| s.key == g.key) {
             return Ok(());
@@ -1049,13 +1100,21 @@ impl GenreRegistry {
                     path: doc.path().to_string(),
                 });
             }
-            let mut result = explicit(id, "front-matter", format!("`genre: {id}`"))?;
+            let mut result = explicit(
+                id,
+                "front-matter",
+                ContextMessage::ReasonFrontMatter { id: id.to_string() }.to_string(),
+            )?;
             let key = |name: &str| self.key(name).map(str::to_owned);
             if let Some((i, a)) = assigned.filter(|(_, a)| key(&a.genre) != Some(result.id.clone()))
             {
                 result.reasons.push(Reason {
                     signal: "path-glob".to_string(),
-                    detail: format!("`[[genres]]` block {i} matches `{rel}`"),
+                    detail: ContextMessage::ReasonPathGlob {
+                        index: i,
+                        rel: rel.to_string(),
+                    }
+                    .to_string(),
                 });
                 result.assigned = Some(key(&a.genre).unwrap_or_else(|| a.genre.clone()));
             }
@@ -1065,7 +1124,11 @@ impl GenreRegistry {
             return explicit(
                 &a.genre,
                 "path-glob",
-                format!("`[[genres]]` block {i} matches `{rel}`"),
+                ContextMessage::ReasonPathGlob {
+                    index: i,
+                    rel: rel.to_string(),
+                }
+                .to_string(),
             );
         }
         let mut best: Option<&(&Genre, f64, Vec<Reason>)> = None;
@@ -1252,7 +1315,9 @@ fn compile_checked(
 ) -> Result<CompiledGenre, Error> {
     spec.validate()?;
     if !is_slug(&pack) {
-        return Err(Error::Parse(format!("`{pack}` is not a plugin id")));
+        return Err(Error::Parse(
+            ContextMessage::PluginIdInvalid { pack: pack.clone() }.to_string(),
+        ));
     }
     compile_in(Some(pack), spec, budget).map(CompiledGenre)
 }

@@ -10,6 +10,7 @@ use serde::de::{self, IgnoredAny, MapAccess, Visitor};
 use slopvac_model::SchemaVersion;
 
 use crate::Error;
+use crate::messages::ContextMessage;
 
 /// The only `schema_version` of a genre file this crate reads: the one `slopvac-model` holds
 /// in `SchemaVersion::VALUE`, which the schema states too.
@@ -31,13 +32,15 @@ impl<'de> Deserialize<'de> for Extensions {
             type Value = Extensions;
 
             fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("only known keys and keys that start with `x-`")
+                f.write_str(&ContextMessage::ExtensionsExpected.to_string())
             }
 
             fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Extensions, A::Error> {
                 while let Some(key) = map.next_key::<String>()? {
                     if !key.starts_with("x-") {
-                        return Err(de::Error::custom(format!("unknown field `{key}`")));
+                        return Err(de::Error::custom(
+                            ContextMessage::UnknownField { key }.to_string(),
+                        ));
                     }
                     map.next_value::<IgnoredAny>()?;
                 }
@@ -62,9 +65,14 @@ pub(crate) fn check_schema_version(what: &str, v: u32, expected: u32) -> Result<
     if v == expected {
         Ok(())
     } else {
-        Err(Error::Parse(format!(
-            "{what}: schema_version is {v}, expected {expected}"
-        )))
+        Err(Error::Parse(
+            ContextMessage::SchemaVersionMismatch {
+                what: what.to_string(),
+                found: u64::from(v),
+                expected: u64::from(expected),
+            }
+            .to_string(),
+        ))
     }
 }
 
@@ -105,7 +113,12 @@ where
         type Value = T;
 
         fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "one of {:?}", self.names)
+            f.write_str(
+                &ContextMessage::OneOfNames {
+                    names: format!("{:?}", self.names),
+                }
+                .to_string(),
+            )
         }
 
         fn visit_enum<A: de::EnumAccess<'de>>(self, data: A) -> Result<T, A::Error> {
