@@ -1078,7 +1078,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:\\b(?:does|did)\\s+not\\s+pin\\b|(?<!^)(?<!\\n)(?<!^[-*+>]\\s)(?<![.!?:;,]\\s)(?<![.!?:;,])(?<!please\\s)(?<!then\\s)(?<!and\\s)(?<!also\\s)(?<!always\\s)(?<!but\\s)\\bdo\\s+not\\s+pin\\b|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+pinned\\b|\\boutside\\s+(?:the\\s+)?(?:scope|tooling|coverage|repository|contract|matrix|current\\s+run)\\b|\\bexcluded\\s+from\\s+this\\s+(?:review|scope|run|release)\\b|(?:(?<=^)|(?<=^[-*+>]\\s)|(?<=^\\*\\*)|(?<=^[-*+]\\s\\*\\*)|(?<=\\|)|(?<=\\|\\s)|(?<=\\|\\s\\*\\*)|(?<=\\|\\*\\*))(?:excluded|not\\s+included|out\\s+of\\s+scope)\\b(?=\\s*(?:[:|*—-]|$)|(?:\\s+[\\w-]+){1,6}\\s*:)|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+included\\b|\\brecorded\\s+elsewhere\\b)(?![^\\n.!?]*(?:\\b(?:must|shall|should)\\b|\\b(?:is|are|be)\\s+required\\b|[:;,]\\s*(?:(?:please|then|and|also|always|but)\\s+)*(?:do\\s+not|don't|never)\\b))",
+        "pattern": "(?:\\b(?:does|did)\\s+not\\s+pin\\b(?!,)|(?<!^)(?<!\\n)(?<!^[-*+>]\\s)(?<![.!?:;,]\\s)(?<![.!?:;,])(?<!please\\s)(?<!then\\s)(?<!and\\s)(?<!also\\s)(?<!always\\s)(?<!but\\s)\\bdo\\s+not\\s+pin\\b|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+pinned\\b|\\boutside\\s+(?:the\\s+)?(?:scope|tooling|coverage|repository|contract|matrix|current\\s+run)\\b|\\bexcluded\\s+from\\s+this\\s+(?:review|scope|run|release)\\b|(?:(?<=^)|(?<=^[-*+>]\\s)|(?<=^\\*\\*)|(?<=^[-*+]\\s\\*\\*)|(?<=\\|)|(?<=\\|\\s)|(?<=\\|\\s\\*\\*)|(?<=\\|\\*\\*))(?:excluded|not\\s+included|out\\s+of\\s+scope)\\b(?!\\s*:\\s*$)(?=\\s*(?:[:|*—-]|$)|(?:\\s+[\\w-]+){1,6}\\s*:)|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+included\\b|\\brecorded\\s+elsewhere\\b)(?![^\\n.!?]*(?:\\b(?:must|shall|should)\\b|\\b(?:is|are|be)\\s+required\\b|[:;,]\\s*(?:(?:please|then|and|also|always|but)\\s+)*(?:do\\s+not|don't|never)\\b))",
         "ignore_case": true
       },
       "exceptions": [
@@ -1103,6 +1103,14 @@
         {
           "bad": "Retries are outside the scope of this client.",
           "good": "A failed call returns its error at once. Wrap the call to retry it."
+        },
+        {
+          "bad": "The key does not pin the signer.",
+          "good": "A key that the trust store does not pin, gives `signature-invalid`."
+        },
+        {
+          "bad": "Out of scope: browser checks and visual polish.",
+          "good": "Browser checks and visual polish need a person. Run the smoke command before release."
         }
       ],
       "fix": "State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.",
@@ -1114,7 +1122,8 @@
       },
       "contexts": {
         "skip": [
-          "out-of-scope"
+          "out-of-scope",
+          "expectation"
         ]
       }
     },
