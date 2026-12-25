@@ -544,17 +544,19 @@ mod unix {
             .is_ok_and(|s| s.success())
     }
 
+    /// The ACL is read through the descriptor, so a name that `ls` would print unescaped
+    /// no longer matters: the file is fixed like any other.
     #[cfg(target_os = "macos")]
     #[test]
-    fn a_path_with_a_newline_is_refused_because_its_acl_cannot_be_read_safely() {
+    fn a_path_with_a_newline_has_its_acl_read_through_the_descriptor() {
         let root = tempfile::tempdir().unwrap();
         let name = "doc\nnote.md";
         let path = root.path().join(name);
         std::fs::write(&path, DOC).unwrap();
         let out = run(root.path(), name, false);
-        assert_eq!(refused(&out), Refusal::AclPresent);
-        assert_eq!(read(&path), DOC);
-        assert_eq!(names(root.path()), [name], "nothing was staged");
+        assert!(done(out).written);
+        assert_eq!(read(&path), FIXED);
+        assert_eq!(names(root.path()), [name], "no temp file is left");
     }
 
     #[cfg(target_os = "macos")]
