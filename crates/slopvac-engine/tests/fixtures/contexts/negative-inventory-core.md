@@ -51,3 +51,20 @@ Excluded from verification: accessibility checks.
 
 <!-- silent: the rewrite of a former rule example -->
 Excluded: clients MUST NOT access telemetry.
+
+<!-- silent: fp, a test-scope note under an Expect label (expectation skip) -->
+**Expect (negative):** the preview posts nothing. The step does not pin the text that fills an empty section of the body.
+
+<!-- fires: tp, the same note outside an expectation -->
+The step does not pin the text that fills an empty section of the body.
+
+<!-- silent: fp, a relative clause that closes with a comma -->
+A key that the trust store does not pin, gives signature-invalid.
+
+<!-- silent: fp, a bare label that opens a list -->
+Out of scope:
+
+- Deliberate tampering by a same-user attacker.
+
+<!-- fires: tp, a label with the inventory on the same line -->
+Out of scope: browser checks and visual polish.
