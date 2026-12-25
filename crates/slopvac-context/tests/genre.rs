@@ -131,7 +131,10 @@ fn a_madr_document_needs_a_record_path_or_a_numbered_file_name() {
 
 #[test]
 fn a_log4brains_document_is_a_decision_record() {
-    assert_eq!(resolve("20201010-choice.md", LOG4BRAINS).id, "decision-record");
+    assert_eq!(
+        resolve("20201010-choice.md", LOG4BRAINS).id,
+        "decision-record"
+    );
     assert_eq!(
         resolve("docs/adr/20201010-choice.md", LOG4BRAINS).id,
         "decision-record"
