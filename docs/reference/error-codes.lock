@@ -1072,6 +1072,7 @@ migrate-parse-failed text
 migrate-parser-failed text
 migrate-path-reason text
 migrate-path-too-large text
+migrate-place-cache-directory text
 migrate-place-top-level text
 migrate-reason-blocklist-category-no-severity-over-rule text
 migrate-reason-blocklist-category-over-off text

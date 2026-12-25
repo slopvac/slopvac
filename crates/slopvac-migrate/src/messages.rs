@@ -602,6 +602,10 @@ pub(crate) enum MigratePhrase {
     #[code("migrate-help-about")]
     #[text("Migrate a 2.x project to 3.0: config, inline directives and steering blocks")]
     HelpAbout,
+    /// The place label of the per-user cache directory, for `io_failed`.
+    #[code("migrate-place-cache-directory")]
+    #[text("cache directory")]
+    PlaceCacheDirectory,
     /// Long command help for `migrate`.
     #[code("migrate-help-long-about")]
     #[text(
@@ -972,6 +976,12 @@ pub fn io_failed(place: &str, reason: &str) -> (&'static str, String) {
         reason: reason.to_owned(),
     };
     (message.code(), slopvac_messages::render(&message))
+}
+
+/// The place label of the per-user cache directory, as `io_failed` takes it.
+#[must_use]
+pub fn cache_directory_place() -> &'static str {
+    MigratePhrase::PlaceCacheDirectory.as_static()
 }
 
 /// The lint failure for a comparison whose root config lists synced plugins, which the
