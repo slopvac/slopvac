@@ -50,12 +50,21 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 def read_pin(path: Path = PIN) -> str:
     """The digest in the pin file, which must hold exactly one digest line and nothing else."""
     try:
-        text = path.read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as error:
+        data = path.read_bytes()
+    except OSError as error:
         sys.exit(f"cannot read the trust pin {path.name}: {error.__class__.__name__}")
+    return parse_pin(data, path.name)
+
+
+def parse_pin(data: bytes, name: str = PIN.name) -> str:
+    """The digest in the bytes of a pin file named `name`; exits on any other content."""
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        sys.exit(f"cannot read the trust pin {name}: {error.__class__.__name__}")
     line = text.removesuffix("\n")
     if not DIGEST.fullmatch(line):
-        sys.exit(f"{path.name} must hold exactly one sha256:<64 lowercase hex> line")
+        sys.exit(f"{name} must hold exactly one sha256:<64 lowercase hex> line")
     return line
 
 

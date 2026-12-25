@@ -53,13 +53,14 @@ repos:
       - id: release-trust-pin
         name: release trust-pin refresh
         entry: >-
-          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider
-          tests/test_release_trust_pin.py
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 --with jsonschema==4.26.0 pytest
+          -p no:cacheprovider tests/test_release_trust_pin.py
         language: system
         pass_filenames: false
         files: >-
-          (?x)^(\.github/workflows/release-please\.yml
-          |scripts/ci/(release_trust_pin|terms_trust)\.py|tests/test_release_trust_pin\.py)$
+          (?x)^(\.github/workflows/release-please\.yml|schemas/v3/[^/]+\.schema\.json
+          |scripts/ci/(release_trust_pin\.py(\.lock)?|terms_trust\.py)
+          |tests/(test_release_trust_pin|workflow_expr)\.py)$
       # The offline snapshot-tier assertions: a heavy.yml or nextest.toml change that drops a
       # snapshot reader from `--unreferenced=reject`, or moves the tier off the docutils leg, is
       # caught before the push. They read parsed YAML and TOML only, so no build runs.

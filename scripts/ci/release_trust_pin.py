@@ -1,4 +1,11 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["jsonschema==4.26.0"]
+#
+# [tool.uv]
+# exclude-newer = "2026-12-21T00:00:00Z"
+# ///
 """Select the release PRs whose trust pin may be stale, and publish a rebuilt pin to them.
 
 The `trust-pin-*` jobs of `.github/workflows/release-please.yml` call this script. A release PR
@@ -6,14 +13,18 @@ that edits `plugins/terms` changes the trust pin the prose gate reads (`.slopvac
 `scripts/ci/terms_trust.py`), so each such PR needs both pin files regenerated on its branch.
 
 * `select` lists every open release PR that the release app authored on this repository and
-  whose diff touches `plugins/terms/`. It reads the live PR list, not the `pr` output of the
+  whose diff touches `plugins/terms/`, and leaves out a head that an earlier run already
+  verified: one with a successful `trust-pin-publish <sha>` job in a completed run of this
+  workflow on `main`. It reads the live PR list, not the `pr` output of the
   release-please action, which holds only the first of several PRs and is empty on a run that
   changed no release notes. So a later dispatch also repairs a PR whose earlier refresh failed.
 * `verify` runs in a fresh job, with trusted code from the workflow's own commit and a
-  read-only token. It validates the two files that the build job produced, and refuses a PR
+  read-only token. It validates the two files that the build job produced, the lock against
+  `schemas/v3/plugins-lock.schema.json` of that commit, and refuses a PR
   that is no longer open, no longer the app's, or whose head moved after selection.
 * `publish` runs next in that job, with the release-app token. It validates the files again,
-  refuses a branch whose head is not the selected SHA, and commits only the two files through
+  refuses a branch whose head is not the selected SHA, and commits the files that differ from
+  the head, or are missing from it, through
   `createCommitOnBranch` with `expectedHeadOid` set to that SHA. A branch that moves between
   the check and the write makes GitHub refuse the commit, so nothing lands.
 
@@ -22,7 +33,8 @@ Usage: release_trust_pin.py select --repo OWNER/NAME --bot LOGIN
                                    --sha SHA --dir DIR
        release_trust_pin.py publish --repo OWNER/NAME --branch B --sha SHA --dir DIR
 Each calls `gh api` with the token in `GH_TOKEN`. `select` prints a JSON list of
-`{"number", "branch", "sha"}` objects on one line.
+`{"number", "branch", "sha"}` objects on one line. `verify` and `publish` need `jsonschema`:
+run them as `uv run --locked --script`, which installs it from `release_trust_pin.py.lock`.
 """
 
 from __future__ import annotations
@@ -30,7 +42,9 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import re
+import stat
 import subprocess
 import sys
 import tomllib
@@ -41,6 +55,10 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import terms_trust
 
+ROOT = Path(__file__).resolve().parents[2]
+SCHEMAS = ROOT / "schemas" / "v3"
+LOCK_SCHEMA = "plugins-lock.schema.json"
+
 BRANCH_PREFIX = "release-please--branches--main--"
 WATCHED = "plugins/terms/"
 PIN = ".slopvac/ci-trust.txt"
@@ -49,6 +67,11 @@ FILES = {"ci-trust.txt": PIN, "plugins.lock": LOCK}
 MAX_BYTES = 64 * 1024
 SHA = re.compile(r"[0-9a-f]{40}")
 HEADLINE = "chore: regenerate the terms trust pin"
+# The publish job's name, `trust-pin-publish ${{ matrix.pr.sha }}`, records the head it verified.
+WORKFLOW = ".github/workflows/release-please.yml"
+PUBLISH_JOB = re.compile(r"trust-pin-publish ([0-9a-f]{40})")
+RECENT_RUNS = 20
+STATUS_LINE = re.compile(r"HTTP/[0-9.]+ ([0-9]{3})")
 MUTATION = (
     "mutation($input: CreateCommitOnBranchInput!) "
     "{ createCommitOnBranch(input: $input) { commit { oid } } }"
@@ -57,20 +80,34 @@ MUTATION = (
 Api = Callable[..., Any]
 
 
-def gh_api(path: str, *, paginate: bool = False, body: dict | None = None) -> Any:
-    """One `gh api` call; `paginate` merges the pages of a list endpoint into one list."""
+def gh_api(path: str, *, paginate: bool = False, body: dict | None = None,
+           missing_ok: bool = False) -> Any:
+    """One `gh api` call; `paginate` merges the pages of a list endpoint into one list.
+
+    With `missing_ok`, a response whose HTTP status is 404 gives None. The status comes from
+    the status line that `--include` prints, not from the error text; any other failure exits.
+    """
     args = ["gh", "api", path]
     if paginate:
         args += ["--paginate", "--slurp"]
+    if missing_ok:
+        args += ["--include"]
     if body is not None:
         args += ["--input", "-"]
     done = subprocess.run(
         args, input=json.dumps(body) if body is not None else None,
         capture_output=True, text=True, check=False,
     )
+    stdout = done.stdout
+    if missing_ok:
+        parts = re.split(r"\r?\n\r?\n", stdout, maxsplit=1)
+        status = STATUS_LINE.match(parts[0])
+        if status and status.group(1) == "404":
+            return None
+        stdout = parts[1] if len(parts) == 2 else ""
     if done.returncode != 0:
         sys.exit(f"gh api {path} failed ({done.returncode}): {done.stderr.strip()}")
-    data = json.loads(done.stdout)
+    data = json.loads(stdout)
     if paginate:
         return [item for page in data for item in page]
     return data
@@ -89,14 +126,45 @@ def release_pr(pr: dict, repo: str, bot: str) -> bool:
     )
 
 
+def verified_heads(repo: str, api: Api) -> set[str]:
+    """The heads a successful publish job verified, in recent completed runs on `main`.
+
+    Only a run of this workflow file, from a push or a dispatch on this repository's `main`,
+    counts: a pull request or another branch cannot run that workflow file's code there.
+    """
+    runs = api(f"repos/{repo}/actions/workflows/release-please.yml/runs"
+               f"?branch=main&status=completed&per_page={RECENT_RUNS}")["workflow_runs"]
+    heads = set()
+    for run in runs:
+        if not (
+            run.get("event") in ("push", "workflow_dispatch")
+            and run.get("head_branch") == "main"
+            and run.get("path") == WORKFLOW
+            and (run.get("repository") or {}).get("full_name") == repo
+            and (run.get("head_repository") or {}).get("full_name") == repo
+        ):
+            continue
+        for job in api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]:
+            name = PUBLISH_JOB.fullmatch(str(job.get("name", "")))
+            if name and job.get("conclusion") == "success":
+                heads.add(name.group(1))
+    return heads
+
+
 def select(repo: str, bot: str, api: Api = gh_api) -> list[dict]:
-    """Every open release PR of the app whose diff touches `plugins/terms/`, in PR order."""
+    """Every open release PR of the app whose diff touches `plugins/terms/` and whose head no
+    earlier run verified, in PR order."""
     chosen = []
+    verified = None
     for pr in api(f"repos/{repo}/pulls?state=open&base=main&per_page=100", paginate=True):
         if not release_pr(pr, repo, bot):
             continue
         files = api(f"repos/{repo}/pulls/{pr['number']}/files?per_page=100", paginate=True)
-        if any(str(f.get("filename", "")).startswith(WATCHED) for f in files):
+        if not any(str(f.get("filename", "")).startswith(WATCHED) for f in files):
+            continue
+        if verified is None:
+            verified = verified_heads(repo, api)
+        if pr["head"]["sha"] not in verified:
             head = pr["head"]
             chosen.append({"number": pr["number"], "branch": head["ref"], "sha": head["sha"]})
     return chosen
@@ -118,19 +186,44 @@ def validated(directory: Path) -> dict[str, bytes]:
     entries = sorted(p.name for p in directory.iterdir())
     if entries != sorted(FILES):
         sys.exit(f"the build artifact holds {entries}, expected exactly {sorted(FILES)}")
-    files = {}
-    for name, path in FILES.items():
-        source = directory / name
-        if source.is_symlink() or not source.is_file():
-            sys.exit(f"{name} in the build artifact is not a regular file")
-        data = source.read_bytes()
-        if len(data) > MAX_BYTES:
-            sys.exit(f"{name} in the build artifact exceeds {MAX_BYTES} bytes")
-        files[path] = data
-    pin = terms_trust.read_pin(directory / "ci-trust.txt")
+    files = {path: capped(directory / name) for name, path in FILES.items()}
+    pin = terms_trust.parse_pin(files[PIN], "ci-trust.txt")
     if terms_trust.trust_hash(lock_digest(files[LOCK])) != pin:
         sys.exit("the trust pin does not match the lock digest of the terms plugin")
     return files
+
+
+def capped(source: Path) -> bytes:
+    """The bytes of the regular file `source`, read no further than `MAX_BYTES` + 1."""
+    try:
+        handle = open(source, "rb", opener=lambda p, f: os.open(p, f | os.O_NOFOLLOW))
+    except OSError:
+        sys.exit(f"{source.name} in the build artifact is not a regular file")
+    with handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            sys.exit(f"{source.name} in the build artifact is not a regular file")
+        data = handle.read(MAX_BYTES + 1)
+    if len(data) > MAX_BYTES:
+        sys.exit(f"{source.name} in the build artifact exceeds {MAX_BYTES} bytes")
+    return data
+
+
+def schema_error(lock: dict) -> str | None:
+    """Where `lock` breaks `plugins-lock.schema.json`, read from this script's own commit."""
+    from jsonschema import Draft202012Validator
+    from referencing import Registry, Resource
+    from referencing.jsonschema import DRAFT202012
+
+    docs = [json.loads(p.read_text()) for p in sorted(SCHEMAS.glob("*.schema.json"))]
+    registry = Registry().with_resources(
+        [(doc["$id"], Resource.from_contents(doc, DRAFT202012)) for doc in docs])
+    schema = json.loads((SCHEMAS / LOCK_SCHEMA).read_text())
+    errors = sorted(Draft202012Validator(schema, registry=registry).iter_errors(lock),
+                    key=lambda e: [str(p) for p in e.absolute_path])
+    if not errors:
+        return None
+    first = errors[0]
+    return f"/{'/'.join(str(p) for p in first.absolute_path)} fails `{first.validator}`"
 
 
 def lock_digest(data: bytes) -> str:
@@ -139,6 +232,9 @@ def lock_digest(data: bytes) -> str:
         lock = tomllib.loads(data.decode("utf-8"))
     except (UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         sys.exit(f"plugins.lock does not parse: {error.__class__.__name__}")
+    where = schema_error(lock)
+    if where:
+        sys.exit(f"plugins.lock does not match schemas/v3/{LOCK_SCHEMA} at {where}")
     plugins = lock.get("plugins")
     if not isinstance(plugins, list) or len(plugins) != 1 or not isinstance(plugins[0], dict):
         sys.exit("plugins.lock must lock exactly one plugin")
@@ -151,9 +247,13 @@ def lock_digest(data: bytes) -> str:
     return digest
 
 
-def current(repo: str, sha: str, path: str, api: Api) -> bytes:
-    """The bytes of `path` at commit `sha`."""
-    data = api(f"repos/{repo}/contents/{path}?ref={sha}")
+def current(repo: str, sha: str, path: str, api: Api) -> bytes | None:
+    """The bytes of `path` at commit `sha`, or None when GitHub answers 404 for it there."""
+    data = api(f"repos/{repo}/contents/{path}?ref={sha}", missing_ok=True)
+    if data is None:
+        return None
+    if not isinstance(data, dict) or data.get("type") != "file" or data.get("encoding") != "base64":
+        sys.exit(f"{path} at {sha} is not a file that the contents API returns whole")
     return base64.b64decode(data["content"])
 
 
@@ -188,10 +288,12 @@ def publish(args: argparse.Namespace, api: Api = gh_api) -> str:
     head = api(f"repos/{args.repo}/git/ref/heads/{args.branch}")["object"]["sha"]
     if head != args.sha:
         sys.exit(f"refusing to publish: {args.branch} moved from {args.sha} to {head}")
-    if all(current(args.repo, args.sha, path, api) == data for path, data in files.items()):
+    stale = {path: data for path, data in files.items()
+             if current(args.repo, args.sha, path, api) != data}
+    if not stale:
         return "current"
     body = {"query": MUTATION, "variables": {"input": commit_input(
-        args.repo, args.branch, args.sha, files)}}
+        args.repo, args.branch, args.sha, stale)}}
     answer = api("graphql", body=body)
     if answer.get("errors") or not (answer.get("data") or {}).get("createCommitOnBranch"):
         sys.exit(f"GitHub refused the commit to {args.branch}: {answer.get('errors')}")

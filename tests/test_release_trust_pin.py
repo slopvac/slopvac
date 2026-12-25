@@ -79,18 +79,26 @@ def pin_file(tree: str) -> bytes:
 
 
 class FakeApi:
-    """The GitHub API calls of the script, answered from fixed data, with every call kept."""
+    """The GitHub API calls of the script, answered from fixed data, with every call kept.
+
+    A path in `contents` that is absent answers like `gh_api` does on a 404: None when the
+    caller passed `missing_ok`, else an exit. A path in `failures` exits on any call.
+    """
 
     def __init__(self, prs: list[dict], files: dict[int, list[str]], *, heads=None,
-                 contents=None, graphql=None):
+                 contents=None, graphql=None, runs=None, run_jobs=None, failures=()):
         self.prs = prs
         self.files = files
         self.heads = heads or {}
         self.contents = contents or {}
         self.graphql = graphql
+        self.runs = runs or []
+        self.run_jobs = run_jobs or {}
+        self.failures = set(failures)
         self.mutations: list[dict] = []
 
-    def __call__(self, path: str, *, paginate: bool = False, body: dict | None = None):
+    def __call__(self, path: str, *, paginate: bool = False, body: dict | None = None,
+                 missing_ok: bool = False):
         if path == "graphql":
             assert body is not None
             self.mutations.append(body["variables"]["input"])
@@ -100,11 +108,22 @@ class FakeApi:
         if "/files?" in path:
             number = int(path.split("/pulls/")[1].split("/")[0])
             return [{"filename": name} for name in self.files[number]]
+        if "/actions/workflows/release-please.yml/runs?" in path:
+            return {"workflow_runs": self.runs}
+        if "/actions/runs/" in path:
+            return {"jobs": self.run_jobs[int(path.split("/actions/runs/")[1].split("/")[0])]}
         if "/git/ref/heads/" in path:
             return {"object": {"sha": self.heads[path.split("/git/ref/heads/")[1]]}}
         if "/contents/" in path:
             name = path.split("/contents/")[1].split("?")[0]
-            return {"content": base64.b64encode(self.contents[name]).decode()}
+            if name in self.failures:
+                raise SystemExit(f"gh api {path} failed: HTTP 502")
+            if name not in self.contents:
+                if missing_ok:
+                    return None
+                raise SystemExit(f"gh api {path} failed: HTTP 404")
+            return {"type": "file", "encoding": "base64",
+                    "content": base64.b64encode(self.contents[name]).decode()}
         number = int(path.rsplit("/", 1)[1])
         return next(p for p in self.prs if p["number"] == number)
 
@@ -216,7 +235,11 @@ def test_the_publish_job_runs_only_the_workflow_commit_and_no_build():
     checkouts = [s for s in publish["steps"] if str(s.get("uses", "")).startswith(CHECKOUT)]
     assert [s["with"] for s in checkouts] == [{"persist-credentials": False}]
     runs = [s["run"] for s in publish["steps"] if "run" in s]
-    assert runs and all(r.lstrip().startswith("python3 scripts/ci/release_trust_pin.py") for r in runs)
+    assert runs and all(
+        r.lstrip().startswith("uv run --locked --script scripts/ci/release_trust_pin.py ")
+        for r in runs)
+    uv = step(publish, "Install uv")
+    assert uv["with"] == {"version": "0.14.0", "enable-cache": False}
 
 
 def test_the_publish_job_verifies_before_it_mints_and_writes_only_contents():
@@ -242,7 +265,7 @@ def test_the_terms_branch_gets_both_files_at_the_selected_head(artifact):
     assert mutation["branch"] == {"repositoryNameWithOwner": REPO, "branchName": TERMS_BRANCH}
     assert mutation["expectedHeadOid"] == TERMS_SHA
     added = {a["path"]: base64.b64decode(a["contents"]) for a in mutation["fileChanges"]["additions"]}
-    assert added == {pin.PIN: pin_file(TREE), pin.LOCK: lock(TREE)}
+    assert added == {".slopvac/ci-trust.txt": pin_file(TREE), ".slopvac/plugins.lock": lock(TREE)}
     assert set(mutation["fileChanges"]) == {"additions"}
 
 
@@ -312,3 +335,203 @@ def test_a_damaged_artifact_publishes_nothing(artifact, damage):
     with pytest.raises(SystemExit):
         pin.publish(args(artifact), api)
     assert api.mutations == []
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        pytest.param(lambda text: text.replace("schema_version = 3", "schema_version = true"),
+                     id="schema-version-true"),
+        pytest.param(lambda text: text.replace('kind = "data"\n', ""), id="no-kind"),
+    ],
+)
+def test_a_lock_outside_the_schema_publishes_nothing_even_with_a_matching_pin(artifact, damage):
+    (artifact / "plugins.lock").write_text(damage(lock(TREE).decode()))
+    api = release_prs()
+    with pytest.raises(SystemExit, match="plugins-lock.schema.json"):
+        pin.verify(args(artifact), api)
+    with pytest.raises(SystemExit, match="plugins-lock.schema.json"):
+        pin.publish(args(artifact), api)
+    assert api.mutations == []
+
+
+# The size cap.
+
+
+def largest(artifact: Path) -> int:
+    return max(len((artifact / name).read_bytes()) for name in ("ci-trust.txt", "plugins.lock"))
+
+
+def test_an_artifact_file_at_the_size_cap_is_accepted(artifact, monkeypatch):
+    monkeypatch.setattr(pin, "MAX_BYTES", largest(artifact))
+    assert set(pin.validated(artifact)) == {".slopvac/ci-trust.txt", ".slopvac/plugins.lock"}
+
+
+def test_an_artifact_file_one_byte_over_the_size_cap_publishes_nothing(artifact, monkeypatch):
+    monkeypatch.setattr(pin, "MAX_BYTES", largest(artifact) - 1)
+    api = release_prs()
+    with pytest.raises(SystemExit, match="exceeds"):
+        pin.publish(args(artifact), api)
+    assert api.mutations == []
+
+
+def test_each_artifact_file_is_read_once_and_no_further_than_the_cap(artifact, monkeypatch):
+    # Every way the script could read an artifact file is recorded: the builtin `open` and
+    # the `Path` readers. Each recorded read names the size it asked for, None for all of it.
+    reads: list[tuple[str, int | None]] = []
+
+    class Recorder:
+        def __init__(self, handle, name):
+            self.handle, self.name = handle, name
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self.handle.close()
+
+        def fileno(self):
+            return self.handle.fileno()
+
+        def read(self, size=None):
+            reads.append((self.name, size))
+            return self.handle.read(size)
+
+    def recorded(opener):
+        def wrapper(file, mode="r", *a, **k):
+            handle = opener(file, mode, *a, **k)
+            if Path(file).parent == artifact and "r" in mode:
+                return Recorder(handle, Path(file).name)
+            return handle
+        return wrapper
+
+    def read_bytes(self):
+        with recorded(Path.open)(self, "rb") as handle:
+            return handle.read()
+
+    monkeypatch.setattr(pin, "open", recorded(open), raising=False)
+    monkeypatch.setattr(Path, "open", recorded(Path.open))
+    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    monkeypatch.setattr(pin, "MAX_BYTES", 8)
+    (artifact / "plugins.lock").write_bytes(lock(TREE) * 100)
+    with pytest.raises(SystemExit, match="exceeds"):
+        pin.validated(artifact)
+    assert reads and all(size == 9 for _, size in reads)
+    monkeypatch.setattr(pin, "MAX_BYTES", 64 * 1024)
+    (artifact / "plugins.lock").write_bytes(lock(TREE))
+    reads.clear()
+    pin.validated(artifact)
+    assert sorted(reads) == [("ci-trust.txt", 64 * 1024 + 1), ("plugins.lock", 64 * 1024 + 1)]
+
+
+# A pin file missing from the release head.
+
+
+def test_a_missing_pin_file_is_created_and_its_current_sibling_left_alone(artifact):
+    api = release_prs()
+    api.contents = {".slopvac/ci-trust.txt": pin_file(TREE)}  # the lock is absent at the head
+    assert pin.publish(args(artifact), api).startswith("committed")
+    [mutation] = api.mutations
+    added = {a["path"]: base64.b64decode(a["contents"]) for a in mutation["fileChanges"]["additions"]}
+    assert added == {".slopvac/plugins.lock": lock(TREE)}
+
+
+def test_a_failed_file_lookup_other_than_a_404_publishes_nothing(artifact):
+    api = release_prs()
+    api.failures = {".slopvac/plugins.lock"}
+    with pytest.raises(SystemExit, match="502"):
+        pin.publish(args(artifact), api)
+    assert api.mutations == []
+
+
+class Completed:
+    """A stand-in for `subprocess.run` that answers one `gh api --include` call."""
+
+    def __init__(self, returncode: int, stdout: str, stderr: str = ""):
+        self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+        self.argv: list[str] = []
+
+    def __call__(self, argv, **kwargs):
+        self.argv = argv
+        return self
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stdout", "expected"),
+    [
+        (1, 'HTTP/2.0 404 Not Found\nX-A: b\n\n{"message":"Not Found"}', None),
+        (0, 'HTTP/2.0 200 OK\nX-A: b\n\n{"content":""}', {"content": ""}),
+    ],
+    ids=["404", "200"],
+)
+def test_a_lookup_that_may_be_missing_reads_the_http_status(monkeypatch, returncode, stdout,
+                                                             expected):
+    done = Completed(returncode, stdout, "gh: Not Found (HTTP 404)" if returncode else "")
+    monkeypatch.setattr(pin.subprocess, "run", done)
+    assert pin.gh_api("repos/x/y/contents/z?ref=1", missing_ok=True) == expected
+    assert "--include" in done.argv
+
+
+@pytest.mark.parametrize(
+    "stdout",
+    ['HTTP/2.0 502 Bad Gateway\n\n{"message":"Not Found (HTTP 404)"}', ""],
+    ids=["502-with-404-text", "no-response"],
+)
+def test_a_lookup_that_may_be_missing_fails_on_any_other_status(monkeypatch, stdout):
+    monkeypatch.setattr(pin.subprocess, "run", Completed(1, stdout, "gh: Not Found (HTTP 404)"))
+    with pytest.raises(SystemExit, match="failed"):
+        pin.gh_api("repos/x/y/contents/z?ref=1", missing_ok=True)
+
+
+# A head that an earlier run already verified.
+
+
+def run(run_id: int, *, branch: str = "main", event: str = "push", repo: str = REPO) -> dict:
+    return {
+        "id": run_id, "status": "completed", "event": event, "head_branch": branch,
+        "path": ".github/workflows/release-please.yml",
+        "repository": {"full_name": REPO}, "head_repository": {"full_name": repo},
+    }
+
+
+def job(name: str, conclusion: str = "success") -> dict:
+    return {"name": name, "status": "completed", "conclusion": conclusion}
+
+
+def test_a_head_whose_publish_job_succeeded_on_main_is_not_rebuilt():
+    api = release_prs()
+    api.runs = [run(7, event="workflow_dispatch"), run(8)]
+    api.run_jobs = {7: [job(f"trust-pin-publish {ROOT_SHA}")],
+                    8: [job("trust-pin-select"), job(f"trust-pin-publish {TERMS_SHA}")]}
+    assert pin.select(REPO, BOT, api) == []
+
+
+@pytest.mark.parametrize(
+    ("record", "jobs_of_run"),
+    [
+        (run(8), [job(f"trust-pin-publish {TERMS_SHA}", "failure")]),
+        (run(8), [job(f"trust-pin-publish {TERMS_SHA}", "cancelled")]),
+        (run(8), [job(f"trust-pin-build {TERMS_SHA}")]),
+        (run(8), [job(f"trust-pin-publish {MOVED_SHA}")]),
+        (run(8), [job(f"trust-pin-publish {TERMS_SHA} ")]),
+        (run(8, branch="feature"), [job(f"trust-pin-publish {TERMS_SHA}")]),
+        (run(8, event="pull_request"), [job(f"trust-pin-publish {TERMS_SHA}")]),
+        (run(8, repo="fork/slopvac"), [job(f"trust-pin-publish {TERMS_SHA}")]),
+        ({**run(8), "path": ".github/workflows/other.yml"},
+         [job(f"trust-pin-publish {TERMS_SHA}")]),
+    ],
+    ids=["failed", "cancelled", "build-job", "other-sha", "padded-name", "other-branch",
+         "pr-event", "fork-head", "other-workflow"],
+)
+def test_a_head_without_a_successful_publish_on_main_is_still_rebuilt(record, jobs_of_run):
+    api = release_prs()
+    api.runs = [record]
+    api.run_jobs = {8: jobs_of_run}
+    assert pin.select(REPO, BOT, api) == [
+        {"number": 1736, "branch": TERMS_BRANCH, "sha": TERMS_SHA}]
+
+
+def test_the_publish_job_name_carries_the_head_it_verified():
+    assert jobs()[PUBLISH]["name"] == "trust-pin-publish ${{ matrix.pr.sha }}"
+    assert jobs()[SELECT]["permissions"] == {
+        "contents": "read", "pull-requests": "read", "actions": "read"}
