@@ -134,3 +134,21 @@ fn the_published_config_schema_states_the_built_in_exclude_list_as_the_default()
         ])
     );
 }
+
+/// The schema states the reserved names in a pattern; the model owns the set. Every name in
+/// the model's set is refused as an extra index name by the published schema, and an ordinary
+/// name is not.
+#[test]
+fn the_published_config_schema_refuses_exactly_the_reserved_names_of_the_model() {
+    let schema = validator(&published("config.schema.json"));
+    let with_name = |name: &str| {
+        serde_json::json!({
+            "schema_version": 3,
+            "index": { "extra": [{ "name": name, "source": "https://example.com/index" }] }
+        })
+    };
+    for name in slopvac_model::RESERVED_NAMESPACES {
+        assert!(!schema.is_valid(&with_name(name)), "`{name}` is accepted");
+    }
+    assert!(schema.is_valid(&with_name("acme")));
+}
