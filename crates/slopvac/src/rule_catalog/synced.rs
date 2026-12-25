@@ -195,6 +195,8 @@ impl RunPlugins {
             built_in,
             &mut Budget::new(purpose.limits()),
         )?;
+        #[cfg(test)]
+        test_seam::loaded();
         let synced = self.synced_from(Some((Arc::new(packs), &lock)), purpose)?;
         Ok((synced, Some(lock)))
     }
@@ -509,6 +511,7 @@ pub(crate) mod test_seam {
     thread_local! {
         static ENV: RefCell<Option<MapEnv>> = const { RefCell::new(None) };
         static AFTER_SNAPSHOT: RefCell<Option<Step>> = const { RefCell::new(None) };
+        static AFTER_LOAD: RefCell<Option<Step>> = const { RefCell::new(None) };
     }
 
     /// Clears both overrides when the test's closure returns or unwinds.
@@ -518,6 +521,7 @@ pub(crate) mod test_seam {
         fn drop(&mut self) {
             ENV.with_borrow_mut(|v| *v = None);
             AFTER_SNAPSHOT.with_borrow_mut(|v| *v = None);
+            AFTER_LOAD.with_borrow_mut(|v| *v = None);
         }
     }
 
@@ -531,8 +535,24 @@ pub(crate) mod test_seam {
         f()
     }
 
+    /// Run `f` with `env` as in [`with`], and `after_load` run once after the checked load of
+    /// a run's listed plugins returned, before its routes are checked against the lock that
+    /// the load read, so a test can commit another lock there as a `plugins sync` would.
+    pub(crate) fn with_after_load<T>(env: MapEnv, after_load: Step, f: impl FnOnce() -> T) -> T {
+        let _reset = Reset;
+        ENV.with_borrow_mut(|v| *v = Some(env));
+        AFTER_LOAD.with_borrow_mut(|v| *v = Some(after_load));
+        f()
+    }
+
     pub(crate) fn env() -> Option<MapEnv> {
         ENV.with_borrow(Clone::clone)
+    }
+
+    pub(super) fn loaded() {
+        if let Some(step) = AFTER_LOAD.with_borrow_mut(Option::take) {
+            step();
+        }
     }
 
     pub(super) fn after_snapshot() {
@@ -571,5 +591,8 @@ pub(crate) mod test_trust {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 mod tests;
+#[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+mod lock_handoff_tests;
 #[cfg(test)]
 pub(crate) use tests::rotate_pin;

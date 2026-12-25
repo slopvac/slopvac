@@ -1,8 +1,10 @@
-//! A `plugins sync` that swaps the lock while a `lint` run is under way: the selected reporter's
-//! plugin starts at delivery, after the run checked its routes and preflight against the lock
-//! that the catalogue load read, so its start finds the new lock and refuses it
-//! (config.md, section 1.3.5). The swap comes from another plugin of the same run, so the
-//! production catalogue-to-start handoff runs unchanged.
+//! A `plugins sync` that swaps the lock while a `lint` run is under way, after the run checked
+//! its routes and preflight: the selected reporter's plugin starts at delivery, so its start
+//! compares the lock entry that the preflight checked with the lock on disk and refuses
+//! (config.md, section 1.3.5). The swap comes from another plugin of the same run, through the
+//! CLI. This case covers the start-time comparison; the handoff of the lock that the catalogue
+//! load read to the preflight has its own case, which swaps before the preflight
+//! (`rule_catalog/synced/lock_handoff_tests.rs`).
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
