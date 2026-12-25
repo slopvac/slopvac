@@ -375,21 +375,13 @@ fn a_refusal_by_a_later_harness_leaves_the_config_and_every_steering_file_unwrit
     let work = tempfile::tempdir().unwrap();
     let broken = "<!-- slopvac:begin -->\n";
     fs::write(work.path().join("AGENTS.md"), broken).unwrap();
+    let before = tree(work.path());
     slopvac(work.path())
         .args(["init", "--harness", "claude", "--harness", "agents"])
         .assert()
         .code(2)
-        .stderr(predicate::str::starts_with("error["));
-    let mut names: Vec<_> = fs::read_dir(work.path())
-        .unwrap()
-        .map(|e| e.unwrap().file_name())
-        .collect();
-    names.sort();
-    assert_eq!(names, ["AGENTS.md"]);
-    assert_eq!(
-        fs::read_to_string(work.path().join("AGENTS.md")).unwrap(),
-        broken
-    );
+        .stderr(predicate::str::starts_with("error[steering-malformed]: "));
+    assert_eq!(tree(work.path()), before);
 }
 
 /// Every entry under `root` with its type and contents: a file's bytes, a link's target, and
