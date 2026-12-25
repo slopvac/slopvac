@@ -520,6 +520,32 @@ pub(crate) struct ExpectedLaunch {
     launch: slopvac_plugins::oci::Digest,
 }
 
+impl ExpectedLaunch {
+    /// The lock entry of the plugin `id` that a start read, `entry`, when it is the entry that
+    /// the run's check read; else `plugin-lock-changed`, because a `plugins sync` ran in between.
+    /// The comparison comes before any check of the entry's kind, so an entry that was removed
+    /// or turned into a data plugin is a changed lock too, not `plugins-unknown-plugin` or
+    /// `plugin-not-code`. The check read a code entry, so an equal entry is one.
+    ///
+    /// # Errors
+    /// `plugin-lock-changed` for another entry or none.
+    pub(crate) fn unchanged(
+        &self,
+        id: &str,
+        entry: Option<slopvac_plugins::lock::LockedPack>,
+    ) -> Result<slopvac_plugins::lock::LockedPack, PluginError> {
+        match entry {
+            Some(locked) if locked == self.entry => Ok(locked),
+            _ => Err(PluginError::LockChanged(id.to_owned())),
+        }
+    }
+
+    /// The trust hash of the launch that the check prepared, which the spawn gate pins.
+    pub(crate) fn launch(&self) -> slopvac_plugins::oci::Digest {
+        self.launch.clone()
+    }
+}
+
 #[cfg(test)]
 impl ExpectedLaunch {
     /// A pin for a test that never starts the plugin `id`.
@@ -562,14 +588,16 @@ pub(crate) fn preflight(
 /// The checks of a run for the one route `route`: the plugin is one the run loads and declares
 /// the hook with the kind and claim the route needs, then the checks of [`preflight`].
 ///
+/// Returns the lock entry and the launch hash it checked, which a start of the plugin pins.
+///
 /// # Errors
 /// `config-hook-unclaimed`, or the refusals of [`preflight`].
 pub(crate) fn check_route(
     route: &Route,
     config: Option<&LoadedConfig>,
     offline_flag: bool,
-) -> Result<(), CliError> {
-    inspect(&route.plugin, None, config, offline_flag, Some(route)).map(drop)
+) -> Result<ExpectedLaunch, CliError> {
+    inspect(&route.plugin, None, config, offline_flag, Some(route))
 }
 
 /// Where the route `route` of a run over `config` stands, for `slopvac doctor`, checked in the
@@ -1163,7 +1191,7 @@ fn start_plugin(
             let started = runner
                 .lock_entry(id)
                 .map_err(|e| e.code())
-                .and_then(|entry| unchanged_lock(id, entry, expected))
+                .and_then(|entry| expected.unchanged(id, entry).map_err(|e| e.slopvac_code()))
                 .and_then(|locked| {
                     runner
                         .require_trust_env()
@@ -1180,7 +1208,7 @@ fn start_plugin(
                                 budget: Arc::clone(budget),
                                 ..host_config(offline)
                             },
-                            expected.launch.clone(),
+                            expected.launch(),
                         )
                         .map_err(|e| e.code())
                 });
@@ -1188,22 +1216,6 @@ fn start_plugin(
         })
         .unwrap_or_else(|e: CliError| Err(e.code))
     })
-}
-
-/// The lock entry of the plugin `id` that a start read, `entry`, when it is the entry that the
-/// run's preflight checked; else `plugin-lock-changed`, because a `plugins sync` ran in between.
-/// The comparison comes before any check of the entry's kind, so an entry that was removed or
-/// turned into a data plugin is a changed lock too, not `plugins-unknown-plugin` or
-/// `plugin-not-code`. The preflight checked a code entry, so an equal entry is one.
-fn unchanged_lock(
-    id: &str,
-    entry: Option<slopvac_plugins::lock::LockedPack>,
-    expected: &ExpectedLaunch,
-) -> Result<slopvac_plugins::lock::LockedPack, &'static str> {
-    match entry {
-        Some(locked) if locked == expected.entry => Ok(locked),
-        _ => Err(PluginError::LockChanged(id.to_owned()).slopvac_code()),
-    }
 }
 
 /// The host settings for a plugin of a lint run: its standard error reaches the debug log by
