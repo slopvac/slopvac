@@ -149,6 +149,24 @@ impl<'a> Subject<'a> {
         })
     }
 
+    /// The prose of paragraphs, without headings and table cells: a heading or a table cell is
+    /// a label, not a noun with a modifier.
+    fn running_prose(&self) -> String {
+        let texts: Vec<&str> = self
+            .prepared
+            .blocks()
+            .iter()
+            .filter(|b| {
+                !matches!(
+                    b.kind,
+                    BlockKind::Heading { .. } | BlockKind::TableCell { .. }
+                )
+            })
+            .map(|b| b.projection.text())
+            .collect();
+        texts.join("\n")
+    }
+
     /// The source without code blocks and front matter, with markup intact.
     fn markup(&self) -> Result<&str, TextError> {
         self.markup
@@ -240,7 +258,7 @@ impl<'a> Subject<'a> {
                 count_words(b.projection.text()).map(Some)
             }),
             "adjectives_per_noun" => {
-                let (adjectives, nouns) = suffix_counts(self.prose())?;
+                let (adjectives, nouns) = suffix_counts(&self.running_prose())?;
                 let value = if nouns == 0 {
                     0.0
                 } else {

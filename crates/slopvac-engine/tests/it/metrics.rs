@@ -230,6 +230,27 @@ fn a_document_metric_reports_on_the_first_line() {
 }
 
 #[test]
+fn headings_and_table_cells_are_labels_not_modified_nouns() {
+    let rule = metric(
+        "adjectives_per_noun",
+        0.5,
+        "gt",
+        &json!({"scope": "document"}),
+    );
+    let doc = lint(
+        &rule,
+        "# Summary\n\n| Beautiful | Careless |\n|---|---|\n| migration | x |\n",
+    );
+    assert_eq!(hits(&doc), []);
+    // The same label on every line is one adjective.
+    let doc = lint(
+        &rule,
+        "Negative migration.\n\nNegative connection.\n\nNegative validation.\n",
+    );
+    assert_eq!(hits(&doc), []);
+}
+
+#[test]
 fn a_bold_key_that_opens_a_table_cell_is_not_emphasis() {
     let rule = metric(
         "bold_spans_per_1000_words",

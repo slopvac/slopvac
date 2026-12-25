@@ -456,12 +456,15 @@ pub fn longest_noun_stack(sentence: &str) -> Result<usize, TextError> {
     Ok(longest.max(closed_stack(&run)))
 }
 
-/// Words with an adjective suffix and words with a noun suffix in `text`, in that order.
+/// Distinct words with an adjective suffix and words with a noun suffix in `text`, in that
+/// order. An adjective counts once however often it recurs: the same label on every step is a
+/// format, and decoration varies.
 pub fn suffix_counts(text: &str) -> Result<(usize, usize), TextError> {
-    Ok((
-        find_all(&ADJECTIVE_SUFFIX, text)?.len(),
-        find_all(&NOUN_SUFFIX, text)?.len(),
-    ))
+    let adjectives: std::collections::HashSet<String> = find_all(&ADJECTIVE_SUFFIX, text)?
+        .into_iter()
+        .map(|(start, end)| text[start..end].to_lowercase())
+        .collect();
+    Ok((adjectives.len(), find_all(&NOUN_SUFFIX, text)?.len()))
 }
 
 /// Runs of ASCII letters and apostrophes, the words that the density metrics divide by.
@@ -623,8 +626,22 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_adjective_counts_once() {
+        assert_eq!(
+            suffix_counts("negative migration, Negative strategy, negative").unwrap(),
+            (1, 1)
+        );
+    }
+
+    #[test]
     fn plain_words_count_letter_and_apostrophe_runs() {
         assert_eq!(plain_words("don't use x-ray 42 times"), 5);
+    }
+
+    #[test]
+    fn a_bold_span_that_opens_a_table_cell_is_not_counted() {
+        let rows = "| **Mapping.** A **term** here. | **Edges.** |\n|---|---|\n";
+        assert_eq!(bold_spans(rows).unwrap(), 1);
     }
 
     #[test]
