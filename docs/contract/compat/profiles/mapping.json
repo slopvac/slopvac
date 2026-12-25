@@ -21,7 +21,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 122,
+      "rule_entries": 120,
       "severity_shift": 0,
       "style": "core:legacy-normal",
       "thresholds": {
@@ -64,7 +64,7 @@
         "ste-practices.latin-abbreviation": "off",
         "ste-practices.unclear-pronoun": "off"
       },
-      "rule_entries": 92,
+      "rule_entries": 91,
       "severity_shift": 0,
       "style": "core:legacy-strict",
       "thresholds": {
@@ -78,7 +78,9 @@
   "removed_rules": {
     "file": "docs/contract/compat/removed-rules.toml",
     "ids": {
+      "orwell.unsupported-evaluative": "owner rule review 2026-12-25 (rule 125 into rule 70), see slopvac-sc49.19",
       "ste-practices.inconsistent-wording-for-same-step": "user decision, 2026-11-16, see slopvac-8l4.3.43",
+      "ste-practices.word-sense-incorrect": "owner rule review 2026-12-25 (rule 43 into rule 11), see slopvac-sc49.19",
       "ste-safety.safety-block-missing-consequence": "user decision, 2026-11-16, see slopvac-8l4.3.43",
       "ste-sentences.vertical-list-item-punctuation": "user decision, 2026-11-16, see slopvac-8l4.3.43",
       "ste-sentences.vertical-list-lead-in-missing-colon": "user decision, 2026-11-16, see slopvac-8l4.3.43",

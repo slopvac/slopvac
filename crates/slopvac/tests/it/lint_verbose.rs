@@ -149,7 +149,7 @@ fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case]
         "{out}"
     );
     assert!(
-        line_of(first, "terms ") < line_of(first, "7 error(s)"),
+        line_of(first, "terms ") < line_of(first, "5 error(s)"),
         "{out}"
     );
     assert!(
@@ -251,7 +251,7 @@ fn findings_and_unchecked_notices_precede_their_documents_first_table_row(#[case
     assert!(notices[0] < first_row("m.md"), "{out}");
     assert_eq!(
         finding_count(&lines, "bad.md:"),
-        if format == "text" { 9 } else { 0 },
+        if format == "text" { 7 } else { 0 },
         "{out}"
     );
 }

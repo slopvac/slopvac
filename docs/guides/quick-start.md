@@ -40,7 +40,7 @@ Run `slopvac lint` with the files you want to check. In a terminal, slopvac grou
 
 <!-- embed: scenario/quick-start/lint-the-note -->
 
-The note fails. Three rules report six findings in 13 words: five errors and one warning. The report also scores each document from 0 to 100, and this note scores 0.
+The note fails. Two rules report four findings in 13 words: three errors and one warning. The report also scores each document from 0 to 100, and this note scores 30.
 
 Slopvac compares each document with the thresholds of the profile, and a document passes its gate only when it meets every threshold. The `normal` profile also sets limits for finding density and for Unicode dashes. The [threshold table](../contract/profiles.md#2-thresholds) lists them all. Two thresholds fail this note: it has errors, and its score is below 70. The report lists both reasons, so `slopvac lint` exits with code 1.
 

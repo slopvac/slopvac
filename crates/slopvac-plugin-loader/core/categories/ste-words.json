@@ -267,6 +267,11 @@
           "bad": "The service drops the connection after one minute.",
           "good": "The service closes the connection after one minute.",
           "note": "\"Drop\" means \"fall\"."
+        },
+        {
+          "bad": "The parser fires an event for each tag.",
+          "good": "The parser sends an event for each tag.",
+          "note": "\"Fire\" means \"start to burn\"."
         }
       ],
       "fix": "Replace the word with one whose recorded sense is the one you mean.",

@@ -14,20 +14,20 @@
 use crate::hooks_s4;
 use slopvac_fs::fork_fence::FencedCommand as _;
 
-use hooks_s4::{EVALUATIVE, FIRST_PERSON, INFLATION, Plugin, World, fixer_entry};
+use hooks_s4::{FIRST_PERSON, INFLATION, MARKETING, Plugin, World, fixer_entry};
 
 const IDS: [&str; 5] = ["p1", "p2", "p3", "p4", "p5"];
 
 /// One rule for each plugin, each with a finding in [`DOC`], so every fixer is called.
 const RULES: [&str; 5] = [
-    EVALUATIVE,
+    MARKETING,
     FIRST_PERSON,
     INFLATION,
     "core:prose-inflation.business-jargon",
     "core:prose-inflation.intensifier",
 ];
 
-const DOC: &str = "# T\n\nIt is robust. We delve into it. We leverage synergy. Very unique.\n";
+const DOC: &str = "# T\n\nIt is effortless. We delve into it. We leverage synergy. Very unique.\n";
 
 /// A world with the fixer plugins `ids`, the n-th routed the n-th of [`RULES`], trusted.
 fn fixers(ids: &[&'static str]) -> World {

@@ -556,6 +556,16 @@
       "test": "pending"
     },
     {
+      "id": "behavior:rule:orwell.unsupported-evaluative",
+      "source": "behavior",
+      "summary": "Rule orwell.unsupported-evaluative.",
+      "detail": {},
+      "disposition": "remove",
+      "note": "Merged into `prose-inflation.slop-lexicon` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:orwell.unsupported-evaluative` is read as `core:prose-inflation.slop-lexicon`, with the notice `config-renamed-rule`.",
+      "owner": "slopvac-sc49.19",
+      "test": "n/a"
+    },
+    {
       "id": "behavior:rule:ste-practices.inconsistent-wording-for-same-step",
       "source": "behavior",
       "summary": "Rule ste-practices.inconsistent-wording-for-same-step.",
@@ -563,6 +573,16 @@
       "disposition": "remove",
       "note": "Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0.",
       "owner": "slopvac-8l4.3.43",
+      "test": "n/a"
+    },
+    {
+      "id": "behavior:rule:ste-practices.word-sense-incorrect",
+      "source": "behavior",
+      "summary": "Rule ste-practices.word-sense-incorrect.",
+      "detail": {},
+      "disposition": "remove",
+      "note": "Merged into `ste-words.word-used-outside-permitted-sense` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:ste-practices.word-sense-incorrect` is read as `core:ste-words.word-used-outside-permitted-sense`, with the notice `config-renamed-rule`.",
+      "owner": "slopvac-sc49.19",
       "test": "n/a"
     },
     {
@@ -593,6 +613,16 @@
       "disposition": "remove",
       "note": "Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0.",
       "owner": "slopvac-8l4.3.43",
+      "test": "n/a"
+    },
+    {
+      "id": "behavior:rule:ste-verbs.nominalized-action",
+      "source": "behavior",
+      "summary": "Rule ste-verbs.nominalized-action.",
+      "detail": {},
+      "disposition": "remove",
+      "note": "Merged into `prose-inflation.nominalized-verb` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:ste-verbs.nominalized-action` is read as `core:prose-inflation.nominalized-verb`, with the notice `config-renamed-rule`.",
+      "owner": "slopvac-sc49.19",
       "test": "n/a"
     },
     {

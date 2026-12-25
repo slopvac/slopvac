@@ -295,61 +295,6 @@
         "ste_ref": "9:3.6",
         "note": "Issue 9 permits the passive in descriptive text only when the actor is genuinely unknown, which is the unknown-agent exception. Tested: the bad examples match and the good examples do not. The allowlist is the false-positive control and it matters: adjectival predicates share the surface shape of a passive (\"is deprecated\" is a state, not an action by a hidden actor), and without the allowlist this rule is the single noisiest in the set. Confidence is highest when the match ends in \"by\", so a runtime should raise severity on that branch and lower it otherwise. The 2026-09-12 audit added the `-en` non-participles (`often`, `open`, `even`, `seven`, ...) to the guard after \"is often useful\" was reported as a passive, and demoted the rule to advisory at normal: it was the largest single finding source on pre-2022 human prose (11.3 per 1,000 words against 4.9 in model prose), every sampled hit was a real passive, and the active-voice contract belongs to the strict profile that STE is for."
       }
-    },
-    {
-      "id": "nominalized-action",
-      "name": "State an action with a verb",
-      "message": "nominalized action \"{match}\" -- it buries the action in a noun. Use the verb",
-      "what": "Flags an action hidden in a noun after a light verb, such as \"perform a validation\".",
-      "why": "A light verb plus a noun takes two or more words to say what one verb says, and it buries the action in the noun.",
-      "severity": "warning",
-      "scope": "sentence",
-      "match": {
-        "kind": "pattern",
-        "pattern": "\\b(?:do|does|did|perform[s]?|make[s]?|carry\\s+out|conduct[s]?|provide[s]?|give[s]?|take[s]?)\\s+(?:a|an|the)?\\s*\\w+(?:tion|sion|ment|ance|ence|al|ing)\\b",
-        "ignore_case": true
-      },
-      "exceptions": [
-        {
-          "name": "quotation",
-          "detector": "quotation"
-        },
-        {
-          "name": "code-span"
-        },
-        {
-          "name": "api-name"
-        }
-      ],
-      "allowlist": [
-        "do a test",
-        "does a test",
-        "make sure",
-        "makes sure",
-        "take a screenshot"
-      ],
-      "examples": [
-        {
-          "bad": "The operator performs a validation of the manifest before each deployment.",
-          "good": "The operator validates the manifest before each deployment."
-        },
-        {
-          "bad": "Do a verification of the checksum after the download.",
-          "good": "Verify the checksum after the download."
-        },
-        {
-          "bad": "The gate provides protection against a bad merge.",
-          "good": "The gate blocks a bad merge."
-        }
-      ],
-      "fix": "Replace the light verb and its noun with the single verb that names the action.",
-      "ai_signal": "none",
-      "ai_signal_source": "unmeasured",
-      "citation": {
-        "source": "ASD-STE100",
-        "ste_ref": "9:3.7",
-        "note": "Anchored on a light verb plus a nominalization suffix, not on the suffix alone. The suffix-alone version fires on every legitimate noun in software prose (\"the configuration\", \"the deployment\") and would be disabled within a day. Tested: the three bad examples match, the three good examples do not, and the trap sentences \"the deployment failed\" and \"check the configuration\" do not match. \"do a test\" is allowlisted because the controlled vocabulary permits the noun form of \"test\" and refuses the verb form, so the nominalized shape is the prescribed rewrite there."
-      }
     }
   ]
 }

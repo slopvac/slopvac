@@ -39,7 +39,7 @@ fn ste_preset_sets_the_normal_profile_levels() {
 #[test]
 fn ste_preset_keeps_rules_that_two_x_ships_off_or_advisory() {
     let r = resolve(&["ste".to_owned()], &BuiltinSource).unwrap();
-    assert_eq!(count(&r, "rules"), 17);
+    assert_eq!(count(&r, "rules"), 16);
     assert_eq!(rule(&r, "ste-practices.latin-abbreviation"), &json!("off"));
     assert_eq!(rule(&r, "ste-verbs.passive-voice"), &json!("suggestion"));
 }
@@ -84,7 +84,6 @@ fn google_preset_turns_off_the_ste_category(#[case] category: &str) {
 }
 
 #[rstest]
-#[case::nominalized_action("ste-verbs.nominalized-action")]
 #[case::hyphen_missing("ste-punctuation.hyphen-missing-in-compound-modifier")]
 fn google_preset_leaves_the_rule_to_the_catalog(#[case] key: &str) {
     let r = resolve(&["google".to_owned()], &BuiltinSource).unwrap();

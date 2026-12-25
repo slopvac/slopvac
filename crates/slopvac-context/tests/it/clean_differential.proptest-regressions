@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc 057a488c3ae9cf64126ebad83b7b743063b83b1d76ebf8dac1d8753d8c666c61 # shrinks to t = "blocKs"
+cc 132a5826f13527b6f4fd82d2277608575d084969eb1137f2569bae66290d15a4 # shrinks to t = "must--force`because`. --force"
