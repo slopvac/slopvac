@@ -449,7 +449,7 @@ EOF
 
 - **Expect:** `validate 755 exit=0`, `add 755 exit=0`, `validate 644 exit=0`, `add 644 exit=0`, then the line `no store` or `[]` (the adds recorded no trust), and `trust exit=0`. The lock line is `[('code644', 'code'), ('code755', 'code')]`, and the trust line is `['code644']`.
 - **Expect (negative):** `add` records no trust for either code plugin, and spawns no plugin process.
-- **Trace:** `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source, which its digest covers") and section 8, `docs/contract/threat-model.md` section 5.4. Retired S11 and S12 (G15, G16), JV-0007.
+- **Trace:** `docs/contract/plugins.md` section 2 ("A git or directory plugin keeps the modes of its source. The digest of a git plugin covers them, and so does the trust hash of a code plugin from either source") and section 8, `docs/contract/threat-model.md` section 5.4. Retired S11 and S12 (G15, G16), JV-0007.
 
 ### S28 -- Refuse hook routes that no plugin serves {#S28}
 
