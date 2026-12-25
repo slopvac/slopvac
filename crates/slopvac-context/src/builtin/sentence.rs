@@ -276,11 +276,11 @@ fn shares_content_word(guarantee: &str, evidence: &str) -> bool {
 /// Words that name no action or object of their own: articles, quantifiers, prepositions,
 /// possessives, demonstratives and auxiliaries.
 const FILLER: [&str; 58] = [
-    "a", "an", "the", "any", "every", "each", "all", "some", "its", "their", "our", "his",
-    "her", "my", "your", "to", "of", "on", "in", "by", "for", "from", "into", "onto", "with",
-    "at", "and", "or", "that", "which", "who", "this", "these", "those", "be", "is", "are",
-    "was", "were", "been", "will", "would", "can", "could", "may", "might", "must", "shall",
-    "should", "do", "does", "did", "also", "always", "still", "ever", "only", "other",
+    "a", "an", "the", "any", "every", "each", "all", "some", "its", "their", "our", "his", "her",
+    "my", "your", "to", "of", "on", "in", "by", "for", "from", "into", "onto", "with", "at", "and",
+    "or", "that", "which", "who", "this", "these", "those", "be", "is", "are", "was", "were",
+    "been", "will", "would", "can", "could", "may", "might", "must", "shall", "should", "do",
+    "does", "did", "also", "always", "still", "ever", "only", "other",
 ];
 
 /// Words that open a new clause, so the scope of the action before them ends there.
@@ -296,9 +296,9 @@ const PRONOUNS: [&str; 2] = ["it", "them"];
 /// Words between a negation and the verb it negates (`never directly edits`, `does not ever
 /// edit`, `will never be`).
 const NEGATED_VERB_LEAD: [&str; 26] = [
-    "be", "been", "ever", "even", "once", "again", "also", "will", "would", "can", "could",
-    "may", "might", "must", "shall", "should", "do", "does", "did", "is", "are", "was", "were",
-    "has", "have", "had",
+    "be", "been", "ever", "even", "once", "again", "also", "will", "would", "can", "could", "may",
+    "might", "must", "shall", "should", "do", "does", "did", "is", "are", "was", "were", "has",
+    "have", "had",
 ];
 
 /// One word of a sentence: lowercased without surrounding punctuation, and whether a clause
@@ -340,7 +340,10 @@ fn root(raw: &str) -> String {
     if n > 4 && w.ends_with("ies") {
         w.truncate(w.len() - 3);
         w.push('y');
-    } else if ["sses", "shes", "ches", "xes", "zes"].iter().any(|s| w.ends_with(s)) {
+    } else if ["sses", "shes", "ches", "xes", "zes"]
+        .iter()
+        .any(|s| w.ends_with(s))
+    {
         w.truncate(w.len() - 2);
     } else if n >= 3 && w.ends_with('s') && !["ss", "us", "is"].iter().any(|s| w.ends_with(s)) {
         w.pop();
@@ -415,10 +418,15 @@ impl Promise {
         let words = words(text);
         let negation = words.iter().position(|w| {
             let raw = w.raw.as_str();
-            ["never", "not", "cannot"].contains(&raw) || raw.ends_with("n't") || raw.ends_with("n’t")
+            ["never", "not", "cannot"].contains(&raw)
+                || raw.ends_with("n't")
+                || raw.ends_with("n’t")
         });
         let no_form = words.iter().enumerate().position(|(i, w)| {
-            w.raw == "no" && i > 0 && !words[i - 1].ends_clause && !FILLER.contains(&words[i - 1].raw.as_str())
+            w.raw == "no"
+                && i > 0
+                && !words[i - 1].ends_clause
+                && !FILLER.contains(&words[i - 1].raw.as_str())
         });
         let (verb, subject_end, object_start) = match (negation, no_form) {
             (Some(n), no) if no.is_none_or(|no| n < no) => {
@@ -445,7 +453,9 @@ impl Promise {
         Some(Self {
             action: root(&verb_word.raw),
             subject: clause_tail(&words[..subject_end]),
-            object_is_pronoun: object.first().is_some_and(|w| PRONOUNS.contains(&w.as_str())),
+            object_is_pronoun: object
+                .first()
+                .is_some_and(|w| PRONOUNS.contains(&w.as_str())),
             object,
         })
     }
@@ -618,10 +628,7 @@ impl EnforcedInvariantTagger {
         if promise.object_is_pronoun {
             return Ok(true);
         }
-        let named: Vec<&String> = scope
-            .iter()
-            .filter(|w| **w != promise.action)
-            .collect();
+        let named: Vec<&String> = scope.iter().filter(|w| **w != promise.action).collect();
         if named.iter().any(|w| PRONOUNS.contains(&w.as_str())) {
             return Ok(false);
         }
