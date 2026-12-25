@@ -645,6 +645,22 @@ impl<'a> Runner<'a> {
         locked_code_in(lock, id)
     }
 
+    /// The entry of the plugin `id` in the project's lock, read once, whatever its kind: `None`
+    /// when the lock has no such entry. A start compares it with the entry its run checked
+    /// before it classifies the kind, so an entry that was removed or turned into a data plugin
+    /// reads as a changed lock.
+    ///
+    /// # Errors
+    /// The lock cannot be read or is invalid (`plugins-lock-unreadable`,
+    /// `plugins-lock-invalid`).
+    pub fn lock_entry(&self, id: &str) -> Result<Option<LockedPack>, RunError> {
+        let lock = read_lock(self, false)?;
+        Ok(id
+            .parse::<PackId>()
+            .ok()
+            .and_then(|pack_id| lock.get(&pack_id).cloned()))
+    }
+
     /// Whether a run loads the plugin `id`: the config lists it, or a plugin that a run loads
     /// requires it, as the lock records. A plugin that is locked but no longer listed or
     /// required is not loaded, so no route can reach it.

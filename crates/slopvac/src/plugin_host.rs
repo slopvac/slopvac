@@ -1161,9 +1161,9 @@ fn start_plugin(
         let offline = crate::offline::project(offline_flag, env, config);
         crate::run::with_plugin_runner(true, env, &root, config, |runner, loader| {
             let started = runner
-                .locked_code(id)
+                .lock_entry(id)
                 .map_err(|e| e.code())
-                .and_then(|locked| unchanged_lock(id, locked, expected))
+                .and_then(|entry| unchanged_lock(id, entry, expected))
                 .and_then(|locked| {
                     runner
                         .require_trust_env()
@@ -1190,17 +1190,19 @@ fn start_plugin(
     })
 }
 
-/// `locked`, the lock entry that a start of the plugin `id` read, when it is the entry that the
+/// The lock entry of the plugin `id` that a start read, `entry`, when it is the entry that the
 /// run's preflight checked; else `plugin-lock-changed`, because a `plugins sync` ran in between.
+/// The comparison comes before any check of the entry's kind, so an entry that was removed or
+/// turned into a data plugin is a changed lock too, not `plugins-unknown-plugin` or
+/// `plugin-not-code`. The preflight checked a code entry, so an equal entry is one.
 fn unchanged_lock(
     id: &str,
-    locked: slopvac_plugins::lock::LockedPack,
+    entry: Option<slopvac_plugins::lock::LockedPack>,
     expected: &ExpectedLaunch,
 ) -> Result<slopvac_plugins::lock::LockedPack, &'static str> {
-    if locked == expected.entry {
-        Ok(locked)
-    } else {
-        Err(PluginError::LockChanged(id.to_owned()).slopvac_code())
+    match entry {
+        Some(locked) if locked == expected.entry => Ok(locked),
+        _ => Err(PluginError::LockChanged(id.to_owned()).slopvac_code()),
     }
 }
 
@@ -1235,13 +1237,24 @@ mod tests {
     /// A project at `dir` whose config lists the code plugin `acme` and whose lock records
     /// `acme` at `version`.
     fn locked_project(dir: &std::path::Path, version: &str) -> Arc<LoadedConfig> {
+        project_locking(dir, "acme", "code", version)
+    }
+
+    /// A project at `dir` whose config lists the code plugin `acme` and whose lock records the
+    /// plugin `id` of kind `kind` at `version`.
+    fn project_locking(
+        dir: &std::path::Path,
+        id: &str,
+        kind: &str,
+        version: &str,
+    ) -> Arc<LoadedConfig> {
         std::fs::create_dir_all(dir.join(".slopvac")).unwrap();
         std::fs::write(
             dir.join(".slopvac/plugins.lock"),
             format!(
-                "schema_version = 3\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\n\
+                "schema_version = 3\n[[plugins]]\nid = \"{id}\"\nkind = \"{kind}\"\n\
                  version = \"{version}\"\nslopvac_api = 1\n\
-                 source = \"oci://registry.example/acme/acme:1.0.0\"\n\
+                 source = \"oci://registry.example/acme/{id}:1.0.0\"\n\
                  digest = \"sha256:{}\"\n",
                 "1".repeat(64)
             ),
@@ -1292,13 +1305,19 @@ mod tests {
         );
     }
 
-    /// The control: the same lock entry passes the comparison, and the start goes on to the
-    /// install check, so the refusal above comes from the comparison alone.
-    #[test]
-    fn the_lock_entry_the_preflight_read_passes_the_start_check() {
+    /// A valid lock written between the preflight and the start that no longer holds the code
+    /// entry the preflight checked, because the entry went or turned into a data plugin, is a
+    /// changed lock: the comparison comes before the kind is classified.
+    #[rstest::rstest]
+    #[case::entry_removed("other", "code")]
+    #[case::entry_turned_data("acme", "data")]
+    fn a_lock_entry_removed_or_turned_data_after_the_preflight_is_a_changed_lock(
+        #[case] id: &str,
+        #[case] kind: &str,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
-        let config = locked_project(&root, "1.0.0");
+        let config = project_locking(&root, id, kind, "1.0.0");
         let host = PluginHost::for_plugin(
             "acme".to_owned(),
             vec![(HookKind::Reporter, "html".to_owned())],
@@ -1313,8 +1332,41 @@ mod tests {
             .err()
             .map(HookFailure::code);
 
-        assert!(code.is_some());
-        assert_ne!(code, Some("plugin-lock-changed"));
+        assert_eq!(code, Some("plugin-lock-changed"));
+    }
+
+    /// The control: the same lock entry passes the comparison, and the start goes on to the
+    /// install check, which finds no installed tree, so the refusal above comes from the
+    /// comparison alone.
+    #[test]
+    fn the_lock_entry_the_preflight_read_passes_the_start_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        let config = locked_project(&root, "1.0.0");
+        let host = PluginHost::for_plugin(
+            "acme".to_owned(),
+            vec![(HookKind::Reporter, "html".to_owned())],
+            Some(config),
+            true,
+            ExpectedLaunch::unstarted("acme"),
+            Arc::default(),
+        );
+        let (data, state) = (root.join("home/data"), root.join("home/state"));
+        let env = crate::env::MapEnv::new(
+            &[
+                ("XDG_DATA_HOME", data.to_str().unwrap()),
+                ("XDG_STATE_HOME", state.to_str().unwrap()),
+            ],
+            false,
+        );
+
+        let code = crate::rule_catalog::test_seam::with(env, None, || {
+            host.render("html", &serde_json::json!({}), &serde_json::json!({}))
+                .err()
+                .map(HookFailure::code)
+        });
+
+        assert_eq!(code, Some("plugin-not-installed"));
     }
 
     /// A started plugin that offers `offered` and answers each extract with the next code of
