@@ -18,7 +18,9 @@
     {
       "id": "word-outside-controlled-vocabulary",
       "name": "Do not use a word this project refuses",
-      "message": "\"{match}\" is on this project's word blocklist.",
+      "message": "\"{match}\" is on this project's word blocklist -- use the replacement the list names, or rewrite the sentence",
+      "what": "Flags a word that the project's word list refuses.",
+      "why": "The project keeps a list of words it refuses, so every reader meets only words the project has chosen. Each refused word comes with a plainer one.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -44,9 +46,17 @@
         {
           "bad": "The operator will utilize the retry budget to quickly drain the queue.",
           "good": "The operator uses the retry budget to drain the queue in under a minute."
+        },
+        {
+          "bad": "Leverage the cache for hot paths.",
+          "good": "Read hot paths from the cache."
+        },
+        {
+          "bad": "The job facilitates cleanup.",
+          "good": "The job deletes expired rows."
         }
       ],
-      "fix": "Use the replacement the blocklist names, or rewrite the sentence.",
+      "fix": "Use the replacement the list names. If it names none, say the plain action or thing.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -58,7 +68,9 @@
     {
       "id": "approved-word-substitution",
       "name": "Use the controlled replacement word",
-      "message": "Use \"{replacement}\" rather than \"{match}\".",
+      "message": "use \"{replacement}\" for \"{match}\" -- one word per meaning keeps the vocabulary small for non-native readers",
+      "what": "Flags a word or phrase from the list that has a shorter approved equivalent.",
+      "why": "ASD-STE100 keeps one word for each meaning, so a non-native reader learns fewer words and never has to ask whether a synonym names a second thing.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -107,9 +119,13 @@
         {
           "bad": "Ensure that the migration completed before you restart the worker.",
           "good": "Make sure that the migration completed before you restart the worker."
+        },
+        {
+          "bad": "Commence the import once the lock is obtained.",
+          "good": "Start the import when you have the lock."
         }
       ],
-      "fix": "Replace the flagged word with the listed replacement.",
+      "fix": "Replace the word with the listed one. When the swap reads badly, rewrite the sentence around it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -121,7 +137,9 @@
     {
       "id": "obligation-word-substitution",
       "name": "Use one obligation word",
-      "message": "Use \"{replacement}\" rather than \"{match}\".",
+      "message": "use \"{replacement}\" for \"{match}\" -- the reader can't tell whether the step is required. Write \"must\" for a requirement, or say the step is optional",
+      "what": "Flags \"should\" or \"shall\" used for a requirement.",
+      "why": "\"should\" and \"shall\" blur whether a step is required, and the reader can't tell what happens if they skip it. \"must\" says that it's required.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -155,9 +173,13 @@
         {
           "bad": "Callers shall close the handle.",
           "good": "Callers must close the handle."
+        },
+        {
+          "bad": "You should enable tracing for debugging.",
+          "good": "To debug, you can enable tracing."
         }
       ],
-      "fix": "Replace with \"must\" where the requirement is real. Where it is genuinely optional, say so plainly (\"optional\", \"you can\") rather than hedging the obligation word. In a document using RFC 2119 keywords, write them in capitals.",
+      "fix": "Write \"must\" where the requirement is real, and \"optional\" or \"you can\" where it isn't. In a document that uses RFC 2119 keywords, write them in capitals.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -169,7 +191,9 @@
     {
       "id": "word-used-in-wrong-part-of-speech",
       "name": "Use the word only in its permitted part of speech",
-      "message": "\"{match}\" is permitted as {allowed_pos} but not as {found_pos}.",
+      "message": "\"{match}\" is listed as \"{allowed_pos}\", used here as \"{found_pos}\" -- a reader who learned one use can misread it. Use it as \"{allowed_pos}\", or pick another word",
+      "what": "Flags a controlled word used as a different part of speech than the one the vocabulary lists, such as a noun used as a verb.",
+      "why": "The vocabulary records each word for one part of speech. Used as another, the word carries a meaning the reader never learned for it, and a tagger or translator can misread it.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -194,10 +218,20 @@
       "examples": [
         {
           "bad": "Test the endpoint with an expired token.",
-          "good": "Do a test of the endpoint with an expired token."
+          "good": "Do a test of the endpoint with an expired token.",
+          "note": "\"Test\" is listed as a noun."
+        },
+        {
+          "bad": "Log the request ID.",
+          "good": "Write the request ID to the log."
+        },
+        {
+          "bad": "Flag the request as stale.",
+          "good": "Mark the request as stale.",
+          "note": "\"Flag\" is listed as a noun."
         }
       ],
-      "fix": "Rewrite so the word carries its permitted part of speech, or choose a different word.",
+      "fix": "Rewrite so the word has its listed part of speech, or choose a word listed for the use you need.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -209,7 +243,9 @@
     {
       "id": "word-used-outside-permitted-sense",
       "name": "Use the word only in its permitted sense",
-      "message": "Check that each controlled word carries its permitted meaning.",
+      "message": "word used outside its recorded sense: {match} -- a reader who knows only the recorded meaning misreads it. Pick the word whose recorded sense fits",
+      "what": "Checks for a controlled word used in a meaning other than the one the vocabulary records.",
+      "why": "A controlled word has one recorded meaning, and a reader who learned only that one misreads any other.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -219,10 +255,21 @@
       "examples": [
         {
           "bad": "Follow the security policy when you rotate the signing key.",
-          "good": "Obey the security policy when you rotate the signing key."
+          "good": "Obey the security policy when you rotate the signing key.",
+          "note": "\"Follow\" means \"come after\"."
+        },
+        {
+          "bad": "The report covers three regions.",
+          "good": "The report gives data for three regions.",
+          "note": "\"Cover\" means \"put something over\"."
+        },
+        {
+          "bad": "The service drops the connection after one minute.",
+          "good": "The service closes the connection after one minute.",
+          "note": "\"Drop\" means \"fall\"."
         }
       ],
-      "fix": "Replace the word with one whose permitted sense matches your intent.",
+      "fix": "Replace the word with one whose recorded sense is the one you mean.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -234,7 +281,9 @@
     {
       "id": "verb-or-adjective-form-not-permitted",
       "name": "Use only permitted word forms",
-      "message": "\"{match}\" is not a permitted form of \"{lemma}\".",
+      "message": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them, or rewrite the sentence",
+      "what": "Flags an inflected form of a verb or adjective that the vocabulary doesn't list.",
+      "why": "The vocabulary lists only some forms of each word, and a reader who learned the listed forms may not recognise the others.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -256,10 +305,18 @@
       "examples": [
         {
           "bad": "The queue is the deletablest of the three resources.",
-          "good": "You can delete the queue more easily than the other two resources."
+          "good": "Of the three resources, the queue takes the fewest steps to delete."
+        },
+        {
+          "bad": "The job was rerunned.",
+          "good": "The job ran again."
+        },
+        {
+          "bad": "The new index is usefuller for search.",
+          "good": "The new index is more useful for search."
         }
       ],
-      "fix": "Use a listed form of the word, or rewrite the sentence.",
+      "fix": "Use a listed form of the word. If none fits, rewrite the sentence around a different word.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -271,7 +328,9 @@
     {
       "id": "domain-noun-category-membership",
       "name": "Confirm the domain noun belongs to a declared category",
-      "message": "Check that each out-of-vocabulary noun belongs to a declared domain-noun category.",
+      "message": "undeclared domain noun: {match} -- readers have no definition for it. Register it in a domain-noun category, or use a vocabulary word",
+      "what": "Checks for a noun outside the vocabulary that the project hasn't declared as a domain term.",
+      "why": "An unlisted noun is allowed only as a declared domain term. The declaration is what tells every reader that the word names a real thing in the project.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -282,9 +341,18 @@
         {
           "bad": "The doohickey drains the queue every minute.",
           "good": "The reaper job drains the queue every minute."
+        },
+        {
+          "bad": "The thingy holds the lock.",
+          "good": "The lock manager holds the lock."
+        },
+        {
+          "bad": "The sidecar ships logs.",
+          "good": "The sidecar ships logs.",
+          "note": "The bad sentence has no declaration for \"sidecar\". The good sentence is the same, after \"sidecar\" is declared in a domain-noun category."
         }
       ],
-      "fix": "Register the term in a domain-noun category, or replace it with a vocabulary word.",
+      "fix": "Register the term in a domain-noun category in the project config, or replace it with a vocabulary word.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -296,7 +364,9 @@
     {
       "id": "unapproved-word-not-a-domain-noun",
       "name": "Allow an out-of-vocabulary word only as a domain noun",
-      "message": "Check that this out-of-vocabulary word is a domain noun or part of one.",
+      "message": "unlisted word that names no project thing: {match} -- readers have no definition for it. Replace it, or register it if it does name a project thing",
+      "what": "Checks for a word outside the vocabulary that isn't part of any domain noun, such as an unlisted verb or adjective.",
+      "why": "A word outside the vocabulary is acceptable only when it names a thing in the project. Any other unlisted word is one the reader has no definition for.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -307,9 +377,17 @@
         {
           "bad": "The orchestrator obviates manual reconciliation.",
           "good": "The orchestrator removes the need for manual reconciliation."
+        },
+        {
+          "bad": "The tool ameliorates drift.",
+          "good": "The tool reduces drift."
+        },
+        {
+          "bad": "The tool elucidates the failure.",
+          "good": "The tool shows the cause of the failure."
         }
       ],
-      "fix": "Register the domain noun, or replace the word.",
+      "fix": "Replace the word with a vocabulary word, or rewrite the phrase. If it names a component or concept in the project, register it as a domain noun instead.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -321,7 +399,9 @@
     {
       "id": "noun-used-as-verb",
       "name": "Do not use a domain noun as a verb",
-      "message": "Do not use \"{match}\" as a verb. Use \"{replacement}\".",
+      "message": "don't use \"{match}\" as a verb -- readers and translators must guess the action. Use \"{replacement}\"",
+      "what": "Flags a noun from the list used as a verb.",
+      "why": "A noun pressed into use as a verb has no listed verb meaning, so a non-native reader or a translator must guess the action.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -363,6 +443,10 @@
         {
           "bad": "We architected the retry path around a token bucket.",
           "good": "We designed the retry path around a token bucket."
+        },
+        {
+          "bad": "The change impacted three services.",
+          "good": "The change affected three services."
         }
       ],
       "fix": "Rewrite with a verb, and keep the noun as a noun.",
@@ -377,7 +461,9 @@
     {
       "id": "domain-noun-not-organization-approved",
       "name": "Use the domain term your project already uses",
-      "message": "Check that this term is the one your project's glossary defines.",
+      "message": "term differs from the glossary: {match} -- a second name suggests a second thing. Use the glossary term",
+      "what": "Checks for a term for something the project's glossary, API reference or schema already names differently.",
+      "why": "A second name for one thing makes the reader ask whether a second thing exists. The glossary term is the one the rest of the project uses.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -387,10 +473,21 @@
       "examples": [
         {
           "bad": "The job runner picks up the next work item.",
-          "good": "The worker picks up the next task."
+          "good": "The worker picks up the next task.",
+          "note": "The glossary says worker, task and collector."
+        },
+        {
+          "bad": "Restart the agent daemon.",
+          "good": "Restart the collector.",
+          "note": "The glossary says worker, task and collector."
+        },
+        {
+          "bad": "The log shipper sends the job output to the bucket.",
+          "good": "The collector sends the task output to the bucket.",
+          "note": "The glossary says worker, task and collector."
         }
       ],
-      "fix": "Replace the term with the glossary term.",
+      "fix": "Replace the term with the one the glossary defines. If the glossary lacks the thing, add it there first.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -402,7 +499,9 @@
     {
       "id": "domain-noun-too-long-or-unclear",
       "name": "Choose a short and clear domain term",
-      "message": "Check that this new domain term is short and understandable.",
+      "message": "new term too long or unclear: {match} -- the reader must reread it at every use. Cut it to three words or fewer, or define it once with a short form",
+      "what": "Checks for a newly invented domain term that is longer than three words, or that an outside reader wouldn't understand.",
+      "why": "A long or opaque new term is hard to remember and to translate, and the reader has to reread it at every use.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -417,9 +516,13 @@
         {
           "bad": "Set the distributed idempotency deduplication cache retention window.",
           "good": "Set the deduplication cache retention."
+        },
+        {
+          "bad": "The flux capacitor rotates keys.",
+          "good": "The key rotator rotates keys."
         }
       ],
-      "fix": "Shorten the term to three words or fewer, or define it once and use a short form.",
+      "fix": "Shorten the term to three words or fewer. When the full name must stay, define it once and give a short form.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -431,7 +534,9 @@
     {
       "id": "slang-or-jargon-term",
       "name": "Do not use slang or jargon as a domain term",
-      "message": "\"{match}\" is slang or jargon. Use a plain term.",
+      "message": "\"{match}\" is slang or jargon -- outside readers may not know it. Say what happens in plain words",
+      "what": "Flags a slang or jargon term from the list.",
+      "why": "Slang and jargon are unclear to non-native and outside readers, and they hide what actually happens.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -485,9 +590,13 @@
         {
           "bad": "Nuke the cache directory and start again.",
           "good": "Delete the cache directory and start again."
+        },
+        {
+          "bad": "The upload is janky on large files.",
+          "good": "The upload fails on files larger than 1 GB."
         }
       ],
-      "fix": "Replace the slang term with a plain description of the behaviour.",
+      "fix": "Replace the slang with a plain description of the behaviour.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -499,7 +608,9 @@
     {
       "id": "domain-verb-category-membership",
       "name": "Confirm the domain verb belongs to a declared category",
-      "message": "Check that this out-of-vocabulary verb is a declared domain verb used in its own context.",
+      "message": "undeclared domain verb: {match} -- readers have no definition for it. Use a vocabulary verb, or register it as a domain verb",
+      "what": "Checks for a verb outside the vocabulary that the project hasn't declared as a domain verb, or that a vocabulary verb could replace.",
+      "why": "An unlisted verb is acceptable only as a declared domain verb in its own context. Any other is an action the reader has no definition for.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -514,9 +625,13 @@
         {
           "bad": "If you observe a checksum mismatch, delete the artifact.",
           "good": "If you find a checksum mismatch, delete the artifact."
+        },
+        {
+          "bad": "The job upserts each row.",
+          "good": "The job adds each row, or updates it if it exists."
         }
       ],
-      "fix": "Rewrite with a vocabulary verb, or register the verb in a domain-verb category.",
+      "fix": "Rewrite with a vocabulary verb. Register the verb as a domain verb only when no vocabulary verb says the same thing.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -528,7 +643,9 @@
     {
       "id": "verb-used-as-noun",
       "name": "Do not use a domain verb as a noun",
-      "message": "Do not use \"{match}\" as a noun. Use the noun form.",
+      "message": "don't use \"{match}\" as a noun -- readers can parse it as an action. Use the noun form, or rewrite with the verb",
+      "what": "Flags one of those verbs used as a noun after an article.",
+      "why": "A verb used as a noun reads as an action, and a non-native reader or a translator can parse the sentence wrongly.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -559,9 +676,13 @@
         {
           "bad": "Start a rerun of the failed job.",
           "good": "Run the failed job again."
+        },
+        {
+          "bad": "After the install, open the console.",
+          "good": "When the installation completes, open the console."
         }
       ],
-      "fix": "Replace the verb-as-noun with the noun form, or rewrite with the verb.",
+      "fix": "Replace the word with its noun form, or rewrite the sentence around the verb.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

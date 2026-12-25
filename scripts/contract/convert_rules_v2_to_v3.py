@@ -225,32 +225,91 @@ CATEGORY_DESCRIPTION_OVERRIDES = {
 FIX_OVERRIDES = {
     "ai-tells-structure.contrastive-appositive": (
         "Delete the negated half unless it records a limit the reader needs.",
-        "Rewrite the sentence the way that fits it; these show the range, so don't"
-        " copy one shape. Make the exclusion clear in A where that states the"
-        ' boundary accurately ("The parser accepts only JSON."). Fold the limit into A'
-        ' as a scope ("reads only the'
-        ' frontmatter") or a hand-off ("reads the frontmatter and leaves the body to'
-        ' the extractor"). Name the mechanism that holds the boundary ("the schema'
-        ' rejects YAML input"). When the negated half adds nothing the reader needs,'
-        " delete it.",
+        "Rewrite the sentence the way that fits it; these show the range, so don't copy one shape. Make the exclusion clear in A where that states the boundary accurately (\"The parser accepts only JSON.\"). Fold the limit into A as a scope (\"reads only the frontmatter\") or a hand-off (\"reads the frontmatter and leaves the body to the extractor\"). Name the mechanism that holds the boundary (\"the schema rejects YAML input\"). When the negated half adds nothing the reader needs, delete it.",
     ),
     "ai-tells-structure.negative-guarantee-core": (
-        "State what the component does. Where the limit matters, name what enforces"
-        " it (a hook, test, gate, lock, or permission); otherwise delete the sentence."
-        " In agent guidance, write the limit as a directive. Review modal and passive"
-        " guarantees with prose-discipline.negative-guarantee-remainder.",
-        "Say what the component does, the way that fits the sentence; these show the"
-        " range, so don't copy one shape. Describe the action precisely (\"The"
-        ' importer appends rows."). Fold the limit into a condition ("retries only a'
-        ' request that returned 503"). Name what enforces it, such as a hook, test,'
-        ' gate, lock or permission ("its database role holds no DELETE grant"). Where'
-        " the limit does not matter, delete the sentence. In agent guidance, write the"
-        " limit as a directive. Review modal and passive guarantees with"
-        " prose-discipline.negative-guarantee-remainder.",
+        "State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
+        "Say what the component does, the way that fits the sentence; these show the range, so don't copy one shape. Describe the action precisely (\"The importer appends rows.\"). Fold the limit into a condition (\"retries only a request that returned 503\"). Name what enforces it, such as a hook, test, gate, lock or permission (\"its database role holds no DELETE grant\"). Where the limit does not matter, delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
     ),
     "prose-agency.unattributed-recommendation": (
         "Name the recommender, or drop the frame and give the instruction.",
         "Name the recommender, or drop the frame and say what to do.",
+    ),
+    "ste-descriptive.information-not-gradual": (
+        "Split the paragraph so each sentence adds one idea in reading order.",
+        "Give each new idea its own sentence, in the order the reader needs them.",
+    ),
+    "ste-descriptive.missing-key-word-structure": (
+        "Repeat the key word from the previous sentence rather than substituting a synonym.",
+        "Use the same noun for the same thing through the paragraph, and change the word only when the thing changes.",
+    ),
+    "ste-descriptive.sentence-too-long-descriptive": (
+        "Split the sentence at a clause boundary.",
+        "Cut the sentence where one clause ends and the next begins. When it carries a series, a list may read better.",
+    ),
+    "ste-descriptive.paragraph-without-related-information": (
+        "Add a topic sentence, or move the unrelated sentence to its own paragraph.",
+        "Open the paragraph with a sentence that names its subject, and move a sentence on another subject to its own paragraph.",
+    ),
+    "ste-descriptive.paragraph-has-multiple-topics": (
+        "Split the paragraph at the topic change.",
+        "Start a new paragraph where the subject changes. A small second topic may belong under another heading.",
+    ),
+    "ste-descriptive.paragraph-too-many-sentences": (
+        "Split the paragraph into two.",
+        "Split the paragraph where one group of facts ends. When the sentences are steps or items, use a list.",
+    ),
+    "ste-words.word-outside-controlled-vocabulary": (
+        "Use the replacement the blocklist names, or rewrite the sentence.",
+        "Use the replacement the list names. If it names none, say the plain action or thing.",
+    ),
+    "ste-words.approved-word-substitution": (
+        "Replace the flagged word with the listed replacement.",
+        "Replace the word with the listed one. When the swap reads badly, rewrite the sentence around it.",
+    ),
+    "ste-words.obligation-word-substitution": (
+        "Replace with \"must\" where the requirement is real. Where it is genuinely optional, say so plainly (\"optional\", \"you can\") rather than hedging the obligation word. In a document using RFC 2119 keywords, write them in capitals.",
+        "Write \"must\" where the requirement is real, and \"optional\" or \"you can\" where it isn't. In a document that uses RFC 2119 keywords, write them in capitals.",
+    ),
+    "ste-words.word-used-in-wrong-part-of-speech": (
+        "Rewrite so the word carries its permitted part of speech, or choose a different word.",
+        "Rewrite so the word has its listed part of speech, or choose a word listed for the use you need.",
+    ),
+    "ste-words.word-used-outside-permitted-sense": (
+        "Replace the word with one whose permitted sense matches your intent.",
+        "Replace the word with one whose recorded sense is the one you mean.",
+    ),
+    "ste-words.verb-or-adjective-form-not-permitted": (
+        "Use a listed form of the word, or rewrite the sentence.",
+        "Use a listed form of the word. If none fits, rewrite the sentence around a different word.",
+    ),
+    "ste-words.domain-noun-category-membership": (
+        "Register the term in a domain-noun category, or replace it with a vocabulary word.",
+        "Register the term in a domain-noun category in the project config, or replace it with a vocabulary word.",
+    ),
+    "ste-words.unapproved-word-not-a-domain-noun": (
+        "Register the domain noun, or replace the word.",
+        "Replace the word with a vocabulary word, or rewrite the phrase. If it names a component or concept in the project, register it as a domain noun instead.",
+    ),
+    "ste-words.domain-noun-not-organization-approved": (
+        "Replace the term with the glossary term.",
+        "Replace the term with the one the glossary defines. If the glossary lacks the thing, add it there first.",
+    ),
+    "ste-words.domain-noun-too-long-or-unclear": (
+        "Shorten the term to three words or fewer, or define it once and use a short form.",
+        "Shorten the term to three words or fewer. When the full name must stay, define it once and give a short form.",
+    ),
+    "ste-words.slang-or-jargon-term": (
+        "Replace the slang term with a plain description of the behaviour.",
+        "Replace the slang with a plain description of the behaviour.",
+    ),
+    "ste-words.domain-verb-category-membership": (
+        "Rewrite with a vocabulary verb, or register the verb in a domain-verb category.",
+        "Rewrite with a vocabulary verb. Register the verb as a domain verb only when no vocabulary verb says the same thing.",
+    ),
+    "ste-words.verb-used-as-noun": (
+        "Replace the verb-as-noun with the noun form, or rewrite with the verb.",
+        "Replace the word with its noun form, or rewrite the sentence around the verb.",
     ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;

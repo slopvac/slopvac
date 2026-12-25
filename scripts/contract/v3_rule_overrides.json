@@ -345,7 +345,7 @@
     "pattern": "\\b(?=(?:several|various|numerous|myriad|countless|innumerable|plenty\\s+of|lots\\s+of|a\\s+(?:number|variety|handful|large|small|good|fair|lot))\\b)(?<!\\b(?:if|when|whenever|unless|once|while|whether|where)\\s(?:(?!\\b(?:and|but|or)\\s)[^.!?;:,\\n]){0,120})(?:(?<!\\bfor\\s)(?<!\\bacross\\s)(?<!\\bbetween\\s)(?<!\\bamong\\s)(?<!\\bwith\\s)(?<!\\bof\\s)(?<!\\bin\\s)(?<!\\bon\\s)(?<!\\bper\\s)(?<!\\bfrom\\s)(?<!\\bto\\s)(?<!\\bby\\s)(?<!\\bthan\\s)(?<!\\bover\\s)(?<!\\binto\\s)(?<!\\bthat\\s)(?<!\\bwhich\\s)(?<!\\bwho\\s)(?<!\\bif\\s)(?<!\\bwhen\\s)(?<!\\bwhere\\s)(?<!\\bwhenever\\s)(?<!\\bonce\\s)(?<!\\bunless\\s)(?<!\\bwhile\\s)(?<!\\bwhether\\s)(?:several|various)|numerous|myriad|a (?:number|variety|handful) of|a (?:large|small|good|fair) (?:number|amount) of|countless|innumerable|plenty of|lots of|a lot of)\\b|\\b(?:usually|typically|oftentimes|frequently|generally speaking|more often than not|in most cases|for the most part)\\b|\\b(?:huge|vast|tiny|massive|enormous)\\b"
   },
   "ste-descriptive.information-not-gradual": {
-    "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for.",
+    "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for. The owner's rule review (2026-12-24, rule 1) sets the rule text.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -354,11 +354,32 @@
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": "A sentence that stacks new ideas makes the reader hold all of them before any one is complete. A non-native reader or a translator loses the thread first."
+      },
+      "message": {
+        "source_sha256": "7175f04867aa400e81459eb757b5edf5f7a4d7e860db11edc1413d2b9770a44b",
+        "value": "ideas stacked in one sentence: {match} -- the reader must hold them all at once. Give one new idea per sentence, in reading order"
+      },
+      "examples": {
+        "source_sha256": "c0fdf7c23c73aac9ccb67cc4e7536604216ace8fbe73078442519da356f6d0eb",
+        "value": [
+          {
+            "bad": "The reconciler compares desired state from the lease store against observed state from the informer cache and writes the delta to the work queue.",
+            "good": "The reconciler reads the desired state from the lease store and the observed state from the informer cache. It writes the difference to the work queue."
+          },
+          {
+            "bad": "Set the TTL, which the cache uses to evict entries that the warmer job refills hourly, to ten minutes.",
+            "good": "Set the TTL to ten minutes. The cache evicts entries after the TTL, and the warmer job refills them every hour."
+          },
+          {
+            "bad": "Shard leaders, elected by lease, drain the queue.",
+            "good": "Each shard has a leader. A lease decides the leader, and the leader drains the queue."
+          }
+        ]
       }
     }
   },
   "ste-descriptive.missing-key-word-structure": {
-    "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for.",
+    "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for. The owner's rule review (2026-12-24, rule 2) sets the rule text.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -367,18 +388,64 @@
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": "When a later sentence calls the same thing by a new name, the reader assumes a second thing. Repeating the key word keeps one referent across the paragraph."
+      },
+      "message": {
+        "source_sha256": "bb41b0d2a681d4a50398a139fee80c6f68f779fab06983bf89e00badbc94ae8c",
+        "value": "key word varied: {match} -- a new name reads as a new thing. Repeat the key word from the earlier sentence"
+      },
+      "examples": {
+        "source_sha256": "5308cccc244d3e2cdb8448f8517063805296682da3d4fb95dc4a4362e00441a8",
+        "value": [
+          {
+            "bad": "The reconciler drains the work queue. The component then writes the outcome to the job list.",
+            "good": "The reconciler drains the work queue. The reconciler then writes the outcome to the work queue."
+          },
+          {
+            "bad": "Create a token. Store the credential in the vault.",
+            "good": "Create a token and store the token in the vault."
+          },
+          {
+            "bad": "The export runs at midnight. If the job fails, rerun the task by hand.",
+            "good": "The export runs at midnight. If the export fails, run it again by hand."
+          }
+        ]
       }
     }
   },
   "ste-descriptive.sentence-too-long-descriptive": {
-    "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for.",
+    "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for. The owner's rule review (2026-12-24, rule 3) sets the rule text.",
     "fields": {
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": "ASD-STE100 caps an explanatory sentence at 25 words. Past that length a reader, and a translator most of all, loses track of which clause belongs to which subject."
+      },
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an explanatory sentence longer than 25 words."
+      },
+      "message": {
+        "source_sha256": "bdcd3ae9af0b08b84fa688867413edad08b3fa5b29248a094b08b4d5b8a5afba",
+        "value": "sentence has {value} words, over the 25-word cap for explanatory text -- long sentences lose non-native readers. Split it, or move a series into a list"
+      },
+      "examples": {
+        "source_sha256": "9a2b67193ffc67aafb83e54876f795d3a886f7b983cbab2983f38d76edec1149",
+        "value": [
+          {
+            "bad": "The gateway terminates TLS, rewrites the Host header, adds a request identifier for tracing, and forwards the request to the service that the routing table names.",
+            "good": "The gateway terminates TLS and rewrites the Host header. It adds a trace identifier and forwards the request to the service in the routing table."
+          },
+          {
+            "bad": "Because the cache is shared by every worker in the pool and is not cleared on deploy, a stale entry written by an old build can survive for the full one-hour TTL.",
+            "good": "Every worker shares the cache, and a deploy leaves it in place. A stale entry from an old build can survive for the full one-hour TTL."
+          },
+          {
+            "bad": "The exporter, which runs every night and writes one CSV file for each tenant in the region, skips every tenant whose billing account the finance team has suspended.",
+            "good": "The nightly exporter writes one CSV per tenant. It skips suspended billing accounts."
+          }
+        ]
       }
     }
-    },
+  },
   "ai-tells-structure.contrastive-inversion-frames": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also catches a sentence that opens on the negation: \"Not A, but B\" (owner 2026-12-24, slopvac-sc49.4) when A is more than one word, and \"Not a A, a B\" or the two-fragment \"Not a A. A B.\" when both sides take the same determiner and the second is a noun phrase of one or two words. A bare word before the comma, the but or the period is left out, because it reads like a status and an instruction (\"Not found, retrying.\", \"Not found, but the cache has a copy.\", \"Not loaded. Retry.\"; PR #1720 review).",
     "source_pattern_sha256": "75d1ca306a7f8803fd9222a797f9934e1f7f71641355c0c2b48d4967b5d37a7c",
@@ -563,7 +630,7 @@
     }
   },
   "ste-words.slang-or-jargon-term": {
-    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6). The owner's rule review (2026-12-24, rule 18) sets the rule text.",
     "match_fields": {
       "tokens": {
         "source_sha256": "e2d71fdba958102b67e46683cce8593b1b3708f90905fc757f45430e2d62f69b",
@@ -596,6 +663,37 @@
           "yeeted",
           "dogfooded",
           "bikesheds"
+        ]
+      }
+    },
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a slang or jargon term from the list."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Slang and jargon are unclear to non-native and outside readers, and they hide what actually happens."
+      },
+      "message": {
+        "source_sha256": "1738a4cebad48b9d7364091c379db0500dabc2498abd23933d57047b4b55ddc1",
+        "value": "\"{match}\" is slang or jargon -- outside readers may not know it. Say what happens in plain words"
+      },
+      "examples": {
+        "source_sha256": "3fa91f187dc0a725051b49bbae475bc244d93038adaaf69d8747041599d7734d",
+        "value": [
+          {
+            "bad": "The retry loop has a gotcha when the token expires mid-request.",
+            "good": "The retry loop fails when the token expires during a request."
+          },
+          {
+            "bad": "Nuke the cache directory and start again.",
+            "good": "Delete the cache directory and start again."
+          },
+          {
+            "bad": "The upload is janky on large files.",
+            "good": "The upload fails on files larger than 1 GB."
+          }
         ]
       }
     }
@@ -662,5 +760,560 @@
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern reads a sentence-initial contraction (\"You'll need a token.\", slopvac-sc49.8, rule 172).",
     "source_pattern_sha256": "73e64a4d140bc14d461e93fdffbb186664f1c171abd4e0359d832fad5f5c49cd",
     "pattern": "\\b(?=(?:will|shall)\\s)(?!(?:(?<=\\bthat\\s{1,3})|(?<=\\b(?:which|where|when|what)(?:\\s{1,3}[\\w-]{1,40}){0,2}\\s{1,3}))(?:will|shall)\\s+(?:not\\s+)?be\\b)(?:will|shall)\\s+(?:not\\s+)?(?=[a-z])|\\b(?:[Ww]e|[Ii]t|[Tt]his|[Tt]hat|[Yy]ou|[Tt]hey)'ll\\b|\\b(?:is|are) going to\\s+(?=[a-z])"
+  },
+  "ste-descriptive.paragraph-without-related-information": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 4) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a paragraph that opens without a topic sentence, or holds a sentence off its topic."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "With no topic sentence, the reader has to read every sentence to learn what the paragraph is about, and a scanning reader can't tell whether to read it at all."
+      },
+      "message": {
+        "source_sha256": "847cd3ff46564ed73972ab88d14be1a06472c4eaaf10f63d0b14e0d8587ff2e3",
+        "value": "no topic sentence: {match} -- the reader can't tell what the paragraph is about. Open with the topic, or move the stray sentence out"
+      },
+      "examples": {
+        "source_sha256": "b4057255620f2078a1cc2bda1672fd239f8dcc1ac6e1c47aa814fd52ede876e3",
+        "value": [
+          {
+            "bad": "Set the retry limit to five. The gateway terminates TLS. Each worker reads one queue.",
+            "good": "The gateway handles inbound traffic. It terminates TLS and forwards each request to a worker.\n\nSet the retry limit to five."
+          },
+          {
+            "bad": "It reads the config at start. Changes need a restart. The default path is /etc/app.",
+            "good": "The service reads its config file once, at start. The default path is /etc/app, and a change takes effect after a restart."
+          },
+          {
+            "bad": "Logs rotate daily. The worker writes one file per hour. Old files move to the archive bucket.",
+            "good": "The worker writes its logs to one file per hour. The files rotate daily, and old files move to the archive bucket."
+          }
+        ]
+      }
+    }
+  },
+  "ste-descriptive.paragraph-has-multiple-topics": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 5) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a paragraph that carries two topics, which could be split without either half needing the other."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A reader who scans the first sentence of each paragraph never sees the second topic."
+      },
+      "message": {
+        "source_sha256": "3b949b64a61dac5d4358de2cdf5e1e790c0cf4b4ad6d27dc8d2f355d45d292a7",
+        "value": "two topics in one paragraph: {match} -- a scanning reader sees only the first. Split at the topic change"
+      },
+      "examples": {
+        "source_sha256": "99ee8beaf6a5d81c4bc83ac6ab1c2ae0adca7e35574a0bde55ecac6de13b2ab1",
+        "value": [
+          {
+            "bad": "The gateway terminates TLS and forwards each request to a worker. The billing exporter writes a daily CSV to the audit bucket.",
+            "good": "The gateway terminates TLS and forwards each request to a worker.\n\nThe billing exporter writes a daily CSV to the audit bucket."
+          },
+          {
+            "bad": "Install the agent with the package manager. Pricing is per host per month.",
+            "good": "Install the agent with the package manager.",
+            "note": "The pricing sentence moves to the pricing section."
+          },
+          {
+            "bad": "The CLI reads its config from the project root. The support team answers tickets within one day.",
+            "good": "The CLI reads its config from the project root.",
+            "note": "The support sentence moves to the support page."
+          }
+        ]
+      }
+    }
+  },
+  "ste-descriptive.paragraph-too-many-sentences": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 6) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a paragraph with more than six sentences."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "ASD-STE100 caps a paragraph at six sentences. A longer block is hard to scan, and a reader who loses their place has to start the block again."
+      },
+      "message": {
+        "source_sha256": "90b1c04f17d9b28ecf45d2ca1aab2e4de31d401123202f2b1f3aae7e41c0c7b9",
+        "value": "paragraph has {value} sentences, over the cap of six -- long blocks are hard to scan. Split it where the subject shifts, or make a series a list"
+      },
+      "examples": {
+        "source_sha256": "cf37750d10140115f1b05546f00ff9c1c1ca11f379f1962b70a3190e95ee263e",
+        "value": [
+          {
+            "bad": "The gateway terminates TLS. It rewrites the Host header. It adds a request identifier. It reads the routing table. It selects a worker. It forwards the request. It records the latency.",
+            "good": "The gateway terminates TLS, rewrites the Host header and adds a request identifier.\n\nTo route the request, it reads the routing table, selects a worker and forwards the request. It then records the latency."
+          },
+          {
+            "bad": "Open the console. Choose Settings. Choose Tokens. Choose New. Enter a name. Choose Create. Copy the token.",
+            "good": "1. Open the console.\n2. Choose Settings.\n3. Choose Tokens.\n4. Choose New.\n5. Enter a name.\n6. Choose Create.\n7. Copy the token."
+          },
+          {
+            "bad": "The job starts at midnight. It reads the queue. It loads each record. It checks the schema. It writes the valid rows. It logs the invalid rows. It sends a summary email.",
+            "good": "The job starts at midnight and reads the queue. It loads and checks each record.\n\nIt writes the valid rows and logs the invalid ones. Then it sends a summary email."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.word-outside-controlled-vocabulary": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 7) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a word that the project's word list refuses."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The project keeps a list of words it refuses, so every reader meets only words the project has chosen. Each refused word comes with a plainer one."
+      },
+      "message": {
+        "source_sha256": "3ee3258818977d2d8c8bb410d59e63f0b45753ee963a9f7919ef260e609a6517",
+        "value": "\"{match}\" is on this project's word blocklist -- use the replacement the list names, or rewrite the sentence"
+      },
+      "examples": {
+        "source_sha256": "f88001a5f0e57ab8aa559ab68a6459183f4a554e4acb3e45dbf0514bbf70d38f",
+        "value": [
+          {
+            "bad": "The operator will utilize the retry budget to quickly drain the queue.",
+            "good": "The operator uses the retry budget to drain the queue in under a minute."
+          },
+          {
+            "bad": "Leverage the cache for hot paths.",
+            "good": "Read hot paths from the cache."
+          },
+          {
+            "bad": "The job facilitates cleanup.",
+            "good": "The job deletes expired rows."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.approved-word-substitution": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 8) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a word or phrase from the list that has a shorter approved equivalent."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "ASD-STE100 keeps one word for each meaning, so a non-native reader learns fewer words and never has to ask whether a synonym names a second thing."
+      },
+      "message": {
+        "source_sha256": "07990e73441a5b9c648db89b58f779443f44ae62c7344db7cd61fa33fd9948fd",
+        "value": "use \"{replacement}\" for \"{match}\" -- one word per meaning keeps the vocabulary small for non-native readers"
+      },
+      "examples": {
+        "source_sha256": "14ec757d809cb8f03785805969a278098b02bc4c0cee6bb278808b0441fa1f90",
+        "value": [
+          {
+            "bad": "The client utilizes exponential backoff prior to the third retry.",
+            "good": "The client uses exponential backoff before the third retry."
+          },
+          {
+            "bad": "Ensure that the migration completed before you restart the worker.",
+            "good": "Make sure that the migration completed before you restart the worker."
+          },
+          {
+            "bad": "Commence the import once the lock is obtained.",
+            "good": "Start the import when you have the lock."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.obligation-word-substitution": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 9) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"should\" or \"shall\" used for a requirement."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"should\" and \"shall\" blur whether a step is required, and the reader can't tell what happens if they skip it. \"must\" says that it's required."
+      },
+      "message": {
+        "source_sha256": "07990e73441a5b9c648db89b58f779443f44ae62c7344db7cd61fa33fd9948fd",
+        "value": "use \"{replacement}\" for \"{match}\" -- the reader can't tell whether the step is required. Write \"must\" for a requirement, or say the step is optional"
+      },
+      "examples": {
+        "source_sha256": "d55eb70ba3bb5abb711c8db3625e6c847ff4d1e47a7b21c99126cb46bafcc79d",
+        "value": [
+          {
+            "bad": "The worker should retry the request before it reports a failure.",
+            "good": "The worker must retry the request before it reports a failure."
+          },
+          {
+            "bad": "Callers shall close the handle.",
+            "good": "Callers must close the handle."
+          },
+          {
+            "bad": "You should enable tracing for debugging.",
+            "good": "To debug, you can enable tracing."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.word-used-in-wrong-part-of-speech": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 10) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a controlled word used as a different part of speech than the one the vocabulary lists, such as a noun used as a verb."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The vocabulary records each word for one part of speech. Used as another, the word carries a meaning the reader never learned for it, and a tagger or translator can misread it."
+      },
+      "message": {
+        "source_sha256": "74e884a2fbff2683f4a3181ddd61f3c1585eeb9065193f60a39256e6817b9be6",
+        "value": "\"{match}\" is listed as \"{allowed_pos}\", used here as \"{found_pos}\" -- a reader who learned one use can misread it. Use it as \"{allowed_pos}\", or pick another word"
+      },
+      "examples": {
+        "source_sha256": "e629d94d3badbc8e3045eaea27ac18461fba8c8f1f0401b229ef40077a2e0d4e",
+        "value": [
+          {
+            "bad": "Test the endpoint with an expired token.",
+            "good": "Do a test of the endpoint with an expired token.",
+            "note": "\"Test\" is listed as a noun."
+          },
+          {
+            "bad": "Log the request ID.",
+            "good": "Write the request ID to the log."
+          },
+          {
+            "bad": "Flag the request as stale.",
+            "good": "Mark the request as stale.",
+            "note": "\"Flag\" is listed as a noun."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.word-used-outside-permitted-sense": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 11) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a controlled word used in a meaning other than the one the vocabulary records."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A controlled word has one recorded meaning, and a reader who learned only that one misreads any other."
+      },
+      "message": {
+        "source_sha256": "08f76ee2c8f326227b1cf79e18d2a7987d6151c3740a83ef22992fb864c3b49b",
+        "value": "word used outside its recorded sense: {match} -- a reader who knows only the recorded meaning misreads it. Pick the word whose recorded sense fits"
+      },
+      "examples": {
+        "source_sha256": "b27c51bdc3ad8cc6ddc5cca89e4a2330281e23b14b4f2c789018f77f5bc4e782",
+        "value": [
+          {
+            "bad": "Follow the security policy when you rotate the signing key.",
+            "good": "Obey the security policy when you rotate the signing key.",
+            "note": "\"Follow\" means \"come after\"."
+          },
+          {
+            "bad": "The report covers three regions.",
+            "good": "The report gives data for three regions.",
+            "note": "\"Cover\" means \"put something over\"."
+          },
+          {
+            "bad": "The service drops the connection after one minute.",
+            "good": "The service closes the connection after one minute.",
+            "note": "\"Drop\" means \"fall\"."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.verb-or-adjective-form-not-permitted": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 12) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an inflected form of a verb or adjective that the vocabulary doesn't list."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The vocabulary lists only some forms of each word, and a reader who learned the listed forms may not recognise the others."
+      },
+      "message": {
+        "source_sha256": "c56fbd5b0345e93b0e0a905f73a93807105a6cc176918341d6b9e6877ed30923",
+        "value": "\"{match}\" is not a listed form of \"{lemma}\" -- readers learned only the listed forms. Use one of them, or rewrite the sentence"
+      },
+      "examples": {
+        "source_sha256": "349c1616c61b7132daf98e9f4f77c1bba38a563a1941f63fa40e47e2ebb9afc5",
+        "value": [
+          {
+            "bad": "The queue is the deletablest of the three resources.",
+            "good": "Of the three resources, the queue takes the fewest steps to delete."
+          },
+          {
+            "bad": "The job was rerunned.",
+            "good": "The job ran again."
+          },
+          {
+            "bad": "The new index is usefuller for search.",
+            "good": "The new index is more useful for search."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.domain-noun-category-membership": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 13) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a noun outside the vocabulary that the project hasn't declared as a domain term."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "An unlisted noun is allowed only as a declared domain term. The declaration is what tells every reader that the word names a real thing in the project."
+      },
+      "message": {
+        "source_sha256": "04cd5b268c48958c29c9c76f9ef6d5fcfba460a0e3e312cea30259c2a1895c28",
+        "value": "undeclared domain noun: {match} -- readers have no definition for it. Register it in a domain-noun category, or use a vocabulary word"
+      },
+      "examples": {
+        "source_sha256": "2f1f0d618efca0ed41b96918752e4887bce7269d562ccc3dcfaf19f89ae459b3",
+        "value": [
+          {
+            "bad": "The doohickey drains the queue every minute.",
+            "good": "The reaper job drains the queue every minute."
+          },
+          {
+            "bad": "The thingy holds the lock.",
+            "good": "The lock manager holds the lock."
+          },
+          {
+            "bad": "The sidecar ships logs.",
+            "good": "The sidecar ships logs.",
+            "note": "The bad sentence has no declaration for \"sidecar\". The good sentence is the same, after \"sidecar\" is declared in a domain-noun category."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.unapproved-word-not-a-domain-noun": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 14) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a word outside the vocabulary that isn't part of any domain noun, such as an unlisted verb or adjective."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A word outside the vocabulary is acceptable only when it names a thing in the project. Any other unlisted word is one the reader has no definition for."
+      },
+      "message": {
+        "source_sha256": "b66e4666e79a51fe029878167e714769506c3dbde7bd2ed97a7e4d7011fc7a90",
+        "value": "unlisted word that names no project thing: {match} -- readers have no definition for it. Replace it, or register it if it does name a project thing"
+      },
+      "examples": {
+        "source_sha256": "d37ebd5ad2cfeb4234f2e9d9d99744cf803e14939a3fe016eb22c4d3049e6111",
+        "value": [
+          {
+            "bad": "The orchestrator obviates manual reconciliation.",
+            "good": "The orchestrator removes the need for manual reconciliation."
+          },
+          {
+            "bad": "The tool ameliorates drift.",
+            "good": "The tool reduces drift."
+          },
+          {
+            "bad": "The tool elucidates the failure.",
+            "good": "The tool shows the cause of the failure."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.noun-used-as-verb": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 15) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a noun from the list used as a verb."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A noun pressed into use as a verb has no listed verb meaning, so a non-native reader or a translator must guess the action."
+      },
+      "message": {
+        "source_sha256": "d1f6be3c8714fe549dbbf0bafbf13ca2920d7560dd906336c57c0822e8ef5579",
+        "value": "don't use \"{match}\" as a verb -- readers and translators must guess the action. Use \"{replacement}\""
+      },
+      "examples": {
+        "source_sha256": "d4a5fd3ed0c7ea6e7c429808dc59f37c4ef7b74ae2782fe8790bfe40b9b21c14",
+        "value": [
+          {
+            "bad": "The runner emailed the coverage report to the reviewers.",
+            "good": "The runner sent the coverage report to the reviewers by email."
+          },
+          {
+            "bad": "We architected the retry path around a token bucket.",
+            "good": "We designed the retry path around a token bucket."
+          },
+          {
+            "bad": "The change impacted three services.",
+            "good": "The change affected three services."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.domain-noun-not-organization-approved": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 16) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a term for something the project's glossary, API reference or schema already names differently."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A second name for one thing makes the reader ask whether a second thing exists. The glossary term is the one the rest of the project uses."
+      },
+      "message": {
+        "source_sha256": "1a1098252c7a00df1d03fc824901803cb5c1705f2f851e2a4e57b37da264d4bc",
+        "value": "term differs from the glossary: {match} -- a second name suggests a second thing. Use the glossary term"
+      },
+      "examples": {
+        "source_sha256": "a456286a1a77b771fdd1af3d1ea047116857b24dc8f5ba5c01f1069528ae4ecd",
+        "value": [
+          {
+            "bad": "The job runner picks up the next work item.",
+            "good": "The worker picks up the next task.",
+            "note": "The glossary says worker, task and collector."
+          },
+          {
+            "bad": "Restart the agent daemon.",
+            "good": "Restart the collector.",
+            "note": "The glossary says worker, task and collector."
+          },
+          {
+            "bad": "The log shipper sends the job output to the bucket.",
+            "good": "The collector sends the task output to the bucket.",
+            "note": "The glossary says worker, task and collector."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.domain-noun-too-long-or-unclear": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 17) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a newly invented domain term that is longer than three words, or that an outside reader wouldn't understand."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A long or opaque new term is hard to remember and to translate, and the reader has to reread it at every use."
+      },
+      "message": {
+        "source_sha256": "53583c5e8550f1fc817b82c99f3c21a9a0f51cccf1318a89232889758f2a6883",
+        "value": "new term too long or unclear: {match} -- the reader must reread it at every use. Cut it to three words or fewer, or define it once with a short form"
+      },
+      "examples": {
+        "source_sha256": "9ed25c8d68d551a4ce46151767791e8b8efda5cc3e1e72e84ee9fbd5c9d42391",
+        "value": [
+          {
+            "bad": "Restart the primary regional inbound request admission controller service.",
+            "good": "Restart the admission controller."
+          },
+          {
+            "bad": "Set the distributed idempotency deduplication cache retention window.",
+            "good": "Set the deduplication cache retention."
+          },
+          {
+            "bad": "The flux capacitor rotates keys.",
+            "good": "The key rotator rotates keys."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.domain-verb-category-membership": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 19) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a verb outside the vocabulary that the project hasn't declared as a domain verb, or that a vocabulary verb could replace."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "An unlisted verb is acceptable only as a declared domain verb in its own context. Any other is an action the reader has no definition for."
+      },
+      "message": {
+        "source_sha256": "6a7a83b042c90de9b927f30df5f28bf2dabc050a6c8f02315ee015fcef60866d",
+        "value": "undeclared domain verb: {match} -- readers have no definition for it. Use a vocabulary verb, or register it as a domain verb"
+      },
+      "examples": {
+        "source_sha256": "a26a8f6f27af03618e183a88a7831cfa5d37a3033da9e1681aeed72d849228fa",
+        "value": [
+          {
+            "bad": "The parser ingests the manifest and hydrates the config object.",
+            "good": "The parser reads the manifest and fills the config object."
+          },
+          {
+            "bad": "If you observe a checksum mismatch, delete the artifact.",
+            "good": "If you find a checksum mismatch, delete the artifact."
+          },
+          {
+            "bad": "The job upserts each row.",
+            "good": "The job adds each row, or updates it if it exists."
+          }
+        ]
+      }
+    }
+  },
+  "ste-words.verb-used-as-noun": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 20) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags one of those verbs used as a noun after an article."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A verb used as a noun reads as an action, and a non-native reader or a translator can parse the sentence wrongly."
+      },
+      "message": {
+        "source_sha256": "e9ef0b9ce9c3d679f7547f30b1500e1bc018646b28eeab0c4c2b456e4359478b",
+        "value": "don't use \"{match}\" as a noun -- readers can parse it as an action. Use the noun form, or rewrite with the verb"
+      },
+      "examples": {
+        "source_sha256": "126e133a3da727bafd56bb6bd342146bbea71d366695d0ca48b28fbd628113e7",
+        "value": [
+          {
+            "bad": "The deploy failed because the image tag was missing.",
+            "good": "The deployment failed because the image tag was missing."
+          },
+          {
+            "bad": "Start a rerun of the failed job.",
+            "good": "Run the failed job again."
+          },
+          {
+            "bad": "After the install, open the console.",
+            "good": "When the installation completes, open the console."
+          }
+        ]
+      }
+    }
   }
 }
