@@ -459,12 +459,12 @@ mod tests {
     #[test]
     fn the_walk_reads_every_entry_up_to_the_system_maximum() {
         use rustix::io::Errno;
-        for count in [0, 1, 2, ACL_MAX_ENTRIES] {
+        for count in [0, 1, 2, 128] {
             let mut selectors = Vec::new();
             let got = walk(fake_acl(count, errno(Errno::INVAL), &mut selectors), Ok).unwrap();
             assert_eq!(got, (0..count).collect::<Vec<_>>());
-            let mut want = vec![ACL_FIRST_ENTRY];
-            want.resize(count + 1, ACL_NEXT_ENTRY);
+            let mut want = vec![0];
+            want.resize(count + 1, -1);
             assert_eq!(selectors, want, "{count}");
         }
     }
@@ -474,18 +474,14 @@ mod tests {
         let mut selectors = Vec::new();
         let mut read = 0;
         let got = walk(
-            fake_acl(
-                ACL_MAX_ENTRIES + 1,
-                errno(rustix::io::Errno::INVAL),
-                &mut selectors,
-            ),
+            fake_acl(129, errno(rustix::io::Errno::INVAL), &mut selectors),
             |entry| {
                 read += 1;
                 Ok(entry)
             },
         );
         assert!(got.as_ref().is_err_and(holds_unreadable), "{got:?}");
-        assert_eq!(read, ACL_MAX_ENTRIES);
+        assert_eq!(read, 128);
     }
 
     /// The error after a valid entry refuses the whole ACL: the tail it hides could hold the
@@ -546,7 +542,7 @@ mod tests {
     #[test]
     fn the_filesec_marker_refuses_and_a_null_return_keeps_its_errno() {
         use rustix::io::Errno;
-        let marker = std::ptr::without_provenance_mut::<u8>(FILESEC_REMOVE_ACL);
+        let marker = std::ptr::without_provenance_mut::<u8>(1);
         let got = owned_acl(marker, || io::Error::other("the errno must not be read"));
         assert!(got.as_ref().is_err_and(holds_unreadable), "{got:?}");
 
@@ -600,7 +596,7 @@ mod tests {
 
     #[test]
     fn the_flags_become_inherited_and_the_inheritance_rights() {
-        let flags = FLAG_INHERITED | (1 << 5) | (1 << 8);
+        let flags = (1 << 4) | (1 << 5) | (1 << 8);
         let got = decode(TAG_DENY, 1 << 13, flags, true).unwrap();
         assert_eq!(
             got,
