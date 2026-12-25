@@ -32,19 +32,22 @@ impl CachedRevocations {
         let Ok(revocations) = Revocations::with_compiled_root(state_dir, source, &self.now) else {
             return RevocationFacts::invalid();
         };
-        // The cache reader of the plugins library opens the file as it stands, so a FIFO there
-        // would block it. Doctor's bounded reader opens it without blocking first and stops
-        // at anything but a regular file.
-        // The cache reader of the plugins library opens the file as it stands, so a FIFO there
-        // would block it. Doctor opens it without blocking first and stops at anything but a
-        // regular file. Only a missing file is an absent cache: a path through a file is one
-        // the library cannot read either.
-        match regular_file(&revocations.cache_file()) {
-            Ok(true) => {}
-            Ok(false) => return RevocationFacts::absent(),
+        // The cache reader of the plugins library opens the path as it stands, so a FIFO there
+        // would block it. Doctor opens the file once, without blocking and without following a
+        // link, checks that descriptor is a regular file and reads the list from it, so a file
+        // that replaces the path after the check is never opened. Only a missing file is an
+        // absent cache: a path through a file is one the library cannot read either.
+        let file = match open_regular(&revocations.cache_file()) {
+            Ok(Some(file)) => file,
+            Ok(None) => return RevocationFacts::absent(),
             Err(()) => return RevocationFacts::invalid(),
-        }
-        let Ok(current) = revocations.cached() else {
+        };
+        self.read_opened(&revocations, file)
+    }
+
+    /// The facts of the cache file `file`, which [`open_regular`] opened.
+    fn read_opened(&self, revocations: &Revocations, file: std::fs::File) -> RevocationFacts {
+        let Ok(current) = revocations.cached_from(file) else {
             return RevocationFacts::invalid();
         };
         if current.notices.contains(&RevocationNotice::Missing) {
@@ -66,24 +69,25 @@ impl CachedRevocations {
     }
 }
 
-/// Whether `path` is a regular file, opened without blocking: `Ok(false)` when it does not
-/// exist, and `Err` for any other failure or any other kind of file.
-fn regular_file(path: &Path) -> Result<bool, ()> {
+/// The regular file at `path`, opened once without blocking and without following a link at
+/// `path`: `Ok(None)` when it does not exist, and `Err` for any other failure or any other kind
+/// of file.
+fn open_regular(path: &Path) -> Result<Option<std::fs::File>, ()> {
     let mut opts = std::fs::OpenOptions::new();
     opts.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         // A FIFO with no writer would block an ordinary open.
-        opts.custom_flags(i32::try_from(rustix::fs::OFlags::NONBLOCK.bits()).unwrap_or_default());
+        let flags = rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOFOLLOW;
+        opts.custom_flags(i32::try_from(flags.bits()).unwrap_or_default());
     }
     match opts.open(path) {
-        Ok(file) => file
-            .metadata()
-            .map(|m| m.is_file())
-            .map_err(|_| ())
-            .and_then(|regular| if regular { Ok(true) } else { Err(()) }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Ok(file) => match file.metadata() {
+            Ok(meta) if meta.is_file() => Ok(Some(file)),
+            _ => Err(()),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(_) => Err(()),
     }
 }
@@ -133,6 +137,68 @@ mod tests {
             std::os::unix::fs::symlink(file.join("slopvac"), &link).unwrap();
             assert_eq!(probe.facts(Some(&link)).unwrap().status, "invalid");
         }
+    }
+
+    fn revocations(state_dir: &Path) -> Revocations {
+        let source = slopvac_plugins::oci::Reference::parse(revoke::DEFAULT_SOURCE).unwrap();
+        Revocations::with_compiled_root(state_dir, source, "2026-12-05T00:00:00Z").unwrap()
+    }
+
+    #[cfg(unix)]
+    fn mkfifo(path: &Path) {
+        use slopvac_fs::fork_fence::FencedCommand as _;
+        let made = std::process::Command::new("mkfifo")
+            .arg(path)
+            .status_fenced()
+            .unwrap();
+        assert!(made.success());
+    }
+
+    /// The list is read from the descriptor doctor checked. With the path gone after that
+    /// check, a reader that opened the path again would find no cache and say `absent`; the
+    /// damaged file doctor opened says `invalid`.
+    #[test]
+    fn the_cache_is_read_from_the_file_doctor_opened_not_from_the_path_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let revocations = revocations(dir.path());
+        let path = revocations.cache_file();
+        std::fs::write(&path, b"{\"schema_version\":1}").unwrap();
+        let file = open_regular(&path).unwrap().unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let probe = CachedRevocations::at("2026-12-05T00:00:00Z".to_owned());
+        assert_eq!(probe.read_opened(&revocations, file).status, "invalid");
+        // A FIFO swapped in at the path is not opened either.
+        #[cfg(unix)]
+        {
+            std::fs::write(&path, b"{}").unwrap();
+            let file = open_regular(&path).unwrap().unwrap();
+            std::fs::remove_file(&path).unwrap();
+            mkfifo(&path);
+            assert_eq!(probe.read_opened(&revocations, file).status, "invalid");
+        }
+    }
+
+    /// A FIFO at the cache path is refused at the open, before any read could wait for a
+    /// writer.
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_at_the_cache_path_is_an_invalid_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        mkfifo(&revocations(dir.path()).cache_file());
+        let probe = CachedRevocations::at("2026-12-05T00:00:00Z".to_owned());
+        assert_eq!(probe.facts(Some(dir.path())).unwrap().status, "invalid");
+    }
+
+    /// A symlink at the cache path is not a regular file and is not followed, even to a file
+    /// that does not exist.
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_at_the_cache_path_is_an_invalid_cache() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("missing.json");
+        std::os::unix::fs::symlink(&target, revocations(dir.path()).cache_file()).unwrap();
+        let probe = CachedRevocations::at("2026-12-05T00:00:00Z".to_owned());
+        assert_eq!(probe.facts(Some(dir.path())).unwrap().status, "invalid");
     }
 
     #[test]
