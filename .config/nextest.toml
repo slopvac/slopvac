@@ -70,159 +70,12 @@ filter = "(binary_id(slopvac::it) & test(/^validation_plugins::/)) & test(/::ts_
 setup = "stage-validation-plugins-ts"
 
 [profile.ci]
-# The run copy's stress test (runner_start::stress, about a minute) belongs in a nightly-only
-# tier. There is none yet: heavy.yml and the merge queue both run this profile. The owner keeps
-# it manual-only, in no CI run, until bead slopvac-8l4.23.177.74 adds that tier. Run it by hand
-# with `cargo nextest run -p slopvac-plugins -E 'test(/^runner_start::stress::/)'`.
+# The tests of 1 s or more (the `nightly` profile below) are out of this profile, and so out of
+# `ci-pr`, which inherits it. The perf, TypeScript referee, validation plugin and pre-3.0
+# selections run in their own profiles. Every test runs in `ci` or `nightly`, or in one of those.
 default-filter = '''
 not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
-not (binary_id(slopvac-plugins::it) & test(/^runner_start::stress::/)) &
 not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
-  (binary_id(slopvac-comments::parity) & (
-      test(=everything_2x_kept_is_still_extracted) |
-      test(=the_only_additions_over_2x_are_the_listed_ones)
-    )) |
-    binary_id(slopvac-pos::vale_parity) |
-    binary_id(slopvac-pos::go_parity) |
-    (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
-    (binary_id(slopvac-engine::it) & (
-      test(=locale::the_variant_table_resolves_as_2x_does) |
-      test(=locale::allowed_words_resolve_as_2x_does) |
-      test(=locale::the_generated_rule_carries_the_2x_name_message_and_severity) |
-      test(=locale::und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
-      test(=locale::locale_findings_match_the_2x_engine_on_the_interim_fixture)
-    ))
-)
-'''
-fail-fast = false
-retries = 0
-failure-output = "immediate-final"
-status-level = "pass"
-final-status-level = "slow"
-slow-timeout = { period = "60s", terminate-after = 5 }
-
-[[profile.ci.overrides]]
-filter = "binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)"
-threads-required = "num-cpus"
-slow-timeout = { period = "120s", terminate-after = 5 }
-
-# Two test files each build an example inside the run. A setup script per example builds it
-# before the first test of its binary starts, and only when the selection includes that
-# binary, so a scoped run never compiles an example it does not test.
-[scripts.setup.build-diagram-eval-example]
-command = "bash scripts/ci/build-examples.sh slopvac-engine diagram_eval"
-slow-timeout = { period = "120s", terminate-after = 3 }
-
-[scripts.setup.build-terms-reference-example]
-command = "bash scripts/ci/build-examples.sh slopvac-terms slopvac_terms_reference"
-slow-timeout = { period = "120s", terminate-after = 3 }
-
-# The plugin examples of the two conformance cases: the binary extractor for the pull-request
-# case, and the other seven for the nightly case. Each builds only when its case is selected.
-[scripts.setup.build-plugin-binary-extractor-example]
-command = "bash scripts/ci/build-examples.sh slopvac-plugin binary_extractor"
-slow-timeout = { period = "120s", terminate-after = 3 }
-
-[scripts.setup.build-plugin-other-examples]
-command = "bash scripts/ci/build-examples.sh slopvac-plugin extractor fixer provider recipe reporter scorer tagger"
-slow-timeout = { period = "120s", terminate-after = 3 }
-
-# The repository's uv environment, with the Python SDK as an editable install, so maturin builds
-# its native module from crates/slopvac-plugin-py. The tests that run the SDK as installed use
-# it: the Python conformance referee, and the host tests that copy the installed SDK into a
-# plugin tree (sdk_hooks, and the trust-gate case of trust), and the live managed-Python CLI
-# tests that ship it as a wheel (managed_python::live_*). Those tests import the module with
-# the host Python, so the script builds for the host even on a musl leg.
-[scripts.setup.build-plugin-py-env]
-command = "bash scripts/ci/build-plugin-py-env.sh"
-slow-timeout = { period = "300s", terminate-after = 2 }
-
-[[profile.ci.scripts]]
-filter = "binary_id(slopvac-plugin::conformance) & test(=the_binary_extractor_example_passes_the_referee)"
-setup = "build-plugin-binary-extractor-example"
-
-[[profile.ci.scripts]]
-filter = "binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)"
-setup = "build-plugin-other-examples"
-
-[[profile.ci.scripts]]
-filter = "(binary_id(slopvac-engine::it) & test(/^diagram_eval_example::/))"
-setup = "build-diagram-eval-example"
-
-[[profile.ci.scripts]]
-filter = "binary_id(slopvac-terms::reference_example)"
-setup = "build-terms-reference-example"
-
-[[profile.ci.scripts]]
-filter = "binary_id(slopvac-plugin-py::conformance) | (binary_id(slopvac-plugins::it) & test(/^sdk_hooks::/)) | (binary_id(slopvac::it) & test(/^managed_python::live_/)) | (binary_id(slopvac-plugins::it) & test(=trust::unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
-setup = "build-plugin-py-env"
-
-[profile.ci.junit]
-path = "junit.xml"
-
-# The TypeScript SDK's referee: both slopvac-plugin-node::conformance cases, which need node,
-# npm and bun on the runner. `.github/workflows/ts-sdk-referee.yml` runs this profile; the
-# nightly run of ts-sdk.yml and the release gate of every candidate and release call it.
-[profile.ts-referee]
-inherits = "ci"
-default-filter = "binary_id(slopvac-plugin-node::conformance)"
-
-# The validation plugins (examples/validation-plugins), on the runner of
-# .github/workflows/validation-plugins.yml, which provisions node, npm, bun and uv. `vp` runs
-# every case, nightly and on a dispatch. `vp-pr` runs the pull-request selection. It holds no
-# TypeScript case: a Bun-compiled TypeScript plugin sometimes exits 0 where conformance P11 and
-# P13 want 1 (the SDK's own examples/tagger.ts too), so the TypeScript cases run nightly only.
-# PR-justified: host::data_blocklist takes about 1.1 s (an offline `plugins add`, a `plugins
-# trust` and two runs). It is the one pull-request case that installs a data pack from its
-# directory and lints with it, the packaging contract of the validation packs; a PR that
-# changes a pack or the install path must catch a break before the walk-through uses it.
-# PR-justified: managed::py_tagger takes about 3.6 s. It installs the Python pack as it ships, from
-# its pylock.toml and SDK wheel, through the offline installer of the host (uv, no network), then
-# adds, syncs and trusts it through the CLI and lints with it in its managed environment, so a
-# broken lock, a hash mismatch or a CLI path that skips the managed environment fails it, and the
-# finding must reach the JSON report. managed::py_tagger_rejects_a_corrupt_lock_or_wheel (about
-# 1.3 s) proves the installer check with a corrupted lock and a tampered wheel. A PR that changes
-# the SDK, a pack, the managed runtime or the CLI dispatch (crates/slopvac/src/run.rs) must catch
-# these before merge. The other Python cases (2 to 11 s each) run nightly.
-[profile.vp]
-inherits = "ci"
-default-filter = "(binary_id(slopvac::it) & test(/^validation_plugins::/))"
-
-[profile.vp-pr]
-inherits = "ci"
-default-filter = '''
-binary_id(slopvac::it) & (
-  test(=validation_plugins::the_index_lists_every_pack_with_its_fixture) |
-  test(=validation_plugins::host::data_blocklist) |
-  test(=validation_plugins::host::rs_provider_wire) |
-  test(=validation_plugins::referee::rs_tagger) |
-  test(=validation_plugins::managed::py_tagger) |
-  test(=validation_plugins::managed::py_tagger_rejects_a_corrupt_lock_or_wheel)
-)
-'''
-
-# The pull-request selection: the `ci` profile without the heavy tests. The merge queue runs
-# the `ci` profile, heavy tests included. The heavy tests
-# (summed 1,714 s of the 2,950 s suite, measured on the merge-group runs 50732549950 and
-# 50722695596) run in the `ci` profile only: nightly and every release candidate run the whole
-# suite with `--profile ci`. This list is a parking lot, not a destination: each test on it
-# needs a verdict (delete, simplify below 1 s, or keep nightly with a reason) within 48 h.
-# Removing a test from the list puts it back in the PR tier: the lead's simplify PRs delete
-# only their own lines here. A test of 1 s or more that a PR must catch carries a
-# `PR-justified:` reason on its entry and stays out of this list.
-#
-# Verdicts: all entries are "verdict pending" (bead slopvac-8l4.23.160). The entries are
-# the tests of 1 s or more, the five corpus and budget binaries in whole, and the 5 s tests
-# the lead listed. `slopvac-engine::diagram_eval_example` and `slopvac-terms::reference_example` are
-# not here: a nextest setup script prebuilds their examples, which takes them
-# under 1 s.
-# The tests that compare the 3.0 engine with data recorded from the 2.x implementation, and the
-# POS tagger tests that compare with the tags Vale and Go's prose library produce. They run
-# once before 3.0 ships (`pre-3.0-2x.yml`, the `pre30` profile below) and in no other run: the
-# `ci` and `ci-pr` profiles leave them out. Bead slopvac-8l4.23.166.
-[profile.pre30]
-inherits = "ci"
-default-filter = '''
 (binary_id(slopvac-comments::parity) & (
     test(=everything_2x_kept_is_still_extracted) |
     test(=the_only_additions_over_2x_are_the_listed_ones)
@@ -237,43 +90,14 @@ default-filter = '''
     test(=locale::und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
     test(=locale::locale_findings_match_the_2x_engine_on_the_interim_fixture)
   ))
-'''
-
-# PR-justified: the five hooks_s4 cases that stay in the PR tier each take about 1.2 s (a plugin
-# project is synced and trusted with three `slopvac` runs before the case runs). They guard the
-# fixer contract end to end: the write, the merge with a built-in fix, the dry-run diff, the
-# protected-path withholding and the selection. A PR that changes `lint --fix` must catch a break
-# of any of them before merge, and the unit tests of the same code run in milliseconds beside them.
-# The other hooks_s4 cases run nightly and in the merge queue.
-# PR-justified: slopvac-plugin::conformance the_binary_extractor_example_passes_the_referee takes
-# 0.8 to 1.0 s (the Python referee starts, then 24 cases spawn the example). It guards the Rust
-# SDK driver against the language-neutral suite, P1 to P24; a PR that changes the driver must
-# catch a break before merge. every_other_example_passes_the_referee (about 3 s) runs nightly.
-[profile.ci-pr]
-inherits = "ci"
-default-filter = '''
-not test(/^perf_budget::/) & not (
-  (binary_id(slopvac-comments::parity) & (
-      test(=everything_2x_kept_is_still_extracted) |
-      test(=the_only_additions_over_2x_are_the_listed_ones)
-    )) |
-    binary_id(slopvac-pos::vale_parity) |
-    binary_id(slopvac-pos::go_parity) |
-    (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
-    (binary_id(slopvac-engine::it) & (
-      test(=locale::the_variant_table_resolves_as_2x_does) |
-      test(=locale::allowed_words_resolve_as_2x_does) |
-      test(=locale::the_generated_rule_carries_the_2x_name_message_and_severity) |
-      test(=locale::und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
-      test(=locale::locale_findings_match_the_2x_engine_on_the_interim_fixture)
-    )) |
+) &
+not
+(
   (binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)) |
   (binary_id(slopvac-engine::it) & test(/^budget_messages::/)) |
   (binary_id(slopvac::it) & test(/^lsp_document_cap::/)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
-  binary_id(slopvac-plugin-node::conformance) |
   binary_id(slopvac-plugin-py::conformance) |
-  (binary_id(slopvac::it) & test(/^validation_plugins::/)) |
   (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
   (binary_id(slopvac-engine::it) & test(/^tag_build_budget::/)) |
   binary_id(slopvac-rules::core_rules) |
@@ -326,9 +150,6 @@ not test(/^perf_budget::/) & not (
     test(=declared_contexts::wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context)
   )) |
   (binary_id(slopvac-engine::it) & test(=diagram_extraction::a_budget_notice_names_the_cap_and_its_limit::case_2_retained_bytes)) |
-  binary_id(slopvac-pos::vale_parity) |
-  binary_id(slopvac-pos::go_parity) |
-  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
   (binary_id(slopvac-engine::it) & test(=html_file::every_finding_span_is_inside_the_source_on_character_boundaries)) |
   (binary_id(slopvac-engine::it) & test(=lint_work::a_lint_of_a_document_with_many_sections_takes_steps_in_proportion_to_its_size)) |
   (binary_id(slopvac-engine::it) & test(=matching::a_document_rule_builds_no_sentence_the_blocks_already_hold)) |
@@ -460,7 +281,591 @@ not test(/^perf_budget::/) & not (
     test(=pyenv::unix_only::tm50_a_new_pth_file_refuses_the_spawn)
   )) |
   (binary_id(slopvac-plugins::it) & test(=revoke::k20_rendezvous_stalled_after_both_fifos_connect_times_out)) |
-  (binary_id(slopvac-plugins::it) & test(=runner_start::stress::plugins_started_at_once_reach_initialize_in_every_round)) |
+  (binary_id(slopvac-plugins::it) & test(/^runner_start::stress::/)) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=sync::python::status_verifies_a_built_environment_with_the_full_check) |
+    test(=sync::python::sync_passes_uv_the_pep_440_form_of_a_semver_requirement) |
+    test(=sync::python::sync_and_status_find_a_manifest_under_the_name_the_contract_gives) |
+    test(=sync::python::status_reports_an_edit_that_only_the_full_check_sees) |
+    test(=sync::python::status_checks_the_environment_of_the_manifest_bytes_that_were_accepted) |
+    test(=sync::a_tampered_tree_too_large_to_delete_is_reported_as_quarantined_online)
+  )) |
+  (binary_id(slopvac-plugins::it) & test(=sync_git::a_deep_delta_chain_to_a_huge_object_is_stopped_by_the_memory_cap)) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=teardown::a_hung_table_helper_neither_blocks_the_kill_nor_outlives_it) |
+    test(=teardown::dropping_a_plugin_waits_for_a_teardown_in_flight) |
+    test(=teardown::an_interrupt_waits_for_a_teardown_in_flight)
+  )) |
+  (binary_id(slopvac-plugins::it) & test(=trust::unix_only::a_stale_copy_of_a_tree_at_the_node_limit_is_removed_not_quarantined)) |
+  (binary_id(slopvac-pos) & (
+    test(=tests::the_budget_rejects_a_context_rebuilt_for_every_word) |
+    test(=tokenize::work_tests::the_budget_rejects_the_old_quadratic_code) |
+    test(=tests::tagging_stays_within_a_linear_work_budget_on_adversarial_inputs) |
+    test(=tokenize::work_tests::the_budget_rejects_a_quadratic_contraction_scan) |
+    test(=tests::the_budget_rejects_tagging_every_sentence_with_all_the_words_before_it) |
+    test(=tokenize::differential_tests::linear_tokenizer_matches_the_quadratic_oracle_on_random_text) |
+    test(=tokenize::work_tests::tokenizing_stays_within_a_linear_work_budget_on_adversarial_inputs)
+  )) |
+  (binary_id(slopvac-terms::token_memory) & test(=the_token_check_allocates_for_the_token_and_not_per_byte_of_text)) |
+  (binary_id(slopvac-text) & (
+    test(=rewrite::tests::shared::a_pattern_that_reaches_the_match_limit_through_the_shared_class_is_an_error) |
+    test(=pattern::tests::rule_data_that_exhausts_a_limit_is_a_text_error_on_every_entry_point)
+  )) |
+  (binary_id(slopvac::it) & (
+    test(=claims::a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name::case_2_direct_link) |
+    test(=claims::a_refused_input_behind_a_symlink_out_of_the_project_shows_only_its_file_name::case_1_through_dot_dot) |
+    test(=claims::a_text_refusal_escapes_control_characters_in_the_file_name) |
+    test(=claims::a_json_refusal_notice_names_the_file_as_it_is_and_stderr_escapes_it) |
+    test(=claims::a_text_refusal_names_the_input_and_the_limit::case_1_original) |
+    test(=claims::a_json_report_of_a_text_over_the_sentence_budget_is_a_refusal_notice_with_the_budget) |
+    test(=claims::a_refusal_of_the_original_names_the_original_file) |
+    test(=claims::a_text_refusal_names_the_input_and_the_limit::case_2_revised)
+  )) |
+  (binary_id(slopvac::it) & test(=cli::lsp_exits_after_shutdown_although_the_client_stopped_reading_stdout)) |
+  (binary_id(slopvac::it) & test(=cli_args::generator::at_least_80_percent_of_the_cases_get_past_clap)) |
+  (binary_id(slopvac::it) & test(/^hooks_s2_timeout::/)) |
+  (binary_id(slopvac::it) & (
+    test(=hooks_s2_tagger::the_tags_of_several_taggers_add_up_against_one_ceiling) |
+    test(=hooks_s2_tagger::every_document_is_sent_and_nothing_is_cached_across_runs) |
+    test(=hooks_s2_tagger::permuting_the_tagger_list_changes_no_report_and_no_tagger_reads_another)
+  )) |
+  (binary_id(slopvac::it) & test(=hooks_s2_scorer::a_scorer_changes_neither_the_built_in_score_nor_the_summary_shape)) |
+  (binary_id(slopvac::it) & (
+    test(=conformance_output::conformance::no_format_carries_an_escape_byte_on_a_pipe) |
+    test(=conformance_output::conformance::colour_off_removes_every_escape_from_both_streams_with_logging_on::case_2_color_never)
+  )) |
+  (binary_id(slopvac::it) & test(=conformance_versions::conformance::each_removed_2x_option_fails_with_an_error_and_exit_2)) |
+  (binary_id(slopvac::it) & test(/^managed_python::live_/)) |
+  ((binary_id(slopvac::it) & test(/^hooks_s3_reporter::/)) & not (
+    test(=hooks_s3_reporter::a_listed_reporter_selected_by_format_renders_the_run_with_its_options) |
+    test(=hooks_s3_reporter::an_unlisted_reporter_pick_stops_before_any_spawn) |
+    test(=hooks_s3_reporter::a_listed_reporter_of_an_untrusted_plugin_stops_before_any_spawn) |
+    test(=hooks_s3_reporter::standard_output_is_the_escaped_output) |
+    test(=hooks_s3_reporter::out_writes_the_output_byte_for_byte) |
+    test(=hooks_s3_reporter::open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
+    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file)
+  )) |
+  (binary_id(slopvac::it) & test(=doctor::stored_trust_text_is_validated_before_it_is_printed)) |
+  (binary_id(slopvac::it) & test(=explain_config_json::an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |
+  (binary_id(slopvac::it) & (
+    test(=format_shorthands::every_lint_shorthand_equals_its_format) |
+    test(=format_shorthands::rules_explain_and_doctor_shorthands_equal_their_formats)
+  )) |
+  (binary_id(slopvac::it) & test(=inspect::a_style_level_is_shifted_by_the_profile_in_explain_and_lint)) |
+  (binary_id(slopvac::it) & (
+    test(=lint_binary_threats::a_png_text_bomb_exits_2) |
+    test(=lint_binary_threats::the_text_cap_counts_across_the_sheets_of_one_workbook) |
+    test(=lint_binary_threats::shared_string_references_stop_at_the_text_cap) |
+    test(=lint_binary_threats::many_small_labels_stop_at_the_fragment_cap) |
+    test(=lint_binary_threats::a_hostile_sheet_name_leaves_no_raw_control_character) |
+    test(=lint_binary_threats::a_hostile_part_name_in_a_notice_leaves_no_raw_control_character) |
+    test(=lint_binary_threats::a_draw_io_page_name_with_a_control_character_refuses_the_document) |
+    test(=lint_binary_threats::escaped_draw_io_page_names_stay_distinct) |
+    test(=lint_binary_threats::a_docx_part_with_a_hostile_shape_is_a_budget_failure::case_1_attributes)
+  )) |
+  (binary_id(slopvac::it) & test(=lint_category_weights::disabling_a_category_gives_it_no_share_of_the_score::case_2_qualified)) |
+  (binary_id(slopvac::it) & test(=lint_diff_scope::an_unchanged_oversized_file_is_left_out_before_it_is_read)) |
+  (binary_id(slopvac::it) & (
+    test(=lint_engine::a_genre_tolerance_survives_a_severity_shift) |
+    test(=lint_engine::the_legacy_profile_style_applies_only_when_the_config_lists_it)
+  )) |
+  (binary_id(slopvac::it) & (
+    test(=lint_fix::an_over_budget_document_reports_the_same_code_with_and_without_fix::case_2_lint_fix) |
+    test(=lint_fix::each_refused_budget_is_named_in_the_notice_data::case_1_tags) |
+    test(=lint_fix::a_refused_budget_notice_carries_exactly_budget_limit_and_the_relative_path) |
+    test(=lint_fix::an_over_budget_document_reports_the_same_code_with_and_without_fix::case_1_lint) |
+    test(=lint_fix::each_refused_budget_is_named_in_the_notice_data::case_2_sentences) |
+    test(=lint_fix::each_refused_budget_is_named_in_the_notice_data::case_3_table_cells)
+  )) |
+  (binary_id(slopvac::it) & test(=lint_formats::every_format_carries_the_finding_and_the_root_notice)) |
+  (binary_id(slopvac::it) & test(=lint_formats_routing::a_failure_of_the_mapped_hook_leaves_its_document_unchecked::case_3_timed_out_at_the_start)) |
+  (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
+  (binary_id(slopvac::it) & (
+    test(=lint_settings_layers::front_matter_category_and_rule_levels_reach_lint) |
+    test(=lint_settings_layers::an_off_category_scores_as_a_category_of_weight_zero)
+  )) |
+  (binary_id(slopvac::it) & test(=lint_summary_passed::a_run_stopped_by_the_match_limit_does_not_pass)) |
+  (binary_id(slopvac::it) & (
+    test(=lint_synced_plugins::table_cells_and_the_composite_text_draw_on_the_count_of_the_prose::case_2_a_document_rule_with_padding) |
+    test(=lint_synced_plugins::table_cells_and_the_composite_text_draw_on_the_count_of_the_prose::case_3_a_sentence_rule) |
+    test(=lint_synced_plugins::table_cells_and_the_composite_text_draw_on_the_count_of_the_prose::case_4_a_sentence_rule_with_padding) |
+    test(=lint_synced_plugins::table_cells_and_the_composite_text_draw_on_the_count_of_the_prose::case_1_a_document_rule) |
+    test(=lint_synced_plugins::a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_2_prose_and_an_untagged_code_block) |
+    test(=lint_synced_plugins::a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path::case_5_run_bytes_at_a_manifest_charge) |
+    test(=lint_synced_plugins::a_code_block_a_plugin_tagger_reads_draws_on_the_count_of_the_prose::case_1_prose_and_a_tagged_code_block) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_2_parent) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_5_parent_before_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_1_listed) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_4_parent_after_unknown) |
+    test(=lint_synced_plugins::a_bare_style_name_that_two_packs_define_is_refused_as_ambiguous::case_3_after_unknown) |
+    test(=lint_synced_plugins::a_synced_data_plugin_rule_carries_its_what_and_why) |
+    test(=lint_synced_plugins::lint_rules_and_explain_accept_a_config_that_names_a_synced_style) |
+    test(=lint_synced_plugins::rules_genre_inherits_the_category_but_not_a_parent_only_rule_restriction) |
+    test(=lint_synced_plugins::a_synced_plugin_budget_refusal_carries_its_budget_limit_and_path::case_2_per_run_rules_store) |
+    test(=lint_synced_plugins::doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for) |
+    test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_2_bare) |
+    test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_1_qualified) |
+    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it)
+  )) |
+  (binary_id(slopvac::it) & test(=lsp_framing::a_child_that_never_reads_stdin_fails_by_timeout)) |
+  (binary_id(slopvac::it) & (
+    test(=migrate_home_ceiling::an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_end) |
+    test(=migrate_home_ceiling::the_home_ceiling_ends_the_per_document_config_lookup_of_migrate::case_1_above_home_is_ignored)
+  )) |
+  (binary_id(slopvac::it) & test(/^migrate_lint_sides::a_configless_migrate_comparison_reads_no_terms_file::/)) |
+  (binary_id(slopvac::it) & test(=migrate_synced_genres::migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config)) |
+  (binary_id(slopvac::it) & (
+    test(=per_file_plugins::a_selector_of_one_plugin_set_leaves_the_inputs_of_another_linted) |
+    test(=per_file_plugins::a_typo_qualified_with_a_loaded_plugin_is_an_unknown_selector)
+  )) |
+  (binary_id(slopvac::it) & (
+    test(=migrate_blocklist::a_later_off_category_over_an_earlier_vocabulary_rule_migrates_at_the_2x_level) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_08_inherited_rule_level_under_a_moved_path) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_11_category_off_then_on_in_an_override) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_07_override_changes_path) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_09_inherited_off_under_a_moved_path) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_10_category_floor) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_01_normal) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_06_category_off) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_04_rule_raised) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_05_rule_off) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_02_strict) |
+    test(=migrate_blocklist::a_moved_blocklist_reports_at_the_2x_level_in_every_file::case_03_relaxed)
+  )) |
+  (binary_id(slopvac::it) & test(=migrate_blocklist_levels::a_layout_the_migration_keeps_reports_the_2x_level_in_each_file::case_1_a_later_category_level_over_an_earlier_off_rule)) |
+  (binary_id(slopvac::it) & (
+    test(=migrate_plugin_category::the_migrated_override_loads_beside_a_plugin_that_ships_a_diagram_and_a_terms_category) |
+    test(=migrate_plugin_category::a_bare_added_category_key_beside_such_a_plugin_is_ambiguous)
+  )) |
+  (binary_id(slopvac::it) & test(=migrate_review_checklist::each_genre_selects_the_2x_review_checklist_under_each_migrated_profile)) |
+  (binary_id(slopvac::it) & (
+    test(=migrate_settings::the_after_side_lints_a_document_as_slopvac_lint_does::case_2_detected_in_mdx) |
+    test(=migrate_settings::the_after_side_lints_a_document_as_slopvac_lint_does::case_1_explicit_genre) |
+    test(=migrate_settings::the_after_side_lints_a_document_as_slopvac_lint_does::case_3_detected_in_upper_case_mdx) |
+    test(=migrate_settings::the_after_side_lints_a_document_as_slopvac_lint_does::case_4_no_block)
+  )) |
+  (binary_id(slopvac::it) & (
+    test(=migration_e2e::migration_e2e::restore_keeps_the_record_of_another_project) |
+    test(=migration_e2e::migration_e2e::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_3_pyproject) |
+    test(=migration_e2e::migration_e2e::preserve_keeps_the_2x_level_of_every_rule_in_each_document::case_1_blocklist_guard)
+  )) |
+  (binary_id(slopvac::it) & test(=output_failure::lint_report_write_and_flush_failures_exit_2_with_a_code)) |
+  (binary_id(slopvac::it) & (
+    test(=owners::genre_reads_a_file_exactly_at_the_document_cap) |
+    test(=owners::genre_escapes_the_name_of_a_file_the_engine_refuses) |
+    test(=owners::genre_reports_the_files_around_one_the_engine_refuses)
+  )) |
+  (binary_id(slopvac::it) & (
+    test(=plugins::conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_2_floor_signature_dropped) |
+    test(=plugins::conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_4_key_id_of_another_key) |
+    test(=plugins::conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_3_unsigned_without_floor) |
+    test(=plugins::conformance::a_refused_prime_prints_only_the_built_in_guidance) |
+    test(=plugins::conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_1_floor_path_source) |
+    test(=plugins::conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_5_pin_removed) |
+    test(=plugins::conformance::prime_prints_no_snippet_when_the_load_refuses_a_later_plugin::case_6_revocation_list_unverified) |
+    test(=plugins::conformance::tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take::case_1_path_source) |
+    test(=plugins::conformance::tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take::case_2_signature_dropped) |
+    test(=plugins::conformance::tm97_load_refusal_names_no_flag_that_lint_and_doctor_do_not_take::case_3_invalid_reference) |
+    test(=plugins::conformance::tm97_prime_refuses_a_lock_entry_below_its_provenance_floor::case_1_path_source) |
+    test(=plugins::conformance::tm97_prime_refuses_a_lock_entry_below_its_provenance_floor::case_2_signature_dropped) |
+    test(=plugins::conformance::tm97_prime_refuses_a_lock_entry_below_its_provenance_floor::case_3_invalid_reference) |
+    test(=plugins::conformance::lint_loads_a_signed_entry_that_no_floor_covers_and_records_none)
+  )) |
+  (binary_id(slopvac::it) & test(=review_provider::conformance::a_plugin_that_hangs_is_ended_by_the_timer_and_the_run_exits_2)) |
+  (binary_id(slopvac::it) & (
+    test(=testing_toolkit::arbitrary_arguments_never_crash) |
+    test(=testing_toolkit::hanging_command_fails_the_case_within_the_bound)
+  )) |
+  (binary_id(slopvac::it) & (
+    test(=hooks_s5_journal::a_replacement_whose_target_became_a_third_state_is_abandoned) |
+    test(/^hooks_s5_journal::a_resumed_apply_after_a_stop_at_each_write_step_completes::/) |
+    test(=hooks_s5_journal::a_stop_after_the_rename_is_recovered_as_committed) |
+    test(=hooks_s5_journal::a_stop_before_the_rename_of_a_replacement_keeps_the_old_bytes_until_resume) |
+    test(=hooks_s5_journal::an_abandoned_entry_owns_nothing) |
+    test(=hooks_s5_journal::remove_keeps_an_abandoned_file_and_reports_the_entry_once) |
+    test(=hooks_s5_journal::the_lock_is_free_after_a_run_and_after_a_crash)
+  )) |
+  (binary_id(slopvac::it) & (
+    test(=hooks_s6_plan::the_setup_lifecycle_runs_plan_apply_check_edit_and_remove) |
+    test(=hooks_s6_plan::a_write_to_a_file_another_plugin_owns_is_refused_with_recipe_target_exists) |
+    test(=hooks_s6_plan::remove_handles_only_the_entries_of_its_plugin_and_harness)
+  )) |
+  (binary_id(slopvac::it) & (
+    test(=hooks_s5_write::a_cloned_checkout_owns_nothing) |
+    test(=hooks_s5_write::check_of_a_matching_write_exits_0_and_a_changed_or_absent_one_exits_1) |
+    test(=hooks_s5_write::check_of_a_merge_target_needs_the_block)
+  )) |
+  ((binary_id(slopvac::it) & test(/^hooks_s4_caps::/))) |
+  ((binary_id(slopvac::it) & test(/^hooks_s4_enable::/)) & not test(=hooks_s4_enable::lint_fix_runs_a_listed_fixer_and_the_relint_no_longer_flags_the_word)) |
+  ((binary_id(slopvac::it) & test(/^hooks_s4_merge::/)) & not test(=hooks_s4_merge::a_plugin_edit_and_a_built_in_edit_apply_together)) |
+  ((binary_id(slopvac::it) & test(/^hooks_s4_preview::/)) & not test(=hooks_s4_preview::a_dry_run_prints_the_plugin_diff_and_writes_nothing)) |
+  ((binary_id(slopvac::it) & test(/^hooks_s4_protected::/)) & not test(/^hooks_s4_protected::plugin_edits_are_withheld_for_a_protected_path::case_01_/)) |
+  ((binary_id(slopvac::it) & test(/^hooks_s4_select::/)) & not test(=hooks_s4_select::a_finding_with_a_built_in_fix_is_not_sent))
+)
+'''
+fail-fast = false
+retries = 0
+failure-output = "immediate-final"
+status-level = "pass"
+final-status-level = "slow"
+slow-timeout = { period = "60s", terminate-after = 5 }
+
+[[profile.ci.overrides]]
+filter = "binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)"
+threads-required = "num-cpus"
+slow-timeout = { period = "120s", terminate-after = 5 }
+
+# Two test files each build an example inside the run. A setup script per example builds it
+# before the first test of its binary starts, and only when the selection includes that
+# binary, so a scoped run never compiles an example it does not test.
+[scripts.setup.build-diagram-eval-example]
+command = "bash scripts/ci/build-examples.sh slopvac-engine diagram_eval"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+[scripts.setup.build-terms-reference-example]
+command = "bash scripts/ci/build-examples.sh slopvac-terms slopvac_terms_reference"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+# The plugin examples of the two conformance cases: the binary extractor for the pull-request
+# case, and the other seven for the nightly case. Each builds only when its case is selected.
+[scripts.setup.build-plugin-binary-extractor-example]
+command = "bash scripts/ci/build-examples.sh slopvac-plugin binary_extractor"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+[scripts.setup.build-plugin-other-examples]
+command = "bash scripts/ci/build-examples.sh slopvac-plugin extractor fixer provider recipe reporter scorer tagger"
+slow-timeout = { period = "120s", terminate-after = 3 }
+
+# The repository's uv environment, with the Python SDK as an editable install, so maturin builds
+# its native module from crates/slopvac-plugin-py. The tests that run the SDK as installed use
+# it: the Python conformance referee, and the host tests that copy the installed SDK into a
+# plugin tree (sdk_hooks, and the trust-gate case of trust), and the live managed-Python CLI
+# tests that ship it as a wheel (managed_python::live_*). Those tests import the module with
+# the host Python, so the script builds for the host even on a musl leg.
+[scripts.setup.build-plugin-py-env]
+command = "bash scripts/ci/build-plugin-py-env.sh"
+slow-timeout = { period = "300s", terminate-after = 2 }
+
+[[profile.ci.scripts]]
+filter = "binary_id(slopvac-plugin::conformance) & test(=the_binary_extractor_example_passes_the_referee)"
+setup = "build-plugin-binary-extractor-example"
+
+[[profile.ci.scripts]]
+filter = "binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)"
+setup = "build-plugin-other-examples"
+
+[[profile.ci.scripts]]
+filter = "(binary_id(slopvac-engine::it) & test(/^diagram_eval_example::/))"
+setup = "build-diagram-eval-example"
+
+[[profile.ci.scripts]]
+filter = "binary_id(slopvac-terms::reference_example)"
+setup = "build-terms-reference-example"
+
+[[profile.ci.scripts]]
+filter = "binary_id(slopvac-plugin-py::conformance) | (binary_id(slopvac-plugins::it) & test(/^sdk_hooks::/)) | (binary_id(slopvac::it) & test(/^managed_python::live_/)) | (binary_id(slopvac-plugins::it) & test(=trust::unix_only::the_python_sdk_example_tags_through_the_host_behind_the_trust_gate))"
+setup = "build-plugin-py-env"
+
+[profile.ci.junit]
+path = "junit.xml"
+
+# The TypeScript SDK's referee: both slopvac-plugin-node::conformance cases, which need node,
+# npm and bun on the runner. `.github/workflows/ts-sdk-referee.yml` runs this profile; the
+# nightly run of ts-sdk.yml and the release gate of every candidate and release call it.
+[profile.ts-referee]
+inherits = "ci"
+default-filter = "binary_id(slopvac-plugin-node::conformance)"
+
+# The validation plugins (examples/validation-plugins), on the runner of
+# .github/workflows/validation-plugins.yml, which provisions node, npm, bun and uv. `vp` runs
+# every case, nightly and on a dispatch. `vp-pr` runs the pull-request selection. It holds no
+# TypeScript case: a Bun-compiled TypeScript plugin sometimes exits 0 where conformance P11 and
+# P13 want 1 (the SDK's own examples/tagger.ts too), so the TypeScript cases run nightly only.
+# PR-justified: host::data_blocklist takes about 1.1 s (an offline `plugins add`, a `plugins
+# trust` and two runs). It is the one pull-request case that installs a data pack from its
+# directory and lints with it, the packaging contract of the validation packs; a PR that
+# changes a pack or the install path must catch a break before the walk-through uses it.
+# PR-justified: managed::py_tagger takes about 3.6 s. It installs the Python pack as it ships, from
+# its pylock.toml and SDK wheel, through the offline installer of the host (uv, no network), then
+# adds, syncs and trusts it through the CLI and lints with it in its managed environment, so a
+# broken lock, a hash mismatch or a CLI path that skips the managed environment fails it, and the
+# finding must reach the JSON report. managed::py_tagger_rejects_a_corrupt_lock_or_wheel (about
+# 1.3 s) proves the installer check with a corrupted lock and a tampered wheel. A PR that changes
+# the SDK, a pack, the managed runtime or the CLI dispatch (crates/slopvac/src/run.rs) must catch
+# these before merge. The other Python cases (2 to 11 s each) run nightly.
+[profile.vp]
+inherits = "ci"
+default-filter = "(binary_id(slopvac::it) & test(/^validation_plugins::/))"
+
+[profile.vp-pr]
+inherits = "ci"
+default-filter = '''
+binary_id(slopvac::it) & (
+  test(=validation_plugins::the_index_lists_every_pack_with_its_fixture) |
+  test(=validation_plugins::host::data_blocklist) |
+  test(=validation_plugins::host::rs_provider_wire) |
+  test(=validation_plugins::referee::rs_tagger) |
+  test(=validation_plugins::managed::py_tagger) |
+  test(=validation_plugins::managed::py_tagger_rejects_a_corrupt_lock_or_wheel)
+)
+'''
+
+# The tests that compare the 3.0 engine with data recorded from the 2.x implementation, and the
+# POS tagger tests that compare with the tags Vale and Go's prose library produce. They run
+# once before 3.0 ships (`pre-3.0-2x.yml`, the `pre30` profile below) and in no other run: the
+# `ci` and `ci-pr` profiles leave them out. Bead slopvac-8l4.23.166.
+[profile.pre30]
+inherits = "ci"
+default-filter = '''
+(binary_id(slopvac-comments::parity) & (
+    test(=everything_2x_kept_is_still_extracted) |
+    test(=the_only_additions_over_2x_are_the_listed_ones)
+  )) |
+  binary_id(slopvac-pos::vale_parity) |
+  binary_id(slopvac-pos::go_parity) |
+  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
+  (binary_id(slopvac-engine::it) & (
+    test(=locale::the_variant_table_resolves_as_2x_does) |
+    test(=locale::allowed_words_resolve_as_2x_does) |
+    test(=locale::the_generated_rule_carries_the_2x_name_message_and_severity) |
+    test(=locale::und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
+    test(=locale::locale_findings_match_the_2x_engine_on_the_interim_fixture)
+  ))
+'''
+
+# The pull-request selection. It is the `ci` selection, which holds no test of 1 s or more, so
+# the merge queue and the pull request run the same tests. A test of 1 s or more that a PR must
+# catch carries a `PR-justified:` reason on its entry and stays in `ci`.
+# PR-justified: the five hooks_s4 cases that stay in the PR tier each take about 1.2 s (a plugin
+# project is synced and trusted with three `slopvac` runs before the case runs). They guard the
+# fixer contract end to end: the write, the merge with a built-in fix, the dry-run diff, the
+# protected-path withholding and the selection. A PR that changes `lint --fix` must catch a break
+# of any of them before merge, and the unit tests of the same code run in milliseconds beside them.
+# The other hooks_s4 cases run nightly.
+# PR-justified: slopvac-plugin::conformance the_binary_extractor_example_passes_the_referee takes
+# 0.8 to 1.0 s (the Python referee starts, then 24 cases spawn the example). It guards the Rust
+# SDK driver against the language-neutral suite, P1 to P24; a PR that changes the driver must
+# catch a break before merge. every_other_example_passes_the_referee (about 3 s) runs nightly.
+[profile.ci-pr]
+inherits = "ci"
+
+# The nightly tier (bead slopvac-8l4.23.177.74): the tests of 1 s or more, which the owner's
+# rule keeps off pull requests and the merge queue. nightly.yml and every release candidate run
+# it through heavy.yml, after the `ci` profile. Each test runs in exactly one of `ci` and
+# `nightly`, or in a profile of its own (`perf`, `ts-referee`, `vp`, `pre30`).
+# The list is a parking lot: each test on it needs a verdict (delete, simplify below 1 s, or keep
+# nightly with a reason). The list is the body of the `ci` exclusion, line for line;
+# tests/test_nextest_tiers.py fails when they drift apart. Run the run copy's stress test by hand
+# with `cargo nextest run -p slopvac-plugins --profile nightly -E 'test(/^runner_start::stress::/)'`.
+[profile.nightly]
+inherits = "ci"
+default-filter = '''
+not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
+not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
+(binary_id(slopvac-comments::parity) & (
+    test(=everything_2x_kept_is_still_extracted) |
+    test(=the_only_additions_over_2x_are_the_listed_ones)
+  )) |
+  binary_id(slopvac-pos::vale_parity) |
+  binary_id(slopvac-pos::go_parity) |
+  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
+  (binary_id(slopvac-engine::it) & (
+    test(=locale::the_variant_table_resolves_as_2x_does) |
+    test(=locale::allowed_words_resolve_as_2x_does) |
+    test(=locale::the_generated_rule_carries_the_2x_name_message_and_severity) |
+    test(=locale::und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
+    test(=locale::locale_findings_match_the_2x_engine_on_the_interim_fixture)
+  ))
+) &
+(
+  (binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)) |
+  (binary_id(slopvac-engine::it) & test(/^budget_messages::/)) |
+  (binary_id(slopvac::it) & test(/^lsp_document_cap::/)) |
+  (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
+  binary_id(slopvac-plugin-py::conformance) |
+  (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
+  (binary_id(slopvac-engine::it) & test(/^tag_build_budget::/)) |
+  binary_id(slopvac-rules::core_rules) |
+  (binary_id(frontmatter-spans::limits) & test(=flat_single_line_input_parses_in_linear_time)) |
+  (binary_id(frontmatter-spans::spans) & test(=a_very_wide_single_line_flow_array_parses_in_linear_time)) |
+  (binary_id(slopvac) & (
+    test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
+    test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
+    test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
+    test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
+    test(=engine::plugin_sets::tests::two_sets_past_the_run_jit_allowance_still_lint)
+  )) |
+  (binary_id(slopvac-agents) & (
+    test(=claims::align::tests::the_index_pairs_what_the_original_all_pairs_pass_paired) |
+    test(=claims::align::tests::a_text_pairs_with_itself_as_the_original_did)
+  )) |
+  (binary_id(slopvac-agents::claims) & (
+    test(=a_paragraph_of_very_short_sentences_is_refused_with_the_budget_code_and_names_the_budget) |
+    test(=many_paragraphs_that_together_pass_the_budget_are_refused_with_the_budget_code) |
+    test(=alignment_work::many_unaligned_literals_are_found_lost_or_kept_in_one_pass) |
+    test(=alignment_work::identical_segments_are_paired_without_scoring_any_pair) |
+    test(=alignment_work::one_wide_segment_against_many_one_token_segments_takes_linear_work)
+  )) |
+  (binary_id(slopvac-comments::limits) & test(=padded_unterminated_comment_openers_hit_the_read_budget_in_c_and_go)) |
+  (binary_id(slopvac-config::directives) & (
+    test(=a_multi_line_block_directive_read_line_by_line_keeps_every_field::case_3_same_line_refused_c) |
+    test(=a_multi_line_block_directive_read_line_by_line_keeps_every_field::case_6_next_line_refused_c) |
+    test(=a_line_marker_inside_a_block_comment_is_no_directive::case_3_refused_c) |
+    test(=a_source_the_extractor_refuses_still_yields_its_directives)
+  )) |
+  (binary_id(slopvac-context::genre) & (
+    test(=error_sources::a_glob_set_that_fails_to_build_keeps_its_source) |
+    test(=error_sources::pattern_errors_keep_their_source)
+  )) |
+  (binary_id(slopvac-context::tag_index) & test(=repeated_wide_gate_misses_charge_each_layout_once_whatever_the_gate_width)) |
+  (binary_id(slopvac-diagrams::extraction_work) & test(=plantuml_blocks_after_the_fragment_cap_are_not_detected)) |
+  (binary_id(slopvac-diagrams::png) & test(=the_carried_plantuml_text_counts_toward_the_retained_byte_budget)) |
+  (binary_id(slopvac-engine::it) & test(=binary::a_failed_genre_does_not_hide_an_unsupported_format)) |
+  (binary_id(slopvac-engine::it) & (
+    test(=cases::the_core_rules_without_an_executable_check_are_listed) |
+    test(=cases::every_core_case_and_example_passes_but_the_known_failures)
+  )) |
+  (binary_id(slopvac-engine::it) & (
+    test(=context_lookup_scaling::doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_1_lexical_findings) |
+    test(=context_lookup_scaling::doubling_the_document_less_than_two_and_a_half_times_the_context_lookup_work::case_2_diagram_findings)
+  )) |
+  (binary_id(slopvac-engine::it) & (
+    test(=declared_contexts::declared_tags_count_against_the_tag_ceiling::case_1_at_the_ceiling) |
+    test(=declared_contexts::wrapped::pieces_of_a_declared_tag_count_against_the_ceiling_after_the_split::case_1_no_declared_context)
+  )) |
+  (binary_id(slopvac-engine::it) & test(=diagram_extraction::a_budget_notice_names_the_cap_and_its_limit::case_2_retained_bytes)) |
+  (binary_id(slopvac-engine::it) & test(=html_file::every_finding_span_is_inside_the_source_on_character_boundaries)) |
+  (binary_id(slopvac-engine::it) & test(=lint_work::a_lint_of_a_document_with_many_sections_takes_steps_in_proportion_to_its_size)) |
+  (binary_id(slopvac-engine::it) & test(=matching::a_document_rule_builds_no_sentence_the_blocks_already_hold)) |
+  (binary_id(slopvac-engine::it) & test(=preparsed::a_document_over_the_sentence_budget_gets_a_genre_and_is_refused_by_lint)) |
+  (binary_id(slopvac-engine::it) & test(=restatement_skip_work::each_restatement_compares_a_logarithmic_number_of_code_spans)) |
+  (binary_id(slopvac-engine::it) & test(=rule_contexts::every_context_fixture_case_holds)) |
+  (binary_id(slopvac-engine::it) & (
+    test(=tag_lookup_budget::finding_contexts_on_a_cell_of_many_kinds_cost_looks_that_grow_with_findings_not_kinds) |
+    test(=tag_lookup_budget::a_gate_that_names_every_kind_on_a_wrapped_cell_is_checked_in_linear_work)
+  )) |
+  (binary_id(slopvac-engine::it) & (
+    test(=tag_spans::a_sentence_tag_sits_on_the_source_range_of_its_sentence) |
+    test(=tag_spans::the_sentence_of_a_table_cell_is_the_source_range_of_its_text)
+  )) |
+  (binary_id(slopvac-engine::it) & test(=tagging_work::mapping_the_sentences_of_a_paragraph_costs_a_bounded_amount_of_work_each)) |
+  (binary_id(slopvac-extract::conformance) & test(=binary_caps_cases_replay_through_the_validator)) |
+  (binary_id(slopvac-extract::validate) & test(=skipped_entries_count_against_the_segment_budget)) |
+  (binary_id(slopvac-lsp::frame_alloc) & (
+    test(=a_64_mib_body_of_small_array_elements_is_refused_without_building_values) |
+    test(=a_body_of_the_64_mib_cap_holds_its_length)
+  )) |
+  (binary_id(slopvac-lsp::server) & (
+    test(=serve_returns_after_exit_while_a_lint_never_ends) |
+    test(=a_clean_exit_does_not_wait_for_a_client_that_stopped_reading)
+  )) |
+  (binary_id(slopvac-messages::ui) & test(=the_derive_rejects_bad_catalogs_at_compile_time)) |
+  (binary_id(slopvac-migrate::directive_placement) & test(=the_rewrite_changes_no_suppression_target)) |
+  (binary_id(slopvac-migrate::lint_errors) & test(=a_document_the_engine_refuses_keeps_the_engine_error_as_the_source)) |
+  (binary_id(slopvac-migrate::preserve_2x) & test(=every_migrated_config_resolves_to_the_measured_2x_levels)) |
+  (binary_id(slopvac-model::safety_net) & (
+    test(=decoded_mutations_reserialize_schema_valid) |
+    test(=constructor_built_reports_serialize_schema_valid)
+  )) |
+  (binary_id(slopvac-office::bounded_memory) & (
+    test(=relationships_the_reader_ignores_are_not_resolved) |
+    test(=a_shared_string_expansion_is_refused_before_its_copy_is_allocated)
+  )) |
+  (binary_id(slopvac-office::docx) & test(=many_distinct_paragraph_ids_each_name_their_paragraph)) |
+  (binary_id(slopvac-parse::html_differential) & test(=generated_documents_match_html5ever)) |
+  (binary_id(slopvac-parse::html_robustness) & (
+    test(=counting_the_open_elements_costs_the_cap_per_tag_at_most) |
+    test(=hostile_input_shapes_cost_linear_work_within_the_bound_and_stay_valid) |
+    test(=nested_tables_cost_a_fixed_amount_each)
+  )) |
+  (binary_id(slopvac-parse::regressions) & (
+    test(=a_deeply_braced_mdx_expression_still_parses) |
+    test(=a_large_data_expression_does_not_disturb_earlier_expressions)
+  )) |
+  (binary_id(slopvac-pcre2::limits) & (
+    test(=find_all_find_and_captures_report_the_same_limit) |
+    test(=regexes_with_different_limits_do_not_share_a_stale_context) |
+    test(=a_limit_verb_ten_times_the_policy_leaves_the_applied_match_limit_at_the_policy)
+  )) |
+  (binary_id(slopvac-plugin-loader::synced) & (
+    test(=dependencies_always_load_before_their_dependents) |
+    test(=a_code_plugin_whose_program_is_over_32_mib_loads)
+  )) |
+  (binary_id(slopvac-plugins) & (
+    test(=extract::single_read_tests::an_executable_list_over_the_manifest_cap_still_hashes) |
+    test(=binary::tests::the_final_gate_measures_the_vector_frames_as_serialized) |
+    test(=extract::publish_tests::the_sweep_bounds_the_staged_tree_and_its_snapshot_each_on_its_own)
+  )) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=binary_extract::an_answer_before_a_blocked_write_does_not_lift_the_hook_deadline) |
+    test(=binary_extract::a_plugin_that_closes_its_input_is_killed_and_the_call_ends_with_its_exit) |
+    test(=binary_extract::a_request_behind_a_full_budget_waits_past_its_hook_timer_until_room_comes_back) |
+    test(=binary_extract::a_plugin_that_does_not_answer_in_time_is_a_timeout)
+  )) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=extract::a_raised_expanded_limit_stops_at_the_verification_ceiling_with_a_size_error) |
+    test(=extract::a_node_limit_above_the_verification_ceiling_is_clamped_to_it) |
+    test(=extract::an_empty_quarantine_uses_up_budget) |
+    test(=extract::repeated_sweeps_make_progress_on_a_staging_quarantine_in_a_full_store) |
+    test(=extract::a_sweep_removes_a_bounded_number_of_entries_and_the_next_one_goes_on) |
+    test(=extract::hostile_store::tm46_an_oversized_cached_tree_is_quarantined_not_walked_on_reinstall)
+  )) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=host::tm4_a_child_outside_the_group_with_a_name_that_is_not_utf8_dies_with_the_plugin) |
+    test(=host::h4_silent_initialize_times_out) |
+    test(=host::tm5_the_lifetime_cap_kills_an_idle_plugin_and_its_children) |
+    test(=host::tm5_the_lifetime_cap_fails_a_request_that_is_waiting) |
+    test(=host::h32_a_request_the_plugin_never_reads_ends_in_a_timeout_without_blocking_the_host) |
+    test(=host::h13_the_hung_process_is_dead_after_the_kill) |
+    test(=host::h13_a_request_past_its_deadline_that_ignores_cancel_kills_the_plugin) |
+    test(=host::h33_a_frame_that_stops_halfway_ends_in_a_timeout) |
+    test(=host::h17_a_plugin_that_ignores_shutdown_is_killed_with_its_children) |
+    test(=host::a_plugin_killed_at_shutdown_reports_the_kill_as_its_exit_status)
+  )) |
+  (binary_id(slopvac-plugins::it) & test(=index::parse_refuses_a_compact_document_under_the_cap_whose_canonical_form_is_over_it)) |
+  (binary_id(slopvac-plugins::it) & test(=index_cache::a_compact_document_near_the_limit_round_trips_and_keeps_its_floor)) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=index_fetch::conformance::i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers::case_1_stalls) |
+    test(=index_fetch::conformance::i27_a_slow_index_is_a_failed_fetch_and_the_good_one_answers::case_2_trickles)
+  )) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=limits::tm5_a_fork_loop_ends_at_the_wall_clock_cap_and_every_fork_dies) |
+    test(=limits::tm5_an_allocation_loop_ends_at_the_memory_limit_with_a_diagnostic) |
+    test(=limits::an_idle_plugin_without_a_partial_frame_is_not_stalled) |
+    test(=limits::tm5_a_busy_loop_ends_at_the_cpu_time_limit_with_a_diagnostic) |
+    test(=limits::a_frame_buffered_while_the_limits_are_installed_is_not_stalled) |
+    test(=limits::a_partial_reply_that_pauses_past_the_stall_limit_within_its_deadline_succeeds)
+  )) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=oci::helpers::tm38_a_timeout_kills_the_helpers_descendants) |
+    test(=oci::helpers::tm38_a_timeout_after_the_helper_exited_kills_the_descendant_holding_stdout) |
+    test(=oci::an_upload_to_a_registry_that_stops_reading_fails_instead_of_blocking) |
+    test(=oci::helpers::tm38_a_helper_that_exits_but_leaves_a_descendant_holding_stdout_times_out) |
+    test(=oci::helpers::tm38_a_helper_that_hangs_times_out)
+  )) |
+  (binary_id(slopvac-plugins::it) & (
+    test(=pyenv::live::live_tm50_each_dependency_change_changes_the_trust_hash) |
+    test(=pyenv::live::live_a_locked_wheel_environment_builds_verifies_and_runs) |
+    test(=pyenv::live::live_tm52_a_modified_file_in_a_real_environment_refuses_the_spawn) |
+    test(=pyenv::live::live_a_caret_requirement_from_the_manifest_builds_an_environment) |
+    test(=pyenv::unix_only::tm52_a_changed_or_removed_file_refuses_the_spawn) |
+    test(=pyenv::unix_only::the_environment_listing_and_the_interpreter_identity_are_in_the_trust_hash) |
+    test(=pyenv::unix_only::a_rebuild_replaces_a_tampered_environment) |
+    test(=pyenv::unix_only::tm52_a_same_size_edit_with_the_old_mtime_is_caught_by_the_full_check) |
+    test(=pyenv::unix_only::a_hostile_file_name_is_escaped_once_through_trust_and_the_spawn_gate) |
+    test(=pyenv::unix_only::tm51_pythonpath_and_usercustomize_have_no_effect_on_the_run) |
+    test(=pyenv::unix_only::an_environment_within_the_bounds_builds) |
+    test(=pyenv::unix_only::an_offline_build_succeeds_and_never_offers_uv_a_download) |
+    test(=pyenv::unix_only::tm49_a_startup_hook_from_a_wheel_does_not_run_during_the_build) |
+    test(=pyenv::unix_only::tm53_a_python_earlier_on_path_does_not_run) |
+    test(=pyenv::unix_only::a_wired_plugin_is_refused_after_its_environment_changes) |
+    test(=pyenv::unix_only::a_managed_plugin_starts_and_works_through_the_trust_gate) |
+    test(=pyenv::unix_only::a_step_past_its_deadline_is_killed_and_fails_the_build) |
+    test(=pyenv::unix_only::a_python_plugin_starts_through_the_managed_interpreter) |
+    test(=pyenv::unix_only::tm50_a_new_pth_file_refuses_the_spawn)
+  )) |
+  (binary_id(slopvac-plugins::it) & test(=revoke::k20_rendezvous_stalled_after_both_fifos_connect_times_out)) |
+  (binary_id(slopvac-plugins::it) & test(/^runner_start::stress::/)) |
   (binary_id(slopvac-plugins::it) & (
     test(=sync::python::status_verifies_a_built_environment_with_the_full_check) |
     test(=sync::python::sync_passes_uv_the_pep_440_form_of_a_semver_requirement) |
@@ -710,6 +1115,11 @@ default-filter = '''
 binary_id(slopvac-rules::core_rules) | binary_id(slopvac-rules::token_spans) |
 (binary_id(slopvac-engine::it) & test(/^golden::/))
 '''
+
+# The stress test starts plugins in rounds and takes about a minute.
+[[profile.nightly.overrides]]
+filter = "binary_id(slopvac-plugins::it) & test(/^runner_start::stress::/)"
+slow-timeout = { period = "120s", terminate-after = 5 }
 
 [profile.perf]
 fail-fast = false
