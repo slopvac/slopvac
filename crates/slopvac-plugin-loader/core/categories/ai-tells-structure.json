@@ -871,7 +871,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:there are |falls? into |breaks? down into |comes? down to |divides? into |consists? of |has )?(?<!at least )(?<!at most )(?<!more than )(?<!fewer than )(?<!less than )(?<!up to )(?<!than )(?<!then )(?<!only )(?<!about )(?<!exactly )(?<!costs )(?<!takes )(?<!needs )(?<!requires )(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b",
+        "pattern": "\\b(?:there are |falls? into |breaks? down into |comes? down to |divides? into |consists? of |has )?(?<!at least )(?<!at most )(?<!more than )(?<!fewer than )(?<!less than )(?<!up to )(?<!than )(?<!then )(?<!only )(?<!about )(?<!exactly )(?<!costs )(?<!takes )(?<!needs )(?<!requires )(?<!with )(?<!under )(?<!holds )(?<!hold )(?<!\\(the )(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b",
         "ignore_case": true
       },
       "examples": [
@@ -890,6 +890,22 @@
         {
           "bad": "There are five steps to set it up.",
           "note": "A numbered list of the five steps, with no forecast."
+        },
+        {
+          "bad": "The page lists five reasons.",
+          "good": "Run it with one category, with one rule, and with two categories."
+        },
+        {
+          "bad": "There are three types of check.",
+          "good": "`slopvac prime review` (the three types) prints one block for each."
+        },
+        {
+          "bad": "The tests fall into two kinds.",
+          "good": "No rule is counted under two kinds, which the sum shows."
+        },
+        {
+          "bad": "The quick start has seven steps.",
+          "good": "The quick-start scenario holds seven steps and a config block."
         }
       ],
       "fix": "Delete the count and let the list carry its own length.",
