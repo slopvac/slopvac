@@ -1295,8 +1295,8 @@ fn drawing_shapes_and_text_boxes_are_read_after_the_sheet_text() {
 }
 
 /// The chart title is a heading and each axis title is body text, with locators that
-/// carry the chart part. The rest of the chart is not read, so the chart part stays
-/// reported, also when it holds only titles, while the drawing counts as read.
+/// carry the chart part. A chart that holds only titles and cell references counts as
+/// read, with the drawing.
 #[test]
 fn chart_and_axis_titles_are_read() {
     let chart = chart_xml(&format!(
@@ -1328,11 +1328,43 @@ fn chart_and_axis_titles_are_read() {
             "xl/charts/chart1.xml#c:valAx[1]/c:title/a:p[1]",
         ]
     );
+    assert_eq!(skipped(&extraction), Vec::<&str>::new());
+}
+
+/// The planted text of an extension, shaped like a cached cell reference.
+const PLANTED: &str = "<c:extLst><c:ext uri=\"{x}\"><c:strRef><c:f>Sheet1!$A$9</c:f><c:strCache><c:pt idx=\"0\"><c:v>Planted prose.</c:v></c:pt></c:strCache></c:strRef></c:ext></c:extLst>";
+
+/// Text that the reader does not account for leaves the chart part reported, whatever its
+/// shape: a cached reference planted in an extension, at any level, prose in a data label
+/// or a literal series name, and an extension inside a reference (threat model C11).
+#[rstest]
+#[case::chart_space_extension(chart_xml(&rich_title("T")).replace("</c:chartSpace>", &format!("{PLANTED}</c:chartSpace>")))]
+#[case::chart_extension(chart_xml(&format!("{}{PLANTED}", rich_title("T"))))]
+#[case::series_extension(chart_xml(&plot_area(PLANTED, "", "")))]
+#[case::title_extension(chart_xml(&rich_title("T").replace("</c:title>", &format!("{PLANTED}</c:title>"))))]
+#[case::reference_extension(chart_xml(&ref_title("Sheet1!$A$1", "Cached").replace("</c:strCache>", "</c:strCache><c:extLst><c:ext uri=\"{x}\"><c:v>Planted prose.</c:v></c:ext></c:extLst>")))]
+#[case::data_label(chart_xml(&plot_area("<c:dLbls><c:dLbl><c:idx val=\"0\"/><c:tx><c:rich><a:p><a:r><a:t>Planted prose.</a:t></a:r></a:p></c:rich></c:tx></c:dLbl></c:dLbls>", "", "")))]
+#[case::literal_series_name(chart_xml(&plot_area("<c:tx><c:v>Planted prose.</c:v></c:tx>", "", "")))]
+fn text_the_reader_does_not_account_for_leaves_the_chart_reported(#[case] chart: String) {
+    let xlsx = drawn(
+        DRAWING,
+        &anchor(&chart_frame(2, "rId1")),
+        &[("rId1", "../charts/chart1.xml", false)],
+        Some(&chart),
+    );
+    let extraction = read(&xlsx.build());
     assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
+    assert!(
+        texts(&extraction)
+            .iter()
+            .all(|(text, _)| !text.contains("Planted")),
+        "{:?}",
+        texts(&extraction)
+    );
 }
 
 /// A title given only as a cell reference is formula-backed: its cached text is not read,
-/// as a formula cell's is not, and the chart stays reported.
+/// as a formula cell's is not, and the chart counts as read.
 #[test]
 fn a_title_given_as_a_cell_reference_is_skipped() {
     let chart = chart_xml(&format!(
@@ -1348,7 +1380,7 @@ fn a_title_given_as_a_cell_reference_is_skipped() {
     );
     let extraction = read(&xlsx.build());
     assert_eq!(texts(&extraction), [("Cell.", "cell")]);
-    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
+    assert_eq!(skipped(&extraction), Vec::<&str>::new());
 }
 
 /// A drawing object that holds text the reader does not read, such as the alternate text
@@ -1431,8 +1463,7 @@ fn an_external_drawing_is_not_followed() {
     assert_eq!(skipped(&extraction), Vec::<&str>::new());
 }
 
-/// A drawing that two sheets share, and a chart that two frames share, are read once. The
-/// chart part stays reported.
+/// A drawing that two sheets share, and a chart that two frames share, are read once.
 #[test]
 fn a_shared_drawing_and_a_shared_chart_are_read_once() {
     let anchors = format!(
@@ -1467,7 +1498,7 @@ fn a_shared_drawing_and_a_shared_chart_are_read_once() {
             ("Title.", "heading")
         ]
     );
-    assert_eq!(skipped(&extraction), ["xl/charts/chart1.xml"]);
+    assert_eq!(skipped(&extraction), Vec::<&str>::new());
 }
 
 /// A sheet whose `dataValidations` holds `inner`.

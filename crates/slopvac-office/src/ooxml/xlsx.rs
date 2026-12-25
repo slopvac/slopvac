@@ -62,7 +62,9 @@
 //! name it: the title of the chart is a heading and the title of each axis is body text,
 //! one segment per paragraph of rich text (`c:tx/c:rich`). A title given as a cell
 //! reference (`c:tx/c:strRef`) is formula-backed and skipped. The rest of a chart, such as
-//! its data labels and series names, is not read, so a chart part always stays reported as
+//! its data labels and literal series names, is not read. A chart part counts as read when
+//! its only other text is the cell references of its titles and of the data of its series
+//! (`c:ser`); text anywhere else, a `c:extLst` included, leaves it reported as
 //! unsupported. An external drawing or chart is never followed. A drawing counts as read
 //! only when it holds nothing else. Text outside what the reader reads, such as a linked
 //! shape's cached text, alternate text (`descr`, `title`) or a tooltip, a graphic frame
@@ -1453,6 +1455,28 @@ enum Place {
     Text,
     /// An element whose text is a value: an anchor position.
     Value,
+    /// The root `c:chartSpace` of a chart part.
+    ChartSpace,
+    /// The `c:chart` that the reader read.
+    Chart,
+    /// The `c:plotArea` that the reader read.
+    Plot,
+    /// An axis that the reader read.
+    Axis,
+    /// A `c:title` that the reader read.
+    Title,
+    /// The `c:tx` of such a title.
+    TitleText,
+    /// A chart type element of the plot area, such as `c:barChart`.
+    Family,
+    /// A `c:ser` of a chart type element.
+    Series,
+    /// A child of a series that holds data: `c:tx`, `c:cat`, `c:val` and the like.
+    SeriesData,
+    /// A reference to cells (`c:strRef`, `c:numRef`, `c:multiLvlStrRef`) in a title or series.
+    /// Its cached text is a copy of cells that the reader reads, or skips as it skips a
+    /// formula cell, so it is a value, not prose. A `c:extLst` inside it is not.
+    Reference,
 }
 
 /// The place of the `DrawingML` text element `e` inside `at`, on the path that
@@ -1468,7 +1492,7 @@ fn text_path(at: Place, e: Element<'_>) -> Option<Place> {
 
 /// Whether the drawing `root` holds only what the reader read: every text run that
 /// is not blank sits in an element whose place, as `step` gives it from its parent's, is
-/// [`Place::Text`] or [`Place::Value`], no element holds a non-blank attribute of
+/// [`Place::Text`], [`Place::Value`] or [`Place::Reference`], no element holds a non-blank attribute of
 /// [`PROSE_ATTRIBUTES`], and `step` refuses no element (`None`). The walk keeps its own
 /// stack, so it visits each node once and does not recurse.
 fn whole(root: Element<'_>, step: impl Fn(Place, Element<'_>) -> Option<Place>) -> bool {
@@ -1486,7 +1510,8 @@ fn whole(root: Element<'_>, step: impl Fn(Place, Element<'_>) -> Option<Place>) 
         for node in e.children() {
             match node {
                 Node::Text(run) => {
-                    if !matches!(at, Place::Text | Place::Value) && !run.text().trim().is_empty() {
+                    let value = matches!(at, Place::Text | Place::Value | Place::Reference);
+                    if !value && !run.text().trim().is_empty() {
                         return false;
                     }
                 }
@@ -1505,7 +1530,7 @@ fn whole(root: Element<'_>, step: impl Fn(Place, Element<'_>) -> Option<Place>) 
 /// an earlier sheet or frame read is not read again, and an external target is never
 /// followed. The drawing counts as read when [`whole`] finds nothing else in it and every
 /// graphic frame names a chart that was followed, else it stays reported, though its text
-/// is read. A chart part always stays reported ([`read_chart`]).
+/// is read. A chart part counts as read when [`read_chart`] accounts for its text.
 fn drawing(
     opc: &mut Opc<'_>,
     rels: &Relationships,
@@ -1690,12 +1715,101 @@ impl<'d> Shapes<'_, 'd> {
 /// The axes of a chart's plot area, by local name in the chart namespace.
 const AXES: &[&str] = &["catAx", "valAx", "dateAx", "serAx"];
 
+/// The children of a series that hold data, by local name in the chart namespace.
+const SERIES_DATA: &[&str] = &["tx", "cat", "val", "xVal", "yVal", "bubbleSize"];
+
+/// The place of the chart element `e` inside `at`, for [`whole`]. Only what [`read_chart`]
+/// read (`read`, by start offset), and the references to cells in a title or a series, hold
+/// text that is accounted for. Everything else, a `c:extLst` included, is [`Place::Other`],
+/// so text there leaves the chart part reported.
+fn chart_place(at: Place, e: Element<'_>, read: &HashSet<usize>) -> Place {
+    let local = e.local_name();
+    if e.namespace() != Some(C) {
+        return text_path(at, e).unwrap_or(Place::Other);
+    }
+    let known = read.contains(&e.span().start);
+    match (at, local) {
+        (Place::ChartSpace, "chart") if known => Place::Chart,
+        (Place::Chart, "plotArea") if known => Place::Plot,
+        (Place::Chart | Place::Axis, "title") if known => Place::Title,
+        (Place::Plot, _) if known => Place::Axis,
+        (Place::Plot, _) if local.ends_with("Chart") => Place::Family,
+        (Place::Title, "tx") => Place::TitleText,
+        (Place::TitleText, "rich") if known => Place::Body,
+        (Place::Family, "ser") => Place::Series,
+        (Place::Series, name) if SERIES_DATA.contains(&name) => Place::SeriesData,
+        (Place::Reference, "extLst") => Place::Other,
+        (Place::TitleText, "strRef")
+        | (Place::SeriesData, "strRef" | "numRef" | "multiLvlStrRef")
+        | (Place::Reference, _) => Place::Reference,
+        _ => text_path(at, e).unwrap_or(Place::Other),
+    }
+}
+
+/// Read the first title of `e`: one segment of `role` per paragraph of its rich text, with a
+/// locator that starts at `at`. The title and its rich text are noted in `read`.
+fn read_title(
+    part: &Part,
+    e: Element<'_>,
+    at: &str,
+    role: &str,
+    out: &mut Output,
+    read: &mut HashSet<usize>,
+) -> Result<(), Failure> {
+    let Some(title) = elements(e).find(|t| t.has_name(Some(C), "title")) else {
+        return Ok(());
+    };
+    read.insert(title.span().start);
+    let rich = elements(title)
+        .find(|t| t.has_name(Some(C), "tx"))
+        .and_then(|tx| elements(tx).find(|r| r.has_name(Some(C), "rich")));
+    let Some(rich) = rich else {
+        return Ok(());
+    };
+    read.insert(rich.span().start);
+    for (k, p) in drawingml::paragraphs(rich).enumerate() {
+        if let Some(text) = drawingml::text(p, out)? {
+            let suffix = format!("#{at}c:title/a:p[{}]", k.saturating_add(1));
+            out.push(&part.name, &suffix, part.span(text.bytes), text.text, role)?;
+        }
+    }
+    Ok(())
+}
+
+/// Read the title of each axis of the plot area of `chart`, in document order, as body text.
+fn read_axes(
+    part: &Part,
+    chart: Element<'_>,
+    out: &mut Output,
+    read: &mut HashSet<usize>,
+) -> Result<(), Failure> {
+    let Some(plot) = elements(chart).find(|e| e.has_name(Some(C), "plotArea")) else {
+        return Ok(());
+    };
+    read.insert(plot.span().start);
+    let mut seen = [0usize; 4];
+    for axis in elements(plot) {
+        let Some(i) = AXES.iter().position(|a| axis.has_name(Some(C), a)) else {
+            continue;
+        };
+        let (Some(n), Some(local)) = (seen.get_mut(i), AXES.get(i)) else {
+            continue;
+        };
+        *n = n.saturating_add(1);
+        read.insert(axis.span().start);
+        read_title(part, axis, &format!("c:{local}[{n}]/"), "body", out, read)?;
+    }
+    Ok(())
+}
+
 /// Read the chart part `name`: the title of `c:chart`, role heading, then the title of each
 /// axis of its plot area in document order, role body. A title of rich text (`c:tx/c:rich`)
 /// gives one segment per paragraph with text. A title given as a cell reference
 /// (`c:tx/c:strRef`) is formula-backed and not read, as a formula cell is not. The rest of
-/// the chart, such as its data labels and series names, is not read, so the chart part
-/// always stays reported as unsupported.
+/// the chart, such as its data labels, literal series names and extensions, is not read.
+/// The part counts as read when [`whole`] finds no text outside the titles and the cell
+/// references of the titles and of the series data (`c:ser`), so one that holds only those is
+/// not reported as unsupported. A cached text in a `c:extLst` leaves it reported.
 fn read_chart(opc: &mut Opc<'_>, name: &str, out: &mut Output) -> Result<(), Failure> {
     let part = opc.peek(name, CHART_TYPE)?;
     Output::check_part(&part.name)?;
@@ -1704,37 +1818,24 @@ fn read_chart(opc: &mut Opc<'_>, name: &str, out: &mut Output) -> Result<(), Fai
     if !root.has_name(Some(C), "chartSpace") {
         return Err(broken().into());
     }
-    let chart = elements(root).find(|e| e.has_name(Some(C), "chart"));
-    if let Some(chart) = chart {
-        let mut title = |e: Element<'_>, at: &str, role: &str| -> Result<(), Failure> {
-            let rich = elements(e)
-                .find(|t| t.has_name(Some(C), "title"))
-                .and_then(|t| elements(t).find(|x| x.has_name(Some(C), "tx")))
-                .and_then(|tx| elements(tx).find(|r| r.has_name(Some(C), "rich")));
-            let Some(rich) = rich else {
-                return Ok(());
-            };
-            for (k, p) in drawingml::paragraphs(rich).enumerate() {
-                if let Some(text) = drawingml::text(p, out)? {
-                    let suffix = format!("#{at}c:title/a:p[{}]", k.saturating_add(1));
-                    out.push(&part.name, &suffix, part.span(text.bytes), text.text, role)?;
-                }
-            }
-            Ok(())
-        };
-        title(chart, "", "heading")?;
-        let mut seen = [0usize; 4];
-        let plot = elements(chart).find(|e| e.has_name(Some(C), "plotArea"));
-        for axis in plot.into_iter().flat_map(elements) {
-            let Some(i) = AXES.iter().position(|a| axis.has_name(Some(C), a)) else {
-                continue;
-            };
-            let (Some(n), Some(local)) = (seen.get_mut(i), AXES.get(i)) else {
-                continue;
-            };
-            *n = n.saturating_add(1);
-            title(axis, &format!("c:{local}[{n}]/"), "body")?;
-        }
+    // The start of each element that the reads below used, so a second `c:title` or a
+    // second `c:chart` that they did not read is not accounted for.
+    let mut read = HashSet::new();
+    if let Some(chart) = elements(root).find(|e| e.has_name(Some(C), "chart")) {
+        read.insert(chart.span().start);
+        read_title(&part, chart, "", "heading", out, &mut read)?;
+        read_axes(&part, chart, out, &mut read)?;
+    }
+    let start = root.span().start;
+    let complete = whole(root, |at, e| {
+        Some(if at == Place::Other && e.span().start == start {
+            Place::ChartSpace
+        } else {
+            chart_place(at, e, &read)
+        })
+    });
+    if complete {
+        opc.mark(name);
     }
     Ok(())
 }
@@ -2120,8 +2221,7 @@ mod tests {
         };
         let (one, one_work) = work(1);
         let (many, many_work) = work(1_000);
-        let chart = vec!["xl/charts/chart1.xml".to_owned()];
-        assert_eq!(one, Ok((vec!["Title.".to_owned()], chart)));
+        assert_eq!(one, Ok((vec!["Title.".to_owned()], Vec::new())));
         assert_eq!(many, one);
         assert_eq!(many_work, one_work);
     }
