@@ -163,6 +163,11 @@ impl<'a> Lines<'a> {
         self.spans.len()
     }
 
+    /// The whole source text.
+    pub(crate) const fn source(&self) -> &'a str {
+        self.source
+    }
+
     pub(crate) fn text(&self, line: usize) -> &'a str {
         let (s, e) = self.spans[line - 1];
         &self.source[s..e]
