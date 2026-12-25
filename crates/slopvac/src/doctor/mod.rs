@@ -1802,6 +1802,59 @@ mod tests {
         assert_eq!(shown("/elsewhere/slopvac"), "$SLOPVAC_CACHE_DIR");
     }
 
+    /// No variable at all, and an account home, as a shell started without `HOME` has.
+    struct AccountHome(PathBuf);
+
+    impl Env for AccountHome {
+        fn var(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn stdout_is_terminal(&self) -> bool {
+            false
+        }
+        fn home_dir(&self) -> Option<PathBuf> {
+            Some(self.0.clone())
+        }
+    }
+
+    /// Without `HOME` or `XDG_STATE_HOME`, doctor reads the state directory below the account
+    /// home, as the plugin commands do, so a damaged revocation cache there is `invalid`, not
+    /// an `absent` list that was never looked for.
+    #[test]
+    fn without_home_the_account_home_gives_the_state_dir_the_plugin_commands_use() {
+        let home = tempfile::tempdir().unwrap();
+        let env = AccountHome(home.path().to_owned());
+        let state = home.path().join(".local/state/slopvac");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("revocations.json"), b"{\"schema_version\":1}").unwrap();
+
+        let located = dirs::SharedDirs.state(&env);
+        assert_eq!(located.path.as_deref(), Some(state.as_path()));
+        assert_eq!(located.source, "default");
+        assert_eq!(located.shown.as_deref(), Some("~/.local/state/slopvac"));
+        let plugins = crate::run::plugin_dirs(&env, home.path().to_owned()).unwrap();
+        assert_eq!(plugins.state_dir, state);
+
+        let report = build(&Inputs {
+            env: &env,
+            cwd: Path::new("/nonexistent-cwd"),
+            offline_flag: false,
+            version: "3.0.0",
+            update: &Fixed(None),
+            config: &ConfigScan::default(),
+            dirs: &dirs::SharedDirs,
+            walk_limit: WALK_LIMIT,
+            plugin_load: &Loads,
+            routes: &NoRoutes,
+            reviewers: &NoReviewers,
+            revocation: &revocation::CachedRevocations::at("2026-12-05T00:00:00Z".to_owned()),
+        });
+        let doc: serde_json::Value = serde_json::from_str(&report.to_json()).unwrap();
+        assert_eq!(doc["revocations"]["status"], "invalid", "{doc}");
+        assert_eq!(doc["directories"]["state"]["source"], "default", "{doc}");
+        assert_eq!(doc["directories"]["state"]["exists"], true, "{doc}");
+    }
+
     /// A cache older than the build does not read as an up-to-date answer.
     #[test]
     fn the_update_line_says_when_the_cached_release_is_older_than_the_build() {

@@ -508,12 +508,13 @@ fn plugins_setup_failed(detail: &str) -> CliError {
 /// The directories of `slopvac plugins`: the plugin store is the per-user data directory and
 /// the trust store sits in the state directory (doctor.md, "Directories").
 pub(crate) fn plugin_dirs(env: &dyn Env, root: PathBuf) -> Result<slopvac_plugins::Dirs, CliError> {
-    let lookup = |name: &str| env.lookup(name);
-    let home = || env.home_dir();
-    let store = slopvac_fs::data_dir_with(&lookup, &home)
-        .map_err(|e| plugins_setup_failed(&IoMessage::dir_failed(&e)))?;
-    let state = slopvac_fs::state_dir_with(&lookup, &home)
-        .map_err(|e| plugins_setup_failed(&IoMessage::dir_failed(&e)))?;
+    let dir = |kind| {
+        crate::env::user_dir(env, kind)
+            .map(|d| d.path)
+            .map_err(|e| plugins_setup_failed(&IoMessage::dir_failed(&e)))
+    };
+    let store = dir(slopvac_fs::DirKind::Data)?;
+    let state = dir(slopvac_fs::DirKind::State)?;
     Ok(slopvac_plugins::Dirs::new(root, store, state))
 }
 

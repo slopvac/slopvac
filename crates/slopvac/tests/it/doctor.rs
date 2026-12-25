@@ -923,21 +923,29 @@ fn directories_show_where_they_are_how_chosen_and_how_big() {
     }
 }
 
+/// Without `HOME`, the directories sit below the account home, as the plugin commands resolve
+/// them, and each prints its home-relative location.
 #[test]
-fn without_a_home_the_directories_are_unresolved() {
+fn without_a_home_the_directories_fall_back_to_the_account_home() {
     if cfg!(windows) {
         return;
     }
     let w = World::new();
-    let (code, doc) = w.json(&[], |c| {
-        c.env_remove("HOME").env_remove("SLOPVAC_CACHE_DIR");
+    let (_, doc) = w.json(&[], |c| {
+        c.env_remove("HOME")
+            .env_remove("SLOPVAC_CACHE_DIR")
+            .env_remove("XDG_CACHE_HOME")
+            .env_remove("XDG_DATA_HOME")
+            .env_remove("XDG_STATE_HOME");
     });
-    assert_eq!(code, 0);
-    for name in ["cache", "data", "state"] {
+    for (name, shown) in [
+        ("cache", "~/.cache/slopvac"),
+        ("data", "~/.local/share/slopvac"),
+        ("state", "~/.local/state/slopvac"),
+    ] {
         let d = &doc["directories"][name];
-        assert_eq!(d["path"], "<unresolved>", "{name}");
-        assert_eq!(d["source"], "unresolved", "{name}");
-        assert_eq!(d["exists"], false, "{name}");
+        assert_eq!(d["path"], shown, "{name}");
+        assert_eq!(d["source"], "default", "{name}");
     }
 }
 
