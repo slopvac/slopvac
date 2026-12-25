@@ -1,0 +1,53 @@
+<!-- rule: core:prose-inflation.nominalized-verb -->
+
+<!-- fires: a rule 31 example (ste-verbs.nominalized-action, merged into this rule) -->
+The operator performs a validation of the manifest before each deployment.
+
+<!-- silent: the clean case of a rule 31 example -->
+The operator validates the manifest before each deployment.
+
+<!-- fires: a rule 31 example, a light verb and the tion ending -->
+Do a verification of the checksum after the download.
+
+<!-- silent: the clean case of a rule 31 example -->
+Verify the checksum after the download.
+
+<!-- fires: a rule 31 example, provide and the tion ending -->
+The gate provides protection against a bad merge.
+
+<!-- silent: the clean case of a rule 31 example -->
+The gate blocks a bad merge.
+
+<!-- fires: rule 31's al ending (review r1) -->
+The reviewer makes an appeal.
+
+<!-- silent: the verb for the al case -->
+The reviewer appeals.
+
+<!-- fires: rule 31's ing ending (review r1) -->
+The operator takes a reading.
+
+<!-- silent: the verb for the ing case -->
+The operator reads the gauge.
+
+<!-- fires: rule 31's carry out with more than one space (review r1) -->
+Workers carry  out an inspection.
+
+<!-- fires: rule 31's carry out across a line break -->
+Workers carry
+out an inspection.
+
+<!-- silent: the verb for the carry out case -->
+Workers inspect the site.
+
+<!-- fires: rule 31's al ending after do -->
+The job does a removal of the old index.
+
+<!-- fires: rule 31's ing ending after give -->
+The check gives a warning when the disk fills.
+
+<!-- fires: rule 31's ing ending after conduct -->
+The scheduler conducts a rebalancing of the shards.
+
+<!-- silent: a light verb before a noun with none of the endings stays clean -->
+Make a backup before the upgrade.

@@ -272,6 +272,15 @@
           "bad": "The parser fires an event for each tag.",
           "good": "The parser sends an event for each tag.",
           "note": "\"Fire\" means \"start to burn\"."
+        },
+        {
+          "bad": "When the load goes down, the autoscaler removes a replica.",
+          "good": "When the load decreases, the autoscaler removes a replica.",
+          "note": "\"Go\" means \"move\"."
+        },
+        {
+          "bad": "The build runs into an error.",
+          "good": "The build fails with an error."
         }
       ],
       "fix": "Replace the word with one whose recorded sense is the one you mean.",

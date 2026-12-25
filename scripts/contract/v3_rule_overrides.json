@@ -2032,7 +2032,7 @@
     }
   },
   "ste-words.word-used-outside-permitted-sense": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 11) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds ste-practices.word-sense-incorrect (rule 43) into this rule.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 11) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds ste-practices.word-sense-incorrect (rule 43) into this rule, with all three of its example pairs.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2068,6 +2068,15 @@
             "bad": "The parser fires an event for each tag.",
             "good": "The parser sends an event for each tag.",
             "note": "\"Fire\" means \"start to burn\"."
+          },
+          {
+            "bad": "When the load goes down, the autoscaler removes a replica.",
+            "good": "When the load decreases, the autoscaler removes a replica.",
+            "note": "\"Go\" means \"move\"."
+          },
+          {
+            "bad": "The build runs into an error.",
+            "good": "The build fails with an error."
           }
         ]
       }
@@ -4137,7 +4146,7 @@
     }
   },
   "prose-inflation.nominalized-verb": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 78) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds ste-verbs.nominalized-action (rule 31) and its light verbs into this rule.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 78) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds ste-verbs.nominalized-action (rule 31) and its light verbs into this rule. Rule 31's own pattern is kept whole as an alternative, so its al and ing endings and carry\\s+out still match (review r1).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -4174,7 +4183,7 @@
       }
     },
     "source_pattern_sha256": "9b7498eace8df80bc47e2946df31cdff9e24b22e6f52df6f796e1aeba7d6d847",
-    "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|take|takes)\\s+(?:a|an|the|any|some)?\\s*\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b",
+    "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|take|takes)\\s+(?:a|an|the|any|some)?\\s*\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b|\\b(?:do|does|did|perform[s]?|make[s]?|carry\\s+out|conduct[s]?|provide[s]?|give[s]?|take[s]?)\\s+(?:a|an|the)?\\s*\\w+(?:tion|sion|ment|ance|ence|al|ing)\\b",
     "source_note_sha256": "446acff09829ba3f5754a153248d98a4439b3810699c5dd4144bd6c24972152a",
     "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. Advisory at relaxed: formal-report register is a genre."
   },
