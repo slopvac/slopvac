@@ -652,7 +652,10 @@ pub(crate) type Writes<'a> = (Option<&'a PathBuf>, Option<&'a PathBuf>);
 
 /// Check every target of `install` without writing, and return the skill and agent paths it
 /// writes. A refusal here leaves every file unchanged.
-pub(crate) fn preflight_install(p: &Plan, unrequested: Unrequested) -> Result<Writes<'_>, AgentsError> {
+pub(crate) fn preflight_install(
+    p: &Plan,
+    unrequested: Unrequested,
+) -> Result<Writes<'_>, AgentsError> {
     let project = &p.project;
     // An unrequested skill goes only when no other harness that shares it still uses it.
     let (skill, retained) = skill_split(p, unrequested)?;
@@ -792,7 +795,8 @@ pub fn execute(opts: &Options) -> Result<Outcome, AgentsError> {
 /// deletes an unrequested reviewer file, and an unrequested skill unless another harness
 /// that shares it still keeps a steering block (the skill then stays, and a layout where
 /// that skill is the steering file or another target is refused before any write).
-/// `slopvac init` uses this form so a re-run never removes files.
+/// `slopvac init` installs the same way, through [`crate::init_plan::install`], so a re-run
+/// never removes files.
 ///
 /// # Errors
 /// As [`execute`]; also a usage error when `list`, `remove` or `check` is set.
