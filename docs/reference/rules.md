@@ -857,7 +857,7 @@ Keep commit, PR and ticket references out of a doc body
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags a commit, PR or ticket pointer in a doc body.
+- **What.** Flags a commit, PR or ticket pointer in a doc body, and a sentence that cites the git history or the change that landed the code.
 - **Why.** A commit SHA or ticket ID tells how the code got here, which the reader of the released artifact cannot act on.
 - **Fix.** State the behavior. Move the commit, PR or ticket pointer to the change note or the tracker.
 - **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
@@ -871,7 +871,7 @@ Keep deltas out of a doc body
 - **Ships as.** error
 - **Scope.** prose
 - **Contexts.** skip `change-note`
-- **What.** Flags a sentence that narrates a change from an earlier version.
+- **What.** Flags a sentence that narrates a change from an earlier version: previously, originally, used to, was renamed, back in 2.4, in earlier versions and similar.
 - **Why.** A delta in a doc body describes the past, and the reader came for the current behavior.
 - **Fix.** Delete the delta. A changelog or release note carries it.
 - **Suppressible with.** `quotation`, `versioned-change-note`. Any other reason is reported, not honoured.
