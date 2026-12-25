@@ -292,11 +292,7 @@ fn lint_run_args(cmd: Command, removed: Removed) -> Command {
             Arg::new("locale")
                 .long("locale")
                 .value_name("TAG")
-                .value_parser(clap::builder::PossibleValuesParser::new(
-                    slopvac_engine::locale::Locale::known()
-                        .iter()
-                        .map(String::as_str),
-                ))
+                .value_parser(["en-US", "en-GB", "und"])
                 .hide_possible_values(true)
                 .help(CliPhrase::HelpLintLocale.as_static()),
         )

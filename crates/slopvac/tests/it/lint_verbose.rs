@@ -82,8 +82,8 @@ const DEFAULT_TEXT: &str = include_str!("lint_verbose/default.txt");
 fn text_verbose_prints_each_documents_table_between_its_findings_and_its_summary() {
     let (code, out) = lint(&["--format", "text", "--verbose"]);
     assert_eq!(code, Some(1));
-    assert_table(&out, "bad.md", 29);
-    assert_table(&out, "ok.md", 29);
+    assert_table(&out, "bad.md", 28);
+    assert_table(&out, "ok.md", 28);
     // A category with findings in one document only: its row differs per document.
     assert!(
         out.contains("bad.md: prose-inflation: 5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
@@ -111,8 +111,8 @@ fn text_verbose_prints_each_documents_table_between_its_findings_and_its_summary
         last_finding < first_row && last_row < summary && summary < next,
         "{out}"
     );
-    assert_eq!(last_row - first_row, 28, "{out}");
-    assert_eq!(line_of(&out, "ok.md: PASS score 100.0") - next, 29, "{out}");
+    assert_eq!(last_row - first_row, 27, "{out}");
+    assert_eq!(line_of(&out, "ok.md: PASS score 100.0") - next, 28, "{out}");
 }
 
 #[test]
@@ -133,8 +133,8 @@ fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case]
     assert!(bad < ok, "{out}");
     let (first, second) = out.split_at(ok);
     let count = |part: &str| part.lines().filter(|l| is_row(l)).count();
-    assert_eq!(count(first), 29, "{out}");
-    assert_eq!(count(second), 29, "{out}");
+    assert_eq!(count(first), 28, "{out}");
+    assert_eq!(count(second), 28, "{out}");
     assert!(
         first.contains("\nprose-inflation 5 findings, 5 errors, 0 warnings, -, score 0.0\n"),
         "{out}"

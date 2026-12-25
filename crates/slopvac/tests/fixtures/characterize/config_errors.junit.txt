@@ -18,8 +18,8 @@ exit: Some(2)
     <testcase classname="s1/slopvac.toml" name="config-parse 1"><system-out>warning config-parse: not valid TOML: unclosed table, expected `]`
  --&gt; s1/slopvac.toml:2:7</system-out></testcase>
     <testcase classname="g1a.md" name="config-unknown-key 1"><system-out>warning config-unknown-key: g1a.md:4:3: /slopvac</system-out></testcase>
-    <testcase classname="g1c.md" name="config-unknown-key 1"><system-out>warning config-unknown-key: g1c.md:4:3: /slopvac</system-out></testcase>
     <testcase classname="g2/b.md" name="config-unknown-key 1"><system-out>warning config-unknown-key: g2/b.md:4:3: /slopvac</system-out></testcase>
+    <testcase classname="g1c.md" name="config-unknown-key 1"><system-out>warning config-unknown-key: g1c.md:4:3: /slopvac</system-out></testcase>
   </testsuite>
 </testsuites>
 --- stderr
@@ -28,5 +28,5 @@ error[config-parse]: not valid TOML: unclosed table, expected `]`
 error[config-parse]: not valid TOML: unclosed table, expected `]`
  --> s1/slopvac.toml:2:7
 error[config-unknown-key]: g1a.md:4:3: /slopvac
-error[config-unknown-key]: g1c.md:4:3: /slopvac
 error[config-unknown-key]: g2/b.md:4:3: /slopvac
+error[config-unknown-key]: g1c.md:4:3: /slopvac

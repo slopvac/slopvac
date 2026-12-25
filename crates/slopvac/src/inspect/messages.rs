@@ -47,7 +47,7 @@ pub(crate) enum InspectMessage {
     /// The rule id has no plugin prefix, as a 2.x id has not.
     #[code("cli-inspect-rule-unknown-hint")]
     #[text(
-        "unknown rule: {id}. Rule IDs carry a plugin prefix in 3.0, such as `core:spelling.locale-variant`; `slopvac migrate` rewrites 2.x IDs."
+        "unknown rule: {id}. Rule IDs carry a plugin prefix in 3.0, such as `core:terms.casing`; `slopvac migrate` rewrites 2.x IDs."
     )]
     RuleUnknownHint {
         /// The rule id as the user wrote it.

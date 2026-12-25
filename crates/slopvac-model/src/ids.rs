@@ -256,10 +256,7 @@ impl fmt::Display for RuleId {
 /// Rule ids from earlier in 3.0, each with the id that replaced it. A config, front matter, directive or
 /// command line that still names the old id is read as the new one, and a notice says so. The
 /// bare form of a renamed id is listed too, since a bare rule key is legal in config.
-pub const RENAMED_RULES: &[(&str, &str)] = &[
-    ("core:ste-words.spelling", "core:spelling.locale-variant"),
-    ("ste-words.spelling", "core:spelling.locale-variant"),
-];
+pub const RENAMED_RULES: &[(&str, &str)] = &[];
 
 /// The id that replaced `key`, or `None` when `key` is not an old id.
 #[must_use]
@@ -504,15 +501,14 @@ mod tests {
     }
 
     #[test]
-    fn the_old_spelling_id_resolves_qualified_and_bare_and_the_new_id_does_not() {
-        for key in ["core:ste-words.spelling", "ste-words.spelling"] {
-            assert_eq!(
-                renamed_rule(key),
-                Some("core:spelling.locale-variant"),
-                "{key}"
-            );
+    fn the_removed_spelling_ids_are_not_renamed() {
+        for key in [
+            "core:ste-words.spelling",
+            "ste-words.spelling",
+            "core:spelling.locale-variant",
+        ] {
+            assert_eq!(renamed_rule(key), None, "{key}");
         }
-        assert_eq!(renamed_rule("core:spelling.locale-variant"), None);
     }
 
     #[test]

@@ -416,9 +416,9 @@ def test_a_3x_candidate_runs_the_default_styles_in_policy_mode(captured):
         assert "--profile" not in call["argv"]
 
 
-def test_a_2x_reference_gets_a_profile_flag_and_an_empty_config(captured):
+def test_a_2x_reference_gets_a_profile_flag_and_a_config_with_spelling_off(captured):
     for call in captured("parity", "2x", "strict"):
-        assert call["config"] == ""
+        assert call["config"] == golden.CONFIG_2X
         assert call["argv"][call["argv"].index("--profile") + 1] == "strict"
 
 
@@ -852,19 +852,12 @@ def test_categories_that_only_3x_reports_are_outside_the_projection():
     two = golden.project_report(
         _report(1, {**_doc_2x(), "categories": shared}), 0, {"a.md": SOURCE}
     )
-    spelling = next(
-        c for c in two["documents"][0]["categories"] if c["category"] == "spelling"
-    )
     v3 = _doc_3(
-        categories=shared + only_3x + [spelling],
+        categories=shared + only_3x,
         unchecked=[{"level": "info", "message": "note"}],
     )
     report = _report(3, v3)
-    report["summary"]["categories"] = [
-        two["summary"]["categories"][0],
-        *shared,
-        *only_3x,
-    ]
+    report["summary"]["categories"] = [*shared, *only_3x]
     assert golden.project_report(report, 0, {"a.md": SOURCE}) == two
 
 
@@ -1472,7 +1465,6 @@ def test_derive_reads_the_reviewed_deltas_only_and_rewrites_the_derived_ones(
         return [("issue-254", "normal", {"document": {"score": 1.0}})]
 
     monkeypatch.setattr(golden, "derived_deltas", derived)
-    monkeypatch.setattr(golden, "spelling_deltas", lambda candidate, reviewed: [])
     assert golden.cmd_derive(golden.argparse.Namespace(candidate="c")) == 0
     assert seen == [tomllib.loads(head)["delta"]]
     text = path.read_text(encoding="utf-8")
@@ -1846,232 +1838,3 @@ def test_every_delta_that_a_branch_adds_or_changes_cites_a_lead_ruling():
     head = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
     missing = golden.uncited_deltas(base, head)
     assert not missing, [(d["input"], d["profile"], d["kind"]) for d in missing]
-
-
-def _spelling_document(gate_reasons, categories, score=50.0, findings=()):
-    return {
-        "findings": [{"category": c, "severity": "error"} for c in findings],
-        "categories": categories,
-        "score": score,
-        "gate": {"passed": not gate_reasons, "reasons": gate_reasons},
-    }
-
-
-def _row(name, findings):
-    return {"category": name, "findings": findings, "errors": findings}
-
-
-def test_the_spelling_deltas_take_only_the_spelling_budget_reasons_and_rows(monkeypatch):
-    # 2.x: `ste-words` held the spelling findings, 79 errors, and a `ste-descriptive` budget.
-    # The candidate differs in the errors, the score and the descriptive budget (residue), and
-    # in the spelling move itself: `spelling` holds the findings and `ste-words` is under budget.
-    want = _spelling_document(
-        [
-            "79 error(s), limit 0",
-            "score 48.4, minimum 85.0",
-            "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
-            "ste-words at 0.90 severity-weighted findings per 100 words, budget 0.5",
-        ],
-        [_row("ste-words", 8)],
-        score=48.4,
-        findings=["spelling"] * 3,
-    )
-    got = _spelling_document(
-        [
-            "74 error(s), limit 0",
-            "score 50.4, minimum 85.0",
-            "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
-        ],
-        [_row("spelling", 3), _row("ste-words", 5)],
-        score=50.4,
-        findings=["spelling"],
-    )
-    monkeypatch.setattr(golden, "load_inputs", lambda: [{"id": "doc", "surface": "prose", "language": "markdown"}])
-    monkeypatch.setattr(
-        golden, "run_binary", lambda *a: ({"doc": {"document": got, "exit_code": 1}}, {})
-    )
-    monkeypatch.setattr(
-        golden,
-        "expected",
-        lambda *a, **k: {"document": want, "exit_code": 1},
-    )
-    monkeypatch.setattr(golden, "expected_runs", lambda *a, **k: {})
-    derived = golden.spelling_deltas("candidate", [])
-    assert {profile for _, profile, _ in derived} == {"strict", "normal", "relaxed"}
-    for _, _, delta in derived:
-        values = delta["document"]
-        assert set(values) == {"categories", "gate"}, "no score, no other key"
-        assert set(values["categories"]) == {"spelling", "ste-words"}
-        assert values["gate"] == {
-            "passed": False,
-            "reasons": [
-                "79 error(s), limit 0",
-                "score 48.4, minimum 85.0",
-                "spelling at 0.66 severity-weighted findings per 100 words, budget 0.5",
-                "ste-descriptive at 0.47 severity-weighted findings per 100 words, budget 0.4",
-            ],
-        }
-
-
-def test_a_gate_without_a_spelling_budget_reason_is_left_as_it_is():
-    gate = {"passed": False, "reasons": ["74 error(s), limit 0"]}
-    assert golden._spelling_gate(gate, {"passed": False, "reasons": ["3 error(s)"]}) == gate
-
-
-def _spelling_move_fixtures(monkeypatch, want, got):
-    """Patch the binary run so that ``want`` is the expectation and ``got`` the candidate."""
-    entry = {"id": "doc", "surface": "prose", "language": "markdown"}
-    key = golden.group_key(entry)
-    monkeypatch.setattr(golden, "load_inputs", lambda: [entry])
-    monkeypatch.setattr(
-        golden,
-        "run_binary",
-        lambda *a: (
-            {"doc": {"document": got, "exit_code": 1}},
-            {key: {"summary": got, "exit_code": 1}},
-        ),
-    )
-    monkeypatch.setattr(
-        golden, "expected", lambda *a, **k: {"document": want, "exit_code": 1}
-    )
-    monkeypatch.setattr(
-        golden,
-        "expected_runs",
-        lambda *a, **k: {key: {"summary": want, "exit_code": 1}},
-    )
-
-
-_SAFETY = _row("ste-safety", 2)
-
-
-def test_a_candidate_with_only_the_spelling_move_gets_exactly_the_two_keyed_rows(
-    monkeypatch,
-):
-    want = _spelling_document(
-        [], [_SAFETY, _row("ste-words", 8)], findings=["spelling"] * 3
-    )
-    got = _spelling_document(
-        [], [_SAFETY, _row("spelling", 3), _row("ste-words", 5)], findings=["spelling"]
-    )
-    _spelling_move_fixtures(monkeypatch, want, got)
-    derived = golden.spelling_deltas("candidate", [])
-    assert len(derived) == 6, "a document delta and a run delta per profile"
-    for _, _, delta in derived:
-        values = delta.get("document") or delta["run"]["summary"]
-        assert values["categories"] == {
-            "spelling": {"findings": 3, "errors": 3},
-            "ste-words": {"findings": 5, "errors": 5},
-        }
-
-
-@pytest.mark.parametrize("renamed", [False, True])
-def test_a_candidate_that_drops_another_category_gets_no_delta(monkeypatch, renamed):
-    want = _spelling_document(
-        [], [_SAFETY, _row("ste-words", 8)], findings=["spelling"] * 3
-    )
-    kept = [_row("ste-safety-x", 2)] if renamed else []
-    got = _spelling_document(
-        [], kept + [_row("spelling", 3), _row("ste-words", 5)], findings=["spelling"]
-    )
-    _spelling_move_fixtures(monkeypatch, want, got)
-    with pytest.raises(golden.SpellingMoveError, match="drops or renames"):
-        golden.spelling_deltas("candidate", [])
-
-
-def test_a_candidate_that_drops_another_category_in_a_run_summary_only_gets_no_delta(
-    monkeypatch,
-):
-    want = _spelling_document([], [_SAFETY, _row("ste-words", 8)])
-    got = _spelling_document([], [_row("ste-words", 5)], findings=[])
-    _spelling_move_fixtures(monkeypatch, want, got)
-    # No finding is a spelling one, so the document path emits nothing; the run path decides.
-    with pytest.raises(golden.SpellingMoveError, match="drops or renames"):
-        golden.spelling_deltas("candidate", [])
-
-
-def test_a_ste_words_score_change_in_a_group_without_spelling_findings_gets_no_patch(
-    monkeypatch,
-):
-    # The relaxed JavaScript example: only the `ste-words` score moves, and 2.x held no
-    # spelling finding, so the move cannot explain it. The check line must keep failing.
-    want = _spelling_document([], [_SAFETY, {**_row("ste-words", 0), "score": 100.0}])
-    got = _spelling_document([], [_SAFETY, {**_row("ste-words", 0), "score": 12.3}])
-    _spelling_move_fixtures(monkeypatch, want, got)
-    assert golden.spelling_deltas("candidate", []) == []
-
-
-def test_a_spelling_move_with_the_wrong_counts_raises(monkeypatch):
-    want = _spelling_document(
-        [], [_SAFETY, _row("ste-words", 8)], findings=["spelling"] * 3
-    )
-    got = _spelling_document(
-        [], [_SAFETY, _row("spelling", 3), _row("ste-words", 6)], findings=["spelling"]
-    )
-    _spelling_move_fixtures(monkeypatch, want, got)
-    with pytest.raises(golden.SpellingMoveError, match="`findings`"):
-        golden.spelling_deltas("candidate", [])
-
-
-def _two_document_group(monkeypatch, got_other_ste_words, got_ste_words):
-    """A group of a spelling document and a clean one; the clean one's candidate may differ."""
-    entries = [
-        {"id": "spell", "surface": "prose", "language": "markdown"},
-        {"id": "clean", "surface": "prose", "language": "markdown"},
-    ]
-    key = golden.group_key(entries[0])
-    spell_want = _spelling_document(
-        [], [_SAFETY, _row("ste-words", 8)], findings=["spelling"] * 3
-    )
-    clean_want = _spelling_document([], [_SAFETY, _row("ste-words", 2)])
-    spell_got = _spelling_document(
-        [], [_SAFETY, _row("spelling", 3), _row("ste-words", 5)], findings=["spelling"]
-    )
-    clean_got = _spelling_document(
-        [], [_SAFETY, _row("ste-words", got_other_ste_words)]
-    )
-    wants = {"spell": spell_want, "clean": clean_want}
-    gots = {"spell": spell_got, "clean": clean_got}
-    group_want = _spelling_document([], [_SAFETY, _row("ste-words", 10)])
-    group_got = _spelling_document(
-        [], [_SAFETY, _row("spelling", 3), _row("ste-words", got_ste_words)]
-    )
-    monkeypatch.setattr(golden, "load_inputs", lambda: entries)
-    monkeypatch.setattr(
-        golden,
-        "run_binary",
-        lambda *a: (
-            {i: {"document": g, "exit_code": 1} for i, g in gots.items()},
-            {key: {"summary": group_got, "exit_code": 1}},
-        ),
-    )
-    monkeypatch.setattr(
-        golden,
-        "expected",
-        lambda mode, profile, i, **k: {"document": wants[i], "exit_code": 1},
-    )
-    monkeypatch.setattr(
-        golden,
-        "expected_runs",
-        lambda *a, **k: {key: {"summary": group_want, "exit_code": 1}},
-    )
-
-
-def test_a_group_carries_the_ste_words_change_of_a_document_without_spelling(
-    monkeypatch,
-):
-    # The clean document lost one `ste-words` finding (residue): 10 - 3 - 1 = 6.
-    _two_document_group(monkeypatch, got_other_ste_words=1, got_ste_words=6)
-    derived = golden.spelling_deltas("candidate", [])
-    runs = [d for _, _, d in derived if "run" in d]
-    assert len(runs) == 3
-    assert runs[0]["run"]["summary"]["categories"]["ste-words"] == {
-        "findings": 6,
-        "errors": 6,
-    }
-
-
-def test_a_group_with_an_unexplained_ste_words_change_raises(monkeypatch):
-    _two_document_group(monkeypatch, got_other_ste_words=1, got_ste_words=5)
-    with pytest.raises(golden.SpellingMoveError, match="strict/prose:markdown"):
-        golden.spelling_deltas("candidate", [])
-

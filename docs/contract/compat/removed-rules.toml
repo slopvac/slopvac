@@ -28,3 +28,8 @@ source = "user decision, 2026-11-16, see slopvac-8l4.3.43"
 id = "ste-words.inconsistent-term-for-same-thing"
 reason = "Structure rule with no check behind it; no engine can run it."
 source = "user decision, 2026-11-16, see slopvac-8l4.3.43"
+
+[[rules]]
+id = "ste-words.spelling"
+reason = "The locale spelling rule (core:spelling.locale-variant in earlier 3.0 builds) left; a spelling library will bring locale checks back."
+source = "owner rule review, 2026-12-25, see slopvac-sc49.20 and slopvac-8l4.26"

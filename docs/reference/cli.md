@@ -39,7 +39,7 @@ Lint prose and source comments. Bare paths run this command.
 | `--html` | Alias for --format html. |
 | `--min-score` | Fail below this 0-100 score. |
 | `--max-per-100-words` | Fail above this severity-weighted density. A document under 60 words has no density and never fails it. |
-| `--locale` | Spelling target: en-US, en-GB, or und to disable. |
+| `--locale` | Deprecated, no effect: slopvac 3.0 has no spelling rule. |
 | `--diff-base` | Scope findings to lines added in REV...HEAD. Cannot be combined with --diff-working-tree or --stdin. |
 | `--diff-working-tree` | Scope findings to staged, unstaged and untracked changes. Cannot be combined with --diff-base or --stdin. |
 | `--fix` | Apply safe replacements. |

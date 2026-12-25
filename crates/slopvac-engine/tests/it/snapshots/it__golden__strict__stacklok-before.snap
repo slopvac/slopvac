@@ -1,9 +1,9 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 74,
+  "errors": 71,
   "findings": [
     {
       "column": 47,
@@ -477,30 +477,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 15,
-      "end_column": 25,
-      "end_line": 139,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 6470,
-              "start": 6460
-            },
-            "text": "canceling"
-          }
-        ]
-      },
-      "line": 139,
-      "matched_text": "cancelling",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "error",
-      "span": {
-        "end": 6470,
-        "start": 6460
-      }
-    },
-    {
       "column": 72,
       "end_column": 73,
       "end_line": 150,
@@ -679,30 +655,6 @@ expression: project(&doc)
       "span": {
         "end": 10176,
         "start": 10163
-      }
-    },
-    {
-      "column": 1,
-      "end_column": 10,
-      "end_line": 211,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 10176,
-              "start": 10167
-            },
-            "text": "canceled"
-          }
-        ]
-      },
-      "line": 211,
-      "matched_text": "cancelled",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "error",
-      "span": {
-        "end": 10176,
-        "start": 10167
       }
     },
     {
@@ -1083,30 +1035,6 @@ expression: project(&doc)
       "span": {
         "end": 16899,
         "start": 16898
-      }
-    },
-    {
-      "column": 62,
-      "end_column": 71,
-      "end_line": 336,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 17004,
-              "start": 16995
-            },
-            "text": "canceled"
-          }
-        ]
-      },
-      "line": 336,
-      "matched_text": "cancelled",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "error",
-      "span": {
-        "end": 17004,
-        "start": 16995
       }
     },
     {
@@ -1707,10 +1635,10 @@ expression: project(&doc)
     "reason_count": 4
   },
   "paragraphs": 68,
-  "score": 51.2,
+  "score": 52.5,
   "sentences": 312,
   "suggestions": 3,
-  "total_findings": 124,
+  "total_findings": 121,
   "warnings": 47,
   "words": 3621
 }

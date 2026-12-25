@@ -21,8 +21,8 @@ exit: Some(2)
 <li>warning <code>config-parse</code>: not valid TOML: unclosed table, expected `]`
  --&gt; s1/slopvac.toml:2:7</li>
 <li>warning <code>config-unknown-key</code>: g1a.md:4:3: /slopvac</li>
-<li>warning <code>config-unknown-key</code>: g1c.md:4:3: /slopvac</li>
 <li>warning <code>config-unknown-key</code>: g2/b.md:4:3: /slopvac</li>
+<li>warning <code>config-unknown-key</code>: g1c.md:4:3: /slopvac</li>
 </ul></section>
 <section class="panel" id="findings"><h2>Documents</h2>
 <table><caption>Result for each document</caption>
@@ -50,5 +50,5 @@ error[config-parse]: not valid TOML: unclosed table, expected `]`
 error[config-parse]: not valid TOML: unclosed table, expected `]`
  --> s1/slopvac.toml:2:7
 error[config-unknown-key]: g1a.md:4:3: /slopvac
-error[config-unknown-key]: g1c.md:4:3: /slopvac
 error[config-unknown-key]: g2/b.md:4:3: /slopvac
+error[config-unknown-key]: g1c.md:4:3: /slopvac

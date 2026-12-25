@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -28,54 +28,6 @@ expression: project(&doc)
       "span": null
     },
     {
-      "column": 98,
-      "end_column": 106,
-      "end_line": 1,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 105,
-              "start": 97
-            },
-            "text": "forward"
-          }
-        ]
-      },
-      "line": 1,
-      "matched_text": "forwards",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "warning",
-      "span": {
-        "end": 105,
-        "start": 97
-      }
-    },
-    {
-      "column": 108,
-      "end_column": 116,
-      "end_line": 3,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 299,
-              "start": 291
-            },
-            "text": "forward"
-          }
-        ]
-      },
-      "line": 3,
-      "matched_text": "forwards",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "warning",
-      "span": {
-        "end": 299,
-        "start": 291
-      }
-    },
-    {
       "column": 1,
       "end_column": null,
       "end_line": null,
@@ -85,65 +37,17 @@ expression: project(&doc)
       "rule_id": "core:ste-descriptive.paragraph-too-many-sentences",
       "severity": "warning",
       "span": null
-    },
-    {
-      "column": 140,
-      "end_column": 148,
-      "end_line": 5,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 525,
-              "start": 517
-            },
-            "text": "forward"
-          }
-        ]
-      },
-      "line": 5,
-      "matched_text": "forwards",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "warning",
-      "span": {
-        "end": 525,
-        "start": 517
-      }
-    },
-    {
-      "column": 62,
-      "end_column": 70,
-      "end_line": 8,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 720,
-              "start": 712
-            },
-            "text": "forward"
-          }
-        ]
-      },
-      "line": 8,
-      "matched_text": "forwards",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "warning",
-      "span": {
-        "end": 720,
-        "start": 712
-      }
     }
   ],
   "gate": {
-    "passed": false,
-    "reason_count": 1
+    "passed": true,
+    "reason_count": 0
   },
   "paragraphs": 4,
-  "score": 72.2,
+  "score": 88.1,
   "sentences": 16,
   "suggestions": 0,
-  "total_findings": 7,
-  "warnings": 7,
+  "total_findings": 3,
+  "warnings": 3,
   "words": 126
 }

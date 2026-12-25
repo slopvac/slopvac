@@ -49,12 +49,6 @@ JUDGEMENT_LEVEL = {"enforced": "error", "advisory": "suggestion", "excluded": "o
 # experimental `diagram` rules ship off, but their category keeps its pack weight unless a
 # layer sets it off (slopvac-24f4).
 ADDED_IN_3 = ("diagram", "terms")
-# The generated spelling rule moved out of `ste-words` in 3.0 (lead ruling 2026-12-12). 2.x
-# gave it the dials of `ste-words`, so the 3.0 `spelling` category copies them.
-SPELLING_2X = "ste-words.spelling"
-SPELLING_3X = "spelling.locale-variant"
-SPELLING_CATEGORY_2X = "ste-words"
-SPELLING_CATEGORY_3X = "spelling"
 
 
 def engine_states(
@@ -62,7 +56,8 @@ def engine_states(
 ):
     """Ground truth: the 2.x engine's state per rule, with the resolved config.
 
-    The catalogue includes the generated spelling rule for the default locale.
+    The catalogue includes the generated spelling rule for the default locale, which 3.0
+    removed (rule 134); `removed-rules.toml` lists it, so styles skip it.
     Checked rules come from ``is_active`` and ``severity_for``. A judgement rule
     never fires, so its review level comes from its tier: enforced blocks the
     review verdict (``error``), advisory reports (``suggestion``), excluded skips
@@ -125,22 +120,19 @@ def build_style(profile: str) -> dict:
         categories[name] = dials
     for name in ADDED_IN_3:
         categories[name] = {"severity": "off"}
-    categories[SPELLING_CATEGORY_3X] = dict(categories[SPELLING_CATEGORY_2X])
     categories = dict(sorted(categories.items()))
     rules: dict[str, str] = {}
     removed = load_removed_rules()
     for rule in ruleset.all_rules:
         qid = rule.qualified_id
-        rule_key = SPELLING_3X if qid == SPELLING_2X else qid
         if qid in removed:
             # 3.0 has no such rule, and a style entry for it would be an unknown id.
             continue
         want = states[qid][1]
         if rule.kind.value == "judgement":
-            rules[rule_key] = want
+            rules[qid] = want
             continue
-        category = SPELLING_CATEGORY_3X if qid == SPELLING_2X else rule.category
-        cat_level = categories[category].get("severity")
+        cat_level = categories[rule.category].get("severity")
         expected = shipped[qid] if cat_level is None else cat_level
         # A vocabulary rule always gets an entry, so it stays off whatever the category says.
         if (
@@ -148,7 +140,7 @@ def build_style(profile: str) -> dict:
             or rule.tier_for(profile).value == "excluded"
             or rule.kind.value == "vocabulary"
         ):
-            rules[rule_key] = want
+            rules[qid] = want
     return {"id": style_name(profile), "categories": categories, "rules": rules}
 
 

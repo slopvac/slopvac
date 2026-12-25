@@ -18,7 +18,6 @@ use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
 use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
-use crate::spelling::Spelling;
 
 /// The file name of a 3.0 config.
 const CONFIG_NAME: &str = "slopvac.toml";
@@ -29,8 +28,8 @@ pub struct MigrateConfigure {
     rules: Catalog,
     /// The shipped rules built for matching, at the first engine and not before.
     matching: OnceLock<Catalog>,
-    /// What each engine key stands for: the terms inputs and spelling of its documents.
-    engines: Mutex<HashMap<String, (TermInputs, Spelling)>>,
+    /// What each engine key stands for: the terms inputs of its documents.
+    engines: Mutex<HashMap<String, TermInputs>>,
 }
 
 impl MigrateConfigure {
@@ -203,15 +202,14 @@ impl Configure for MigrateConfigure {
             let (settings, resolved) =
                 file_settings(&self.rules, &loaded, rel, &Overrides::default(), &layers)
                     .map_err(lint_error)?;
-            // The terms files and blocklists of the config, and the locale, as lint reads them.
+            // The terms files and blocklists of the config, as lint reads them.
             let terms = lint_terms::inputs(&resolved, loaded.project_root());
-            let spelling = Spelling::of(&resolved, None);
-            let key = format!("{terms:?}{spelling:?}");
+            let key = format!("{terms:?}");
             self.engines
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .entry(key.clone())
-                .or_insert_with(|| (terms, spelling));
+                .or_insert(terms);
             Ok(DocumentSettings::new(settings)
                 .with_declared_genre(declared)
                 .with_engine_key(key))
@@ -256,7 +254,7 @@ impl Configure for MigrateConfigure {
             .unwrap_or_else(PoisonError::into_inner)
             .get(key)
             .cloned();
-        let Some((terms, spelling)) = found else {
+        let Some(terms) = found else {
             return Ok(None);
         };
         let catalog = self.matching()?;
@@ -269,12 +267,11 @@ impl Configure for MigrateConfigure {
                 texts.insert(file.clone(), read(file)?);
             }
         }
-        let (spelling, entries) =
-            lint_terms::spelling_with_terms(&spelling, &terms, root, &|file| {
-                texts[file].terms(|text| TermsFile::parse(&file.display().to_string(), text))
-            })
-            .map_err(lint_error)?;
-        let sets = catalog.sets_for(&spelling).map_err(lint_error)?;
+        let entries = lint_terms::read_entries(&terms, root, &|file| {
+            texts[file].terms(|text| TermsFile::parse(&file.display().to_string(), text))
+        })
+        .map_err(lint_error)?;
+        let sets = catalog.shared_sets();
         lint_terms::build_reading(
             catalog.context(),
             sets,

@@ -562,7 +562,7 @@ pub(crate) enum CliPhrase {
     HelpLintLanguage,
     /// Help for `lint --locale`.
     #[code("cli-help-lint-locale")]
-    #[text("Spelling target: en-US, en-GB, or und to disable.")]
+    #[text("Deprecated, no effect: slopvac 3.0 has no spelling rule.")]
     HelpLintLocale,
     /// Help for `lint --max-per-100-words`.
     #[code("cli-help-lint-max-per-100-words")]

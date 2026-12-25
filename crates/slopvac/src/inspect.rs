@@ -22,7 +22,6 @@ use crate::inspect_output::{ExplainOutput, RuleOutput, RulesOutput};
 use crate::lint_settings::category_of;
 use crate::rule_catalog::Catalog;
 use crate::severity::{Effective, Severities};
-use crate::spelling::{self, Spelling};
 
 mod messages;
 
@@ -69,42 +68,12 @@ fn clean(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The severities of one config, and whether its locale, `und`, turns the spelling check off.
-struct Levels {
-    sev: Severities,
-    spelling_off: bool,
-}
-
-impl From<Severities> for Levels {
-    fn from(sev: Severities) -> Self {
-        Self {
-            sev,
-            spelling_off: false,
-        }
-    }
-}
-
 /// The catalogue as the config of the command describes it: the rules of the synced plugins
-/// that the config lists, and the spelling rule of the config's locale, `terms.allow` and
-/// declared terms, as for `slopvac lint`.
-fn load(m: &ArgMatches, err: &mut dyn std::io::Write) -> Result<(Catalog, Levels), CliError> {
+/// that the config lists.
+fn load(m: &ArgMatches, err: &mut dyn std::io::Write) -> Result<(Catalog, Severities), CliError> {
     let (severities, catalog) = Severities::load(m, err)?;
-    let choice = Spelling::of(severities.resolved(), None);
-    // The declared single-word terms join the spelling rule, as in `slopvac lint`.
-    let terms = crate::lint_terms::inputs(severities.resolved(), severities.root())
-        .with_plugins(catalog.plugin_terms().clone());
-    let (choice, _) = crate::lint_terms::spelling_with_terms(
-        &choice,
-        &terms,
-        severities.cwd(),
-        &slopvac_terms::TermsFile::load,
-    )?;
-    let catalog = catalog.with_spelling(&choice)?;
-    let levels = Levels {
-        sev: severities.for_catalog(&catalog),
-        spelling_off: choice.is_off(),
-    };
-    Ok((catalog, levels))
+    let sev = severities.for_catalog(&catalog);
+    Ok((catalog, sev))
 }
 
 fn url_of(rule: &LoadedRule) -> Option<String> {
@@ -256,7 +225,7 @@ pub fn rules(
 /// `slopvac rules` over a given catalogue and severities.
 fn rules_in(
     set: &Catalog,
-    sev: &Levels,
+    sev: &Severities,
     m: &ArgMatches,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
@@ -290,7 +259,7 @@ fn output_failed(kind: std::io::ErrorKind) -> CliError {
     CliError::new(entry.code(), entry.text())
 }
 
-fn rules_text(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Levels) -> String {
+fn rules_text(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> String {
     let rows: Vec<[String; 5]> = picked
         .iter()
         .map(|(_, r)| {
@@ -352,7 +321,7 @@ fn rule_output<'a>(rule: &'a LoadedRule, eff: &Effective) -> Result<RuleOutput<'
 fn rules_json(
     set: &Catalog,
     picked: &[(&LoadedCategory, &LoadedRule)],
-    sev: &Levels,
+    sev: &Severities,
 ) -> Result<String, CliError> {
     let rules = picked
         .iter()
@@ -364,7 +333,7 @@ fn rules_json(
 /// The Markdown form is the review checklist. It leaves out a judgement rule whose effective
 /// level is `off` (`docs/contract/profiles.md`, "Judgement rules"); the text and JSON listings
 /// keep every rule with its level.
-fn rules_md(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Levels) -> String {
+fn rules_md(picked: &[(&LoadedCategory, &LoadedRule)], sev: &Severities) -> String {
     let listed: Vec<_> = picked
         .iter()
         .filter(|(_, r)| r.kind() != MatchKind::Judgement || effective(sev, r).level != "off")
@@ -463,17 +432,10 @@ fn example_lines(number: usize, example: &Example) -> Vec<String> {
     lines
 }
 
-/// The severity after the config layers. Under `und` the spelling rule is off.
-fn effective(sev: &Levels, rule: &LoadedRule) -> Effective {
+/// The severity after the config layers.
+fn effective(sev: &Severities, rule: &LoadedRule) -> Effective {
     let shipped = word(&rule.rule().severity);
-    if sev.spelling_off && *rule.id() == spelling::rule_id() {
-        return Effective {
-            level: "off".to_owned(),
-            shipped,
-            from: None,
-        };
-    }
-    sev.sev.of(rule, &shipped)
+    sev.of(rule, &shipped)
 }
 
 fn severity_line(eff: &Effective) -> String {
@@ -516,7 +478,7 @@ fn source_line(rule: &LoadedRule) -> String {
     parts.join("; ")
 }
 
-fn rule_block(rule: &LoadedRule, sev: &Levels) -> Vec<String> {
+fn rule_block(rule: &LoadedRule, sev: &Severities) -> Vec<String> {
     let r = rule.rule();
     let mut lines = vec![
         format!("### `{}`: {}", rule.id(), clean(r.name.as_str())),
@@ -611,7 +573,7 @@ pub fn explain(
 /// `slopvac explain RULE` over a given catalog and severities.
 fn explain_in(
     set: &Catalog,
-    sev: &Levels,
+    sev: &Severities,
     m: &ArgMatches,
     out: &mut dyn std::io::Write,
 ) -> Result<u8, CliError> {
@@ -686,7 +648,7 @@ fn explain_examples(out: &mut String, r: &slopvac_rules::Rule) {
     }
 }
 
-fn explain_text(rule: &LoadedRule, sev: &Levels) -> String {
+fn explain_text(rule: &LoadedRule, sev: &Severities) -> String {
     let r = rule.rule();
     let mut out = String::new();
     let _ = writeln!(out, "{} -- {}", rule.id(), clean(r.name.as_str()));
@@ -810,7 +772,7 @@ mod tests {
     fn a_category_with_no_rules_names_the_plugin_that_ships_it() {
         let catalog =
             Catalog::from_sets(vec![empty_category_of("alpha"), empty_category_of("beta")]);
-        let emitted = rules_json(&catalog, &[], &Levels::from(Severities::unconfigured())).unwrap();
+        let emitted = rules_json(&catalog, &[], &Severities::unconfigured()).unwrap();
         let json: Value = serde_json::from_str(&emitted).unwrap();
         let listed: Vec<(&str, &str)> = json["categories"]
             .as_array()
@@ -829,12 +791,7 @@ mod tests {
         let matches = crate::cli::command().try_get_matches_from(words).unwrap();
         let (_, m) = matches.subcommand().unwrap();
         let mut out = Vec::new();
-        rules_in(
-            &catalog,
-            &Levels::from(Severities::unconfigured()),
-            m,
-            &mut out,
-        )?;
+        rules_in(&catalog, &Severities::unconfigured(), m, &mut out)?;
         Ok(String::from_utf8(out).unwrap())
     }
 
@@ -875,7 +832,7 @@ mod tests {
         let matches = crate::cli::command().try_get_matches_from(words).unwrap();
         let (_, m) = matches.subcommand().unwrap();
         let catalog = core_and_acme();
-        let sev = Levels::from(Severities::unconfigured().for_catalog(&catalog));
+        let sev = Severities::unconfigured().for_catalog(&catalog);
         let mut out = Vec::new();
         if command == "rules" {
             rules_in(&catalog, &sev, m, &mut out).unwrap();
@@ -1042,7 +999,7 @@ mod tests {
         let matches = crate::cli::command().try_get_matches_from(words).unwrap();
         let (_, m) = matches.subcommand().unwrap();
         let catalog = reasoned_catalog();
-        let sev = Levels::from(Severities::unconfigured().for_catalog(&catalog));
+        let sev = Severities::unconfigured().for_catalog(&catalog);
         let mut out = Vec::new();
         explain_in(&catalog, &sev, m, &mut out).unwrap();
         String::from_utf8(out).unwrap()

@@ -220,18 +220,6 @@
         "warnings": 7
       },
       {
-        "budget": 1.5,
-        "category": "spelling",
-        "errors": 0,
-        "findings": 0,
-        "gating_per_100_words": 0.0,
-        "over_budget": false,
-        "per_100_words": 0.0,
-        "score": 100.0,
-        "suggestions": 0,
-        "warnings": 0
-      },
-      {
         "budget": 1.0,
         "category": "ste-descriptive",
         "errors": 0,

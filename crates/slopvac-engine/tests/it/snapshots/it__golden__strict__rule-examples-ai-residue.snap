@@ -1,9 +1,9 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 4,
+  "errors": 3,
   "findings": [
     {
       "column": 1,
@@ -46,30 +46,6 @@ expression: project(&doc)
         "end": 118,
         "start": 103
       }
-    },
-    {
-      "column": 43,
-      "end_column": 52,
-      "end_line": 7,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 185,
-              "start": 176
-            },
-            "text": "behavior"
-          }
-        ]
-      },
-      "line": 7,
-      "matched_text": "behaviour",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "error",
-      "span": {
-        "end": 185,
-        "start": 176
-      }
     }
   ],
   "gate": {
@@ -77,10 +53,10 @@ expression: project(&doc)
     "reason_count": 2
   },
   "paragraphs": 4,
-  "score": 20.0,
+  "score": 40.0,
   "sentences": 4,
   "suggestions": 0,
-  "total_findings": 4,
+  "total_findings": 3,
   "warnings": 0,
   "words": 29
 }

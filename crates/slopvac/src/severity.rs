@@ -46,11 +46,6 @@ impl Effective {
 /// Resolved settings, ready to answer per rule.
 pub struct Severities {
     resolved: Resolved,
-    /// The directory of the config the settings came from, which its terms paths are relative
-    /// to. Empty when no config was found.
-    root: Option<std::path::PathBuf>,
-    /// The directory the command ran in, which diagnostics show paths relative to.
-    cwd: std::path::PathBuf,
     /// Bare names that more than one plugin ships: category ids and local rule ids. A bare
     /// config key for such a name names none of them.
     shared: HashSet<String>,
@@ -93,7 +88,7 @@ impl Severities {
             Purpose::Describe,
         )?;
         let Some(config) = config else {
-            return Ok((Self::unconfigured().with_cwd(cwd), catalog));
+            return Ok((Self::unconfigured(), catalog));
         };
         // Lint's own check, so the three commands accept and refuse the same names.
         lint_settings::check_style_names(&config, &catalog)?;
@@ -122,10 +117,7 @@ impl Severities {
                 })
             })?;
         }
-        Ok((
-            Self::from_config(&config, catalog.presets()).with_cwd(cwd),
-            catalog,
-        ))
+        Ok((Self::from_config(&config, catalog.presets()), catalog))
     }
 
     /// Resolve `config` with the styles and genres of `presets`. There is no document path, so
@@ -142,8 +134,6 @@ impl Severities {
         };
         Self {
             resolved: config.resolve(Path::new(""), &inputs),
-            root: Some(config.root.clone()),
-            cwd: std::path::PathBuf::new(),
             shared: HashSet::new(),
             off_by_default: BTreeSet::new(),
         }
@@ -159,35 +149,9 @@ impl Severities {
     pub fn unconfigured() -> Self {
         Self {
             resolved: Resolved::default(),
-            root: None,
-            cwd: std::path::PathBuf::new(),
             shared: HashSet::new(),
             off_by_default: BTreeSet::new(),
         }
-    }
-
-    /// The resolved config these severities answer from.
-    #[must_use]
-    pub(crate) fn resolved(&self) -> &Resolved {
-        &self.resolved
-    }
-
-    /// This with the directory the command ran in.
-    fn with_cwd(mut self, cwd: std::path::PathBuf) -> Self {
-        self.cwd = cwd;
-        self
-    }
-
-    /// The directory the command ran in.
-    #[must_use]
-    pub(crate) fn cwd(&self) -> &Path {
-        &self.cwd
-    }
-
-    /// The directory of the config, which its terms paths are relative to; `None` with no config.
-    #[must_use]
-    pub(crate) fn root(&self) -> Option<&Path> {
-        self.root.as_deref()
     }
 
     /// Note which bare names more than one plugin of `rules` ships, so that a bare config
@@ -225,7 +189,6 @@ impl Severities {
             qualified: &qualified,
             bare: self.bare(category),
             off_by_default: self.off_by_default.contains(&reported),
-            style_enables: lint_settings::style_enables(&reported),
         };
         let shift = lint_settings::severity_shift(&self.resolved);
         let floor = lint_settings::category_floor(&self.resolved, &key);

@@ -224,7 +224,7 @@ The budget keys appear wherever the code appears: on a notice, on an `unchecked`
 | `data.line` | The one-based line of the key. Absent without a line. |
 | `data.column` | The one-based column of the key. Absent without a column. |
 
-`config-renamed-rule` is an `info` notice. It does not make the run incomplete and does not change its exit status. A config layer, a front-matter `rules` entry, an `slopvac-allow` directive, a `--disable` or `--category` value or an `explain` argument named a rule id that 3.0 renamed, and slopvac read it as the new id. The one renamed id is `core:ste-words.spelling`, which is now `core:spelling.locale-variant`. The notice has one entry for each place that names the old id. Its `path` is the config file or document, shown as for `config-unknown-rule`. A flag has no path, line or column. A table that spells the rule more than one way keeps one winner, and each loser's notice says that it was not applied. The notice has these keys:
+`config-renamed-rule` is an `info` notice. It does not make the run incomplete and does not change its exit status. A config layer, a front-matter `rules` entry, an `slopvac-allow` directive, a `--disable` or `--category` value or an `explain` argument named a rule id that 3.0 renamed, and slopvac read it as the new id. No id is renamed in this release, so the notice does not occur. The notice has one entry for each place that names the old id. Its `path` is the config file or document, shown as for `config-unknown-rule`. A flag has no path, line or column. A table that spells the rule more than one way keeps one winner, and each loser's notice says that it was not applied. The notice has these keys:
 
 | Key | Meaning |
 | --- | --- |

@@ -81,11 +81,9 @@ impl LegacyStyles {
                     .as_table()
                     .ok_or_else(|| format!("{file}: category {name} is not a table"))?;
                 // A category that 3.0 added has no 2.x name, and the core pack qualifies its bare
-                // key: `terms`, which the style sets off, and `spelling`, which 3.0 split from
-                // `ste-words`.
-                let added = name == "spelling"
-                    || (dials.len() == 1
-                        && dials.get("severity").and_then(toml::Value::as_str) == Some("off"));
+                // key: `terms`, which the style sets off.
+                let added = dials.len() == 1
+                    && dials.get("severity").and_then(toml::Value::as_str) == Some("off");
                 let cat = match renames.category(name) {
                     Some(cat) => cat,
                     None if added => format!("core:{name}"),
@@ -100,12 +98,6 @@ impl LegacyStyles {
                 }
             }
             for (qid, level) in table(&style, "rules", &file)? {
-                // The style names the spelling rule by its 3.0 id, which is no 2.x name.
-                let qid = if qid == "spelling.locale-variant" {
-                    "ste-words.spelling"
-                } else {
-                    qid
-                };
                 if let Some(id) = renames.rule(qid) {
                     settings.push(Setting::bare(
                         ConfigLayer::Style,

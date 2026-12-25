@@ -35,7 +35,6 @@ mod golden;
 mod html_file;
 mod html_fix;
 mod lint_work;
-mod locale;
 mod matching;
 mod metrics;
 mod nearby_prose;

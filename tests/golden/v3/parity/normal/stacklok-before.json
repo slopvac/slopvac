@@ -319,13 +319,13 @@
         "budget": 1.5,
         "category": "ste-words",
         "errors": 0,
-        "findings": 8,
-        "gating_per_100_words": 0.097,
+        "findings": 5,
+        "gating_per_100_words": 0.055,
         "over_budget": false,
-        "per_100_words": 0.221,
-        "score": 98.0,
+        "per_100_words": 0.138,
+        "score": 98.8,
         "suggestions": 1,
-        "warnings": 7
+        "warnings": 4
       }
     ],
     "errors": 0,
@@ -867,23 +867,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "spelling",
-        "column": 15,
-        "end_column": 25,
-        "end_line": 139,
-        "line": 139,
-        "matched_text": "cancelling",
-        "message": "Use the en-US spelling \"canceling\".",
-        "replacement": "canceling",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 6470,
-          "start": 6460
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "prose-craft",
         "column": 1,
         "end_column": 1,
@@ -1135,23 +1118,6 @@
         "span": {
           "end": 10176,
           "start": 10163
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 1,
-        "end_column": 10,
-        "end_line": 211,
-        "line": 211,
-        "matched_text": "cancelled",
-        "message": "Use the en-US spelling \"canceled\".",
-        "replacement": "canceled",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 10176,
-          "start": 10167
         }
       },
       {
@@ -1823,23 +1789,6 @@
         "span": {
           "end": 16899,
           "start": 16898
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 62,
-        "end_column": 71,
-        "end_line": 336,
-        "line": 336,
-        "matched_text": "cancelled",
-        "message": "Use the en-US spelling \"canceled\".",
-        "replacement": "canceled",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 17004,
-          "start": 16995
         }
       },
       {
@@ -2611,20 +2560,20 @@
     },
     "paragraphs": 68,
     "path": "stacklok-before.md",
-    "per_100_words": 3.728,
+    "per_100_words": 3.645,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 127,
-      "per_100_words": 3.507,
-      "warnings": 50
+      "findings": 124,
+      "per_100_words": 3.424,
+      "warnings": 47
     },
-    "score": 86.8,
+    "score": 87.2,
     "sentences": 302,
     "suggestions": 79,
-    "total_findings": 135,
+    "total_findings": 132,
     "unchecked": [],
-    "warnings": 56,
+    "warnings": 53,
     "words": 3621
   },
   "exit_code": 0

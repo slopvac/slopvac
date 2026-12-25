@@ -112,15 +112,20 @@ def _levels_3x(
     return levels, dials
 
 
+def _kept_rules(want: dict) -> dict:
+    """The frozen rule levels of rules that 3.0 has: it removed some, and migrate drops them."""
+    removed = mapping.load_removed_rules()
+    return {qid: level for qid, level in want["rules"].items() if qid not in removed}
+
+
 def _differences(want: dict, levels: dict, dials: dict, renames: dict[str, str]) -> dict:
     """Where 3.0 differs from one frozen 2.x result: rule levels, then live category dials."""
     wrong = {}
-    for qid, level in want["rules"].items():
+    for qid, level in _kept_rules(want).items():
         got = levels.get(renames[qid])
         if got != level:
             wrong[qid] = (got, level)
-    # 2.x gave the generated spelling rule the dials of `ste-words`; 3.0 moved it to `spelling`.
-    pairs = [(name, name) for name in want["categories"]] + [("ste-words", "spelling")]
+    pairs = [(name, name) for name in want["categories"]]
     for name2, name3 in pairs:
         dials2 = want["categories"][name2]
         if dials2["severity"] == "off":
@@ -220,8 +225,7 @@ def _expected_preset_dials(frozen_categories: dict) -> dict:
     """The dials a `legacy-*` preset must hold for the frozen 2.x categories.
 
     An off category reports nothing and weighs 0, so its entry is the bare `off`. Any
-    other category holds all three dials. 3.0 added `diagram` and `terms` as off, and moved
-    the generated spelling rule from `ste-words` to `spelling`, with the same dials.
+    other category holds all three dials. 3.0 added `diagram` and `terms` as off.
     """
     expected = {}
     for name, dials in frozen_categories.items():
@@ -231,7 +235,6 @@ def _expected_preset_dials(frozen_categories: dict) -> dict:
             expected[name] = {
                 key: value for key, value in dials.items() if value is not None
             }
-    expected[mapping.SPELLING_CATEGORY_3X] = expected[mapping.SPELLING_CATEGORY_2X]
     for name in mapping.ADDED_IN_3:
         expected[name] = {"severity": "off"}
     return expected

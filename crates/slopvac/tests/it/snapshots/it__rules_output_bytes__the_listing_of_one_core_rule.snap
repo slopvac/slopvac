@@ -214,19 +214,6 @@ expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"js
       "weight": 1.0
     },
     {
-      "description": "Flags words spelled in another locale's variant than the one the project writes in.",
-      "id": "spelling",
-      "plugin": "core",
-      "recommended_for": [
-        "consumer",
-        "reference",
-        "internal",
-        "change-comms"
-      ],
-      "title": "Spelling",
-      "weight": 1.0
-    },
-    {
       "description": "Governs information order, connective structure, sentence length, and paragraph shape in explanatory text.",
       "id": "ste-descriptive",
       "plugin": "core",
