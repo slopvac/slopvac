@@ -13,6 +13,7 @@ pub mod error;
 pub mod fsx;
 pub mod guidance;
 pub mod harness;
+pub mod init_plan;
 pub mod managed;
 mod messages;
 pub use messages::message_entries;

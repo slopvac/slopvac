@@ -74,6 +74,27 @@ pub(super) enum InitText {
         #[display_path]
         target: String,
     },
+    /// Two harness files of different roles are one file.
+    #[code("cli-init-role-conflict")]
+    #[text(
+        "{path} and {other} are one file: harness {harness} writes it as its {role} and harness {other_harness} as its {other_role}."
+    )]
+    RoleConflict {
+        /// The first file, as shown to the user.
+        #[display_path]
+        path: String,
+        /// The harness that writes the first file.
+        harness: String,
+        /// What the first file is for.
+        role: String,
+        /// The second file, as shown to the user.
+        #[display_path]
+        other: String,
+        /// The harness that writes the second file.
+        other_harness: String,
+        /// What the second file is for.
+        other_role: String,
+    },
     /// The config file could not be written.
     #[code("cli-init-write-failed")]
     #[text("{path}: cannot write: {kind}")]

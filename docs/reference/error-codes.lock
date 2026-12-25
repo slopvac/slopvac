@@ -171,6 +171,7 @@ cli-init-kept text
 cli-init-layout-conflict text
 cli-init-next text
 cli-init-output-failed text
+cli-init-role-conflict text
 cli-init-skip-agents-conflict text
 cli-init-write-failed text
 cli-init-wrote text

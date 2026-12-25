@@ -443,6 +443,44 @@ fn a_config_path_that_a_harness_writes_is_refused_before_any_write() {
     assert_eq!(tree(work.path()), before);
 }
 
+/// Run `init` with `args` in `work`, and require a usage refusal with `stderr` that leaves
+/// the tree as it was: bytes, entry types, link targets and directories.
+fn refused_before_any_write(work: &Path, args: &[&str], stderr: &str) {
+    let before = tree(work);
+    slopvac(work)
+        .arg("init")
+        .args(args)
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(format!("error[usage]: {stderr}\n"));
+    assert_eq!(tree(work), before, "{args:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_harness_directory_linked_to_the_new_config_is_refused_before_any_write() {
+    let work = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("target.md", work.path().join(".omp")).unwrap();
+    refused_before_any_write(
+        work.path(),
+        &["--path", "target.md", "--harness", "agents", "--harness", "omp"],
+        "target.md cannot be a file: harness omp writes .omp/AGENTS.md under it.",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_steering_file_linked_to_the_new_config_is_refused_before_any_write() {
+    let work = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink("config.md", work.path().join("AGENTS.md")).unwrap();
+    refused_before_any_write(
+        work.path(),
+        &["--path", "config.md", "--harness", "agents"],
+        "--path config.md is a file that harness agents writes.",
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_setup_error_under_a_symlinked_run_root_is_not_reported_as_external() {
