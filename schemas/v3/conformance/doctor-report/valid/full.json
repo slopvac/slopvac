@@ -8,7 +8,7 @@
   "config": {
     "ok": false,
     "sources": [
-      {"layer": "explicit", "file": "ci/slopvac.toml", "status": "legacy", "error": "2.x configuration: run `slopvac migrate`"},
+      {"layer": "explicit", "file": "ci/slopvac.toml", "status": "legacy", "error": "2.x configuration: run `slopvac migrate`", "code": "config-legacy-version"},
       {"layer": "project", "file": "slopvac.toml", "status": "ok", "error": null}
     ]
   },

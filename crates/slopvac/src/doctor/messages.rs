@@ -122,7 +122,7 @@ pub(super) enum Doctor {
     },
     /// A config source with an error message.
     #[code("cli-doctor-line-config-source-error")]
-    #[text("config {layer}: {path} {status}: {error}")]
+    #[text("config {layer}: {path} {status}: {error} [{code}]")]
     LineConfigSourceError {
         /// The layer id: `explicit`, `project` or `extends`.
         layer: String,
@@ -132,6 +132,8 @@ pub(super) enum Doctor {
         status: String,
         /// The fixed message of the failure, which holds no file content.
         error: String,
+        /// The code a run reports for the failure, which names its cause.
+        code: String,
     },
     /// The lockfile line, with no error message.
     #[code("cli-doctor-line-plugins")]

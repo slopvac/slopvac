@@ -197,7 +197,7 @@ fn a_failing_config_file_is_listed_with_its_fixed_message() {
         format!(
             "update: no cached check\n\
 update checks: off (env)\n\
-config project: slopvac.toml invalid: not valid TOML (line 2)\n\
+config project: slopvac.toml invalid: not valid TOML (line 2) [config-parse]\n\
 {QUIET_TAIL}problems found\n"
         )
     );

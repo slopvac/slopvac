@@ -97,6 +97,8 @@ pub struct RawSource {
     pub status: SourceStatus,
     /// A message with no path, when the status is not ok.
     pub error: Option<String>,
+    /// The code a run reports for the failure, when the status is not ok.
+    pub code: Option<&'static str>,
 }
 
 /// What resolving the configuration found.
@@ -331,6 +333,12 @@ struct DoctorConfigFile {
     status: SourceStatus,
     #[schemars(schema_with = "schema::nullable_message")]
     error: Option<String>,
+    /// The code a run reports for the failure, such as `config-invalid-type`, which names its
+    /// cause. Present when the status is not `ok`, and absent otherwise. It holds no file
+    /// content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "schema::code")]
+    code: Option<&'static str>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -770,6 +778,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
                 file: path_for_log(&s.path, i.cwd),
                 status: s.status,
                 error: s.error.clone(),
+                code: s.code,
             })
             .collect(),
     };
@@ -956,6 +965,7 @@ impl Report {
                     path,
                     status,
                     error: error.clone(),
+                    code: s.code.unwrap_or_default().to_owned(),
                 },
                 None => Doctor::LineConfigSource {
                     layer,

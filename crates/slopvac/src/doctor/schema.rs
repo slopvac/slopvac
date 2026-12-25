@@ -146,6 +146,14 @@ pub(super) fn plugin_load_status(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
+/// A stable kebab-case code.
+pub(super) fn code(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])"
+    })
+}
+
 /// A stable kebab-case code, or `null` when there is no refusal.
 pub(super) fn nullable_code(_: &mut SchemaGenerator) -> Schema {
     json_schema!({

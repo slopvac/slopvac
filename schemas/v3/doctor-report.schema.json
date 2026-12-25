@@ -132,6 +132,11 @@
         "^x-": true
       },
       "properties": {
+        "code": {
+          "description": "The code a run reports for the failure, such as `config-invalid-type`, which names its cause. Present when the status is not `ok`, and absent otherwise. It holds no file content.",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])",
+          "type": "string"
+        },
         "error": {
           "oneOf": [
             {
