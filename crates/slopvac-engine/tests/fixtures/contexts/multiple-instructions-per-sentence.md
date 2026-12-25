@@ -27,7 +27,8 @@ Open the dialog, then check the certificate and key.
 <!-- silent: fp, and inside the second command's object is not a command boundary -->
 Open the build and test logs, then select one.
 
-<!-- silent: fp, and inside the second command's object is not a command boundary -->
+<!-- fires: tp, "and" plus a verb origin/main reports is a boundary whatever follows it -->
+<!-- matches: Open the logs, then -->
 Open the logs, then check the build, install, and deploy logs.
 
 <!-- silent: fp, a comma inside a parenthetical is not a command boundary -->
@@ -145,3 +146,43 @@ Edit the manifest, restart the worker, run the tests.
 <!-- fires: tp, three commands joined by commas -->
 <!-- matches: Edit the manifest, restart the worker, and run -->
 Edit the manifest, restart the worker, and run the tests.
+
+<!-- silent: fp, exactly two commands joined by a comma plus then, with a bare object -->
+Open the vault, then update permissions.
+
+<!-- silent: fp, exactly two commands joined by a comma plus then -->
+Run the check, then open the log.
+
+<!-- silent: fp, exactly two commands joined by a comma plus then, with inline code -->
+Run the check, then run `make test`.
+
+<!-- fires: tp, "and" plus a verb origin/main reports is a boundary before a bare object -->
+<!-- matches: Open the vault, then -->
+Open the vault, then check ownership and update permissions.
+
+<!-- fires: tp, a third command whose object is inline code -->
+<!-- matches: Run the check, then -->
+Run the check, then open the log and run `make test`.
+
+<!-- fires: tp, a third command whose verb is off the list but takes an object -->
+<!-- matches: Open the console, then -->
+Open the console, then check the file and archive the logs.
+
+<!-- fires: tp, a second command whose verb is off the list is not certainly a command -->
+<!-- matches: Open the vault, then -->
+Open the vault, then archive the logs.
+
+<!-- fires: tp, a hyphenated verb is a command -->
+<!-- matches: Open the vault, then -->
+Open the vault, then re-run the job and re-check the log.
+
+<!-- fires: tp, a third command before the comma plus then -->
+<!-- matches: Open the vault and click Save, then -->
+Open the vault and click Save, then close it.
+
+<!-- fires: tp, a third command after the comma plus then -->
+<!-- matches: Open the vault, then -->
+Open the vault, then click Save, close it.
+
+<!-- fires: tp, a third command in a list step -->
+1. Type a name, then click Save and close the dialog.
