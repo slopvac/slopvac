@@ -30951,6 +30951,80 @@ approved_by = "owner rule review 2026-12-24 (rule 243)"
 modes = ["parity", "preserve", "policy"]
 set = { message = "chat-session leakage: I cannot browse -- it is residue of the generating session and shows the page was not read. Delete it, then re-read the surrounding prose." }
 
+# --- slopvac-sc49.17
+# internal-refs reads the bare all-caps ADR. In parity and preserve no genre level applies,
+# so the two decision records gain the finding. Values from the candidate on the same inputs.
+
+[[delta]]
+input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
+profile = "normal"
+kind = "added"
+reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (lead ruling 2026-12-25, owner walk-through 06:01Z, bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { ai_signal = "none", category = "docs-discipline", column = 57, end_column = 60, end_line = 95, line = 95, matched_text = "ADR", message = "internal reference: ADR -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.", rule_id = "core:docs-discipline.internal-refs", severity = "warning", span = { end = 2818, start = 2815 } }
+clear = ["replacement"]
+document = { categories = { docs-discipline = { findings = 7, gating_per_100_words = 1.045, per_100_words = 2.09, score = 44.6, warnings = 7 } }, gate = { passed = false, reasons = [
+  "docs-discipline at 1.04 severity-weighted findings per 100 words, budget 0.5",
+] }, per_100_words = 7.463, prose = { errors = 0, findings = 19, per_100_words = 5.672, warnings = 7 }, score = 76.1, total_findings = 25, warnings = 7 }
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "normal"
+kind = "added"
+reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (lead ruling 2026-12-25, owner walk-through 06:01Z, bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { ai_signal = "none", category = "docs-discipline", column = 14, end_column = 17, end_line = 35, line = 35, matched_text = "ADR", message = "internal reference: ADR -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.", rule_id = "core:docs-discipline.internal-refs", severity = "warning", span = { end = 1601, start = 1598 } }
+clear = ["replacement"]
+document = { categories = { docs-discipline = { findings = 2, gating_per_100_words = 0.552, over_budget = true, per_100_words = 1.105, score = 67.6, warnings = 2 } }, gate = { passed = false, reasons = [
+  "4 error(s), limit 0",
+  "4 Unicode dash(es), limit 0",
+  "3.04 severity-weighted findings per 100 words, budget 3.0",
+  "score 54.7, minimum 70.0",
+  "docs-discipline at 0.55 severity-weighted findings per 100 words, budget 0.5",
+  "prose-format at 2.21 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 9.945, prose = { errors = 4, findings = 14, per_100_words = 7.735, warnings = 3 }, score = 54.7, total_findings = 18, warnings = 3 }
+
+[[delta]]
+input = "corpus-adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de"
+profile = "strict"
+kind = "added"
+reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (lead ruling 2026-12-25, owner walk-through 06:01Z, bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { ai_signal = "none", category = "docs-discipline", column = 57, end_column = 60, end_line = 95, line = 95, matched_text = "ADR", message = "internal reference: ADR -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.", rule_id = "core:docs-discipline.internal-refs", severity = "error", span = { end = 2818, start = 2815 } }
+clear = ["replacement"]
+document = { categories = { docs-discipline = { errors = 7, findings = 7, gating_per_100_words = 2.09, per_100_words = 2.09 } }, errors = 18, gate = { passed = false, reasons = [
+  "18 error(s), limit 0",
+  "5.52 severity-weighted findings per 100 words, budget 1.5",
+  "score 3.0, minimum 85.0",
+  "docs-discipline at 2.09 severity-weighted findings per 100 words, budget 0.2",
+  "ste-verbs at 2.69 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 7.463, prose = { errors = 18, findings = 19, per_100_words = 5.672, warnings = 1 }, score = 3.0, total_findings = 25 }
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "strict"
+kind = "added"
+reason = "The 3.x internal-refs pattern reads the bare all-caps ADR as an internal reference, which 2.x dropped as an all-caps match. The owner approved restoring the bare-ADR match (lead ruling 2026-12-25, owner walk-through 06:01Z, bead slopvac-sc49.17). The legacy styles turn genre levels off, so the decision-record genre that silences the rule in policy mode does not apply here."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { ai_signal = "none", category = "docs-discipline", column = 14, end_column = 17, end_line = 35, line = 35, matched_text = "ADR", message = "internal reference: ADR -- consumer docs describe the released artifact, and the reader cannot open the internal source. State the behavior, and drop the pointer.", rule_id = "core:docs-discipline.internal-refs", severity = "error", span = { end = 1601, start = 1598 } }
+clear = ["replacement"]
+document = { categories = { docs-discipline = { errors = 2, findings = 2, gating_per_100_words = 1.105, per_100_words = 1.105, score = 0.0 } }, errors = 11, gate = { passed = false, reasons = [
+  "11 error(s), limit 0",
+  "4 Unicode dash(es), limit 0",
+  "6.91 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "docs-discipline at 1.10 severity-weighted findings per 100 words, budget 0.2",
+  "prose-craft at 0.83 severity-weighted findings per 100 words, budget 0.8",
+  "prose-format at 2.21 severity-weighted findings per 100 words, budget 0.2",
+  "ste-nouns at 0.55 severity-weighted findings per 100 words, budget 0.3",
+  "ste-verbs at 1.10 severity-weighted findings per 100 words, budget 0.4",
+  "ste-words at 1.10 severity-weighted findings per 100 words, budget 0.5",
+] }, per_100_words = 9.945, prose = { errors = 11, findings = 14, per_100_words = 7.735, warnings = 3 }, total_findings = 18 }
+
 # --- derived by `golden.py derive`: rewritten on each run, review before commit
 
 [[delta]]
