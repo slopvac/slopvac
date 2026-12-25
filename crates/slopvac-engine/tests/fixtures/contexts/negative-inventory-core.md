@@ -58,7 +58,7 @@ Excluded: clients MUST NOT access telemetry.
 <!-- fires: tp, the same note outside an expectation -->
 The step does not pin the text that fills an empty section of the body.
 
-<!-- silent: fp, a relative clause that closes with a comma -->
+<!-- fires: known fp, a relative clause that closes with a comma: a closed test for it needs a variable-length lookbehind (PR #1750 review) -->
 A key that the trust store does not pin, gives signature-invalid.
 
 <!-- silent: fp, a bare label that opens a list -->
@@ -99,29 +99,35 @@ The action does not pin, it floats.
 <!-- fires: tp, a main clause goes on after the comma -->
 The installer does not pin, we noticed.
 
-<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+<!-- fires: tp, an adverbial phrase goes on after the comma -->
+The project does not pin, even under its strictest policy.
+
+<!-- fires: tp, an adverbial phrase goes on after the comma -->
+The workflow does not pin, despite the warning.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 A version that the lock does not pin, resolves at install.
 
-<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 Any tag the workflow does not pin, moves on its own.
 
-<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 A file the cache does not pin, expires after a day.
 
-<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 Each action the job does not pin, runs at its latest tag.
 
-<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 The hash that the manifest does not pin, changes every build.
 
-<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 Every crate the lock did not pin, updated in the run.
 
-<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 A tool that CI does not pin, drifts.
 
-<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 A base image the build does not pin, gets the newest patch.
 
-<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
 The plugin that the config does not pin, loads from main.

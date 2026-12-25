@@ -36,7 +36,7 @@ The archive may contain several invalid entries.
 <!-- silent: fp, "may" after a person states what is permitted -->
 You may use several fixtures in one test.
 
-<!-- silent: fp, one hedge whose cases are listed in brackets -->
+<!-- fires: known fp, a bracket that lists cases with no marker: a conjunction alone does not tell a case list from an instruction (PR #1750 review) -->
 The full format falls back to a pretty row in some cases (wide lines, odd characters).
 
 <!-- fires: tp, one hedge that names no case -->
@@ -75,29 +75,44 @@ The fallback runs in some cases (see the logs and the trace).
 <!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
 The fallback runs in some cases (see the logs, the trace).
 
-<!-- silent: fp, a bracket that lists two or more cases names them -->
+<!-- fires: known fp, a bracket that lists cases with no marker: a conjunction alone does not tell a case list from an instruction (PR #1750 review) -->
 It fails in certain cases (empty input or a closed pipe).
 
-<!-- silent: fp, a bracket that lists two or more cases names them -->
-The cache misses in many cases (cold start and eviction).
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+The cache misses in many cases (e.g. cold start and eviction).
 
-<!-- silent: fp, a bracket that lists two or more cases names them -->
-It stalls in most cases (slow disks, full queues, lost locks).
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+It stalls in most cases (such as slow disks, full queues, lost locks).
 
-<!-- silent: fp, a bracket that lists two or more cases names them -->
-The row wraps in some cases ( wide lines, tabs ).
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+The row wraps in some cases ( e.g. wide lines, tabs ).
 
-<!-- silent: fp, a bracket that lists two or more cases names them -->
-It retries in some case (timeouts, resets).
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+It retries in some case (when a call times out or resets).
 
-<!-- silent: fp, a bracket that lists two or more cases names them -->
-The parser warns in some cases (tabs, CRs or a BOM).
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+The parser warns in some cases (if the file has tabs, CRs or a BOM).
 
-<!-- silent: fp, a bracket that lists two or more cases names them -->
-The check skips in some cases (a draft, a fork).
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+The check skips in some cases (for example a draft, a fork).
 
-<!-- silent: fp, a bracket that lists two or more cases names them -->
-It falls back in certain cases (no TTY or NO_COLOR).
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+It falls back in certain cases (i.e. no TTY or NO_COLOR).
 
-<!-- silent: fp, a bracket that lists two or more cases names them -->
-The import stops in many cases (a bad row, a lock).
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+The import stops in many cases (namely a bad row, a lock).
+
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+The run stops in some cases (where a lock is held).
+
+<!-- silent: fp, a bracket that opens with e.g., such as, when or if names the cases -->
+It fails in some cases (for instance an empty file).
+
+<!-- fires: tp, a conjunction in a bracket is not a case list -->
+The fallback runs in some cases (consult the logs and retry).
+
+<!-- fires: tp, a conjunction in a bracket is not a case list -->
+The fallback runs in some cases (consult the logs, then retry).
+
+<!-- fires: tp, a marker later in the bracket does not open it -->
+The cache misses in some cases (see the docs, e.g. the FAQ).
