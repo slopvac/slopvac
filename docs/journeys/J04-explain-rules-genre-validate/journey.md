@@ -1,7 +1,7 @@
 ---
 id: J04
 title: Inspect rules, genres and config without linting
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -79,14 +79,15 @@ sv_run "format md" x1.md "$SLOPVAC" explain $R --format md
 sv_run "md" x2.md "$SLOPVAC" explain $R --md
 cmp x1.md x2.md && echo "md same bytes"
 "$VENV/bin/python" "$JREP" get x1.json schema_version id kind severity effective_severity scope category
-"$VENV/bin/python" -c 'import json; d=json.load(open("x1.json")); print([e["name"] for e in d["exceptions"]], bool(d["fix"]), len(d["examples"]) >= 1)'
+"$VENV/bin/python" -c 'import json; d=json.load(open("x1.json")); print([e["name"] for e in d["exceptions"]], bool(d["fix"]), len(d["examples"]) >= 1, bool(d["what"]), bool(d["why"]))'
 grep -c '^### `core:prose-inflation.slop-lexicon`' x1.md || true
 grep -cE '^- (Kind|Severity|Scope|Fix):' x1.md || true
+grep -nE '^- (What|Why):' x1.md | cut -d: -f2 | tr '\n' ' '; echo
 ```
 
-- **Expect:** all four helper lines print `exit=0`, and both pairs print `same bytes`. The JSON values are `3`, `"core:prose-inflation.slop-lexicon"`, `"pattern"`, `"error"`, `"error"`, `"prose"` and `"prose-inflation"`. The next line is `['quotation', 'proper-noun'] True True`. The Markdown heading count is `1`, and the count of the four field items for kind, severity, scope and fix is `4`.
+- **Expect:** all four helper lines print `exit=0`, and both pairs print `same bytes`. The JSON values are `3`, `"core:prose-inflation.slop-lexicon"`, `"pattern"`, `"error"`, `"error"`, `"prose"` and `"prose-inflation"`. The next line is `['quotation', 'proper-noun'] True True True True`: the last two values say that the rule states `what` and `why`. The Markdown heading count is `1`, and the count of the four field items for kind, severity, scope and fix is `4`. The last line is `- What - Why `, the `What` item before the `Why` item.
 - **Expect (negative):** the JSON file holds one document and no other text.
-- **Trace:** `docs/reference/rules.md`, `docs/contract/policies.md` section 3.2 (`schema_version`), `docs/reference/cli.md` (`--json`, `--md`).
+- **Trace:** `docs/reference/rules.md`, `docs/contract/policies.md` section 3.2 (`schema_version`), `docs/reference/cli.md` (`--json`, `--md`), `docs/contract/rules.md` section "What and why" (`what` and `why`, shown in the order what, why, examples, fix), PR #1717.
 
 ### S3 -- Explain a rule under a config {#S3}
 
@@ -380,6 +381,9 @@ cd "$JROOT/work/j04"
 ## Delta log
 
 <!-- Window since last_reviewed. Format:
+- **Δ3** 2026-12-25 · S2 · behavior-change
+  `explain` shows the `what` and `why` of a rule, in the order what, why, examples, fix.
+  Evidence: PR #1717, `docs/contract/rules.md` · by: journey sweep
 - **Δ<version>** <date> · <step ids> · behavior-change
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>

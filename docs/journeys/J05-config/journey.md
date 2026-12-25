@@ -1,7 +1,7 @@
 ---
 id: J05
 title: Configure a project
-version: 4
+version: 5
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -390,6 +390,42 @@ done
 - **Expect (negative):** the dashes inside the code span and the fence still count, and turning the rule off does not lift the ceiling, because the ceiling counts the dashes of the source and not the findings.
 - **Trace:** `docs/contract/config.md` section 1.3 (`thresholds.max_unicode_dashes`), PR #1679.
 
+### S17 -- Apply the exclude of an enclosing config {#S17}
+
+- **Do:** exclude one file in the root config, give the directory of that file its own config with an empty `exclude`, and lint the project by directory walk and the excluded file by name.
+
+```sh
+cd "$JROOT/work/j05"; rm -rf ee; mkdir -p ee/sub; cd ee; git init -q
+printf 'schema_version = 3\nexclude = ["sub/skip.md"]\n' > slopvac.toml
+printf 'schema_version = 3\nexclude = []\n' > sub/slopvac.toml
+printf 'We leverage a robust parser.\n' > sub/skip.md; cp sub/skip.md sub/keep.md; cp sub/skip.md top.md
+rc=0; "$SLOPVAC" lint . --json > w.json 2>/dev/null || rc=$?; echo "walk exit=$rc"
+"$VENV/bin/python" -c 'import json; d = json.load(open("w.json")); print(sorted(x["path"] for x in d["documents"]), [n["code"] for n in d["notices"]])'
+rc=0; "$SLOPVAC" lint sub/skip.md --json > n.json 2>/dev/null || rc=$?; echo "named exit=$rc"
+"$VENV/bin/python" -c 'import json; d = json.load(open("n.json")); print(len(d["documents"]), [(n["code"], n["level"], n["path"]) for n in d["notices"]])'
+```
+
+- **Expect:** `walk exit=1` and `['sub/keep.md', 'top.md'] []`: the walk drops `sub/skip.md` with no notice, although the nearest config of that file has an empty `exclude`. `named exit=0` and `0 [('input-excluded', 'info', 'sub/skip.md')]`.
+- **Expect (negative):** the config of `sub/` does not undo the `exclude` of the root config, and the walk lints no excluded file.
+- **Trace:** `docs/contract/config.md` section 2, rule 8 (the `exclude` of every enclosing config also applies, and a nested config cannot undo it) and section 4 (`input-excluded`), PR #1731.
+
+### S18 -- Show the config files of an explanation as relative paths {#S18}
+
+- **Do:** extend a config from the parent directory of its own directory, explain a file under it, and read the file of each config layer and of the value that came from the extended file.
+
+```sh
+cd "$JROOT/work/j05"; rm -rf rp; mkdir -p rp/sub; cd rp; git init -q
+printf 'schema_version = 3\nprofile = "relaxed"\n' > base.toml
+printf 'schema_version = 3\nextends = ["../base.toml"]\n' > sub/slopvac.toml
+printf 'We leverage a robust parser.\n' > sub/a.md
+"$SLOPVAC" lint sub/a.md --explain-config --format json > e.json
+"$VENV/bin/python" "$JREP" explain e.json | grep -E '^(I|C) |profile\.name'
+```
+
+- **Expect:** `I sub/a.md root=sub profile=relaxed ...`, then `C sub/a.md extends ../base.toml`, `C sub/a.md project slopvac.toml` and a `V` line for `profile.name "relaxed"` from `extends ../base.toml:2:1`, then an `X` line for the `"normal"` that the genre set. A file of the same repository shows as a path relative to the config root, and `..` names the parent.
+- **Expect (negative):** no `C` or `V` line holds an absolute path.
+- **Trace:** `docs/contract/config.md` section 1.4 (`file` is a path relative to the project root; no origin holds an absolute path), PR #1731. The reference point of `..` is unclear in the contract; the report of this sweep lists it.
+
 ## Success criteria
 
 - SC1: Steps S1 to S3 name, for each setting, the file, the line and the layer, and the values that it replaced, with no absolute path in any origin.
@@ -399,6 +435,7 @@ done
 - SC5: Step S11 refuses all 4 invalid `[hooks]` tables and the orphan options table with exit 2 and a code, and accepts the empty table with exit 0.
 - SC6: Step S12 gives 1 mode for the run: the root config sets it for 2 of 2 Python files, and `--mode` overrides it. Step S13 gives 1 `input-excluded` notice for the named file and 0 for the walk. Step S14 refuses 1 `root` key and gives `strict`, `normal`, `strict` for the 3 `HOME` values.
 - SC7: Step S15 lints 2 of 3 inputs and leaves out the 1 under the config that fails, and S16 fails the ceiling of 1 and passes the ceiling of 2 on the same 2 dashes.
+- SC8: Step S17 lints 2 documents in the walk whatever the nested `exclude` holds, and gives 1 notice for the named file. Step S18 shows 0 absolute paths in the origins.
 
 ## Known gaps
 
@@ -416,6 +453,9 @@ done
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 
+- **Δ5** 2026-12-25 · +S17, +S18 · behavior-change
+  The `exclude` of a root config reaches the files under a nested config, and an explanation shows a config file of the repository as a path relative to the config root.
+  Evidence: PR #1731, `docs/contract/config.md` sections 1.4 and 2 · by: journey sweep
 - **Δ4** 2026-12-24 · +S15, +S16 · behavior-change
   A nested config that does not load leaves out only the inputs under it, and `thresholds.max_unicode_dashes` counts the dashes of the source, code spans and fences included.
   Evidence: PR #1679, `docs/contract/config.md` sections 1.3, 1.4.1 and 2 · by: journey-scribe (intent-gated)
