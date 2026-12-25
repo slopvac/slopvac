@@ -815,12 +815,17 @@ fn strict_config(preflight: &Preflight) -> Option<std::sync::Arc<slopvac_config:
 }
 
 /// The project root of a `slopvac plugins` command run in `cwd`: the root of `config`, the project
-/// config around `cwd`, or `cwd` when there is none.
+/// config around `cwd`, or `cwd` when there is none. A config that inherits its `plugins` list
+/// from an extended file above it takes the root of that file, which holds the lock
+/// ([`slopvac_config::LoadedConfig::plugins_root`]).
 pub(crate) fn project_root(
     cwd: &std::path::Path,
     config: Option<&slopvac_config::LoadedConfig>,
 ) -> std::path::PathBuf {
-    config.map_or_else(|| cwd.to_path_buf(), |c| c.root.clone())
+    config.map_or_else(
+        || cwd.to_path_buf(),
+        slopvac_config::LoadedConfig::plugins_root,
+    )
 }
 
 /// The directory that the path sources of `config`'s `plugins` list are relative to: that of
@@ -834,7 +839,10 @@ pub(crate) fn plugins_dir(
         .and_then(|c| c.project_setting(&["plugins"]))
         .and_then(|s| s.source.file.as_deref())
         .and_then(|file| std::path::Path::new(file).parent())
-        .map_or_else(|| root.to_path_buf(), |dir| root.join(dir))
+        .map_or_else(
+            || root.to_path_buf(),
+            |dir| config.map_or_else(|| root.to_path_buf(), |c| c.root.join(dir)),
+        )
 }
 
 /// Build the plugins runner for the project around `cwd` and hand it to `f`, with the loader

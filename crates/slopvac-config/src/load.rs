@@ -200,6 +200,23 @@ impl LoadedConfig {
             .rfind(|s| s.path == path)
     }
 
+    /// The project root that holds the lock of this config's `plugins` list. It is the root
+    /// of this config, except when the list comes from an extended file in a directory above
+    /// the root: a nested config that extends the config of its repository inherits that
+    /// config's plugins, and the lock of the plugins sits beside the file that lists them
+    /// (`docs/contract/config.md`, section 1.3.5).
+    #[must_use]
+    pub fn plugins_root(&self) -> PathBuf {
+        self.files
+            .iter()
+            .rfind(|f| f.settings.iter().any(|s| s.path == ["plugins"]))
+            .filter(|f| f.layer == ConfigLayer::Extends)
+            .and_then(|f| f.resolved.as_deref())
+            .and_then(Path::parent)
+            .filter(|dir| self.root.starts_with(dir) && *dir != self.root)
+            .map_or_else(|| self.root.clone(), Path::to_path_buf)
+    }
+
     /// The final value of a whole-run key, from core defaults up through the config files.
     #[must_use]
     pub fn project_value(&self, path: &[&str]) -> Option<Json> {

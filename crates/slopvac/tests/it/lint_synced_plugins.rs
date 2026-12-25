@@ -458,6 +458,59 @@ fn a_synced_data_plugin_rule_reports_its_finding() {
     );
 }
 
+/// A nested config that extends the config of its repository inherits its `plugins`, and the
+/// lock that pins them sits beside the file that lists them (config.md, section 1.3.5).
+#[test]
+fn a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+    let nested = sandbox.project().join("pkg");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"../slopvac.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("doc.md"),
+        format!("# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+
+    let out = sandbox
+        .slopvac()
+        .args(["lint", "--format", "json", "pkg/doc.md"])
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let sync = sandbox
+        .slopvac()
+        .current_dir(&nested)
+        .args(["--offline", "plugins", "sync"])
+        .output()
+        .expect("run");
+    assert_eq!(
+        sync.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&sync.stderr)
+    );
+    assert!(
+        !nested.join(".slopvac").exists(),
+        "the nested directory holds no lock or state"
+    );
+}
+
 /// A listed data plugin's `what` and `why` survive the installed-pack load: `explain` shows
 /// both, and the lint report carries `why` on the finding of the rule that states it and on
 /// no other finding.

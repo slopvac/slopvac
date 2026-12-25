@@ -64,7 +64,7 @@ impl RunPlugins {
             }
         }
         Ok(Self {
-            root: config.root.clone(),
+            root: config.plugins_root(),
             ids,
             formats: super::formats::FormatMap::of(Some(config)),
             upgrade: UpgradeHelp::default(),
