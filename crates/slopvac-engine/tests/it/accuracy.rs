@@ -47,6 +47,7 @@ mod accuracy {
 
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
 
     use serde::{Deserialize, Serialize};
     use serde_json::Value;
@@ -183,8 +184,8 @@ mod accuracy {
     }
 
     /// The engine for the corpus documents: `set` under [`corpus_settings`].
-    fn corpus_engine(set: RuleSet) -> Engine {
-        Engine::new(vec![set], corpus_settings()).unwrap()
+    fn corpus_engine(set: Arc<RuleSet>) -> Engine {
+        Engine::new_shared(vec![set], corpus_settings()).unwrap()
     }
 
     /// A document of the run.
@@ -401,9 +402,11 @@ mod accuracy {
     }
 
     fn measure() -> Run {
-        let engine = corpus_engine(core_rules());
+        // One compiled rule set serves both engines; only their settings differ.
+        let rules = Arc::new(core_rules());
+        let engine = corpus_engine(Arc::clone(&rules));
         // A bank entry is a snippet with no genre of its own: it runs at the run's genre.
-        let bank_engine = Engine::new(vec![core_rules()], settings()).unwrap();
+        let bank_engine = Engine::new_shared(vec![rules], settings()).unwrap();
         let dir = evals();
         let manifest_bytes = std::fs::read(dir.join("manifest.json")).unwrap();
         let manifest_sha256 = format!("{:x}", Sha256::digest(&manifest_bytes));
@@ -622,7 +625,7 @@ mod accuracy {
             "refactored",
             &serde_json::json!({}),
         )];
-        corpus_engine(ruleset(vec![category("docs-discipline", &rules)]))
+        corpus_engine(Arc::new(ruleset(vec![category("docs-discipline", &rules)])))
     }
 
     /// The corpus path of `measure` hands each document's upstream path to genre detection.
