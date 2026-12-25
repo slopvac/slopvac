@@ -93,12 +93,13 @@ MACOS = (
     Unit("slopvac-update"),
     # The vendored C library and its JIT, which maps memory differently on Apple silicon.
     Unit("slopvac-pcre2"),
-    # macOS has its own path limit and resolves symlinks differently: a deep project with a
-    # short root (setup_safety.rs, DEEP_TEST), which the Linux run cannot prove.
+    # macOS has its own path limit and resolves symlinks differently: the deep projects with a
+    # short root (setup_safety.rs, DEEP_TEST), an outside peer and a looping peer, which the
+    # Linux run cannot prove.
     Unit(
         "slopvac-agents",
         ("setup_safety",),
-        "test(a_deep_project_with_a_short_root_still_removes_with_an_outside_peer)",
+        "test(/^shared_destinations::a_deep_project_with_a_short_root_/)",
     ),
     # A case-insensitive file system: an extends spelled in another case.
     Unit("slopvac-migrate", ("extends_bounds",)),

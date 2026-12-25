@@ -959,6 +959,19 @@ mod shared_destinations {
                 execute(&o).unwrap();
                 assert_eq!(fs::read(over).unwrap(), b"keep me\n");
                 assert!(Path::new(SKILL).exists(), "a looping peer keeps the skill");
+                // The boundary the removal relies on: the lookup relative to the project meets the
+                // loop (ELOOP), while a lookup from the physical root, the old retry, passes
+                // PATH_MAX first (ENAMETOOLONG) and never reaches the link.
+                let relative = fs::metadata("AGENTS.md").unwrap_err();
+                assert!(slopvac_fs::is_symlink_loop(&relative), "{relative:?}");
+                let physical = fs::canonicalize(".").unwrap().join("AGENTS.md");
+                assert!(physical.as_os_str().len() >= PATH_MAX);
+                let absolute = fs::metadata(&physical).unwrap_err();
+                assert_eq!(
+                    absolute.kind(),
+                    std::io::ErrorKind::InvalidFilename,
+                    "{absolute:?}"
+                );
             },
         );
     }
