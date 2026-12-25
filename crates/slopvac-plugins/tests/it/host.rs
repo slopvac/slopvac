@@ -12,6 +12,7 @@ use crate::log_capture;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
 
 use common::*;
@@ -2004,6 +2005,43 @@ fn separate_budgets_do_not_share_counts() {
         assert!(p.tag("main", &docs(1)).is_ok());
     }
 }
+
+/// A breach of the whole-run budget by any plugin of the run ends a plugin that is already live:
+/// its next request is refused before it is queued, and it stays failed. The wait hook counts
+/// each request frame the host queued.
+#[test]
+fn a_live_plugin_gets_no_request_after_the_run_budget_breaks() {
+    let queued = Arc::new(AtomicU64::new(0));
+    let mut c = budgeted(BudgetCaps {
+        stdout_bytes: 1 << 20,
+        ..BudgetCaps::default()
+    });
+    let seen = Arc::clone(&queued);
+    c.wait_hook = Some(ReadHook::new(move |_| {
+        seen.fetch_add(1, AtomicOrdering::SeqCst);
+    }));
+    let live = Plugin::start(&spec("flood"), &c, &Allow).unwrap();
+    assert!(live.tag("main", &docs(1)).is_ok(), "within the budget");
+    let before = queued.load(AtomicOrdering::SeqCst);
+
+    // Another plugin of the run reads past the cap.
+    assert!(c.budget.charge_stdout(2 << 20).is_err());
+
+    assert_eq!(
+        code(&live.tag("main", &docs(1))),
+        "plugin-protocol-violation"
+    );
+    assert_eq!(
+        queued.load(AtomicOrdering::SeqCst),
+        before,
+        "no frame queued"
+    );
+    assert_eq!(
+        live.failure().map(|e| e.slopvac_code()),
+        Some("plugin-protocol-violation")
+    );
+}
+
 /// Four plugins send 1,001 unsolicited messages each. The per-plugin cap of
 /// 1,000 rejects each 1,001st, and that message still counts: 4 x 1,001 is
 /// 4,004, over the aggregate cap of 4,000.

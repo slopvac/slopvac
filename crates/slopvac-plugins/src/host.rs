@@ -1354,6 +1354,14 @@ impl Conn {
             if let Some(e) = lock(&self.shared.released).clone() {
                 return Err(e);
             }
+            // A breach of the whole-run budget by any plugin of the run ends this one too, so no
+            // request reaches a live plugin after it (threat model P3).
+            if let Some(m) = self.shared.budget.breach() {
+                drop(pending);
+                return Err(self.shared.fail(PluginError::ProtocolViolation(
+                    messages::named(&self.shared.name, &m).into(),
+                )));
+            }
             pending.insert(id.get(), Arc::clone(&call));
         }
         let _registered = Registration {
@@ -2385,6 +2393,13 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         // Each frame goes once the writer writes it. A binary frame first gives its reservation
         // back and tells its caller.
         for frame in &frames_rx {
+            // A frame queued before a breach of the whole-run budget is not written after it.
+            if let Some(m) = writer.budget.breach() {
+                writer.fail(PluginError::ProtocolViolation(
+                    messages::named(&writer.name, &m).into(),
+                ));
+                break;
+            }
             if stdin
                 .write_all(&frame.header)
                 .and_then(|()| stdin.write_all(&frame.body))

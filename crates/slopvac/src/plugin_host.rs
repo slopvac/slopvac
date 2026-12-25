@@ -28,7 +28,7 @@ use slopvac_plugin_loader::{
 };
 use slopvac_plugins::hooks::{Document, FindingsDocument, FixEdit, Segment, Tag as PluginTag};
 use slopvac_plugins::trust::TrustState;
-use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, StderrLog};
+use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, RunBudget, StderrLog};
 
 use crate::errors::CliError;
 use crate::rule_catalog::messages::{
@@ -844,10 +844,11 @@ impl PluginHost {
         config: Option<Arc<LoadedConfig>>,
         offline: bool,
         expected: ExpectedLaunch,
+        budget: Arc<RunBudget>,
     ) -> Self {
         Self::new(
             routed,
-            Box::new(move || start_plugin(&id, config.as_deref(), offline, &expected)),
+            Box::new(move || start_plugin(&id, config.as_deref(), offline, &expected, &budget)),
         )
     }
 
@@ -1120,6 +1121,7 @@ fn start_plugin(
     config: Option<&LoadedConfig>,
     offline_flag: bool,
     expected: &ExpectedLaunch,
+    budget: &Arc<RunBudget>,
 ) -> Result<Box<dyn Hosted>, &'static str> {
     let root = config.map_or_else(PathBuf::new, |c| c.root.clone());
     let env = crate::env::SystemEnv;
@@ -1141,7 +1143,10 @@ fn start_plugin(
                     .start_pinned(
                         &plugin,
                         spec,
-                        &host_config(offline),
+                        &HostConfig {
+                            budget: Arc::clone(budget),
+                            ..host_config(offline)
+                        },
                         expected.launch.clone(),
                     )
                     .map_err(|e| e.code())
@@ -1236,6 +1241,7 @@ mod tests {
             Some(config),
             true,
             ExpectedLaunch::unstarted("acme"),
+            Arc::default(),
         );
         let options = serde_json::json!({});
 
@@ -1265,6 +1271,7 @@ mod tests {
             Some(config),
             true,
             ExpectedLaunch::unstarted("acme"),
+            Arc::default(),
         );
 
         let code = host

@@ -20,6 +20,7 @@ use slopvac_config::LoadedConfig;
 use slopvac_engine::{BinaryExtractor, CodeScorer, CodeTagger, Engine, EngineError, HookFailure};
 use slopvac_extract::{BinaryFormat, Deadline, Extractor, Failure, Family, Reply};
 use slopvac_plugin_loader::{BINARY_EXTRACTOR_KIND, Packs};
+use slopvac_plugins::RunBudget;
 
 use super::Purpose;
 use super::messages::{ClaimantLabel, RuleCatalogError};
@@ -507,7 +508,9 @@ fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
 }
 
 /// One host for each plugin that a route of the run reaches through `lint`, after its
-/// preflight: the routes of a plugin share its host, so it starts once per run at most. A plugin
+/// preflight: the routes of a plugin share its host, so it starts once per run at most. Every
+/// host draws on one whole-run output budget, so what all plugins of the run send is bounded
+/// together, and a breach by one stops the others (threat model P3). A plugin
 /// whose routes `lint` never calls, such as a reporter, is checked when its command selects it.
 ///
 /// # Errors
@@ -528,6 +531,7 @@ fn hosts(
             .push((route.kind.hook_kind(), route.hook.clone()));
     }
     let mut hosts = BTreeMap::new();
+    let budget: Arc<RunBudget> = Arc::default();
     for (plugin, hooks) in routed {
         let expected = preflight(&plugin)?;
         let host = PluginHost::for_plugin(
@@ -536,6 +540,7 @@ fn hosts(
             map.config.clone(),
             map.offline,
             expected,
+            Arc::clone(&budget),
         );
         hosts.insert(plugin, Arc::new(host));
     }
