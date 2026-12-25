@@ -753,18 +753,12 @@ mod shared_destinations {
             agent: false,
             ..opts(project.path(), "codex")
         };
-        execute(&codex).unwrap();
-        fs::remove_file(project.path().join("AGENTS.md")).unwrap();
         let over = project.path().join("AGENTS.override.md");
-        let unmanaged = "keep me\n\n";
-        fs::write(
-            &over,
-            format!(
-                "{unmanaged}{}",
-                content::steering_block(BlockKind::Standard)
-            ),
-        )
-        .unwrap();
+        let unmanaged = "keep me\n";
+        fs::write(&over, unmanaged).unwrap();
+        execute(&codex).unwrap();
+        assert_ne!(fs::read_to_string(&over).unwrap(), unmanaged, "seeded");
+        let _ = fs::remove_file(project.path().join("AGENTS.md"));
         let target = outside.path().join("elsewhere.md");
         fs::write(&target, "outside\n").unwrap();
         symlink(&target, project.path().join("AGENTS.md")).unwrap();
@@ -773,7 +767,7 @@ mod shared_destinations {
             ..codex
         };
         execute(&o).unwrap();
-        assert_eq!(fs::read_to_string(&over).unwrap().trim(), "keep me");
+        assert_eq!(fs::read(&over).unwrap(), unmanaged.as_bytes());
         assert!(project.path().join(SKILL).exists(), "shared skill stays");
         assert_eq!(fs::read(&target).unwrap(), b"outside\n");
     }
@@ -1100,12 +1094,13 @@ mod shared_destinations {
         execute(&plain(project.path())).unwrap();
         fs::remove_file(project.path().join("AGENTS.md")).unwrap();
         symlink("AGENTS.md", project.path().join("AGENTS.md")).unwrap();
+        let before = snapshot(project.path());
         let o = Options {
             remove: true,
             ..plain(project.path())
         };
         let err = execute(&o).unwrap_err();
         assert!(matches!(err, AgentsError::UnsafeTarget(_)), "{err:?}");
-        assert!(project.path().join(SKILL).exists());
+        assert_eq!(snapshot(project.path()), before);
     }
 }
