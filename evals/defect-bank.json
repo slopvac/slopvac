@@ -539,22 +539,6 @@
    "good": "Errors from the retry path are unhandled."
   },
   {
-   "rule": "orwell.unsupported-evaluative",
-   "kind": "tokens",
-   "ai_signal": "none",
-   "example": 0,
-   "bad": "A robust parser with comprehensive coverage.",
-   "good": "The parser survives 10^6 malformed inputs; coverage is 94%."
-  },
-  {
-   "rule": "orwell.unsupported-evaluative",
-   "kind": "tokens",
-   "ai_signal": "none",
-   "example": 1,
-   "bad": "A seamless, powerful upgrade path.",
-   "good": "The upgrade runs the converter once and keeps the old file as a backup."
-  },
-  {
    "rule": "prose-agency.agentless-passive",
    "kind": "pattern",
    "ai_signal": "none",
@@ -943,8 +927,24 @@
    "kind": "pattern",
    "ai_signal": "none",
    "example": 0,
+   "bad": "A robust parser with comprehensive coverage.",
+   "good": "The parser survives 10^6 malformed inputs; coverage is 94%."
+  },
+  {
+   "rule": "prose-inflation.slop-lexicon",
+   "kind": "pattern",
+   "ai_signal": "none",
+   "example": 0,
    "bad": "A robust, comprehensive linter.",
    "good": "A linter with 61 rules across 9 categories."
+  },
+  {
+   "rule": "prose-inflation.slop-lexicon",
+   "kind": "pattern",
+   "ai_signal": "none",
+   "example": 1,
+   "bad": "A seamless, powerful upgrade path.",
+   "good": "The upgrade runs the converter once and keeps the old file as a backup."
   },
   {
    "rule": "prose-inflation.vague-declarative",
