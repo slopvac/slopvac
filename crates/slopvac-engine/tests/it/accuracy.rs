@@ -66,7 +66,7 @@ mod accuracy {
         files
     }
 
-    fn core_engine(settings: slopvac_engine::Settings) -> Engine {
+    fn core_rules() -> RuleSet {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../slopvac-plugin-loader/core/categories");
         let sources: Vec<(PathBuf, String)> = tracked_category_files(&dir)
@@ -78,7 +78,7 @@ mod accuracy {
             })
             .collect();
         assert!(!sources.is_empty(), "no tracked core rule files");
-        let set = RuleSet::from_sources(
+        RuleSet::from_sources(
             &PackId::new("core").unwrap(),
             sources,
             // The core patterns are trusted and match on the JIT, as in the embedded core load.
@@ -88,8 +88,7 @@ mod accuracy {
                 ..CompileOptions::default()
             },
         )
-        .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
-        Engine::new(vec![set], settings).unwrap()
+        .unwrap_or_else(|e| panic!("core rules must load:\n{e}"))
     }
 
     /// A committed baseline: the run it came from and the counts it recorded.
@@ -158,6 +157,11 @@ mod accuracy {
         let mut corpus = settings();
         corpus.genre_assignments = Some(Vec::new());
         corpus
+    }
+
+    /// The engine for the corpus documents: `set` under [`corpus_settings`].
+    fn corpus_engine(set: RuleSet) -> Engine {
+        Engine::new(vec![set], corpus_settings()).unwrap()
     }
 
     /// A document of the run: its id, its text and the path it came from, which the genre
@@ -309,16 +313,9 @@ mod accuracy {
         positives
     }
 
-    fn measure() -> Run {
-        let engine = core_engine(corpus_settings());
-        // A bank entry is a snippet with no genre of its own: it runs at the run's genre.
-        let bank_engine = core_engine(settings());
-        let dir = evals();
-        let manifest_bytes = std::fs::read(dir.join("manifest.json")).unwrap();
-        let manifest_sha256 = format!("{:x}", Sha256::digest(&manifest_bytes));
-        let manifest: Value = serde_json::from_slice(&manifest_bytes).unwrap();
-
-        // Committed documents only: the derived and downloaded ones are not in the checkout.
+    /// The committed documents of `manifest`, in manifest order. The derived and downloaded
+    /// ones are not in the checkout. Each must be tracked by git under `dir/corpus`.
+    fn committed_documents<'m>(dir: &Path, manifest: &'m Value) -> Vec<&'m Value> {
         let docs: Vec<&Value> = manifest["documents"]
             .as_array()
             .unwrap()
@@ -326,7 +323,7 @@ mod accuracy {
             .filter(|d| d["committed"] == true)
             .collect();
         let tracked: std::collections::BTreeSet<PathBuf> =
-            tracked_files(&dir, "corpus").into_iter().collect();
+            tracked_files(dir, "corpus").into_iter().collect();
         for d in &docs {
             let path = PathBuf::from(d["path"].as_str().unwrap());
             assert!(
@@ -335,14 +332,33 @@ mod accuracy {
                 path.display()
             );
         }
-        let texts: Vec<Doc> = docs
-            .iter()
+        docs
+    }
+
+    /// The run's input for each manifest entry in `docs`: its id, the text of its corpus copy
+    /// under `dir`, and its upstream `source.path`, which genre detection reads as `lint`
+    /// reads the path of a file.
+    fn corpus_inputs(dir: &Path, docs: &[&Value]) -> Vec<Doc> {
+        docs.iter()
             .map(|d| {
                 let id = d["id"].as_str().unwrap().to_owned();
                 let rel = d["source"]["path"].as_str().map(str::to_owned);
                 (id, read(&dir.join(d["path"].as_str().unwrap())), rel)
             })
-            .collect();
+            .collect()
+    }
+
+    fn measure() -> Run {
+        let engine = corpus_engine(core_rules());
+        // A bank entry is a snippet with no genre of its own: it runs at the run's genre.
+        let bank_engine = Engine::new(vec![core_rules()], settings()).unwrap();
+        let dir = evals();
+        let manifest_bytes = std::fs::read(dir.join("manifest.json")).unwrap();
+        let manifest_sha256 = format!("{:x}", Sha256::digest(&manifest_bytes));
+        let manifest: Value = serde_json::from_slice(&manifest_bytes).unwrap();
+
+        let docs = committed_documents(&dir, &manifest);
+        let texts = corpus_inputs(&dir, &docs);
         let findings = lint_all(&engine, &texts);
         let by_id: BTreeMap<&str, &Found> = texts
             .iter()
@@ -519,33 +535,60 @@ mod accuracy {
         (rule.to_owned(), line, text.to_owned())
     }
 
-    /// Two findings of one rule on one line pair with two rows, one each, so neither row
-    /// counts both findings.
-    /// `docs-discipline.history-internal-reference` is off in the change-comms genre. The same
-    /// sentence is a finding in a document of the default genre.
-    #[test]
-    fn a_rule_a_genre_turns_off_counts_nothing_in_that_genre() {
+    /// A git repository laid out as `evals/`: one committed corpus copy for each
+    /// `(source path, text)` of `entries`, and the manifest that lists them.
+    fn corpus_fixture(entries: &[(&str, &str)]) -> (tempfile::TempDir, Value) {
+        let repo = tempfile::tempdir().unwrap();
+        std::fs::create_dir(repo.path().join("corpus")).unwrap();
+        let mut documents = Vec::new();
+        for (i, (source, text)) in entries.iter().enumerate() {
+            let path = format!("corpus/{i}.corpus");
+            std::fs::write(repo.path().join(&path), text).unwrap();
+            documents.push(serde_json::json!({
+                "id": format!("doc{i}"),
+                "path": path,
+                "committed": true,
+                "source": {"type": "github-file", "path": source},
+            }));
+        }
+        for args in [&["init", "-q"][..], &["add", "corpus"]] {
+            let status = std::process::Command::new("git")
+                .args(args)
+                .current_dir(repo.path())
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?}");
+        }
+        (repo, serde_json::json!({ "documents": documents }))
+    }
+
+    /// The corpus engine over one `docs-discipline.history-internal-reference` rule that
+    /// matches `refactored`. The change-comms genre turns that rule off.
+    fn history_engine() -> Engine {
         use crate::common::{category, ruleset, tokens};
         let rules = [tokens(
             "history-internal-reference",
             "refactored",
             &serde_json::json!({}),
         )];
-        let set = ruleset(vec![category("docs-discipline", &rules)]);
-        let engine = Engine::new(vec![set], corpus_settings()).unwrap();
-        let text = "# Changelog\n\nWe refactored the parser.\n";
-        let docs: Vec<Doc> = vec![
-            ("log".into(), text.into(), Some("CHANGELOG.md".into())),
-            (
-                "guide".into(),
-                "We refactored the parser.\n".into(),
-                Some("docs/guide.md".into()),
-            ),
-        ];
-        let counts: Vec<usize> = lint_all(&engine, &docs).iter().map(Vec::len).collect();
+        corpus_engine(ruleset(vec![category("docs-discipline", &rules)]))
+    }
+
+    /// The corpus path of `measure` hands each document's upstream path to genre detection.
+    /// The same neutral Markdown is change-comms under `CHANGELOG.md`, where the genre turns
+    /// the rule off, and a finding under `guide.md`.
+    #[test]
+    fn the_upstream_path_picks_the_genre_of_a_corpus_document() {
+        let text = "We refactored the parser.\n";
+        let (repo, manifest) = corpus_fixture(&[("CHANGELOG.md", text), ("guide.md", text)]);
+        let docs = committed_documents(repo.path(), &manifest);
+        let found = lint_all(&history_engine(), &corpus_inputs(repo.path(), &docs));
+        let counts: Vec<usize> = found.iter().map(Vec::len).collect();
         assert_eq!(counts, [0, 1]);
     }
 
+    /// Two findings of one rule on one line pair with two rows, one each, so neither row
+    /// counts both findings.
     #[test]
     fn two_matches_on_one_line_pair_with_two_rows() {
         let found = vec![
