@@ -472,11 +472,6 @@ impl Routing {
         Arc::clone(&self.fixers)
     }
 
-    /// The mapped suffixes of `[hooks.extractors]`, which discovery selects.
-    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
-        self.extractors.iter().map(|r| r.suffix.clone()).collect()
-    }
-
     /// The extractor route for a file named `name`: the longest mapped suffix that its
     /// ASCII-lowercased name ends with.
     pub(crate) fn extractor_for(&self, name: &str) -> Option<&ExtractorRoute> {

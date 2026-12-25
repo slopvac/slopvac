@@ -2424,6 +2424,7 @@ report-text-unchecked text
 report-unattended-stable error
 report-verdict-fail text
 report-verdict-pass text
+reporter-config-ambiguous error
 request-cancelled error
 request-id-exhausted error
 required-feature-missing error

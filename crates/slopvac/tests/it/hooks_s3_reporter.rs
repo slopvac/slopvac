@@ -402,6 +402,49 @@ fn an_unlisted_reporter_pick_stops_before_any_spawn() {
     assert_eq!(world.spawns(), 0);
 }
 
+/// Reporter option A (config.md, section 1.3.5): without `--config`, a plugin reporter runs
+/// only when the run takes one config. `clean.md` takes the root config, which lists the
+/// reporter, and `b/y.md` takes `b/slopvac.toml`, so the run stops before any input is linted and
+/// starts no plugin. With `--config slopvac.toml` the root config decides alone and the reporter
+/// renders both inputs.
+///
+/// PR-justified: only the built binary shows that the refusal starts no plugin and prints no
+/// report; the code is asserted in process (`engine/reporter.rs`).
+#[test]
+fn a_reporter_over_two_configs_starts_nothing_without_config() {
+    let world = World::trusted(&listed(""));
+    fs::create_dir_all(world.project().join("b")).unwrap();
+    fs::write(
+        world.project().join("b/slopvac.toml"),
+        "schema_version = 3\n",
+    )
+    .unwrap();
+    fs::write(world.project().join("b/y.md"), CLEAN).unwrap();
+
+    let out = world.lint_as(HTML, &["clean.md", "b/y.md"]);
+
+    assert_stopped(&out, "two configs");
+    assert_eq!(world.spawns(), 0);
+
+    world.script(&json!({ "output": "ok" }));
+    let out = world.lint(&[
+        "--config",
+        "slopvac.toml",
+        "--format",
+        HTML,
+        "clean.md",
+        "b/y.md",
+    ]);
+
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    assert_eq!(
+        world.render()["report"]["documents"]
+            .as_array()
+            .map(Vec::len),
+        Some(2)
+    );
+}
+
 /// "`[hooks.options."<p>:<h>"]` enables nothing. A table for a hook that `reporters` or
 /// `recipes` does not list is `config-hook-options-invalid`.": an options table for `acme:html`
 /// while only `acme:other` is listed.

@@ -233,11 +233,6 @@ impl RunContext {
         })
     }
 
-    /// The suffixes that `[hooks.extractors]` maps to a hook, which discovery selects.
-    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
-        self.binary.extractor_suffixes()
-    }
-
     /// The mapped extractor route for a file named `name`, the longest suffix first.
     pub(crate) fn extractor_for(&self, name: &str) -> Option<&formats::ExtractorRoute> {
         self.binary.extractor_for(name)
@@ -574,13 +569,6 @@ impl Catalog {
             .iter()
             .map(|(plugin, key)| not_applied::ignored_notice(plugin, key))
             .collect()
-    }
-
-    /// The suffixes that `[hooks.extractors]` maps to a hook, which discovery selects.
-    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
-        self.context
-            .as_ref()
-            .map_or_default(RunContext::extractor_suffixes)
     }
 
     /// The mapped extractor route for a file named `name`, the longest suffix first.

@@ -42,6 +42,7 @@ use crate::summary::summarize;
 
 mod messages;
 pub(crate) mod plugin_sets;
+mod reporter;
 use messages::{EngineMessage, InputPhrase};
 pub use messages::{message_entries, phrase_entries};
 use plugin_sets::{PluginSets, SetInfo, config_file};
@@ -984,20 +985,7 @@ fn prepare(
     purpose: Purpose,
 ) -> Result<(PluginSets, Vec<Item>), CliError> {
     let configs = configs_of(request)?;
-    // The root config: the `--config` file, or the nearest config of the project root
-    // (config.md, section 2.2).
-    let root_config = configs
-        .of(&request.root)
-        .map_err(|err| config_error(&err, &request.root))?;
-    // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
-    // extractor to read a binary input, so the limit on routed code plugins applies to both.
-    let plugins = RunPlugins::of(root_config.as_deref())?
-        .offline(request.offline)
-        .with_reporter(request.reporter.clone())
-        .with_upgrade(request.upgrade.clone())
-        .calling_hooks();
-    let (sets, Discovered { targets, dirs }) =
-        plugin_sets(request, &configs, root_config.as_deref(), &plugins, purpose)?;
+    let (sets, Discovered { targets, dirs }) = plugin_sets(request, &configs, purpose)?;
     if purpose == Purpose::Match {
         run.refusal = out_names_input(request, &targets);
         if run.refusal.is_some() {
@@ -1057,42 +1045,23 @@ type ConfigDirs = BTreeMap<PathBuf, bool>;
 
 /// What each target reaches, and the catalogues of the run (config.md, section 1.3.5). Each
 /// input takes the plugins, `[hooks]` and `[formats]` of its own config, and inputs with one
-/// nearest config share one load. A run that selects a plugin reporter takes every plugin, hook
-/// and format from the root config `root`, whose plugins are `plugins`.
+/// nearest config share one load. A run that selects a plugin reporter takes them from its one
+/// participating config, or the `--config` file ([`reporter::config`]).
 ///
 /// # Errors
-/// The failure of the root config's catalogue, in a run that takes it for every input; and
-/// the failure of the core catalogue.
+/// `reporter-config-ambiguous`, and the failure of the reporter's config or catalogue, in a run
+/// that selects a plugin reporter; and the failure of the core catalogue.
 fn plugin_sets(
     request: &LintRequest,
     configs: &Configs<'_>,
-    root: Option<&LoadedConfig>,
-    plugins: &RunPlugins,
     purpose: Purpose,
 ) -> Result<(PluginSets, Discovered), CliError> {
-    let root_sets = || -> Result<PluginSets, CliError> {
-        let (rules, lock) =
-            Catalog::load_with_lock(plugins, &lint_settings::declared_contexts(), purpose)?;
-        Ok(PluginSets::single(
-            rules,
-            SetInfo::of(root, plugins, lock.as_ref()),
-        ))
-    };
-    if request.reporter.is_some() {
-        let sets = root_sets()?;
-        let mapped = Mapped::Suffixes(sets.first().extractor_suffixes());
-        let found = Discovered::of(
-            request,
-            discover_targets(request, configs.explicit.as_ref(), &mapped),
-        );
-        return Ok((sets, found));
-    }
     // Each file of a mapped suffix is selected under its own config's `[hooks.extractors]`.
-    let mapped = Mapped::ByConfig(configs);
-    let found = Discovered::of(
-        request,
-        discover_targets(request, configs.explicit.as_ref(), &mapped),
-    );
+    let found = Discovered::of(request, discover_targets(request, configs));
+    if request.reporter.is_some() {
+        let root = reporter::config(request, &found, configs)?;
+        return Ok((reporter_sets(request, root.as_deref(), purpose)?, found));
+    }
     let reached = reached_configs(request, &found, configs);
     let mut sets = PluginSets::per_config(purpose, request.offline, request.upgrade.clone())?;
     let shown = |path: &Path| redact::shown_path(path, &request.root);
@@ -1101,6 +1070,28 @@ fn plugin_sets(
         sets.prepare(Some(config), &shown);
     }
     Ok((sets, found))
+}
+
+/// The one catalogue of a run that selects a plugin reporter: the plugins, `[hooks]` and
+/// `[formats]` of `root`, the run's one config, with the reporter preflighted.
+fn reporter_sets(
+    request: &LintRequest,
+    root: Option<&LoadedConfig>,
+    purpose: Purpose,
+) -> Result<PluginSets, CliError> {
+    // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
+    // extractor to read a binary input, so the limit on routed code plugins applies to both.
+    let plugins = RunPlugins::of(root)?
+        .offline(request.offline)
+        .with_reporter(request.reporter.clone())
+        .with_upgrade(request.upgrade.clone())
+        .calling_hooks();
+    let (rules, lock) =
+        Catalog::load_with_lock(&plugins, &lint_settings::declared_contexts(), purpose)?;
+    Ok(PluginSets::single(
+        rules,
+        SetInfo::of(root, &plugins, lock.as_ref()),
+    ))
 }
 
 /// Each config that loads and that an input or a named directory of the run reaches, once, in
@@ -1232,30 +1223,18 @@ struct TargetFiles {
     skipped: Vec<Skipped>,
 }
 
-/// Which files of a mapped suffix discovery selects.
-enum Mapped<'a> {
-    /// The files whose name ends with one of these suffixes, under any config.
-    Suffixes(Vec<String>),
-    /// The files whose own config maps their suffix (config.md, section 1.3.4). A file whose
-    /// config does not load is kept, so its failure is reported with it.
-    ByConfig(&'a Configs<'a>),
-}
-
-/// For each target of `request`, in order: one discovery, and one resolution of each file.
-/// `explicit`, the `--config` file, governs which built-in directories a walk opens.
+/// For each target of `request`, in order: one discovery, and one resolution of each file. A
+/// file of a mapped suffix is kept when the config of its directory in `configs` maps that suffix
+/// (config.md, section 1.3.4), or does not load, so its failure is reported with it. The
+/// `--config` file of `configs`, when given, governs which built-in directories a walk opens.
 fn discover_targets(
     request: &LintRequest,
-    explicit: Option<&Arc<LoadedConfig>>,
-    mapped: &Mapped<'_>,
+    configs: &Configs<'_>,
 ) -> Vec<Result<TargetFiles, DiscoverError>> {
     let selection = if request.code_comments {
         Selection::CodeComments
     } else {
         Selection::Prose
-    };
-    let (suffixes, by_config) = match mapped {
-        Mapped::Suffixes(suffixes) => (suffixes.clone(), None),
-        Mapped::ByConfig(configs) => (Vec::new(), Some(*configs)),
     };
     let mut suffixes_of = SuffixCache::default();
     request
@@ -1265,15 +1244,12 @@ fn discover_targets(
             let mut options = Options::default()
                 .with_selection(selection)
                 .with_binary(true)
-                .with_extracted(suffixes.clone())
-                .with_extracted_any(by_config.is_some());
-            if let Some(config) = explicit {
+                .with_extracted_any(true);
+            if let Some(config) = configs.explicit.as_ref() {
                 options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
             }
             let mut found = discover(&[target.to_string_lossy().into_owned()], options)?;
-            if let Some(configs) = by_config {
-                suffixes_of.select(&mut found, configs, &request.root);
-            }
+            suffixes_of.select(&mut found, configs, &request.root);
             Ok(TargetFiles {
                 files: found
                     .files

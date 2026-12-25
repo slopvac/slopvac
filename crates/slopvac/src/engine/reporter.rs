@@ -1,0 +1,294 @@
+//! Which config a plugin reporter runs under (per-file config design, section 2.3, option A).
+//!
+//! A plugin reporter receives the whole report, so every config that can put something into the
+//! report takes part in the choice: the config of each selected input, of each skipped named
+//! input, of each operand whose discovery failed, and of each directory the run validates. The
+//! core defaults and a config that does not load each count as a config of their own. Without
+//! `--config`, the reporter runs only when they are all one config.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use slopvac_config::{ConfigError, LoadedConfig};
+use slopvac_messages::Catalog as _;
+
+use super::messages::EngineMessage;
+use super::plugin_sets::config_file;
+use super::{Configs, Discovered, LintRequest, config_dir, config_error};
+use crate::errors::CliError;
+use crate::redact;
+
+/// The most configs that the `reporter-config-ambiguous` message names.
+const NAMED: usize = 5;
+
+/// One config that takes part in a run.
+pub(super) enum Participant {
+    /// The core defaults of an input under no config.
+    Core,
+    /// A config that loaded.
+    File(Arc<LoadedConfig>),
+    /// A config that did not load: the file it names, and the failure.
+    Unknown(PathBuf, ConfigError),
+}
+
+impl Participant {
+    /// The identity of this config: `None` for the core defaults, else its file.
+    fn key(&self) -> Option<PathBuf> {
+        match self {
+            Self::Core => None,
+            Self::File(config) => Some(config_file(config)),
+            Self::Unknown(file, _) => Some(file.clone()),
+        }
+    }
+}
+
+/// The participating configs of the run, each once, in the order of its first contributor:
+/// standard input, then for each operand in order its discovery failure, its files and its
+/// skipped named files, then each directory that the run validates.
+pub(super) fn participating(
+    request: &LintRequest,
+    found: &Discovered,
+    configs: &Configs<'_>,
+) -> Vec<Participant> {
+    let mut list = List::default();
+    if request.stdin.is_some() {
+        list.add_dir(configs, &request.root, true);
+    }
+    for (target, result) in request.targets.iter().zip(&found.targets) {
+        let Ok(files) = result else {
+            list.add_dir(configs, &config_dir(&request.root, target), true);
+            continue;
+        };
+        for (file, resolved) in &files.files {
+            let dir = config_dir(&request.root, &resolved.path);
+            if file.named || kept(request, configs, &resolved.path) {
+                list.add_dir(configs, &dir, true);
+            }
+        }
+        for skipped in &files.skipped {
+            list.add_dir(configs, &config_dir(&request.root, &skipped.path), true);
+        }
+    }
+    for dir in found.dirs.keys() {
+        list.add_dir(configs, dir, false);
+    }
+    list.0
+}
+
+/// Whether the walked file at `path` enters the report: its config does not exclude it, or does
+/// not load, and the diff scope keeps it.
+fn kept(request: &LintRequest, configs: &Configs<'_>, path: &Path) -> bool {
+    let included = match super::config_for_file(configs, &request.root, path) {
+        Ok(Some((config, rel))) => !config.is_excluded(&rel),
+        Ok(None) | Err(_) => true,
+    };
+    included && crate::diff_scope::in_scope(request, path)
+}
+
+/// The participants found so far, each once.
+#[derive(Default)]
+struct List(Vec<Participant>);
+
+impl List {
+    /// Add the config of the files in `dir`. A directory under no config adds the core
+    /// defaults when `input` holds an input; a validated directory under no config adds none.
+    fn add_dir(&mut self, configs: &Configs<'_>, dir: &Path, input: bool) {
+        let participant = match configs.of(dir) {
+            Ok(Some(config)) => Participant::File(config),
+            Ok(None) if input => Participant::Core,
+            Ok(None) => return,
+            Err(err) => {
+                let file = configs
+                    .discovery
+                    .nearest_path(dir)
+                    .ok()
+                    .flatten()
+                    .or_else(|| err.source_file().map(Path::to_path_buf))
+                    .unwrap_or_else(|| dir.join("slopvac.toml"));
+                Participant::Unknown(file, err)
+            }
+        };
+        let key = participant.key();
+        if !self.0.iter().any(|p| p.key() == key) {
+            self.0.push(participant);
+        }
+    }
+}
+
+/// The config that the selected plugin reporter runs under: the `--config` file, or the one
+/// participating config of the run (`None` for the core defaults).
+///
+/// # Errors
+/// `reporter-config-ambiguous` when the run takes more than one config, and the load failure of
+/// the one config when it does not load.
+pub(super) fn config(
+    request: &LintRequest,
+    found: &Discovered,
+    configs: &Configs<'_>,
+) -> Result<Option<Arc<LoadedConfig>>, CliError> {
+    if let Some(explicit) = &configs.explicit {
+        return Ok(Some(Arc::clone(explicit)));
+    }
+    let mut list = participating(request, found, configs);
+    if list.len() > 1 {
+        return Err(ambiguous(request, &list));
+    }
+    match list.pop() {
+        Some(Participant::File(config)) => Ok(Some(config)),
+        Some(Participant::Unknown(_, err)) => Err(config_error(&err, &request.root)),
+        Some(Participant::Core) | None => Ok(None),
+    }
+}
+
+/// The refusal of a plugin reporter in a run that takes the configs of `list`.
+fn ambiguous(request: &LintRequest, list: &[Participant]) -> CliError {
+    let shown = |p: &Participant| match p.key() {
+        Some(file) => redact::shown_path(&file, &request.root),
+        None => "the core defaults".to_owned(),
+    };
+    let mut names: Vec<String> = list.iter().take(NAMED).map(shown).collect();
+    if list.len() > NAMED {
+        names.push(format!("{} more", list.len() - NAMED));
+    }
+    let format = request
+        .reporter
+        .as_ref()
+        .map_or_default(|r| format!("plugin:{}:{}", r.plugin, r.hook));
+    let message = EngineMessage::ReporterConfigAmbiguous {
+        format,
+        count: list.len(),
+        configs: names.join(", "),
+    };
+    CliError::new(
+        message.code(),
+        slopvac_sanitize::line(&slopvac_messages::render(&message)),
+    )
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test code: a panic is a failed test"
+)]
+mod tests {
+    use std::fs;
+    use std::path::Path;
+
+    use crate::engine::{EngineLinter, LintRequest, Linter as _, RunOutcome};
+    use crate::output::PluginFormat;
+
+    /// `lint --format plugin:acme:html <targets>` in `root`, in-process.
+    fn lint(root: &Path, targets: &[&str]) -> RunOutcome {
+        let request = LintRequest {
+            root: root.to_path_buf(),
+            targets: targets.iter().map(|t| root.join(t)).collect(),
+            offline: true,
+            reporter: Some(PluginFormat {
+                plugin: "acme".to_owned(),
+                hook: "html".to_owned(),
+            }),
+            ..LintRequest::default()
+        };
+        EngineLinter.lint(&request)
+    }
+
+    fn codes(outcome: &RunOutcome) -> Vec<&str> {
+        outcome.incomplete.iter().map(|e| e.code).collect()
+    }
+
+    fn project(root: &Path, dir: &str) {
+        fs::create_dir_all(root.join(dir)).unwrap();
+        fs::write(root.join(dir).join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    }
+
+    /// A supported file of `a/` and a named unsupported file of `b/`: two configs, so the
+    /// reporter is refused before any input is linted, in both operand orders.
+    #[test]
+    fn a_supported_file_of_a_and_a_named_unsupported_file_of_b() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        project(root, "a");
+        project(root, "b");
+        fs::write(root.join("a/x.md"), "# T\n\nText.\n").unwrap();
+        fs::write(root.join("b/y.bin"), "x").unwrap();
+
+        for targets in [["a/x.md", "b/y.bin"], ["b/y.bin", "a/x.md"]] {
+            let outcome = lint(root, &targets);
+
+            assert_eq!(
+                codes(&outcome),
+                ["reporter-config-ambiguous"],
+                "{targets:?}"
+            );
+            assert_eq!(outcome.report.documents.len(), 0);
+            assert!(outcome.reporter.is_none());
+        }
+    }
+
+    /// An empty directory operand takes part: `b/` selects no file, and its config still makes
+    /// the run take two configs.
+    #[test]
+    fn an_empty_directory_operand_takes_part_in_the_reporter_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        project(root, "a");
+        project(root, "b");
+        fs::write(root.join("a/x.md"), "# T\n\nText.\n").unwrap();
+
+        let outcome = lint(root, &["a/x.md", "b"]);
+
+        assert_eq!(codes(&outcome), ["reporter-config-ambiguous"]);
+    }
+
+    /// A validated parent config takes part: `outer/` holds only the child project `outer/c/`,
+    /// which does not extend it.
+    #[test]
+    fn a_validated_parent_config_takes_part_in_the_reporter_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        project(root, "outer");
+        project(root, "outer/c");
+        fs::write(root.join("outer/c/x.md"), "# T\n\nText.\n").unwrap();
+
+        let outcome = lint(root, &["outer"]);
+
+        assert_eq!(codes(&outcome), ["reporter-config-ambiguous"]);
+    }
+
+    /// One config with a named unsupported file of its own: one participant, so the check goes
+    /// on to that config, which lists no reporter.
+    #[test]
+    fn one_config_with_a_named_unsupported_file_takes_that_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        project(root, "a");
+        fs::write(root.join("a/x.md"), "# T\n\nText.\n").unwrap();
+        fs::write(root.join("a/y.bin"), "x").unwrap();
+
+        let outcome = lint(root, &["a/x.md", "a/y.bin"]);
+
+        assert_eq!(codes(&outcome), ["hook-not-allowed"]);
+    }
+
+    /// The message names each config by its shown path, at most five and then a count.
+    #[test]
+    fn the_refusal_names_five_configs_and_counts_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut targets = Vec::new();
+        for n in 0..7 {
+            let name = format!("p{n}");
+            project(root, &name);
+            fs::write(root.join(&name).join("x.md"), "# T\n\nText.\n").unwrap();
+            targets.push(format!("{name}/x.md"));
+        }
+        let targets: Vec<&str> = targets.iter().map(String::as_str).collect();
+
+        let outcome = lint(root, &targets);
+
+        let message = &outcome.incomplete[0].message;
+        assert!(message.contains("p4/slopvac.toml, 2 more"), "{message}");
+        assert!(!message.contains("p5/"), "{message}");
+    }
+}
