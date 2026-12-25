@@ -316,6 +316,25 @@ fn the_negative_guarantee_matches_the_clause_after_a_positive_one() {
     assert!(what.starts_with("Flags a clause "), "{what}");
 }
 
+/// For "A, not B" the message keeps the negation only where it limits the reader.
+#[test]
+fn the_appositive_message_keeps_a_negation_only_as_a_limit() {
+    let (matched, message) = only_finding(
+        "core:ai-tells-structure.contrastive-appositive",
+        "The parser reads JSON; it does not read YAML.\n",
+    );
+    assert!(message.contains(&matched), "{message}");
+    assert!(
+        message.ends_with("Keep it only if it limits what the reader can do"),
+        "{message}"
+    );
+    let (_, fix) = what_and_fix("core:ai-tells-structure.contrastive-appositive");
+    assert!(
+        fix.starts_with("If a reader would assume the negated thing, state the limit as its own sentence."),
+        "{fix}"
+    );
+}
+
 #[test]
 #[should_panic(expected = "a second `matches` directive")]
 fn a_second_matches_directive_is_rejected() {
