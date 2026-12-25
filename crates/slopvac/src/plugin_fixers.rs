@@ -95,8 +95,8 @@ impl PluginFixer {
 pub(crate) struct Fixers {
     pub(crate) entries: Vec<PluginFixer>,
     pub(crate) policy: Policy,
-    /// The project root, the directory of the root config, which the deny table is matched
-    /// below. `None` when the run has no config.
+    /// The directory of the config whose catalogue holds these fixers, the nearest config of
+    /// each file they fix, which the deny table is matched below. `None` for no config.
     pub(crate) root: Option<PathBuf>,
 }
 

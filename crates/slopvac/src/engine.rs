@@ -2676,7 +2676,8 @@ pub(crate) fn rst_roots(cwd: &Path, starts: impl IntoIterator<Item = PathBuf>) -
 struct FixContext<'a> {
     /// `--dry-run`: write nothing, and collect the diffs.
     dry_run: bool,
-    /// The project root, which the protected-path table is matched below.
+    /// The working directory, whose relative path the protected-path table falls back to for a
+    /// file outside the directory of its config.
     base: &'a Path,
     /// The fixers of `[[hooks.fixers]]`, when the run has any.
     fixers: Option<&'a Fixers>,

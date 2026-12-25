@@ -562,8 +562,8 @@ fn reporter(map: &FormatMap, hosts: &Hosts) -> Option<Reporter> {
     ))
 }
 
-/// The fixers `entries`, with the policy that protects the root config and its `extends`
-/// graph from them.
+/// The fixers `entries`, with the policy that protects the config of these routes, the nearest
+/// config of each file they fix, and its `extends` graph from them (config.md, section 1.3.4).
 fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
     let protected = map.config().map_or_default(LoadedConfig::dependencies);
     Fixers {
