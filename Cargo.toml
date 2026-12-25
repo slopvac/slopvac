@@ -272,11 +272,16 @@ opt-level = 3
 opt-level = 3
 
 # The binary that CodSpeed runs (codspeed.yml, `exec` entries): the release settings with the
-# symbols kept, because flamegraphs of a stripped binary show only unknown symbols.
+# symbols kept, because flamegraphs of a stripped binary show only unknown symbols. Thin LTO and
+# 16 codegen units cut the link of the exec job (the fat-LTO link took about 200 s of its build);
+# the shipped release binary keeps fat LTO. The measured speed is that of this build, not of the
+# release binary. Changing these settings resets the CodSpeed baseline.
 [profile.codspeed]
 inherits = "release"
 strip = "none"
 debug = "line-tables-only"
+lto = "thin"
+codegen-units = 16
 
 # Profile for cargo-dist release builds.
 [profile.dist]
