@@ -1382,8 +1382,8 @@ def register(sub: argparse._SubParsersAction) -> None:
 
 def cmd_differential(args: argparse.Namespace) -> int:
     cache = Path(args.cache or os.environ.get("SLOPVAC_EVALS_CACHE") or lib.DEFAULT_CACHE)
-    engine = runner.Engine.parse(args.engine)
     try:
+        engine = runner.Engine.parse(args.engine)
         report = run_differential(
             engine,
             lib.load_manifest(),

@@ -67,6 +67,15 @@ SOURCE_SUFFIX = {
 }
 
 
+# The one diagnostic for `--engine python`: every command that takes an engine
+# reports it through `Engine.parse`.
+PYTHON_RETIRED = (
+    "the Python 2.x reference engine is retired; its results are the recorded "
+    "baselines in evals/baselines/python.json, and the slopvac-2x-oracle-final "
+    "tag runs it"
+)
+
+
 class EngineError(Exception):
     pass
 
@@ -97,10 +106,7 @@ class Engine:
     @classmethod
     def parse(cls, spec: str, cwd: Path | None = None) -> Engine:
         if spec == "python":
-            raise EngineError(
-                "the Python 2.x reference is retired; its results are the recorded "
-                "baselines in evals/baselines/python.json, and the v2.18.1 tag runs it"
-            )
+            raise EngineError(PYTHON_RETIRED)
         command = shlex.split(spec)
         return cls(
             Path(command[0]).name, (_resolve_executable(command[0]), *command[1:]), cwd

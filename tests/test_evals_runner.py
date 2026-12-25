@@ -752,22 +752,17 @@ def test_the_python_engine_refuses_a_config(tmp_path):
         runner.run_engine(engine, {"documents": []}, tmp_path, config=config)
 
 
-def test_cmd_run_exits_2_for_the_retired_python_engine(tmp_path, capsys):
-    config = tmp_path / "eval.toml"
-    config.write_text("schema_version = 3\n")
-    code = cli.main(
-        [
-            "run",
-            "--engine",
-            "python",
-            "--config",
-            str(config),
-            "--out",
-            str(tmp_path / "o.json"),
-        ]
-    )
+@pytest.mark.parametrize("command", ["run", "claims", "differential"])
+def test_every_engine_command_exits_2_for_the_retired_python_engine(
+    command, tmp_path, capsys
+):
+    out = tmp_path / "o.json"
+    code = cli.main([command, "--engine", "python", "--out", str(out)])
+    err = capsys.readouterr().err
     assert code == 2
-    assert "retired" in capsys.readouterr().err
+    assert f"evals {command}: {runner.PYTHON_RETIRED}" in err
+    assert "Traceback" not in err
+    assert not out.exists()
 
 
 def test_the_committed_eval_config_turns_on_the_diagram_category():

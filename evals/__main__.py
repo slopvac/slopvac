@@ -181,8 +181,8 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
 def cmd_claims(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
-    engine = runner.Engine.parse(args.engine, Path(args.cwd) if args.cwd else None)
     try:
+        engine = runner.Engine.parse(args.engine, Path(args.cwd) if args.cwd else None)
         data = claims_mod.run_claims(engine, manifest, _cache(args))
     except (runner.EngineError, OSError) as exc:
         print(f"evals claims: {exc}", file=sys.stderr)

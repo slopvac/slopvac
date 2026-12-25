@@ -1885,6 +1885,16 @@ def test_a_staging_engine_is_refused_before_any_model_call(
     assert not (tmp_path / "r.journal.jsonl").exists()
 
 
+def test_the_retired_python_engine_is_refused_before_any_model_call(
+    tmp_path, monkeypatch, capsys
+):
+    assert run_models_cli(monkeypatch, tmp_path, "--engine", "python") == 2
+    err = capsys.readouterr().err
+    assert runner.PYTHON_RETIRED in err and "--engine" in err
+    assert "Traceback" not in err
+    assert not (tmp_path / "r.journal.jsonl").exists()
+
+
 def test_with_no_engine_flag_the_default_is_the_3x_engine(
     tmp_path, monkeypatch, capsys
 ):
