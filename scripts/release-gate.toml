@@ -82,7 +82,15 @@ run = [
 [[command]]
 id = "conformance-sdk"
 title = "Python SDK conformance test"
-run = ["python3", "-m", "pytest", "-q", "-m", "conformance", "packages/slopvac-plugin/tests"]
+run = [
+  "python3",
+  "-m",
+  "pytest",
+  "-q",
+  "-m",
+  "conformance",
+  "packages/slopvac-plugin/tests",
+]
 
 [[command]]
 id = "html-snapshots"
