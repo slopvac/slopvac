@@ -790,6 +790,146 @@ fn edits_to_a_multiline_array_leave_the_other_lines_alone() {
     );
 }
 
+/// One edit of an inline `terms` array and the array it must leave.
+struct Layout {
+    name: &'static str,
+    seed: &'static str,
+    edit: [&'static str; 2],
+    after: &'static str,
+    listed: &'static [&'static str],
+}
+
+/// The array layouts next to a comment that ends an entry's line. Each edit keeps that
+/// comment on its own entry's line, keeps `]` on a line of its own, and leaves a file that
+/// `terms list` loads again. `toml_edit` writes every line break as LF, so a CRLF file comes
+/// back with LF line breaks, as it did before these layouts were kept.
+const LAYOUTS: &[Layout] = &[
+    Layout {
+        name: "remove the last entry, no trailing comma",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Beta\" }\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove the last entry, trailing comma",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Beta\" }, # Beta\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove the last entry, no comment before it",
+        seed: "terms = [\n  { term = \"Acme\" },\n  { term = \"Beta\" }\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove the last entry, blank lines around it",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n\n  { term = \"Beta\" }\n\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove a middle entry that has its own comment",
+        seed: "terms = [\n  { term = \"Acme\" },\n  { term = \"Beta\" }, # Beta\n  \
+               { term = \"Gamma\" }\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" },\n  { term = \"Gamma\" }\n]\n",
+        listed: &["Acme", "Gamma"],
+    },
+    Layout {
+        name: "remove an entry that shares a line with the next",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Beta\" }, \
+               { term = \"Gamma\" },\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n { term = \"Gamma\" },\n]\n",
+        listed: &["Acme", "Gamma"],
+    },
+    Layout {
+        name: "remove the last entry, CRLF in, LF out",
+        seed: "terms = [\r\n  { term = \"Acme\" }, # keep Acme\r\n  { term = \"Beta\" }\r\n]\r\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove a middle entry, CRLF in, LF out",
+        seed: "terms = [\r\n  { term = \"Acme\" }, # keep Acme\r\n  { term = \"Beta\" },\r\n  \
+               { term = \"Gamma\" }\r\n]\r\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Gamma\" }\n]\n",
+        listed: &["Acme", "Gamma"],
+    },
+    Layout {
+        name: "add after a commented last entry, trailing comma",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n]\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Widget\" },\n]\n",
+        listed: &["Acme", "Widget"],
+    },
+    Layout {
+        name: "add after a commented last entry, no trailing comma",
+        seed: "terms = [\n  { term = \"Acme\" }, # a\n  { term = \"Beta\" } # b\n]\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # a\n  { term = \"Beta\" }, # b\n  \
+                { term = \"Widget\" }\n]\n",
+        listed: &["Acme", "Beta", "Widget"],
+    },
+    Layout {
+        name: "add after a commented last entry, blank line before `]`",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n\n]\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Widget\" },\n\n]\n",
+        listed: &["Acme", "Widget"],
+    },
+    Layout {
+        name: "add to a one-line array with a comment before `]`",
+        seed: "terms = [{ term = \"Acme\" }, # keep Acme\n]\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Widget\" },\n]\n",
+        listed: &["Acme", "Widget"],
+    },
+    Layout {
+        name: "add after a commented last entry, CRLF in, LF out",
+        seed: "terms = [\r\n  { term = \"Acme\" }, # keep Acme\r\n]\r\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Widget\" },\n]\n",
+        listed: &["Acme", "Widget"],
+    },
+];
+
+/// Each layout in [`LAYOUTS`] comes out of its edit as written there, and `terms list` reads
+/// the saved file again.
+#[test]
+fn edits_next_to_a_comment_keep_the_comment_and_the_file_valid() {
+    let mut wrong = Vec::new();
+    for layout in LAYOUTS {
+        let (tmp, _) = versioned(layout.seed);
+        let dir = tmp.path();
+        let m = command()
+            .try_get_matches_from(["terms", layout.edit[0], layout.edit[1]])
+            .unwrap();
+        if let Err(e) = run(&m, dir, &mut Vec::new()) {
+            wrong.push(format!("{}: the edit failed: {e}", layout.name));
+            continue;
+        }
+        let saved = body(dir);
+        if saved != layout.after {
+            wrong.push(format!("{}: saved {saved:?}", layout.name));
+            continue;
+        }
+        let (_, out) = terms(dir, &["list"]);
+        let listed: Vec<&str> = out.lines().filter_map(|l| l.split('\t').next()).collect();
+        if listed != layout.listed {
+            wrong.push(format!("{}: listed {listed:?}", layout.name));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 /// Removing every entry leaves `terms = []`.
 #[test]
 fn removing_every_entry_leaves_an_empty_array() {

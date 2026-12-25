@@ -223,6 +223,10 @@ pub(crate) enum TermsText {
     #[code("terms-import-cspell-yaml")]
     #[text("cspell YAML configs are not supported; convert the file to JSON")]
     CspellYaml,
+    /// An edit would leave the terms file as text that does not load, so nothing is written.
+    #[code("terms-edit-invalid")]
+    #[text("the edit would leave an invalid terms file, so the file is unchanged")]
+    EditInvalid,
     /// A codespell `ignore-words-list` is a TOML array.
     #[code("terms-import-words-array")]
     #[text("ignore-words-list: TOML arrays are not supported; use a comma-separated string")]

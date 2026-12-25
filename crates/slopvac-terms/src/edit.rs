@@ -139,6 +139,15 @@ impl TermsDoc {
             path: shown.to_owned(),
             message: crate::read::scrub(e),
         };
+        // Load the edited text as a reader would before anything touches the disk, so an edit
+        // that breaks the file fails and leaves the file as it was.
+        let rendered = self.render();
+        if crate::TermsFile::parse(shown, &rendered).is_err() {
+            return Err(TermsError::malformed(
+                shown,
+                TermsText::EditInvalid.to_string(),
+            ));
+        }
         let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         let dir = target
             .parent()
@@ -151,7 +160,7 @@ impl TermsDoc {
             .tempfile_in(dir)
             .map_err(|e| io(&e))?;
         // The writer is the caller's own, so its message cannot hold our path.
-        write(&mut tmp, self.render().as_bytes()).map_err(|e| TermsError::Io {
+        write(&mut tmp, rendered.as_bytes()).map_err(|e| TermsError::Io {
             path: shown.to_owned(),
             message: e.to_string(),
         })?;
@@ -225,18 +234,27 @@ impl TermsDoc {
                     t.insert(k, v);
                 }
                 let indent = multiline_indent(a);
-                if indent.is_some() && !a.trailing_comma() {
+                if !a.trailing_comma() {
                     end_after_last(a);
                 }
+                let carried = take_line_end(a);
                 a.push(t);
+                let at = a.len() - 1;
                 match indent {
                     Some(indent) => {
-                        if let Some(v) = a.get_mut(a.len() - 1) {
-                            v.decor_mut().set_prefix(format!("\n{indent}"));
+                        if let Some(v) = a.get_mut(at) {
+                            v.decor_mut().set_prefix(format!("{carried}\n{indent}"));
                             v.decor_mut().set_suffix("");
                         }
                     }
-                    None => tidy(a),
+                    None => {
+                        if let Some(v) = a.get_mut(at)
+                            && !carried.is_empty()
+                        {
+                            v.decor_mut().set_prefix(format!("{carried}\n  "));
+                        }
+                        tidy(a);
+                    }
                 }
             }
             Some(Item::ArrayOfTables(tables)) => tables.push(Self::table(entry)),
@@ -276,9 +294,7 @@ impl TermsDoc {
                 at.is_some_and(|i| {
                     let multiline = multiline_indent(a).is_some();
                     let removed = a.remove(i);
-                    if multiline {
-                        keep_line_end(a, i, &removed);
-                    }
+                    keep_line_end(a, i, &removed);
                     if a.is_empty() {
                         empty(a);
                     } else if !multiline {
@@ -315,6 +331,22 @@ fn multiline_indent(a: &Array) -> Option<String> {
     })
 }
 
+/// The text of `s` before its first line break, without the break, and the text from the
+/// break on; `None` when `s` has no line break.
+fn split_line(s: &str) -> Option<(&str, &str)> {
+    let at = s.find('\n')?;
+    let at = if s[..at].ends_with('\r') { at - 1 } else { at };
+    Some(s.split_at(at))
+}
+
+/// The end of a line that holds a comment, such as `  # note` after an entry's comma; `None`
+/// when the text is white space only.
+fn line_end(s: &str) -> Option<&str> {
+    split_line(s)
+        .map(|(head, _)| head)
+        .filter(|head| !head.trim().is_empty())
+}
+
 /// Move the text after the last entry of an array with no trailing comma, such as the newline
 /// before `]`, to the array's trailing text, so the comma that a push adds follows the entry
 /// and not that newline.
@@ -329,24 +361,87 @@ fn end_after_last(a: &mut Array) {
     a.set_trailing(joined);
 }
 
-/// Hand the end of the line before a removed entry to whatever now follows that line. The text
-/// of the removed entry's prefix up to its first newline is the white space or comment after
-/// the comma on the line before, so it moves to the next entry's prefix, or to the array's
-/// trailing text when the removed entry was the last.
+/// Take a comment that ends the last entry's line out of the array's trailing text and return
+/// it, so an entry pushed next starts its prefix with it and the comment stays on the line of
+/// the entry it follows. The line break and what comes after stay before `]`.
+fn take_line_end(a: &mut Array) -> String {
+    let trailing = text(Some(a.trailing())).to_owned();
+    let Some(head) = line_end(&trailing) else {
+        return String::new();
+    };
+    let head = head.to_owned();
+    a.set_trailing(trailing[head.len()..].to_owned());
+    head
+}
+
+/// `head`, the end of a line, and then `rest`. When `head` holds a comment and `rest` does
+/// not start on a new line, a line break goes between them, so the comment cannot swallow
+/// `rest`.
+fn join_line(head: &str, rest: &str) -> String {
+    let comment = !head.trim().is_empty();
+    let new_line = rest.starts_with('\n') || rest.starts_with("\r\n");
+    if comment && !new_line {
+        format!("{head}\n{rest}")
+    } else {
+        format!("{head}{rest}")
+    }
+}
+
+/// `s` from its first line break on, or all of `s` when it has none.
+fn from_break(s: &str) -> &str {
+    split_line(s).map_or(s, |(_, rest)| rest)
+}
+
+/// Keep the end of the line before a removed entry, and drop the end of the removed entry's
+/// own line.
+///
+/// The removed entry's prefix up to its first line break is the white space or comment after
+/// the comma on the line before. It replaces the end of the removed entry's line, which starts
+/// the next entry's prefix, or the array's trailing text when the removed entry was the last.
+///
+/// A last entry with no trailing comma after it also held the line break before `]`. The
+/// break moves to the entry now last; when a comment ends that entry's line, the comma before
+/// the comment stays as a trailing comma, so the comment, its line break and `]` keep their
+/// order.
 fn keep_line_end(a: &mut Array, at: usize, removed: &Value) {
-    let Some(head) = text(removed.decor().prefix())
-        .split_once('\n')
-        .map(|(head, _)| head.to_owned())
-        .filter(|head| !head.is_empty())
-    else {
+    let prefix = text(removed.decor().prefix());
+    let Some((head, _)) = split_line(prefix) else {
+        // The removed entry shared a line with the entry before it.
+        if at == a.len() && !a.trailing_comma() {
+            close_last(a, removed, None);
+        }
         return;
     };
     if let Some(next) = a.get_mut(at) {
-        let joined = format!("{head}{}", text(next.decor().prefix()));
+        let joined = join_line(head, from_break(text(next.decor().prefix())));
         next.decor_mut().set_prefix(joined);
-    } else {
-        let joined = format!("{head}{}", text(Some(a.trailing())));
+    } else if a.trailing_comma() {
+        let joined = join_line(head, from_break(text(Some(a.trailing()))));
         a.set_trailing(joined);
+    } else {
+        close_last(
+            a,
+            removed,
+            Some(head).filter(|head| !head.trim().is_empty()),
+        );
+    }
+}
+
+/// Give the line break before `]`, which a removed last entry with no trailing comma held, to
+/// the entry now last. With `comment`, the end of that entry's line and its line break, the
+/// comma before the comment stays as a trailing comma and the comment ends the line.
+fn close_last(a: &mut Array, removed: &Value, comment: Option<&str>) {
+    let closing = split_line(text(removed.decor().suffix())).map(|(_, rest)| rest.to_owned());
+    if let Some(head) = comment {
+        let closing = closing.unwrap_or_else(|| "\n".to_owned());
+        a.set_trailing_comma(true);
+        a.set_trailing(join_line(head, &closing));
+        return;
+    }
+    let len = a.len();
+    if let (Some(last), Some(closing)) = (a.get_mut(len.wrapping_sub(1)), closing) {
+        let joined = format!("{}{closing}", text(last.decor().suffix()));
+        last.decor_mut().set_suffix(joined);
     }
 }
 
@@ -387,4 +482,38 @@ fn empty(a: &mut Array) {
 #[must_use]
 pub fn infer_ignore_case(term: &str) -> bool {
     !term.chars().any(char::is_uppercase)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+    use super::*;
+
+    /// A save whose edited text no longer loads fails before it writes, and leaves the file
+    /// and its directory as they were.
+    #[test]
+    fn a_save_that_would_break_the_file_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("terms.toml");
+        let before = "schema_version = 3\nterms = []\n";
+        std::fs::write(&path, before).unwrap();
+        let mut doc = TermsDoc::open(&path).unwrap();
+        let mut broken = Array::new();
+        broken.push(InlineTable::from_iter([("term", Value::from("Acme"))]));
+        // A comment with no line break after it swallows the closing `]`.
+        broken.set_trailing(" # no line break");
+        doc.doc["terms"] = value(broken);
+        let err = doc.save(&path).unwrap_err();
+        let TermsError::Parse { message, .. } = &err else {
+            panic!("expected the invalid-edit error: {err:?}");
+        };
+        assert_eq!(message, &TermsText::EditInvalid.to_string());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        let names: Vec<_> = std::fs::read_dir(tmp.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["terms.toml"]);
+    }
 }

@@ -2592,6 +2592,7 @@ terms-case-sensitive-help text
 terms-check-about text
 terms-check-finding text
 terms-defines-nothing text
+terms-edit-invalid text
 terms-entry error
 terms-entry-bad-kind text
 terms-entry-conflicting-casing text
