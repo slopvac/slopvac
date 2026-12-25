@@ -39,7 +39,7 @@ use crate::severity::messages::SeverityMessage;
 use crate::stdin::StdinPlan;
 use crate::summary::summarize;
 
-mod messages;
+pub(crate) mod messages;
 pub(crate) mod plugin_sets;
 mod reporter;
 use messages::{EngineMessage, InputPhrase};
@@ -472,7 +472,7 @@ fn kind_of_file(kind: &FileKind, file_name: &str) -> Result<Kind, &'static str> 
 }
 
 /// [`kind_of_file`] for the file at `path`, which names the dialect.
-fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
+pub(crate) fn kind_of_path(kind: &FileKind, path: &Path) -> Result<Kind, &'static str> {
     kind_of_file(kind, &file_name(path))
 }
 
