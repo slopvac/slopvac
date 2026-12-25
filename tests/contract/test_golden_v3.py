@@ -176,6 +176,86 @@ def captured(tmp_path, monkeypatch):
     return run
 
 
+# --- check against a replayed 2.x candidate ----------------------------------
+
+# The 2.x reference's output for two inputs, recorded at the oracle tag. Replayed unchanged it
+# passes `check`; each test below changes one value that only the real check path compares.
+REPLAY = Path(__file__).parent / "fixtures" / "golden_2x_replay.json"
+SMALL_SUITE = ("format-mdx", "format-html")
+
+
+@pytest.fixture
+def small_suite(monkeypatch):
+    """Narrow the golden suite and its recorded runs to ``SMALL_SUITE``."""
+    inputs = [e for e in golden.load_inputs() if e["id"] in SMALL_SUITE]
+    assert [e["id"] for e in inputs] == list(SMALL_SUITE)
+    groups = {golden.group_key(e) for e in inputs}
+    assert len(groups) == len(inputs)
+    full_runs = golden.expected_runs
+    monkeypatch.setattr(golden, "load_inputs", lambda: inputs)
+    monkeypatch.setattr(
+        golden,
+        "expected_runs",
+        lambda *a, **k: {g: r for g, r in full_runs(*a, **k).items() if g in groups},
+    )
+    return inputs
+
+
+def _named(text):
+    """The small-suite input ids a report line names."""
+    return {i for i in SMALL_SUITE if f"/{i}:" in text}
+
+
+def _replay(tmp_path, body=""):
+    """A candidate that prints the recorded 2.x output after running `body` on `r` and `code`."""
+    shim = tmp_path / "replay.py"
+    shim.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "a = sys.argv[1:]\n"
+        f"runs = json.loads(Path({str(REPLAY)!r}).read_text(encoding='utf-8'))['runs']\n"
+        "profile = a[a.index('--profile') + 1]\n"
+        "(run,) = [v for k, v in runs.items() if k.split('/')[0] == profile\n"
+        "          and any(Path(x).name == k.split('/')[1] for x in a)]\n"
+        "r, code = run['report'], run['exit']\n" + body + "print(json.dumps(r))\nsys.exit(code)\n",
+        encoding="utf-8",
+    )
+    return f"{sys.executable} {shim}"
+
+
+def test_check_passes_the_unchanged_replay(small_suite, tmp_path, capsys):
+    code = golden.main(["check", "--candidate", _replay(tmp_path), "--flavor", "2x"])
+    assert code == 0, capsys.readouterr().err
+
+
+def test_check_fails_for_a_candidate_with_a_different_gate(small_suite, tmp_path, capsys):
+    body = "for d in r['documents']:\n    d['passed'] = not d['passed']\n"
+    code = golden.main(["check", "--candidate", _replay(tmp_path, body), "--flavor", "2x"])
+    assert code == 1
+    err = capsys.readouterr().err
+    assert "differs in" in err
+    assert _named(err) == set(SMALL_SUITE), err
+
+
+def test_check_fails_when_only_the_run_summary_differs(small_suite, tmp_path, capsys):
+    body = "r['summary']['score'] = r['summary']['score'] - 1\n"
+    code = golden.main(["check", "--candidate", _replay(tmp_path, body), "--flavor", "2x"])
+    assert code == 1
+    err = capsys.readouterr().err
+    assert "summary differs in ['score']" in err
+    assert "differs in ['" not in err.replace("summary differs in", "")
+    assert _named(err) == set()
+
+
+def test_check_fails_when_only_the_process_exit_status_differs(
+    small_suite, tmp_path, capsys
+):
+    body = "code = 0 if code == 1 else code\n"
+    code = golden.main(["check", "--candidate", _replay(tmp_path, body), "--flavor", "2x"])
+    assert code == 1
+    assert "exit status 0, expected 1" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("mode", ["parity", "preserve"])
 def test_a_3x_candidate_runs_the_legacy_style_in_parity_and_preserve(captured, mode):
     for call in captured(mode, "3x"):
