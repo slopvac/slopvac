@@ -638,6 +638,16 @@ fn html_comments_in_prose_are_masked() {
 }
 
 #[test]
+fn a_comment_between_two_sentences_leaves_one_space() {
+    let source = "It names a version. <!-- note --> This block installs it.";
+    let projection = md(source).blocks[0].projection.clone().unwrap();
+    assert_eq!(
+        projection.text(),
+        "It names a version. This block installs it."
+    );
+}
+
+#[test]
 fn blocks_come_in_source_order_with_containers_first() {
     let source = "# H\n\n::: note\npara\n:::\n\n| a |\n|---|\n";
     let starts: Vec<_> = md(source).blocks.iter().map(|b| b.span.start()).collect();
