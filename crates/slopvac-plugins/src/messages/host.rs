@@ -21,10 +21,12 @@ use crate::error::RpcError;
 pub(crate) enum HostMessage {
     /// The content hash has no recorded trust.
     #[code("plugin-untrusted")]
-    #[message("plugin {plugin} is not trusted; run `slopvac plugins trust {plugin}`")]
+    #[message("plugin {plugin} is not trusted{command}")]
     PluginUntrusted {
         /// Plugin name, escaped.
         plugin: String,
+        /// The trust command for a plugin that the config lists, or empty.
+        command: String,
     },
     /// Trust records exist but the key they were made under is gone.
     #[code("trust-key-missing")]
@@ -244,6 +246,14 @@ pub(crate) enum HostText {
         message: String,
         /// The code the host reports.
         name: String,
+    },
+    /// The trust command that the refusal of an untrusted plugin ends with, for a plugin that
+    /// the config lists.
+    #[code("plugins-host-trust-command")]
+    #[text("; run `slopvac plugins trust {id}`")]
+    TrustCommand {
+        /// The plugin id.
+        id: String,
     },
     /// A detail that names the plugin it belongs to.
     #[code("plugins-host-named")]
@@ -1128,9 +1138,18 @@ pub(super) fn entries() -> Vec<Entry> {
     .concat()
 }
 
-pub(crate) fn untrusted(plugin: &str) -> String {
+/// The refusal of the untrusted plugin shown as `plugin`, with the trust command for `id` when
+/// the config lists the plugin.
+pub(crate) fn untrusted(plugin: &str, id: Option<&crate::lock::PackId>) -> String {
+    let command = id.map_or_else(String::new, |id| {
+        HostText::TrustCommand {
+            id: id.as_str().to_owned(),
+        }
+        .to_string()
+    });
     HostMessage::PluginUntrusted {
         plugin: esc(plugin),
+        command,
     }
     .to_string()
 }
@@ -1380,10 +1399,11 @@ mod tests {
 
     #[test]
     fn a_control_character_in_a_plugin_name_is_escaped() {
-        // `slopvac_sanitize::line` writes ESC (U+001B) as the visible `\u{1b}`.
+        // `slopvac_sanitize::line` writes ESC (U+001B) as the visible `\u{1b}`. The name is no
+        // valid plugin id, so the sentence names no trust command for it.
         assert_eq!(
-            untrusted("a\u{1b}b"),
-            "plugin a\\u{1b}b is not trusted; run `slopvac plugins trust a\\u{1b}b`"
+            untrusted("a\u{1b}b", None),
+            "plugin a\\u{1b}b is not trusted"
         );
     }
 

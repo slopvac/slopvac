@@ -175,14 +175,47 @@ fn an_untrusted_plugin_is_refused_and_names_the_command_and_hash() {
     let s = Scratch::new("untrusted");
     let vp = install(&s, "1.0.0", "");
     let spec = spec_for(&vp, decl());
-    let err = gate(&s, &vp).check(&spec).unwrap_err();
-    assert!(matches!(err, PluginError::Untrusted(_)), "{err:?}");
-    let text = err.to_string();
-    assert!(text.contains("slopvac plugins trust"), "{text}");
-    assert!(
-        text.contains("sha256:"),
-        "the message names the hash: {text}"
+    let g = gate(&s, &vp).with_configured(["fake".parse().unwrap()]);
+    let hash = hash_of(&g, &vp, &spec);
+    let err = g.check(&spec).unwrap_err();
+    let PluginError::Untrusted(target) = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(target.label(), format!("fake ({hash})"));
+    assert_eq!(
+        target
+            .command_id()
+            .map(slopvac_plugins::lock::PackId::as_str),
+        Some("fake")
     );
+    let text = err.to_string();
+    let (explanation, hint) = text.split_once("; ").unwrap();
+    assert!(
+        explanation.contains(&hash.to_string()),
+        "the explanation names the hash: {text}"
+    );
+    assert!(
+        hint.ends_with("`slopvac plugins trust fake`"),
+        "the hint names the plugin id alone: {text}"
+    );
+}
+
+/// A gate that is not told the plugin is configured refuses it without naming a trust command,
+/// because the user did not ask for that plugin.
+#[test]
+fn an_untrusted_plugin_the_config_does_not_list_is_refused_without_a_trust_command() {
+    let s = Scratch::new("untrusted-unlisted");
+    let vp = install(&s, "1.0.0", "");
+    let spec = spec_for(&vp, decl());
+    let g = gate(&s, &vp).with_configured(["other".parse().unwrap()]);
+    let err = g.check(&spec).unwrap_err();
+    let PluginError::Untrusted(target) = &err else {
+        panic!("{err:?}");
+    };
+    assert_eq!(target.command_id(), None);
+    let text = err.to_string();
+    assert!(text.contains("sha256:"), "{text}");
+    assert!(!text.contains("plugins trust"), "{text}");
 }
 
 #[test]
@@ -2120,11 +2153,15 @@ mod unix_only {
     fn an_untrusted_plugin_does_not_start() {
         let s = Scratch::new("u-untrusted");
         let vp = install(&s, "1.0.0", "");
-        let err = Plugin::start(&spawn_spec(&vp), &cfg(), &spawn_gate(&s, &vp))
+        let gate = spawn_gate(&s, &vp).with_configured(["fake".parse().unwrap()]);
+        let err = Plugin::start(&spawn_spec(&vp), &cfg(), &gate)
             .unwrap_err()
             .error;
         assert!(matches!(err, PluginError::Untrusted(_)), "{err:?}");
-        assert!(err.to_string().contains("slopvac plugins trust"), "{err}");
+        assert!(
+            err.to_string().ends_with("`slopvac plugins trust fake`"),
+            "{err}"
+        );
     }
 
     #[test]

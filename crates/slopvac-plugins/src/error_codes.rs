@@ -148,7 +148,7 @@ pub(crate) const RPC_CODES: &[RpcCode] = &[
 pub(crate) const HOST_CODES: &[HostCode] = &[
     HostCode::new(
         "plugin-untrusted",
-        "The content hash has no recorded trust. The message prints the `slopvac plugins trust` command.",
+        "The content hash has no recorded trust. For a plugin that the config lists, the message ends with `slopvac plugins trust <id>`. For a plugin that only a listed plugin requires, or one whose launch no trust can cover, it names no command.",
     ),
     HostCode::new(
         "trust-key-missing",
@@ -688,7 +688,7 @@ mod tests {
     fn every_code_a_plugin_error_reports_has_a_row() {
         let s = || String::from("x");
         let errors = [
-            PluginError::Untrusted(s()),
+            PluginError::Untrusted(s().into()),
             PluginError::TrustKeyMissing(s()),
             PluginError::TrustKeyMismatch(s()),
             PluginError::TrustKeyUnusable(s()),

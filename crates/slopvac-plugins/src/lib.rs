@@ -73,7 +73,7 @@ pub use cli::{
     search_with_notices, select_indexes, write_empty_search_json, write_failed_json,
     write_publish_json,
 };
-pub use error::{CompleteError, PluginError, Refusal, RpcError, StartError};
+pub use error::{CompleteError, PluginError, Refusal, RpcError, StartError, TrustTarget};
 pub use error_codes::{HostCodeRow, ProtocolCodes, RpcCodeRow, protocol_codes};
 pub use host::{
     DrainHook, HostConfig, Launch, Plugin, PluginSpec, ReadHook, RunCaps, Shutdown, SpawnGate,

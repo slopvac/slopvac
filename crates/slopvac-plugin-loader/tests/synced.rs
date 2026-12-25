@@ -1031,10 +1031,43 @@ fn a_data_plugin_without_trust_is_refused_before_any_file_compiles() {
         .unwrap_err();
 
     assert!(
-        matches!(&err, SyncedError::Untrusted { id } if id == "acme"),
+        matches!(
+            &err,
+            SyncedError::Untrusted { id, configured: Some(listed) }
+                if id == "acme" && listed.as_str() == "acme"
+        ),
         "{err:?}"
     );
     assert_eq!(err.code(), Some("plugin-untrusted"));
+    assert!(
+        err.to_string().ends_with("`slopvac plugins trust acme`"),
+        "a listed plugin's refusal names its trust command: {err}"
+    );
+}
+
+/// A plugin that the config does not list but a listed plugin requires is refused when it has no
+/// trust, and the refusal names no trust command: the user did not ask for that plugin.
+#[test]
+fn an_untrusted_dependency_is_refused_without_naming_a_trust_command() {
+    let mut w = World::new();
+    let root = w.install(&Spec::new("app").requires("base").rules(&["alpha"]));
+    w.install(&Spec::new("base").rules(&["beta"]));
+    let tree = tree_hash_as(&root, slopvac_plugins::extract::ExecSource::Modes).unwrap();
+    let record = Recorded {
+        data: false,
+        ..Recorded::trusting("app", &root, tree)
+    };
+
+    let err = w.load_trusting(&["app"], &record).unwrap_err();
+
+    assert!(
+        matches!(&err, SyncedError::Untrusted { id, configured: None } if id == "base"),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), Some("plugin-untrusted"));
+    let text = err.to_string();
+    assert!(text.contains("base"), "{text}");
+    assert!(!text.contains("plugins trust"), "{text}");
 }
 
 /// A data plugin whose content hash is trusted at its installed root loads its rules.
@@ -1082,7 +1115,7 @@ fn untrusted_record(trust: &Trust, root: &Path) -> Recorded {
 
 fn refused_for_trust(err: &SyncedError, trust: &Trust) -> bool {
     match (err, trust) {
-        (SyncedError::Untrusted { id }, Trust::Untrusted)
+        (SyncedError::Untrusted { id, .. }, Trust::Untrusted)
         | (SyncedError::ChangedAfterTrust { id }, Trust::Changed) => id == "acme",
         _ => false,
     }
@@ -2081,7 +2114,7 @@ fn a_budget_refusal_renders_no_tree_path() {
 #[case::mismatch(SyncedError::ManifestMismatch { id: "a".into(), field: "id" }, Some("plugin-manifest-mismatch"))]
 #[case::cycle(SyncedError::RequiresCycle { cycle: vec!["a".into(), "a".into()] }, Some("plugin-requires-cycle"))]
 #[case::unmet(SyncedError::RequirementUnmet { id: "a".into(), needs: "b".into(), requirement: ">=1".into() }, Some("plugin-requirement-unmet"))]
-#[case::untrusted(SyncedError::Untrusted { id: "a".into() }, Some("plugin-untrusted"))]
+#[case::untrusted(SyncedError::Untrusted { id: "a".into(), configured: None }, Some("plugin-untrusted"))]
 #[case::no_trustable_launch(SyncedError::NoTrustableLaunch { id: "a".into() }, Some("plugin-untrusted"))]
 #[case::changed_after_trust(SyncedError::ChangedAfterTrust { id: "a".into() }, Some("plugin-hash-mismatch"))]
 #[case::trust_unchecked(SyncedError::TrustUnchecked { id: "a".into(), source: TrustQueryError::StoreUnreadable }, Some("plugins-store-failed"))]

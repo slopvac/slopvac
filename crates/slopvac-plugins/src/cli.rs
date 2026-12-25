@@ -611,7 +611,8 @@ impl<'a> Runner<'a> {
         code: &'static str,
     ) -> Result<(TrustGate, PluginSpec), String> {
         let mut gate = TrustGate::new(self.trust_store(), env.to_vec(), vec![vp.clone()])
-            .with_revocation_cache(self.revocations.clone());
+            .with_revocation_cache(self.revocations.clone())
+            .with_configured(self.configured.iter().map(|p| p.id.clone()));
         // The loader read the runtime from the manifest bytes its hash pass read. A request with
         // no Python form is refused here, where the managed launch is selected.
         let managed = vp.runtime.clone().map_err(|_| withheld(code))?;
@@ -659,6 +660,16 @@ impl<'a> Runner<'a> {
             .parse::<PackId>()
             .ok()
             .and_then(|pack_id| lock.get(&pack_id).cloned()))
+    }
+
+    /// The id of the plugin `id` when the config lists it, as the trust command of a refusal
+    /// names it. A plugin that only a listed plugin requires has none.
+    #[must_use]
+    pub fn configured_id(&self, id: &str) -> Option<&PackId> {
+        self.configured
+            .iter()
+            .map(|p| &p.id)
+            .find(|p| p.as_str() == id)
     }
 
     /// Whether a run loads the plugin `id`: the config lists it, or a plugin that a run loads

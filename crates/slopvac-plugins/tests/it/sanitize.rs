@@ -27,7 +27,7 @@ fn cases() -> Vec<(&'static str, String)> {
     let h = || HOSTILE.to_owned();
     let io = || std::io::Error::other("io");
     vec![
-        ("Untrusted", PluginError::Untrusted(h()).to_string()),
+        ("Untrusted", PluginError::Untrusted(h().into()).to_string()),
         ("HashMismatch", PluginError::HashMismatch(h()).to_string()),
         (
             "Timeout",

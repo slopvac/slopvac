@@ -1560,6 +1560,7 @@ plugins-host-stderr-cap text
 plugins-host-stderr-line-withheld text
 plugins-host-stderr-tail text
 plugins-host-stdout-cap text
+plugins-host-trust-command text
 plugins-host-unknown text
 plugins-host-unsolicited-cap text
 plugins-host-wall-clock-cap text
