@@ -683,17 +683,35 @@ fn a_sentence_rule_matches_a_later_sentence_of_an_mdx_cell_at_its_exact_position
 }
 
 /// Each cell of a standalone HTML table is a sentence unit, as a Markdown or MDX cell is
-/// (bead slopvac-8l4.24.68): a sentence never runs across adjacent cells on one line.
-#[test]
-fn standalone_html_cells_on_one_line_are_separate_sentences() {
+/// (bead slopvac-8l4.24.68): a sentence never runs across adjacent cells on one line, whatever
+/// the cells hold and however deep the table sits.
+#[rstest]
+#[case::text_cells("<table><tr><td>No period</td><td>Next one.</td></tr></table>\n")]
+#[case::heading_cells(
+    "<table><tr><td><h2>No period</h2></td><td><h2>Next one.</h2></td></tr></table>\n"
+)]
+// The inner cell is row 0, column 0, as the outer one is.
+#[case::nested_cell(
+    "<table><tr><td>No period<table><tr><td>Next one.</td></tr></table></td></tr></table>\n"
+)]
+#[case::nested_cells_side_by_side(
+    "<table><tr><td><table><tr><td>No period</td></tr></table></td>\
+     <td><table><tr><td>Next one.</td></tr></table></td></tr></table>\n"
+)]
+fn standalone_html_cells_on_one_line_are_separate_sentences(#[case] source: &str) {
     let e = engine(&[rule(
         "second",
         &json!({"kind": "pattern", "pattern": r"^Next one"}),
         &json!({"scope": "sentence"}),
     )]);
-    let source = "<table><tr><td>No period</td><td>Next one.</td></tr></table>\n";
     let doc = e.lint(&Input::html("a.html", source)).unwrap();
-    assert_eq!(matched(&doc), ["Next one"]);
+    let at = source.find("Next one").unwrap();
+    let found: Vec<_> = doc
+        .findings
+        .iter()
+        .filter_map(|f| f.extent().map(|x| (x.span.start(), x.span.end())))
+        .collect();
+    assert_eq!(found, [(at, at + "Next one".len())]);
 }
 
 #[test]

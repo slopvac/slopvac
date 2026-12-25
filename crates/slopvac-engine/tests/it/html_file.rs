@@ -203,6 +203,9 @@ fn a_tag_adds_a_space_only_between_two_non_space_characters(
 #[case::text_after_a_row("<table><tr><td>one</td></tr>two</table>\n", vec![])]
 // The source reads `one cell two`, so the two words are not next to each other.
 #[case::text_around_a_row("<table>one<tr><td>cell</td></tr>two</table>\n", vec![])]
+// An empty cell holds no text, but it sits between the two words all the same.
+#[case::text_around_an_empty_cell("<table>one<tr><td></td></tr>two</table>\n", vec![])]
+#[case::text_around_an_unclosed_empty_cell("<table>one<tr><td></tr>two</table>\n", vec![])]
 fn text_moved_out_of_a_table_does_not_join_a_cell(
     #[case] html: &str,
     #[case] want: Vec<(usize, usize)>,
