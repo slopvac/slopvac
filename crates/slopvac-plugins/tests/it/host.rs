@@ -2056,14 +2056,18 @@ fn a_frame_held_before_its_first_write_sends_no_byte_after_a_breach() {
     let (held_tx, held_rx) = crossbeam_channel::bounded::<()>(0);
     let (release_tx, release_rx) = crossbeam_channel::bounded::<()>(0);
     let hold = Arc::clone(&armed);
+    let counted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let start = Arc::clone(&counted);
+    // The writer is one thread: it takes a frame only after the last write of the one before,
+    // so arming the count as it takes the held frame counts that frame's writes alone.
     c.write_hook = Some(ReadHook::new(move |_| {
         if hold.swap(false, AtomicOrdering::SeqCst) {
+            start.store(true, AtomicOrdering::SeqCst);
             held_tx.send(()).unwrap();
             release_rx.recv().unwrap();
         }
     }));
     let count = Arc::clone(&written);
-    let counted = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let after = Arc::clone(&counted);
     c.written_hook = Some(ReadHook::new(move |n| {
         if after.load(AtomicOrdering::SeqCst) {
@@ -2073,7 +2077,6 @@ fn a_frame_held_before_its_first_write_sends_no_byte_after_a_breach() {
     let live = Arc::new(Plugin::start(&spec("ok"), &c, &Allow).unwrap());
     assert!(live.tag("main", &docs(1)).is_ok(), "within the budget");
     armed.store(true, AtomicOrdering::SeqCst);
-    counted.store(true, AtomicOrdering::SeqCst);
 
     let caller = {
         let live = Arc::clone(&live);
