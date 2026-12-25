@@ -560,7 +560,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])(?!\\s*\\()",
+        "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])(?!\\s*\\((?!\\s*see\\b)[^()\\n]*?(?:,|\\bor\\b|\\band\\b)[^()\\n]*\\))",
         "ignore_case": true
       },
       "exceptions": [
@@ -598,6 +598,10 @@
         {
           "bad": "The full format falls back to a pretty row in some cases.",
           "good": "The full format falls back to a pretty row in some cases (wide lines, odd characters)."
+        },
+        {
+          "bad": "The fallback runs in some cases (see the logs).",
+          "good": "The fallback runs when the cache is cold. The logs name each run."
         }
       ],
       "fix": "Delete the hedging verbs and the quantifier, then name what changes.",

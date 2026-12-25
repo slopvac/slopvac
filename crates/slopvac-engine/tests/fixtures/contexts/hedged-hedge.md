@@ -41,3 +41,63 @@ The full format falls back to a pretty row in some cases (wide lines, odd charac
 
 <!-- fires: tp, one hedge that names no case -->
 The full format falls back to a pretty row in some cases.
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+The fallback runs in some cases (see the logs).
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+In some cases the retry hides the error.
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+It fails in certain cases (rare).
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+The cache misses in many cases (see #12).
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+It stalls in most cases (for now).
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+The row wraps in some cases (wide lines).
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+It warns in some cases (
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+The check skips in some cases (the logs say why). It also retries, and logs.
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+It drops a row in some cases (see the docs; the issue).
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+The fallback runs in some cases (see the logs and the trace).
+
+<!-- fires: tp, a bracket that lists no cases leaves the hedge unnamed -->
+The fallback runs in some cases (see the logs, the trace).
+
+<!-- silent: fp, a bracket that lists two or more cases names them -->
+It fails in certain cases (empty input or a closed pipe).
+
+<!-- silent: fp, a bracket that lists two or more cases names them -->
+The cache misses in many cases (cold start and eviction).
+
+<!-- silent: fp, a bracket that lists two or more cases names them -->
+It stalls in most cases (slow disks, full queues, lost locks).
+
+<!-- silent: fp, a bracket that lists two or more cases names them -->
+The row wraps in some cases ( wide lines, tabs ).
+
+<!-- silent: fp, a bracket that lists two or more cases names them -->
+It retries in some case (timeouts, resets).
+
+<!-- silent: fp, a bracket that lists two or more cases names them -->
+The parser warns in some cases (tabs, CRs or a BOM).
+
+<!-- silent: fp, a bracket that lists two or more cases names them -->
+The check skips in some cases (a draft, a fork).
+
+<!-- silent: fp, a bracket that lists two or more cases names them -->
+It falls back in certain cases (no TTY or NO_COLOR).
+
+<!-- silent: fp, a bracket that lists two or more cases names them -->
+The import stops in many cases (a bad row, a lock).
