@@ -42,6 +42,9 @@ jobs:
     environment: release-app
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      # The release PR's branch, empty when this run opened or updated none.
+      pr-branch: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
     steps:
       # No `if`: a missing variable or key fails the mint, and the job, instead of
       # degrading to GITHUB_TOKEN.
@@ -65,3 +68,57 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  # A release bumps plugins/terms, which changes the trust pin the prose gate reads
+  # (.slopvac/ci-trust.txt, scripts/ci/terms_trust.py). Regenerate it on the release branch, so
+  # the release PR does not wait for a hand edit. The token reaches the checkout and the push
+  # only, never the build.
+  trust-pin:
+    needs: release-please
+    if: needs.release-please.outputs.pr-branch != ''
+    environment: release-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Mint release-app token
+        id: app-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Check out the release branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.release-please.outputs.pr-branch }}
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      - name: Install the Rust toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Fetch the crates
+        run: cargo fetch --locked
+
+      - name: Regenerate the trust pin
+        run: python3 scripts/ci/terms_trust.py
+
+      - name: Commit the pin when it changed
+        env:
+          TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ needs.release-please.outputs.pr-branch }}
+          REPO: ${{ github.repository }}
+        run: |
+          if git diff --quiet -- .slopvac/ci-trust.txt .slopvac/plugins.lock; then
+            echo "The trust pin is current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .slopvac/ci-trust.txt .slopvac/plugins.lock
+          git commit -m "chore: regenerate the terms trust pin"
+          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c "http.extraheader=Authorization: basic ${auth}" \
+            push "https://github.com/${REPO}.git" "HEAD:refs/heads/${BRANCH}"
