@@ -760,14 +760,15 @@ impl EngineLinter {
             // and is asked first: a nested config cannot undo it.
             // An enclosing config that fails to load adds no `exclude`, as lint skips it; the
             // nearest one that fails stops the comparison.
-            let mut enclosing = match &dir {
-                Some(dir) => enclosing_config_dirs(&base, dir, home, &configs),
-                None => Vec::new(),
-            };
-            if !capped_by_home(&path, &base, home) {
-                let all = above_dirs(&bounds, home, &mut above, &mut configs, &mut budget)?;
-                enclosing.extend(all.iter().filter(|d| Some(*d) != dir.as_ref()).cloned());
-            }
+            let enclosing = self.enclosing_dirs(
+                &path,
+                &base,
+                dir.as_ref(),
+                &bounds,
+                &mut above,
+                &mut configs,
+                &mut budget,
+            )?;
             let mut layers = Layers::new(&bounds, &mut budget);
             let roles = [(enclosing.as_slice(), false), (dir.as_slice(), true)];
             if self.excluded(
@@ -801,6 +802,34 @@ impl EngineLinter {
             &mut Layers::new(&bounds, &mut budget),
         )?;
         self.lint_groups(&base, &docs, settings, &replaced, budget)
+    }
+
+    /// The directories of the configs that enclose the config at `dir`, nearest first, plus
+    /// those above the migration root unless `home` caps the document at `path` below them.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the run state that lint_in threads through every config read"
+    )]
+    fn enclosing_dirs(
+        &self,
+        path: &Path,
+        base: &Path,
+        dir: Option<&PathBuf>,
+        bounds: &Bounds,
+        above: &mut Above,
+        configs: &mut HashMap<PathBuf, String>,
+        budget: &mut Budget,
+    ) -> Result<Vec<PathBuf>, Error> {
+        let home = self.home.as_deref();
+        let mut enclosing = match dir {
+            Some(dir) => enclosing_config_dirs(base, dir, home, configs),
+            None => Vec::new(),
+        };
+        if !capped_by_home(path, base, home) {
+            let all = above_dirs(bounds, home, above, configs, budget)?;
+            enclosing.extend(all.iter().filter(|d| Some(*d) != dir).cloned());
+        }
+        Ok(enclosing)
     }
 
     /// Whether the `exclude` of a config in `roles` leaves out the document at `path`. Each
