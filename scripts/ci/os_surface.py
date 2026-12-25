@@ -183,9 +183,9 @@ EVERY_LEG = (
 # Known inputs of the selected tests that live outside their crates: a path prefix and the
 # packages whose tests read it. Only a leg that tests one of those packages runs.
 INPUTS = {
-    # core_rules reads both (crates/slopvac-rules/tests/core_rules.rs).
+    # core_rules reads both (crates/slopvac-rules/tests/core_rules.rs): the recorded 2.x rule YAML.
     "docs/contract/compat/removed-rules.toml": ("slopvac-rules",),
-    "packages/slopvac-lint/src/slopvac/rules": ("slopvac-rules",),
+    "tests/fixtures/rules-2x": ("slopvac-rules",),
     # The SDK tests of slopvac-plugins run the Python setup step (.config/nextest.toml), which
     # builds this crate (packages/slopvac-plugin/pyproject.toml).
     "crates/slopvac-plugin-py/": ("slopvac-plugins",),

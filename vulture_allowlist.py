@@ -1,9 +1,8 @@
 """Vulture allowlist: names that look unused to a static scan but are used.
 
-Run: uvx vulture==2.16 --min-confidence 100 --exclude packages/slopvac-lint packages tests scripts evals vulture_allowlist.py
+Run: uvx vulture==2.16 --min-confidence 100 packages tests scripts evals vulture_allowlist.py
 Each line names one false positive and gives the reason. Names are matched
-repository-wide, so list only names that are fixtures. packages/slopvac-lint is frozen
-and hash-pinned, so the scan excludes it.
+repository-wide, so list only names that are fixtures.
 """
 
 # ruff: noqa: B018

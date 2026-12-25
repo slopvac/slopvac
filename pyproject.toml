@@ -7,7 +7,12 @@ requires-python = ">=3.11"
 # build, so only `uv sync --all-packages` installs it (the SDK pytest lane, the SDK
 # conformance test). The repository's tools import its pure-Python parts from
 # packages/slopvac-plugin/src (pytest `pythonpath` below) and need only these two extras.
-dependencies = ["slopvac", "jsonschema>=4.18", "pydantic>=2.5,<3"]
+dependencies = [
+  "jsonschema>=4.18",
+  "pydantic>=2.5,<3",
+  "pathspec>=0.12",
+  "pyyaml>=6.0",
+]
 
 [project.optional-dependencies]
 dev = [
@@ -29,25 +34,23 @@ dev = [
 package = false
 
 [tool.uv.sources]
-slopvac = { workspace = true }
 slopvac-plugin = { workspace = true }
 
 [tool.uv.workspace]
-members = ["packages/slopvac-lint", "packages/slopvac-plugin"]
+members = ["packages/slopvac-plugin"]
 
 [tool.pytest.ini_options]
-# `packages/slopvac-lint` is the 2.x package; its suite runs once with its own config
-# (`pytest packages/slopvac-lint`), so a bare root run leaves it out.
 testpaths = ["packages/slopvac-plugin/tests", "tests"]
-# Recurring runs leave out the one-time 2.x checks and the landing page's real-binary tests.
-# `-m pre30_2x` on the command line replaces this filter and selects them. The release gate's
+# Recurring runs leave out the landing page's real-binary tests. The release gate's
 # `landing-real` item runs `-m landing_real`. That item runs in the release-gate workflow: on
 # release calls and on pull requests that change the gate's files.
-addopts = "-q -m 'not pre30_2x and not landing_real'"
+addopts = "-q -m 'not landing_real'"
+# pathspec 1.x deprecates the `gitwildmatch` factory that the recorded 2.x override globs
+# were written against (tests/contract/preserve_expansion.py).
+filterwarnings = ["ignore:.*gitwildmatch.*:DeprecationWarning"]
 markers = [
   "compat(*row_ids): proves the named preserve rows of docs/contract/compat/matrix.md (the Python tag; Rust tests use `/// Compat:`)",
   "conformance(*row_ids): proves the named row of docs/contract/policies.md section 4 (the Python tag; Rust tests use `/// Conformance:`). The release gate runs these tests and fails on a skip",
-  "pre30_2x: compares against the 2.x reference; runs once before 3.0 GA, not in recurring CI",
   "landing_real: builds the landing page with cargo and a real run of the landing scenario; the release gate's `landing-real` item runs it (release calls and pull requests that change the gate's files)",
 ]
 pythonpath = [".", "packages/slopvac-plugin/src"]
@@ -56,15 +59,6 @@ pythonpath = [".", "packages/slopvac-plugin/src"]
 # The Python SDK's API reference: `pdoc` renders it from the package's docstrings and stubs
 # into the docs site (scripts/docs/python_api.sh). Only the docs build installs it.
 docs = ["pdoc==16.0.0"]
-profile = [
-  "line-profiler>=5.1.0",
-  "memray>=1.20.0",
-  "py-spy>=0.4.2",
-  "pyinstrument>=5.1.3",
-  "scalene>=2.3.0",
-  "tuna>=0.5.15",
-  "viztracer>=1.1.1",
-]
 
 # Pyright reads the uv environment (`uv sync --extra dev`) and resolves the docs build
 # scripts that the docs tests import by path.
@@ -78,8 +72,7 @@ extraPaths = ["scripts/docs", "scripts", "scripts/ci", "scripts/release"]
 # packages/slopvac-plugin/pyproject.toml says the same for a run from that package.
 stubPath = "packages/slopvac-plugin/src"
 
-# Ruff for the repo-root Python: tests/, scripts/ and evals/. packages/slopvac-lint has
-# its own [tool.ruff] and ruff uses the nearest config, so that package is unaffected.
+# Ruff for the repo-root Python: tests/, scripts/ and evals/.
 # CI, the prek hook and the quick lint all pin the same ruff version.
 [tool.ruff]
 line-length = 90

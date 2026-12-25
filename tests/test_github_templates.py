@@ -25,7 +25,7 @@ CARGO_CHECKS = [
     "prek run --all-files",
 ]
 LAUNCHERS_2X = [
-    "uvx --from ./packages/slopvac-lint",
+    "uvx --from ./packages/",
     "uvx --from slopvac@latest",
     "slopvac@latest",
 ]

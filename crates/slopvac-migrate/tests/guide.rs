@@ -224,45 +224,6 @@ fn action_notice_gives_the_pin_advice() {
     );
 }
 
-/// The paragraph that starts with `lead` in a repository file.
-fn paragraph_in(path: &str, lead: &str) -> String {
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // A Windows checkout may convert the committed file to CRLF.
-    let text = fs::read_to_string(root.join(path))
-        .unwrap_or_else(|e| panic!("read {path}: {e}"))
-        .replace("\r\n", "\n");
-    let para = text
-        .split("\n\n")
-        .find(|p| p.trim_start_matches("> ").starts_with(lead))
-        .unwrap_or_else(|| panic!("{path} has no paragraph starting {lead:?}"));
-    para.replace("\n> ", " ").replace('\n', " ")
-}
-
-/// The warning that the README must repeat. The
-/// guide's bullets carry the same claims in the same words.
-const ACTION_WARNING_CLAIMS: [&str; 6] = [
-    "A 2.x root Action with an empty `version` and an empty `source` can resolve to 3.0.0 once it is published to PyPI.",
-    "3.0 removes `--no-vale`, `--profile` and `--rules-dir`, and refuses each with exit 2.",
-    "`--no-vale` when `vale` is false (v2.1.0 and later)",
-    "`--profile` when `profile` is nonempty",
-    "`--rules-dir` when `rules-dir` is nonempty",
-    "To stay on 2.x, set `version: 2.18.1` and leave `source` empty.",
-];
-
-#[test]
-fn package_readme_warns_unpinned_2x_action_users() {
-    let para = paragraph_in(
-        "packages/slopvac-lint/README.md",
-        "Old Action tags are immutable",
-    );
-    for claim in ACTION_WARNING_CLAIMS {
-        assert!(
-            para.contains(claim),
-            "README warning lacks {claim:?}: {para}"
-        );
-    }
-}
-
 /// Codes in the migrate error catalog that the command cannot print, each with its reason.
 const NOT_PRINTED: [(&str, &str); 1] = [(
     "migrate-rename-table",

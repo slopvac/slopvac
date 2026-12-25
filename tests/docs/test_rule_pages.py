@@ -198,6 +198,10 @@ _REPO_PATH = re.compile(
 _FILE_NAME = re.compile(r"(?<![\w/-])[\w-]*\.?[\w-]+\.(?:md|json|ya?ml|toml|py|rs|ini|sh)\b")
 
 
+# 2.x documents that the notes name and that now live only at the `v2.18.1` tag.
+RETIRED_2X_DOCS = frozenset({"metrics.md"})
+
+
 def _stale_pointers(note: str, tracked: set[str]) -> list[str]:
     """Repository paths and file names that ``note`` names and this branch lacks.
 
@@ -213,6 +217,8 @@ def _stale_pointers(note: str, tracked: set[str]) -> list[str]:
         if "retired" in text[max(0, match.start() - 24) : match.start()]:
             continue
         name = match.group(0)
+        if name in RETIRED_2X_DOCS:
+            continue
         if name not in tracked:
             missing.append(name)
     return missing
