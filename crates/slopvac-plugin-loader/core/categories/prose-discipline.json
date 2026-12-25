@@ -554,13 +554,13 @@
       "id": "hedged-hedge",
       "name": "One hedge or none",
       "message": "hedged hedge: {match} -- a claim that cannot be wrong says nothing. Keep at most one hedge, or state what changes.",
-      "what": "Flags a hedge wrapped around a vague quantifier, and `in some cases` that does not name the cases in a bracketed list.",
+      "what": "Flags a hedge wrapped around a vague quantifier, and `in some cases` unless a bracket that opens with `e.g.`, `such as`, `when` or `if` names the cases.",
       "why": "A modal wrapped around a vague quantifier (`may help reduce some of the`) hedges twice. The claim cannot be wrong and so tells the reader nothing.",
       "severity": "warning",
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])(?!\\s*\\((?!\\s*see\\b)[^()\\n]*?(?:,|\\bor\\b|\\band\\b)[^()\\n]*\\))",
+        "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])(?!\\s*\\(\\s*(?:e\\.g\\.|i\\.e\\.|(?:for\\s+example|for\\s+instance|such\\s+as|namely|when|where|if)\\b)[^()\\n]*\\))",
         "ignore_case": true
       },
       "exceptions": [
@@ -597,7 +597,7 @@
         },
         {
           "bad": "The full format falls back to a pretty row in some cases.",
-          "good": "The full format falls back to a pretty row in some cases (wide lines, odd characters)."
+          "good": "The full format falls back to a pretty row in some cases (e.g. wide lines, odd characters)."
         },
         {
           "bad": "The fallback runs in some cases (see the logs).",
