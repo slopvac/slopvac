@@ -18,7 +18,8 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use slopvac_model::x_extensions;
 use slopvac_plugins::lock::{LockError, Lockfile, PackKind};
-use slopvac_plugins::sign::PublicKey;
+use slopvac_plugins::oci::valid_registry;
+use slopvac_plugins::sign::{PinScope, PublicKey};
 use slopvac_plugins::sync::{PackState, Store, status};
 use slopvac_plugins::trust::{MAX_STORE_FILE_BYTES, parse_store};
 
@@ -439,6 +440,12 @@ struct Packs {
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions)]
 struct PinnedKey {
+    /// The registry host the key is pinned for, in ASCII lowercase, with a port other than 443
+    /// when the pin names one. Pins are scoped by registry host and namespace (trust store
+    /// version 2). Doctor reports a store that holds any other text as unreadable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("pattern" = r"^[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?(?![\s\S])"))]
+    registry: Option<String>,
     /// The pinned namespace, in the plugin id pattern. Doctor reports a store that holds any
     /// other text as unreadable.
     #[schemars(extend("pattern" = r"^[a-z][a-z0-9-]{0,63}(?![\s\S])"))]
@@ -671,15 +678,20 @@ fn trust_report(state_dir: Option<&Path>) -> Trust {
             return invalid_pin();
         };
         let fingerprint = key.fingerprint();
-        if fingerprint != p.fingerprint || !is_namespace(&p.namespace) {
+        let registry = PinScope::new(&p.registry, &p.namespace)
+            .registry()
+            .to_owned();
+        if fingerprint != p.fingerprint || !is_namespace(&p.namespace) || !valid_registry(&registry)
+        {
             return invalid_pin();
         }
         pinned.push(PinnedKey {
+            registry: Some(registry),
             namespace: p.namespace,
             fingerprint,
         });
     }
-    pinned.sort_by(|a, b| a.namespace.cmp(&b.namespace));
+    pinned.sort_by(|a, b| (&a.registry, &a.namespace).cmp(&(&b.registry, &b.namespace)));
     Trust {
         status: "ok",
         error: None,

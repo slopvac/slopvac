@@ -6,6 +6,7 @@
 "config-status-unknown.json" = "/config/sources/0/status"
 "plugin-state-unknown.json" = "/plugins/items/0/state"
 "fingerprint-not-hex.json" = "/trust/pinned_keys/0/fingerprint"
+"pin-registry-not-host.json" = "/trust/pinned_keys/0/registry"
 "update-disabled-by-unknown.json" = "/update/disabled_by"
 "offline-source-repeated.json" = "/offline/sources"
 "directory-missing-source.json" = "/directories/cache"

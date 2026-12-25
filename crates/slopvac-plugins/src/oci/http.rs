@@ -415,7 +415,10 @@ impl Transport {
     }
 
     /// A transport with the test settings of `net`.
-    #[expect(clippy::expect_used, reason = "test-only transport; a bad proxy URL is a test bug")]
+    #[expect(
+        clippy::expect_used,
+        reason = "test-only transport; a bad proxy URL is a test bug"
+    )]
     pub(crate) fn with_test_net(
         allow_loopback_http: bool,
         timeouts: Timeouts,

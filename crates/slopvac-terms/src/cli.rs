@@ -503,7 +503,10 @@ fn cmd_suggest(
     Ok(0)
 }
 
-#[expect(clippy::expect_used, reason = "the clap value_parser restricts `--from`")]
+#[expect(
+    clippy::expect_used,
+    reason = "the clap value_parser restricts `--from`"
+)]
 fn cmd_import(
     m: &ArgMatches,
     cwd: &Path,

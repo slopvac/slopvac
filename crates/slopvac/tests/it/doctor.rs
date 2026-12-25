@@ -761,6 +761,7 @@ fn trust_reports_counts_and_fingerprints_but_never_keys() {
     assert_eq!(doc["trust"]["status"], "ok");
     assert_eq!(doc["trust"]["trusted_plugins"], 1);
     let pin = &doc["trust"]["pinned_keys"][0];
+    assert_eq!(pin["registry"], "ghcr.io");
     assert_eq!(pin["namespace"], "acme");
     assert_eq!(pin["fingerprint"].as_str().unwrap().len(), 64);
     assert!(
@@ -1105,6 +1106,11 @@ fn stored_trust_text_is_validated_before_it_is_printed() {
             "an overlong namespace",
             pin(&"a".repeat(65), &real, &good_key),
         ),
+        ("a registry that is not a host", {
+            let mut p = pin("acme", &real, &good_key);
+            p["registry"] = json!(format!("evil.example/{LEAK}\u{1b}[31m"));
+            p
+        }),
     ];
     for (what, bad) in cases {
         let w = World::new();
@@ -1135,7 +1141,7 @@ fn stored_trust_text_is_validated_before_it_is_printed() {
     assert_eq!(code, 0);
     assert_eq!(
         doc["trust"]["pinned_keys"],
-        json!([{"namespace": "acme", "fingerprint": real}])
+        json!([{"registry": "ghcr.io", "namespace": "acme", "fingerprint": real}])
     );
 }
 

@@ -215,7 +215,10 @@ pub fn usage() -> String {
     .to_string()
 }
 
-#[expect(clippy::print_stderr, reason = "process entry point reports to the terminal")]
+#[expect(
+    clippy::print_stderr,
+    reason = "process entry point reports to the terminal"
+)]
 fn usage_failure(msg: &str) -> ! {
     eprintln!(
         "{}",
@@ -227,7 +230,10 @@ fn usage_failure(msg: &str) -> ! {
     std::process::exit(2)
 }
 
-#[expect(clippy::print_stderr, reason = "process entry point reports to the terminal")]
+#[expect(
+    clippy::print_stderr,
+    reason = "process entry point reports to the terminal"
+)]
 fn fail(msg: &str) -> ! {
     eprintln!(
         "{}",
