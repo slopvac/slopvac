@@ -920,8 +920,21 @@ mod accuracy {
 
         #[test]
         fn a_recall_gain_beyond_the_noise_makes_the_baseline_stale() {
-            let result = decide(&baseline(card(10, 40)), &run(card(40, 40)));
-            assert!(result.is_err());
+            let why = decide(&baseline(card(10, 40)), &run(card(40, 40))).unwrap_err();
+            let stale = "the baseline recorded at abc is stale: 1 rate(s) moved beyond the noise";
+            assert!(why.starts_with(stale), "{why}");
+            assert!(why.contains("core/r"), "{why}");
+        }
+
+        /// Recall of none or all of the cases, unchanged, is neither a regression nor stale.
+        #[test]
+        fn an_unchanged_run_at_none_or_all_hits_passes() {
+            for n in [10, 12, 40] {
+                for hits in [0, n] {
+                    let result = decide(&baseline(card(hits, n)), &run(card(hits, n)));
+                    assert_eq!(result.map(|r| r.gated), Ok(1), "{hits}/{n}");
+                }
+            }
         }
 
         #[test]

@@ -68,17 +68,23 @@ pub(super) struct Scorecard {
 }
 
 /// Wilson score interval for `hits` out of `n`; `None` when `n` is 0.
+///
+/// The interval of none is exactly 0 at the bottom and of all is exactly 1 at the top:
+/// computed, those bounds can miss by a rounding error and mark an unchanged rate as moved.
 pub(super) fn wilson(hits: u64, n: u64) -> Option<(f64, f64)> {
     if n == 0 {
         return None;
     }
+    let (none, all) = (hits == 0, hits == n);
     let n = float(n);
     let p = float(hits) / n;
     let z2 = Z95 * Z95;
     let denom = 1.0 + z2 / n;
     let centre = (p + z2 / (2.0 * n)) / denom;
     let half = Z95 * (p * (1.0 - p) / n + z2 / (4.0 * n * n)).sqrt() / denom;
-    Some(((centre - half).max(0.0), (centre + half).min(1.0)))
+    let low = if none { 0.0 } else { (centre - half).max(0.0) };
+    let high = if all { 1.0 } else { (centre + half).min(1.0) };
+    Some((low, high))
 }
 
 fn expected_human(was_findings: u64, words_then: u64, words_now: u64) -> f64 {
@@ -497,6 +503,35 @@ mod tests {
         let (l, h) = wilson(hits, n).unwrap();
         assert!((l - low).abs() < 1e-3, "low {l} vs {low}");
         assert!((h - high).abs() < 1e-3, "high {h} vs {high}");
+    }
+
+    /// None and all hits sit on the edge of the unit interval; computed bounds there can
+    /// miss it by a rounding error, which would mark an unchanged 0/12 or 10/10 as moved.
+    #[test]
+    fn wilson_bounds_are_exact_at_none_and_all_hits() {
+        for n in MIN_N..=200 {
+            assert_eq!(wilson(0, n).map(|(low, _)| low), Some(0.0), "0/{n}");
+            assert_eq!(wilson(n, n).map(|(_, high)| high), Some(1.0), "{n}/{n}");
+        }
+    }
+
+    #[test]
+    fn identical_cards_at_none_and_all_hits_neither_regress_nor_go_stale() {
+        let positives = BTreeMap::from([("core:a.b".to_owned(), MIN_POSITIVES)]);
+        for n in MIN_N..=200 {
+            for hits in [0, n] {
+                let edge = RuleCard {
+                    recall: Some(counts(hits, n)),
+                    control_fpr: Some(counts(hits, n)),
+                    precision: Some(counts(hits, n)),
+                    human_findings: 0,
+                };
+                let card = scorecard(0, &[("core:a.b", edge)]);
+                let result = compare(&card, &card, &positives);
+                let moved = (result.regressions.len(), result.stale.len());
+                assert_eq!(moved, (0, 0), "{hits}/{n}: {result:?}");
+            }
+        }
     }
 
     #[test]
