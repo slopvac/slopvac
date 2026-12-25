@@ -1207,8 +1207,13 @@ def _apply_fix_override(category_id: str, source: dict, rule: dict) -> dict:
     return {**rule, "fix": override[1]}
 
 
-def convert_category(category: dict) -> dict:
-    """One 2.x category mapping to a v3 category instance, with its 3.x-only rules last."""
+def convert_category(category: dict, *, core: bool = True) -> dict:
+    """One 2.x category mapping to a v3 category instance.
+
+    With ``core`` (the repository's own 2.x catalogue), the category's 3.x-only rules
+    from ``v3_added_rules.json`` follow its 2.x rules. A ``--rules-dir`` of house rules
+    gets none of them.
+    """
     if not CATEGORY_ID.fullmatch(str(category.get("id", ""))):
         raise ConversionError(f"invalid category id {category.get('id')!r}")
     out: dict = {
@@ -1233,7 +1238,8 @@ def convert_category(category: dict) -> dict:
         for r in category["rules"]
         if f"{category['id']}.{r['id']}" not in REMOVED_RULES
     ]
-    out["rules"] += added_rules(category["id"], {r["id"] for r in category["rules"]})
+    if core:
+        out["rules"] += added_rules(category["id"], {r["id"] for r in category["rules"]})
     return out
 
 
@@ -1334,11 +1340,18 @@ def added_in_3(categories: list[dict]) -> list[dict]:
     ]
 
 
+def is_core_catalogue(rules_dir: Path) -> bool:
+    """Whether ``rules_dir`` is the repository's 2.x catalogue, which the additions extend."""
+    return rules_dir.resolve() == DEFAULT_RULES_DIR.resolve()
+
+
 def convert_dir(rules_dir: Path) -> list[dict]:
     categories = load_categories(rules_dir)
     categories = [*categories, *added_in_3(categories)]
-    check_added_categories(categories)
-    return [convert_category(c) for c in categories]
+    core = is_core_catalogue(rules_dir)
+    if core:
+        check_added_categories(categories)
+    return [convert_category(c, core=core) for c in categories]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1352,14 +1365,16 @@ def main(argv: list[str] | None = None) -> int:
     categories = [*categories, *added_in_3(categories)]
     tiers: dict[str, dict[str, str]] = {}
     converted_all: list[dict] = []
-    try:
-        check_added_categories(categories)
-    except ConversionError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+    core = is_core_catalogue(args.rules_dir)
+    if core:
+        try:
+            check_added_categories(categories)
+        except ConversionError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 1
     for category in categories:
         try:
-            converted_all.append(convert_category(category))
+            converted_all.append(convert_category(category, core=core))
         except ConversionError as exc:
             print(f"error: {category.get('id')}: {exc}", file=sys.stderr)
             return 1

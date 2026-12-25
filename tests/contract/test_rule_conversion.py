@@ -365,7 +365,7 @@ def test_category_conversion_keeps_budgets_weight_and_genres() -> None:
 
 @pytest.mark.parametrize("bad", ["../evil", "a/b", "Upper", "", "..", "x\\y"])
 def test_category_id_is_validated_before_any_path_is_built(
-    bad: str, tmp_path: Path
+    bad: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     rules_dir = tmp_path / "rules"
     rules_dir.mkdir()
@@ -374,10 +374,43 @@ def test_category_id_is_validated_before_any_path_is_built(
     )
     out = tmp_path / "out"
     assert convert.main([str(out), "--rules-dir", str(rules_dir)]) == 1
+    assert "invalid category id" in capsys.readouterr().err
     assert [p for p in tmp_path.rglob("*.json")] == []
 
 
-def test_an_invalid_category_after_a_valid_one_writes_nothing(tmp_path: Path) -> None:
+def test_a_rules_dir_without_the_core_categories_converts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir()
+    (rules_dir / "a.yml").write_text(
+        "id: cat-one\ntitle: t\ndescription: d\nrules: []\n", encoding="utf-8"
+    )
+    out = tmp_path / "out"
+    assert convert.main([str(out), "--rules-dir", str(rules_dir)]) == 0, (
+        capsys.readouterr().err
+    )
+    assert sorted(p.name for p in out.iterdir()) == ["cat-one.json"]
+    written = json.loads((out / "cat-one.json").read_text(encoding="utf-8"))
+    assert (written["id"], written["rules"]) == ("cat-one", [])
+    assert [c["id"] for c in convert.convert_dir(rules_dir)] == ["cat-one"]
+
+
+def test_a_rules_dir_category_named_like_a_core_one_gets_no_added_rule(
+    tmp_path: Path,
+) -> None:
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir()
+    (rules_dir / "a.yml").write_text(
+        "id: docs-discipline\ntitle: t\ndescription: d\nrules: []\n", encoding="utf-8"
+    )
+    (converted,) = convert.convert_dir(rules_dir)
+    assert converted["rules"] == []
+
+
+def test_an_invalid_category_after_a_valid_one_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     rules_dir = tmp_path / "rules"
     rules_dir.mkdir()
     (rules_dir / "a.yml").write_text(
@@ -392,6 +425,7 @@ def test_an_invalid_category_after_a_valid_one_writes_nothing(tmp_path: Path) ->
         convert.main([str(out), "--rules-dir", str(rules_dir), "--tiers-out", str(tiers)])
         == 1
     )
+    assert "error: Bad: invalid category id 'Bad'" in capsys.readouterr().err
     assert list(tmp_path.rglob("*.json")) == []
 
 
@@ -891,6 +925,27 @@ def test_an_added_rule_with_the_id_of_a_2x_rule_fails(
     _added(monkeypatch, ADDED_SOURCE)
     with pytest.raises(convert.ConversionError, match="id of a 2.x rule"):
         convert.added_rules("cat", {"rule-b"})
+
+
+def test_an_added_rule_in_an_unknown_category_fails_the_core_conversion(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rules_dir = tmp_path / "rules"
+    rules_dir.mkdir()
+    (rules_dir / "a.yml").write_text(
+        "id: cat\ntitle: t\ndescription: d\nrules: []\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(convert, "DEFAULT_RULES_DIR", rules_dir)
+    _added(monkeypatch, ADDED_SOURCE, key="nowhere.rule-b")
+    out = tmp_path / "out"
+    assert convert.main([str(out)]) == 1
+    assert (
+        "error: nowhere.rule-b: an added rule names an unknown category"
+        in capsys.readouterr().err
+    )
+    assert not out.exists()
+    with pytest.raises(convert.ConversionError, match="unknown category"):
+        convert.convert_dir(rules_dir)
 
 
 def test_an_added_rule_in_an_unknown_category_fails(
