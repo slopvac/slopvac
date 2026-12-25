@@ -267,13 +267,13 @@ fn a_terms_file_that_is_refused_reports_the_code_of_its_failure(
 }
 
 #[test]
-fn genre_of_a_missing_file_reports_genre_failed_with_the_file_as_typed() {
+fn genre_of_a_missing_file_reports_lints_refusal() {
     let project = Project::new();
     let dir = project.case("genre", &[]);
     let (code, stdout, stderr) = run(&dir, &["genre", "gone.md"]);
     assert_eq!(
         (code, stdout.as_str(), stderr.as_str()),
-        (2, "", "error[genre-failed]: gone.md: entity not found\n")
+        (2, "", "error[input-unreadable]: gone.md: not found\n")
     );
 }
 
@@ -291,21 +291,114 @@ fn genre_ignores_a_front_matter_shaped_block_in_an_html_file() {
     assert!(stdout.starts_with("b.md: internal (explicit)"), "{stdout}");
 }
 
-/// `genre` classifies an input as `lint` does: a source file, a TOML file and a file of no
-/// known kind are refused with `input-unsupported`, where they were once read as Markdown.
+/// What a command did with its inputs: the exit code, the inputs it reported a result for,
+/// sorted, and the codes of its notices and refusals, sorted.
+#[derive(Debug, PartialEq, Eq)]
+struct Outcome {
+    code: i32,
+    inputs: Vec<String>,
+    codes: Vec<String>,
+}
+
+/// `lint --format json` over `args` in `dir`.
+fn lint_outcome(dir: &Path, args: &[&str]) -> Outcome {
+    let mut all = vec!["lint", "--format", "json"];
+    all.extend_from_slice(args);
+    let (code, stdout, _) = run(dir, &all);
+    let report: serde_json::Value = serde_json::from_str(&stdout).expect("a JSON report");
+    let strings = |key: &str, field: &str| -> Vec<String> {
+        let mut out: Vec<String> = report[key]
+            .as_array()
+            .expect("an array")
+            .iter()
+            .map(|v| v[field].as_str().expect("a string").to_owned())
+            .collect();
+        out.sort();
+        out
+    };
+    Outcome {
+        code,
+        inputs: strings("documents", "path"),
+        codes: strings("notices", "code"),
+    }
+}
+
+/// `genre` over `args` in `dir`: a result line is `<path>: <genre> ...`, and each line of
+/// standard error carries its code in brackets.
+fn genre_outcome(dir: &Path, args: &[&str]) -> Outcome {
+    let mut all = vec!["genre"];
+    all.extend_from_slice(args);
+    let (code, stdout, stderr) = run(dir, &all);
+    let mut inputs: Vec<String> = stdout
+        .lines()
+        .filter(|l| !l.starts_with(' '))
+        .filter_map(|l| l.split_once(": ").map(|(path, _)| path.to_owned()))
+        .collect();
+    inputs.sort();
+    let mut codes: Vec<String> = stderr
+        .lines()
+        .filter_map(|l| Some(l.split_once('[')?.1.split_once(']')?.0.to_owned()))
+        .collect();
+    codes.sort();
+    Outcome {
+        code,
+        inputs,
+        codes,
+    }
+}
+
+const CLEAN: &str = "# B\n\nText here.\n";
+
+/// `genre` selects its inputs as `lint` does, through lint's own selection: on identical
+/// inputs both give the same exit code, report on the same inputs and give the same notice
+/// and refusal codes. Each case also pins what `lint` does, so a change to both is seen.
 #[rstest::rstest]
-#[case::rust("b.rs", "fn main() {}\n/// Title\n/// =====\n")]
-#[case::toml("b.toml", "# a note\n")]
-#[case::unknown("b.nonesuch", "Title\n=====\n")]
-fn genre_refuses_an_input_that_lint_refuses(#[case] name: &str, #[case] text: &str) {
+#[case::invalid_utf8_unknown_suffix_then_markdown(
+    &[("b.md", CLEAN)], &[("a.nonesuch", b"\xff".as_slice())], &[], &["a.nonesuch", "b.md"],
+    Outcome { code: 2, inputs: vec!["b.md".into()], codes: vec!["input-unsupported".into()] },
+)]
+#[case::source_file(
+    &[("b.rs", "fn main() {}\n/// Title\n")], &[], &[], &["b.rs"],
+    Outcome { code: 2, inputs: vec![], codes: vec!["input-unsupported".into()] },
+)]
+#[case::toml_file(
+    &[("b.toml", "# a note\n")], &[], &[], &["b.toml"],
+    Outcome { code: 2, inputs: vec![], codes: vec!["input-unsupported".into()] },
+)]
+#[case::invalid_utf8_markdown(
+    &[("b.md", CLEAN)], &[("a.md", b"# A\n\xff\n".as_slice())], &[], &["a.md", "b.md"],
+    Outcome { code: 2, inputs: vec!["b.md".into()], codes: vec!["input-not-utf8".into()] },
+)]
+#[case::directory(
+    &[("d/a.md", CLEAN), ("d/e/c.md", CLEAN), ("d/x.nonesuch", "x\n")], &[], &[], &["d"],
+    Outcome { code: 0, inputs: vec!["d/a.md".into(), "d/e/c.md".into()], codes: vec![] },
+)]
+#[case::configured_exclusion(
+    &[("slopvac.toml", "schema_version = 3\nexclude = [\"x.md\"]\n"), ("x.md", CLEAN), ("b.md", CLEAN)],
+    &[], &[], &["x.md", "b.md"],
+    Outcome { code: 0, inputs: vec!["b.md".into()], codes: vec!["input-excluded".into()] },
+)]
+#[case::symlink(
+    &[("b.md", CLEAN)], &[], &[("l.md", "b.md")], &["l.md"],
+    Outcome { code: 0, inputs: vec!["b.md".into()], codes: vec![] },
+)]
+fn genre_selects_its_inputs_as_lint_does(
+    #[case] files: &[(&str, &str)],
+    #[case] bytes: &[(&str, &[u8])],
+    #[case] links: &[(&str, &str)],
+    #[case] args: &[&str],
+    #[case] lint: Outcome,
+) {
     let project = Project::new();
-    let dir = project.case("genre-kind", &[(name, text)]);
-    let (code, stdout, stderr) = run(&dir, &["genre", name]);
-    let expected = format!("error[input-unsupported]: {name}: not a file kind this run lints\n");
-    assert_eq!(
-        (code, stdout.as_str(), stderr.as_str()),
-        (2, "", expected.as_str())
-    );
+    let dir = project.case("parity", files);
+    for (name, data) in bytes {
+        std::fs::write(dir.join(name), data).expect("file");
+    }
+    for (link, target) in links {
+        std::os::unix::fs::symlink(target, dir.join(link)).expect("symlink");
+    }
+    assert_eq!(lint_outcome(&dir, args), lint, "lint");
+    assert_eq!(genre_outcome(&dir, args), lint, "genre");
 }
 
 #[test]

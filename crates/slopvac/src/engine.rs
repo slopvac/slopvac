@@ -924,6 +924,50 @@ fn prepare(
     Ok((sets, items))
 }
 
+/// One input that `lint` selects and reads, as another command reads it.
+pub(crate) struct SelectedInput {
+    /// The path as `lint` shows it.
+    pub(crate) shown: String,
+    /// The text, read and checked as UTF-8 as `lint` reads it. Empty for a container.
+    pub(crate) text: String,
+    /// The engine kind `lint` gives the file.
+    pub(crate) kind: Kind,
+    /// The file, canonical.
+    pub(crate) path: Option<PathBuf>,
+    /// Whether the input is a binary container, which has no text of its own.
+    pub(crate) container: bool,
+}
+
+/// What `lint` selects for a request: the inputs it reads, the errors of the inputs it
+/// refuses, and the notices of the run, in run order.
+pub(crate) struct SelectedInputs {
+    pub(crate) inputs: Vec<SelectedInput>,
+    pub(crate) refused: Vec<CliError>,
+    pub(crate) notices: Vec<Notice>,
+}
+
+/// The inputs of `request` through the same [`prepare`] that `lint` runs: one discovery of
+/// each operand, the kind table, config exclusions and the UTF-8 read, before any command
+/// reads a document of its own.
+pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, CliError> {
+    let mut run = Run::default();
+    let (_, items) = prepare(request, &mut run, Purpose::Match)?;
+    Ok(SelectedInputs {
+        inputs: items
+            .into_iter()
+            .map(|item| SelectedInput {
+                shown: item.shown,
+                text: item.text,
+                kind: item.kind,
+                path: item.path,
+                container: item.container.is_some(),
+            })
+            .collect(),
+        refused: run.incomplete,
+        notices: run.notices,
+    })
+}
+
 /// The config lookup of a run: the `--config` file, or discovery.
 fn configs_of(request: &LintRequest) -> Result<Configs<'static>, CliError> {
     let mut configs = Configs {

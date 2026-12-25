@@ -226,11 +226,16 @@ fn genre_refuses_an_unknown_front_matter_genre_without_its_value() {
     assert!(!stderr.contains("zz-secret-value"), "{stderr}");
 }
 
-/// A link resolves to the file that the config search starts from, as `lint` resolves it.
+/// A link resolves to the file that the config search starts from, as `lint` resolves it, and
+/// is shown as `lint` shows it: by the file it resolves to.
 #[rstest::rstest]
-#[case::nested_target("sub/real.md", "sub")]
-#[case::external_target("../outside/real.md", "../outside")]
-fn genre_finds_the_config_of_the_resolved_file(#[case] target: &str, #[case] config_dir: &str) {
+#[case::nested_target("sub/real.md", "sub", "sub/real.md")]
+#[case::external_target("../outside/real.md", "../outside", "<external>/real.md")]
+fn genre_finds_the_config_of_the_resolved_file(
+    #[case] target: &str,
+    #[case] config_dir: &str,
+    #[case] shown: &str,
+) {
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("project");
     for dir in ["project/sub", "outside"] {
@@ -249,7 +254,9 @@ fn genre_finds_the_config_of_the_resolved_file(#[case] target: &str, #[case] con
         .args(["genre", "link.md"])
         .assert()
         .code(0)
-        .stdout(predicate::str::starts_with("link.md: consumer (default)\n"));
+        .stdout(predicate::str::starts_with(format!(
+            "{shown}: consumer (default)\n"
+        )));
 }
 
 #[test]
@@ -745,7 +752,7 @@ fn genre_error_for_an_unreadable_external_file_hides_its_directories() {
     let err = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(2));
     assert!(
-        err.starts_with("error[genre-failed]: <external>/gone.md: "),
+        err.starts_with("error[input-unreadable]: <external>/gone.md: not found"),
         "{err}"
     );
     assert_clean(&err, &outside);
@@ -799,7 +806,7 @@ fn genre_refuses_a_fifo_without_blocking() {
         .assert()
         .code(2)
         .stderr(predicate::str::starts_with(
-            "error[input-unreadable]: trap.md: cannot read",
+            "error[input-unreadable]: trap.md: not found",
         ));
 }
 
@@ -859,7 +866,12 @@ fn genre_escapes_a_hostile_name_in_the_unreadable_refusal(#[case] which: usize) 
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(
         err,
-        format!("error[input-unreadable]: {shown}: cannot read\n")
+        // `lint` reads a name with `[` as a glob, and finds no file at a FIFO.
+        if which == 0 {
+            format!("error[input-unreadable]: invalid glob {shown}\n")
+        } else {
+            format!("error[input-unreadable]: {shown}: not found\n")
+        }
     );
     assert_one_clean_line(&err);
 }
