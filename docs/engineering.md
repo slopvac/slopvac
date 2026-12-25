@@ -1179,6 +1179,24 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Revisit when `actions/deploy-pages` accepts an App installation token.
 - Source: [`docs-deploy.yml`](../.github/workflows/docs-deploy.yml)
 
+### GITHUB_TOKEN actions: write for the nightly re-run
+
+- Departure: `GITHUB_TOKEN` with job-scoped `actions: write` to re-run a Nightly leg that GitHub never started
+- Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
+- Reason:
+  - GitHub's job re-run endpoint needs Actions write, and the release app does not grant it.
+  - The token is the workflow's own: it expires with the job and covers this repository only.
+  - The job sends at most one request, for one job (`scripts/ci/nightly_rerun.py`).
+  - That job is the single heavy leg of a failed first attempt that GitHub cancelled with no step and no runner.
+  - It reads the jobs of attempt 1 by path and checks that the run is still a completed attempt 1 before the request.
+  - No other failed job is re-run.
+  - It checks out the default branch and runs no code from the triggering run.
+  - Alternatives: `gh run rerun --failed` also re-runs unrelated failures, such as a `supply-chain / audit` failure. Granting the release app Actions write and adding a mint step adds a long-lived credential with that write for one request. A re-run by hand leaves each unacquired leg red until a maintainer notices.
+  - Scope: the `rerun` job in `nightly-rerun.yml` only, enforced by `tests/test_workflow_write_permissions.py`.
+  - Residual risk: a compromised step or action in that job holds the token for at most five minutes. It could cancel, re-run or delete workflow runs, and delete caches and artifacts. It could also dispatch any `workflow_dispatch` workflow on an existing ref of this repository. It cannot push code or change settings, so a dispatch runs only code that is already in the repository. A manual re-run that starts between the live check and the request can still race it.
+  - Revisit when the release app holds Actions write or GitHub adds a narrower re-run permission. Revisit too after 90 days in which every hosted macOS leg started.
+- Source: [`nightly-rerun.yml`](../.github/workflows/nightly-rerun.yml), [`nightly_rerun.py`](../scripts/ci/nightly_rerun.py)
+
 ### One required reviewer on plugins-signing
 
 - Departure: The `plugins-signing` environment has one required reviewer, the maintainer, with `prevent_self_review` off and admin bypass off. It deploys only for `plugin-*` tags.

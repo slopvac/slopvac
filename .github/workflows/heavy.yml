@@ -61,7 +61,8 @@ jobs:
     # only catches a stuck build or runner: nextest's ci profile ends a hung test on its own
     # (slow-timeout 60s, terminate-after 5, so 5 minutes per test).
     # GitHub often cannot acquire a hosted arm64 macOS runner and then cancels the leg
-    # (bead slopvac-8l4.14.36). Re-run the failed jobs of the run when that happens; the
+    # (bead slopvac-8l4.14.36). A scheduled Nightly run is re-run once for that by
+    # nightly-rerun.yml; re-run the failed jobs of any other run by hand. The
     # time spent waiting for a runner does not count against this limit.
     timeout-minutes: ${{ matrix.timeout || 60 }}
     permissions:
