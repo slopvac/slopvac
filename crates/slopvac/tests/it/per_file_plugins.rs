@@ -844,7 +844,7 @@ fn routes_that_start_no_extra_host_pass_the_plugin_hosts_limit(
 
 /// `lint --explain-config` reads a binary input through the extractor that `[formats]` maps it
 /// to, which starts that plugin, so it checks the limit as `lint` does: 9 routed code plugins
-/// stop it before any plugin is read.
+/// make the inputs of their config incomplete before any plugin is read.
 #[test]
 fn explain_config_checks_the_plugin_hosts_limit_for_a_mapped_binary_input() {
     let tree = Tree::new();
@@ -857,12 +857,19 @@ fn explain_config_checks_the_plugin_hosts_limit_for_a_mapped_binary_input() {
         &["lint", "--explain-config", "--format", "json", "a.docx"],
     );
 
+    // The limit makes the inputs of that config incomplete: none is explained.
     assert_eq!(run.code, Some(2), "{}", run.text);
     assert_eq!(
-        host_budget_data(&run),
-        [serde_json::json!({"budget": "plugin-hosts", "limit": 8, "path": "slopvac.toml"})],
+        run.report["inputs"],
+        serde_json::json!([]),
         "{}",
         run.report
+    );
+    assert_eq!(
+        run_codes(&run),
+        ["config-budget-exceeded"],
+        "{}",
+        run.stderr
     );
 }
 

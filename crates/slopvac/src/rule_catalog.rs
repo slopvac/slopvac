@@ -253,6 +253,12 @@ impl RunContext {
         self.binary.fixers()
     }
 
+    /// Whether a route of the run reaches a code plugin, whose calls the lint makes in input
+    /// order.
+    pub(crate) fn calls_hooks(&self) -> bool {
+        self.binary.calls_hooks()
+    }
+
     /// The declared conflicts between the active styles of `listed`.
     pub(crate) fn style_conflicts(&self, listed: &[String]) -> Vec<slopvac_styles::Conflict> {
         self.presets.style_conflicts(listed)
@@ -600,6 +606,11 @@ impl Catalog {
     /// their built-in ones.
     pub(crate) const fn context(&self) -> Option<&RunContext> {
         self.context.as_ref()
+    }
+
+    /// Whether a route of this catalogue reaches a code plugin.
+    pub(crate) fn calls_hooks(&self) -> bool {
+        self.context.as_ref().is_some_and(RunContext::calls_hooks)
     }
 
     /// The styles, genre chains and configs that the run's settings resolve with: its packs',

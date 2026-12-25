@@ -21,7 +21,7 @@
 
 use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
@@ -265,6 +265,35 @@ impl World {
         self.with_plain_config(|| self.step(&["--offline", "plugins", "trust", "acme"]));
     }
 
+    /// A child project at `dir`, which does not extend the root config: its own copy of the
+    /// plugin, locked and trusted there, and the config `config("", tail)`.
+    pub fn child(&self, dir: &str, tail: &str) {
+        let child = self.project().join(dir);
+        copy_tree(
+            &self.project().join("plugins/acme"),
+            &child.join("plugins/acme"),
+        );
+        copy_tree(&self.project().join(".slopvac"), &child.join(".slopvac"));
+        fs::write(child.join("slopvac.toml"), config("", "")).unwrap();
+        self.step_in(dir, &["--offline", "plugins", "trust", "acme"]);
+        fs::write(child.join("slopvac.toml"), config("", tail)).unwrap();
+    }
+
+    /// Run the command `args` in the directory `dir` of the project, which must succeed.
+    pub fn step_in(&self, dir: &str, args: &[&str]) {
+        let out = self
+            .slopvac()
+            .current_dir(self.project().join(dir))
+            .args(args)
+            .output()
+            .expect("run");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     fn step(&self, args: &[&str]) {
         let out = self.slopvac().args(args).output_fenced().expect("run");
         assert!(
@@ -454,4 +483,18 @@ pub fn span_of(text: &str, needle: &str) -> (usize, usize) {
         .find(needle)
         .unwrap_or_else(|| panic!("no {needle:?} in {text:?}"));
     (start, start + needle.len())
+}
+
+/// Copy the tree at `from` to `to`, with each file's permissions.
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }

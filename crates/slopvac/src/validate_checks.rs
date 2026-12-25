@@ -25,7 +25,7 @@ use crate::plugin_loader::LoadRefusal;
 /// The loaders of a lint run, as `slopvac validate` checks the files a config names.
 ///
 /// The rule catalogue that registers a document's genres loads on the first document of its
-/// config that needs it, from that config, as `lint` loads the plugins of a data-plugin run
+/// config that needs it, from that config, as `lint` loads the plugins of a per-config run
 /// (config.md, section 1.3.5): the run builds the core catalogue once, and its plugin loads
 /// share one rule-load budget and the plugin-sets limit. A catalogue that fails to load is
 /// refused once for its config, as lint refuses it, and no document is checked against a
