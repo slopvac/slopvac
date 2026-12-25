@@ -331,6 +331,19 @@ fn reject_legacy(dir: &Path) -> Result<(), ConfigError> {
     Ok(())
 }
 
+/// Whether `text`, the content of a `pyproject.toml`, makes discovery stop at its directory
+/// when the directory holds no `slopvac.toml`: it has a `[tool.slopvac]` table, a 2.x config,
+/// or the parser failed on it, so whether it has one is unknown. Malformed TOML is not ours
+/// and does not stop discovery. A `pyproject.toml` that cannot be read stops it too; that is
+/// the caller's to decide, since only the caller reads the file.
+#[must_use]
+pub fn pyproject_stops_discovery(text: &str) -> bool {
+    match parse_toml(text) {
+        Ok(root) => tool_slopvac_span(&root).is_some(),
+        Err(e) => e.parser_failure,
+    }
+}
+
 fn tool_slopvac_span(root: &Node) -> Option<std::ops::Range<usize>> {
     root.get("tool")?
         .entry("slopvac")
@@ -373,6 +386,14 @@ fn legacy(
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
 mod tests {
+    #[test]
+    fn a_pyproject_stops_discovery_only_with_a_tool_slopvac_table() {
+        use super::pyproject_stops_discovery as stops;
+        assert!(stops("[tool.slopvac]\nprofile = \"strict\"\n"));
+        assert!(!stops("[tool.black]\nline-length = 88\n"));
+        assert!(!stops("[tool.slopvac\n"));
+    }
+
     #[test]
     fn an_unset_empty_or_relative_home_is_no_ceiling() {
         use std::ffi::OsString;

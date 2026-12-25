@@ -91,6 +91,9 @@ pub enum Error {
         /// The scrubbed I/O error, present for [`InputKind::Io`] only.
         #[source]
         source: Option<io::Error>,
+        /// For [`InputKind::TooLarge`] only: the bytes read before the refusal. Read it with
+        /// [`Error::oversize_bytes_read`].
+        oversize_read: Option<u64>,
     },
     /// Reading from a reader failed.
     ///
@@ -284,6 +287,17 @@ impl Error {
         }
     }
 
+    /// For a confined read refused as [`InputKind::TooLarge`], the bytes it read before the
+    /// refusal: none when the file's size was over the cap, and the cap and one byte more when
+    /// the file held more than its size said. `None` for any other error.
+    #[must_use]
+    pub fn oversize_bytes_read(&self) -> Option<u64> {
+        match self {
+            Self::Input { oversize_read, .. } => *oversize_read,
+            _ => None,
+        }
+    }
+
     pub(crate) fn io(op: Op, path: &Path, source: &io::Error) -> Self {
         Self::Io {
             op,
@@ -316,6 +330,17 @@ impl Error {
             kind,
             path: path.to_path_buf(),
             source: source.map(scrub),
+            oversize_read: None,
+        }
+    }
+
+    /// A read refused as [`InputKind::TooLarge`] after reading `read` bytes of the file.
+    pub(crate) fn too_large(path: &Path, read: u64) -> Self {
+        Self::Input {
+            kind: InputKind::TooLarge,
+            path: path.to_path_buf(),
+            source: None,
+            oversize_read: Some(read),
         }
     }
 

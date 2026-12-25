@@ -13,6 +13,7 @@ use slopvac_model::{Notice, NoticeLevel};
 use slopvac_rules::RuleSet;
 use slopvac_terms::{Blocklist, TermsError, TermsFile};
 
+use crate::above::configs_above;
 use crate::capped::{Capped, Listed};
 use crate::config::{Bounds, Layers};
 use crate::limits::{Budget, Kind, Limits};
@@ -158,6 +159,22 @@ pub trait Configure {
     ) -> Result<Option<ExcludeFn<'a>>, Error> {
         let _ = (dir, config, layers);
         Ok(None)
+    }
+
+    /// As [`Configure::exclude_fn`], for a config that encloses the nearest config of the
+    /// document. Lint skips an enclosing config that fails to load, and the configs above it
+    /// still add theirs (`docs/contract/config.md`, section 2, rule 8), so an implementation
+    /// returns `None` for it. The default is [`Configure::exclude_fn`].
+    ///
+    /// # Errors
+    /// A file that [`Layers`] refuses, which stops the comparison as for the nearest config.
+    fn enclosing_exclude_fn<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<Option<ExcludeFn<'a>>, Error> {
+        self.exclude_fn(dir, config, layers)
     }
 
     /// The engine for documents that share `settings` and the engine `key` of their
@@ -449,24 +466,25 @@ fn document_text(
 /// The directory of the config that covers `path`: the nearest one at or below `base` up to
 /// the home directory, else the one above `base` unless the lookup ended at the home directory.
 fn covering_dir(
-    base: &Path,
+    bounds: &Bounds,
     path: &Path,
     home: Option<&Path>,
     above: &mut Above,
     configs: &mut HashMap<PathBuf, String>,
     budget: &mut Budget,
 ) -> Result<Option<PathBuf>, Error> {
+    let base = &bounds.base;
     match nearest_config(base, path, home, configs) {
         Some(near) => Ok(Some(near)),
         None if capped_by_home(path, base, home) => Ok(None),
-        None => above_dir(base, home, above, configs, budget),
+        None => above_dir(bounds, home, above, configs, budget),
     }
 }
 
 /// The directories of the configs at or below `base` that enclose the config of `near`,
 /// nearest first: the walk that found `near` goes on up from it, as lint's does, and ends at a
 /// repository root or the home directory. A config above `base` is read only for a document
-/// that no config at or below `base` covers, so it adds no `exclude` here.
+/// that no config at or below `base` covers; the configs above `base` add their `exclude` apart.
 fn enclosing_config_dirs(
     base: &Path,
     near: &Path,
@@ -494,96 +512,92 @@ fn uncovered_dir(base: &Path, path: &Path, home: Option<&Path>) -> PathBuf {
     }
 }
 
-/// The config that `slopvac lint` finds above `base` when no config at or below it covers a
-/// document: its directory and text. The search stops at a repository root and never starts
-/// when `base` is one, as the planner's does (`docs/contract/config.md`, section 2).
-fn config_above(
-    base: &Path,
-    home: Option<&Path>,
-    budget: &mut Budget,
-) -> Result<Option<(PathBuf, String)>, Error> {
-    if is_ceiling(base, home) {
-        return Ok(None);
-    }
-    for dir in base.ancestors().skip(1) {
-        let config = dir.join(CONFIG_NAME);
-        // The link comes first, so a dangling one is refused rather than skipped. A link to
-        // a directory or another non-file is no config, as for lint.
-        let target = std::fs::metadata(&config);
-        if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
-            && target.as_ref().map_or(true, std::fs::Metadata::is_file)
-        {
-            return Err(crate::messages::config_symlink(
-                &slopvac_fs::display_under_root(&config, base),
-            ));
-        }
-        if target.is_ok_and(|m| m.is_file()) {
-            return Ok(Some((dir.to_owned(), read_above(&config, base, budget)?)));
-        }
-        if is_ceiling(dir, home) {
-            return Ok(None);
-        }
-    }
-    Ok(None)
-}
-
-/// Read `config`, the config found above `base`, without blocking and without following a
-/// link: it may have been swapped for a FIFO or a link since the search saw a regular file
-/// (`docs/contract/policies.md`, section 1). A link there stops the comparison with the
-/// symlink refusal that the search itself gives (`docs/contract/config.md`, section 5).
-fn read_above(config: &Path, base: &Path, budget: &mut Budget) -> Result<String, Error> {
-    let shown = slopvac_fs::display_under_root(config, base);
-    budget
-        .read_regular(config, &shown, Kind::Config)
-        .map_err(|e| match e {
-            Error::Read { ref source, .. }
-                if source.input_kind() == Some(slopvac_fs::InputKind::Symlink) =>
-            {
-                crate::messages::config_symlink(&shown)
-            }
-            e => e.at(Path::new(&shown)),
-        })
-}
-
-/// What the search for the config above the root has found so far.
+/// What the search for the configs above the root has found so far.
 #[derive(Default)]
 struct Above {
     searched: bool,
-    dir: Option<PathBuf>,
+    /// The directories of the configs above the root that were read, nearest first.
+    dirs: Vec<PathBuf>,
+    /// The nearest config above the root: its directory, or why it could not be read.
+    nearest: Option<Result<PathBuf, Error>>,
 }
 
-/// The directory of the config above `base`, found on the first call and remembered in
-/// `above`. Its text joins `configs`.
+/// Search for the configs above `base` on the first call, as [`configs_above`] finds and
+/// reads them, and remember them in `above`. The text of each one read joins `configs`.
+fn search_above(
+    bounds: &Bounds,
+    home: Option<&Path>,
+    above: &mut Above,
+    configs: &mut HashMap<PathBuf, String>,
+    budget: &mut Budget,
+) -> Result<(), Error> {
+    if above.searched {
+        return Ok(());
+    }
+    above.searched = true;
+    for (i, found) in configs_above(bounds, home, budget)?.into_iter().enumerate() {
+        let read = found.text.map(|text| {
+            configs.insert(found.dir.join(CONFIG_NAME), text);
+            above.dirs.push(found.dir.clone());
+            found.dir
+        });
+        if i == 0 {
+            above.nearest = Some(read);
+        }
+    }
+    Ok(())
+}
+
+/// The directories of the configs above `base` that were read, nearest first. One that could
+/// not be read encloses a nearer config or is the nearest for a document under none; lint
+/// skips it in the first case and the second fails in [`above_dir`].
+fn above_dirs<'a>(
+    bounds: &Bounds,
+    home: Option<&Path>,
+    above: &'a mut Above,
+    configs: &mut HashMap<PathBuf, String>,
+    budget: &mut Budget,
+) -> Result<&'a [PathBuf], Error> {
+    search_above(bounds, home, above, configs, budget)?;
+    Ok(&above.dirs)
+}
+
+/// The directory of the nearest config above `base`.
+///
+/// # Errors
+/// Why that config could not be read, as lint fails on it, and those of [`configs_above`].
 fn above_dir(
-    base: &Path,
+    bounds: &Bounds,
     home: Option<&Path>,
     above: &mut Above,
     configs: &mut HashMap<PathBuf, String>,
     budget: &mut Budget,
 ) -> Result<Option<PathBuf>, Error> {
-    if !above.searched {
-        above.searched = true;
-        above.dir = config_above(base, home, budget)?.map(|(dir, text)| {
-            configs.insert(dir.join(CONFIG_NAME), text);
-            dir
-        });
+    search_above(bounds, home, above, configs, budget)?;
+    match above.nearest.take() {
+        Some(Ok(dir)) => {
+            above.nearest = Some(Ok(dir.clone()));
+            Ok(Some(dir))
+        }
+        Some(Err(e)) => Err(e),
+        None => Ok(None),
     }
-    Ok(above.dir.clone())
 }
 
 /// The directory of the config that sets what holds for the run of `base`: `base` when it
 /// holds a config, else the directory of the config above it. When neither exists, `base`.
 fn run_root_dir(
-    base: &Path,
+    bounds: &Bounds,
     home: Option<&Path>,
     above: &mut Above,
     configs: &mut HashMap<PathBuf, String>,
     budget: &mut Budget,
 ) -> Result<PathBuf, Error> {
+    let base = &bounds.base;
     if configs.contains_key(&base.join(CONFIG_NAME)) {
         return Ok(base.to_owned());
     }
-    Ok(above_dir(base, home, above, configs, budget)?.unwrap_or_else(|| base.to_owned()))
+    Ok(above_dir(bounds, home, above, configs, budget)?.unwrap_or_else(|| base.to_owned()))
 }
 
 /// The text of the config of `dir` on one side: 2.x gave a document under no config the
@@ -709,12 +723,12 @@ impl EngineLinter {
             }
         }
         // When the root lacks a config of its own, the config above it sets the run, so that
-        // config is the one to check. `config_above` reads it without blocking or following a
+        // config is the one to check. `configs_above` reads it without blocking or following a
         // link. Its `extends` paths resolve from its own directory, and `Layers` reads every
         // file they name within the bounds of the migration root.
         let mut above = Above::default();
         let root_dir = run_root_dir(
-            &base,
+            &bounds,
             self.home.as_deref(),
             &mut above,
             &mut configs,
@@ -730,7 +744,7 @@ impl EngineLinter {
         let chosen: Option<HashSet<PathBuf>> =
             selected.map(|docs| docs.iter().map(|d| root.join(d)).collect());
         let mut docs = Vec::new();
-        let mut exclude_fns: HashMap<PathBuf, Option<ExcludeFn<'_>>> = HashMap::new();
+        let mut exclude_fns: HashMap<(PathBuf, bool), Option<ExcludeFn<'_>>> = HashMap::new();
         for (file, kind) in found.docs {
             if chosen.as_ref().is_some_and(|c| !c.contains(&file)) {
                 continue;
@@ -739,19 +753,26 @@ impl EngineLinter {
             let label = path.strip_prefix(&base).unwrap_or(&path).to_owned();
             let shown = root.join(&label);
             let home = self.home.as_deref();
-            let dir = covering_dir(&base, &path, home, &mut above, &mut configs, &mut budget)?;
+            let dir = covering_dir(&bounds, &path, home, &mut above, &mut configs, &mut budget)?;
             // A document that its config excludes is never read: it cannot fail the lint or
             // count against the run's limits. The `exclude` of every config that encloses its
             // config reaches it too, as for lint (`docs/contract/config.md`, section 2, rule 8),
             // and is asked first: a nested config cannot undo it.
-            let mut asked = match &dir {
-                Some(dir) => enclosing_config_dirs(&base, dir, home, &configs),
-                None => Vec::new(),
-            };
-            asked.extend(dir.iter().cloned());
+            // An enclosing config that fails to load adds no `exclude`, as lint skips it; the
+            // nearest one that fails stops the comparison.
+            let enclosing = self.enclosing_dirs(
+                &path,
+                &base,
+                dir.as_ref(),
+                &bounds,
+                &mut above,
+                &mut configs,
+                &mut budget,
+            )?;
             let mut layers = Layers::new(&bounds, &mut budget);
+            let roles = [(enclosing.as_slice(), false), (dir.as_slice(), true)];
             if self.excluded(
-                &asked,
+                &roles,
                 &path,
                 &configs,
                 phase,
@@ -783,24 +804,62 @@ impl EngineLinter {
         self.lint_groups(&base, &docs, settings, &replaced, budget)
     }
 
-    /// Whether the `exclude` of a config in `dirs`, each a directory that holds one, leaves out
-    /// the document at `path`. Each config's matcher is built once per run, in `fns`.
+    /// The directories of the configs that enclose the config at `dir`, nearest first, plus
+    /// those above the migration root unless `home` caps the document at `path` below them.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the run state that lint_in threads through every config read"
+    )]
+    fn enclosing_dirs(
+        &self,
+        path: &Path,
+        base: &Path,
+        dir: Option<&PathBuf>,
+        bounds: &Bounds,
+        above: &mut Above,
+        configs: &mut HashMap<PathBuf, String>,
+        budget: &mut Budget,
+    ) -> Result<Vec<PathBuf>, Error> {
+        let home = self.home.as_deref();
+        let mut enclosing = match dir {
+            Some(dir) => enclosing_config_dirs(base, dir, home, configs),
+            None => Vec::new(),
+        };
+        if !capped_by_home(path, base, home) {
+            let all = above_dirs(bounds, home, above, configs, budget)?;
+            enclosing.extend(all.iter().filter(|d| Some(*d) != dir).cloned());
+        }
+        Ok(enclosing)
+    }
+
+    /// Whether the `exclude` of a config in `roles` leaves out the document at `path`. Each
+    /// entry is a list of directories that hold a config and whether they hold its nearest
+    /// config; those that enclose it are asked through [`Configure::enclosing_exclude_fn`].
+    /// Each config's matcher is built once per run and role, in `fns`.
     fn excluded<'a>(
         &'a self,
-        dirs: &[PathBuf],
+        roles: &[(&[PathBuf], bool)],
         path: &Path,
         configs: &HashMap<PathBuf, String>,
         phase: Phase,
-        fns: &mut HashMap<PathBuf, Option<ExcludeFn<'a>>>,
+        fns: &mut HashMap<(PathBuf, bool), Option<ExcludeFn<'a>>>,
         layers: &mut Layers<'_>,
     ) -> Result<bool, Error> {
-        for dir in dirs {
-            if let Entry::Vacant(slot) = fns.entry(dir.clone()) {
+        for (dir, nearest) in roles
+            .iter()
+            .flat_map(|(dirs, nearest)| dirs.iter().map(move |d| (d, *nearest)))
+        {
+            let key = (dir.clone(), nearest);
+            if let Entry::Vacant(slot) = fns.entry(key.clone()) {
                 let config = config_text(configs, dir, true, phase);
-                slot.insert(self.configure.exclude_fn(dir, config, layers)?);
+                slot.insert(if nearest {
+                    self.configure.exclude_fn(dir, config, layers)?
+                } else {
+                    self.configure.enclosing_exclude_fn(dir, config, layers)?
+                });
             }
             let rel = path.strip_prefix(dir).unwrap_or(path);
-            if fns[dir].as_ref().is_some_and(|excluded| excluded(rel)) {
+            if fns[&key].as_ref().is_some_and(|excluded| excluded(rel)) {
                 return Ok(true);
             }
         }

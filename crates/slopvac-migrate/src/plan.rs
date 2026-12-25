@@ -9,15 +9,18 @@ use slopvac_config::LoadedConfig;
 use slopvac_engine::discover::FileKind;
 use toml_edit::{DocumentMut, Item, RawString, Table, Value};
 
+use crate::above::configs_above;
 use crate::blocklist::{self, Planned};
 use crate::capped::{Blockers, Capped, Listed};
-use crate::config::{Bounds, check_loads, load_scope, load_scope_file, migrate_config_in};
+use crate::config::{
+    AboveScope, Bounds, check_loads, load_scope, load_scope_text, migrate_config_in,
+};
 use crate::directives::before_directives;
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
 use crate::nesting::Refusal;
 use crate::provenance::{KeyLines, KeyPath, key_lines};
-use crate::walk::{Dir, capped_by_home, discover, enclosing_dirs, is_ceiling};
+use crate::walk::{Dir, capped_by_home, discover, enclosing_dirs};
 use crate::{Dropped, Error, Options, RenameTable, rewrite_directives, rewrite_steering};
 
 /// Where `apply` keeps backups, relative to the project root. Each run writes its own
@@ -226,9 +229,22 @@ pub fn plan_in_home(
     let mut above = Above::Unsearched;
     for (doc, kind) in &tree.docs {
         sink.refuse_linked_config(root, doc)?;
-        let nearest = select_config(&sink, doc, &bounds, home, &mut above, &mut budget)?;
+        if !sink.capped(doc) && matches!(above, Above::Unsearched) {
+            above = scope_above(&bounds, home, &mut budget)?;
+        }
+        // The nearest config above the root that nests too deep stops the plan only for a
+        // document whose nearest config it is; lint skips it when it encloses a nearer one.
+        if sink.nearest(doc).is_none()
+            && !sink.capped(doc)
+            && let Above::Searched { too_deep, .. } = &mut above
+            && let Some(refusal) = too_deep.take()
+        {
+            return Err(refusal);
+        }
+        let nearest = select_config(&sink, doc, &above);
         if is_excluded(root, &bounds.base, nearest, doc)
             || sink.enclosing_excludes(root, &bounds.base, doc)
+            || (!sink.capped(doc) && above.excludes(root, &bounds.base, doc))
         {
             continue;
         }
@@ -261,78 +277,71 @@ pub fn plan_in_home(
 }
 
 /// The config that applies to `doc`: the nearest one at or below the root, up to the home
-/// directory, else the one above the root. A lookup that ends at the home directory finds
-/// none above the root, as for lint (`docs/contract/config.md`, section 2).
-///
-/// # Errors
-/// Those of [`scope_above`].
-fn select_config<'a>(
-    sink: &'a Sink,
-    doc: &Path,
-    bounds: &Bounds,
-    home: Option<&Path>,
-    above: &'a mut Above,
-    budget: &mut Budget,
-) -> Result<Option<&'a LoadedConfig>, Error> {
+/// directory, else the nearest one above the root. A lookup that ends at the home directory
+/// finds none above the root, as for lint (`docs/contract/config.md`, section 2).
+fn select_config<'a>(sink: &'a Sink, doc: &Path, above: &'a Above) -> Option<&'a LoadedConfig> {
     if let Some(found) = sink.nearest(doc) {
-        return Ok(found.as_ref());
+        return found.as_ref();
     }
     if sink.capped(doc) {
-        return Ok(None);
+        return None;
     }
-    if matches!(above, Above::Unsearched) {
-        *above = Above::Searched(scope_above(bounds, home, budget)?);
-    }
-    Ok(match above {
-        Above::Searched(config) => config.as_ref(),
+    match above {
+        Above::Searched { configs, .. } => configs.first().and_then(Option::as_ref),
         Above::Unsearched => None,
-    })
+    }
 }
 
-/// The config above the root, loaded on the first document that needs it.
+/// The configs above the root, nearest first, loaded on the first document that is not capped
+/// by the home directory. A config that could not be loaded is `None`.
 enum Above {
     Unsearched,
-    Searched(Option<LoadedConfig>),
+    Searched {
+        configs: Vec<Option<LoadedConfig>>,
+        /// The refusal of the nearest config when its own text nests too deep, for the first
+        /// document whose nearest config it is.
+        too_deep: Option<Error>,
+    },
 }
 
-/// The config that `slopvac lint` finds for the root's own documents above the canonical
-/// migration root, when the root holds none: the nearest `slopvac.toml` of a parent
-/// directory. The search ends at a directory that holds `.git`, after its own `slopvac.toml`
-/// is checked, and does not start when the root itself is a repository root
-/// (`docs/contract/config.md`, section 2).
+impl Above {
+    /// Whether the `exclude` of a config above the root leaves `doc` out, as lint decides
+    /// (`docs/contract/config.md`, section 2, rule 8). The configs are read and not migrated.
+    fn excludes(&self, root: &Path, base: &Path, doc: &Path) -> bool {
+        match self {
+            Self::Searched { configs, .. } => configs
+                .iter()
+                .any(|config| is_excluded(root, base, config.as_ref(), doc)),
+            Self::Unsearched => false,
+        }
+    }
+}
+
+/// The configs that `slopvac lint` finds above the canonical migration root, nearest first, as
+/// [`configs_above`] finds and reads them. One that cannot be read or loaded is `None`, and so
+/// is one whose own text nests too deep, which only the nearest one keeps as its refusal.
 ///
 /// # Errors
-/// A `slopvac.toml` there that is a symlink, which lint follows and `migrate` does not
-/// (`docs/contract/config.md`, section 5), and the errors of [`load_scope_file`].
-fn scope_above(
-    bounds: &Bounds,
-    home: Option<&Path>,
-    budget: &mut Budget,
-) -> Result<Option<LoadedConfig>, Error> {
-    let base = &bounds.base;
-    if is_ceiling(base, home) {
-        return Ok(None);
+/// Those of [`configs_above`], and of [`load_scope_text`].
+fn scope_above(bounds: &Bounds, home: Option<&Path>, budget: &mut Budget) -> Result<Above, Error> {
+    let mut configs = Vec::new();
+    let mut too_deep = None;
+    for (i, found) in configs_above(bounds, home, budget)?.into_iter().enumerate() {
+        let loaded = match found.text {
+            Ok(text) => load_scope_text(&found.dir.join("slopvac.toml"), &text, bounds, budget)?,
+            Err(_) => AboveScope::Loaded(None),
+        };
+        configs.push(match loaded {
+            AboveScope::Loaded(config) => config,
+            AboveScope::TooDeep(refusal) => {
+                if i == 0 {
+                    too_deep = Some(refusal);
+                }
+                None
+            }
+        });
     }
-    for dir in base.ancestors().skip(1) {
-        let config = dir.join("slopvac.toml");
-        // The link comes first, so a dangling one is refused rather than skipped. A link to
-        // a directory or another non-file is no config, as for lint.
-        let target = std::fs::metadata(&config);
-        if std::fs::symlink_metadata(&config).is_ok_and(|m| m.file_type().is_symlink())
-            && target.as_ref().map_or(true, std::fs::Metadata::is_file)
-        {
-            return Err(crate::messages::config_symlink(
-                &slopvac_fs::display_under_root(&config, base),
-            ));
-        }
-        if target.is_ok_and(|m| m.is_file()) {
-            return load_scope_file(&config, bounds, budget);
-        }
-        if is_ceiling(dir, home) {
-            return Ok(None);
-        }
-    }
-    Ok(None)
+    Ok(Above::Searched { configs, too_deep })
 }
 
 /// Whether `nearest`, the nearest config of `doc`, excludes it, as `slopvac lint` decides
@@ -787,6 +796,10 @@ fn pyproject_lines(e: Error, py: Option<&str>) -> Error {
 fn extract_tool_table(text: &str, file: &str) -> Result<Option<(String, String)>, Error> {
     crate::nesting::check(text).map_err(|refusal| match refusal {
         Refusal::TooDeep(e) => Error::Dropped(vec![e.dropped(file, crate::nesting::TABLES_KEY)]),
+        Refusal::ParserFailed => Error::Parse {
+            file: file.to_owned(),
+            message: MigratePhrase::ParserFailed.as_static().to_owned(),
+        },
         Refusal::Invalid(e) => Error::Parse {
             file: file.to_owned(),
             message: MigrateText::ParseAtLine {

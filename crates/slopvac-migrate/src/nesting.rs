@@ -73,6 +73,10 @@ pub(crate) enum Refusal {
     /// The text is not valid TOML. The parser's error is plain data, so a caller reports it
     /// without parsing the text again on its own stack.
     Invalid(TomlError),
+    /// The parser panicked on the text. A caller reports it with the registry's fixed text
+    /// ([`crate::messages::MigratePhrase::ParserFailed`]) and no position, because no part of
+    /// the text is the cause and the panic payload can quote it.
+    ParserFailed,
 }
 
 /// Parse `text` and check its nesting. A caller parses the text itself only after this
@@ -82,13 +86,25 @@ pub(crate) enum Refusal {
 /// parse built, run on a thread of their own with [`CHECK_STACK_BYTES`] of stack, so a
 /// refused document cannot overflow the caller's stack.
 pub(crate) fn check(text: &str) -> Result<(), Refusal> {
+    #[cfg(test)]
+    let inject = inject::take();
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .name("slopvac-migrate-nesting".to_owned())
             .stack_size(CHECK_STACK_BYTES)
-            .spawn_scoped(scope, || match Document::parse(text) {
-                Ok(doc) => check_document(&doc, text).map_err(Refusal::TooDeep),
-                Err(e) => Err(Refusal::Invalid(e)),
+            .spawn_scoped(scope, || {
+                // The worker is its own thread, so the containment flag the panic hook reads
+                // is set here, on the thread that parses.
+                let parsed = slopvac_config::contained(|| {
+                    #[cfg(test)]
+                    assert!(!inject, "injected panic with secret text at /home/user/x");
+                    Document::parse(text)
+                });
+                match parsed {
+                    Ok(Ok(doc)) => check_document(&doc, text).map_err(Refusal::TooDeep),
+                    Ok(Err(e)) => Err(Refusal::Invalid(e)),
+                    Err(_) => Err(Refusal::ParserFailed),
+                }
             });
         match worker {
             Ok(handle) => handle
@@ -160,11 +176,56 @@ fn descend<'a>(
     }
 }
 
+/// Injection of a parser panic for the tests of every caller of [`check`].
+#[cfg(test)]
+pub(crate) mod inject {
+    use std::cell::Cell;
+
+    thread_local! {
+        /// How many contained parses on this thread pass before one panics.
+        static NEXT: Cell<Option<usize>> = const { Cell::new(None) };
+    }
+
+    /// Make the next contained parse on this thread panic, the parse of
+    /// [`check`](super::check) or of [`key_lines`](crate::provenance::key_lines).
+    pub(crate) fn next_check_panics() {
+        nth_parse_panics(0);
+    }
+
+    /// Let `skip` contained parses on this thread pass, then make the next one panic.
+    pub(crate) fn nth_parse_panics(skip: usize) {
+        NEXT.with(|f| f.set(Some(skip)));
+    }
+
+    /// Whether this contained parse panics, counting it.
+    pub(crate) fn take() -> bool {
+        NEXT.with(|f| match f.get() {
+            Some(0) => {
+                f.set(None);
+                true
+            }
+            Some(n) => {
+                f.set(Some(n - 1));
+                false
+            }
+            None => false,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
 
     use super::*;
+
+    #[test]
+    fn a_parser_panic_is_a_refusal_with_fixed_text_and_no_position() {
+        inject::next_check_panics();
+        assert!(matches!(check("a = 1\n"), Err(Refusal::ParserFailed)));
+        // The injection fired once.
+        assert!(check("a = 1\n").is_ok());
+    }
 
     fn nested_headers(levels: usize) -> String {
         format!("x = 1\n[{}]\n", vec!["a"; levels].join("."))

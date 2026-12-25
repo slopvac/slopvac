@@ -99,6 +99,10 @@ pub(crate) fn migrate_config_in(
             file: file.to_owned(),
             message: e.to_string(),
         },
+        Refusal::ParserFailed => Error::Parse {
+            file: file.to_owned(),
+            message: MigratePhrase::ParserFailed.as_static().to_owned(),
+        },
     })?;
     let own = key_lines(text).map_err(|e| Error::Parse {
         file: file.to_owned(),
@@ -289,6 +293,9 @@ impl Bounds {
             ]))),
             // The loader would parse what `toml_edit` refused, so it gets no text.
             Err(Refusal::Invalid(e)) => Err(Ok(std::io::Error::other(e.to_string()))),
+            Err(Refusal::ParserFailed) => Err(Ok(std::io::Error::other(
+                MigratePhrase::ParserFailed.as_static(),
+            ))),
         }
     }
 }
@@ -403,33 +410,41 @@ impl std::fmt::Debug for Layers<'_> {
     }
 }
 
-/// Load the config at `path`, which lies above the migration root, as [`load_scope`] does.
-/// The read is charged to `budget`, and the text passes [`nesting::check`] before the loader
-/// parses it.
+/// A config above the migration root, as [`load_scope_text`] loads it.
+#[derive(Debug)]
+pub(crate) enum AboveScope {
+    /// The config, or `None` when it is not TOML or the loader refuses it, as
+    /// [`load_scope`] says.
+    Loaded(Option<LoadedConfig>),
+    /// Its own text nests deeper than `migrate` parses: the refusal for a document whose
+    /// nearest config it is. Lint skips it when it encloses a nearer config, so it excludes
+    /// nothing then.
+    TooDeep(Error),
+}
+
+/// Load `text`, the config at `path` above the migration root, as [`load_scope`] does, after
+/// [`nesting::check`] passes it.
 ///
-/// `Ok(None)` when the file cannot be read, is not UTF-8 or is over a cap, or when the loader
-/// refuses it as [`load_scope`] says. Lint refuses such a config too, but it does not stop
-/// `migrate`, which skips the command preflight (`docs/contract/config.md`, section 2.2). No
-/// document is excluded then.
+/// A config that the loader refuses loads as `None`: lint skips such a config when it
+/// encloses a nearer one and refuses it when it is the nearest, as the comparison does, so no
+/// document is excluded by it here. Text that nests too deep is [`AboveScope::TooDeep`], for
+/// the caller to refuse only where it is the nearest config.
 ///
 /// # Errors
-/// As [`load_scope`], and a read that passes the run's [`Limits`](crate::Limits) or text that
-/// nests too deep.
-pub(crate) fn load_scope_file(
+/// As [`load_scope`]: a file it extends that nests too deep still stops the plan.
+pub(crate) fn load_scope_text(
     path: &Path,
+    text: &str,
     bounds: &Bounds,
     budget: &mut Budget,
-) -> Result<Option<LoadedConfig>, Error> {
-    let text = match budget.read(path, Kind::Config) {
-        Ok(text) => text,
-        Err(e @ Error::RunLimit { .. }) => return Err(e),
-        Err(_) => return Ok(None),
-    };
+) -> Result<AboveScope, Error> {
     let label = bounds.shown(path);
-    match nesting::check(&text) {
-        Ok(()) => load_scope(path, &label, &text, bounds, budget),
-        Err(Refusal::TooDeep(e)) => Err(Error::Dropped(vec![e.dropped(&label, TABLES_KEY)])),
-        Err(Refusal::Invalid(_)) => Ok(None),
+    match nesting::check(text) {
+        Ok(()) => load_scope(path, &label, text, bounds, budget).map(AboveScope::Loaded),
+        Err(Refusal::TooDeep(e)) => Ok(AboveScope::TooDeep(Error::Dropped(vec![
+            e.dropped(&label, TABLES_KEY),
+        ]))),
+        Err(Refusal::Invalid(_) | Refusal::ParserFailed) => Ok(AboveScope::Loaded(None)),
     }
 }
 

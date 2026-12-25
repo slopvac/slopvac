@@ -151,6 +151,48 @@ fn a_document_one_byte_over_the_document_cap_is_refused() {
     assert_eq!(err.input_kind(), Some(InputKind::TooLarge), "{err:?}");
 }
 
+/// A file whose size is over the cap is refused from its metadata, before any byte is read.
+#[test]
+fn a_refusal_from_the_size_reads_no_byte() {
+    let t = tree();
+    let path = sparse_file(&t, 101);
+    let err = read_capped_regular(&path, 100, ReadOptions::new()).unwrap_err();
+    assert_eq!(
+        (err.input_kind(), err.oversize_bytes_read()),
+        (Some(InputKind::TooLarge), Some(0)),
+        "{err:?}"
+    );
+    let r = root(&t);
+    let err = read_capped_regular_in(&r, Path::new("sparse"), 100).unwrap_err();
+    assert_eq!(err.oversize_bytes_read(), Some(0), "{err:?}");
+}
+
+/// A regular file that reports no size but holds more than the cap, as a `/proc` file does, is
+/// read up to the cap and one byte more before the refusal.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_refusal_while_reading_counts_the_cap_and_one_byte() {
+    let path = Path::new("/proc/self/status");
+    assert_eq!(std::fs::metadata(path).unwrap().len(), 0);
+    let err = read_capped_regular(path, 8, ReadOptions::new()).unwrap_err();
+    assert_eq!(
+        (err.input_kind(), err.oversize_bytes_read()),
+        (Some(InputKind::TooLarge), Some(9)),
+        "{err:?}"
+    );
+}
+
+/// Only a refusal for size carries a count of the bytes read.
+#[test]
+fn only_a_refusal_for_size_counts_bytes_read() {
+    let t = tree();
+    let err = read_capped_regular(&t.path().join("missing"), 100, ReadOptions::new()).unwrap_err();
+    assert_eq!(
+        (err.input_kind(), err.oversize_bytes_read()),
+        (Some(InputKind::NotFound), None)
+    );
+}
+
 #[test]
 fn to_string_reports_invalid_utf8_and_passes_valid_text() {
     let t = tree();

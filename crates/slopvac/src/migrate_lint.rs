@@ -230,6 +230,19 @@ impl Configure for MigrateConfigure {
         Ok(Some(Box::new(move |rel| loaded.is_excluded(rel))))
     }
 
+    fn enclosing_exclude_fn<'a>(
+        &'a self,
+        dir: &Path,
+        config: Option<&str>,
+        layers: &mut Layers<'_>,
+    ) -> Result<Option<ExcludeFn<'a>>, Error> {
+        // Lint skips an enclosing config that the loader refuses. A file that `layers`
+        // refuses, such as a symlink, or one over the run's byte budget, still stops the run.
+        Ok(Self::load_config(dir, config, layers)?
+            .ok()
+            .map(|loaded| -> ExcludeFn<'a> { Box::new(move |rel| loaded.is_excluded(rel)) }))
+    }
+
     fn engine(
         &self,
         key: &str,

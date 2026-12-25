@@ -179,7 +179,7 @@ fn read_in(
     if let Limit::Refuse(cap) = limit
         && meta.len() > cap
     {
-        return Err(Error::input(InputKind::TooLarge, report, None));
+        return Err(Error::too_large(report, 0));
     }
     clear_nonblocking(&file).map_err(|e| Error::input(InputKind::Io, report, Some(&e)))?;
     let read = match limit {
@@ -193,7 +193,7 @@ fn read_in(
         }
     };
     read.map_err(|e| match e {
-        Error::CapExceeded { .. } => Error::input(InputKind::TooLarge, report, None),
+        Error::CapExceeded { cap } => Error::too_large(report, cap.saturating_add(1)),
         Error::Read { source } => Error::input(InputKind::Io, report, Some(&source)),
         other => other,
     })

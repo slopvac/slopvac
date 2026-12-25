@@ -129,39 +129,76 @@ impl Budget {
     /// blocking: the file is opened nonblocking and a FIFO, device or symlink is refused
     /// (`docs/contract/policies.md`, section 1).
     ///
-    /// A file over the cap was still read up to the cap and one byte more, so that read is
-    /// charged to the run before the refusal returns.
+    /// A file over the cap is charged to the run for what was read of it before the refusal
+    /// returns: nothing when its size was over the cap, the cap and one byte more when it held
+    /// more than its size said.
     pub(crate) fn read_regular(
         &mut self,
         path: &Path,
         shown: &str,
         kind: Kind,
     ) -> Result<String, Error> {
+        let read =
+            slopvac_fs::read_capped_regular(path, kind.cap(), slopvac_fs::ReadOptions::new());
+        self.take_regular(path, shown, kind, read)
+    }
+
+    /// Read the regular file at `rel` below the directory `top` as [`Budget::read_regular`]
+    /// does, with every component of `rel` opened through a handle on `top` without following
+    /// a link. A directory on the way that was swapped for a symlink fails the read with
+    /// [`slopvac_fs::InputKind::Symlink`], so the read cannot leave `top`. `path` is
+    /// `top` joined with `rel`, for errors.
+    pub(crate) fn read_regular_below(
+        &mut self,
+        top: &Path,
+        rel: &Path,
+        path: &Path,
+        shown: &str,
+        kind: Kind,
+    ) -> Result<String, Error> {
+        let dir = Dir::open_ambient_dir(top, cap_std::ambient_authority())
+            .map_err(|e| Error::io(top, e))?;
+        let read = slopvac_fs::read_capped_regular_in_with(
+            &dir,
+            rel,
+            kind.cap(),
+            slopvac_fs::ReadOptions::new(),
+        );
+        self.take_regular(path, shown, kind, read)
+    }
+
+    /// The text of a nonblocking regular read of `path`, charged to the run, or its refusal.
+    fn take_regular(
+        &mut self,
+        path: &Path,
+        shown: &str,
+        kind: Kind,
+        read: slopvac_fs::Result<Vec<u8>>,
+    ) -> Result<String, Error> {
         use slopvac_fs::InputKind;
-        let bytes =
-            match slopvac_fs::read_capped_regular(path, kind.cap(), slopvac_fs::ReadOptions::new())
-            {
-                Ok(bytes) => bytes,
-                Err(e) => {
-                    return match e.input_kind() {
-                        Some(InputKind::TooLarge) => {
-                            let spent =
-                                usize::try_from(kind.cap().saturating_add(1)).unwrap_or(usize::MAX);
-                            self.charge_bytes(path, spent)?;
-                            Err(kind.too_large(path))
-                        }
-                        Some(InputKind::NotRegular) => Err(Error::Unsafe(path_reason(
-                            shown,
-                            MigratePhrase::WhyNotRegular.as_static(),
-                        ))),
-                        Some(InputKind::NotFound) => Err(Error::io(
-                            path,
-                            std::io::Error::from(std::io::ErrorKind::NotFound),
-                        )),
-                        _ => Err(Error::read(path, e)),
-                    };
-                }
-            };
+        let bytes = match read {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                return match e.input_kind() {
+                    Some(InputKind::TooLarge) => {
+                        let read = e
+                            .oversize_bytes_read()
+                            .unwrap_or_else(|| kind.cap().saturating_add(1));
+                        self.charge_bytes(path, usize::try_from(read).unwrap_or(usize::MAX))?;
+                        Err(kind.too_large(path))
+                    }
+                    Some(InputKind::NotRegular) => Err(Error::Unsafe(path_reason(
+                        shown,
+                        MigratePhrase::WhyNotRegular.as_static(),
+                    ))),
+                    Some(InputKind::NotFound) => Err(Error::io(
+                        path,
+                        std::io::Error::from(std::io::ErrorKind::NotFound),
+                    )),
+                    _ => Err(Error::read(path, e)),
+                };
+            }
+        };
         self.charge_bytes(path, bytes.len())?;
         String::from_utf8(bytes).map_err(|_| Error::NotUtf8 {
             path: path.display().to_string(),
@@ -218,6 +255,12 @@ impl Budget {
             return Err(kind.too_large(path));
         }
         self.charge_bytes(path, text.len())
+    }
+
+    /// The bytes charged to the run so far.
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> u64 {
+        self.bytes
     }
 }
 

@@ -148,6 +148,7 @@ mod migrate;
 mod migrate_blocklist;
 mod migrate_blocklist_levels;
 mod migrate_cr_directives;
+mod migrate_enclosing;
 mod migrate_home_ceiling;
 mod migrate_lint_sides;
 mod migrate_locale;

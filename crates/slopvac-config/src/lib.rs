@@ -33,7 +33,7 @@ pub mod validate;
 pub mod version;
 mod wire;
 
-pub use contain::panic_is_contained;
+pub use contain::{contained, panic_is_contained};
 pub use diag::{BudgetData, Code, ConfigBudget, Diagnostic, SourceFile, render};
 pub use discover::Discovery;
 pub use error::{ConfigError, Rejected};

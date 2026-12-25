@@ -428,6 +428,7 @@ not (
     test(=migrate_home_ceiling::an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_end) |
     test(=migrate_home_ceiling::the_home_ceiling_ends_the_per_document_config_lookup_of_migrate::case_1_above_home_is_ignored)
   )) |
+  (binary_id(slopvac::it) & test(/^migrate_enclosing::/)) |
   (binary_id(slopvac::it) & test(/^migrate_lint_sides::a_configless_migrate_comparison_reads_no_terms_file::/)) |
   (binary_id(slopvac::it) & test(=migrate_synced_genres::migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config)) |
   (binary_id(slopvac::it) & (
@@ -1116,6 +1117,7 @@ not
     test(=migrate_home_ceiling::an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_end) |
     test(=migrate_home_ceiling::the_home_ceiling_ends_the_per_document_config_lookup_of_migrate::case_1_above_home_is_ignored)
   )) |
+  (binary_id(slopvac::it) & test(/^migrate_enclosing::/)) |
   (binary_id(slopvac::it) & test(/^migrate_lint_sides::a_configless_migrate_comparison_reads_no_terms_file::/)) |
   (binary_id(slopvac::it) & test(=migrate_synced_genres::migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config)) |
   (binary_id(slopvac::it) & (
@@ -1573,6 +1575,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
     test(=migrate_home_ceiling::an_excluding_config_above_home_does_not_hide_a_document_from_migrate_end_to_end) |
     test(=migrate_home_ceiling::the_home_ceiling_ends_the_per_document_config_lookup_of_migrate::case_1_above_home_is_ignored)
   )) |
+  (binary_id(slopvac::it) & test(/^migrate_enclosing::/)) |
   (binary_id(slopvac::it) & test(/^migrate_lint_sides::a_configless_migrate_comparison_reads_no_terms_file::/)) |
   (binary_id(slopvac::it) & test(=migrate_synced_genres::migrate_stops_on_the_root_plugin_list_when_every_document_has_a_nearer_config)) |
   (binary_id(slopvac::it) & (

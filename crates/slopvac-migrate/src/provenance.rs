@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use frontmatter_spans::LineIndex;
 use toml_edit::{Document, Item, Key, TableLike, Value};
 
-use crate::messages::MigrateText;
+use crate::messages::{MigratePhrase, MigrateText};
 use crate::nesting;
 
 /// The node of the empty path.
@@ -260,7 +260,18 @@ impl KeyLines {
 /// # Errors
 /// The parser's message when `text` is not valid TOML.
 pub(crate) fn key_lines(text: &str) -> Result<KeyLines, String> {
-    let doc = Document::parse(text.to_owned()).map_err(|e| e.to_string())?;
+    // A parser panic is contained like the one in `nesting::check`: it reports the fixed
+    // message of the failure, which names no line and quotes no text.
+    let doc = slopvac_config::contained(|| {
+        #[cfg(test)]
+        assert!(
+            !nesting::inject::take(),
+            "injected panic with secret text at /home/user/x"
+        );
+        Document::parse(text.to_owned())
+    })
+    .map_err(|_| MigratePhrase::ParserFailed.as_static().to_owned())?
+    .map_err(|e| e.to_string())?;
     nesting::check_document(&doc, text).map_err(|_| {
         MigrateText::NestingTooDeep {
             limit: nesting::MAX_DEPTH,
@@ -312,6 +323,25 @@ mod tests {
     use super::{KeyPath, key_lines};
     use rstest::rstest;
     use slopvac_config::MAX_CONFIG_BYTES;
+
+    /// A panic in the parse of `key_lines`, the second contained parse of `migrate_config`
+    /// after the nesting check, is the typed parse error of the file with the registry's text.
+    #[test]
+    fn a_parser_panic_in_key_lines_is_a_parse_error_of_migrate_config() {
+        crate::nesting::inject::nth_parse_panics(1);
+        let err = migrate_config(
+            "[profile]\nname = \"x\"\n",
+            "slopvac.toml",
+            &RenameTable::bundled(),
+            Options::default(),
+        )
+        .unwrap_err();
+        let want = crate::messages::MigratePhrase::ParserFailed.as_static();
+        assert!(
+            matches!(&err, Error::Parse { file, message } if file == "slopvac.toml" && message == want),
+            "{err:?}"
+        );
+    }
 
     use super::largest_built;
     use crate::{Error, Options, RenameTable, migrate_config};
