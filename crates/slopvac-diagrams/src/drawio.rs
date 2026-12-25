@@ -389,7 +389,10 @@ fn html_to_text_counted(html: &str, work: &mut usize) -> String {
             }
             crate::signals::BrScan::Rejected(read) => {
                 *work += read;
-                text.push('<');
+                // A space, not `<`: a tag stripped after the opener can leave `>` right behind
+                // `<br `, and the signal scanner would read that as a break. The word scan
+                // treats `<` as a separator, so the words stay the same.
+                text.push(' ');
                 rest = after;
                 continue;
             }
@@ -1070,6 +1073,19 @@ mod limit_tests {
             extract_xml(&src, 0).status,
             ExtractionStatus::Malformed("page is not a graph model")
         );
+    }
+
+    #[test]
+    fn stripping_a_tag_inside_a_rejected_br_opener_leaves_no_break() {
+        // The inner `<b>` is stripped, which would join `<br ` and `>` into a tag the
+        // signal scanner reads as a break, so the raw and converted labels would disagree.
+        let text = html_to_text(r#"two<br <b class="x_y">>three"#);
+        let breaks: Vec<usize> = text
+            .char_indices()
+            .filter(|&(at, _)| crate::signals::br_tag_len(&text[at..]).is_some())
+            .map(|(at, _)| at)
+            .collect();
+        assert_eq!(breaks, Vec::<usize>::new(), "converted text: {text:?}");
     }
 
     #[test]
