@@ -149,7 +149,7 @@ The data directory is the plugin store, and the state directory holds the trust 
 
 ### 2.6 Reviewer agents
 
-`reviewers` lists each reviewer agent file that `slopvac setup` wrote and still marks as its own, in harness order. A file without the slopvac marker belongs to the user and is not listed. Each entry has the `harness`, the `file`, `model_set` and `model`. `model_set` is false when the `model:` line is absent, commented out or `inherit`, so the harness picks the model. `model` is the value when it is a printable model name (`^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}$`), and null otherwise. Doctor reads the files through the agents library and changes none. When the agents library returns an error for the project root, such as an unsafe root, the list is empty.
+`reviewers` lists each reviewer agent file that `slopvac setup` wrote and still marks as its own, in harness order. A file without the slopvac marker belongs to the user and is not listed, and a file over 1 MiB is skipped unread. Each entry has the `harness`, the `file`, `model_set` and `model`. `model_set` is false when the `model:` line is absent, commented out or `inherit`, so the harness picks the model. `model` is the value when it is a printable model name (`^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}$`), and null otherwise. Doctor reads the files through the agents library and changes none. When the agents library returns an error for the project root, such as an unsafe root, the list is empty.
 
 Each reviewer whose `model_set` is false adds the warning `doctor-reviewer-model-unset`. It does not make `ok` false.
 

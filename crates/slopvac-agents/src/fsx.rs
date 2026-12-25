@@ -251,7 +251,16 @@ impl Project {
     /// way, so a steering file cannot be an alias of a file outside the project. There
     /// is no size limit.
     pub fn read(&self, rel: &Path) -> Result<Option<Vec<u8>>, AgentsError> {
-        self.read_staged(rel, &mut |_| {})
+        self.read_staged(rel, u64::MAX, &mut |_| {})
+    }
+
+    /// [`Project::read`] of a file that a scan may skip: `None` when it does not exist or holds
+    /// more than `cap` bytes, so an oversized file is never read into memory.
+    ///
+    /// # Errors
+    /// As [`Project::read`].
+    pub fn read_at_most(&self, rel: &Path, cap: u64) -> Result<Option<Vec<u8>>, AgentsError> {
+        self.read_staged(rel, cap, &mut |_| {})
     }
 
     /// [`Project::read`], calling `hook` at each [`Stage`], so a test can change the
@@ -259,6 +268,7 @@ impl Project {
     fn read_staged(
         &self,
         rel: &Path,
+        cap: u64,
         hook: &mut dyn FnMut(Stage),
     ) -> Result<Option<Vec<u8>>, AgentsError> {
         let rel = self.resolve(rel)?;
@@ -266,12 +276,14 @@ impl Project {
         match slopvac_fs::read_capped_regular_in_with(
             &self.dir,
             &rel,
-            u64::MAX,
+            cap,
             slopvac_fs::ReadOptions::new().reject_multiply_linked(true),
         ) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) => match e.input_kind() {
                 Some(slopvac_fs::InputKind::NotFound) => Ok(None),
+                // Only a capped read can pass its cap; `read` passes none.
+                Some(slopvac_fs::InputKind::TooLarge) => Ok(None),
                 Some(
                     slopvac_fs::InputKind::NotRegular
                     | slopvac_fs::InputKind::Symlink
@@ -628,7 +640,7 @@ mod tests {
         let project = Project::open(tmp.path()).unwrap();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let got = project.read_staged(Path::new("a.md"), &mut |stage| {
+            let got = project.read_staged(Path::new("a.md"), u64::MAX, &mut |stage| {
                 if stage == Stage::Open {
                     std::fs::remove_file(&file).unwrap();
                     mkfifo(&file);

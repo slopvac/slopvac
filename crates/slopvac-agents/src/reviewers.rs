@@ -8,6 +8,10 @@ use crate::fsx::Project;
 use crate::harness::HARNESSES;
 use crate::managed::has_marker;
 
+/// The largest reviewer agent file the scan reads. Setup writes a few KiB, so a larger file
+/// is not one it wrote and is skipped unread.
+pub const MAX_AGENT_BYTES: u64 = 1 << 20;
+
 /// One reviewer agent file that setup wrote.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewerAgent {
@@ -23,7 +27,7 @@ pub struct ReviewerAgent {
 /// Find the reviewer agent files under `root` that slopvac manages.
 ///
 /// A file without the slopvac marker belongs to the user and is skipped, as is a
-/// file that is not UTF-8.
+/// file that is not UTF-8 or that is over [`MAX_AGENT_BYTES`].
 ///
 /// # Errors
 /// The project root is unsafe or a file cannot be read.
@@ -34,7 +38,7 @@ pub fn reviewer_agents(root: &Path) -> Result<Vec<ReviewerAgent>, AgentsError> {
         let Some(path) = h.agent_path()? else {
             continue;
         };
-        let Some(bytes) = project.read(&path)? else {
+        let Some(bytes) = project.read_at_most(&path, MAX_AGENT_BYTES)? else {
             continue;
         };
         let Ok(text) = String::from_utf8(bytes) else {
