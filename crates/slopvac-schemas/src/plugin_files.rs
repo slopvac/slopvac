@@ -255,7 +255,13 @@ struct Signature {
 
 /// One locked plugin.
 #[derive(JsonSchema)]
-#[schemars(transform = x_extensions)]
+#[schemars(
+    transform = x_extensions,
+    extend("allOf" = [{
+        "if": {"properties": {"source": {"pattern": r"^(?:oci|https|git\+https)://"}}},
+        "then": {"required": ["digest"]}
+    }])
+)]
 #[expect(
     dead_code,
     reason = "schema only: the derive reads the fields and no code reads a value"
@@ -275,7 +281,11 @@ struct Locked {
     /// of them.
     #[schemars(with = "String", transform = lock_source, extend("maxLength" = LOCK_SOURCE_CAP))]
     source: String,
-    digest: Digest,
+    /// The content digest. A path source has none: the lock pins the path alone. A lock written
+    /// before that can still hold one for a path source, and the reader ignores it for a
+    /// directory. Every other source needs it.
+    #[schemars(transform = absent_not_null)]
+    digest: Option<Digest>,
     /// Present when the host verified a minisign signature.
     #[schemars(transform = absent_not_null)]
     signature: Option<Signature>,

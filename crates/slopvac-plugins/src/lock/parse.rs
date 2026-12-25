@@ -5,7 +5,7 @@ use crate::messages::sync::{self as messages, SyncPhrase};
 
 use super::model::{
     Digest, KeyId, LockError, LockedPack, Lockfile, MAX_LOCK_BYTES, NotBefore, PackId, PackKind,
-    Signature, Source, ValueError,
+    Signature, Source, SourceKind, ValueError,
 };
 
 fn err(pointer: &str, message: impl AsRef<str>) -> LockError {
@@ -109,9 +109,18 @@ fn pack(table: &Table, pointer: String) -> Result<LockedPack, LockError> {
         ],
     )?;
     // Report a missing required key before inspecting any value.
-    for key in ["id", "kind", "version", "slopvac_api", "source", "digest"] {
+    for key in ["id", "kind", "version", "slopvac_api", "source"] {
         obj.required(key)?;
     }
+    let source = obj.parsed::<Source>("source")?;
+    // A path source may pin the path alone: it names no content, so it has no digest.
+    let digest =
+        if let (SourceKind::Path(rel), false) = (source.kind(), obj.table.contains_key("digest")) {
+            Digest::of_path_source(rel)
+        } else {
+            obj.required("digest")?;
+            obj.parsed::<Digest>("digest")?
+        };
     let version_text = obj.string("version")?;
     let version = Version::parse(version_text)
         .map_err(|_| err(&obj.at("version"), messages::version_invalid(version_text)))?;
@@ -126,8 +135,8 @@ fn pack(table: &Table, pointer: String) -> Result<LockedPack, LockError> {
         kind: obj.parsed::<PackKind>("kind")?,
         version,
         slopvac_api,
-        source: obj.parsed::<Source>("source")?,
-        digest: obj.parsed::<Digest>("digest")?,
+        source,
+        digest,
         signature: obj
             .table
             .get("signature")

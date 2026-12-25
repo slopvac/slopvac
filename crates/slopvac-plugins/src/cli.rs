@@ -1657,7 +1657,7 @@ fn state_part(s: &PackStatus) -> CliText {
     match s.state {
         PackState::Recorded(_) | PackState::InPlace(_) => CliText::PartInstalled,
         PackState::NotInstalled => CliText::PartNotInstalled,
-        PackState::Tampered(_) | PackState::InPlaceChanged(_) => CliText::PartChanged,
+        PackState::Tampered(_) => CliText::PartChanged,
     }
 }
 
@@ -2119,7 +2119,7 @@ fn run_list_result(runner: &Runner<'_>) -> Result<ListResult, RunError> {
         let state = match s.state {
             PackState::Recorded(_) | PackState::InPlace(_) => ListedState::Installed,
             PackState::NotInstalled => ListedState::NotInstalled,
-            PackState::Tampered(_) | PackState::InPlaceChanged(_) => ListedState::Changed,
+            PackState::Tampered(_) => ListedState::Changed,
         };
         let (provides, provides_failure) = match state {
             ListedState::Installed => split(runner.inventory.map(|i| i.provides(pack))),
@@ -2785,6 +2785,28 @@ fn say_untrusted_data(
     Ok(())
 }
 
+/// A notice for each lock entry whose path source names a project directory and still holds a
+/// content digest from an earlier lock. The digest is ignored, and the next `plugins add` of the
+/// entry drops it.
+fn say_ignored_path_digests(
+    runner: &Runner<'_>,
+    lock: &Lockfile,
+    sink: &mut Sink<'_>,
+) -> Result<(), RunError> {
+    let root = &runner.dirs.project_root;
+    for pack in lock.packs().iter().filter(|p| !p.pins_path_only()) {
+        if let SourceKind::Path(rel) = pack.source.kind()
+            && matches!(crate::sync::in_place_dir(root, &pack.id, rel), Ok(Some(_)))
+        {
+            let text = CliText::SyncPathDigestIgnored {
+                id: line(pack.id.as_str()),
+            };
+            sink.notice(NoticeLevel::Warning, Catalog::code(&text), render(&text))?;
+        }
+    }
+    Ok(())
+}
+
 fn run_sync(
     runner: &Runner<'_>,
     allow_downgrade: bool,
@@ -2837,6 +2859,7 @@ fn run_sync(
     }
     drop(held);
     let result = say_sync(sink, &report)?;
+    say_ignored_path_digests(runner, &lock, sink)?;
     say_untrusted_data(runner, &lock, sink)?;
     Ok((0, result))
 }

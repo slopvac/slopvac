@@ -886,7 +886,6 @@ fn pack_state(state: &PackState) -> &'static str {
         PackState::Recorded(_) => "recorded",
         PackState::Tampered(_) => "tampered",
         PackState::InPlace(_) => "in-place",
-        PackState::InPlaceChanged(_) => "changed",
     }
 }
 

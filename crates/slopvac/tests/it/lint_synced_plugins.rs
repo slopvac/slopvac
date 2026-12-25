@@ -237,7 +237,7 @@ impl Sandbox {
     }
 
     /// Put data plugin `acme` with `files` in the project as the directory `plugins/acme`, lock
-    /// it by its tree hash, list it in the config, sync it (which uses it in place), and write
+    /// it by its path, list it in the config, sync it (which uses it in place), and write
     /// `doc.md`, which holds [`WORD`].
     fn install_dir(&self, files: &[(&str, String)]) {
         let dir = self.project().join("plugins/acme");
@@ -249,11 +249,6 @@ impl Sandbox {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
-        let digest = slopvac_plugins::extract::tree_hash_as(
-            &dir,
-            slopvac_plugins::extract::ExecSource::Modes,
-        )
-        .unwrap();
         fs::write(
             self.project().join("slopvac.toml"),
             "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
@@ -261,11 +256,8 @@ impl Sandbox {
         .unwrap();
         fs::write(
             self.project().join(".slopvac/plugins.lock"),
-            format!(
-                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
-                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
-                 digest = \"{digest}\"\n"
-            ),
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
+             version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n",
         )
         .unwrap();
         self.slopvac()
@@ -981,19 +973,6 @@ fn doctor_fails_the_check_for_a_plugin_the_load_refuses() {
         .stdout(predicates::str::ends_with("problems found\n"));
 }
 
-/// A project directory plugin that differs from its lock has no `load`: its state already says
-/// why it cannot load.
-#[test]
-fn doctor_gives_a_changed_plugin_no_load() {
-    let sandbox = Sandbox::new();
-    sandbox.install_dir(&[("categories/c.json", category())]);
-    fs::write(sandbox.project().join("plugins/acme/extra.txt"), "x").unwrap();
-
-    let (_, _, load) = sandbox.doctor_load_of_acme();
-
-    assert_eq!(load, Value::Null);
-}
-
 impl Sandbox {
     /// Data plugin `acme`, listed in the config, that requires code plugin `base`. Both have a
     /// category file, so a load of `acme` needs `base`'s trust answer, and `base` has its
@@ -1198,10 +1177,10 @@ fn an_in_place_directory_plugin_rule_reports_its_finding() {
     );
 }
 
-/// The load hashes an in-place directory again, so a file edited after the lock makes the run
-/// exit 2 with `plugin-tampered`, and the plugin adds no rule.
+/// The lock pins the path of a data plugin that `plugins sync` uses in place, not its content, so
+/// a rule file edited after the lock is the rule that the run loads (plugins.md, section 7).
 #[test]
-fn an_in_place_directory_plugin_changed_after_the_lock_is_tampered() {
+fn an_in_place_directory_plugin_changed_after_the_lock_follows_the_working_tree() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     fs::write(
@@ -1212,14 +1191,10 @@ fn an_in_place_directory_plugin_changed_after_the_lock_is_tampered() {
 
     let (code, report, stderr) = sandbox.lint();
 
-    assert_eq!(code, Some(2), "{stderr}");
-    assert!(stderr.starts_with("error[plugin-tampered]: "), "{stderr}");
-    assert!(
-        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
-        "{report}"
-    );
-    assert_no_absolute_path(&sandbox, &stderr);
-    assert_no_absolute_path(&sandbox, &report.to_string());
+    assert_ne!(code, Some(2), "{stderr}");
+    let ids = rule_ids(&report);
+    assert!(ids.iter().any(|id| id == "acme:c.edited"), "{report}");
+    assert!(!ids.iter().any(|id| id == "acme:c.hit"), "{report}");
 }
 
 /// A synced plugin whose installed manifest has another version than its lock entry is refused

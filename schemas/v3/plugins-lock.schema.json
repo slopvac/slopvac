@@ -7,13 +7,30 @@
     },
     "Locked": {
       "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "pattern": "^(?:oci|https|git\\+https)://"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "digest"
+            ]
+          }
+        }
+      ],
       "description": "One locked plugin.",
       "patternProperties": {
         "^x-": true
       },
       "properties": {
         "digest": {
-          "$ref": "#/$defs/Digest"
+          "$ref": "#/$defs/Digest",
+          "description": "The content digest. A path source has none: the lock pins the path alone. A lock written before that can still hold one for a path source, and the reader ignores it for a directory. Every other source needs it."
         },
         "id": {
           "$ref": "common.schema.json#/$defs/ExternalPluginId"
@@ -77,8 +94,7 @@
         "kind",
         "version",
         "slopvac_api",
-        "source",
-        "digest"
+        "source"
       ],
       "type": "object"
     }

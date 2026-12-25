@@ -2363,6 +2363,19 @@ pub fn tree_hash_capturing_as(
     Ok((hash, kept.remove(name)))
 }
 
+/// [`tree_hash_as`] from the open directory `opened`, whose path is `dir`, as
+/// [`tree_hash_capturing_files_in`] walks it. Keeps no file.
+///
+/// # Errors
+/// As [`tree_hash_as`].
+pub fn tree_hash_in(
+    opened: &cap_std::fs::Dir,
+    dir: &Path,
+    exec: ExecSource,
+) -> Result<TreeHash, ExtractError> {
+    hash_walk_in(dir, Some(opened), &Keep::Nothing, exec, &mut |_, _| {}).map(|(hash, _)| hash)
+}
+
 /// [`tree_hash_capturing_as`] from the open directory `opened`, whose path is `dir`, as
 /// [`tree_hash_capturing_files_in`] walks it.
 ///

@@ -763,7 +763,7 @@ enum Acquired {
     Stored(PathBuf, Option<Vec<u8>>),
     /// A verified directory in the project, and its manifest as the pass that checked the hash
     /// read it.
-    InPlace(PathBuf, Option<Vec<u8>>),
+    InPlace(PathBuf, Option<Vec<u8>>, TreeHash),
 }
 
 /// Where and how sync builds managed Python environments (threat model
@@ -1096,9 +1096,8 @@ impl<'a> Syncer<'a> {
             source,
         };
         let archive = match how {
-            Acquired::InPlace(dir, manifest) => {
+            Acquired::InPlace(dir, manifest, hash) => {
                 Self::check_manifest(pack, manifest.as_deref())?;
-                let hash = Self::locked_tree_hash(pack)?;
                 return Ok((
                     outcome(Change::InPlace, dir, None),
                     Accepted { hash, manifest },
@@ -1460,6 +1459,8 @@ impl<'a> Syncer<'a> {
             Confined::Dir(path, dir) => {
                 #[cfg(feature = "test-support")]
                 self.store.resolved(&path);
+                // The lock pins the path of a directory, not its content: what is in it now is
+                // what loads. Only the trust check of a code plugin covers its content.
                 let (hash, manifest) =
                     tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
                         |source| SyncError::Extract {
@@ -1467,12 +1468,9 @@ impl<'a> Syncer<'a> {
                             source,
                         },
                     )?;
-                if hash.as_str() != pack.digest.as_str() {
-                    return Err(mismatch(hash.as_str()));
-                }
                 #[cfg(feature = "test-support")]
                 self.store.observe(&path);
-                return Ok(Acquired::InPlace(path, manifest));
+                return Ok(Acquired::InPlace(path, manifest, hash));
             }
             Confined::Other { path, parent, name } => {
                 // The test seam sees the path; every read below opens the file from `parent`.
@@ -1564,14 +1562,18 @@ impl<'a> Syncer<'a> {
     pub(crate) fn path_content(&self, id: &PackId, rel: &str) -> Result<Content, SyncError> {
         let (parent, name) = match confined(self.project_root, id, rel)? {
             Confined::Dir(path, dir) => {
-                let (hash, manifest) =
+                // The lock pins the path of a directory and no content: its digest is the
+                // stand-in for the path, so the lock holds no digest line for it. The pass still
+                // hashes the tree, which refuses one that sync could not read.
+                let (_, manifest) =
                     tree_hash_capturing_in(&dir, &path, MANIFEST_FILE, ExecSource::Modes).map_err(
                         |source| SyncError::Extract {
                             id: id.clone(),
                             source,
                         },
                     )?;
-                return Content::new(id, hash.as_str(), manifest, Held::Nothing);
+                let stand_in = crate::lock::Digest::of_path_source(rel);
+                return Content::new(id, stand_in.as_str(), manifest, Held::Nothing);
             }
             Confined::Other { parent, name, .. } => (parent, name),
         };
@@ -1728,10 +1730,8 @@ pub enum PackState {
     Recorded(PathBuf),
     /// Installed, but the tree differs from its record. `sync` repairs it.
     Tampered(PathBuf),
-    /// A project directory whose tree hash matches the lock.
+    /// A project directory that a load reads in place. The lock pins its path, not its content.
     InPlace(PathBuf),
-    /// A project directory whose tree hash differs from the lock.
-    InPlaceChanged(PathBuf),
 }
 
 /// How the managed Python environment of a pack stands. `status` leaves it at
@@ -1862,18 +1862,14 @@ fn status_in(
                         tree_hash_capturing_in(&opened, &dir, MANIFEST_FILE, ExecSource::Modes);
                     #[cfg(feature = "test-support")]
                     store.observe(&dir);
-                    // Only a hash that differs from the lock is a change. A pass that could not
-                    // finish keeps its typed cause.
+                    // The lock pins no content for a directory, so it has no change to report. A
+                    // pass that could not finish keeps its typed cause.
                     let (hash, manifest) = passed.map_err(|source| SyncError::Extract {
                         id: pack.id.clone(),
                         source,
                     })?;
-                    if hash.as_str() == pack.digest.as_str() {
-                        accepted = Some(Accepted { hash, manifest });
-                        PackState::InPlace(dir)
-                    } else {
-                        PackState::InPlaceChanged(dir)
-                    }
+                    accepted = Some(Accepted { hash, manifest });
+                    PackState::InPlace(dir)
                 }
                 None => match store
                     .inspect_accepted(&pack.digest, exec_source_of(pack.source.kind(), false))
