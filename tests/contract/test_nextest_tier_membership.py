@@ -22,6 +22,9 @@ from tests.test_nextest_tiers import parts, queue_tests
 
 REPO = Path(__file__).resolve().parents[2]
 BINARY = "slopvac-plugins::it"
+# The queue list holds no `slopvac-plugins::it` test since the test challenge tiering; its
+# `core_rules` entries stand in for the queue tests.
+QUEUE_BINARY = "slopvac-engine::it"
 # The run copy's stress test: only the nightly tier runs it.
 STRESS = "runner_start::stress::plugins_started_at_once_reach_initialize_in_every_round"
 # A timing budget test nested in its former file's module: only the `perf` profile runs it.
@@ -66,9 +69,9 @@ def test_the_stress_test_is_discovered_in_nightly_only() -> None:
 
 def test_the_queue_tests_run_in_ci_and_in_no_other_tier() -> None:
     _, _, queue = parts()
-    names = [name for binary, name in queue_tests(queue) if binary == BINARY]
+    names = [name for binary, name in queue_tests(queue) if binary == QUEUE_BINARY]
     assert names
-    got = {name: membership(name) for name in names}
+    got = {name: membership(name, QUEUE_BINARY) for name in names}
     want = {name: {"nightly": "mismatch", "ci": "matches", "ci-pr": "mismatch"} for name in names}
     assert got == want
 
