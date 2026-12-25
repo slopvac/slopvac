@@ -381,14 +381,14 @@ cd "$JROOT/work/j04"
 ## Delta log
 
 <!-- Window since last_reviewed. Format:
-- **Δ3** 2026-12-25 · S2 · behavior-change
-  `explain` shows the `what` and `why` of a rule, in the order what, why, examples, fix.
-  Evidence: PR #1717, `docs/contract/rules.md` · by: journey sweep
 - **Δ<version>** <date> · <step ids> · behavior-change
   <what changed, user-visibly>
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 
+- **Δ3** 2026-12-25 · S2 · behavior-change
+  `explain` shows the `what` and `why` of a rule, in the order what, why, examples, fix.
+  Evidence: PR #1717, `docs/contract/rules.md` · by: journey sweep
 - **Δ2** 2026-12-22 · +S18 · behavior-change
   The JSON Schemas carry `$id` values under `https://slopvac.dev/schemas/v3/`, rule pages moved to `https://slopvac.dev/v3/rules/`, and the config schema gained the `[hooks]` table.
   Evidence: PR #1624 (`6a919a0b`), PR #1608 (`f721a090`), `docs/contract/config.md` section 1.3.4 · by: journey author (intent-gated)
