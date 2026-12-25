@@ -28,13 +28,43 @@ def report(failed: list[str], run_url: str, sha: str) -> str:
     return f"Run: {run_url}\nCommit: {sha}\n\nFailing jobs:\n{jobs}\n"
 
 
-def gh(*args: str, stdin: str | None = None) -> str:
-    done = subprocess.run(
-        ["gh", "api", *args], input=stdin, capture_output=True, text=True, check=False
+def _call(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["gh", "api", *args], capture_output=True, text=True, check=False
     )
+
+
+def _fail(args: tuple[str, ...], done: subprocess.CompletedProcess[str]) -> None:
+    sys.exit(f"gh api {args[0]} failed: {done.stderr.strip()}")
+
+
+def gh(*args: str) -> str:
+    done = _call(*args)
     if done.returncode != 0:
-        sys.exit(f"gh api {args[0]} failed: {done.stderr.strip()}")
+        _fail(args, done)
     return done.stdout
+
+
+def _already_exists(stdout: str) -> bool:
+    """Whether a failed `gh api` reply is GitHub's 422 for a name that is taken."""
+    try:
+        errors = json.loads(stdout).get("errors")
+    except (json.JSONDecodeError, AttributeError):
+        return False
+    return isinstance(errors, list) and any(
+        isinstance(e, dict) and e.get("code") == "already_exists" for e in errors
+    )
+
+
+def ensure_label(repo: str) -> None:
+    """Create the label, or keep the one that is there: a closed issue keeps its label.
+
+    Only GitHub's `already_exists` conflict counts as present; any other error stops.
+    """
+    args = (f"repos/{repo}/labels", "-f", f"name={LABEL}", "-f", "color=d73a4a")
+    done = _call(*args)
+    if done.returncode != 0 and not _already_exists(done.stdout):
+        _fail(args, done)
 
 
 def open_issue(repo: str) -> int | None:
@@ -58,7 +88,7 @@ def main() -> int:
         return 0
     body = report(failed, run_url, os.environ["GITHUB_SHA"])
     if number is None:
-        gh(f"repos/{repo}/labels", "-f", f"name={LABEL}", "-f", "color=d73a4a", "--silent")
+        ensure_label(repo)
         gh(
             f"repos/{repo}/issues",
             "-f",
