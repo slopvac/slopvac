@@ -256,3 +256,96 @@ jobs:
           # Dispatching an already-published version again is a no-op instead of a 400.
           # PyPI never overwrites a release, so this only skips, never replaces.
           skip-existing: true
+
+  # Release-please leaves the release for the tag as a draft. Publish it once PyPI has the
+  # upload. With immutable releases on, a published release takes no new assets, so the
+  # distributions and their checksums go on the draft first. A release that is already
+  # published (a re-run) is left alone. An absent release stops the job: release-please makes
+  # it, and this job never creates one. PyPI may wait hours for its approval, so the tag is
+  # checked against the built commit again right before each release write: a tag moved
+  # since then publishes nothing under its name.
+  release:
+    name: Publish the GitHub release
+    needs: [build, pypi]
+    if: ${{ needs.build.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The App key lives in this environment, which admits only the tag patterns that a
+    # creation ruleset and the immutable ruleset cover (docs/release/maintainer-setup.md).
+    environment: release-app
+    permissions:
+      contents: read
+    steps:
+      # The script comes from the commit the build used, not from the tag name.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plugin-sdk-dist
+          path: dist
+
+      - name: Mint the release token
+        id: release-token
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+
+      - name: Publish the draft release
+        env:
+          GH_TOKEN: ${{ steps.release-token.outputs.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Prints the release's draft flag, or `absent` when a successful list of the
+          # releases has none for the tag. A failed call stops the job.
+          lookup() {
+            local out
+            if ! out="$(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+                --jq '.[] | select(.tag_name == env.TAG) | .draft')"; then
+              echo "looking up the release for $TAG failed" >&2
+              return 1
+            fi
+            case "$out" in
+              "") echo absent ;;
+              true | false) echo "$out" ;;
+              *)
+                echo "more than one release for $TAG:" >&2
+                echo "$out" >&2
+                return 1
+                ;;
+            esac
+          }
+          draft=absent
+          for delay in 4 8 16 32 0; do
+            draft="$(lookup)"
+            if [[ "$draft" != absent || "$delay" == 0 ]]; then
+              break
+            fi
+            sleep "$delay"
+          done
+          case "$draft" in
+            true) ;;
+            false)
+              echo "the release for $TAG is already published; nothing to do"
+              exit 0
+              ;;
+            *)
+              echo "no release for $TAG: release-please makes it, so this job does not" >&2
+              exit 1
+              ;;
+          esac
+          (cd dist && sha256sum -- * > ../SHA256SUMS)
+          mv SHA256SUMS dist/SHA256SUMS
+          python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber dist/*
+          python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
+          # A plugin SDK release must not become the repository's latest release.
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false

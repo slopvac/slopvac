@@ -3,7 +3,9 @@
 //!
 //! It ports the semantics of `evals/gate.py` (see `stats.rs`) and reads only committed files:
 //! the eval corpus, `evals/defect-bank.json` and the hand-judged labels. It blocks a rule
-//! getting worse. It is not an absolute accuracy bar.
+//! getting worse. It is not an absolute accuracy bar. It also fails when a rule moved beyond the
+//! noise in the improving direction, because a stale baseline hides a later regression inside
+//! the slack: record it again then.
 //!
 //! Record the baseline with `task accuracy-baseline`.
 //!
@@ -604,8 +606,22 @@ mod accuracy {
         let result = compare(&baseline.card, &run.card, &run.positives);
         check_gated(&result)
             .map_err(|why| format!("the baseline cannot back the gate: {}", why.describe()))?;
-        if result.regressions.is_empty() {
+        if result.regressions.is_empty() && result.stale.is_empty() {
             return Ok(result);
+        }
+        if result.regressions.is_empty() {
+            return Err(format!(
+                "the baseline recorded at {} is stale: {} rate(s) moved beyond the noise in the \
+                 improving direction. Record it again with `task accuracy-baseline`:\n{}",
+                baseline.commit,
+                result.stale.len(),
+                result
+                    .stale
+                    .iter()
+                    .map(stats::Regression::describe)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ));
         }
         Err(format!(
             "{} regression(s) against the baseline recorded at {}:\n{}\n\
@@ -900,6 +916,25 @@ mod accuracy {
             assert!(why.contains("recorded at abc"), "{why}");
             assert!(why.contains("core/r"), "{why}");
             assert!(why.contains("not gated"), "{why}");
+        }
+
+        #[test]
+        fn a_recall_gain_beyond_the_noise_makes_the_baseline_stale() {
+            let why = decide(&baseline(card(10, 40)), &run(card(40, 40))).unwrap_err();
+            let stale = "the baseline recorded at abc is stale: 1 rate(s) moved beyond the noise";
+            assert!(why.starts_with(stale), "{why}");
+            assert!(why.contains("core/r"), "{why}");
+        }
+
+        /// Recall of none or all of the cases, unchanged, is neither a regression nor stale.
+        #[test]
+        fn an_unchanged_run_at_none_or_all_hits_passes() {
+            for n in [10, 12, 40] {
+                for hits in [0, n] {
+                    let result = decide(&baseline(card(hits, n)), &run(card(hits, n)));
+                    assert_eq!(result.map(|r| r.gated), Ok(1), "{hits}/{n}");
+                }
+            }
         }
 
         #[test]

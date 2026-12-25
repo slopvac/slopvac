@@ -55,7 +55,7 @@ The environment is separate from `release` so that adding `rc/v*` never lets a c
 
 ## The `release-app` environment
 
-Every job that mints a token from the release GitHub App runs in the `release-app` environment, which holds the App's private key. Those jobs are `release-please` in `release-please.yml`, `pin-check` in `pin-check.yml`, `ruleset` in `plugin-release.yml`, `prerelease` in `publish-pypi.yml`, `host`, `publish-homebrew-formula` and `publish-legacy-release` in `release.yml`, and `provenance` in `release-provenance.yml`. The `provenance` job joins the environment only on a tag or a manual run, because a pull request runs it without minting a token. In Settings, Environments, `release-app`:
+Every job that mints a token from the release GitHub App runs in the `release-app` environment, which holds the App's private key. Those jobs are `release-please` in `release-please.yml`, `pin-check` in `pin-check.yml`, `ruleset` in `plugin-release.yml`, `prerelease` in `publish-pypi.yml`, `host`, `publish-homebrew-formula` and `publish-legacy-release` in `release.yml`, `release` in `publish-plugin-sdk.yml`, and `provenance` in `release-provenance.yml`. The `provenance` job joins the environment only on a tag or a manual run, because a pull request runs it without minting a token. In Settings, Environments, `release-app`:
 
 - Under deployment branches and tags, select the selected-refs option and allow the branch `main` and the tags `v*` and `rc/v*`. A tag push runs the workflow file at that tag with the key, so the environment admits a tag pattern only while a creation ruleset covers it. Create these two before you allow the patterns, and make the shared `tags: release tags immutable` ruleset active first: it has the update, deletion and non-fast-forward rules, no bypass, and covers `v*`, `rc/v*` and `plugin-*`. A creation rule alone leaves an existing tag movable, and a moved tag would run another commit's workflow with the key:
   - `tags: v* created by the release app only`: the `creation` rule on `refs/tags/v*`, with the release App as its only bypass actor.
@@ -67,6 +67,8 @@ Every job that mints a token from the release GitHub App runs in the `release-ap
   3. Add `plugin-*` to the environment.
 
   Until then a plugin release fails at the `ruleset` job, and the plugin ruleset check fails closed without the pin anyway.
+
+  The environment does not admit `slopvac-plugin-v*` yet, so the `release` job of `publish-plugin-sdk.yml` cannot start, and release-please's release for an SDK tag is not published. Admit the pattern only after a creation ruleset limits who creates those tags and the immutable ruleset covers them.
 - Add no required reviewers. Release-please and the pin check run unattended, and a reviewer would stop them.
 - Leave admin bypass as the other environments have it.
 - Add the `RELEASE_APP_PRIVATE_KEY` environment secret: the private key of the release App. `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_SLUG` stay repository variables.

@@ -590,8 +590,12 @@ GATE_COMMAND = [
 # The one accepted form of the step: the command-only argv, plus `--tag` and the tag as
 # one argument when GATE_TAG is set. A pull request run has no tag, so the expansion
 # adds nothing there.
-GATE_RUN = shlex.join(GATE_COMMAND) + ' ${GATE_TAG:+--tag "$GATE_TAG"}'
-GATE_STEP_ENV = {"GATE_TAG": "${{ inputs.tag }}"}
+GATE_RUN = shlex.join(GATE_COMMAND) + ' ${GATE_TAG:+--tag "$GATE_TAG" --nightly-repo "$GATE_REPO"}'
+GATE_STEP_ENV = {
+    "GATE_TAG": "${{ inputs.tag }}",
+    "GH_TOKEN": "${{ github.token }}",
+    "GATE_REPO": "${{ github.repository }}",
+}
 
 
 def gate_run_step(docs: dict[str, dict]) -> dict:
@@ -710,7 +714,10 @@ def gate_argv(docs: dict[str, dict], tag_input: str) -> list[str]:
         **(gate_job(docs).get("env") or {}),
         **(step.get("env") or {}),
     }
-    resolved = {k: INPUT_TAG.sub(lambda _: tag_input, v) for k, v in env.items()}
+    other = {"${{ github.token }}": "token", "${{ github.repository }}": "owner/repo"}
+    resolved = {
+        k: INPUT_TAG.sub(lambda _: tag_input, other.get(str(v), str(v))) for k, v in env.items()
+    }
     assert not [k for k, v in resolved.items() if "${{" in v]
     script = 'uv() { printf "%s\\0" "$@"; }\n' + step["run"]
     done = subprocess.run(
@@ -729,7 +736,13 @@ def gate_argv(docs: dict[str, dict], tag_input: str) -> list[str]:
     ids=["rc", "stable", "shell"],
 )
 def test_the_gate_step_passes_the_tag_input_as_one_argument(docs, tag):
-    assert gate_argv(docs, tag) == [*GATE_COMMAND[1:], "--tag", tag]
+    assert gate_argv(docs, tag) == [
+        *GATE_COMMAND[1:],
+        "--tag",
+        tag,
+        "--nightly-repo",
+        "owner/repo",
+    ]
 
 
 def test_the_gate_step_passes_no_tag_on_a_pull_request_run(docs):

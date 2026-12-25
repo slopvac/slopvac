@@ -45,6 +45,7 @@ DEPARTURES: dict[str, set[tuple[str, str]]] = {
         ("release.yml", "build-local-artifacts"),
     },
     "pages": {("docs-deploy.yml", "deploy")},
+    "issues": {("nightly.yml", "nightly-issue")},
 }
 
 REPOSITORY = "${{ github.event.repository.name }}"
@@ -87,6 +88,13 @@ MINTED_WRITERS = [
         "release-token",
         ("contents",),
         (("Create the prerelease", "env", "GH_TOKEN"),),
+    ),
+    Writer(
+        "publish-plugin-sdk.yml",
+        "release",
+        "release-token",
+        ("contents",),
+        (("Publish the draft release", "env", "GH_TOKEN"),),
     ),
     Writer(
         "release-please.yml",

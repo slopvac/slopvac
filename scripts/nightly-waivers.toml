@@ -1,0 +1,11 @@
+# Failed jobs of the latest nightly that a candidate may be cut over (scripts/release_gate.py,
+# `--nightly-repo`). One table per failed job. `run` is the nightly run id, so an entry
+# stops counting once a newer nightly is the latest; delete it then. `job` is the job name
+# as GitHub lists it (`(run)` for a run that failed with no failed job). `bead` is the bead
+# that tracks the failure and `reason` says why the cut may go ahead.
+#
+# [[waiver]]
+# run = 51569786147
+# job = "Static checks / ..."
+# bead = "slopvac-8l4.x"
+# reason = "..."

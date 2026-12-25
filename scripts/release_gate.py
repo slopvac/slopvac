@@ -13,6 +13,11 @@ policies document) pass only when `release-evidence.toml` records them.
 least one test that passes (a skipped test does not count), while an `rc/vX.Y.Z-rc.N` tag, or no `--tag`, only reports both.
 Any other tag makes the run incomplete.
 
+`--nightly-repo OWNER/NAME` adds the nightly check: the latest completed scheduled run of nightly.yml
+on main must have succeeded, or each of its failed jobs needs an entry in
+`nightly-waivers.toml` that names that run, a bead and a reason. An unreadable status is
+incomplete (exit 2).
+
 `--candidate` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. The
 `release-validation` approval passes only when its recorded `candidate` SHA is that
 tag's commit and the checkout's `HEAD`. Without it the item is incomplete.
@@ -44,6 +49,7 @@ from release_provenance import tag_kind
 PASS, FAIL, INCOMPLETE = "pass", "fail", "incomplete"
 _CONFIG = Path(__file__).with_name("release-gate.toml")
 _EVIDENCE = Path(__file__).with_name("release-evidence.toml")
+_WAIVERS = Path(__file__).with_name("nightly-waivers.toml")
 
 Runner = Callable[[Sequence[str]], subprocess.CompletedProcess[str]]
 
@@ -624,6 +630,145 @@ def check_evidence(
     return results
 
 
+_NIGHTLY_ID = "nightly-green"
+_NIGHTLY_TITLE = "The latest nightly on main is green, or each failure is waived"
+_NIGHTLY_FAILED = {"failure", "timed_out", "cancelled", "startup_failure", "action_required"}
+# The waiver `job` that stands for a run that failed with no failed job to name.
+_WHOLE_RUN = "(run)"
+
+
+def _gh_json(runner: Runner, path: str) -> dict:
+    """A GitHub REST object, or ValueError/RuntimeError when it cannot be read."""
+    done = runner(["gh", "api", path])
+    if done.returncode != 0:
+        raise RuntimeError(f"gh api {path}: {done.stderr.strip() or 'failed'}")
+    try:
+        data = json.loads(done.stdout)
+    except json.JSONDecodeError as err:
+        raise ValueError(f"gh api {path}: output is not JSON ({err.msg})") from err
+    if not isinstance(data, dict):
+        raise TypeError(f"gh api {path}: expected a JSON object")
+    return data
+
+
+def _waiver_problem(entry: object) -> str | None:
+    if not isinstance(entry, dict):
+        return "a waiver is not a table"
+    if not isinstance(entry.get("run"), int) or isinstance(entry.get("run"), bool):
+        return "a waiver `run` must be an integer run id"
+    for key in ("job", "bead", "reason"):
+        value = entry.get(key)
+        if not isinstance(value, str) or not value.strip():
+            return f"a waiver lacks a string `{key}`"
+    return None
+
+
+_JOBS_PAGE = 100
+# GitHub caps a run at a few hundred jobs; more pages than this means a broken reply.
+_JOBS_MAX_PAGES = 20
+
+
+def _nightly_jobs(
+    runner: Runner, repo: str, run_id: int, attempt: int
+) -> list[tuple[str, str]]:
+    """Every (name, conclusion) of the jobs of the completed attempt, across all pages.
+
+    The jobs come from that attempt, not from `filter=latest`, which would follow a rerun
+    that started after the run list was read. The whole reply is checked before any waiver
+    applies: a row without a string `name` and `conclusion`, a missing `total_count` or one
+    that changes between pages, or pages that end short of it or overrun it raise
+    ValueError, so a partial list is never judged.
+    """
+    rows: list[object] = []
+    total: object = None
+    for page in range(1, _JOBS_MAX_PAGES + 1):
+        reply = _gh_json(
+            runner,
+            f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs"
+            f"?per_page={_JOBS_PAGE}&page={page}",
+        )
+        first, (total, batch) = total, (reply.get("total_count"), reply.get("jobs"))
+        if not isinstance(total, int) or isinstance(total, bool) or not isinstance(batch, list):
+            raise ValueError(f"run {run_id}: the jobs list is unreadable")
+        if first is not None and total != first:
+            raise ValueError(
+                f"run {run_id}: the jobs total changed from {first} to {total} between pages"
+            )
+        rows += batch
+        if len(rows) >= total or not batch:
+            break
+    if len(rows) != total:
+        raise ValueError(
+            f"run {run_id}: the jobs list has {len(rows)} of {total} jobs; reply incomplete"
+        )
+    jobs = []
+    for row in rows:
+        if not (
+            isinstance(row, dict)
+            and isinstance(row.get("name"), str)
+            and isinstance(row.get("conclusion"), str)
+        ):
+            raise ValueError(f"run {run_id}: a job lacks a string `name` or `conclusion`")
+        jobs.append((row["name"], row["conclusion"]))
+    return jobs
+
+
+def check_nightly(runner: Runner, repo: str, waivers: Path) -> Result:
+    """Pass when the latest completed scheduled nightly run on main succeeded.
+
+    Otherwise every failed job of that run needs a waiver in `waivers` that names the run,
+    a bead and a reason. Anything that cannot be read is incomplete, never a pass: no
+    completed run, an unreadable run list or waiver file.
+    """
+    runs = _gh_json(
+        runner,
+        f"repos/{repo}/actions/workflows/nightly.yml/runs"
+        "?event=schedule&branch=main&status=completed&per_page=1",
+    ).get("workflow_runs")
+    if not isinstance(runs, list) or not runs or not isinstance(runs[0], dict):
+        raise ValueError("no completed nightly run on main to judge")
+    run = runs[0]
+    run_id, conclusion = run.get("id"), run.get("conclusion")
+    attempt = run.get("run_attempt")
+    if not isinstance(run_id, int) or not isinstance(conclusion, str):
+        raise ValueError("the latest nightly run lacks an `id` or a `conclusion`")
+    where = f"run {run_id} ({run.get('html_url', 'no url')})"
+    if conclusion == "success":
+        return Result(_NIGHTLY_ID, _NIGHTLY_TITLE, PASS, f"{where} succeeded")
+    if not isinstance(attempt, int) or isinstance(attempt, bool):
+        raise ValueError(f"{where} lacks an integer `run_attempt`")
+    jobs = _nightly_jobs(runner, repo, run_id, attempt)
+    failed = sorted(
+        name for name, job_conclusion in jobs if job_conclusion in _NIGHTLY_FAILED
+    ) or [_WHOLE_RUN]
+    try:
+        entries = load_toml(waivers).get("waiver", [])
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
+        raise ValueError(f"{waivers.name} unusable: {err}") from err
+    if not isinstance(entries, list):
+        raise TypeError(f"{waivers.name}: `waiver` must be an array of tables")
+    for entry in entries:
+        bad = _waiver_problem(entry)
+        if bad:
+            raise ValueError(f"{waivers.name}: {bad}")
+    waived = {e["job"] for e in entries if e["run"] == run_id}
+    open_jobs = [job for job in failed if job not in waived]
+    if open_jobs:
+        return Result(
+            _NIGHTLY_ID,
+            _NIGHTLY_TITLE,
+            FAIL,
+            f"{where} is {conclusion}; no waiver with a bead and a reason for: "
+            + ", ".join(open_jobs),
+        )
+    return Result(
+        _NIGHTLY_ID,
+        _NIGHTLY_TITLE,
+        PASS,
+        f"{where} is {conclusion}; every failure is waived: " + ", ".join(failed),
+    )
+
+
 def _guard(result_id: str, title: str, fn: Callable[[], Result]) -> Result:
     try:
         return fn()
@@ -654,6 +799,8 @@ def run_gate(
     tag: str | None = None,
     pending: Path = _PENDING,
     candidate: str | None = None,
+    nightly_repo: str | None = None,
+    waivers: Path = _WAIVERS,
 ) -> list[Result]:
     """Run every item, or with `commands_only` just the pinned commands.
 
@@ -664,6 +811,15 @@ def run_gate(
     """
     kind = _run_kind(tag)
     checked = [check_suites_configured(config), check_compat_pending(pending, tag)]
+    if nightly_repo:
+        repo = nightly_repo
+        checked.append(
+            _guard(
+                _NIGHTLY_ID,
+                _NIGHTLY_TITLE,
+                lambda: check_nightly(runner, repo, waivers),
+            )
+        )
     if commands_only:
         return [*checked, *_command_results(config, runner, kind)]
     beads = config.get("beads", {})
@@ -732,6 +888,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="the rc/vX.Y.Z-rc.N tag of the final candidate; the release-validation "
         "approval passes only when it covers that tag's commit and HEAD",
     )
+    parser.add_argument(
+        "--nightly-repo",
+        metavar="OWNER/NAME",
+        help="also require the latest nightly on main to be green or waived in "
+        "scripts/nightly-waivers.toml; fails closed when the status cannot be read",
+    )
+    parser.add_argument("--waivers", type=Path, default=_WAIVERS)
     args = parser.parse_args(argv)
     config = load_toml(args.config)
     with mock.patch.dict(os.environ):
@@ -751,6 +914,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             tag=args.tag,
             pending=args.pending,
             candidate=args.candidate,
+            nightly_repo=args.nightly_repo,
+            waivers=args.waivers,
         )
     if args.json:
         print(json.dumps([asdict(r) for r in results], indent=2))
