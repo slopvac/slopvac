@@ -2267,7 +2267,11 @@ mod data_key_tests {
             dir: &dir,
             opened: &opened,
         };
-        let location = fs::canonicalize(&dir).unwrap().into_os_string().into_string().unwrap();
+        let location = fs::canonicalize(&dir)
+            .unwrap()
+            .into_os_string()
+            .into_string()
+            .unwrap();
 
         assert_eq!(
             key.store_hash("acme").unwrap(),

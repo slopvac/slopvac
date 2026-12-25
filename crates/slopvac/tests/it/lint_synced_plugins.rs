@@ -1240,7 +1240,11 @@ impl Sandbox {
             ),
         )
         .unwrap();
-        fs::write(project.join("doc.md"), format!("# Title\n\nA {WORD} here.\n")).unwrap();
+        fs::write(
+            project.join("doc.md"),
+            format!("# Title\n\nA {WORD} here.\n"),
+        )
+        .unwrap();
     }
 
     /// `slopvac <args>` run in `project`, which must succeed.
@@ -1253,7 +1257,11 @@ impl Sandbox {
     }
 
     /// [`Sandbox::lint`] run in `project`, with `SLOPVAC_TRUST` set to `trust` when given.
-    fn lint_in(&self, project: &std::path::Path, trust: Option<&str>) -> (Option<i32>, Value, String) {
+    fn lint_in(
+        &self,
+        project: &std::path::Path,
+        trust: Option<&str>,
+    ) -> (Option<i32>, Value, String) {
         let mut cmd = self.slopvac();
         cmd.current_dir(project);
         if let Some(trust) = trust {
@@ -1278,7 +1286,9 @@ fn assert_acme_untrusted((code, report, stderr): &(Option<i32>, Value, String)) 
 fn assert_acme_loaded((code, report, stderr): &(Option<i32>, Value, String), rule: &str) {
     assert_ne!(*code, Some(2), "{stderr}");
     assert!(
-        rule_ids(report).iter().any(|id| id == &format!("acme:c.{rule}")),
+        rule_ids(report)
+            .iter()
+            .any(|id| id == &format!("acme:c.{rule}")),
         "{report}\n{stderr}"
     );
 }
@@ -1319,7 +1329,11 @@ fn a_directory_plugin_trusted_in_one_project_is_untrusted_in_another() {
     let sandbox = Sandbox::new();
     sandbox.install_dir(&[("categories/c.json", category())]);
     let other = sandbox.dir.path().join("other");
-    Sandbox::place_dir(&other, &[("categories/c.json", category_with("c", "theirs"))], None);
+    Sandbox::place_dir(
+        &other,
+        &[("categories/c.json", category_with("c", "theirs"))],
+        None,
+    );
 
     assert_acme_untrusted(&sandbox.lint_in(&other, None));
 
@@ -1371,7 +1385,11 @@ fn a_project_reached_through_a_link_is_trusted_at_the_path_the_link_resolves_to(
 ))]
 fn the_portable_env_hash_trusts_a_directory_plugin_wherever_it_is(#[case] digest: Option<&str>) {
     let sandbox = Sandbox::new();
-    Sandbox::place_dir(&sandbox.project(), &[("categories/c.json", category())], digest);
+    Sandbox::place_dir(
+        &sandbox.project(),
+        &[("categories/c.json", category())],
+        digest,
+    );
     let portable = slopvac_plugins::trust::data_trust_hash(
         "acme",
         slopvac_plugins::lock::Digest::of_path_source("plugins/acme").as_str(),
