@@ -128,6 +128,54 @@ impl Gate {
     fn state(&self) -> MutexGuard<'_, (usize, bool)> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
+
+    /// Open the gate as failed, for a start that never took its place. Every start that waits
+    /// now or arrives later finds it open.
+    fn cancel(&self) {
+        self.state().1 = true;
+        self.opened.notify_all();
+    }
+}
+
+/// Run `work` on `starts` threads at once, each with its index and `gate`, and return their
+/// results in order.
+/// `launch` gives the builder of each thread by its index, or the error of a thread that cannot
+/// start. A thread that cannot start never takes its place at the gate, so the round cancels the
+/// gate before the scope joins the threads already started, and returns that error.
+fn round<T: Send>(
+    gate: &Gate,
+    starts: usize,
+    launch: impl Fn(usize) -> std::io::Result<std::thread::Builder>,
+    work: impl Fn(usize, &Gate) -> T + Sync,
+) -> std::io::Result<Vec<T>> {
+    let work = &work;
+    std::thread::scope(|s| {
+        let mut running = Vec::with_capacity(starts);
+        for i in 0..starts {
+            match launch(i).and_then(|b| b.spawn_scoped(s, move || work(i, gate))) {
+                Ok(h) => running.push(h),
+                Err(e) => {
+                    gate.cancel();
+                    // The started threads end once the gate lets them go; a panic in one still
+                    // fails the test here.
+                    for h in running {
+                        h.join().unwrap();
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        Ok(running.into_iter().map(|h| h.join().unwrap()).collect())
+    })
+}
+
+/// The `launch` of [`round`] when every thread starts with the default builder.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the shape of the `launch` that `round` takes"
+)]
+fn any_thread(_: usize) -> std::io::Result<std::thread::Builder> {
+    Ok(std::thread::Builder::new())
 }
 
 impl Arrival<'_> {
@@ -157,16 +205,46 @@ impl Drop for Arrival<'_> {
 }
 
 mod gate {
-    use super::Gate;
+    use std::sync::Mutex;
+
+    use super::{Gate, any_thread, round};
 
     #[test]
     fn the_gate_opens_once_every_start_has_arrived() {
         let gate = Gate::new(3);
-        let opened: Vec<bool> = std::thread::scope(|s| {
-            let starts: Vec<_> = (0..3).map(|_| s.spawn(|| gate.arrival().wait())).collect();
-            starts.into_iter().map(|t| t.join().unwrap()).collect()
-        });
+        let opened = round(&gate, 3, any_thread, |_, g| g.arrival().wait()).unwrap();
         assert_eq!(opened, [true; 3]);
+    }
+
+    /// A thread that cannot start after another has started fails the round with its error,
+    /// and the gate lets the started one go as failed instead of leaving it waiting for a
+    /// start that never comes. If the round did not cancel the gate, this test would hang
+    /// until the runner's timeout ends it.
+    #[test]
+    fn a_thread_that_cannot_start_ends_the_round_with_its_error() {
+        let gate = Gate::new(3);
+        let opened = Mutex::new(Vec::new());
+        let got = round(
+            &gate,
+            3,
+            |i| {
+                if i == 1 {
+                    Err(std::io::Error::other("injected: no thread"))
+                } else {
+                    Ok(std::thread::Builder::new())
+                }
+            },
+            |_, g| {
+                let all = g.arrival().wait();
+                opened.lock().unwrap().push(all);
+            },
+        );
+        let err = got.unwrap_err();
+        assert_eq!(
+            (err.kind(), err.to_string()),
+            (std::io::ErrorKind::Other, "injected: no thread".to_owned())
+        );
+        assert_eq!(*opened.lock().unwrap(), [false]);
     }
 
     /// A start whose setup fails drops its arrival unused, which opens the gate for the others
@@ -174,19 +252,19 @@ mod gate {
     #[test]
     fn a_start_that_fails_before_the_gate_releases_the_others() {
         let gate = Gate::new(3);
-        let opened: Vec<bool> = std::thread::scope(|s| {
-            let starts: Vec<_> = (0..2).map(|_| s.spawn(|| gate.arrival().wait())).collect();
-            drop(gate.arrival());
-            starts.into_iter().map(|t| t.join().unwrap()).collect()
-        });
-        assert_eq!(opened, [false; 2]);
+        let opened = round(&gate, 3, any_thread, |i, g| {
+            let arrival = g.arrival();
+            (i != 2).then(|| arrival.wait())
+        })
+        .unwrap();
+        assert_eq!(opened, [Some(false), Some(false), None]);
     }
 }
 
 /// The nightly stress form of the run copy's start: every start writes its run copy while the
 /// other threads spawn their plugins.
 mod stress {
-    use super::Gate;
+    use super::{Gate, any_thread, round};
 
     /// Plugins started at once per round, one per thread.
     const THREADS: usize = 8;
@@ -198,19 +276,17 @@ mod stress {
     /// that did not come from the plugin's `initialize` answer. A copy that a sibling's fork
     /// still held open for writing fails its `exec` with `ETXTBSY` and shows here. Each tree is
     /// written before the gate, so no fork of the test itself runs during the starts. A setup
-    /// that panics opens the gate for the others, and its panic fails the test at the join.
+    /// that panics opens the gate for the others, and its panic fails the test at the join. A
+    /// thread that cannot start fails the test with its error.
     fn concurrent_misses() -> Vec<(String, String)> {
         let ready = Gate::new(THREADS);
-        std::thread::scope(|s| {
-            let starts: Vec<_> = (0..THREADS)
-                .map(|_| s.spawn(|| super::start_failure(-32008, "declined", Some(&ready))))
-                .collect();
-            starts
-                .into_iter()
-                .map(|t| t.join().unwrap())
-                .filter(|(code, _)| code != "binary-input-declined")
-                .collect()
+        round(&ready, THREADS, any_thread, |_, g| {
+            super::start_failure(-32008, "declined", Some(g))
         })
+        .expect("start every thread of the round")
+        .into_iter()
+        .filter(|(code, _)| code != "binary-input-declined")
+        .collect()
     }
 
     #[test]
