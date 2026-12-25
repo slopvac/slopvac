@@ -6,4 +6,4 @@ kind = "data"
 version = "0.1.0"
 slopvac_api = 1
 source = "plugins/terms"
-digest = "sha256:11b4e457e3223b6276968357e450f77492ac8774f7e177a9c605345f13a8cb3b"
+digest = "sha256:589a2b7e58b96e716e565cebc55dc62426d60463447617082b8dc4e5ec4907dd"
