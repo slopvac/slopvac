@@ -423,6 +423,7 @@ impl DiagramChecker for EveryFragment {
                 span: f.span.clone(),
                 message: "label".into(),
                 matched: None,
+                paragraph: None,
             })
             .collect()
     }
@@ -522,6 +523,7 @@ impl DiagramChecker for Ranged {
             span: (self.0)(input.source.len()),
             message: "bad".into(),
             matched: None,
+            paragraph: None,
         }]
     }
 }

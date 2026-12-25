@@ -143,3 +143,32 @@ fn a_paragraph_between_two_fences_is_reported_once() {
     assert_eq!(matched("core:diagram.prose-restates-labels"), [RESTATED]);
     assert_eq!(matched("core:diagram.meta-reference"), [META]);
 }
+
+/// Two diagrams whose labels name disjoint parts of one paragraph quote different words of it,
+/// but the restatement belongs to the paragraph: it is reported once, with the quote of the
+/// first diagram in the document.
+#[test]
+fn a_paragraph_between_two_fences_with_different_labels_is_reported_once() {
+    const FIRST: &str =
+        "flowchart TD\n  A[Load Balancer] --> B[API Gateway]\n  B --> C[Auth Service]\n";
+    const SECOND: &str =
+        "flowchart TD\n  A[User Database] --> B[Session Cache]\n  B --> C[Audit Log]\n";
+    const SHARED: &str = "Requests reach the load balancer first, which forwards each one to the API gateway, and the gateway asks the auth service to check the token. After that check passes, the user database returns the account record, the session cache keeps it warm, and the audit log records every access for later review by the operators.";
+    // From the first word of a label of FIRST to its last one; SECOND would quote from "user"
+    // to "log".
+    const FIRST_QUOTE: &str = "load balancer first, which forwards each one to the API gateway, and the gateway asks the auth service";
+    let _guard = SERIAL
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let source = format!("```mermaid\n{FIRST}```\n\n{SHARED}\n\n```mermaid\n{SECOND}```\n");
+    let findings = engine()
+        .lint(&Input::markdown("a.md", &source))
+        .unwrap()
+        .findings;
+    let matched: Vec<&str> = findings
+        .iter()
+        .filter(|f| f.rule_id().as_str() == "core:diagram.prose-restates-labels")
+        .map(Finding::matched_text)
+        .collect();
+    assert_eq!(matched, [FIRST_QUOTE]);
+}
