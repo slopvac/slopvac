@@ -557,6 +557,7 @@ not test(/^perf_budget::/) & not (
   )) |
   (binary_id(slopvac::it) & test(=lint_formats::every_format_carries_the_finding_and_the_root_notice)) |
   (binary_id(slopvac::it) & test(=lint_formats_routing::a_failure_of_the_mapped_hook_leaves_its_document_unchecked::case_3_timed_out_at_the_start)) |
+  (binary_id(slopvac::it) & test(/^lint_formats_routing::an_explanation_counts_the_final_drain_of_the_mapped_extractor::/)) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
     test(=lint_settings_layers::front_matter_category_and_rule_levels_reach_lint) |

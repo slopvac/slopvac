@@ -745,6 +745,9 @@ impl Linter for EngineLinter {
         }
         let content_not_applied = not_applied_once(&sets);
         content_lines(&content_not_applied, &mut text);
+        // A mapped extractor that read an input shuts down before the exit code is settled: what
+        // its final drain finds makes the explanation incomplete, as it makes `lint`.
+        run.incomplete.extend(sets.finish());
         ExplainOutcome {
             text,
             inputs,
