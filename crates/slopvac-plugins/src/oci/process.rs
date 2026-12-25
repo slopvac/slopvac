@@ -23,7 +23,7 @@ impl Contained {
         #[cfg(unix)]
         crate::process::leader::lead(cmd);
         Ok(Self {
-            child: cmd.spawn()?,
+            child: crate::fork_fence::spawn(cmd)?,
             #[cfg(not(unix))]
             status: None,
         })

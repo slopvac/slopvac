@@ -1348,6 +1348,72 @@ fn tm10_the_stderr_of_a_clean_run_is_logged_when_debug_logging_is_on() {
     );
 }
 
+/// The start of `spec` under a subscriber at `level` and `cfg`: its error and the messages of
+/// the events it logged at debug level that came from the launcher's standard error.
+#[cfg(unix)]
+fn busy_start(
+    level: tracing::Level,
+    spec: &PluginSpec,
+    cfg: &HostConfig,
+) -> (slopvac_plugins::StartError, Vec<String>) {
+    let capture = log_capture::Capture::default();
+    let err = tracing::subscriber::with_default(AtMost(level, capture.clone()), || {
+        Plugin::start(spec, cfg, &Allow).map(|_| ()).unwrap_err()
+    });
+    let launcher_lines = capture
+        .events()
+        .into_iter()
+        .filter(|(l, _)| *l == tracing::Level::DEBUG)
+        .flat_map(|(_, fields)| fields)
+        .filter(|(name, text)| name == "message" && text.starts_with("slopvac plugin launcher:"))
+        .map(|(_, text)| text)
+        .collect();
+    (err, launcher_lines)
+}
+
+/// The launcher tries a busy plugin file again without a word, so a file that stays busy
+/// fails its start the same way with and without debug logging, under a standard-error cap
+/// that holds the launcher's one failure line but not a line for each try. The debug log
+/// holds that failure line alone.
+#[cfg(unix)]
+#[test]
+fn a_busy_plugin_file_fails_its_start_alike_with_and_without_debug_logging() {
+    let dir = scratch("busy-start");
+    let program = dir.join("plugin");
+    std::fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
+    // Held open for writing across both starts, so every try finds the file busy.
+    let _open = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&program)
+        .unwrap();
+    let mut spec = spec("ok");
+    spec.program = program;
+    spec.args = vec![];
+    let mut c = cfg();
+    c.caps.stderr_bytes = 200;
+    let (info, info_lines) = busy_start(tracing::Level::INFO, &spec, &c);
+    let (debug, debug_lines) = busy_start(tracing::Level::DEBUG, &spec, &c);
+    // The launcher's own failure after its last try, through its exit status and stderr.
+    let PluginError::Exited { status, stderr, .. } = &info.error else {
+        panic!("not an exit: {info:?}");
+    };
+    assert_eq!(status, "exit status: 127");
+    assert!(stderr.contains("Text file busy"), "{stderr:?}");
+    assert_eq!(debug.error, info.error);
+    assert_eq!(debug.to_string(), info.to_string());
+    assert!(info_lines.is_empty(), "{info_lines:?}");
+    assert_eq!(debug_lines.len(), 1, "{debug_lines:?}");
+    assert!(
+        debug_lines[0].contains("cannot run the plugin"),
+        "{debug_lines:?}"
+    );
+}
+
 #[test]
 fn h1_the_body_limit_is_exact_before_and_after_initialize() {
     // (mode, negotiated maxMessageBytes, passes)

@@ -1044,11 +1044,16 @@ mod unix {
         args: &[S],
         deadline: Instant,
     ) -> Option<Vec<u8>> {
-        drain_bounded(spawn_bounded(program, args)?, deadline)
+        drain_bounded(spawn_bounded(program, args, deadline)?, deadline)
     }
 
-    /// Start the helper as [`run_bounded`] describes, without a deadline.
-    pub(super) fn spawn_bounded<S: AsRef<OsStr>>(program: &Path, args: &[S]) -> Option<Child> {
+    /// Start the helper as [`run_bounded`] describes. A run copy being written holds the start
+    /// off, and once `deadline` passes meanwhile, nothing starts.
+    pub(super) fn spawn_bounded<S: AsRef<OsStr>>(
+        program: &Path,
+        args: &[S],
+        deadline: Instant,
+    ) -> Option<Child> {
         let mut command = Command::new(program);
         command
             .args(args)
@@ -1058,7 +1063,7 @@ mod unix {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        super::leader::lead(&mut command).spawn().ok()
+        crate::fork_fence::spawn_by(super::leader::lead(&mut command), deadline).ok()
     }
 
     /// Collect the output of a helper from [`spawn_bounded`] by `deadline`,
@@ -1452,6 +1457,47 @@ mod tests {
         assert!(left.incomplete, "{left:?}");
     }
 
+    /// A run copy that stays open for writing holds the spawn fence, so the walk cannot start
+    /// `ps`. The walk gives up at its deadline, reports itself incomplete, and the group is still
+    /// killed while the writer holds the fence. On a teardown that waits for the fence, this test
+    /// hangs until the runner's timeout ends it.
+    #[cfg(unix)]
+    #[test]
+    fn a_walk_blocked_by_a_writer_ends_at_its_deadline_and_still_kills_the_group() {
+        use std::os::unix::process::ExitStatusExt as _;
+        let mut cmd = std::process::Command::new("/bin/sleep");
+        cmd.arg("60");
+        let mut child = leader::lead(&mut cmd).spawn().expect("start the leader");
+        let (held_tx, held) = crossbeam_channel::bounded(0);
+        let (release, release_rx) = crossbeam_channel::bounded::<()>(0);
+        let writer = std::thread::spawn(move || {
+            let _writing = crate::fork_fence::writing();
+            held_tx.send(()).unwrap();
+            let _ = release_rx.recv();
+        });
+        held.recv().unwrap();
+        let timed_out = || crate::fork_fence::TIMED_OUT.load(std::sync::atomic::Ordering::Relaxed);
+        let before = timed_out();
+        let table = TableSource {
+            program: PathBuf::from("/bin/ps"),
+            args: ["-A", "-o", "pid=,ppid=,pgid=,stat=,lstart="]
+                .map(OsString::from)
+                .to_vec(),
+            deadline: Duration::from_millis(200),
+            max_held: 1024,
+            signals: None,
+        };
+        let left = tear_down(child.id(), Some(&table), Then::Kill);
+        let status = child.wait().unwrap();
+        // All three are seen while the writer still holds the fence. The walk met the held
+        // fence and gave up on it, rather than passing its deadline before it reached `ps`.
+        assert!(timed_out() > before, "the walk never waited on the fence");
+        assert!(left.incomplete, "{left:?}");
+        assert_eq!(status.signal(), Some(9), "{status:?}");
+        drop(release);
+        writer.join().unwrap();
+    }
+
     #[cfg(unix)]
     mod helper {
         use std::io::Read;
@@ -1610,6 +1656,7 @@ mod tests {
                     script.as_ref(),
                     fifo.as_os_str(),
                 ],
+                Instant::now() + READY_LIMIT,
             )
             .expect("spawn the helper")
         }

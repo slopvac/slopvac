@@ -32,6 +32,7 @@ mod cli;
 pub mod error;
 mod error_codes;
 pub mod extract;
+mod fork_fence;
 pub mod frame;
 pub mod hooks;
 pub mod host;

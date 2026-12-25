@@ -320,7 +320,7 @@ fn run(plan: &Plan) -> ! {
             cmd.env(name, v);
         }
     }
-    start(cmd, plan.sweep)
+    start(cmd, plan.sweep, busy_wait)
 }
 
 /// Threat model P12: the plugin gets only descriptors 0 to 2. Mark every
@@ -438,9 +438,9 @@ fn capped(soft: u64, hard: u64, ceiling: Option<u64>) -> (u64, u64) {
 
 /// Become the plugin; its process id and group stay the launcher's.
 #[cfg(all(unix, not(target_os = "linux")))]
-fn start(mut cmd: Command, _sweep: Duration) -> ! {
+fn start(mut cmd: Command, _sweep: Duration, wait: impl FnMut(u32, Duration)) -> ! {
     use std::os::unix::process::CommandExt;
-    let err = cmd.exec();
+    let Err(err) = retry_busy(wait, || Err::<std::convert::Infallible, _>(cmd.exec()));
     fail(
         &HostText::RunFailed {
             error: err.to_string(),
@@ -449,10 +449,58 @@ fn start(mut cmd: Command, _sweep: Duration) -> ! {
     )
 }
 
+/// How many times the launcher tries to start the plugin while its file is busy.
+#[cfg(unix)]
+const BUSY_ATTEMPTS: u32 = 6;
+
+/// The wait after the first busy attempt. Each later wait doubles it, so the waits sum to
+/// 310 ms.
+#[cfg(unix)]
+const BUSY_FIRST_WAIT: Duration = Duration::from_millis(10);
+
+/// Run `start` until it succeeds, fails other than with `ETXTBSY` ("Text file busy"), or has
+/// run [`BUSY_ATTEMPTS`] times. After each busy try it calls `wait` with the try's number,
+/// from 1, and how long to wait: [`BUSY_FIRST_WAIT`] after the first, and twice the wait
+/// before it after each later one. No wait follows the last try.
+///
+/// The plugin runs from a run copy that the host has just written. A process the host forks
+/// while a file of the copy is open for writing holds that descriptor until its own `exec`,
+/// and starting the file meanwhile fails with `ETXTBSY`. The host's fence keeps its own
+/// spawns apart from those writes. This retry covers a fork outside the fence, such as one
+/// in another crate of the same process. Such a child reaches its `exec` within
+/// milliseconds.
+#[cfg(unix)]
+fn retry_busy<T>(
+    mut wait: impl FnMut(u32, Duration),
+    mut start: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let mut next = BUSY_FIRST_WAIT;
+    for attempt in 1..BUSY_ATTEMPTS {
+        match start() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                wait(attempt, next);
+                next = next.saturating_mul(2);
+            }
+            done => return done,
+        }
+    }
+    start()
+}
+
+/// The wait of [`retry_busy`] in the launcher: sleep, and note nothing. The launcher's only
+/// way to the host's log is the plugin's standard error, which the host charges to the
+/// plugin's budget and shows in a failed start's error, so a note there would change the
+/// failure that the same busy file gives with and without debug logging. Another channel
+/// would need a descriptor or a file that the host passes in.
+#[cfg(unix)]
+fn busy_wait(_attempt: u32, wait: Duration) {
+    std::thread::sleep(wait);
+}
+
 /// Start the plugin as a child, reap until it exits, clear what is left
 /// below the launcher within `sweep`, then exit with the plugin's status.
 #[cfg(target_os = "linux")]
-fn start(mut cmd: Command, sweep: Duration) -> ! {
+fn start(mut cmd: Command, sweep: Duration, wait: impl FnMut(u32, Duration)) -> ! {
     use rustix::process::{DumpableBehavior, getpid, set_child_subreaper, set_dumpable_behavior};
     if let Err(e) = set_child_subreaper(Some(getpid())) {
         fail(
@@ -472,7 +520,7 @@ fn start(mut cmd: Command, sweep: Duration) -> ! {
             .to_string(),
         );
     }
-    let child = match cmd.spawn() {
+    let child = match retry_busy(wait, || cmd.spawn()) {
         Ok(c) => c,
         Err(e) => fail(
             &HostText::RunFailed {
@@ -735,6 +783,60 @@ mod linux {
                 assert_eq!(got, Err(want), "{info_text:?}");
             }
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod busy_tests {
+    use std::io::{Error, ErrorKind, Result};
+    use std::time::Duration;
+
+    use super::retry_busy;
+
+    /// The error a start of a file open for writing gets from the kernel.
+    fn busy() -> Error {
+        Error::from_raw_os_error(rustix::io::Errno::TXTBSY.raw_os_error())
+    }
+
+    /// Run [`retry_busy`] over `outcomes` in turn, then success. Returns its result, the
+    /// calls made and the waits asked for, in milliseconds; nothing sleeps.
+    fn run(outcomes: &[fn() -> Error]) -> (Result<()>, usize, Vec<(u32, u128)>) {
+        let mut calls = 0;
+        let mut waits = Vec::new();
+        let got = retry_busy(
+            |attempt, wait: Duration| waits.push((attempt, wait.as_millis())),
+            || {
+                calls += 1;
+                outcomes.get(calls - 1).map_or(Ok(()), |e| Err(e()))
+            },
+        );
+        (got, calls, waits)
+    }
+
+    #[test]
+    fn a_busy_file_is_tried_again_until_it_starts() {
+        let (got, calls, waits) = run(&[busy, busy]);
+        assert!(got.is_ok());
+        assert_eq!(calls, 3);
+        assert_eq!(waits, [(1, 10), (2, 20)]);
+    }
+
+    /// Six tries, with a wait that starts at 10 ms and doubles after each of the first five,
+    /// and none after the last: 310 ms of waits in all.
+    #[test]
+    fn a_file_that_stays_busy_fails_after_the_sixth_try() {
+        let (got, calls, waits) = run(&[busy as fn() -> Error; 10]);
+        assert_eq!(got.unwrap_err().kind(), ErrorKind::ExecutableFileBusy);
+        assert_eq!(calls, 6);
+        assert_eq!(waits, [(1, 10), (2, 20), (3, 40), (4, 80), (5, 160)]);
+    }
+
+    #[test]
+    fn another_failure_is_not_tried_again() {
+        let (got, calls, waits) = run(&[|| Error::from(ErrorKind::NotFound)]);
+        assert_eq!(got.unwrap_err().kind(), ErrorKind::NotFound);
+        assert_eq!(calls, 1);
+        assert!(waits.is_empty(), "{waits:?}");
     }
 }
 

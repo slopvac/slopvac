@@ -295,16 +295,17 @@ fn fill(
     set_mode(&tree, 0o700).map_err(failed)?;
     let mut dirs = BTreeSet::new();
     for (name, bytes) in files {
-        let file_mode = if executable.contains(name) {
-            0o500
-        } else {
-            0o400
-        };
+        let is_executable = executable.contains(name);
+        let file_mode = if is_executable { 0o500 } else { 0o400 };
         let rel = Path::new(name);
         let opts = WriteOptions::new()
             .forced_mode(file_mode)
             .create_parents(true);
+        // The plugin may run this file, so no spawn of this process may copy its descriptor
+        // while it is open for writing. `write_atomic` has closed it when it returns.
+        let fenced = is_executable.then(crate::fork_fence::writing);
         write_atomic(&tree, rel, bytes, opts).map_err(|e| copy_failed(fs_kind(&e)))?;
+        drop(fenced);
         dirs.extend(
             rel.ancestors()
                 .skip(1)

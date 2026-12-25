@@ -70,8 +70,13 @@ filter = "(binary_id(slopvac::it) & test(/^validation_plugins::/)) & test(/::ts_
 setup = "stage-validation-plugins-ts"
 
 [profile.ci]
+# The run copy's stress test (runner_start::stress, about a minute) belongs in a nightly-only
+# tier. There is none yet: heavy.yml and the merge queue both run this profile. The owner keeps
+# it manual-only, in no CI run, until bead slopvac-8l4.23.177.74 adds that tier. Run it by hand
+# with `cargo nextest run -p slopvac-plugins -E 'test(/^runner_start::stress::/)'`.
 default-filter = '''
 not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
+not (binary_id(slopvac-plugins::it) & test(/^runner_start::stress::/)) &
 not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
   (binary_id(slopvac-comments::parity) & (
       test(=everything_2x_kept_is_still_extracted) |
@@ -454,6 +459,7 @@ not test(/^perf_budget::/) & not (
     test(=pyenv::unix_only::tm50_a_new_pth_file_refuses_the_spawn)
   )) |
   (binary_id(slopvac-plugins::it) & test(=revoke::k20_rendezvous_stalled_after_both_fifos_connect_times_out)) |
+  (binary_id(slopvac-plugins::it) & test(=runner_start::stress::plugins_started_at_once_reach_initialize_in_every_round)) |
   (binary_id(slopvac-plugins::it) & (
     test(=sync::python::status_verifies_a_built_environment_with_the_full_check) |
     test(=sync::python::sync_passes_uv_the_pep_440_form_of_a_semver_requirement) |
