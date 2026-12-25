@@ -1650,3 +1650,95 @@ def test_the_sdk_conformance_item_fails_on_a_skip_or_noncollection(code, report,
         return subprocess.CompletedProcess(argv, code, "", "")
 
     assert gate.check_command(runner, SDK_ENTRY).status == status
+
+
+NIGHTLY_RUN = 51569786147
+
+
+def fake_nightly(conclusion: str, failed_jobs=(), runs_code: int = 0, runs=None):
+    """A `gh api` stand-in for the latest completed nightly run and its jobs."""
+    listed = (
+        runs
+        if runs is not None
+        else [{"id": NIGHTLY_RUN, "conclusion": conclusion, "html_url": "u"}]
+    )
+    jobs = [{"name": n, "conclusion": "failure"} for n in failed_jobs]
+    jobs.append({"name": "fine", "conclusion": "success"})
+
+    def runner(argv):
+        assert argv[:2] == ["gh", "api"]
+        if "/jobs" in argv[2]:
+            return subprocess.CompletedProcess(argv, 0, json.dumps({"jobs": jobs}), "")
+        return subprocess.CompletedProcess(
+            argv, runs_code, json.dumps({"workflow_runs": listed}), "rate limited"
+        )
+
+    return runner
+
+
+def write_waivers(tmp_path: Path, *rows: tuple[int, str, str, str]) -> Path:
+    path = tmp_path / "waivers.toml"
+    path.write_text(
+        "".join(
+            f'[[waiver]]\nrun = {r}\njob = "{j}"\nbead = "{b}"\nreason = "{why}"\n'
+            for r, j, b, why in rows
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def nightly(runner, waivers: Path):
+    return gate._guard(
+        "n", "t", lambda: gate.check_nightly(runner, "o/r", waivers)
+    )
+
+
+def test_a_green_nightly_passes(tmp_path):
+    assert nightly(fake_nightly("success"), tmp_path / "none.toml").status == "pass"
+
+
+def test_a_red_nightly_with_an_unwaived_job_fails(tmp_path):
+    waivers = write_waivers(tmp_path, (NIGHTLY_RUN, "heavy", "b-1", "tracked"))
+    result = nightly(fake_nightly("failure", ["heavy", "audit"]), waivers)
+    assert result.status == "fail"
+    assert "audit" in result.evidence and "heavy" not in result.evidence
+
+
+def test_every_failed_job_waived_for_that_run_passes(tmp_path):
+    waivers = write_waivers(
+        tmp_path,
+        (NIGHTLY_RUN, "heavy", "b-1", "tracked"),
+        (NIGHTLY_RUN, "audit", "b-2", "tracked"),
+    )
+    assert nightly(fake_nightly("failure", ["heavy", "audit"]), waivers).status == "pass"
+
+
+def test_a_waiver_for_an_older_run_does_not_count(tmp_path):
+    waivers = write_waivers(tmp_path, (1, "heavy", "b-1", "old"))
+    assert nightly(fake_nightly("failure", ["heavy"]), waivers).status == "fail"
+
+
+@pytest.mark.parametrize(
+    "runner_args",
+    [{"runs_code": 1}, {"runs": []}, {"runs": [{"id": 1}]}],
+)
+def test_an_unreadable_nightly_status_is_incomplete(tmp_path, runner_args):
+    result = nightly(fake_nightly("success", **runner_args), tmp_path / "none.toml")
+    assert result.status == "incomplete"
+
+
+def test_a_malformed_waiver_is_incomplete(tmp_path):
+    path = tmp_path / "w.toml"
+    path.write_text('[[waiver]]\nrun = 5\njob = "heavy"\n', encoding="utf-8")
+    assert nightly(fake_nightly("failure", ["heavy"]), path).status == "incomplete"
+
+
+def test_run_gate_adds_the_nightly_item_only_when_asked(evidence, tmp_path):
+    runner = fake_nightly("success")
+    results = gate.run_gate(
+        {}, runner, evidence, commands_only=True, nightly_repo="o/r", waivers=tmp_path / "x"
+    )
+    assert by_id(results)["nightly-green"].status == "pass"
+    plain = gate.run_gate({}, runner, evidence, commands_only=True)
+    assert "nightly-green" not in by_id(plain)
