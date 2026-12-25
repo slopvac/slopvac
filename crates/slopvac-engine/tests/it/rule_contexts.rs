@@ -389,6 +389,37 @@ fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
     assert_eq!(fix, "Give each instruction its own sentence or step.");
 }
 
+/// Rule 98's exit-code rewrite states what the exit codes mean, so it uses the words of the
+/// lint report contract: exit 1 is a failed gate, which a score below a minimum is too.
+#[test]
+fn the_meta_narration_exit_code_rewrite_uses_the_contract_wording() {
+    let contract = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/contract/lint-report.md"),
+    )
+    .unwrap()
+    .replace("\n  ", " ");
+    let clauses = [
+        "1 means that a gate failed",
+        "2 means that the run was incomplete",
+    ];
+    let set = core_set();
+    let rule = set
+        .rules()
+        .find(|r| r.id().as_str() == "core:ai-tells-structure.meta-narration-frames")
+        .unwrap();
+    let good = rule
+        .rule()
+        .examples()
+        .iter()
+        .find(|e| e.bad == "Let's take a look at the exit codes.")
+        .and_then(|e| e.good.clone())
+        .unwrap();
+    for clause in clauses {
+        assert!(contract.contains(clause), "the contract lost {clause:?}");
+        assert!(good.contains(clause), "{good:?} lacks {clause:?}");
+    }
+}
+
 #[test]
 #[should_panic(expected = "a second `matches` directive")]
 fn a_second_matches_directive_is_rejected() {

@@ -4169,7 +4169,7 @@
           },
           {
             "bad": "Let's take a look at the exit codes.",
-            "good": "Exit 0 means pass, 1 means findings over the threshold, and 2 means the run was incomplete."
+            "good": "Exit 0 means pass, 1 means that a gate failed, and 2 means that the run was incomplete."
           },
           {
             "bad": "Buckle up: the migration has six steps.",

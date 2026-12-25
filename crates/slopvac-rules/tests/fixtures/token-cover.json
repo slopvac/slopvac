@@ -67,6 +67,7 @@
 "Let's dive into the config file.",
 "Let's unpack what the score means.",
 "Let's take a look at the exit codes.",
+"Exit 0 means pass, 1 means that a gate failed, and 2 means that the run was incomplete.",
 "Buckle up: the migration has six steps.",
 "We'll walk through each flag below.",
 "The deploy helper itself never creates a branch, a tag, a release or a webhook.",

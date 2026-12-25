@@ -224,7 +224,7 @@
 "Let's unpack what the score means.",
 "The score starts at 100 and falls as weighted findings add up.",
 "Let's take a look at the exit codes.",
-"Exit 0 means pass, 1 means findings over the threshold, and 2 means the run was incomplete.",
+"Exit 0 means pass, 1 means that a gate failed, and 2 means that the run was incomplete.",
 "Buckle up: the migration has six steps.",
 "The migration has six steps and takes about ten minutes.",
 "We'll walk through each flag below.",
