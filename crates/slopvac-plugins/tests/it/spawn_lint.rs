@@ -2,17 +2,35 @@
 //! `Command::status` fire `clippy::disallowed_methods` outside the fork fence, so no spawn can
 //! bypass the fence unnoticed.
 //!
-//! The test runs Clippy with the workspace configuration on a fixture crate that calls each
-//! method once, and reads the diagnostics from Clippy's JSON output.
+//! The test runs Clippy with the workspace configuration on a fixture crate and reads the
+//! diagnostics from Clippy's JSON output. The fixture calls each method once, in a function of
+//! its own, and a control function calls methods of the same names on another type. Each
+//! diagnostic is charged to the fixture function that holds it, and the test requires one per
+//! method by name, so a call that goes missing fails the test instead of shrinking it.
 
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use slopvac_fs::fork_fence::FencedCommand as _;
 
-/// One function per refused method, so each diagnostic names the line of its call.
 const FIXTURE: &str = "\
 use std::process::Command;
+
+/// Methods named like the refused ones on another type, which the lint leaves alone.
+pub struct Local;
+
+impl Local {
+    pub fn spawn(&self) {}
+    pub fn output(&self) {}
+    pub fn status(&self) {}
+}
+
+pub fn control() {
+    Local.spawn();
+    Local.output();
+    Local.status();
+    let _ = Command::new(\"true\").arg(\"x\").get_program();
+}
 
 pub fn bare_spawn() -> std::io::Result<std::process::Child> {
     Command::new(\"true\").spawn()
@@ -27,18 +45,15 @@ pub fn bare_status() -> std::io::Result<std::process::ExitStatus> {
 }
 ";
 
-/// The 1-based lines of the fixture that call a refused method.
-fn expected_lines() -> BTreeSet<u64> {
+/// The top-level fixture function at or above the 1-based `line`, or `None` above the first.
+fn function_at(line: u64) -> Option<&'static str> {
     FIXTURE
         .lines()
         .zip(1..)
-        .filter(|(l, _)| {
-            [".spawn()", ".output()", ".status()"]
-                .iter()
-                .any(|m| l.contains(m))
-        })
-        .map(|(_, n)| n)
-        .collect()
+        .take_while(|&(_, n)| n <= line)
+        .filter_map(|(l, _)| l.strip_prefix("pub fn "))
+        .filter_map(|rest| rest.split('(').next())
+        .last()
 }
 
 #[test]
@@ -70,7 +85,9 @@ fn clippy_refuses_a_bare_spawn_output_and_status() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let fired: BTreeSet<u64> = out
+    // The fixture function of each diagnostic, and the method it names.
+    let mut fired: BTreeMap<Option<&str>, Vec<String>> = BTreeMap::new();
+    for m in out
         .stdout
         .split(|&b| b == b'\n')
         .filter(|l| !l.is_empty())
@@ -78,7 +95,17 @@ fn clippy_refuses_a_bare_spawn_output_and_status() {
         .filter(|m| m["reason"] == "compiler-message")
         .map(|m| m["message"].clone())
         .filter(|m| m["code"]["code"] == "clippy::disallowed_methods")
-        .filter_map(|m| m["spans"][0]["line_start"].as_u64())
-        .collect();
-    assert_eq!(fired, expected_lines());
+    {
+        let line = m["spans"][0]["line_start"].as_u64().unwrap();
+        let text = m["message"].as_str().unwrap();
+        let method = text.split('`').nth(1).unwrap_or(text).to_owned();
+        fired.entry(function_at(line)).or_default().push(method);
+    }
+    let one = |method: &str| vec![format!("std::process::Command::{method}")];
+    let expected = BTreeMap::from([
+        (Some("bare_output"), one("output")),
+        (Some("bare_spawn"), one("spawn")),
+        (Some("bare_status"), one("status")),
+    ]);
+    assert_eq!(fired, expected);
 }

@@ -134,6 +134,14 @@ repos:
         language: system
         pass_filenames: false
         files: ^(sgconfig\.yml|ast-grep/.*|crates/.*\.rs)$
+      # Clippy on the fixture of spawn_lint.rs, which proves that clippy.toml refuses a spawn
+      # outside the fork fence. It runs only when the rule or its test changes.
+      - id: spawn-lint
+        name: clippy refuses a spawn outside the fork fence
+        entry: cargo nextest run --locked -p slopvac-plugins --test it -E 'test(spawn_lint::)'
+        language: system
+        pass_filenames: false
+        files: ^(clippy\.toml|crates/slopvac-plugins/tests/it/spawn_lint\.rs)$
       - id: tag-roots
         name: tag roots
         entry: python3 scripts/ci/check_tag_roots.py --pre-push
