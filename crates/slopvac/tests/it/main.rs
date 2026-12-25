@@ -198,6 +198,7 @@ mod setup_output_corpus;
 mod setup_shared_skill;
 mod severity_terms_messages;
 mod stdin;
+mod ste_default_off;
 mod synced_signature;
 mod terms_wiring;
 mod testing_toolkit;
