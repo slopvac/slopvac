@@ -121,10 +121,10 @@ The tests need no network. They validate the schema, committed hashes, attributi
 
 ## Run the evals
 
-The harness lints the corpus with an engine, stores the findings, and scores them. An engine is any command that accepts `lint <paths> --format json`. `python` selects the Python reference. After cutover, pass the Rust binary.
+The harness lints the corpus with an engine, stores the findings, and scores them. An engine is any command that accepts `lint <paths> --format json`. The default is `slopvac`, the 3.x binary on `PATH`. `python` names the retired Python reference: every command refuses it with exit 2.
 
 ```sh
-task eval-run ENGINE=python OUT=evals/.cache/results/a.json        # tier 1: run an engine
+task eval-run ENGINE=slopvac OUT=evals/.cache/results/a.json       # tier 1: run an engine
 task eval-score RESULTS=evals/.cache/results/a.json SPLIT=holdout     # tier 2: offline re-score
 task eval-ab A=a.json B=b.json                              # paired A/B between two runs
 ```
@@ -368,12 +368,11 @@ A rule needs 20 adjudicated true positives before the precision gate trusts it. 
 
 ## Ratchet
 
-The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted: `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. The file lists the 1,417 document ids it scored in `documents`.
+The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted. The file lists the 1,417 document ids it scored in `documents`. It is recorded data: no task in this tree rewrites it, because this tree cannot run the 2.x engine. To record it again after a corpus change, check out the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6` in a worktree (the `slopvac-2x-oracle-final` tag is an alias for it, created when the 2.x package was retired). There, run `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. Copy only the baseline back.
 
 ```sh
-task eval-ratchet            # run the reference engine, compare with the baseline, report only
+task eval-ratchet            # run the slopvac engine, compare with the 2.x baseline, report only
 task -x eval-ratchet MODE=enforce    # exit 1 on a regression (plain `task` reports 201)
-task eval-baseline           # rebuild the baseline after an intended change
 ```
 
 A rule regresses when its current estimate is worse than the baseline estimate by more than noise:
@@ -390,7 +389,7 @@ The 2.x ratchet runs by hand only: no CI job scores it. Run it locally with `tas
 
 ```sh
 uv run python -m evals.build_derived --materialise --cache evals/.cache
-uv run python -m evals run --available --cache evals/.cache --out evals/.cache/results/latest.json
+uv run python -m evals run --engine slopvac --available --cache evals/.cache --out evals/.cache/results/latest.json
 uv run python -m evals gate evals/.cache/results/latest.json --baseline evals/baselines/python.json --mode report   # or --mode enforce to fail
 ```
 

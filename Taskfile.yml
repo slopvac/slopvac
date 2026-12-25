@@ -211,10 +211,10 @@ tasks:
       - RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --document-private-items
 
   eval-run:
-    desc: Lint the eval corpus with ENGINE ('python' or a slopvac command) and store OUT.
+    desc: Lint the eval corpus with ENGINE (a slopvac command, default `slopvac`) and store OUT.
     cmds:
       - >-
-          uv run python -m evals run --engine {{.ENGINE | default "python" | shellQuote}} --out {{.OUT | default
+          uv run python -m evals run --engine {{.ENGINE | default "slopvac" | shellQuote}} --out {{.OUT | default
           "evals/.cache/results/latest.json" | shellQuote}}
 
   eval-diagrams:
@@ -239,7 +239,7 @@ tasks:
           shellQuote}} --fail-on-regression
 
   eval-ratchet:
-    desc: Run the Python reference on the committed and derived corpus, then compare with the baseline (MODE).
+    desc: Run the slopvac engine on the committed and derived corpus, then compare with the recorded 2.x baseline (MODE).
     cmds:
       - |
         bash -euo pipefail -s -- {{.MODE | default "report" | shellQuote}} <<'EOF'
@@ -247,21 +247,8 @@ tasks:
         out="$(mktemp -d)"
         trap 'rm -rf "$out"' EXIT
         uv run python -m evals.build_derived --materialise --cache "$cache"
-        uv run python -m evals run --available --cache "$cache" --out "$out/results.json"
+        uv run python -m evals run --engine slopvac --available --cache "$cache" --out "$out/results.json"
         uv run python -m evals gate "$out/results.json" --baseline evals/baselines/python.json --mode "$1"
-        EOF
-
-  eval-baseline:
-    desc: Rebuild the committed baseline after an intended rule or corpus change.
-    cmds:
-      - |
-        bash -euo pipefail -s <<'EOF'
-        cache="${SLOPVAC_EVALS_CACHE:-evals/.cache}"
-        out="$(mktemp -d)"
-        trap 'rm -rf "$out"' EXIT
-        uv run python -m evals.build_derived --materialise --cache "$cache"
-        uv run python -m evals run --available --cache "$cache" --out "$out/results.json"
-        uv run python -m evals baseline "$out/results.json" --out evals/baselines/python.json
         EOF
 
   docs-site:

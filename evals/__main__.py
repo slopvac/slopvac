@@ -1029,7 +1029,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     r.add_argument(
         "--config",
-        help="3.x config file for the engine's lint; the python engine refuses it",
+        help="3.x config file for the engine's lint",
     )
     r.add_argument("--out", required=True)
     r.set_defaults(func=cmd_run)

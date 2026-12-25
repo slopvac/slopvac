@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import shlex
+
 import pytest
-from task_bin import run_task
+import yaml
+from task_bin import ROOT, run_task
 
 pytest_plugins = ["task_bin"]
 
@@ -75,6 +78,35 @@ def test_eval_tasks_keep_apostrophes_in_required_arguments(task_bin, tmp_path, n
     assert [a for a in calls[0]["argv"] if "'" in a] == [a.split("=")[1] for a in args]
 
 
+def _engines(calls):
+    """The `--engine` value of each `python -m evals run` call, in call order."""
+    runs = [c["argv"] for c in calls if c["argv"][:5] == ["run", "python", "-m", "evals", "run"]]
+    return [argv[argv.index("--engine") + 1] if "--engine" in argv else None for argv in runs]
+
+
+@pytest.mark.parametrize("name", ["eval-run", "eval-ratchet"])
+def test_a_live_eval_task_names_the_3x_engine_by_default(task_bin, tmp_path, name):
+    """The Python 2.x engine is retired, so a task that starts an engine names slopvac."""
+    done, calls = run_task(task_bin, tmp_path, [name], tools=("uv",))
+    assert done.returncode == 0, done.stderr
+    assert _engines(calls) == ["slopvac"]
+
+
+def test_no_task_writes_the_recorded_2x_baseline():
+    """`evals/baselines/python.json` is the recorded 2.x oracle; no task may rewrite it."""
+    tasks = yaml.safe_load((ROOT / "Taskfile.yml").read_text("utf-8"))["tasks"]
+    writers = {
+        name
+        for name, task in tasks.items()
+        for cmd in task.get("cmds", [])
+        if isinstance(cmd, str)
+        for line in cmd.splitlines()
+        if "-m evals baseline" in line
+        for words in [shlex.split(line, comments=True)]
+        if "--out" in words and words[words.index("--out") + 1] == "evals/baselines/python.json"
+    }
+    assert writers == set()
+    assert "eval-baseline" not in tasks
 
 
 @pytest.mark.parametrize(

@@ -128,7 +128,7 @@ BASELINE_DISABLED_RULES = {
 }
 # Formats the generator assumes the Python baseline does not run: rst, which the
 # runner skips only when its converter (docutils) is missing, and the engine's own
-# unsupported formats. The Taskfile tasks `eval-ratchet` and `eval-baseline` pass no skip flag.
+# unsupported formats. The Taskfile task `eval-ratchet` passes no skip flag.
 PYTHON_SKIPPED_FORMATS = frozenset({"rst"}) | PYTHON_UNSUPPORTED
 MIN_SEEDED_PER_RULE = 10
 MAX_VARIANT_ROUNDS = 40

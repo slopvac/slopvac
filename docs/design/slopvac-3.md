@@ -189,7 +189,7 @@ slopvac generates every reference document from code and data, and CI fails when
   - rewrite pairs.
 - Labels come from judges of two model families plus a human spot check.
 - A paired bootstrap over documents measures each change.
-- The `task eval-*` tasks run an offline tier, A/B comparisons between refs, and model comparisons. The Python ratchet (`task eval-ratchet`) runs by hand; no CI job runs it.
+- The `task eval-*` tasks run an offline tier, A/B comparisons between refs, and model comparisons. The ratchet against the recorded 2.x baseline (`task eval-ratchet`) runs by hand; no CI job runs it.
 - A precision ratchet blocks rule changes that lower precision beyond the noise.
 
 ### Migration from 2.x
