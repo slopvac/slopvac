@@ -35,8 +35,7 @@ mod trust_conformance;
 
 /// A trust store double: the installation recorded as trusted for each plugin id, as its root,
 /// the fingerprint of the key that signed it and its tree hash. Trust covers one installation
-/// and one signer, so a plugin with no record at this root and signer is untrusted, and one
-/// recorded there with another hash changed after trust. A failing store answers nothing.
+/// and one signer, so a plugin with no record at this root and signer, or with another hash, is untrusted. A failing store answers nothing.
 struct Recorded {
     records: Vec<(String, PathBuf, Option<String>, TreeHash)>,
     fails: bool,
@@ -99,9 +98,9 @@ impl TrustQuery for Recorded {
             .iter()
             .find(|(known, root, key, _)| known == id && root == subject.root && *key == signer);
         Ok(match record {
-            None => Trust::Untrusted,
+            // A record holds no path or tree hash, so another tree is an unrecorded one.
             Some((.., tree)) if tree == subject.tree => Trust::Trusted,
-            Some(_) => Trust::Changed,
+            _ => Trust::Untrusted,
         })
     }
 }
@@ -1067,30 +1066,24 @@ fn a_data_plugin_whose_store_cannot_answer_is_refused() {
 
     assert!(matches!(err, SyncedError::TrustUnchecked { .. }), "{err:?}");
 }
-fn other_hash() -> TreeHash {
-    TreeHash::parse(&format!("sha256:{}", "0".repeat(64))).unwrap()
-}
 
-/// What the trust store records for `acme`, installed at `root`, in each refusal case.
-fn untrusted_record(trust: &Trust, root: &Path) -> Recorded {
+/// What the trust store records for `acme` in each refusal case. Only `Untrusted` is one.
+fn untrusted_record(trust: &Trust, _root: &Path) -> Recorded {
     match trust {
         Trust::Untrusted => Recorded::none(),
-        Trust::Changed => Recorded::trusting("acme", root, other_hash()),
         other => panic!("{other:?} is not a refusal"),
     }
 }
 
 fn refused_for_trust(err: &SyncedError, trust: &Trust) -> bool {
     match (err, trust) {
-        (SyncedError::Untrusted { id }, Trust::Untrusted)
-        | (SyncedError::ChangedAfterTrust { id }, Trust::Changed) => id == "acme",
+        (SyncedError::Untrusted { id }, Trust::Untrusted) => id == "acme",
         _ => false,
     }
 }
 
 #[rstest]
 #[case::untrusted(Trust::Untrusted, "plugin-untrusted")]
-#[case::changed_after_trust(Trust::Changed, "plugin-hash-mismatch")]
 fn a_code_plugin_without_trust_for_its_tree_contributes_no_rule(
     #[case] trust: Trust,
     #[case] code: &str,
@@ -1117,7 +1110,6 @@ fn a_code_plugin_without_trust_for_its_tree_contributes_no_rule(
 
 #[rstest]
 #[case::untrusted(Trust::Untrusted)]
-#[case::changed_after_trust(Trust::Changed)]
 fn a_code_plugin_without_trust_is_refused_before_any_file_compiles(#[case] trust: Trust) {
     // The pattern does not compile. A load that compiled the files first would report that.
     let mut w = World::new();
@@ -1133,8 +1125,6 @@ fn a_code_plugin_without_trust_is_refused_before_any_file_compiles(#[case] trust
 #[rstest]
 #[case::untrusted_rules(Trust::Untrusted, |_: &Spec, l: &mut Limits| l.run_rules = 1)]
 #[case::untrusted_bytes(Trust::Untrusted, |next: &Spec, l: &mut Limits| l.run_bytes = bytes_of(next))]
-#[case::changed_rules(Trust::Changed, |_: &Spec, l: &mut Limits| l.run_rules = 1)]
-#[case::changed_bytes(Trust::Changed, |next: &Spec, l: &mut Limits| l.run_bytes = bytes_of(next))]
 fn a_code_plugin_without_trust_charges_nothing_to_the_run_budget(
     #[case] trust: Trust,
     #[case] fit: fn(&Spec, &mut Limits),
@@ -1441,7 +1431,6 @@ fn a_misspelled_rule_key_in_a_plugin_keeps_its_column_and_the_nearest_key() {
 
 #[rstest]
 #[case::untrusted(Trust::Untrusted)]
-#[case::changed_after_trust(Trust::Changed)]
 fn a_code_plugin_without_trust_is_refused_before_its_rule_file_parses(#[case] trust: Trust) {
     let mut w = World::new();
     let root = w.install(&code_plugin_with_unparseable_rules());
@@ -1451,6 +1440,24 @@ fn a_code_plugin_without_trust_is_refused_before_its_rule_file_parses(#[case] tr
         .unwrap_err();
 
     assert!(refused_for_trust(&err, &trust), "{err:?}");
+}
+
+/// A record for this id, root and signer at another tree hash is no record of this tree.
+#[test]
+fn trust_recorded_at_another_tree_hash_leaves_the_plugin_untrusted() {
+    let mut w = World::new();
+    let root = w.install(&code_plugin(&["a"]));
+    let other = TreeHash::parse(&format!("sha256:{}", "0".repeat(64))).unwrap();
+
+    let err = w
+        .load_trusting(&["acme"], &Recorded::trusting("acme", &root, other))
+        .unwrap_err();
+
+    assert!(
+        matches!(&err, SyncedError::Untrusted { id } if id == "acme"),
+        "{err:?}"
+    );
+    assert_eq!(err.code(), Some("plugin-untrusted"));
 }
 
 /// A data plugin that the user trusted loads its rules; [`NO_TRUST`] trusts every data plugin.
@@ -2082,7 +2089,6 @@ fn a_budget_refusal_renders_no_tree_path() {
 #[case::unmet(SyncedError::RequirementUnmet { id: "a".into(), needs: "b".into(), requirement: ">=1".into() }, Some("plugin-requirement-unmet"))]
 #[case::untrusted(SyncedError::Untrusted { id: "a".into() }, Some("plugin-untrusted"))]
 #[case::no_trustable_launch(SyncedError::NoTrustableLaunch { id: "a".into() }, Some("plugin-untrusted"))]
-#[case::changed_after_trust(SyncedError::ChangedAfterTrust { id: "a".into() }, Some("plugin-hash-mismatch"))]
 #[case::trust_unchecked(SyncedError::TrustUnchecked { id: "a".into(), source: TrustQueryError::StoreUnreadable }, Some("plugins-store-failed"))]
 fn every_error_reports_its_catalog_code(#[case] error: SyncedError, #[case] code: Option<&str>) {
     assert_eq!(error.code(), code);
