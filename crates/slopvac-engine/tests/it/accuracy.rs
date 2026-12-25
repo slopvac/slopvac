@@ -66,7 +66,7 @@ mod accuracy {
         files
     }
 
-    fn core_engine() -> Engine {
+    fn core_engine(settings: slopvac_engine::Settings) -> Engine {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../slopvac-plugin-loader/core/categories");
         let sources: Vec<(PathBuf, String)> = tracked_category_files(&dir)
@@ -89,7 +89,12 @@ mod accuracy {
             },
         )
         .unwrap_or_else(|e| panic!("core rules must load:\n{e}"));
-        Engine::new(vec![set], settings()).unwrap()
+        Engine::new(vec![set], settings).unwrap()
+    }
+
+    /// The settings of the harness.
+    fn harness_settings() -> slopvac_engine::Settings {
+        settings()
     }
 
     /// A committed baseline: the run it came from and the counts it recorded.
@@ -149,14 +154,38 @@ mod accuracy {
         std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
     }
 
+    /// The settings for the corpus documents.
+    ///
+    /// The engine chooses each document's genre (what it declares, a `[[genres]]` block, then
+    /// detection) and applies the levels of that genre: the path `lint` takes with a config
+    /// that has no `[[genres]]` blocks. `lint` gives `genre_assignments` the same way.
+    fn corpus_settings() -> slopvac_engine::Settings {
+        let mut corpus = settings();
+        corpus.genre_assignments = Some(Vec::new());
+        corpus
+    }
+
+    /// A document of the run: its id, its text and the path it came from, which the genre
+    /// detection reads as `lint` reads the path of a file.
+    type Doc = (String, String, Option<String>);
+
     /// Lint each text as Markdown and return the `(rule, line, matched text)` of its findings.
-    fn lint_all(engine: &Engine, texts: &[(String, String)]) -> Vec<Found> {
-        let inputs: Vec<Input<'_>> = texts.iter().map(|(p, t)| Input::new(p, t)).collect();
+    fn lint_all(engine: &Engine, texts: &[Doc]) -> Vec<Found> {
+        let inputs: Vec<Input<'_>> = texts
+            .iter()
+            .map(|(id, text, rel)| {
+                let input = Input::new(id, text);
+                match rel {
+                    Some(rel) => input.with_relative_path(rel),
+                    None => input,
+                }
+            })
+            .collect();
         engine
             .lint_all(&inputs)
             .into_iter()
             .zip(texts)
-            .map(|(doc, (path, _))| {
+            .map(|(doc, (path, _, _))| {
                 doc.unwrap_or_else(|e| panic!("{path}: {e}"))
                     .findings
                     .iter()
@@ -286,7 +315,9 @@ mod accuracy {
     }
 
     fn measure() -> Run {
-        let engine = core_engine();
+        let engine = core_engine(corpus_settings());
+        // A bank entry is a snippet with no genre of its own: it runs at the run's genre.
+        let bank_engine = core_engine(settings());
         let dir = evals();
         let manifest_bytes = std::fs::read(dir.join("manifest.json")).unwrap();
         let manifest_sha256 = format!("{:x}", Sha256::digest(&manifest_bytes));
@@ -309,17 +340,18 @@ mod accuracy {
                 path.display()
             );
         }
-        let texts: Vec<(String, String)> = docs
+        let texts: Vec<Doc> = docs
             .iter()
             .map(|d| {
                 let id = d["id"].as_str().unwrap().to_owned();
-                (id, read(&dir.join(d["path"].as_str().unwrap())))
+                let rel = d["source"]["path"].as_str().map(str::to_owned);
+                (id, read(&dir.join(d["path"].as_str().unwrap())), rel)
             })
             .collect();
         let findings = lint_all(&engine, &texts);
         let by_id: BTreeMap<&str, &Found> = texts
             .iter()
-            .map(|(id, _)| id.as_str())
+            .map(|(id, _, _)| id.as_str())
             .zip(&findings)
             .collect();
 
@@ -336,18 +368,19 @@ mod accuracy {
         // Seeded positives and clean controls: each bank entry is one case.
         let bank: Value = serde_json::from_str(&read(&dir.join("defect-bank.json"))).unwrap();
         let entries = bank["entries"].as_array().unwrap();
-        let sides: Vec<(String, String)> = entries
+        let sides: Vec<Doc> = entries
             .iter()
             .flat_map(|e| {
                 ["bad", "good"].map(|side| {
                     (
                         format!("bank:{}:{side}", e["rule"].as_str().unwrap()),
                         e[side].as_str().unwrap().to_owned(),
+                        None,
                     )
                 })
             })
             .collect();
-        let bank_found = lint_all(&engine, &sides);
+        let bank_found = lint_all(&bank_engine, &sides);
         for (entry, pair) in entries.iter().zip(bank_found.chunks(2)) {
             let rule = qualified(entry["rule"].as_str().unwrap());
             let rule_card = card.rules.entry(rule.clone()).or_default();
@@ -493,6 +526,31 @@ mod accuracy {
 
     /// Two findings of one rule on one line pair with two rows, one each, so neither row
     /// counts both findings.
+    /// `docs-discipline.history-internal-reference` is off in the change-comms genre. The same
+    /// sentence is a finding in a document of the default genre.
+    #[test]
+    fn a_rule_a_genre_turns_off_counts_nothing_in_that_genre() {
+        use crate::common::{category, ruleset, tokens};
+        let rules = [tokens(
+            "history-internal-reference",
+            "refactored",
+            &serde_json::json!({}),
+        )];
+        let set = ruleset(vec![category("docs-discipline", &rules)]);
+        let engine = Engine::new(vec![set], corpus_settings()).unwrap();
+        let text = "# Changelog\n\nWe refactored the parser.\n";
+        let docs: Vec<Doc> = vec![
+            ("log".into(), text.into(), Some("CHANGELOG.md".into())),
+            (
+                "guide".into(),
+                "We refactored the parser.\n".into(),
+                Some("docs/guide.md".into()),
+            ),
+        ];
+        let counts: Vec<usize> = lint_all(&engine, &docs).iter().map(Vec::len).collect();
+        assert_eq!(counts, [0, 1]);
+    }
+
     #[test]
     fn two_matches_on_one_line_pair_with_two_rows() {
         let found = vec![
