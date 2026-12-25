@@ -360,7 +360,22 @@ impl World {
 
     /// Run `slopvac` with `args`.
     pub fn run(&self, args: &[&str]) -> Run {
-        let out = self.slopvac().args(args).output_fenced().expect("run");
+        Self::run_command(self.slopvac().args(args))
+    }
+
+    /// As [`World::lint`], with `threads` worker threads.
+    pub fn lint_threads(&self, threads: usize, args: &[&str]) -> Run {
+        let args = [&["lint", "--format", "json"][..], args].concat();
+        Self::run_command(
+            self.slopvac()
+                .env("RAYON_NUM_THREADS", threads.to_string())
+                .args(args),
+        )
+    }
+
+    /// Run `cmd`, and refuse a report that shows the `[hooks]` table unread.
+    fn run_command(cmd: &mut Command) -> Run {
+        let out = cmd.output_fenced().expect("run");
         let run = Run::of(&out);
         let unknown = run.report["notices"]
             .as_array()

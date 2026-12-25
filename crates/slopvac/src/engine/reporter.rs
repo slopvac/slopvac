@@ -12,7 +12,7 @@ use std::sync::Arc;
 use slopvac_config::{ConfigError, LoadedConfig};
 use slopvac_messages::Catalog as _;
 
-use super::messages::EngineMessage;
+use super::messages::{EngineMessage, InputPhrase};
 use super::plugin_sets::config_file;
 use super::{Configs, Discovered, LintRequest, config_dir, config_error};
 use crate::errors::CliError;
@@ -171,11 +171,15 @@ pub(super) fn network(request: &LintRequest, list: &[Participant]) -> Network {
 fn ambiguous(request: &LintRequest, list: &[Participant]) -> CliError {
     let shown = |p: &Participant| match p.key() {
         Some(file) => redact::shown_path(&file, &request.root),
-        None => "the core defaults".to_owned(),
+        None => InputPhrase::CoreDefaults.as_static().to_owned(),
     };
     let mut names: Vec<String> = list.iter().take(NAMED).map(shown).collect();
     if list.len() > NAMED {
-        names.push(format!("{} more", list.len() - NAMED));
+        names.push(slopvac_messages::render(
+            &EngineMessage::ReporterConfigsMore {
+                count: list.len() - NAMED,
+            },
+        ));
     }
     let format = request
         .reporter

@@ -332,6 +332,8 @@ cli-report-utf8-failure text
 cli-report-warning text
 cli-report-write-failed text
 cli-report-yes-help text
+cli-reporter-configs-more text
+cli-reporter-core-defaults text
 cli-rule-level-invalid text
 cli-run-output-failed text
 cli-selection-unknown text

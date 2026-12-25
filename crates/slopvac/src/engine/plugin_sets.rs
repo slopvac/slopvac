@@ -297,8 +297,9 @@ impl PluginSets {
         let plugins = match self.formats {
             Formats::Ignored => plugins.without_formats(),
             // A routed run calls hooks: `lint`, or `lint --explain-config`.
-            // Offline for document hooks: the run's flag and environment, or the config's own
-            // `[network] offline` (config.md, section 1.3.5).
+            // Offline for document hooks: `offline` folds the flag, the environment and every
+            // participating config (config.md, section 1.3.5); the config's own `[network]`
+            // covers a config that no input of the run reaches.
             Formats::Routed { offline } => plugins
                 .offline(offline || crate::preflight::Network::of(config).offline)
                 .calling_hooks()

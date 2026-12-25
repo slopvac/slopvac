@@ -785,8 +785,24 @@ impl Linter for EngineLinter {
                 };
             }
         };
-        let reads = preparse(request, &items, None, &sets);
-        reads.skip_unreadable(&items, &mut run);
+        // Each set reads its inputs and ends its plugins before the next set starts, as in
+        // `lint` (config.md, section 1.3.5).
+        let mut detected = vec![None; items.len()];
+        let mut unreadable = vec![false; items.len()];
+        for (catalog, part) in set_parts(&items, &sets) {
+            let mut reads = preparse(request, &items, part.as_deref(), &sets);
+            reads.skip_unreadable(&items, &mut run);
+            for index in 0..items.len() {
+                if part.as_ref().is_none_or(|mask| mask[index]) {
+                    unreadable[index] = reads.unreadable(index);
+                    detected[index] = reads.detected[index].take();
+                }
+            }
+            drop(reads);
+            if part.is_some() {
+                run.incomplete.extend(sets.reap(catalog));
+            }
+        }
         let explainer = Explainer {
             request,
             sets: &sets,
@@ -1072,13 +1088,15 @@ fn plugin_sets(
     // Each file of a mapped suffix is selected under its own config's `[hooks.extractors]`.
     let found = Discovered::of(request, discover_targets(request, configs));
     let participants = reporter::participating(request, &found, configs);
-    run.network = Some(reporter::network(request, &participants));
+    let network = reporter::network(request, &participants);
+    run.network = Some(network);
     if request.reporter.is_some() {
         let root = reporter::config(request, participants, configs)?;
         return Ok((reporter_sets(request, root.as_deref(), purpose)?, found));
     }
     let reached = reached_configs(request, &found, configs);
-    let mut sets = PluginSets::per_config(purpose, request.offline, request.upgrade.clone())?;
+    // Document hooks are offline when any participating config is (config.md, section 1.3.5).
+    let mut sets = PluginSets::per_config(purpose, network.offline, request.upgrade.clone())?;
     let shown = |path: &Path| redact::shown_path(path, &request.root);
     sets.prepare(None, &shown);
     for config in &reached {
@@ -1264,19 +1282,20 @@ fn discover_targets(
             if let Some(config) = configs.explicit.as_ref() {
                 options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
             }
-            let mut found = discover(&[target.to_string_lossy().into_owned()], options)?;
-            suffixes_of.select(&mut found, configs, &request.root);
-            Ok(TargetFiles {
-                files: found
-                    .files
-                    .into_iter()
-                    .map(|file| {
-                        let resolved = resolve(&file.path);
-                        (file, resolved)
-                    })
-                    .collect(),
-                skipped: found.skipped,
-            })
+            let found = discover(&[target.to_string_lossy().into_owned()], options)?;
+            // Each file resolves once, before the selection: the config of the file it
+            // resolves to decides a mapped suffix, as it decides the rest of the lint.
+            let files = found
+                .files
+                .into_iter()
+                .map(|file| {
+                    let resolved = resolve(&file.path);
+                    (file, resolved)
+                })
+                .collect();
+            let mut skipped = found.skipped;
+            let files = suffixes_of.select(files, &mut skipped, configs, &request.root);
+            Ok(TargetFiles { files, skipped })
         })
         .collect()
 }
@@ -1287,31 +1306,37 @@ fn discover_targets(
 struct SuffixCache(HashMap<PathBuf, Option<Vec<String>>>);
 
 impl SuffixCache {
-    /// Keep each file of `found` that discovery took for an extractor only when its own config
-    /// maps its suffix. A walked file that it does not map is dropped, and a named one is
-    /// skipped as discovery skips a named file of no selected kind.
+    /// Keep each of `files` that discovery took for an extractor only when the config of the
+    /// file it resolves to maps the suffix of its own name. A walked file that it does not map
+    /// is dropped, and a named one goes to `skipped` as discovery skips a named file of no
+    /// selected kind.
     fn select(
         &mut self,
-        found: &mut slopvac_engine::discover::Discovery,
+        files: Vec<(DiscoveredFile, Resolved)>,
+        skipped: &mut Vec<Skipped>,
         configs: &Configs<'_>,
         root: &Path,
-    ) {
-        let files = std::mem::take(&mut found.files);
-        for file in files {
-            if file.kind != FileKind::Extracted || self.maps(&file.path, configs, root) {
-                found.files.push(file);
+    ) -> Vec<(DiscoveredFile, Resolved)> {
+        let mut kept = Vec::with_capacity(files.len());
+        for (file, resolved) in files {
+            if file.kind != FileKind::Extracted
+                || self.maps(&file.path, &resolved.path, configs, root)
+            {
+                kept.push((file, resolved));
             } else if file.named {
-                found.skipped.push(Skipped {
+                skipped.push(Skipped {
                     path: file.path,
                     reason: slopvac_engine::discover::kind_skipped_reason(),
                 });
             }
         }
+        kept
     }
 
-    /// Whether the config of `path` maps a suffix that its name ends with, or does not load.
-    fn maps(&mut self, path: &Path, configs: &Configs<'_>, root: &Path) -> bool {
-        let dir = config_dir(root, path);
+    /// Whether the config of `target` maps a suffix that the name of `name` ends with, or does
+    /// not load.
+    fn maps(&mut self, name: &Path, target: &Path, configs: &Configs<'_>, root: &Path) -> bool {
+        let dir = config_dir(root, target);
         let suffixes = self
             .0
             .entry(dir)
@@ -1325,7 +1350,7 @@ impl SuffixCache {
         let Some(suffixes) = suffixes else {
             return true;
         };
-        let lower = file_name(path).to_ascii_lowercase();
+        let lower = file_name(name).to_ascii_lowercase();
         suffixes
             .iter()
             .any(|suffix| lower.ends_with(suffix.as_str()))
@@ -3033,8 +3058,8 @@ impl LintPass<'_> {
             declared: &declared,
         };
         let (texts, inputs) = self.group_inputs(engine, items, &set, documents, run);
-        // A set that routes a code hook lints in input order, so the plugin sees its calls in
-        // that order at every thread count (config.md, section 1.3.5).
+        // A set that routes a code hook lints one input at a time, so the plugin sees its calls
+        // in one order at every thread count (config.md, section 1.3.5).
         let outcomes = if rules.calls_hooks() {
             inputs.iter().map(|i| engine.lint_with_notices(i)).collect()
         } else {

@@ -29,7 +29,9 @@ entry are:
 - "error": true answers every document with an error object and no edits.
 
 A top-level "shutdown_noise": n makes the plugin send n unsolicited notifications when it
-receives `shutdown`, before it answers, so the host's final drain reads them. A top-level
+receives `shutdown`, before it answers, so the host's final drain reads them. With
+"shutdown_noise_once": true, only the first process that shuts down with this LOG_DIR sends
+them; it leaves LOG_DIR/noise_sent behind. A top-level
 "shutdown_hand_off": path makes it pass its standard output and standard error, at `shutdown`,
 to the process that listens on the Unix socket at path, so the pipes stay open after it exits.
 A top-level "shutdown_raw": text makes it send one frame with the body text, as is, when it
@@ -202,7 +204,14 @@ while True:
         log("extract_requests", params)
         send({"jsonrpc": "2.0", "id": id_, "result": extract(params)})
     elif method == "shutdown":
-        for _ in range(script().get("shutdown_noise", 0)):
+        noise = script().get("shutdown_noise", 0)
+        if script().get("shutdown_noise_once"):
+            marker = os.path.join(log_dir, "noise_sent")
+            if os.path.exists(marker):
+                noise = 0
+            else:
+                open(marker, "w").close()
+        for _ in range(noise):
             send({"jsonrpc": "2.0", "method": "noise", "params": {}})
         raw = script().get("shutdown_raw")
         if raw is not None:

@@ -438,6 +438,16 @@ impl World {
         .unwrap();
     }
 
+    /// As [`World::shutdown_noise`], but only the first process of the plugin that shuts down
+    /// sends the messages; a later process, such as the copy of a nested config, sends none.
+    pub(crate) fn shutdown_noise_once(&self, plugin: &str, n: usize) {
+        fs::write(
+            self.logs(plugin).join("script.json"),
+            json!({ "hooks": {}, "shutdown_noise": n, "shutdown_noise_once": true }).to_string(),
+        )
+        .unwrap();
+    }
+
     /// Make the plugin send one frame with the body `body`, as is, when it receives `shutdown`,
     /// and answer its hooks with no edits.
     pub(crate) fn shutdown_raw(&self, plugin: &str, body: &str) {

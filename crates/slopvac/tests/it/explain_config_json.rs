@@ -740,6 +740,19 @@ fn an_unreadable_parent_config_leaves_its_input_out_of_both_commands() {
     assert_eq!(explain.0, Some(2), "{explain:?}");
     let explained: Value = serde_json::from_str(&explain.1).expect("an explanation");
     assert_eq!(explained["inputs"], serde_json::json!([]), "{explain:?}");
+    // Both name the discovered config by its redacted path, never the absolute one.
+    for stderr in [&lint.2, &explain.2] {
+        assert!(
+            stderr
+                .lines()
+                .any(|l| l.starts_with("error[config-io]: cannot read <external>/slopvac.toml: ")),
+            "{stderr}"
+        );
+        assert!(
+            !stderr.contains(&outer.path().display().to_string()),
+            "{stderr}"
+        );
+    }
 }
 
 /// The layers of every origin in the record `input`: its settings, the values they replaced and

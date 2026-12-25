@@ -140,6 +140,14 @@ pub(crate) enum EngineMessage {
         /// The configs, as shown, at most five and then a count of the rest.
         configs: String,
     },
+    /// The configs that a `reporter-config-ambiguous` message leaves unnamed.
+    #[code("cli-reporter-configs-more")]
+    #[text("{count} more")]
+    ReporterConfigsMore {
+        /// How many configs the message does not name.
+        #[count]
+        count: usize,
+    },
     /// What is wrong with the `slopvac:` block of a document: the place and the key path.
     #[code("cli-block-error")]
     #[text("{shown}:{line}:{column}: {pointer}")]
@@ -186,6 +194,10 @@ pub(crate) enum InputPhrase {
     #[code("cli-failure-notice-fallback")]
     #[text("lint failed")]
     FailureNoticeFallback,
+    /// The core defaults, as a config that a `reporter-config-ambiguous` message names.
+    #[code("cli-reporter-core-defaults")]
+    #[text("the core defaults")]
+    CoreDefaults,
 }
 
 /// Entries of `EngineMessage`, for the registry.

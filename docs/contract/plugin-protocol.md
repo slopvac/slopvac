@@ -87,7 +87,7 @@ host                                plugin
 
 A plugin that exits or crashes mid-run fails all its pending requests with `plugin-exited`. The host reports the exit status and the tail of standard error (section 7). It does not restart the plugin in the same run. The affected operation is incomplete, and the run exits 2.
 
-The host sends `shutdown` and `exit` when the run ends, including after an error. No plugin outlives the host. The host uses a drop guard and a signal handler so that a Ctrl-C kills the process groups.
+The host sends `shutdown` and `exit` when the run ends, including after an error. A `lint` run whose inputs take more than one config sends them to the plugins of each config when that config's inputs are done, before the plugins of the next config start (config.md, section 1.3.5). No plugin outlives the host. The host uses a drop guard and a signal handler so that a Ctrl-C kills the process groups.
 
 ## 4. Capability negotiation
 
