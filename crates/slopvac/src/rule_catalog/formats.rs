@@ -192,6 +192,17 @@ impl FormatMap {
         self.config.as_deref()
     }
 
+    /// The code plugins that a route of this map reaches through `lint`, each once. A plugin
+    /// that only the selected reporter reaches does not count: its host starts at delivery.
+    pub(crate) fn lint_hosts(&self) -> usize {
+        self.routes()
+            .iter()
+            .filter(|route| route.kind.lint_calls())
+            .map(|route| route.plugin.as_str())
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    }
+
     /// The run's `--offline` flag.
     pub(crate) const fn is_offline(&self) -> bool {
         self.offline
@@ -538,17 +549,6 @@ fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
     }
 }
 
-/// The code plugins that a route of `map` reaches through `lint`, each once. A plugin that only
-/// the selected reporter reaches does not count: its host starts at delivery.
-fn lint_host_count(map: &FormatMap) -> usize {
-    map.routes()
-        .iter()
-        .filter(|route| route.kind.lint_calls())
-        .map(|route| route.plugin.as_str())
-        .collect::<std::collections::BTreeSet<_>>()
-        .len()
-}
-
 /// One host for each plugin that a route of the run reaches through `lint`, after its
 /// preflight: the routes of a plugin share its host, so it starts once per run at most. Every
 /// host draws on one whole-run output budget, so what all plugins of the run send is bounded
@@ -556,9 +556,8 @@ fn lint_host_count(map: &FormatMap) -> usize {
 /// whose routes `lint` never calls, such as a reporter, is checked when its command selects it.
 ///
 /// # Errors
-/// `config-budget-exceeded` for a config that routes the hooks of more code plugins than
-/// [`MAX_LIVE_HOSTS`](crate::engine::plugin_sets::MAX_LIVE_HOSTS) allows, before any preflight;
-/// then the first preflight refusal, in plugin order.
+/// The first preflight refusal, in plugin order. The limit on the hosts of a config is checked
+/// before the plugins' load ([`FormatMap::lint_hosts`]).
 fn hosts(
     map: &FormatMap,
     preflight: &dyn Fn(&str) -> Result<ExpectedLaunch, CliError>,
@@ -574,7 +573,6 @@ fn hosts(
             .or_default()
             .push((route.kind.hook_kind(), route.hook.clone()));
     }
-    crate::engine::plugin_sets::check_live_hosts(map.config(), lint_host_count(map))?;
     let mut hosts = BTreeMap::new();
     let budget: Arc<RunBudget> = Arc::default();
     for (plugin, hooks) in routed {
@@ -845,31 +843,6 @@ mod tests {
 
         assert!(routing.reporter().is_some());
         assert_eq!(*seen.borrow(), ["acme"]);
-    }
-
-    /// The taggers `p0:t` to `p{n-1}:t` as a `[hooks]` table.
-    fn taggers(n: usize) -> String {
-        let list: Vec<String> = (0..n).map(|i| format!("\"p{i}:t\"")).collect();
-        format!("taggers = [{}]\n", list.join(", "))
-    }
-
-    #[test]
-    fn each_plugin_a_lint_route_reaches_counts_once_toward_the_host_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let hooks = format!("[hooks]\n{}scorers = [{{ hook = \"p0:s\" }}]\n", taggers(9));
-
-        assert_eq!(lint_host_count(&map(dir.path(), &hooks, "json")), 9);
-    }
-
-    #[test]
-    fn a_plugin_only_the_selected_reporter_reaches_does_not_count_toward_the_host_limit() {
-        let dir = tempfile::tempdir().unwrap();
-        let hooks = format!("[hooks]\n{}reporters = [\"r:html\"]\n", taggers(8));
-
-        assert_eq!(
-            lint_host_count(&map(dir.path(), &hooks, "plugin:r:html")),
-            8
-        );
     }
 
     /// A project whose config lists the code plugin `acme` from `plugins/<dir>`, with its

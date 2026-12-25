@@ -739,3 +739,95 @@ fn a_selector_of_a_failed_set_leaves_the_other_inputs_linted() {
     assert!(!run.has_doc("b/y.md"), "{}", run.report);
     assert_eq!(run.codes(), ["plugin-untrusted"], "{}", run.report);
 }
+
+/// A config whose `[[plugins]]` list `p0` to `p{n-1}`, none of them locked or installed, with
+/// `hooks`, the text of its `[hooks]` table.
+fn routed_config(n: usize, hooks: &str) -> String {
+    let mut text = String::from("schema_version = 3\n");
+    for i in 0..n {
+        text.push_str(&format!(
+            "[[plugins]]\nid = \"p{i}\"\nsource = \"plugins/p{i}\"\n"
+        ));
+    }
+    text.push_str("[hooks]\n");
+    text.push_str(hooks);
+    text
+}
+
+/// The taggers `p0:t` to `p{n-1}:t`, as a `[hooks]` line.
+fn tagger_routes(n: usize) -> String {
+    let list: Vec<String> = (0..n).map(|i| format!("\"p{i}:t\"")).collect();
+    format!("taggers = [{}]\n", list.join(", "))
+}
+
+/// The `data` of the `config-budget-exceeded` notices of `run`.
+fn host_budget_data(run: &Run) -> Vec<Value> {
+    run.report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| n["code"] == "config-budget-exceeded")
+        .map(|n| n["data"].clone())
+        .collect()
+}
+
+/// A config that routes the `lint` hooks of 9 code plugins stops the run at the limit of 8, with
+/// `{budget, limit, path}`, before any plugin is read: none of them is locked or installed, and
+/// the run names the limit rather than the missing lock. At 8 the limit passes, and the run
+/// stops at the lock instead.
+#[rstest::rstest]
+#[case::past_the_limit(9, true)]
+#[case::at_the_limit(8, false)]
+fn the_plugin_hosts_limit_is_checked_before_any_plugin_is_read(
+    #[case] plugins: usize,
+    #[case] refused: bool,
+) {
+    let tree = Tree::new();
+    tree.write(
+        "slopvac.toml",
+        &routed_config(plugins, &tagger_routes(plugins)),
+    );
+    tree.write("a.md", DOC);
+
+    let run = tree.lint(".", &["a.md"]);
+
+    assert_eq!(run.code, Some(2), "{}", run.text);
+    let data = host_budget_data(&run);
+    if refused {
+        assert_eq!(
+            data,
+            [serde_json::json!({"budget": "plugin-hosts", "limit": 8, "path": "slopvac.toml"})],
+            "{}",
+            run.report
+        );
+    } else {
+        assert_eq!(data, Vec::<Value>::new(), "{}", run.report);
+    }
+}
+
+/// What does not count toward the limit: a plugin that several routes reach counts once, and a
+/// plugin that only the selected reporter reaches starts at delivery.
+#[rstest::rstest]
+#[case::one_plugin_two_routes(
+    8,
+    format!("{}scorers = [{{ hook = \"p0:s\" }}]\n", tagger_routes(8)),
+    &["lint", "--format", "json", "a.md"][..]
+)]
+#[case::reporter_only(
+    9,
+    format!("{}reporters = [\"p8:html\"]\n", tagger_routes(8)),
+    &["lint", "--format", "plugin:p8:html", "a.md"][..]
+)]
+fn routes_that_start_no_extra_host_pass_the_plugin_hosts_limit(
+    #[case] plugins: usize,
+    #[case] hooks: String,
+    #[case] args: &[&str],
+) {
+    let tree = Tree::new();
+    tree.write("slopvac.toml", &routed_config(plugins, &hooks));
+    tree.write("a.md", DOC);
+
+    let run = tree.run(".", args);
+
+    assert!(!run.text.contains("config-budget-exceeded"), "{}", run.text);
+}

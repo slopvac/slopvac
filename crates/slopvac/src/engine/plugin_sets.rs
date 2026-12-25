@@ -294,6 +294,7 @@ impl PluginSets {
         if plugins.is_empty() && !plugins.maps_formats() {
             return Ok(0);
         }
+        plugins.check_hosts(self.purpose)?;
         let core = Arc::clone(&self.catalogs[0].0);
         let (packs, lock) = if plugins.is_empty() {
             (None, None)

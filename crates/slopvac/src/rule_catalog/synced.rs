@@ -170,6 +170,7 @@ impl RunPlugins {
         built_in: &[&RuleSet],
         purpose: Purpose,
     ) -> Result<(Synced, Option<Lockfile>), Refused> {
+        self.check_hosts(purpose)?;
         if self.ids.is_empty() {
             return Ok((self.synced_from(None, purpose)?, None));
         }
@@ -182,6 +183,19 @@ impl RunPlugins {
         )?;
         let synced = self.synced_from(Some((Arc::new(packs), &lock)), purpose)?;
         Ok((synced, Some(lock)))
+    }
+
+    /// The limit on the code plugins whose hooks a config routes, checked from the config
+    /// alone, before any lock, manifest or install is read.
+    ///
+    /// # Errors
+    /// `config-budget-exceeded` with `data.budget = "plugin-hosts"` past
+    /// [`MAX_LIVE_HOSTS`](crate::engine::plugin_sets::MAX_LIVE_HOSTS).
+    pub(crate) fn check_hosts(&self, _purpose: Purpose) -> Result<(), CliError> {
+        crate::engine::plugin_sets::check_live_hosts(
+            self.formats.config(),
+            self.formats.lint_hosts(),
+        )
     }
 
     /// The lock under the root of these plugins, read once by the bounded lock reader.
