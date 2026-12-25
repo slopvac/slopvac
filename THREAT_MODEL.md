@@ -106,7 +106,7 @@ The table in section 4 of the register lists the data flows F1 to F12.
 - Slopvac is a developer tool, not a sandbox for plugins, configuration or documents from a source the user chose to trust.
 - A trusted plugin has the user's rights (R1). A user who trusts a hash accepts that.
 - GitHub-hosted runners are the intended CI environment. This repository also routes trusted CI work to a self-hosted pool on a best-effort basis. Self-hosted runners raise the impact of every CI-side risk, so keep untrusted pull-request code off them.
-- One trusted CI job holds a write `GITHUB_TOKEN`: the `rerun` job of `nightly-rerun.yml` has `actions: write` to re-run one Nightly leg that GitHub never started. It checks out the default branch and reads only the Nightly run's id, conclusion and attempt. Residual risk R28 in the register covers it.
+- One trusted CI job holds an Actions-write `GITHUB_TOKEN`: the `rerun` job of `nightly-rerun.yml` has `actions: write` to re-run one Nightly leg that GitHub never started. It checks out the default branch and gets only the Nightly run's id, conclusion and attempt from the event, and reads the first attempt's job records and the run's live status before it sends one job re-run request. Residual risk R28 in the register covers it.
 - Style or prose correctness is not a security property, unless it bypasses a gate or triggers a privileged side effect.
 
 ## Update this model when

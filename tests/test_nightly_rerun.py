@@ -21,7 +21,9 @@ HEAVY = ROOT / ".github" / "workflows" / "heavy.yml"
 # The three jobs of Nightly run 51037264752 attempt 1 that did not succeed, as the jobs
 # API returned them (bead slopvac-8l4.14.115): a `supply-chain / audit` failure with
 # 35 steps, the macOS leg GitHub never started, and the heavy gate that failed on it.
-INCIDENT = ROOT / "tests" / "fixtures" / "nightly-51037264752-attempt1-unsuccessful-jobs.jsonl"
+INCIDENT = (
+    ROOT / "tests" / "fixtures" / "nightly-51037264752-attempt1-unsuccessful-jobs.jsonl"
+)
 UNACQUIRED_ID = 157576320914
 
 SPEC = importlib.util.spec_from_file_location("nightly_rerun", SCRIPT)
@@ -49,8 +51,12 @@ def changed(**fields) -> dict:
     return job
 
 
-def decide(monkeypatch, capsys, jobs, conclusion="failure", attempt="1") -> tuple[int, str]:
-    monkeypatch.setattr(sys, "stdin", io.StringIO("\n".join(json.dumps(job) for job in jobs)))
+def decide(
+    monkeypatch, capsys, jobs, conclusion="failure", attempt="1"
+) -> tuple[int, str]:
+    monkeypatch.setattr(
+        sys, "stdin", io.StringIO("\n".join(json.dumps(job) for job in jobs))
+    )
     code = nightly_rerun.main(["--conclusion", conclusion, "--attempt", attempt])
     return code, capsys.readouterr().out
 
@@ -65,8 +71,12 @@ def test_the_incident_selects_only_the_leg_that_never_started(monkeypatch, capsy
         pytest.param(changed(name="supply-chain / audit"), id="not-a-heavy-leg"),
         pytest.param(changed(name="heavy / heavy-gate"), id="the-heavy-gate"),
         pytest.param(changed(runner_id=1000222908), id="assigned-runner-id"),
-        pytest.param(changed(runner_name="GitHub Actions 1000222908"), id="assigned-runner-name"),
-        pytest.param(changed(steps=[{"number": 1, "name": "Set up job"}]), id="started-steps"),
+        pytest.param(
+            changed(runner_name="GitHub Actions 1000222908"), id="assigned-runner-name"
+        ),
+        pytest.param(
+            changed(steps=[{"number": 1, "name": "Set up job"}]), id="started-steps"
+        ),
         pytest.param(changed(conclusion="failure"), id="failed-not-cancelled"),
         pytest.param(changed(run_attempt=2), id="a-later-attempt"),
         pytest.param(changed(steps=KeyError), id="missing-steps"),
@@ -90,7 +100,10 @@ def test_a_job_that_may_have_started_or_is_not_a_heavy_leg_is_not_rerun(
     [("failure", "2"), ("cancelled", "1"), ("success", "1")],
 )
 def test_only_a_failed_first_attempt_reruns(monkeypatch, capsys, conclusion, attempt):
-    assert decide(monkeypatch, capsys, incident_jobs(), conclusion, attempt) == (0, "job=none\n")
+    assert decide(monkeypatch, capsys, incident_jobs(), conclusion, attempt) == (
+        0,
+        "job=none\n",
+    )
 
 
 def test_two_legs_that_never_started_rerun_neither(monkeypatch, capsys):
@@ -105,7 +118,9 @@ def test_input_that_is_not_json_objects_exits_2(monkeypatch, stdin):
 
 
 def test_the_recognized_legs_are_the_heavy_matrix():
-    rows = yaml.safe_load(HEAVY.read_text("utf-8"))["jobs"]["rust"]["strategy"]["matrix"]["include"]
+    rows = yaml.safe_load(HEAVY.read_text("utf-8"))["jobs"]["rust"]["strategy"]["matrix"][
+        "include"
+    ]
     names = {
         f"heavy / Rust ({row['name']}{' {}/{}'.format(row['part'], row['parts']) if 'parts' in row else ''})"
         for row in rows
@@ -119,7 +134,7 @@ def rerun_step() -> str:
     return run
 
 
-STUB_GH = """#!{python}
+STUB_GH = """#!/usr/bin/env python3
 import json, sys
 args = sys.argv[1:]
 with open({log!r}, "a") as log:
@@ -138,9 +153,7 @@ def run_workflow_step(tmp_path: Path, live: str) -> list[list[str]]:
     bin_dir.mkdir()
     log = tmp_path / "gh.log"
     gh = bin_dir / "gh"
-    gh.write_text(
-        STUB_GH.format(python=sys.executable, log=str(log), jobs=str(INCIDENT), live=live)
-    )
+    gh.write_text(STUB_GH.format(log=str(log), jobs=str(INCIDENT), live=live))
     gh.chmod(0o755)
     (bin_dir / "python3").symlink_to(sys.executable)
     env = {
@@ -178,7 +191,12 @@ def test_the_workflow_reruns_only_the_job_that_never_started(tmp_path):
     assert run_workflow_step(tmp_path, "completed 1") == [
         READ_JOBS,
         READ_LIVE,
-        ["api", "-X", "POST", f"repos/slopvac/slopvac/actions/jobs/{UNACQUIRED_ID}/rerun"],
+        [
+            "api",
+            "-X",
+            "POST",
+            f"repos/slopvac/slopvac/actions/jobs/{UNACQUIRED_ID}/rerun",
+        ],
     ]
 
 
