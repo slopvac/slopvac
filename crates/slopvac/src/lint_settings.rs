@@ -20,6 +20,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use serde_json::Value as Json;
+use slopvac_config::Level as WordLevel;
 use slopvac_config::frontmatter::{Policy, Read as FrontMatterRead};
 use slopvac_config::{
     ConfigLevel, GroupedKey, LevelFrom, LoadedConfig, Resolved, ResolvedLevel, Setting, describe,
@@ -1326,15 +1327,32 @@ fn engine_level(level: ConfigLevel) -> Option<Level> {
     }
 }
 
-/// The level a config word names, or `None` for a word that names none.
+/// The level a config word names, or `None` for a word that names none. The spellings come
+/// from [`WordLevel::ALL`], the one declaration.
 pub(crate) fn level_of(name: &str) -> Option<Level> {
-    Some(match name {
-        "error" => Level::On(Severity::Error),
-        "warning" => Level::On(Severity::Warning),
-        "suggestion" => Level::On(Severity::Suggestion),
-        "off" => Level::Off,
-        _ => return None,
-    })
+    word_level(name).map(engine_of)
+}
+
+fn word_level(name: &str) -> Option<WordLevel> {
+    WordLevel::ALL.into_iter().find(|l| l.as_str() == name)
+}
+
+fn engine_of(level: WordLevel) -> Level {
+    match level {
+        WordLevel::Error => Level::On(Severity::Error),
+        WordLevel::Warning => Level::On(Severity::Warning),
+        WordLevel::Suggestion => Level::On(Severity::Suggestion),
+        WordLevel::Off => Level::Off,
+    }
+}
+
+fn word_of(level: Level) -> WordLevel {
+    match level {
+        Level::Off => WordLevel::Off,
+        Level::On(Severity::Suggestion) => WordLevel::Suggestion,
+        Level::On(Severity::Warning) => WordLevel::Warning,
+        Level::On(Severity::Error) => WordLevel::Error,
+    }
 }
 
 fn number(resolved: &Resolved, path: &[&str]) -> Option<f64> {
@@ -1348,20 +1366,15 @@ fn count(resolved: &Resolved, path: &[&str]) -> Option<usize> {
         .and_then(|n| usize::try_from(n).ok())
 }
 
-const RANKS: [&str; 4] = ["off", "suggestion", "warning", "error"];
-
-fn rank(name: &str) -> Option<usize> {
-    RANKS.iter().position(|r| *r == name)
+/// Strength of a level: `ALL` lists strongest first, so the rank counts from its end.
+fn rank(level: WordLevel) -> usize {
+    let at = WordLevel::ALL.iter().position(|l| *l == level).unwrap_or(0);
+    WordLevel::ALL.len() - 1 - at
 }
 
 /// The config word for `level`: `off`, `suggestion`, `warning` or `error`.
 pub(crate) fn level_word(level: Level) -> &'static str {
-    match level {
-        Level::Off => "off",
-        Level::On(Severity::Suggestion) => "suggestion",
-        Level::On(Severity::Warning) => "warning",
-        Level::On(Severity::Error) => "error",
-    }
+    word_of(level).as_str()
 }
 
 /// Raise `level` to `floor`. `off` as the floor sets none.
@@ -1369,9 +1382,13 @@ fn floored(level: Level, floor: Option<&str>) -> Level {
     let (Level::On(_), Some(floor)) = (level, floor) else {
         return level;
     };
-    let have = rank(level_word(level));
-    match (have, rank(floor), level_of(floor)) {
-        (Some(h), Some(f), Some(raised)) if f > 1 && h < f => raised,
+    match word_level(floor) {
+        Some(f)
+            if matches!(f, WordLevel::Error | WordLevel::Warning)
+                && rank(word_of(level)) < rank(f) =>
+        {
+            engine_of(f)
+        }
         _ => level,
     }
 }
@@ -2037,6 +2054,29 @@ pub(crate) mod tests {
                 .collect();
             assert_eq!(old, Vec::<&str>::new(), "{name}");
         }
+    }
+
+    /// Every level the config declares parses at lint time, round-trips, and ranks strongest
+    /// first, so a spelling change in `slopvac_config::Level` cannot drop a floor.
+    #[test]
+    fn every_config_level_parses_ranks_and_floors_at_lint_time() {
+        let mut ranks = Vec::new();
+        for level in WordLevel::ALL {
+            let engine = level_of(level.as_str())
+                .unwrap_or_else(|| panic!("lint time lost the level {}", level.as_str()));
+            assert_eq!(level_word(engine), level.as_str());
+            ranks.push(rank(level));
+            if matches!(level, WordLevel::Error | WordLevel::Warning) {
+                let low = Level::On(Severity::Suggestion);
+                assert_eq!(floored(low, Some(level.as_str())), engine);
+            } else {
+                assert_eq!(
+                    floored(Level::On(Severity::Warning), Some(level.as_str())),
+                    Level::On(Severity::Warning)
+                );
+            }
+        }
+        assert_eq!(ranks, vec![3, 2, 1, 0]);
     }
 
     #[test]
