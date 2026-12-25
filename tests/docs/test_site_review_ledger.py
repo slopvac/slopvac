@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 LEDGER = ROOT / "review" / "site-review.json"
 ENGINEERING = "docs/engineering.md"
 DEPARTURES = (197, 281)
+# The page blob the engineering verdicts were judged against (named in the 197-281 note).
+ENGINEERING_PINNED_BLOB = "80221f5e3cb4843844623dd00b1db1af7fa8df28"
 JUDGED = {"pass", "fail-fixed", "fail-open"}
 VERDICTS = JUDGED | {"incomplete", "not-reviewed"}
 # Scope wording the 8l4.24.34 batch used for a range it did not judge.
@@ -134,6 +136,7 @@ def test_departures_are_labelled_entries_and_ledger_credits_no_new_review(
         ledger, ENGINEERING, "core:ai-tells-content-shape.fabricated-citations-remainder"
     )
     assert fabricated["verdict"] == "incomplete"
+    assert fabricated["page_revision"] == ENGINEERING_PINNED_BLOB
     assert fabricated["page_revision"] != _blob_sha(ROOT / ENGINEERING), (
         "the page changed since the ledger pinned it: re-review before crediting the new text"
     )
@@ -163,6 +166,9 @@ def test_batch_rows_share_one_revision(ledger: dict) -> None:
     ]
     for page in batch:
         assert len({x["page_revision"] for x in rows if x["page"] == page}) == 1, page
+    assert {x["page_revision"] for x in rows if x["page"] == ENGINEERING} == {
+        ENGINEERING_PINNED_BLOB
+    }
     by_rule = collections.defaultdict(set)
     for x in rows:
         by_rule[x["rule"]].add(x["rule_revision"])
