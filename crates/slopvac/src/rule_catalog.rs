@@ -93,8 +93,7 @@ pub fn core(purpose: Purpose) -> Result<RuleSet, CliError> {
     Ok(set)
 }
 
-/// The experimental diagram rules, as the core category `diagram`. They ship off
-/// ([`Catalog::off_by_default`]).
+/// The diagram rules, as the core category `diagram`. They ship on at each rule's level.
 ///
 /// # Errors
 /// `rules-unavailable` when the shipped pack fails to load.
@@ -107,8 +106,8 @@ fn diagrams(core: &PackId) -> Result<RuleSet, CliError> {
     })
 }
 
-/// Every rule set a run knows: the core rules, the term-casing rules, the experimental
-/// diagram rules and the rules of the synced plugins the run's config lists. Config
+/// Every rule set a run knows: the core rules, the term-casing rules, the diagram
+/// rules and the rules of the synced plugins the run's config lists. Config
 /// validation, the effective-severity commands and the engine all read the same catalogue,
 /// and every engine of a run shares its sets.
 #[derive(Debug)]
@@ -256,8 +255,8 @@ pub(crate) fn engine(
 }
 
 impl Catalog {
-    /// Load the core and term-casing rules and the experimental diagram rules, for a command
-    /// that describes rules ([`Purpose::Describe`]). The diagram rules ship off.
+    /// Load the core and term-casing rules and the diagram rules, for a command that describes
+    /// rules ([`Purpose::Describe`]).
     ///
     /// # Errors
     /// `rules-unavailable` when an embedded file or the diagram pack fails
@@ -275,12 +274,6 @@ impl Catalog {
         loads::count();
         let core = core(purpose)?;
         let diagrams = diagrams(core.pack())?;
-        // The diagram rules ship off: a `rules` or `categories` entry turns them on.
-        let off_by_default = diagrams
-            .categories()
-            .iter()
-            .map(|c| CategoryName::of(diagrams.pack(), c.id()))
-            .collect();
         let sets = vec![
             Arc::new(core),
             Arc::new(crate::lint_terms::casing_rule_set()?),
@@ -288,7 +281,7 @@ impl Catalog {
         ];
         Ok(Self {
             sets,
-            off_by_default,
+            off_by_default: BTreeSet::new(),
             content_not_applied: Vec::new(),
             plugin_terms: crate::lint_terms::PluginTerms::default(),
             settings_ignored: Vec::new(),
@@ -412,7 +405,7 @@ impl Catalog {
         self
     }
 
-    /// The categories whose rules ship off: the experimental diagram rules. Only a config
+    /// The categories whose rules ship off, none of them built in. Only a config
     /// `categories` or `rules` entry turns one on.
     #[must_use]
     pub fn off_by_default(&self) -> &BTreeSet<CategoryName> {

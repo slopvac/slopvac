@@ -142,6 +142,13 @@ fn listed_3x(root: &Path, genre: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// The judgement rules of the diagram pack, which 3.0 added.
+const DIAGRAM_JUDGEMENT: [&str; 3] = [
+    "core:diagram.note-needed",
+    "core:diagram.over-explained",
+    "core:diagram.prose-restates",
+];
+
 #[test]
 fn each_genre_selects_the_2x_review_checklist_under_each_migrated_profile() {
     let capture = capture();
@@ -169,6 +176,12 @@ fn each_genre_selects_the_2x_review_checklist_under_each_migrated_profile() {
                 listed_3x(project.path(), genre),
                 "{profile} {genre}: the md checklist differs from the json listing"
             );
+            // 2.x had no diagram pack. Its judgement rules ship on in 3.0, and the category
+            // is recommended for `consumer` only, so that checklist gains exactly them.
+            let mut want = want;
+            if genre == "consumer" {
+                want.extend(DIAGRAM_JUDGEMENT.map(str::to_owned));
+            }
             compared += want.len();
             if got != want {
                 wrong.push(format!(
