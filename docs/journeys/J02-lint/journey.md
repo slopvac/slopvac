@@ -31,14 +31,12 @@ printf 'def f(x):\n    # This seamless helper leverages a robust loop to delve i
 printf 'The behavior of the center is gray.\n' > us.md
 printf 'We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine.\n' > w.md
 printf 'We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this is fine. We think this fine.\n' > w59.md
-printf 'The cafe has a colour theme and an em dash \342\200\224 here.\n' > f.md
-printf 'schema_version = 3\n\n[rules]\n"core:spelling.locale-variant" = "warning"\n' > spell.toml
+printf 'The cafe has a utilize theme and an em dash \342\200\224 here.\n' > f.md
 git add -A; git -c user.email=a@b.c -c user.name=journey commit -qm base
 ```
 
 - P3: `JLIB` holds the absolute path of `docs/journeys/lib/sv.sh` in the checkout under test. The steps source it. It defines `sv_run LABEL OUT CMD...`, which runs `CMD` with standard output and standard error in the file `OUT`, prints `LABEL exit=N` (`exit=N` for an empty label) and never stops the `set -e` session. A step filters `OUT` after it, so a pipe never hides the exit status of the CLI.
 - P4: `JREP` is `lib/jreport.py` next to `sv.sh`, which the block of P2 sets. `"$VENV/bin/python" "$JREP" lint FILE` prints one line per summary (`S passed=... documents=... findings=...`), document (`D path passed=... score=...`), finding (`F path line rule`), unchecked entry (`U path code`) and root notice (`N code path`) of a `lint --format json` report. `explain FILE` prints the inputs (`I path root=...`) and settings of an `--explain-config --format json` report. `get FILE KEY...` prints the JSON value at each dotted key, and `codes FILE` prints the message id of each `error[...]`, `warning[...]` or `notice[...]` line. No step reads message text.
-- P5: The spelling rule `core:spelling.locale-variant` ships off (#1562). `spell.toml` turns it on as a warning for the steps that need it.
 - P6: Step state: shared. All steps of this journey run in one session, in the order of the step list, after the setup blocks of the preconditions. A step reads what the setup blocks and earlier steps created, so a step run alone in a new session can fail or give a wrong result. To re-check one step, run the journey again from S1.
 
 ## Steps
@@ -174,20 +172,20 @@ for c in "w.md 1" "w.md 1000" "w59.md 1"; do set -- $c; rc=0; "$SLOPVAC" lint "$
 - **Expect (negative):** the second and third runs do not fail the gate.
 - **Trace:** `docs/reference/cli.md` (`--max-per-100-words`: fail above this severity-weighted density), `docs/contract/config.md` section 1.2 (`max_total_per_100_words`), `docs/contract/profiles.md` section 2, `docs/contract/lint-report.md` (documents under 60 words have no density).
 
-### S10 -- Pick the spelling locale {#S10}
+### S10 -- Name a locale {#S10}
 
-- **Do:** with `spell.toml`, lint the file with US spellings and the file with a British spelling under each locale, and count the spelling findings per file. Then name an unknown locale.
+- **Do:** lint the file with US spellings under each accepted locale and under an unknown one. The option stays valid and has no effect (rule 134 left).
 
 ```sh
 . "$JLIB"
 cd "$JROOT/work/j02"
-for l in en-US en-GB und; do rc=0; "$SLOPVAC" lint us.md docs/a.md --config spell.toml --locale "$l" --category spelling --json > r.json || rc=$?; echo "$l: exit=$rc us.md=$("$VENV/bin/python" "$JREP" lint r.json | grep -c '^F us.md ' || true) docs/a.md=$("$VENV/bin/python" "$JREP" lint r.json | grep -c '^F docs/a.md ' || true)"; done
+for l in en-US en-GB und; do rc=0; "$SLOPVAC" lint us.md --locale "$l" --json > r.json || rc=$?; echo "$l: exit=$rc spelling=$("$VENV/bin/python" "$JREP" lint r.json | grep -c 'spelling' || true)"; done
 sv_run "xx" rc.out "$SLOPVAC" lint us.md --locale xx; "$VENV/bin/python" "$JREP" codes rc.out
 ```
 
-- **Expect:** the lines read `en-US: exit=0 us.md=0 docs/a.md=1` (`colour`), `en-GB: exit=0 us.md=3 docs/a.md=0` (`behavior`, `center` and `gray`) and `und: exit=0 us.md=0 docs/a.md=0`. `--locale xx` prints `xx exit=2` and the code `usage`.
-- **Expect (negative):** the `und` run reports no spelling finding at all.
-- **Trace:** `docs/reference/cli.md` (`--locale`: en-US, en-GB, or und to disable), `docs/contract/config.md` section 1.2.
+- **Expect:** the lines read `en-US: exit=0 spelling=0`, `en-GB: exit=0 spelling=0` and `und: exit=0 spelling=0`. `--locale xx` prints `xx exit=2` and the code `usage`.
+- **Expect (negative):** no run reports a spelling finding.
+- **Trace:** `docs/reference/cli.md` (`--locale`), `docs/contract/config.md` section 1.2.
 
 ### S11 -- Scope findings to lines added since a revision {#S11}
 
@@ -224,20 +222,20 @@ rc=0; "$SLOPVAC" lint docs --diff-working-tree --json > r.json || rc=$?; echo "e
 
 ### S13 -- Apply safe replacements {#S13}
 
-- **Do:** copy the file with the British spelling and the em dash, run `--fix` on the copy with `spell.toml`, and compare the copy with the original. Then run `--fix` on a clean file.
+- **Do:** copy the file with the wordy word and the em dash, run `--fix` on the copy, and compare the copy with the original. Then run `--fix` on a clean file.
 
 ```sh
 cd "$JROOT/work/j02"
 cp f.md fix.md
-rc=0; "$SLOPVAC" lint fix.md --config spell.toml --fix --json > r.json || rc=$?; echo "fix exit=$rc"
+rc=0; "$SLOPVAC" lint fix.md --fix --json > r.json || rc=$?; echo "fix exit=$rc"
 "$VENV/bin/python" "$JREP" lint r.json | grep '^F' | cut -d' ' -f4 | sort -u
-sed 's/colour/color/' f.md | cmp - fix.md && echo "only colour changed"
+sed 's/utilize/use/' f.md | cmp - fix.md && echo "only utilize changed"
 ls fix.md* | wc -l | tr -d ' '
 printf '# Clean\n\nThe parser reads one file and prints a count.\n' > clean-fix.md; cp clean-fix.md clean-fix.orig
 rc=0; "$SLOPVAC" lint clean-fix.md --fix > /dev/null || rc=$?; echo "clean fix exit=$rc"; cmp clean-fix.md clean-fix.orig && echo "clean file unchanged"
 ```
 
-- **Expect:** `fix exit=1`, because the em dash findings remain. The rule list holds `core:prose-format.no-unicode-dash` and `core:ai-tells-formatting.em-dash-density` and no `core:spelling.locale-variant`, because the fix removed it. `only colour changed` prints, and the file count is `1`. The clean file prints `clean fix exit=0` and `clean file unchanged`.
+- **Expect:** `fix exit=1`, because the em dash findings remain. The rule list holds `core:prose-format.no-unicode-dash` and `core:ai-tells-formatting.em-dash-density` and no `core:prose-craft.wordiness`, because the fix removed it. `only utilize changed` prints, and the file count is `1`. The clean file prints `clean fix exit=0` and `clean file unchanged`.
 - **Expect (negative):** the fix keeps the other words of the file and writes no backup file next to it.
 - **Trace:** `docs/reference/cli.md` (`--fix`: apply safe replacements).
 
@@ -320,18 +318,18 @@ wc -l < "$JROOT/open.record" | tr -d ' '
 
 ### S18 -- Preview a fix with --dry-run {#S18}
 
-- **Do:** copy the file with the British spelling, run `--fix --dry-run` on the copy with `spell.toml`, and check that the file did not change.
+- **Do:** copy the file with the wordy word, run `--fix --dry-run` on the copy, and check that the file did not change.
 
 ```sh
 cd "$JROOT/work/j02"
 cp f.md dry.md
-rc=0; "$SLOPVAC" lint dry.md --config spell.toml --fix --dry-run > dry.out || rc=$?; echo "dry-run exit=$rc"
+rc=0; "$SLOPVAC" lint dry.md --fix --dry-run > dry.out || rc=$?; echo "dry-run exit=$rc"
 cmp f.md dry.md && echo "file unchanged"
-grep -c '^-The cafe has a colour' dry.out || true
-grep -c '^+The cafe has a color' dry.out || true
+grep -c '^-The cafe has a utilize' dry.out || true
+grep -c '^+The cafe has a use' dry.out || true
 ```
 
-- **Expect:** the run prints `dry-run exit=1`, because the dash findings remain. `file unchanged` prints. Standard output holds a unified diff with one `-` line that holds `colour` and one `+` line that holds `color`, so both counts are `1`.
+- **Expect:** the run prints `dry-run exit=1`, because the dash findings remain. `file unchanged` prints. Standard output holds a unified diff with one `-` line that holds `utilize` and one `+` line that holds `use`, so both counts are `1`.
 - **Expect (negative):** `--dry-run` writes nothing: the copy keeps every byte, and no file appears next to it.
 - **Trace:** `docs/reference/cli.md` (`--dry-run`: with `--fix`, print the diff of each fix and write nothing), `docs/contract/config.md` section 1.3.4.
 

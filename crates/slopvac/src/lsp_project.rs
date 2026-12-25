@@ -126,7 +126,7 @@ impl LoadFailure {
 }
 
 /// What an engine is built for: the config, the plugin set of its catalogue, and its settings
-/// with the spelling allowlist and the RST roots.
+/// with the terms entries and the RST roots.
 type EngineKey = (ConfigKey, Option<SetKey>, String);
 
 /// What a probe engine is built for: the config, the plugin set of its catalogue, and the RST
@@ -1151,7 +1151,7 @@ impl Project {
 
     /// The engine for the settings that `config` and `layers` give the document at `rel`,
     /// under the catalogue of `scope`, built once for each config, plugin set, settings,
-    /// spelling allowlist and set of RST `roots`.
+    /// terms entries and set of RST `roots`.
     fn engine(
         &self,
         epoch: u64,
@@ -1163,26 +1163,24 @@ impl Project {
     ) -> Result<Arc<EngineLinter>, LintError> {
         let shown = |e: CliError| LintError(e.message);
         let catalog = &scope.catalog;
-        let (settings, terms, spelling, key) =
+        let (settings, terms, key) =
             settings_for(catalog, config, rel, &Overrides::default(), layers).map_err(shown)?;
-        // The terms files are read here, and the declared single-word terms join the spelling
-        // rule as in `slopvac lint`. The words they add are part of the key, so a changed
-        // terms file never reuses an engine built for the old words.
-        let (spelling, entries) =
-            lint_terms::spelling_with_terms(&spelling, &terms, &self.root, &TermsFile::load)
-                .map_err(shown)?;
+        // The terms files are read here. The entries they add are part of the key, so a changed
+        // terms file never reuses an engine built for the old entries.
+        let entries =
+            lint_terms::read_entries(&terms, &self.root, &TermsFile::load).map_err(shown)?;
         // The engine's RST adapter is told the roots, so they are part of its key.
         let key = (
             scope.key.clone(),
             scope.set.clone(),
-            format!("{key}{:?}{roots:?}", spelling.allow()),
+            format!("{key}{entries:?}{roots:?}"),
         );
         if let State::Ready(ready) = &self.loaded().state
             && let Some(engine) = ready.engines.get(&key)
         {
             return Ok(Arc::clone(engine));
         }
-        let sets = catalog.sets_for(&spelling).map_err(shown)?;
+        let sets = catalog.shared_sets();
         let reasons = slopvac_lsp::exception_names(sets.iter().map(Arc::as_ref));
         let built = lint_terms::build_with_entries(
             catalog.context(),
@@ -1651,12 +1649,14 @@ mod tests {
         assert_eq!(ready.engines.len(), 0);
     }
 
-    /// The files of the fixture that the `lint_locale` integration test reads too: a terms file
-    /// that declares `colour` and the `case_sensitive` `behaviour`, and a document with both.
-    const FIXTURE_CONFIG: &str = include_str!("../tests/fixtures/spelling_terms/slopvac.toml");
-    const FIXTURE_TERMS: &str = include_str!("../tests/fixtures/spelling_terms/terms.toml");
-    const SPELLED: &str = include_str!("../tests/fixtures/spelling_terms/doc.md");
-    const SPELLING: &str = "core:spelling.locale-variant";
+    /// The files of the fixture: a terms file that declares `Zorblax`, and a document that
+    /// writes `zorblax`, which `core:terms.casing` flags.
+    const FIXTURE_CONFIG: &str = include_str!("../tests/fixtures/lsp_terms/slopvac.toml");
+    const FIXTURE_TERMS: &str = include_str!("../tests/fixtures/lsp_terms/terms.toml");
+    const SPELLED: &str = include_str!("../tests/fixtures/lsp_terms/doc.md");
+    const CASING: &str = "core:terms.casing";
+    const LOWERCASE_TERM: &str =
+        "schema_version = 3\n\n[[terms]]\nterm = \"zorblax\"\nkind = \"product\"\n";
 
     /// A project whose terms file declares `terms`, and its server.
     fn terms_project(terms: &str) -> (tempfile::TempDir, PathBuf, ProjectServer) {
@@ -1669,41 +1669,20 @@ mod tests {
         (dir, root, server)
     }
 
-    /// The spelling findings of [`SPELLED`] as the editor reports them, as `(line, column, text)`.
-    fn flagged(linter: &ProjectLinter, root: &Path) -> Vec<(usize, usize, String)> {
+    /// The casing findings of [`SPELLED`] as the editor reports them.
+    fn flagged(linter: &ProjectLinter, root: &Path) -> Vec<String> {
         let path = root.join("doc.md").display().to_string();
         let linted = linter.lint(&path, SPELLED).expect("linted");
         linted
             .findings
             .iter()
-            .filter(|f| f.rule_id().to_string() == SPELLING)
-            .map(|f| {
-                (
-                    f.start().line(),
-                    f.start().column(),
-                    f.matched_text().to_owned(),
-                )
-            })
+            .filter(|f| f.rule_id().to_string() == CASING)
+            .map(|f| f.matched_text().to_owned())
             .collect()
     }
 
-    fn word(line: usize, text: &str) -> (usize, usize, String) {
-        (line, 5, text.to_owned())
-    }
-
-    const BOTH_TERMS: &str = "schema_version = 3\n\n[[terms]]\nterm = \"colour\"\nkind = \"product\"\n\n[[terms]]\nterm = \"behaviour\"\nkind = \"product\"\n";
-    const CASE_SENSITIVE: &str = "schema_version = 3\n\n[[terms]]\nterm = \"colour\"\nkind = \"product\"\ncase_sensitive = true\n";
-
-    /// The fixture's terms file: `colour` is declared and `behaviour` is `case_sensitive`, so
-    /// the one finding left is that `behaviour`, as in `slopvac lint`.
-    #[test]
-    fn a_declared_single_word_term_is_not_flagged_as_a_spelling() {
-        let (_dir, root, server) = terms_project(FIXTURE_TERMS);
-        assert_eq!(flagged(&server.linter, &root), [word(3, "behaviour")]);
-    }
-
     /// A buffer with no local path, such as an editor's unsaved `untitled:` buffer, takes the
-    /// config of the folder the server runs in: its rule setting and its terms apply.
+    /// config of the folder the server runs in: its terms apply.
     #[test]
     fn a_buffer_with_no_local_path_takes_the_config_of_the_server_folder() {
         let (_dir, _root, server) = terms_project(FIXTURE_TERMS);
@@ -1711,63 +1690,25 @@ mod tests {
             .linter
             .lint("untitled:Untitled-1", SPELLED)
             .expect("linted");
-        let flagged: Vec<(usize, usize, String)> = linted
+        let flagged: Vec<String> = linted
             .findings
             .iter()
-            .filter(|f| f.rule_id().to_string() == SPELLING)
-            .map(|f| {
-                (
-                    f.start().line(),
-                    f.start().column(),
-                    f.matched_text().to_owned(),
-                )
-            })
+            .filter(|f| f.rule_id().to_string() == CASING)
+            .map(|f| f.matched_text().to_owned())
             .collect();
-        assert_eq!(flagged, [word(3, "behaviour")]);
+        assert_eq!(flagged, ["zorblax"]);
     }
 
-    #[test]
-    fn a_case_sensitive_term_is_still_flagged_as_a_spelling() {
-        let (_dir, root, server) = terms_project(CASE_SENSITIVE);
-        assert_eq!(
-            flagged(&server.linter, &root),
-            [word(3, "behaviour"), word(7, "colour")]
-        );
-    }
-
-    /// The engine cache key holds the words the terms add, so an engine built for the old
-    /// terms file is not reused after the file changes under the same path.
+    /// The engine cache key holds the entries the terms files add, so an engine built for the
+    /// old terms file is not reused after the file changes under the same path.
     #[test]
     fn an_edited_terms_file_gets_its_own_engine() {
         let (_dir, root, server) = terms_project(FIXTURE_TERMS);
-        assert_eq!(flagged(&server.linter, &root), [word(3, "behaviour")]);
-        std::fs::write(root.join("terms.toml"), BOTH_TERMS).expect("terms");
-        assert_eq!(flagged(&server.linter, &root), []);
-        std::fs::write(root.join("terms.toml"), CASE_SENSITIVE).expect("terms");
-        assert_eq!(flagged(&server.linter, &root).len(), 2);
-    }
-
-    /// Every distinct allowlist builds its own spelling set, and the catalogue keeps at most
-    /// `MAX_BUILT_SPELLINGS` of them however many a long session meets.
-    #[test]
-    fn many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets() {
-        let (_dir, root, server) = terms_project(FIXTURE_TERMS);
-        for n in 0..40 {
-            let terms = format!(
-                "schema_version = 3\n\n[[terms]]\nterm = \"zorb{}\"\nkind = \"product\"\n",
-                "x".repeat(n + 1)
-            );
-            std::fs::write(root.join("terms.toml"), terms).expect("terms");
-            // Still flags both words: the allowlist differs, the document does not.
-            assert_eq!(flagged(&server.linter, &root).len(), 2);
-        }
-        let project = &server.linter.project;
-        let State::Ready(ready) = &project.loaded().state else {
-            panic!("the project is ready");
-        };
-        let built = ready.core.built_spellings();
-        // The cap is 16, the one of the engine cache: 40 allowlists leave at most that many.
-        assert!((1..=16).contains(&built), "{built} spelling sets held");
+        assert_eq!(flagged(&server.linter, &root), ["zorblax"]);
+        std::fs::write(root.join("terms.toml"), LOWERCASE_TERM).expect("terms");
+        assert_eq!(flagged(&server.linter, &root), Vec::<String>::new());
+        std::fs::write(root.join("terms.toml"), FIXTURE_TERMS).expect("terms");
+        assert_eq!(flagged(&server.linter, &root), ["zorblax"]);
     }
 
     /// A failure as a test compares it: the code, the file, and the line and UTF-16 column.

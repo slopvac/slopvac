@@ -318,17 +318,17 @@
       {
         "budget": 0.5,
         "category": "ste-words",
-        "errors": 5,
-        "findings": 5,
-        "gating_per_100_words": 1.202,
+        "errors": 3,
+        "findings": 3,
+        "gating_per_100_words": 0.721,
         "over_budget": true,
-        "per_100_words": 1.202,
-        "score": 37.2,
+        "per_100_words": 0.721,
+        "score": 59.7,
         "suggestions": 0,
         "warnings": 0
       }
     ],
-    "errors": 23,
+    "errors": 21,
     "findings": [
       {
         "ai_signal": "none",
@@ -396,23 +396,6 @@
         "span": {
           "end": 213,
           "start": 210
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 130,
-        "end_column": 142,
-        "end_line": 13,
-        "line": 13,
-        "matched_text": "organisation",
-        "message": "Use the en-US spelling \"organization\".",
-        "replacement": "organization",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 351,
-          "start": 339
         }
       },
       {
@@ -1009,52 +992,35 @@
           "end": 3109,
           "start": 3099
         }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 142,
-        "end_column": 148,
-        "end_line": 35,
-        "line": 35,
-        "matched_text": "favour",
-        "message": "Use the en-US spelling \"favor\".",
-        "replacement": "favor",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 3119,
-          "start": 3113
-        }
       }
     ],
     "gate": {
       "passed": false,
       "reasons": [
-        "23 error(s), limit 0",
-        "7.45 severity-weighted findings per 100 words, budget 1.5",
+        "21 error(s), limit 0",
+        "6.97 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "docs-discipline at 0.96 severity-weighted findings per 100 words, budget 0.2",
         "prose-craft at 1.80 severity-weighted findings per 100 words, budget 0.8",
         "ste-descriptive at 1.20 severity-weighted findings per 100 words, budget 0.4",
         "ste-verbs at 0.96 severity-weighted findings per 100 words, budget 0.4",
-        "ste-words at 1.20 severity-weighted findings per 100 words, budget 0.5"
+        "ste-words at 0.72 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 14,
     "path": "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e.md",
-    "per_100_words": 9.856,
+    "per_100_words": 9.375,
     "profile": "strict",
     "prose": {
-      "errors": 22,
-      "findings": 40,
-      "per_100_words": 9.615,
+      "errors": 20,
+      "findings": 38,
+      "per_100_words": 9.135,
       "warnings": 16
     },
     "score": 0.0,
     "sentences": 26,
     "suggestions": 2,
-    "total_findings": 41,
+    "total_findings": 39,
     "unchecked": [],
     "warnings": 16,
     "words": 416

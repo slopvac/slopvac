@@ -30,8 +30,8 @@ use std::sync::OnceLock;
 extern crate codspeed_divan_compat as divan;
 use divan::{Bencher, black_box};
 use serde_json::Value;
-use slopvac_engine::{CORE_PACK, CategoryDials, Engine, Input, Level, Settings, diagram_rule_set};
-use slopvac_model::{CategoryName, GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
+use slopvac_engine::{CORE_PACK, Engine, Input, Settings, diagram_rule_set};
+use slopvac_model::{GenreRef, GenreResult, GenreSource, NonEmptyString, PackId};
 use slopvac_rules::{CompileOptions, RuleSet};
 
 /// The core category files, read once by `main` before any bench runs.
@@ -98,25 +98,15 @@ fn core_sources() -> Vec<(PathBuf, String)> {
 
 /// The settings of every benchmark: the `normal` profile and the `reference` genre, set here
 /// and not taken from the defaults, so a change of a default never moves a number.
-///
-/// The `spelling` category is pinned to `Level::Off`. The binary ships it off by default since
-/// #1562, and `crates/slopvac-plugin-loader/core/categories/spelling.json` lists no rules, so
-/// the category loads nothing. Pinning it keeps the workload the same as before that change,
-/// whatever the engine defaults to for an unset category.
 fn pinned_settings() -> Settings {
-    let mut settings = Settings::new(
+    Settings::new(
         NonEmptyString::new("normal").expect("non-empty"),
         GenreResult {
             id: GenreRef::new("reference").expect("genre id"),
             source: GenreSource::Default,
             reasons: Vec::new(),
         },
-    );
-    settings.categories.insert(
-        CategoryName::new("spelling").expect("category name"),
-        CategoryDials::default().with_level(Some(Level::Off)),
-    );
-    settings
+    )
 }
 
 /// An engine with `sources` compiled as the `core` pack (`crates/slopvac/src/rule_catalog.rs`,

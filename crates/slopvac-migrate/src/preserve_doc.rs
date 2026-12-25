@@ -16,10 +16,7 @@ use toml_edit::{
 };
 
 use crate::capped::Blockers;
-use crate::legacy::{
-    Dials, Layer, Legacy, PROFILES, SPELLING_CATEGORY, SPELLING_RULE_2X, SPELLING_RULE_EXPANDED,
-    SPELLING_SOURCE_CATEGORY, Scalar, read_dials,
-};
+use crate::legacy::{Dials, Layer, Legacy, PROFILES, Scalar, read_dials};
 use crate::messages::{MigratePhrase, MigrateText};
 use crate::preserve::{
     Block2, Block3, CategoryUnderSwitch, Config2, DropReason, Expanded, Out, Patched,
@@ -57,12 +54,6 @@ impl Ctx<'_> {
     }
 
     fn rule(&self, qid: &str) -> String {
-        // The expansion id of the spelling rule is no 2.x name, so the table lacks it.
-        let qid = if qid == SPELLING_RULE_EXPANDED {
-            SPELLING_RULE_2X
-        } else {
-            qid
-        };
         self.renames.rule(qid).unwrap_or_else(|| qid.to_owned())
     }
 
@@ -349,13 +340,6 @@ fn read_layer(t: &dyn TableLike, prefix: &KeyPath, legacy: &Legacy, ctx: &mut Ct
             } else if ctx.renames.category(name).is_none() {
                 ctx.drop_key(&path, MigratePhrase::ReasonRejectedCategory.as_static());
             } else if let Some(d) = read_dials(item) {
-                if name == SPELLING_SOURCE_CATEGORY {
-                    // 2.x gave the generated spelling rule the dials of `ste-words`, and
-                    // 3.0 moved that rule into its own category.
-                    layer
-                        .categories
-                        .insert(SPELLING_CATEGORY.to_owned(), d.clone());
-                }
                 layer.categories.insert(name.to_owned(), d);
             }
         }
@@ -790,7 +774,6 @@ fn patch_layer(
     ctx: &mut Ctx<'_>,
 ) {
     patch_severity(t, layer, ctx);
-    add_spelling_category(t, layer, ctx);
     let wanted = wanted_rules(layer, ctx);
     if !t.contains_key("rules") {
         if wanted.is_empty() {
@@ -804,21 +787,6 @@ fn patch_layer(
     }
     if let Some(rules) = t.get_mut("rules").and_then(Item::as_table_like_mut) {
         reconcile_rules(rules, &wanted, prefix, true, ctx);
-    }
-}
-
-/// Write the `spelling` entry that `read_layer` copied from an authored `ste-words` one:
-/// the plain migration only renames the entries the config already holds.
-fn add_spelling_category(t: &mut dyn TableLike, layer: &Layer, ctx: &Ctx<'_>) {
-    let Some(dials) = layer.categories.get(SPELLING_CATEGORY) else {
-        return;
-    };
-    let name = ctx.category(SPELLING_CATEGORY);
-    let Some(cats) = t.get_mut("categories").and_then(Item::as_table_like_mut) else {
-        return;
-    };
-    if !cats.contains_key(&name) {
-        cats.insert(&name, Item::Value(dials_value(dials)));
     }
 }
 

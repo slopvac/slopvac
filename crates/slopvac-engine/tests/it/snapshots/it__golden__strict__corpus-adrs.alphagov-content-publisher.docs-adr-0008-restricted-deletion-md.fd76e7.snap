@@ -3,7 +3,7 @@ source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 16,
+  "errors": 15,
   "findings": [
     {
       "column": 3,
@@ -59,30 +59,6 @@ expression: project(&doc)
       "span": {
         "end": 363,
         "start": 354
-      }
-    },
-    {
-      "column": 29,
-      "end_column": 39,
-      "end_line": 15,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 392,
-              "start": 382
-            },
-            "text": "behaviors"
-          }
-        ]
-      },
-      "line": 15,
-      "matched_text": "behaviours",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "error",
-      "span": {
-        "end": 392,
-        "start": 382
       }
     },
     {
@@ -628,7 +604,7 @@ expression: project(&doc)
   "score": 0.0,
   "sentences": 25,
   "suggestions": 2,
-  "total_findings": 36,
+  "total_findings": 35,
   "warnings": 18,
   "words": 284
 }

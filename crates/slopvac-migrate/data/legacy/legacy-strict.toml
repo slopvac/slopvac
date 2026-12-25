@@ -96,11 +96,6 @@ severity = "error"
 max_per_100_words = 0.3
 weight = 1.0
 
-[categories.spelling]
-severity = "error"
-max_per_100_words = 0.5
-weight = 1.2
-
 [categories.ste-descriptive]
 severity = "error"
 max_per_100_words = 0.4

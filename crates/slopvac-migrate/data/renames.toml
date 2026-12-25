@@ -233,7 +233,6 @@
 "ste-words.noun-used-as-verb" = "core:ste-words.noun-used-as-verb"
 "ste-words.obligation-word-substitution" = "core:ste-words.obligation-word-substitution"
 "ste-words.slang-or-jargon-term" = "core:ste-words.slang-or-jargon-term"
-"ste-words.spelling" = "core:spelling.locale-variant"
 "ste-words.unapproved-word-not-a-domain-noun" = "core:ste-words.unapproved-word-not-a-domain-noun"
 "ste-words.verb-or-adjective-form-not-permitted" = "core:ste-words.verb-or-adjective-form-not-permitted"
 "ste-words.verb-used-as-noun" = "core:ste-words.verb-used-as-noun"
@@ -276,5 +275,6 @@ rules = [
   "ste-sentences.vertical-list-item-punctuation",
   "ste-sentences.vertical-list-lead-in-missing-colon",
   "ste-words.inconsistent-term-for-same-thing",
+  "ste-words.spelling",
 ]
 categories = ["meta", "orwell-voice", "prose-density", "ste-vocabulary"]

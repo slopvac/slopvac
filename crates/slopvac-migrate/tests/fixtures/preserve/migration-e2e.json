@@ -183,7 +183,6 @@
       "core:prose-scope.mixed-content-types": "suggestion",
       "core:prose-scope.rejected-alternative": "warning",
       "core:prose-scope.unrequested-reassurance": "warning",
-      "core:spelling.locale-variant": "off",
       "core:ste-descriptive.information-not-gradual": "suggestion",
       "core:ste-descriptive.missing-key-word-structure": "suggestion",
       "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -248,7 +247,8 @@
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-words.inconsistent-term-for-same-thing": "off"
+      "ste-words.inconsistent-term-for-same-thing": "off",
+      "ste-words.spelling": "off"
      }
     },
     "notes.md": {
@@ -429,7 +429,6 @@
       "core:prose-scope.mixed-content-types": "suggestion",
       "core:prose-scope.rejected-alternative": "warning",
       "core:prose-scope.unrequested-reassurance": "warning",
-      "core:spelling.locale-variant": "warning",
       "core:ste-descriptive.information-not-gradual": "suggestion",
       "core:ste-descriptive.missing-key-word-structure": "suggestion",
       "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -494,7 +493,8 @@
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-words.inconsistent-term-for-same-thing": "warning"
+      "ste-words.inconsistent-term-for-same-thing": "warning",
+      "ste-words.spelling": "warning"
      }
     }
    }
@@ -680,7 +680,6 @@
       "core:prose-scope.mixed-content-types": "error",
       "core:prose-scope.rejected-alternative": "error",
       "core:prose-scope.unrequested-reassurance": "error",
-      "core:spelling.locale-variant": "error",
       "core:ste-descriptive.information-not-gradual": "error",
       "core:ste-descriptive.missing-key-word-structure": "error",
       "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -745,7 +744,8 @@
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "error",
       "ste-sentences.vertical-list-lead-in-missing-colon": "error",
-      "ste-words.inconsistent-term-for-same-thing": "error"
+      "ste-words.inconsistent-term-for-same-thing": "error",
+      "ste-words.spelling": "error"
      }
     },
     "docs/notes.md": {
@@ -926,7 +926,6 @@
       "core:prose-scope.mixed-content-types": "error",
       "core:prose-scope.rejected-alternative": "error",
       "core:prose-scope.unrequested-reassurance": "error",
-      "core:spelling.locale-variant": "error",
       "core:ste-descriptive.information-not-gradual": "error",
       "core:ste-descriptive.missing-key-word-structure": "error",
       "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -991,7 +990,8 @@
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "error",
       "ste-sentences.vertical-list-lead-in-missing-colon": "error",
-      "ste-words.inconsistent-term-for-same-thing": "error"
+      "ste-words.inconsistent-term-for-same-thing": "error",
+      "ste-words.spelling": "error"
      }
     }
    }
@@ -1177,7 +1177,6 @@
       "core:prose-scope.mixed-content-types": "off",
       "core:prose-scope.rejected-alternative": "off",
       "core:prose-scope.unrequested-reassurance": "off",
-      "core:spelling.locale-variant": "off",
       "core:ste-descriptive.information-not-gradual": "off",
       "core:ste-descriptive.missing-key-word-structure": "off",
       "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -1242,7 +1241,8 @@
       "ste-safety.safety-block-missing-consequence": "warning",
       "ste-sentences.vertical-list-item-punctuation": "off",
       "ste-sentences.vertical-list-lead-in-missing-colon": "suggestion",
-      "ste-words.inconsistent-term-for-same-thing": "off"
+      "ste-words.inconsistent-term-for-same-thing": "off",
+      "ste-words.spelling": "off"
      }
     },
     "docs/api/reference.md": {
@@ -1423,7 +1423,6 @@
       "core:prose-scope.mixed-content-types": "error",
       "core:prose-scope.rejected-alternative": "error",
       "core:prose-scope.unrequested-reassurance": "error",
-      "core:spelling.locale-variant": "error",
       "core:ste-descriptive.information-not-gradual": "error",
       "core:ste-descriptive.missing-key-word-structure": "error",
       "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -1488,7 +1487,8 @@
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "error",
       "ste-sentences.vertical-list-lead-in-missing-colon": "error",
-      "ste-words.inconsistent-term-for-same-thing": "error"
+      "ste-words.inconsistent-term-for-same-thing": "error",
+      "ste-words.spelling": "error"
      }
     },
     "docs/intro.md": {
@@ -1669,7 +1669,6 @@
       "core:prose-scope.mixed-content-types": "off",
       "core:prose-scope.rejected-alternative": "off",
       "core:prose-scope.unrequested-reassurance": "off",
-      "core:spelling.locale-variant": "off",
       "core:ste-descriptive.information-not-gradual": "off",
       "core:ste-descriptive.missing-key-word-structure": "off",
       "core:ste-descriptive.paragraph-has-multiple-topics": "suggestion",
@@ -1734,7 +1733,8 @@
       "ste-safety.safety-block-missing-consequence": "warning",
       "ste-sentences.vertical-list-item-punctuation": "off",
       "ste-sentences.vertical-list-lead-in-missing-colon": "suggestion",
-      "ste-words.inconsistent-term-for-same-thing": "off"
+      "ste-words.inconsistent-term-for-same-thing": "off",
+      "ste-words.spelling": "off"
      }
     }
    }
@@ -1920,7 +1920,6 @@
       "core:prose-scope.mixed-content-types": "suggestion",
       "core:prose-scope.rejected-alternative": "warning",
       "core:prose-scope.unrequested-reassurance": "warning",
-      "core:spelling.locale-variant": "warning",
       "core:ste-descriptive.information-not-gradual": "suggestion",
       "core:ste-descriptive.missing-key-word-structure": "suggestion",
       "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -1985,7 +1984,8 @@
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-words.inconsistent-term-for-same-thing": "warning"
+      "ste-words.inconsistent-term-for-same-thing": "warning",
+      "ste-words.spelling": "warning"
      }
     },
     "docs/reference.md": {
@@ -2166,7 +2166,6 @@
       "core:prose-scope.mixed-content-types": "suggestion",
       "core:prose-scope.rejected-alternative": "warning",
       "core:prose-scope.unrequested-reassurance": "warning",
-      "core:spelling.locale-variant": "warning",
       "core:ste-descriptive.information-not-gradual": "suggestion",
       "core:ste-descriptive.missing-key-word-structure": "suggestion",
       "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -2231,7 +2230,8 @@
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-words.inconsistent-term-for-same-thing": "warning"
+      "ste-words.inconsistent-term-for-same-thing": "warning",
+      "ste-words.spelling": "warning"
      }
     },
     "notes.md": {
@@ -2412,7 +2412,6 @@
       "core:prose-scope.mixed-content-types": "suggestion",
       "core:prose-scope.rejected-alternative": "warning",
       "core:prose-scope.unrequested-reassurance": "warning",
-      "core:spelling.locale-variant": "warning",
       "core:ste-descriptive.information-not-gradual": "suggestion",
       "core:ste-descriptive.missing-key-word-structure": "suggestion",
       "core:ste-descriptive.paragraph-has-multiple-topics": "error",
@@ -2477,7 +2476,8 @@
       "ste-safety.safety-block-missing-consequence": "error",
       "ste-sentences.vertical-list-item-punctuation": "suggestion",
       "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
-      "ste-words.inconsistent-term-for-same-thing": "warning"
+      "ste-words.inconsistent-term-for-same-thing": "warning",
+      "ste-words.spelling": "warning"
      }
     }
    }

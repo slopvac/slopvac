@@ -19,17 +19,6 @@ const STYLES: [&str; 3] = [
 ];
 const CATALOGUE: &str = include_str!("../data/legacy/catalogue.toml");
 
-/// The generated spelling rule under its 2.x id. 2.x scored it in `ste-words`; 3.0 moved it
-/// into its own `spelling` category (lead ruling 2026-12-12).
-pub(crate) const SPELLING_RULE_2X: &str = "ste-words.spelling";
-/// The id the legacy styles give that rule, so that its category is `spelling`. Only the
-/// expansion uses it: it is no 2.x name, so the generated 2.x data files leave it out.
-pub(crate) const SPELLING_RULE_EXPANDED: &str = "spelling.locale-variant";
-/// The 2.x category whose dials and weight the `spelling` category copies.
-pub(crate) const SPELLING_SOURCE_CATEGORY: &str = "ste-words";
-/// The 3.0 category of the generated spelling rule.
-pub(crate) const SPELLING_CATEGORY: &str = "spelling";
-
 /// A scalar dial value: a level, `none`, or a number.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Scalar {
@@ -230,16 +219,13 @@ impl Legacy {
         let budgeted = with_dial("max_per_100_words");
         let weighted = with_dial("weight");
         // The generator writes every weight as a float, and the M1 vectors fail on a lost one.
-        let mut weights: BTreeMap<String, f64> = cat
+        let weights: BTreeMap<String, f64> = cat
             .get("weights")
             .and_then(Item::as_table_like)
             .into_iter()
             .flat_map(TableLike::iter)
             .filter_map(|(name, v)| Some((name.to_owned(), v.as_float()?)))
             .collect();
-        if let Some(w) = weights.get(SPELLING_SOURCE_CATEGORY).copied() {
-            weights.insert(SPELLING_CATEGORY.to_owned(), w);
-        }
         Self {
             styles,
             defaults,
@@ -250,19 +236,13 @@ impl Legacy {
         }
     }
 
-    /// What the rule data says about `qid`: a 2.x rule id, or the expansion id of the spelling
-    /// rule, which shares the row of its 2.x id.
+    /// What the rule data says about `qid`, a 2.x rule id.
     ///
     /// # Panics
-    /// When `qid` is neither: callers pass ids that came from the styles, the rule data or an
+    /// When `qid` is not one: callers pass ids that came from the styles, the rule data or an
     /// authored rule that `read_layer` checked against `rules`.
     pub(crate) fn info(&self, qid: &str) -> &RuleInfo {
-        let key = if qid == SPELLING_RULE_EXPANDED {
-            SPELLING_RULE_2X
-        } else {
-            qid
-        };
-        &self.rules[key]
+        &self.rules[qid]
     }
 
     /// The style layer of a profile.

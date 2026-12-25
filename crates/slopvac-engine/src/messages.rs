@@ -15,7 +15,7 @@ reason_helpers! {
     internal => Internal, fix_rst => FixRst, git_spawn => GitSpawn,
     git_repository => GitRepository, git_error => GitError, git_revision => GitRevision,
     git_malformed => GitMalformed, git_object_missing => GitObjectMissing,
-    exclude_invalid => ExcludeInvalid, locale_load => LocaleLoad,
+    exclude_invalid => ExcludeInvalid,
 }
 
 pub(crate) fn detector(name: &str) -> EngineText {
@@ -151,17 +151,6 @@ pub(crate) fn rst_invalid_output(converter: &std::path::Path, reason: &str) -> E
     EngineText::RstInvalidOutput {
         converter: converter.display().to_string(),
         reason: reason.into(),
-    }
-}
-pub(crate) fn locale_unknown(tag: &str) -> EngineText {
-    EngineText::LocaleUnknown {
-        tag: tag.into(),
-        known: crate::locale::Locale::known().join(", "),
-    }
-}
-pub(crate) fn locale_category(category: &str) -> EngineText {
-    EngineText::LocaleCategory {
-        category: category.into(),
     }
 }
 pub(crate) fn override_inside(root: &std::path::Path) -> EngineDetails {
@@ -449,18 +438,6 @@ pub(crate) enum EngineText {
     #[code("engine-rst-invalid-output")]
     #[text("the RST converter {converter} wrote output that is not valid: {reason}")]
     RstInvalidOutput { converter: String, reason: String },
-    /// A locale tag is unknown.
-    #[code("engine-locale-unknown")]
-    #[text("locale \"{tag}\" is not known, so spelling was NOT checked. Known: {known}.")]
-    LocaleUnknown { tag: String, known: String },
-    /// The spelling category is absent.
-    #[code("engine-locale-category")]
-    #[text("the {category} category is missing, so spelling was NOT checked.")]
-    LocaleCategory { category: String },
-    /// A generated spelling rule failed to load.
-    #[code("engine-locale-load")]
-    #[text("the generated spelling rule failed to load: {reason}")]
-    LocaleLoad { reason: String },
     /// An incomplete check prevents a pass.
     #[code("engine-gate-incomplete")]
     #[text("incomplete check: {reasons}")]
@@ -532,10 +509,6 @@ pub(crate) enum EngineDetails {
     #[code("engine-diff-path-escape")]
     #[text("ambiguous path escape: {path}")]
     DiffPathEscape { path: String },
-    /// The generated locale rule's source label.
-    #[code("engine-locale-source-label")]
-    #[text("<generated locale {tag}>.json")]
-    LocaleSourceLabel { tag: String },
     /// RST nodes have no usable source lines.
     #[code("engine-rst-unplaced-detail")]
     #[text(
@@ -730,18 +703,6 @@ pub(crate) enum EngineDetails {
     #[code("engine-range-invalid")]
     #[text("{range}: {reason}")]
     RangeInvalid { range: String, reason: String },
-    /// A locale's generated rule name.
-    #[code("engine-locale-rule-name")]
-    #[text("Use {tag} spelling")]
-    LocaleRuleName { tag: String },
-    /// A locale's generated rule message.
-    #[code("engine-locale-rule-message")]
-    #[text("Use the {tag} spelling \"{{replacement}}\".")]
-    LocaleRuleMessage { tag: String },
-    /// A locale's generated fix guidance.
-    #[code("engine-locale-rule-fix")]
-    #[text("Use the {tag} spelling.")]
-    LocaleRuleFix { tag: String },
 }
 
 #[derive(Debug, Catalog)]
@@ -807,12 +768,6 @@ pub(crate) enum EnginePhrase {
         "the project boundaries are unknown, so no PATH entry can be trusted; the caller must give the project and target directories"
     )]
     RstUnknownBoundaries,
-    /// The generated spelling rule's citation note.
-    #[code("engine-locale-citation")]
-    #[text(
-        "Generated from the locale table rather than written as a rule, because the correct spelling depends on the project and a rule's substitution map has only one direction. Rule 1.14 asks for American spelling; that is `locale = \"en-US\"`, the default, rather than a rule a British English project cannot turn off."
-    )]
-    LocaleCitation,
     /// Help for the cases command.
     #[code("engine-cases-about")]
     #[text("Run the test cases of the rules in a plugin")]

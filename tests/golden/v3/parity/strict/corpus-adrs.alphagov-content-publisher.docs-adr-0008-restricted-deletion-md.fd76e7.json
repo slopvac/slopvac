@@ -318,17 +318,17 @@
       {
         "budget": 0.5,
         "category": "ste-words",
-        "errors": 8,
-        "findings": 8,
-        "gating_per_100_words": 2.817,
+        "errors": 7,
+        "findings": 7,
+        "gating_per_100_words": 2.465,
         "over_budget": true,
-        "per_100_words": 2.817,
+        "per_100_words": 2.465,
         "score": 0.0,
         "suggestions": 0,
         "warnings": 0
       }
     ],
-    "errors": 17,
+    "errors": 16,
     "findings": [
       {
         "ai_signal": "weak",
@@ -396,23 +396,6 @@
         "span": {
           "end": 363,
           "start": 354
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 29,
-        "end_column": 39,
-        "end_line": 15,
-        "line": 15,
-        "matched_text": "behaviours",
-        "message": "Use the en-US spelling \"behaviors\".",
-        "replacement": "behaviors",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 392,
-          "start": 382
         }
       },
       {
@@ -963,31 +946,31 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "17 error(s), limit 0",
-        "9.15 severity-weighted findings per 100 words, budget 1.5",
+        "16 error(s), limit 0",
+        "8.80 severity-weighted findings per 100 words, budget 1.5",
         "score 0.0, minimum 85.0",
         "docs-discipline at 0.70 severity-weighted findings per 100 words, budget 0.2",
         "prose-craft at 2.99 severity-weighted findings per 100 words, budget 0.8",
         "ste-descriptive at 0.70 severity-weighted findings per 100 words, budget 0.4",
         "ste-nouns at 0.35 severity-weighted findings per 100 words, budget 0.3",
         "ste-verbs at 1.06 severity-weighted findings per 100 words, budget 0.4",
-        "ste-words at 2.82 severity-weighted findings per 100 words, budget 0.5"
+        "ste-words at 2.46 severity-weighted findings per 100 words, budget 0.5"
       ]
     },
     "paragraphs": 8,
     "path": "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7.md",
-    "per_100_words": 13.028,
+    "per_100_words": 12.676,
     "profile": "strict",
     "prose": {
-      "errors": 17,
-      "findings": 36,
-      "per_100_words": 12.676,
+      "errors": 16,
+      "findings": 35,
+      "per_100_words": 12.324,
       "warnings": 18
     },
     "score": 0.0,
     "sentences": 24,
     "suggestions": 2,
-    "total_findings": 37,
+    "total_findings": 36,
     "unchecked": [],
     "warnings": 18,
     "words": 284

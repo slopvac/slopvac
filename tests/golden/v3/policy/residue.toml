@@ -68,7 +68,7 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "relaxed: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'suggestions']"
-fingerprint = "ac4604080d4ba859eabf0f1c8a70a3fa0c26cf520f35d5df0147065a82cb4f7c"
+fingerprint = "35dcbdc22a974dd3fa1bc0cb440a13d8f2e503c48da9afb1f484f10c5c5b9012"
 class = ["vale", "block-position"]
 reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The relaxed summary matched only while the removed stacklok run deltas held the enforced-invariant tag (slopvac-8l4.5.66)."
 modes = ["parity", "preserve"]
@@ -89,7 +89,7 @@ modes = ["policy"]
 
 [[residue]]
 line = "strict/corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4: differs in ['findings']; missing [], extra [('core:prose-craft.negative-requirement', 25, 75)]"
-fingerprint = "2a04d1bf73e510d7003e5c6ae5e383eded68f9470e9835fe4f621050ad9954d9"
+fingerprint = "70f8f3ca9287814b7103e109389232474c22b7f08916af2825f0869fdcc0df25"
 class = ["block-position", "vale"]
 reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1 vs 13:1) and a Vale cross-line match (negative-requirement 25:75)."
 modes = ["policy"]
@@ -103,7 +103,7 @@ modes = ["policy"]
 
 [[residue]]
 line = "normal/corpus-tutorials.rust-lang-rust-by-example.src-error-md.bfa0b4: differs in ['findings']; missing [], extra [('core:prose-craft.negative-requirement', 25, 75)]"
-fingerprint = "be456d8ce370fbecef7b4fb8c9ffc50485146f8098c188b2f2df46d83dd7b3fa"
+fingerprint = "d8db518767432bf7331fa7983ff1f77c6ed9ae26ec57e52f1f27619f3a14fd26"
 class = ["block-position", "vale"]
 reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1 vs 13:1) and a Vale cross-line match (negative-requirement 25:75)."
 modes = ["policy"]

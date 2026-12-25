@@ -3,7 +3,7 @@ source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 23,
+  "errors": 21,
   "findings": [
     {
       "column": 1,
@@ -59,30 +59,6 @@ expression: project(&doc)
       "span": {
         "end": 674,
         "start": 210
-      }
-    },
-    {
-      "column": 130,
-      "end_column": 142,
-      "end_line": 13,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 351,
-              "start": 339
-            },
-            "text": "organization"
-          }
-        ]
-      },
-      "line": 13,
-      "matched_text": "organisation",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "error",
-      "span": {
-        "end": 351,
-        "start": 339
       }
     },
     {
@@ -624,30 +600,6 @@ expression: project(&doc)
         "end": 3109,
         "start": 3099
       }
-    },
-    {
-      "column": 142,
-      "end_column": 148,
-      "end_line": 35,
-      "fix": {
-        "edits": [
-          {
-            "span": {
-              "end": 3119,
-              "start": 3113
-            },
-            "text": "favor"
-          }
-        ]
-      },
-      "line": 35,
-      "matched_text": "favour",
-      "rule_id": "core:spelling.locale-variant",
-      "severity": "error",
-      "span": {
-        "end": 3119,
-        "start": 3113
-      }
     }
   ],
   "gate": {
@@ -658,7 +610,7 @@ expression: project(&doc)
   "score": 0.0,
   "sentences": 26,
   "suggestions": 2,
-  "total_findings": 41,
+  "total_findings": 39,
   "warnings": 16,
   "words": 416
 }

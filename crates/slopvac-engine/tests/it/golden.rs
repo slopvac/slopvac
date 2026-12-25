@@ -31,11 +31,10 @@ use common::{core_set, legacy_settings, root};
 
 use serde_json::{Value, json};
 use slopvac_comments::Language;
-use slopvac_engine::locale::spelling_rules;
 use slopvac_engine::rst::{RstAdapter, RstOptions};
 use slopvac_engine::{Engine, Input, Level};
-use slopvac_model::{Document, PackId};
-use slopvac_rules::{CompileOptions, MatchKind};
+use slopvac_model::Document;
+use slopvac_rules::MatchKind;
 
 /// The repository is the project: an interpreter inside it is never used.
 fn rst_options() -> RstOptions {
@@ -44,27 +43,16 @@ fn rst_options() -> RstOptions {
     options
 }
 
-/// The engine for one profile. The inputs run with an empty config, so the project locale is
-/// the default (`en-US`, no `locale.allow`) and the spelling rule comes from it. The core
+/// The engine for one profile. The inputs run with an empty config. The core
 /// ships no blocklist and the empty config sets none, so the vocabulary rules are off; a
 /// vocabulary rule that is on would report a notice instead.
 fn golden_engine(profile: &str) -> Engine {
     let base = core_set();
-    let locale = spelling_rules(
-        &PackId::new("core").unwrap(),
-        &base,
-        slopvac_engine::locale::Locale::default_locale().tag(),
-        &[],
-        &CompileOptions::default(),
-    )
-    .unwrap()
-    .expect("the default locale checks spelling");
-    // The generated set comes after the core data: it replaces any `spelling` rule there.
     let mut settings = legacy_settings(profile);
     for rule in base.rules().filter(|r| r.kind() == MatchKind::Vocabulary) {
         settings.rule_levels.insert(rule.id().clone(), Level::Off);
     }
-    Engine::new(vec![base, locale], settings)
+    Engine::new(vec![base], settings)
         .unwrap()
         .with_rst(rst_options())
 }

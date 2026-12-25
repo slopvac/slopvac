@@ -318,35 +318,18 @@
       {
         "budget": 0.5,
         "category": "ste-words",
-        "errors": 3,
-        "findings": 3,
-        "gating_per_100_words": 0.99,
-        "over_budget": true,
-        "per_100_words": 0.99,
-        "score": 47.1,
+        "errors": 1,
+        "findings": 1,
+        "gating_per_100_words": 0.33,
+        "over_budget": false,
+        "per_100_words": 0.33,
+        "score": 80.2,
         "suggestions": 0,
         "warnings": 0
       }
     ],
-    "errors": 14,
+    "errors": 12,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 30,
-        "end_column": 43,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "containerised",
-        "message": "Use the en-US spelling \"containerized\".",
-        "replacement": "containerized",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 42,
-          "start": 29
-        }
-      },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
@@ -396,23 +379,6 @@
         "span": {
           "end": 539,
           "start": 535
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 104,
-        "end_column": 119,
-        "end_line": 15,
-        "line": 15,
-        "matched_text": "standardisation",
-        "message": "Use the en-US spelling \"standardization\".",
-        "replacement": "standardization",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "error",
-        "span": {
-          "end": 554,
-          "start": 539
         }
       },
       {
@@ -691,32 +657,31 @@
     "gate": {
       "passed": false,
       "reasons": [
-        "14 error(s), limit 0",
-        "5.78 severity-weighted findings per 100 words, budget 1.5",
-        "score 3.5, minimum 85.0",
+        "12 error(s), limit 0",
+        "5.12 severity-weighted findings per 100 words, budget 1.5",
+        "score 13.8, minimum 85.0",
         "ai-tells-content-shape at 0.33 severity-weighted findings per 100 words, budget 0.2",
         "prose-craft at 0.82 severity-weighted findings per 100 words, budget 0.8",
         "prose-inflation at 0.66 severity-weighted findings per 100 words, budget 0.3",
         "ste-descriptive at 0.66 severity-weighted findings per 100 words, budget 0.4",
         "ste-nouns at 0.33 severity-weighted findings per 100 words, budget 0.3",
-        "ste-verbs at 1.32 severity-weighted findings per 100 words, budget 0.4",
-        "ste-words at 0.99 severity-weighted findings per 100 words, budget 0.5"
+        "ste-verbs at 1.32 severity-weighted findings per 100 words, budget 0.4"
       ]
     },
     "paragraphs": 8,
     "path": "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736.md",
-    "per_100_words": 6.931,
+    "per_100_words": 6.271,
     "profile": "strict",
     "prose": {
-      "errors": 13,
-      "findings": 20,
-      "per_100_words": 6.601,
+      "errors": 11,
+      "findings": 18,
+      "per_100_words": 5.941,
       "warnings": 7
     },
-    "score": 3.5,
+    "score": 13.8,
     "sentences": 27,
     "suggestions": 0,
-    "total_findings": 21,
+    "total_findings": 19,
     "unchecked": [],
     "warnings": 7,
     "words": 303

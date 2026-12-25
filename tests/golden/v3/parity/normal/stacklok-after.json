@@ -319,13 +319,13 @@
         "budget": 1.5,
         "category": "ste-words",
         "errors": 0,
-        "findings": 2,
-        "gating_per_100_words": 0.028,
+        "findings": 1,
+        "gating_per_100_words": 0.014,
         "over_budget": false,
-        "per_100_words": 0.057,
-        "score": 99.4,
+        "per_100_words": 0.028,
+        "score": 99.7,
         "suggestions": 0,
-        "warnings": 2
+        "warnings": 1
       }
     ],
     "errors": 0,
@@ -1091,23 +1091,6 @@
       },
       {
         "ai_signal": "none",
-        "category": "spelling",
-        "column": 30,
-        "end_column": 39,
-        "end_line": 351,
-        "line": 351,
-        "matched_text": "cancelled",
-        "message": "Use the en-US spelling \"canceled\".",
-        "replacement": "canceled",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 16778,
-          "start": 16769
-        }
-      },
-      {
-        "ai_signal": "none",
         "category": "ste-descriptive",
         "column": 1,
         "end_column": 1,
@@ -1552,20 +1535,20 @@
     },
     "paragraphs": 85,
     "path": "stacklok-after.md",
-    "per_100_words": 2.047,
+    "per_100_words": 2.018,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 68,
-      "per_100_words": 1.933,
-      "warnings": 26
+      "findings": 67,
+      "per_100_words": 1.904,
+      "warnings": 25
     },
-    "score": 92.8,
+    "score": 92.9,
     "sentences": 342,
     "suggestions": 42,
-    "total_findings": 72,
+    "total_findings": 71,
     "unchecked": [],
-    "warnings": 30,
+    "warnings": 29,
     "words": 3518
   },
   "exit_code": 0

@@ -6,10 +6,8 @@
 //! `docs/reference/rules.md`, so its text stays in this file. The lines the command prints
 //! about the file come from the catalog in `messages.rs`.
 //!
-//! The document lists every rule of [`Catalog::load`]: the core rules, the term-casing rules
-//! and the spelling rule of the default locale. A category that two rule sets hold, such as
-//! `core:spelling`, which has no static rule and holds only the spelling rule, is one
-//! section. Categories sort by plugin and id, rules by their qualified id, and the checked
+//! The document lists every rule of [`Catalog::load`]: the core rules and the term-casing
+//! rules. A category that two rule sets hold is one section. Categories sort by plugin and id, rules by their qualified id, and the checked
 //! rules come before the judgement rules. Lines end in a line feed only.
 
 use std::collections::BTreeSet;
@@ -253,12 +251,6 @@ pub(crate) fn render(catalog: &Catalog) -> String {
          md` prints a checklist of the judgement rules that are not off, and `slopvac prime \
          write` tells an agent when to read them. `slopvac rules --kind judgement` and \
          `--format json` list every judgement rule with its level."
-            .into(),
-        String::new(),
-        "The spelling rule `core:spelling.locale-variant` appears here as slopvac builds it for the \
-         default locale, `en-US`, with no `terms.allow` words. A lint run builds it from each \
-         document's locale and the project's `terms.allow` words instead, and the locale `und` \
-         turns it off."
             .into(),
         String::new(),
         "Rules derived from ASD-STE100 cite a rule number only. This page copies no rule text, \

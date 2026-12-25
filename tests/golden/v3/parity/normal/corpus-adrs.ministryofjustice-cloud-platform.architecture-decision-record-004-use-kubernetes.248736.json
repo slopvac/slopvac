@@ -319,34 +319,17 @@
         "budget": 1.5,
         "category": "ste-words",
         "errors": 0,
-        "findings": 3,
-        "gating_per_100_words": 0.495,
+        "findings": 1,
+        "gating_per_100_words": 0.165,
         "over_budget": false,
-        "per_100_words": 0.99,
-        "score": 90.1,
+        "per_100_words": 0.33,
+        "score": 96.7,
         "suggestions": 0,
-        "warnings": 3
+        "warnings": 1
       }
     ],
     "errors": 1,
     "findings": [
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 30,
-        "end_column": 43,
-        "end_line": 1,
-        "line": 1,
-        "matched_text": "containerised",
-        "message": "Use the en-US spelling \"containerized\".",
-        "replacement": "containerized",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 42,
-          "start": 29
-        }
-      },
       {
         "ai_signal": "none",
         "category": "ste-verbs",
@@ -396,23 +379,6 @@
         "span": {
           "end": 539,
           "start": 535
-        }
-      },
-      {
-        "ai_signal": "none",
-        "category": "spelling",
-        "column": 104,
-        "end_column": 119,
-        "end_line": 15,
-        "line": 15,
-        "matched_text": "standardisation",
-        "message": "Use the en-US spelling \"standardization\".",
-        "replacement": "standardization",
-        "rule_id": "core:spelling.locale-variant",
-        "severity": "warning",
-        "span": {
-          "end": 554,
-          "start": 539
         }
       },
       {
@@ -696,20 +662,20 @@
     },
     "paragraphs": 8,
     "path": "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736.md",
-    "per_100_words": 6.931,
+    "per_100_words": 6.271,
     "profile": "normal",
     "prose": {
       "errors": 0,
-      "findings": 20,
-      "per_100_words": 6.601,
-      "warnings": 8
+      "findings": 18,
+      "per_100_words": 5.941,
+      "warnings": 6
     },
-    "score": 73.6,
+    "score": 76.9,
     "sentences": 27,
     "suggestions": 12,
-    "total_findings": 21,
+    "total_findings": 19,
     "unchecked": [],
-    "warnings": 8,
+    "warnings": 6,
     "words": 303
   },
   "exit_code": 1

@@ -65,13 +65,9 @@ fn rules_table_form_becomes_bare_level() {
 }
 
 #[test]
-fn the_spelling_rule_migrates_to_its_own_category_id() {
+fn the_removed_spelling_rule_is_dropped() {
     let out = migrate("[rules]\n\"ste-words.spelling\" = \"off\"\n").unwrap();
-    assert!(
-        out.contains("\"core:spelling.locale-variant\" = \"off\""),
-        "{out}"
-    );
-    assert!(!out.contains("ste-words.spelling"), "{out}");
+    assert!(!out.contains("spelling"), "{out}");
 }
 
 #[test]
