@@ -89,28 +89,32 @@ impl Drop for Spawning {
 }
 
 /// Take the fence exclusively, or return `None` once `deadline` has passed.
+///
+/// The deadline is checked each time the fence is found free, right before it is granted, so a
+/// spawn never starts after its deadline: not with an idle fence, and not for a waiter that
+/// wakes to a free fence after the deadline passed.
 fn exclusive(deadline: Option<Instant>) -> Option<Spawning> {
     let mut h = holders();
     h.waiting += 1;
     let busy = |h: &Holders| h.spawning || h.writing > 0;
-    let mut free = true;
-    while busy(&h) {
-        let Some(deadline) = deadline else {
-            h = FREED.wait(h).unwrap_or_else(PoisonError::into_inner);
-            continue;
+    let free = loop {
+        let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        if left.is_some_and(|d| d.is_zero()) {
+            break false;
+        }
+        if !busy(&h) {
+            break true;
+        }
+        h = match left {
+            None => FREED.wait(h).unwrap_or_else(PoisonError::into_inner),
+            Some(left) => {
+                FREED
+                    .wait_timeout(h, left)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0
+            }
         };
-        let Some(left) = deadline
-            .checked_duration_since(Instant::now())
-            .filter(|d| !d.is_zero())
-        else {
-            free = false;
-            break;
-        };
-        h = FREED
-            .wait_timeout(h, left)
-            .unwrap_or_else(PoisonError::into_inner)
-            .0;
-    }
+    };
     h.waiting -= 1;
     if !free {
         // A writer may be waiting only for this spawn to stop waiting.
@@ -132,11 +136,11 @@ pub(crate) fn spawn(cmd: &mut Command) -> io::Result<Child> {
     cmd.spawn()
 }
 
-/// Like [`spawn`], but give up once `deadline` passes while the fence is held.
+/// Like [`spawn`], but give up once `deadline` passes before the fence is granted.
 ///
 /// # Errors
-/// [`io::ErrorKind::TimedOut`] when the fence stayed held until `deadline`, else the error of
-/// [`Command::spawn`].
+/// [`io::ErrorKind::TimedOut`] when `deadline` passed before the fence was free, else the error
+/// of [`Command::spawn`].
 pub(crate) fn spawn_by(cmd: &mut Command, deadline: Instant) -> io::Result<Child> {
     let Some(_fenced) = exclusive(Some(deadline)) else {
         return Err(io::ErrorKind::TimedOut.into());
@@ -150,6 +154,61 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{spawn_by, writing};
+
+    /// A program that does not exist: a spawn that ran would fail with `NotFound`, so a
+    /// `TimedOut` shows the spawn never started.
+    const MISSING: &str = "/nonexistent/slopvac-fork-fence-helper";
+
+    fn kind(got: std::io::Result<std::process::Child>) -> std::io::ErrorKind {
+        got.map(|_| ()).unwrap_err().kind()
+    }
+
+    /// A spawn already past its deadline does not start, even when the fence is idle.
+    #[test]
+    fn a_spawn_past_its_deadline_does_not_start_on_an_idle_fence() {
+        let deadline = Instant::now();
+        while Instant::now() <= deadline {
+            std::thread::yield_now();
+        }
+        let got = spawn_by(&mut Command::new(MISSING), deadline);
+        assert_eq!(kind(got), std::io::ErrorKind::TimedOut);
+        // The fence came free again: a spawn within its deadline still starts.
+        let got = spawn_by(
+            &mut Command::new(MISSING),
+            Instant::now() + Duration::from_secs(3600),
+        );
+        assert_eq!(kind(got), std::io::ErrorKind::NotFound);
+    }
+
+    /// A waiter that wakes to a free fence after its deadline passed does not start. The test
+    /// holds the fence's lock from before the deadline until after it, and frees the fence under
+    /// that lock, so the waiter's first look after the deadline finds the fence free.
+    #[test]
+    fn a_waiter_that_wakes_to_a_free_fence_after_its_deadline_does_not_start() {
+        let writer = writing();
+        let deadline = Instant::now() + Duration::from_millis(50);
+        let waiter =
+            std::thread::spawn(move || kind(spawn_by(&mut Command::new(MISSING), deadline)));
+        let mut h = loop {
+            let h = super::holders();
+            if h.waiting > 0 {
+                break h;
+            }
+            drop(h);
+            std::thread::yield_now();
+        };
+        // The waiter counted itself under the lock and released it only by waiting, so it
+        // waits now. Keep the lock until its deadline has passed.
+        while Instant::now() <= deadline {
+            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
+        }
+        // Free the fence as dropping `writer` would, without letting go of the lock.
+        std::mem::forget(writer);
+        h.writing -= 1;
+        super::FREED.notify_all();
+        drop(h);
+        assert_eq!(waiter.join().unwrap(), std::io::ErrorKind::TimedOut);
+    }
 
     /// A spawn that gave up on a held fence no longer holds writers off: a new write starts
     /// while the first writer still holds the fence. If the spawn stayed counted as waiting,
