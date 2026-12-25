@@ -149,6 +149,7 @@ Migrate a 2.x project to 3.0: config, inline directives and steering blocks
 | --- | --- |
 | `<PATH>` | Project root |
 | `--write` | Apply the changes instead of previewing them |
+| `--format` | The report format: text for a person, json for a program |
 | `--preserve-behavior` | Reproduce the 2.x profile gates with the core:legacy-<profile> style |
 | `--restore` | Undo the last --write from the backup |
 | `--force` | With --restore, also put back files that changed since the write |

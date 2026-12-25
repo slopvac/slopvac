@@ -651,6 +651,10 @@ fn every_phrase_keeps_its_published_text_and_is_registered() {
             P::HelpForce,
             "With --restore, also put back files that changed since the write",
         ),
+        (
+            P::HelpFormat,
+            "The report format: text for a person, json for a program",
+        ),
         (P::OutNothing, "Nothing to migrate."),
         (
             P::OutNoChange,
