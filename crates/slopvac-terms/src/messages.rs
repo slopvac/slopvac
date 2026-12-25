@@ -409,8 +409,8 @@ pub(crate) enum TermsPhrase {
     /// Help for the `PATHS` operand of `terms suggest`.
     #[code("terms-suggest-paths-help")]
     #[text(
-        "Files or directories to read. A directory is walked as lint walks it, with each file's \
-         own config exclude list. The walk takes only Markdown, MDX, HTML, reStructuredText and \
+        "Files or directories to read. A directory is walked as lint walks it, with the exclude \
+         lists of each file's config and of the configs that enclose it. The walk takes only Markdown, MDX, HTML, reStructuredText and \
          plain text, not the binary containers or configured extensions that lint also reads"
     )]
     SuggestPathsHelp,
