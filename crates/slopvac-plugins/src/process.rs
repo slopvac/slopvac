@@ -1520,10 +1520,12 @@ mod tests {
 
     /// A tree cleanup runs while a writer holds the fork fence, as the Windows `taskkill` of a
     /// teardown and of an OCI helper's cleanup must: `run_by` spawns outside the fence. The
-    /// helper leads its own group and starts a descendant, and both hold the helper's stdout.
-    /// `/bin/kill` on the group stands in for `taskkill /T /F`, which only Windows has. Both
-    /// processes are gone, the pipe at its end, before the writer lets the fence go. A cleanup
-    /// that waits on the fence gives up at its deadline and returns `None`.
+    /// helper starts a descendant that sleeps for a day and reports its pid on the helper's
+    /// stdout, which both hold. `/bin/kill` of both pids stands in for `taskkill /T /F`, which
+    /// only Windows has. The pipe reaches its end only once both are gone, and that is seen
+    /// before the writer lets the fence go; a cleanup that missed the descendant leaves the read
+    /// waiting until the runner's timeout. A cleanup that waits on the fence gives up at its
+    /// deadline and returns `None`.
     #[cfg(unix)]
     #[test]
     fn a_tree_cleanup_ends_a_helper_and_its_descendant_while_a_writer_holds_the_fence() {
@@ -1531,19 +1533,18 @@ mod tests {
         use std::io::{BufRead as _, Read as _};
         use std::os::unix::process::ExitStatusExt as _;
         use std::process::Stdio;
-        let mut cmd = std::process::Command::new("/bin/sh");
-        cmd.args(["-c", "/bin/sleep 60 & echo ready; wait"])
+        let mut helper = std::process::Command::new("/bin/sh")
+            .args(["-c", "/bin/sleep 86400 & echo $!; wait"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-        let mut helper = leader::lead(&mut cmd)
+            .stderr(Stdio::null())
             .spawn_fenced()
             .expect("start the helper");
         let mut out = std::io::BufReader::new(helper.stdout.take().unwrap());
         let mut line = String::new();
         out.read_line(&mut line).unwrap();
-        // The descendant started before the helper reported.
-        assert_eq!(line, "ready\n");
+        // The descendant started before the helper reported its pid.
+        let descendant: u32 = line.trim().parse().expect("the descendant's pid");
         let (held_tx, held) = crossbeam_channel::bounded(0);
         let (release, release_rx) = crossbeam_channel::bounded::<()>(0);
         let writer = std::thread::spawn(move || {
@@ -1552,9 +1553,13 @@ mod tests {
             let _ = release_rx.recv();
         });
         held.recv().unwrap();
-        let group = format!("-{}", helper.id());
         let code = run_by(
-            std::process::Command::new("/bin/kill").args(["-s", "KILL", "--", &group]),
+            std::process::Command::new("/bin/kill").args([
+                "-s",
+                "KILL",
+                &helper.id().to_string(),
+                &descendant.to_string(),
+            ]),
             Instant::now() + WALK_DEADLINE,
         );
         assert_eq!(code, Some(0));

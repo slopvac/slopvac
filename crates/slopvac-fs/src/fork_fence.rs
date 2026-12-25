@@ -171,11 +171,10 @@ pub fn spawn_by(cmd: &mut Command, deadline: Instant) -> io::Result<Child> {
 /// Spawn `cmd` without the fence, for the Windows `taskkill` that ends a process tree.
 ///
 /// A cleanup that waits on the fence can give up while a writer holds it and leave a tree
-/// running, whose descendants keep a reader of the tree's output blocked. The fence keeps the
-/// Unix `ETXTBSY` race apart from executable writes; Windows has no `fork` and its child
-/// inherits only handles marked inheritable, which the standard library's files are not, so
-/// this spawn copies no write of an executable. Unix builds have it only with `test-support`,
-/// for the test that runs a cleanup through it while a writer holds the fence.
+/// running, whose descendants keep a reader of the tree's output blocked. The race the fence
+/// closes is the window between a Unix `fork` and its `exec`, and Windows starts a process
+/// without a `fork`. Unix builds have it only with `test-support`, for the test that runs a
+/// cleanup through it while a writer holds the fence.
 ///
 /// # Errors
 /// The error of [`Command::spawn`].
