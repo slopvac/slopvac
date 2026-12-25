@@ -11,9 +11,12 @@
 //! metadata only, follows every link (also absolute ones and ones that leave the project), and
 //! applies no target policy. On Unix it is a `stat` relative to the project directory handle.
 //!
-//! Identity limit: on a platform without inodes, two targets are compared by resolved path,
-//! so a hard link or other alias of a written target is not caught there. A file identity
-//! through the platform file id needs a Windows binding that the workspace does not carry.
+//! Identity limit: without inodes (every platform but Unix), a file is identified by its
+//! canonical absolute path, on the write side and the retained side alike
+//! ([`written_path_identity`], [`retained_path_identity`]). Two spellings of one path, a
+//! link, and a relative or absolute `--root` therefore compare equal, but a hard link of a
+//! written target is a different path and is not caught there. A file identity through the
+//! platform file id needs a Windows binding that the workspace does not carry.
 
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
@@ -110,6 +113,31 @@ pub(crate) enum Identity {
     Path(PathBuf),
 }
 
+/// The identity of write target `dest`, resolved relative to `root`, without inodes: the
+/// canonical path of the file, or of `root` joined with `dest` when there is no file yet.
+/// It uses the same base as [`retained_path_identity`], so the two compare.
+#[cfg_attr(unix, allow(dead_code, reason = "unix compares inodes; tests use it"))]
+pub(crate) fn written_path_identity(root: &Path, dest: &Path) -> std::io::Result<Identity> {
+    match std::fs::canonicalize(root.join(dest)) {
+        Ok(full) => Ok(Identity::Path(full)),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            Ok(Identity::Path(std::fs::canonicalize(root)?.join(dest)))
+        }
+        Err(e) => Err(e),
+    }
+}
+
+/// The identity of retained path `rel` under `root`, without inodes: the canonical path of
+/// the file it names, following every link, or `None` when it names no file.
+#[cfg_attr(unix, allow(dead_code, reason = "unix compares inodes; tests use it"))]
+pub(crate) fn retained_path_identity(root: &Path, rel: &Path) -> std::io::Result<Option<Identity>> {
+    match std::fs::canonicalize(root.join(rel)) {
+        Ok(full) => Ok(Some(Identity::Path(full))),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 impl Project {
     /// Open the project root.
     pub fn open(root: &Path) -> Result<Self, AgentsError> {
@@ -200,20 +228,24 @@ impl Project {
     /// The identity of the file that a write to `rel` reaches, for telling whether two
     /// targets are one file. A file that exists is identified by device and inode, taken
     /// from the resolved path's metadata, so two spellings of one file are equal on a
-    /// case-insensitive filesystem too. A path with no file yet, and every path on a
-    /// platform without inodes, is identified by its resolved path.
+    /// case-insensitive filesystem too. A path with no file yet is identified by its resolved
+    /// path on Unix; on a platform without inodes every path is identified by
+    /// [`written_path_identity`].
     pub(crate) fn identity(&self, rel: &Path) -> Result<Identity, AgentsError> {
         let dest = self.resolve(rel)?;
         #[cfg(unix)]
         {
             use cap_std::fs::MetadataExt;
             match self.dir.metadata(&dest) {
-                Ok(m) => return Ok(Identity::File(m.dev(), m.ino())),
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                Err(e) => return Err(Self::map(&dest, e)),
+                Ok(m) => Ok(Identity::File(m.dev(), m.ino())),
+                Err(e) if e.kind() == ErrorKind::NotFound => Ok(Identity::Path(dest)),
+                Err(e) => Err(Self::map(&dest, e)),
             }
         }
-        Ok(Identity::Path(dest))
+        #[cfg(not(unix))]
+        {
+            written_path_identity(&self.root, &dest).map_err(|e| Self::map(&dest, e))
+        }
     }
 
     /// The identity of the file that `rel` finally names, for a path that setup only
@@ -222,7 +254,7 @@ impl Project {
     /// it neither depends on the spelling of `--root` nor on `PATH_MAX` for a deep project.
     /// `None` means no file: the path is missing or a link dangles, or an ancestor is not a
     /// directory. An `ELOOP` and any other failure is an error, never a sign that the path
-    /// lies elsewhere. Without inodes, the joined path stands in for the identity.
+    /// lies elsewhere. Without inodes, [`retained_path_identity`] stands in for the identity.
     #[cfg(unix)]
     pub(crate) fn retained_identity(&self, rel: &Path) -> Result<Option<Identity>, AgentsError> {
         slopvac_fs::stat_following_in(&self.dir, rel)
@@ -231,17 +263,10 @@ impl Project {
     }
 
     /// The identity of the file that `rel` finally names, for a path that setup only
-    /// compares and never writes: the joined path, because there are no inodes.
+    /// compares and never writes: its canonical path, because there are no inodes.
     #[cfg(not(unix))]
     pub(crate) fn retained_identity(&self, rel: &Path) -> Result<Option<Identity>, AgentsError> {
-        let full = self.root.join(rel);
-        match std::fs::metadata(&full) {
-            Ok(_) => Ok(Some(Identity::Path(full))),
-            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-                Ok(None)
-            }
-            Err(e) => Err(AgentsError::io(rel, e)),
-        }
+        retained_path_identity(&self.root, rel).map_err(|e| AgentsError::io(rel, e))
     }
 
     /// The bytes of the file at `rel`, or `None` if it does not exist.
@@ -700,6 +725,54 @@ mod tests {
 
         assert!(matches!(got, Err(AgentsError::Conflict(p)) if p == Path::new("a.md")));
         assert_eq!(names(tmp.path()), ["a.md"]);
+    }
+}
+
+/// The path identities that stand in for inodes off Unix. They use only `std`, so they run on
+/// every platform.
+#[cfg(test)]
+mod path_identity_tests {
+    use super::*;
+
+    #[test]
+    fn the_write_and_retained_sides_name_one_file_alike_whatever_the_root_spelling() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "x\n").unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        // The write side gets the resolved project-relative path; the retained side gets the
+        // path as setup spells it, under a root spelled another way.
+        let written = written_path_identity(dir.path(), Path::new("a.md")).unwrap();
+        let retained =
+            retained_path_identity(&dir.path().join("."), Path::new("sub/../a.md")).unwrap();
+        assert_eq!(retained, Some(written.clone()));
+        let canonical = std::fs::canonicalize(dir.path().join("a.md")).unwrap();
+        assert_eq!(written, Identity::Path(canonical));
+    }
+
+    #[test]
+    fn a_target_with_no_file_yet_is_the_canonical_root_joined_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        assert_eq!(
+            written_path_identity(&dir.path().join("."), Path::new("new.md")).unwrap(),
+            Identity::Path(root.join("new.md"))
+        );
+        assert_eq!(
+            retained_path_identity(dir.path(), Path::new("new.md")).unwrap(),
+            None
+        );
+    }
+
+    /// The documented limit: without inodes a hard link is another path, so it is not
+    /// recognised as the written file.
+    #[test]
+    fn a_hard_link_of_a_written_target_is_another_path_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.md"), "x\n").unwrap();
+        std::fs::hard_link(dir.path().join("a.md"), dir.path().join("b.md")).unwrap();
+        let written = written_path_identity(dir.path(), Path::new("a.md")).unwrap();
+        let retained = retained_path_identity(dir.path(), Path::new("b.md")).unwrap();
+        assert_ne!(retained, Some(written));
     }
 }
 
