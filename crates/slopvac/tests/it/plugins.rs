@@ -390,11 +390,10 @@ mod conformance {
     }
 
     /// A locked path plugin whose files change, as `plugins build` changes them with its
-    /// `target` directory, fails `sync` with `digest-mismatch`. `plugins update` leaves the lock
-    /// as it was, and the steps of the message lock the plugin again, `version` kept, for a source
-    /// path that holds a space.
+    /// `target` directory, still syncs: the lock pins the path and not the content. `plugins
+    /// update` leaves the lock as it was, and the lock holds no digest for the plugin.
     #[test]
-    fn a_changed_locked_path_plugin_fails_sync_until_it_is_added_again() {
+    fn a_rebuild_inside_a_locked_path_plugin_does_not_fail_sync() {
         let sandbox = Sandbox::new();
         let plugin = sandbox.project().join("plugins/house style");
         fs::create_dir_all(&plugin).unwrap();
@@ -403,134 +402,39 @@ mod conformance {
             data_manifest("style", "1.0.0"),
         )
         .unwrap();
-        let config = "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/house style\"\nversion = \"=1.0.0\"\n";
         let offline =
             |sandbox: &Sandbox, args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
         let lock = || fs::read_to_string(sandbox.project().join(".slopvac/plugins.lock")).unwrap();
-        let add = |sandbox: &Sandbox| {
-            offline(
-                sandbox,
-                &[
-                    "plugins",
-                    "add",
-                    "style",
-                    "--source",
-                    "plugins/house style",
-                    "--version",
-                    "=1.0.0",
-                ],
-            )
-        };
         fs::write(
             sandbox.project().join("slopvac.toml"),
             "schema_version = 3\n",
         )
         .unwrap();
-        let (exit, _, stderr) = add(&sandbox);
+        let (exit, _, stderr) = offline(
+            &sandbox,
+            &[
+                "plugins",
+                "add",
+                "style",
+                "--source",
+                "plugins/house style",
+                "--version",
+                "=1.0.0",
+            ],
+        );
         assert_eq!(exit, Some(0), "{stderr}");
-        fs::write(sandbox.project().join("slopvac.toml"), config).unwrap();
         let locked = lock();
+        let entries: toml::Table = locked.parse().unwrap();
+        let entry = entries["plugins"][0].as_table().unwrap();
+        assert_eq!(entry["source"].as_str(), Some("plugins/house style"));
+        assert!(entry.get("digest").is_none(), "{locked}");
 
         fs::create_dir_all(plugin.join("target/plugin")).unwrap();
         fs::write(plugin.join("target/plugin/index.json"), "{}").unwrap();
         let (exit, _, stderr) = offline(&sandbox, &["plugins", "sync"]);
-        assert_eq!(exit, Some(2), "{stderr}");
-        assert!(stderr.starts_with("error[digest-mismatch]: "), "{stderr}");
-        // The path is shown apart from the command, so a space cannot split an argument.
-        assert!(
-            stderr.contains("`slopvac plugins add style --source <source>`"),
-            "{stderr}"
-        );
-        assert!(stderr.contains("(`plugins/house style`)"), "{stderr}");
-        assert!(stderr.contains("`--version <requirement>`"), "{stderr}");
-        assert!(
-            stderr
-                .contains("If `slopvac.toml` declares the plugin, remove its `[[plugins]]` entry"),
-            "{stderr}"
-        );
-
-        // `update` does not lock a path source again: the lock and the failure stay.
+        assert_eq!(exit, Some(0), "{stderr}");
         let _ = offline(&sandbox, &["plugins", "update"]);
         assert_eq!(lock(), locked, "update must not change the lock");
-        let (exit, _, _) = offline(&sandbox, &["plugins", "sync"]);
-        assert_eq!(exit, Some(2));
-
-        fs::write(
-            sandbox.project().join("slopvac.toml"),
-            "schema_version = 3\n",
-        )
-        .unwrap();
-        let (exit, _, stderr) = add(&sandbox);
-        assert_eq!(exit, Some(0), "{stderr}");
-        let (exit, _, stderr) = offline(&sandbox, &["plugins", "sync"]);
-        assert_eq!(exit, Some(0), "{stderr}");
-    }
-
-    /// A locked path plugin that an extended config file declares: the project config cannot
-    /// take `plugins add` while that file lists plugins, so the message points at the
-    /// recovery instead of the steps that fail, and the recovery works for a source that the
-    /// extended file spells relative to itself.
-    #[test]
-    fn a_changed_plugin_that_an_extended_file_declares_is_locked_again_from_the_project_config() {
-        let sandbox = Sandbox::new();
-        let project = sandbox.project();
-        for id in ["style", "other"] {
-            let dir = project.join("plugins").join(id);
-            fs::create_dir_all(&dir).unwrap();
-            fs::write(dir.join("slopvac-plugin.toml"), data_manifest(id, "1.0.0")).unwrap();
-        }
-        let offline = |args: &[&str]| ran(sandbox.slopvac().arg("--offline").args(args));
-        let config = |text: &str| fs::write(project.join("slopvac.toml"), text).unwrap();
-        config("schema_version = 3\n");
-        for id in ["style", "other"] {
-            let source = format!("plugins/{id}");
-            let (exit, _, stderr) = offline(&["plugins", "add", id, "--source", &source]);
-            assert_eq!(exit, Some(0), "{stderr}");
-        }
-        fs::create_dir_all(project.join("config")).unwrap();
-        fs::write(
-            project.join("config/base.toml"),
-            "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"../plugins/style\"\n[[plugins]]\nid = \"other\"\nsource = \"../plugins/other\"\n",
-        )
-        .unwrap();
-        config("schema_version = 3\nextends = [\"config/base.toml\"]\n");
-        let (exit, _, stderr) = offline(&["plugins", "sync"]);
-        assert_eq!(exit, Some(0), "{stderr}");
-
-        fs::write(project.join("plugins/style/notes.txt"), "changed").unwrap();
-        let (exit, _, stderr) = offline(&["plugins", "sync"]);
-        assert_eq!(exit, Some(2), "{stderr}");
-        assert!(stderr.starts_with("error[digest-mismatch]: "), "{stderr}");
-        assert!(
-            stderr
-                .contains("If `slopvac.toml` declares the plugin, remove its `[[plugins]]` entry"),
-            "{stderr}"
-        );
-        assert!(
-            stderr.contains(
-                "If an extended file declares it, copy the whole `plugins` list into `slopvac.toml`"
-            ),
-            "{stderr}"
-        );
-
-        // Removing the entry from the extended file leaves `add` blocked by the list that stays.
-        fs::write(
-            project.join("config/base.toml"),
-            "schema_version = 3\n[[plugins]]\nid = \"other\"\nsource = \"../plugins/other\"\n",
-        )
-        .unwrap();
-        let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", "plugins/style"]);
-        assert_eq!(exit, Some(2), "{stderr}");
-        assert!(stderr.contains("plugins-add-inherited"), "{stderr}");
-
-        // The recovery: the whole list in the project config, sources spelled from it.
-        config(
-            "schema_version = 3\nextends = [\"config/base.toml\"]\n[[plugins]]\nid = \"other\"\nsource = \"plugins/other\"\n",
-        );
-        let (exit, _, stderr) = offline(&["plugins", "add", "style", "--source", "plugins/style"]);
-        assert_eq!(exit, Some(0), "{stderr}");
-        let (exit, _, stderr) = offline(&["plugins", "sync"]);
-        assert_eq!(exit, Some(0), "{stderr}");
     }
 
     /// The trust store file of the sandbox: the state directory under `XDG_STATE_HOME`.
@@ -2012,15 +1916,10 @@ mod conformance {
         )
         .unwrap();
         fs::write(plugin.join("bin/fmt"), "#!/bin/sh\nexit 0\n").unwrap();
-        let digest = slopvac_plugins::extract::tree_hash_as(
-            &plugin,
-            slopvac_plugins::extract::ExecSource::Modes,
-        )
-        .unwrap();
-        sandbox.write_lock(&format!(
+        sandbox.write_lock(
             "\n[[plugins]]\nid = \"fmt\"\nkind = \"code\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
-             source = \"plugins/fmt\"\ndigest = \"{digest}\"\n"
-        ));
+             source = \"plugins/fmt\"\n",
+        );
     }
 
     /// The trust store that the sandbox's binary writes to.
@@ -2246,17 +2145,38 @@ mod conformance {
         assert_eq!(trust_records(&sandbox), 0);
     }
 
-    /// Trust is pinned to the synced tree: a file changed after sync is refused, and nothing is
-    /// recorded. The debug log names the stable text id of the refusal.
+    /// The lock pins the path of a code plugin, not its content, so a change after sync still
+    /// syncs. Trust covers the content: it records the hash of the changed tree as a second
+    /// record, and the first record is not reused for it.
     #[test]
-    fn trust_of_a_code_plugin_changed_since_sync_exits_2_and_records_nothing() {
+    fn a_changed_code_path_plugin_needs_trust_again_and_still_syncs() {
         let sandbox = Sandbox::new();
         lock_code_plugin(&sandbox);
-        sandbox
-            .slopvac()
-            .args(["--offline", "plugins", "sync"])
-            .assert()
-            .success();
+        let slopvac = |args: &[&str]| {
+            sandbox
+                .slopvac()
+                .arg("--offline")
+                .args(args)
+                .assert()
+                .success();
+        };
+        slopvac(&["plugins", "sync"]);
+        slopvac(&["plugins", "trust", "fmt"]);
+        let hashes = || {
+            let mut hashes: Vec<String> = slopvac_plugins::trust::TrustStore::open(
+                sandbox.dir.path().join("home/state/slopvac"),
+            )
+            .records()
+            .unwrap()
+            .into_iter()
+            .map(|record| record.hash)
+            .collect();
+            hashes.sort();
+            hashes
+        };
+        let first = hashes();
+        assert_eq!(first.len(), 1);
+
         let manifest = sandbox.project().join("plugins/fmt/slopvac-plugin.toml");
         let original = fs::read_to_string(&manifest).unwrap();
         fs::write(
@@ -2264,19 +2184,12 @@ mod conformance {
             original.replace("hooks = []", "args = [\"--extra\"]\nhooks = []"),
         )
         .unwrap();
-        let out = sandbox
-            .slopvac()
-            .env("SLOPVAC_LOG", "debug")
-            .args(["--offline", "plugins", "trust", "fmt"])
-            .assert()
-            .code(2)
-            .stderr(predicate::str::contains(
-                "error[plugins-trust-inputs-failed]: ",
-            ));
-        let stderr = String::from_utf8(out.get_output().stderr.clone()).unwrap();
-        assert_debug_line(&stderr, "plugin-tampered");
-        // Checked before the manifest is restored, and in the trust store itself.
-        assert_eq!(trust_records(&sandbox), 0);
+        slopvac(&["plugins", "sync"]);
+        assert_eq!(hashes(), first, "sync records no trust");
+        slopvac(&["plugins", "trust", "fmt"]);
+        let both = hashes();
+        assert_eq!(both.len(), 2, "{both:?}");
+        assert!(both.contains(&first[0]), "{both:?}");
     }
 
     /// A manifest whose id, version or kind differs from the lock entry stops `plugins trust`
@@ -3035,20 +2948,35 @@ mod conformance {
             .stderr(predicate::str::contains("--yes"));
     }
 
-    /// In CI, a locked path plugin whose files no longer hash to the lock's digest stops the run
-    /// with exit 2, and the lock stays as it was.
+    /// In CI, a locked path archive that no longer hashes to the lock's digest stops the run
+    /// with exit 2, and the lock stays as it was. A path directory has no digest to differ from.
     ///
     /// Conformance: N7
     #[test]
     fn sync_in_ci_exits_2_on_a_digest_mismatch_and_leaves_the_lock() {
         let sandbox = Sandbox::new();
-        lock_path_plugin(&sandbox);
+        let archive = |rules: &str| {
+            let manifest = data_manifest("style", "1.0.0");
+            signed_fixture::targz(&[
+                ("slopvac-plugin.toml", manifest.as_bytes()),
+                ("rules.yml", rules.as_bytes()),
+            ])
+        };
+        let locked = archive("a: b\n");
+        fs::create_dir_all(sandbox.project().join("dist")).unwrap();
+        let file = sandbox.project().join("dist/style.tar.gz");
+        fs::write(&file, &locked).unwrap();
+        sandbox.write_lock(&format!(
+            "\n[[plugins]]\nid = \"style\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+             source = \"dist/style.tar.gz\"\ndigest = \"{}\"\n",
+            slopvac_plugins::oci::Digest::of(&locked)
+        ));
         fs::write(
             sandbox.project().join("slopvac.toml"),
-            "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"plugins/style\"\n",
+            "schema_version = 3\n[[plugins]]\nid = \"style\"\nsource = \"dist/style.tar.gz\"\n",
         )
         .unwrap();
-        fs::write(sandbox.project().join("plugins/style/rules.yml"), "a: c\n").unwrap();
+        fs::write(&file, archive("a: c\n")).unwrap();
         let before = lock_bytes(&sandbox);
         sandbox
             .slopvac()

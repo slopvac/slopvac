@@ -239,16 +239,15 @@ pub(super) fn cause_of(e: &io::Error) -> CacheCause {
 
 impl Store {
     /// The tree a load reads for `pack` and the hash it must have. A path source that names a
-    /// directory under `project_root` is the tree sync used in place, with the hash the lock pins;
-    /// every other source is the store tree of [`Store::verified_tree`]. A path that does not
+    /// directory under `project_root` is the tree sync used in place, with the hash that tree has
+    /// now, because the lock pins the path and not the content; every other source is the store tree of [`Store::verified_tree`]. A path that does not
     /// exist, or that names something other than a directory, goes to the store. Any other failure
     /// to read the path is a refusal, never a missing install.
     ///
     /// Returns `None` when the store has no tree for the pack.
     ///
     /// # Errors
-    /// [`SyncError::Extract`] when the lock pins an in-place directory with a digest that is not
-    /// a tree hash, so no tree can match it (a parsed lock never holds one); [`SyncError::PathLink`] when the path has a
+    /// [`SyncError::Extract`] when the in-place tree breaks a hashing rule; [`SyncError::PathLink`] when the path has a
     /// link (a load reports it as `plugin-store-unreadable`, the refusal that sync gave earlier); [`SyncError::Source`] when the path cannot be read or leaves the root, naming it
     /// relative to the root; and the errors of [`Store::verified_tree`].
     pub fn installed_tree(
@@ -260,14 +259,16 @@ impl Store {
         if let SourceKind::Path(rel) = pack.source.kind()
             && let Some((dir, opened)) = in_place_tree(project_root, &pack.id, rel)?
         {
-            // A lock digest and a tree hash share one grammar, so a parsed lock never fails
-            // here. If it did, no hash was computed, so it is not a `DigestMismatch`, which
-            // carries one: it is the error that a git pack's digest gives in `verified_tree`.
-            let hash =
-                TreeHash::parse(pack.digest.as_str()).map_err(|source| SyncError::Extract {
+            // The lock pins the path, not the content: the hash is that of the tree as it is now,
+            // so the trust check of a code plugin sees an edit or a rebuild. A failed pass keeps
+            // its typed cause.
+            // Nothing is kept, so a manifest over its cap is refused by the load that reads it.
+            let hash = crate::extract::tree_hash_in(&opened, &dir, ExecSource::Modes).map_err(
+                |source| SyncError::Extract {
                     id: pack.id.clone(),
                     source,
-                })?;
+                },
+            )?;
             return Ok(Some(VerifiedTree {
                 dir,
                 hash,

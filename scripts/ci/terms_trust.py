@@ -127,9 +127,14 @@ def relock(binary: list[str], scratch: Path, source: Path = ROOT / SOURCE) -> st
     return (project / ".slopvac" / "plugins.lock").read_text(encoding="utf-8")
 
 
+def path_digest(source: str) -> str:
+    """The digest that stands for a path source, which the lock pins by its path alone."""
+    return "sha256:" + hashlib.sha256(f"slopvac-path-source:{source}".encode()).hexdigest()
+
+
 def tree_digest(lock_text: str) -> str:
     (entry,) = tomllib.loads(lock_text)["plugins"]
-    digest = entry["digest"]
+    digest = entry.get("digest") or path_digest(SOURCE)
     if entry["id"] != PLUGIN or not DIGEST.fullmatch(digest):
         sys.exit(f"the lock does not hold one sha256 entry for {PLUGIN!r}")
     return digest

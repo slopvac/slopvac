@@ -32,14 +32,16 @@ pub(super) fn write(lock: &Lockfile) -> String {
     for pack in lock.packs() {
         let _ = write!(
             out,
-            "\n[[plugins]]\nid = {}\nkind = {}\nversion = {}\nslopvac_api = {}\nsource = {}\ndigest = {}\n",
+            "\n[[plugins]]\nid = {}\nkind = {}\nversion = {}\nslopvac_api = {}\nsource = {}\n",
             quote(pack.id.as_str()),
             quote(pack.kind.as_str()),
             quote(&pack.version.to_string()),
             pack.slopvac_api,
             quote(&pack.source.to_string()),
-            quote(pack.digest.as_str()),
         );
+        if !pack.pins_path_only() {
+            let _ = writeln!(out, "digest = {}", quote(pack.digest.as_str()));
+        }
         if !pack.requires.is_empty() {
             let ids: Vec<String> = pack.requires.iter().map(|id| quote(id.as_str())).collect();
             let _ = writeln!(out, "requires = [{}]", ids.join(", "));

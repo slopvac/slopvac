@@ -246,9 +246,10 @@ def lock_digest(data: bytes) -> str:
     if not isinstance(plugins, list) or len(plugins) != 1 or not isinstance(plugins[0], dict):
         sys.exit("plugins.lock must lock exactly one plugin")
     entry = plugins[0]
-    digest = str(entry.get("digest", ""))
     if entry.get("id") != "terms" or entry.get("source") != "plugins/terms":
         sys.exit("plugins.lock must lock the terms plugin from plugins/terms")
+    # A path source is locked by its path alone, with no digest line.
+    digest = str(entry.get("digest") or terms_trust.path_digest("plugins/terms"))
     if not terms_trust.DIGEST.fullmatch(digest):
         sys.exit("plugins.lock carries no sha256 tree digest")
     return digest

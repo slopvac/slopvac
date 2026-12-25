@@ -190,6 +190,18 @@ impl FromStr for Digest {
     }
 }
 
+impl Digest {
+    /// The digest that stands for a path source that the lock does not content-lock: the hash of
+    /// the source text alone. It names the path, never its content, so an edit to the project
+    /// directory leaves it as it is, and a trust record keyed on it follows the working tree.
+    #[must_use]
+    pub fn of_path_source(rel: &str) -> Self {
+        use sha2::{Digest as _, Sha256};
+        let hash = Sha256::digest(format!("slopvac-path-source:{rel}").as_bytes());
+        Self(format!("sha256:{}", crate::extract::hex(&hash)))
+    }
+}
+
 impl KeyId {
     /// Whether `text` is a key id: 16 uppercase hex digits. The one rule for lock and statement.
     #[must_use]
@@ -451,12 +463,24 @@ pub struct LockedPack {
     pub slopvac_api: u64,
     /// Where the bytes came from.
     pub source: Source,
-    /// Content digest of the pack.
+    /// Content digest of the pack. A path source that names a project directory pins no content:
+    /// the lock holds the path alone, and this is [`Digest::of_path_source`] of it.
     pub digest: Digest,
     /// Present when the host verified a signature.
     pub signature: Option<Signature>,
     /// Ids of locked packs this one needs, sorted and unique.
     pub requires: Vec<PackId>,
+}
+
+impl LockedPack {
+    /// Whether the lock pins no content for this entry: a path source whose digest is the
+    /// stand-in of [`Digest::of_path_source`]. A lock written before the path alone was
+    /// recorded can hold a content digest for a path source. That digest is not a stand-in, but
+    /// a directory source ignores it too (plugins.md, section 7).
+    #[must_use]
+    pub fn pins_path_only(&self) -> bool {
+        matches!(self.source.kind(), SourceKind::Path(rel) if self.digest == Digest::of_path_source(rel))
+    }
 }
 
 /// A parsed `.slopvac/plugins.lock`.

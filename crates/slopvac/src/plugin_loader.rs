@@ -1548,10 +1548,10 @@ mod tests {
         }
     }
 
-    /// The hash comes before any parse, so a manifest broken after sync is tampering and not a
-    /// manifest error.
+    /// An in-place plugin has no locked hash to compare first, so a manifest broken after sync
+    /// is a manifest error and not tampering.
     #[test]
-    fn a_manifest_broken_after_sync_is_refused_as_tampered_before_it_is_parsed() {
+    fn a_manifest_broken_after_sync_in_a_path_plugin_is_refused_as_a_manifest_error() {
         let world = World::new();
         world.path_plugin();
         fs::write(
@@ -1561,9 +1561,10 @@ mod tests {
         .unwrap();
         let refusal = world.loader().try_load(&world.fmt()).unwrap_err();
         assert!(
-            matches!(refusal, LoadRefusal::Synced(SyncedError::Tampered { .. })),
+            !matches!(refusal, LoadRefusal::Synced(SyncedError::Tampered { .. })),
             "{refusal:?}"
         );
+        assert_eq!(refusal.code(), "plugin-loader-manifest-invalid");
     }
 
     /// The cap that stops a code plugin is the one on its manifest, so the message names the
@@ -1661,16 +1662,22 @@ mod tests {
         assert_eq!(in_place.rel, "plugins/fmt");
     }
 
+    /// The lock pins the path of an in-place plugin, not its content, so a change since sync
+    /// loads. The plugin carries the hash of the tree as it is now, which the trust check of a
+    /// code plugin then holds against its records.
     #[test]
-    fn an_in_place_plugin_that_changed_since_the_lock_is_refused_as_tampered() {
+    fn an_in_place_plugin_that_changed_since_sync_carries_the_hash_it_has_now() {
         let world = World::new();
-        world.path_plugin();
+        let before = world.path_plugin();
         let manifest = world.project().join("plugins/fmt/slopvac-plugin.toml");
         fs::write(&manifest, PLUGIN_TOML.replace("--serve", "--other")).unwrap();
-        let refusal = world.loader().try_load(&world.fmt()).unwrap_err();
-        assert!(
-            matches!(refusal, LoadRefusal::Synced(SyncedError::Tampered { .. })),
-            "{refusal:?}"
-        );
+        let (plugin, _) = world.loader().try_load(&world.fmt()).unwrap();
+        let now = slopvac_plugins::extract::tree_hash_as(
+            &world.project().join("plugins/fmt"),
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
+        assert_eq!(plugin.tree, now);
+        assert_ne!(plugin.tree.as_str(), before);
     }
 }
