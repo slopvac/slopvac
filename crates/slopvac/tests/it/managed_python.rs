@@ -294,6 +294,25 @@ impl World {
         self.dir.path().join("home/data")
     }
 
+    /// Copies `uv` into `bin` of the world, a directory only the current user can write, and puts
+    /// it first on the world's `PATH`. slopvac takes uv only from a trusted `PATH` directory
+    /// (threat model section 6.6), and where uv is installed need not be one: `setup-uv` on a
+    /// GitHub-hosted runner installs it below `/opt/hostedtoolcache`, which is world-writable and
+    /// not sticky, so slopvac rightly refuses it there. A link would not do: the lookup follows
+    /// it back to the refused directory.
+    fn stage_uv(&mut self, uv: &Path) {
+        let bin = self.dir.path().join("bin");
+        fs::create_dir(&bin).unwrap();
+        fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
+        let staged = bin.join("uv");
+        fs::copy(uv, &staged).unwrap();
+        fs::set_permissions(&staged, fs::Permissions::from_mode(0o700)).unwrap();
+        let path =
+            std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&self.path)))
+                .unwrap();
+        self.path = path.into_string().unwrap();
+    }
+
     /// The binary, offline, in the project, with per-user directories of the world's own.
     fn slopvac(&self, args: &[&str]) -> Output {
         let home = self.dir.path().join("home");
@@ -359,13 +378,16 @@ fn failure(out: &Output) -> (String, String) {
     (text("code"), text("message"))
 }
 
-/// The live world: the SDK's wheel in a pack, uv on `PATH`, and its managed interpreters.
+/// The live world: the SDK's wheel in a pack, uv in a trusted `PATH` directory, and its managed
+/// interpreters.
 fn live() -> Option<World> {
     let uv = live_uv()?;
     let sdk = installed_sdk(&uv)?;
     let pythons = managed_pythons(&uv);
     let path = std::env::var("PATH").unwrap();
-    Some(World::new(&sdk_wheel(&sdk), path, Some(pythons)))
+    let mut world = World::new(&sdk_wheel(&sdk), path, Some(pythons));
+    world.stage_uv(&uv);
+    Some(world)
 }
 
 /// `add`, `sync`, `trust` and `lint`, offline: sync builds the environment from the lock and the
