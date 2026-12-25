@@ -37,6 +37,8 @@ The `update.state` value comes from the cache file that the update check writes 
 
 `update.checks` is `disabled` when something in section 1.3 of the policies turns the check off. `disabled_by` names the first reason in this order: `offline`, `ci`, `env` (`NO_UPDATE_NOTIFIER`, `SLOPVAC_NO_UPDATE_CHECK` or `DO_NOT_TRACK`) and `config` (`[network] update_check = false`, or a configuration that does not resolve, so no check starts). A disabled check still shows the cached answer.
 
+The text report tells the cases apart that share a JSON value. A cached release older than the running version says that this build is newer, not that it is up to date. A configuration that does not resolve says so, and only `[network] update_check = false` shows as `config`.
+
 A newer release does not make `ok` false.
 
 ### 2.2 Offline

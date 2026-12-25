@@ -87,6 +87,13 @@ pub(super) enum Doctor {
         /// The cached latest version, which parsed as a semantic version.
         latest: String,
     },
+    /// The cached release is older than the running version, so the cache predates this build.
+    #[code("cli-doctor-line-update-older")]
+    #[text("update: this build is newer than the latest known release ({latest})")]
+    LineUpdateOlder {
+        /// The cached latest version, which parsed as a semantic version.
+        latest: String,
+    },
     /// No usable cached update check.
     #[code("cli-doctor-line-update-none")]
     #[text("update: no cached check")]
@@ -98,6 +105,11 @@ pub(super) enum Doctor {
         /// The id of the reason: `offline`, `ci`, `env` or `config`.
         reason: String,
     },
+    /// Update checks are off because the configuration does not resolve, not because it turns
+    /// them off.
+    #[code("cli-doctor-line-update-off-unresolved")]
+    #[text("update checks: off (the configuration does not resolve)")]
+    LineUpdateOffUnresolved,
     /// Offline mode is on.
     #[code("cli-doctor-line-offline")]
     #[text("offline: on ({sources})")]

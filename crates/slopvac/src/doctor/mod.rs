@@ -912,6 +912,15 @@ impl Report {
         out
     }
 
+    /// Whether the cached latest release is older than the running version.
+    fn cache_predates_build(&self) -> bool {
+        let parse = |v: &str| semver::Version::parse(v).ok();
+        match (self.update.latest.as_deref().and_then(parse), parse(&self.slopvac.version)) {
+            (Some(latest), Some(current)) => latest < current,
+            _ => false,
+        }
+    }
+
     /// The update, update check and offline lines.
     fn text_update(&self, out: &mut String) {
         let update = match (&self.update.latest, self.update.state) {
@@ -928,17 +937,26 @@ impl Report {
                     },
                 }
             }
+            (Some(latest), _) if self.cache_predates_build() => Doctor::LineUpdateOlder {
+                latest: latest.clone(),
+            },
             (Some(latest), _) => Doctor::LineUpdateCurrent {
                 latest: latest.clone(),
             },
             (None, _) => Doctor::LineUpdateNone,
         };
         push_line(out, &update);
-        if let Some(why) = self.update.disabled_by {
-            let off = Doctor::LineUpdateOff {
-                reason: why.to_owned(),
-            };
-            push_line(out, &off);
+        // `config` covers a config that turns the check off and one that does not resolve
+        // (doctor.md, section 2.1). Only the first is a choice, so the line tells them apart.
+        match self.update.disabled_by {
+            Some("config") if !self.config.ok => push_line(out, &Doctor::LineUpdateOffUnresolved),
+            Some(why) => push_line(
+                out,
+                &Doctor::LineUpdateOff {
+                    reason: why.to_owned(),
+                },
+            ),
+            None => {}
         }
         if self.offline.effective {
             let offline = Doctor::LineOffline {
@@ -1270,9 +1288,41 @@ mod tests {
 
     #[test]
     fn the_text_summary_says_when_the_cached_release_is_not_newer() {
-        let text = report("3.1.0", Some("3.0.0")).to_text();
+        let text = report("3.0.0", Some("3.0.0")).to_text();
         assert!(
             text.contains("update: up to date (latest known 3.0.0)\n"),
+            "{text}"
+        );
+    }
+
+    /// A cache older than the build does not read as an up-to-date answer.
+    #[test]
+    fn the_text_summary_says_when_the_cached_release_is_older_than_the_build() {
+        let r = report("3.0.0-rc.12", Some("2.18.1"));
+        assert_eq!(r.update.state, "current");
+        let text = r.to_text();
+        assert!(
+            text.contains("update: this build is newer than the latest known release (2.18.1)\n"),
+            "{text}"
+        );
+        assert!(!text.contains("up to date"), "{text}");
+    }
+
+    /// `config` turns checks off for a config that says so and for one that does not resolve;
+    /// the line tells them apart.
+    #[test]
+    fn the_text_summary_says_why_a_config_turned_update_checks_off() {
+        let mut r = report("3.0.0", None);
+        r.update.disabled_by = Some("config");
+        assert!(
+            r.to_text().contains("update checks: off (config)\n"),
+            "{}",
+            r.to_text()
+        );
+        r.config.ok = false;
+        let text = r.to_text();
+        assert!(
+            text.contains("update checks: off (the configuration does not resolve)\n"),
             "{text}"
         );
     }
