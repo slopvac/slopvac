@@ -483,15 +483,28 @@ pub fn plain_words(text: &str) -> usize {
 }
 
 /// Bold spans in markup text, except a span that opens a table cell: that bold is the key of
-/// the row, not emphasis.
-pub fn bold_spans(markup: &str) -> Result<usize, TextError> {
-    Ok(find_all(&BOLD_SPAN, markup)?
-        .into_iter()
-        .filter(|&(start, _)| {
-            let line = markup[..start].rsplit('\n').next().unwrap_or("");
-            !line.trim_end().ends_with('|')
-        })
-        .count())
+/// the row, not emphasis. `cells` holds the offset in `markup` where each table cell's content
+/// starts, in ascending order, as the parser found the cells.
+pub fn bold_spans(markup: &str, cells: &[usize]) -> Result<usize, TextError> {
+    bold_spans_with_steps(markup, cells).map(|(count, _)| count)
+}
+
+/// [`bold_spans`] and the number of cell offsets it read. The spans and the cells are
+/// both in source order, so one walk visits each cell once.
+fn bold_spans_with_steps(markup: &str, cells: &[usize]) -> Result<(usize, usize), TextError> {
+    let (mut count, mut steps) = (0, 0);
+    let mut cells = cells.iter().copied().peekable();
+    for (start, _) in find_all(&BOLD_SPAN, markup)? {
+        while cells.next_if(|&cell| cell < start).is_some() {
+            steps += 1;
+        }
+        if cells.next_if_eq(&start).is_some() {
+            steps += 1;
+        } else {
+            count += 1;
+        }
+    }
+    Ok((count, steps))
 }
 
 /// Em dashes and double hyphens used as an aside in markup text.
@@ -499,14 +512,15 @@ pub fn dashes_as_aside(markup: &str) -> Result<usize, TextError> {
     Ok(find_all(&DASH_AS_ASIDE, markup)?.len())
 }
 
-/// Markup text with inline code replaced by a space and HTML comments blanked. A comment
-/// keeps its line breaks so later lines stay where they were.
+/// Markup text with inline code and HTML comments blanked to spaces, byte for byte, so an
+/// offset in the output is the same offset in `markup`. A comment keeps its line breaks so
+/// later lines stay where they were; a code span does not, as its text is one span.
 pub fn without_code_and_comments(markup: &str) -> Result<String, TextError> {
     let mut out = String::with_capacity(markup.len());
     let mut last = 0;
     for (start, end) in find_all(&INLINE_CODE, markup)? {
         out.push_str(&markup[last..start]);
-        out.push(' ');
+        out.extend(std::iter::repeat_n(' ', end - start));
         last = end;
     }
     out.push_str(&markup[last..]);
@@ -641,12 +655,44 @@ mod tests {
     #[test]
     fn a_bold_span_that_opens_a_table_cell_is_not_counted() {
         let rows = "| **Mapping.** A **term** here. | **Edges.** |\n|---|---|\n";
-        assert_eq!(bold_spans(rows).unwrap(), 1);
+        assert_eq!(bold_spans(rows, &[2, 34]).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_pipe_outside_a_parsed_cell_does_not_hide_a_span() {
+        assert_eq!(bold_spans("Use | **fast** for this mode.", &[]).unwrap(), 1);
+    }
+
+    /// One line of `n` spans `**x** `, with every other span opening a cell.
+    fn long_line(n: usize) -> (String, Vec<usize>) {
+        let line = "**x** ".repeat(n);
+        let cells = (0..n).step_by(2).map(|i| i * 6).collect();
+        (line, cells)
+    }
+
+    #[test]
+    fn the_cell_walk_is_linear_in_the_spans_on_a_long_line() {
+        let (line, _) = long_line(10_000);
+        assert_eq!(bold_spans_with_steps(&line, &[]).unwrap(), (10_000, 0));
+        let (line, cells) = long_line(10_000);
+        let (count, steps) = bold_spans_with_steps(&line, &cells).unwrap();
+        assert_eq!((count, steps), (5_000, 5_000));
+        // A cell inside every other span, none at a span: each cell is read once.
+        let shifted: Vec<usize> = cells.iter().map(|c| c + 1).collect();
+        let (count, big) = bold_spans_with_steps(&line, &shifted).unwrap();
+        assert_eq!(count, 10_000);
+        let (half, half_cells) = long_line(5_000);
+        let half_cells: Vec<usize> = half_cells.iter().map(|c| c + 1).collect();
+        let (_, small) = bold_spans_with_steps(&half, &half_cells).unwrap();
+        assert_eq!((small, big), (2_500, 5_000));
     }
 
     #[test]
     fn bold_spans_count_both_marker_forms() {
-        assert_eq!(bold_spans("**a** and __b__ but ** c** or **d").unwrap(), 2);
+        assert_eq!(
+            bold_spans("**a** and __b__ but ** c** or **d", &[]).unwrap(),
+            2
+        );
     }
 
     #[test]
@@ -658,7 +704,8 @@ mod tests {
     #[test]
     fn inline_code_and_comments_are_removed_from_markup() {
         let out = without_code_and_comments("a `x` b <!-- c\nd --> e").unwrap();
-        assert_eq!(out, "a   b       \n      e");
+        assert_eq!(out, "a     b       \n      e");
+        assert_eq!(out.len(), "a `x` b <!-- c\nd --> e".len());
     }
 
     #[test]

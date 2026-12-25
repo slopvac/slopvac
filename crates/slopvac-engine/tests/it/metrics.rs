@@ -263,6 +263,9 @@ fn a_bold_key_that_opens_a_table_cell_is_not_emphasis() {
         "| **One.** | word word |\n|---|---|\n| **Two.** | word |\n",
     );
     assert_eq!(hits(&doc), []);
+    // A pipe in prose opens no cell: one span over five words.
+    let doc = lint(&rule, "Use | **fast** for this mode.\n");
+    assert_eq!(hits(&doc), [(1, "Got 200.00 over 5.00.".to_owned())]);
 }
 
 #[test]

@@ -167,7 +167,9 @@ impl<'a> Subject<'a> {
         texts.join("\n")
     }
 
-    /// The source without code blocks and front matter, with markup intact.
+    /// The source without code blocks and front matter, with markup intact. The hidden lines
+    /// and the line breaks keep their bytes as spaces and `\n`, so an offset in the markup is
+    /// the same offset in the source.
     fn markup(&self) -> Result<&str, TextError> {
         self.markup
             .get_or_init(|| {
@@ -184,17 +186,43 @@ impl<'a> Subject<'a> {
                 if let Some(front) = self.front_matter {
                     hide(front);
                 }
-                let kept: Vec<&str> = self
-                    .lines
-                    .iter()
-                    .filter(|(n, _)| !skip.contains(n))
-                    .map(|(_, text)| text)
-                    .collect();
-                without_code_and_comments(&kept.join("\n"))
+                let source = self.lines.source();
+                let mut kept = String::with_capacity(source.len());
+                for (n, text) in self.lines.iter() {
+                    // The line break before this line: `\r\n` is two bytes.
+                    let gap = self.lines.start(n) - kept.len();
+                    kept.extend(std::iter::repeat_n(' ', gap.saturating_sub(1)));
+                    if gap > 0 {
+                        kept.push('\n');
+                    }
+                    if skip.contains(&n) {
+                        kept.extend(std::iter::repeat_n(' ', text.len()));
+                    } else {
+                        kept.push_str(text);
+                    }
+                }
+                without_code_and_comments(&kept)
             })
             .as_ref()
             .map(String::as_str)
             .map_err(Clone::clone)
+    }
+
+    /// The source offset where each table cell's content starts, in source order.
+    fn cell_starts(&self) -> Vec<usize> {
+        let source = self.lines.source();
+        let mut starts: Vec<usize> = self
+            .parsed
+            .blocks
+            .iter()
+            .filter(|b| matches!(b.kind, BlockKind::TableCell { .. }))
+            .map(|b| {
+                let cell = &source[b.span.start()..b.span.end()];
+                b.span.start() + (cell.len() - cell.trim_start_matches(['|', ' ', '\t']).len())
+            })
+            .collect();
+        starts.sort_unstable();
+        starts
     }
 
     /// Every hit of `m`. `text_type` is the rule's: a sentence-length rule skips sentences
@@ -279,7 +307,7 @@ impl<'a> Subject<'a> {
                 Ok(Self::document_hit(float(longest), cmp, limit))
             }
             "bold_spans_per_1000_words" => {
-                let count = bold_spans(self.markup()?)?;
+                let count = bold_spans(self.markup()?, &self.cell_starts())?;
                 Ok(self.density(count, cmp, limit))
             }
             "dash_per_1000_words" => {
@@ -411,5 +439,51 @@ mod tests {
         // Four hits read the first block's text and two the second's, with no copy.
         assert_eq!(texts[..4], [starts[0]; 4]);
         assert_eq!(texts[4..], [starts[1]; 2]);
+    }
+
+    /// The bold spans the bold-spray metric counts in a Markdown `source`.
+    fn bold_count(source: &str) -> usize {
+        let body = Span::new(0, source.len()).unwrap();
+        let parsed = slopvac_parse::parse_markdown(source, body).unwrap();
+        let prepared = Prepared::new(source, &parsed).unwrap();
+        let lines = Lines::new(source);
+        let subject = Subject::new(&prepared, &parsed, &lines, None);
+        bold_spans(subject.markup().unwrap(), &subject.cell_starts()).unwrap()
+    }
+
+    #[test]
+    fn a_bold_key_counts_only_where_the_parser_opens_a_table_cell_with_it() {
+        let counted = [
+            ("Use | **fast** for this mode.", 1),
+            ("A | B **c** |", 1),
+            ("**one** and **two**.", 2),
+            ("| a | b |\n|---|---|\n| x **y** | z |\n", 1),
+            ("| `code` **b** | z |\n|---|---|\n", 1),
+            ("Text with `|` then **b**.", 1),
+            ("- **Item** text | **more**", 2),
+            ("> | **q** |", 1),
+            ("| a |\n|---|\n\n**after** the table.", 1),
+            ("Line one\r\n| **k** |", 1),
+            ("```\n| **k** |\n|---|\n```\n\n**b** here.", 1),
+            ("| <!-- c --> **k** | v |\n|---|---|\n", 1),
+            ("| **k** a **b** |\n|---|\n", 1),
+        ];
+        let skipped = [
+            "| **Mapping.** | text |\n|---|---|\n",
+            "| a | b |\n|---|---|\n| **K** | **V** |\n",
+            "|**tight**|x|\n|---|---|\n",
+            "| `c` | **k** |\n|---|---|\n",
+            "> | **q** | r |\n> |---|---|\n",
+            "- | **k** | v |\n  |---|---|\n",
+            "Intro\r\n\r\n| **k** | v |\r\n|---|---|\r\n",
+            "```\nx\n```\n\n| **k** | v |\n|---|---|\n",
+            "| é | **k** |\n|---|---|\n",
+            "| **a** |\n|---|\n| **b** |\n| **c** |\n",
+        ];
+        let cases = counted
+            .into_iter()
+            .chain(skipped.into_iter().map(|source| (source, 0)));
+        let got: Vec<(&str, usize)> = cases.clone().map(|(s, _)| (s, bold_count(s))).collect();
+        assert_eq!(got, cases.collect::<Vec<_>>());
     }
 }
