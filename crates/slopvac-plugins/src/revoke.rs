@@ -759,8 +759,10 @@ impl Revocations {
     /// [`RevocationError::FloorDamaged`] when neither the cache nor the floor
     /// can bound the rollback, [`RevocationError::FloorNotRegular`] for a
     /// floor that is not a regular file, and cache write failures. The cache
-    /// is unchanged on any error; the floor may already name the new list
-    /// (see the module docs).
+    /// is unchanged on any error, except that a directory-sync error can
+    /// follow a successful rename: the new list is then in place but the call
+    /// reports the error, and a retry succeeds. The floor may already name the
+    /// new list (see the module docs).
     pub fn refresh(&self, client: &Client) -> Result<Current, RevocationError> {
         #[cfg(feature = "test-support")]
         self.touch();
