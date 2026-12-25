@@ -66,6 +66,25 @@ repos:
         language: system
         pass_filenames: false
         files: ^(dist-workspace\.toml|Cargo\.toml|crates/[^/]+/Cargo\.toml|tests/test_dist_builds\.py)$
+      # The offline CI tier contracts: the ci, ci-pr and nightly nextest filters, the heavy legs'
+      # nightly step (run on a throwaway crate, so it needs cargo and cargo-nextest), the coverage
+      # tiers, the ci-workflows checkout of test-tools, the CodSpeed profile and the toolchain
+      # bootstrap order of every job. actionlint and zizmor check none of these.
+      - id: ci-tier-contracts
+        name: ci tier contracts
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_nextest_tiers.py tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
+          tests/test_rust_toolchain_helper.py
+        language: system
+        pass_filenames: false
+        files: |
+          (?x)^(
+            \.config/nextest\.toml|Cargo\.toml|rust-toolchain\.toml|
+            \.github/workflows/[^/]+\.yml|scripts/ci/install-rust-toolchain\.sh|
+            tests/(test_nextest_tiers|test_ciwf_checkout|test_codspeed_profile|
+              test_rust_toolchain_helper|test_install_channels|workflow_expr)\.py
+          )$
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all --check
