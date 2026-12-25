@@ -78,7 +78,7 @@ The mapping relies on this precedence for the level of one checked rule. It is a
   - the category dials of the target style, minus any field the top level authors;
   - `max_per_100_words = "none"` for each category that the target style leaves without a budget while another style gives it one (this clears a budget that the base style or an earlier switch set);
   - the category's own 2.x weight for each category that the target style leaves without a weight while another style gives it one;
-  - one `rules` entry for each rule that any legacy style or the top level names, set to the state of the target profile;
+  - one `rules` entry for each rule that any legacy style or the top level names, set to the state of the target profile. A 3.x-only rule, which the 2.x catalogue lacks, gets no entry. Every legacy style sets it `off`, and that `off` holds under every profile, so the switch has nothing to restore;
   - for a rule that the top level authors, the authored level when 2.x does not ignore it under the target profile, and the target state otherwise;
   - no entry for an advisory rule in a category that the top level authors;
   - no entry for a checked rule in a category that block i or a restated block authors, unless the target profile excludes the rule or gives it a default, because 2.x applied the authored category level to that rule;
