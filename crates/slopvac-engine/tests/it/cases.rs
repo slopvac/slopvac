@@ -484,26 +484,27 @@ fn core_engine() -> Engine {
 /// Core rules whose cases or examples fail today, with the reason. Rule data belongs to the
 /// rule-accuracy epic (slopvac-8l4.6); this list is the work it has to clear. A rule that
 /// starts to pass must leave the list.
-const KNOWN_FAILURES: &[(&str, &str)] = &[];
+const KNOWN_FAILURES: &[(&str, &str)] = &[
+    (
+        "core:ai-tells-content-shape.adjective-per-noun-spray",
+        "two of the owner's bad examples (rule 145) stay under the ratio",
+    ),
+    (
+        "core:ai-tells-formatting.bold-spray",
+        "two of the owner's rewrites (rule 157) keep one bold span, over the density in a short text",
+    ),
+    (
+        "core:prose-format.prose-block",
+        "the owner's examples (rule 130) describe a paragraph and do not quote one",
+    ),
+];
 
-const METRIC: &str = "metric rule: no cases or examples, or a metric the engine does not measure";
-const STRUCTURE: &str = "structure rule: no cases or checkable examples";
 const VOCABULARY: &str = "vocabulary rule: no cases, and it needs a word blocklist to run";
 
 /// Core rules with no executable check, with the reason. They report `Incomplete`, so the
 /// suite lists them instead of passing them. Authoring cases (and for structure and
 /// vocabulary rules, engine support) clears an entry; the test fails if an entry is stale.
 const NO_EXECUTABLE_CHECK: &[(&str, &str)] = &[
-    (
-        "core:ai-tells-content-shape.adjective-per-noun-spray",
-        METRIC,
-    ),
-    ("core:ai-tells-formatting.em-dash-density", METRIC),
-    ("core:ai-tells-formatting.bold-spray", METRIC),
-    ("core:ai-tells-formatting.inline-header-list", METRIC),
-    ("core:ai-tells-formatting.heading-hierarchy", STRUCTURE),
-    ("core:prose-craft.sentence-length", METRIC),
-    ("core:prose-format.prose-block", METRIC),
     ("core:ste-verbs.verb-form-not-listed", VOCABULARY),
     (
         "core:ste-words.word-outside-controlled-vocabulary",
@@ -610,12 +611,15 @@ fn every_core_case_and_example_passes_but_the_known_failures() {
         names(KNOWN_FAILURES),
         "{report}"
     );
-    // Each example and case ran and passed, by id: a skipped rule or example fails here.
+    // Each example and case ran and passed, by id: a skipped rule or example fails here. A
+    // known failure passes some of its checks, which this comparison leaves out.
+    let failing = names(KNOWN_FAILURES);
     let passed: BTreeSet<(String, Origin)> = report
         .results
         .iter()
         .filter(|r| r.outcome == Outcome::Passed)
         .map(|r| (r.rule.to_string(), r.origin))
+        .filter(|(rule, _)| !failing.contains(rule))
         .collect();
     let want = expected_passes(&set);
     let missing: Vec<_> = want.difference(&passed).collect();
