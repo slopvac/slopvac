@@ -127,26 +127,56 @@ fn the_group_is_signalled_before_its_exited_leader_is_reaped() {
     );
 }
 
-/// The walk's outcome does not depend on how long one table read takes.
+/// Before each read, wait until the host's stop has reached every member of the leader's
+/// group, so the table the walk reads shows a settled group and the number of reads does not
+/// depend on how fast a signal lands. Then log the leader's state: stopped during the walk
+/// of a teardown that stopped it, a zombie in the walk before its reap.
+const LOG_SETTLED: &str = r#"d="$1"
+leader=$(cat "$d/pids.leader")
+state() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -c1; }
+settled() {
+  for p in $(pgrep -g "$leader"); do
+    case "$(state "$p")" in T|Z|'') ;; *) return 1 ;; esac
+  done
+}
+until settled; do sleep 0.01; done
+echo "$(state "$leader")" >> "$d/reads"
+"#;
+
+/// A static tree costs the walk two table reads at any depth: one that finds and holds every
+/// generation, and one that finds nothing new. A walk that read the table again for each
+/// generation would read it thirteen times for this chain.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_slow_table_helper_still_completes_a_deep_chain_outside_the_group() {
+fn a_static_deep_chain_outside_the_group_costs_the_walk_two_table_reads() {
     let _serial = SERIAL
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let (dir, c) = seam("slow-chain", &format!("sleep 0.25\n{PS}"), WALK);
+    let (dir, c) = seam("read-budget", &format!("{LOG_SETTLED}{PS}"), NO_HANG);
     let pidfile = dir.join("pids");
     let p = start_mode("chain:12", &dir, &c);
     let pids = pids_n(&pidfile, 12);
     // Generation 12 first: each later one is a child of the one before.
     let guard = EndBound::fixture(&pidfile, &pids);
     let out = p.shutdown();
+    let states: Vec<String> = std::fs::read_to_string(dir.join("reads"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    // The first walk is the one of the shutdown's teardown, which stopped the leader; a later
+    // walk before the reap finds the leader a zombie.
+    let first_walk = states.iter().take_while(|s| s.starts_with('T')).count();
     let gone = wait_gone(&pids);
     if !gone {
         guard.end();
     }
-    assert!(gone, "generations {pids:?} survived");
+    assert_eq!(
+        first_walk, 2,
+        "leader state at each table read: {states:?}; {out:?}"
+    );
     assert!(out.teardown.is_complete(), "{out:?}");
+    assert!(gone, "generations {pids:?} survived");
     assert!(guard.unexplained().is_empty(), "{guard:?}");
 }
 
