@@ -30951,7 +30951,7 @@ approved_by = "owner rule review 2026-12-24 (rule 243)"
 modes = ["parity", "preserve", "policy"]
 set = { message = "chat-session leakage: I cannot browse -- it is residue of the generating session and shows the page was not read. Delete it, then re-read the surrounding prose." }
 
-# --- dogfood false positives A (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25)
+# --- dogfood false positives A (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25 19:25Z (golden policy deltas))
 # The two mid-sentence self-reference findings of the React page leave every mode and profile;
 # 2.x relaxed never had them, so there they leave only the policy expectation.
 
@@ -30962,8 +30962,8 @@ kind = "removed"
 rule_id = "core:prose-craft.self-reference"
 line = 23
 column = 111
-reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25): \"the next section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
-approved_by = "lead ruling 2026-12-25"
+reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25 19:25Z (golden policy deltas)): \"the next section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
+approved_by = "lead ruling 2026-12-25 19:25Z (golden policy deltas)"
 modes = ["parity", "preserve", "policy"]
 
 [[delta]]
@@ -30973,8 +30973,8 @@ kind = "removed"
 rule_id = "core:prose-craft.self-reference"
 line = 23
 column = 237
-reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25): \"this section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
-approved_by = "lead ruling 2026-12-25"
+reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25 19:25Z (golden policy deltas)): \"this section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
+approved_by = "lead ruling 2026-12-25 19:25Z (golden policy deltas)"
 modes = ["parity", "preserve", "policy"]
 
 [[delta]]
@@ -30984,8 +30984,8 @@ kind = "removed"
 rule_id = "core:prose-craft.self-reference"
 line = 23
 column = 111
-reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25): \"the next section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
-approved_by = "lead ruling 2026-12-25"
+reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25 19:25Z (golden policy deltas)): \"the next section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
+approved_by = "lead ruling 2026-12-25 19:25Z (golden policy deltas)"
 modes = ["parity", "preserve", "policy"]
 
 [[delta]]
@@ -30995,8 +30995,8 @@ kind = "removed"
 rule_id = "core:prose-craft.self-reference"
 line = 23
 column = 237
-reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25): \"this section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
-approved_by = "lead ruling 2026-12-25"
+reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25 19:25Z (golden policy deltas)): \"this section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
+approved_by = "lead ruling 2026-12-25 19:25Z (golden policy deltas)"
 modes = ["parity", "preserve", "policy"]
 
 [[delta]]
@@ -31006,8 +31006,8 @@ kind = "removed"
 rule_id = "core:prose-craft.self-reference"
 line = 23
 column = 111
-reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25): \"the next section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
-approved_by = "lead ruling 2026-12-25"
+reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25 19:25Z (golden policy deltas)): \"the next section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
+approved_by = "lead ruling 2026-12-25 19:25Z (golden policy deltas)"
 modes = ["policy"]
 
 [[delta]]
@@ -31017,16 +31017,16 @@ kind = "removed"
 rule_id = "core:prose-craft.self-reference"
 line = 23
 column = 237
-reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25): \"this section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
-approved_by = "lead ruling 2026-12-25"
+reason = "self-reference fires only on a sentence that opens with its phrase (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25 19:25Z (golden policy deltas)): \"this section\" sits in the middle of a sentence, so the 3.0 binary drops the finding that the 2.x reference has."
+approved_by = "lead ruling 2026-12-25 19:25Z (golden policy deltas)"
 modes = ["policy"]
 
 [[delta]]
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "strict"
 kind = "document"
-reason = "Counts, scores and gate after the self-reference opener fix (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25): the 3.0 binary drops the two mid-sentence findings that the 2.x reference has, and the document values follow the same finding deltas."
-approved_by = "lead ruling 2026-12-25"
+reason = "Counts, scores and gate after the self-reference opener fix (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25 19:25Z (golden policy deltas)): the 3.0 binary drops the two mid-sentence findings that the 2.x reference has, and the document values follow the same finding deltas."
+approved_by = "lead ruling 2026-12-25 19:25Z (golden policy deltas)"
 modes = ["parity", "preserve"]
 document = { categories = { prose-craft = { findings = 15, gating_per_100_words = 1.923, per_100_words = 3.846, score = 37.2, warnings = 15 } }, gate = { passed = false, reasons = [
   "11 error(s), limit 0",
@@ -31041,8 +31041,8 @@ document = { categories = { prose-craft = { findings = 15, gating_per_100_words 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "normal"
 kind = "document"
-reason = "Counts, scores and gate after the self-reference opener fix (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25): the 3.0 binary drops the two mid-sentence findings that the 2.x reference has, and the document values follow the same finding deltas."
-approved_by = "lead ruling 2026-12-25"
+reason = "Counts, scores and gate after the self-reference opener fix (slopvac-8l4.24.89, PR #1749, lead ruling 2026-12-25 19:25Z (golden policy deltas)): the 3.0 binary drops the two mid-sentence findings that the 2.x reference has, and the document values follow the same finding deltas."
+approved_by = "lead ruling 2026-12-25 19:25Z (golden policy deltas)"
 modes = ["parity", "preserve"]
 document = { categories = { prose-craft = { findings = 15, per_100_words = 3.846, score = 84.6, suggestions = 12 } }, per_100_words = 7.436, prose = { findings = 25, errors = 0, warnings = 7, per_100_words = 6.41 }, score = 75.0, suggestions = 21, total_findings = 29 }
 
@@ -33205,7 +33205,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, after the self-reference opener fix (slopvac-8l4.24.89, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, after the self-reference opener fix (slopvac-8l4.24.89, lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.769 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -35465,7 +35465,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, after the self-reference opener fix (slopvac-8l4.24.89, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, after the self-reference opener fix (slopvac-8l4.24.89, lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.769 } }, categories = { ai-residue = { clear = [
   "budget",
@@ -37252,7 +37252,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, after the self-reference opener fix (slopvac-8l4.24.89, lead ruling 2026-12-25)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, after the self-reference opener fix (slopvac-8l4.24.89, lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 approved_by = "lead"
 document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.256 }, weak = { findings = 3, errors = 0, warnings = 3, per_100_words = 0.769 } }, categories = { ai-residue = { clear = [
   "budget",
