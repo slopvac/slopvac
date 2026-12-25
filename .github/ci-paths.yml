@@ -232,6 +232,7 @@ rust:
   - 'about.toml'
   - 'keys/**'
   - 'docs/contract/compat/**'
+  - 'docs/contract/lint-report.md'
   - 'docs/contract/plugin-protocol.md'
   - 'docs/contract/policies.md'
   - 'docs/reference/cli.md'
