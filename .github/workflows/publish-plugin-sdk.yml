@@ -261,17 +261,27 @@ jobs:
   # upload. With immutable releases on, a published release takes no new assets, so the
   # distributions and their checksums go on the draft first. A release that is already
   # published (a re-run) is left alone. An absent release stops the job: release-please makes
-  # it, and this job never creates one. The tag was checked against the built commit before
-  # the upload, and this job reads no repository file.
+  # it, and this job never creates one. PyPI may wait hours for its approval, so the tag is
+  # checked against the built commit again right before each release write: a tag moved
+  # since then publishes nothing under its name.
   release:
     name: Publish the GitHub release
     needs: [build, pypi]
     if: ${{ needs.build.outputs.publish == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # The App key lives in this environment, which admits only the tag patterns that a
+    # creation ruleset and the immutable ruleset cover (docs/release/maintainer-setup.md).
+    environment: release-app
     permissions:
       contents: read
     steps:
+      # The script comes from the commit the build used, not from the tag name.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
       - name: Download distributions
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -291,6 +301,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.release-token.outputs.token }}
           TAG: ${{ inputs.tag || github.ref_name }}
+          SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           # Prints the release's draft flag, or `absent` when a successful list of the
@@ -333,6 +344,8 @@ jobs:
           esac
           (cd dist && sha256sum -- * > ../SHA256SUMS)
           mv SHA256SUMS dist/SHA256SUMS
+          python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber dist/*
+          python3 scripts/release_provenance.py verify-tag "$TAG" "$SHA"
           # A plugin SDK release must not become the repository's latest release.
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false

@@ -291,6 +291,7 @@ _NO_RUST_GROUPS = {
         ("publish-lint.yml", "pypi-rc"),
         ("publish-lint.yml", "pypi"),
         ("nightly.yml", "nightly-issue"),
+        ("publish-plugin-sdk.yml", "release"),
         ("publish-plugin-sdk.yml", "build"),
         ("publish-plugin-sdk.yml", "collect"),
         ("publish-plugin-sdk.yml", "pypi"),
