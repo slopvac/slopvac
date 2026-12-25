@@ -1682,7 +1682,8 @@ fn an_unreadable_reviewer_agent_is_a_warning_and_hides_no_other_reviewer() {
     );
 }
 
-/// A project with no reviewer agent has no reviewers section and no reviewer warning.
+/// A project with no reviewer agent has no reviewers section and no reviewer warning. This is a
+/// negative control beside the listing tests above, which prove the section itself.
 #[test]
 fn a_project_without_reviewer_agents_has_no_reviewers_or_reviewer_warning() {
     let w = World::new();
@@ -1697,10 +1698,11 @@ fn a_project_without_reviewer_agents_has_no_reviewers_or_reviewer_warning() {
     assert_eq!(reviewer_warnings, 0, "{doc}");
 }
 
-/// Doctor reads the revocation list cache in the state directory and fetches nothing: no cache
-/// is `absent` with a warning, and a cache that does not verify is `invalid` and fails the check.
+/// Doctor reports the revocation list cache in the state directory: no cache is `absent` with a
+/// warning, and a cache that does not verify is `invalid` and fails the check. That no fetch
+/// happens is shown by the code: the probe reads the cache only (`doctor::revocation`).
 #[test]
-fn the_revocation_list_cache_is_reported_without_a_fetch() {
+fn the_revocation_list_cache_state_is_reported_from_the_state_directory() {
     let w = World::new();
     let (code, doc) = w.json(&[], |c| w.place_dirs(c));
     assert_eq!(code, 0);
@@ -1720,17 +1722,16 @@ fn the_revocation_list_cache_is_reported_without_a_fetch() {
     assert_eq!(doc["revocations"]["issued"], Value::Null);
 }
 
-/// A FIFO where the cache belongs is not opened, so doctor does not hang on it.
+/// A FIFO where the cache belongs is refused at the open, so doctor does not wait for a
+/// writer. A hang is caught by the nextest slow-timeout of the suite; the swap of the path
+/// after the open is covered in `doctor::revocation`.
 #[cfg(unix)]
 #[test]
 fn a_fifo_revocation_cache_does_not_hang_doctor() {
     let w = World::new();
     fs::create_dir_all(w.state_root()).unwrap();
     fifo(&w.state_root().join("revocations.json"));
-    let (code, doc) = w.json(&[], |c| {
-        w.place_dirs(c);
-        c.timeout(std::time::Duration::from_secs(30));
-    });
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
     assert_eq!(code, 2);
     assert_eq!(doc["revocations"]["status"], "invalid");
 }
