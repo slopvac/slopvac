@@ -329,7 +329,10 @@ impl World {
         assert!(!uv.contains('\''), "uv's path has a quote: {uv}");
         for (name, script) in [
             ("uv-real", format!("#!/bin/sh\nexec '{uv}' \"$@\"\n")),
-            ("uv", "#!/bin/sh\nexec \"${0%/*}/uv-real\" \"$@\"\n".to_owned()),
+            (
+                "uv",
+                "#!/bin/sh\nexec \"${0%/*}/uv-real\" \"$@\"\n".to_owned(),
+            ),
         ] {
             fs::write(dir.join(name), script).unwrap();
             fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o700)).unwrap();
