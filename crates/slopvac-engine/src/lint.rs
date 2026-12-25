@@ -2946,24 +2946,16 @@ impl Run<'_> {
                     // built. The paragraph counts as reported only once a finding for it
                     // survives the rule's filters: a hit its allowlist drops leaves the next
                     // diagram's hit on the paragraph to be reported.
-                    let identity = hit.paragraph.as_ref().unwrap_or(&hit.span);
-                    let key = if hit.span.start > self.input.source.len() {
-                        let key = (hit.rule.to_string(), self.source_span(identity, nearby)?);
-                        if reported.contains(&key) {
-                            continue;
-                        }
-                        Some(key)
-                    } else {
-                        None
-                    };
+                    let key = self.prose_hit_key(&hit, nearby)?;
+                    if key.as_ref().is_some_and(|k| reported.contains(k)) {
+                        continue;
+                    }
                     let Some(finding) =
                         self.diagram_finding(&hit, nearby, &skips, &mut allowlists)?
                     else {
                         continue;
                     };
-                    if let Some(key) = key {
-                        reported.insert(key);
-                    }
+                    reported.extend(key);
                     out.push(finding);
                 }
             }
@@ -3113,6 +3105,24 @@ impl Run<'_> {
 
     /// The source span of a checker's hit: a source range as it is, or a range in the
     /// projected prose mapped back to source bytes.
+    /// The key that identifies a hit on nearby prose across the diagrams beside it: the rule
+    /// and the source span of the hit's paragraph (or of its span, for a hit reported per
+    /// span). `None` for a hit in the diagram itself, which no other diagram can report.
+    fn prose_hit_key(
+        &self,
+        hit: &DiagramHit,
+        nearby: &[NearbyProse<'_>],
+    ) -> Result<Option<(String, Span)>, EngineError> {
+        if hit.span.start <= self.input.source.len() {
+            return Ok(None);
+        }
+        let identity = hit.paragraph.as_ref().unwrap_or(&hit.span);
+        Ok(Some((
+            hit.rule.to_string(),
+            self.source_span(identity, nearby)?,
+        )))
+    }
+
     fn source_span(
         &self,
         hit: &Range<usize>,
