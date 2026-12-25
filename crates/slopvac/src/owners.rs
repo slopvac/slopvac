@@ -409,8 +409,15 @@ fn genre_of(
         .nearest(dir)
         .map_err(|err| engine::config_error(&err, root))?;
     let shown = shown(path);
-    // The kind comes from the name given, not the file a link resolves to, as in `lint`.
-    let kind = slopvac_lsp::buffer_kind(path);
+    // The kind comes from the name given, not the file a link resolves to, as in `lint`. An
+    // input that `lint` refuses is refused here too, and the run goes on.
+    let kind = match genre_kind(rules, path, &shown) {
+        Ok(kind) => kind,
+        Err(refused) => {
+            failures.push(refused);
+            return Ok(None);
+        }
+    };
     let blocks = engine::read_block_under(src, &shown, kind, config.as_deref());
     failures.extend(
         engine::block_errors(&shown, src, &blocks)
@@ -511,6 +518,34 @@ fn genre_failed(detail: &dyn std::fmt::Display) -> CliError {
     owned(&OwnersMessage::GenreFailed {
         detail: detail.to_string(),
     })
+}
+
+/// The engine kind `lint` gives the file `path`, found by the same discovery and the same
+/// kind table, or the refusal `lint` gives it. `shown` is the path as `lint` shows it.
+fn genre_kind(rules: &Catalog, path: &str, shown: &str) -> Result<slopvac_engine::Kind, CliError> {
+    use crate::engine::messages::EngineMessage;
+    let found = slopvac_engine::discover::discover(
+        &[path.to_owned()],
+        slopvac_engine::discover::Options::default()
+            .with_selection(slopvac_engine::discover::Selection::Prose)
+            .with_binary(true)
+            .with_extracted(rules.extractor_suffixes()),
+    )
+    .map_err(|e| genre_failed(&format!("{shown}: {e}")))?;
+    let unsupported = |reason: &str| {
+        let message = EngineMessage::InputUnsupported {
+            shown: shown.to_owned(),
+            reason: reason.to_owned(),
+        };
+        CliError::new(message.code(), slopvac_messages::render(&message))
+    };
+    if let Some(skipped) = found.skipped.first() {
+        return Err(unsupported(&skipped.reason));
+    }
+    let Some(file) = found.files.first() else {
+        return Err(unsupported(&slopvac_engine::discover::excluded_reason()));
+    };
+    engine::kind_of_path(&file.kind, &file.path).map_err(unsupported)
 }
 
 /// The error of a context failure, with each file argument as `lint` shows it.

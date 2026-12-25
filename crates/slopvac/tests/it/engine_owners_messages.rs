@@ -291,6 +291,23 @@ fn genre_ignores_a_front_matter_shaped_block_in_an_html_file() {
     assert!(stdout.starts_with("b.md: internal (explicit)"), "{stdout}");
 }
 
+/// `genre` classifies an input as `lint` does: a source file, a TOML file and a file of no
+/// known kind are refused with `input-unsupported`, where they were once read as Markdown.
+#[rstest::rstest]
+#[case::rust("b.rs", "fn main() {}\n/// Title\n/// =====\n")]
+#[case::toml("b.toml", "# a note\n")]
+#[case::unknown("b.nonesuch", "Title\n=====\n")]
+fn genre_refuses_an_input_that_lint_refuses(#[case] name: &str, #[case] text: &str) {
+    let project = Project::new();
+    let dir = project.case("genre-kind", &[(name, text)]);
+    let (code, stdout, stderr) = run(&dir, &["genre", name]);
+    let expected = format!("error[input-unsupported]: {name}: not a file kind this run lints\n");
+    assert_eq!(
+        (code, stdout.as_str(), stderr.as_str()),
+        (2, "", expected.as_str())
+    );
+}
+
 #[test]
 fn setup_refuses_a_skill_file_that_slopvac_does_not_manage() {
     let project = Project::new();
