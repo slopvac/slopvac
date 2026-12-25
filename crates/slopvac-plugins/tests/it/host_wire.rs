@@ -21,6 +21,7 @@ use crate::common;
 
 use std::fs;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use common::*;
 use rstest::rstest;
@@ -308,12 +309,61 @@ fn a_granted_document_path_is_sent_with_the_document() {
     assert_eq!(run.outcome, Ok(()));
 }
 
+/// Long timers from [`cfg`] with a short hook timer. The `cancel-ok` plugin answers the tag
+/// request only once it reads the cancel, so the deadline always passes first, whatever its
+/// length and whatever the load: the hook timer cannot fire early or late enough to change
+/// the frames. The cancel grace, the shutdown and the exit only bound a plugin that stopped
+/// answering.
+fn cancel_cfg() -> HostConfig {
+    let mut c = cfg();
+    c.timeouts.hook = Duration::from_millis(50);
+    c
+}
+
+/// The tag request the cancel tests send: the first request after `initialize`.
+fn cancelled_request() -> Vec<u8> {
+    frame(
+        r#"{"id":2,"jsonrpc":"2.0","method":"tagger/tag","params":{"documents":[{"id":"d0","text":"text 0"}],"tagger":"main"}}"#,
+    )
+}
+
+/// The capture is read when the call returns, before the shutdown. The plugin appends the
+/// cancel to it before it answers, and the host writes nothing more until the call returns,
+/// so the capture then holds the whole exchange up to the cancel and no cleanup timer can
+/// change it.
 #[test]
 fn a_request_past_its_deadline_is_followed_by_a_cancel_with_its_id() {
+    let dir = scratch("wire-cancel");
+    let pidfile = dir.join("pids");
+    let p = Plugin::start(
+        &spec_with("wire+cancel-ok", &offer_all(), Some(&pidfile), decl_all()),
+        &wire_cfg(cancel_cfg()),
+        &Allow,
+    )
+    .expect("plugin starts");
+    let got = code(&p.tag("main", &docs(1)));
+    let raw = fs::read(dir.join("pids.wire")).unwrap_or_default();
+    drop(p);
+    // initialize, initialized, the request, the cancel
+    let expected = [
+        golden("initialize"),
+        golden("initialized"),
+        cancelled_request(),
+        golden("cancel"),
+    ]
+    .concat();
+    assert_raw(&raw, &expected, "cancel");
+    assert_eq!(got, "plugin-timeout");
+}
+
+/// A plugin that answered the cancel lives on: the shutdown after it takes the next id and
+/// the session ends cleanly.
+#[test]
+fn a_session_with_a_cancelled_request_ends_with_a_clean_shutdown() {
     let run = run_plugin(
-        "wire-cancel",
+        "wire-cancel-session",
         "wire+cancel-ok",
-        &wire_cfg(tight()),
+        &wire_cfg(cancel_cfg()),
         decl_all(),
         &offer_all(),
         |p| {
@@ -325,20 +375,17 @@ fn a_request_past_its_deadline_is_followed_by_a_cancel_with_its_id() {
             }
         },
     );
-    let request = frame(
-        r#"{"id":2,"jsonrpc":"2.0","method":"tagger/tag","params":{"documents":[{"id":"d0","text":"text 0"}],"tagger":"main"}}"#,
-    );
     // initialize, initialized, the request, the cancel, shutdown, exit
     let expected = [
         golden("initialize"),
         golden("initialized"),
-        request,
+        cancelled_request(),
         golden("cancel"),
         shutdown_after(2),
         golden("exit"),
     ]
     .concat();
-    assert_raw(&run.raw, &expected, "cancel");
+    assert_raw(&run.raw, &expected, "cancel session");
     assert_eq!(run.outcome, Ok(()));
 }
 
