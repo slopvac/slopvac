@@ -144,6 +144,7 @@ fn ok(layer: &'static str, path: &Path) -> RawSource {
         path: path.to_owned(),
         status: SourceStatus::Ok,
         error: None,
+        code: None,
     }
 }
 
@@ -152,12 +153,14 @@ fn source(
     path: &Path,
     status: SourceStatus,
     error: &SourceError,
+    code: Code,
 ) -> RawSource {
     RawSource {
         layer,
         path: path.to_owned(),
         status,
         error: Some(error.to_string()),
+        code: Some(code.as_str()),
     }
 }
 
@@ -191,7 +194,7 @@ fn failed(
                 std::io::ErrorKind::InvalidData => (SourceStatus::Unreadable, SourceError::NotUtf8),
                 _ => (SourceStatus::Unreadable, SourceError::Unreadable),
             };
-            vec![source(layer(0), &path, status, &error)]
+            vec![source(layer(0), &path, status, &error, Code::Io)]
         }
         ConfigError::TooLarge { .. } => top().map_or_else(Vec::new, |path| {
             vec![source(
@@ -199,6 +202,7 @@ fn failed(
                 &path,
                 SourceStatus::Unreadable,
                 &too_large(),
+                Code::TooLarge,
             )]
         }),
         ConfigError::Rejected(rejected) => refused(rejected, layer),
@@ -226,7 +230,13 @@ fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<Ra
         } else {
             (SourceStatus::Unreadable, SourceError::Unreadable)
         };
-        sources.push(source(layer(reads.len() - 1), target, status, &error));
+        sources.push(source(
+            layer(reads.len() - 1),
+            target,
+            status,
+            &error,
+            first.code,
+        ));
         return sources;
     }
     let Some(path) = rejected.path.as_deref() else {
@@ -242,13 +252,19 @@ fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<Ra
     for p in reads.iter().filter(|p| Some(*p) != skipped) {
         let i = sources.len();
         sources.push(if p == path {
-            source(layer(i), p, status, &error)
+            source(layer(i), p, status, &error, first.code)
         } else {
             ok(layer(i), p)
         });
     }
     if !reads.iter().any(|p| p == path) {
-        sources.push(source(layer(sources.len()), path, status, &error));
+        sources.push(source(
+            layer(sources.len()),
+            path,
+            status,
+            &error,
+            first.code,
+        ));
     }
     sources
 }

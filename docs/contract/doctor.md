@@ -77,7 +77,7 @@ The `error` text is one of these fixed messages. It holds no file content. `<lin
 | An `extends` budget is passed. | ``the `extends` chain is over its budget (line <line>)`` |
 | An `extends` entry names a plugin config that is not available. | ``an `extends` entry names a plugin config that is not available (line <line>)`` |
 
-A file that an `extends` entry names and that cannot be read for any reason but its size shows `cannot read the file`. `config.ok` is true when every source has status `ok`. A project with no source runs on the defaults, and `config.ok` is true.
+A file that an `extends` entry names and that cannot be read for any reason but its size shows `cannot read the file`. An entry that is not `ok` also has a `code`: the code a run reports for the same failure, such as `config-invalid-type` or `config-extends-cycle`. It names the cause that the fixed message leaves out, holds no file content, and is absent from an `ok` entry. The text line ends with the code in brackets. `config.ok` is true when every source has status `ok`. A project with no source runs on the defaults, and `config.ok` is true.
 
 ### 2.4 Plugins and trust
 

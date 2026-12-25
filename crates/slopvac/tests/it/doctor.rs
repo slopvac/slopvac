@@ -294,7 +294,7 @@ fn doctor_reports_an_unreadable_config_that_stops_every_other_command() {
     assert_eq!(code, 2);
     assert_eq!(
         doc["config"]["sources"],
-        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "not valid UTF-8"}])
+        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "not valid UTF-8", "code": "config-io"}])
     );
     // Any other command stops on the same file before it runs.
     Command::cargo_bin("slopvac")
@@ -323,7 +323,7 @@ fn an_oversize_config_is_unreadable() {
     assert_eq!(code, 2);
     assert_eq!(
         doc["config"]["sources"],
-        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "larger than 1048576 bytes"}])
+        json!([{"layer": "project", "file": "slopvac.toml", "status": "unreadable", "error": "larger than 1048576 bytes", "code": "config-too-large"}])
     );
 }
 
@@ -344,13 +344,19 @@ fn a_config_option_that_names_a_directory_is_unreadable() {
     assert_eq!(code, 2);
     assert_eq!(
         doc["config"]["sources"],
-        json!([{"layer": "explicit", "file": "ci", "status": "unreadable", "error": "cannot read the file"}])
+        json!([{"layer": "explicit", "file": "ci", "status": "unreadable", "error": "cannot read the file", "code": "config-io"}])
     );
 }
 
 /// One `config.sources` entry.
-fn source(layer: &str, file: &str, status: &str, error: Option<&str>) -> Value {
-    json!({"layer": layer, "file": file, "status": status, "error": error})
+/// A config source entry. A failing one gives its fixed message and the code a run reports.
+fn source(layer: &str, file: &str, status: &str, error: Option<(&str, &str)>) -> Value {
+    match error {
+        None => json!({"layer": layer, "file": file, "status": status, "error": null}),
+        Some((error, code)) => {
+            json!({"layer": layer, "file": file, "status": status, "error": error, "code": code})
+        }
+    }
 }
 
 #[test]
@@ -418,7 +424,10 @@ fn a_plugin_config_is_not_listed() {
             "project",
             "slopvac.toml",
             "invalid",
-            Some("an `extends` entry names a plugin config that is not available (line 2)")
+            Some((
+                "an `extends` entry names a plugin config that is not available (line 2)",
+                "config-extends-missing"
+            ))
         )])
     );
 }
@@ -442,7 +451,10 @@ fn a_file_refused_on_a_later_extends_entry_keeps_the_file_it_already_loaded() {
                 "project",
                 "slopvac.toml",
                 "invalid",
-                Some("the `extends` entries form a loop (line 2)")
+                Some((
+                    "the `extends` entries form a loop (line 2)",
+                    "config-extends-cycle"
+                ))
             ),
             source("extends", "base.toml", "ok", None),
         ]})
@@ -452,13 +464,24 @@ fn a_file_refused_on_a_later_extends_entry_keeps_the_file_it_already_loaded() {
 const EXTENDS_BASE: &str = "schema_version = 3\nextends = [\"base.toml\", \"never.toml\"]\n";
 
 #[rstest::rstest]
-#[case::missing(None, "missing", "file not found")]
-#[case::oversize(Some(vec![b'#'; 1024 * 1024 + 1]), "unreadable", "larger than 1048576 bytes")]
-#[case::not_utf8(Some(vec![0xff, 0xfe]), "unreadable", "cannot read the file")]
+#[case::missing(None, "missing", "file not found", "config-extends-missing")]
+#[case::oversize(
+    Some(vec![b'#'; 1024 * 1024 + 1]),
+    "unreadable",
+    "larger than 1048576 bytes",
+    "config-too-large"
+)]
+#[case::not_utf8(
+    Some(vec![0xff, 0xfe]),
+    "unreadable",
+    "cannot read the file",
+    "config-io"
+)]
 fn an_extended_file_that_cannot_be_read_gets_the_status_and_ends_the_list(
     #[case] body: Option<Vec<u8>>,
     #[case] status: &str,
     #[case] error: &str,
+    #[case] cause: &str,
 ) {
     let w = World::new();
     w.write("slopvac.toml", EXTENDS_BASE);
@@ -472,19 +495,20 @@ fn an_extended_file_that_cannot_be_read_gets_the_status_and_ends_the_list(
         doc["config"],
         json!({"ok": false, "sources": [
             source("project", "slopvac.toml", "ok", None),
-            source("extends", "base.toml", status, Some(error)),
+            source("extends", "base.toml", status, Some((error, cause))),
         ]})
     );
 }
 
 #[rstest::rstest]
-#[case::missing("gone/child.toml", "missing", "file not found")]
-#[case::file_ancestor("base/child.toml", "missing", "file not found")]
-#[case::directory("dir.toml", "unreadable", "cannot read the file")]
+#[case::missing("gone/child.toml", "missing", "file not found", "config-extends-missing")]
+#[case::file_ancestor("base/child.toml", "missing", "file not found", "config-extends-missing")]
+#[case::directory("dir.toml", "unreadable", "cannot read the file", "config-io")]
 fn an_extends_target_is_classified_from_the_diagnostic_code(
     #[case] target: &str,
     #[case] status: &str,
     #[case] error: &str,
+    #[case] cause: &str,
 ) {
     let w = World::new();
     w.write(
@@ -499,34 +523,53 @@ fn an_extends_target_is_classified_from_the_diagnostic_code(
         doc["config"],
         json!({"ok": false, "sources": [
             source("project", "slopvac.toml", "ok", None),
-            source("extends", target, status, Some(error)),
+            source("extends", target, status, Some((error, cause))),
         ]})
     );
 }
 
 #[rstest::rstest]
-#[case::not_toml("schema_version = 3\n{{{\n", "invalid", "not valid TOML (line 2)")]
+#[case::not_toml(
+    "schema_version = 3\n{{{\n",
+    "invalid",
+    "not valid TOML (line 2)",
+    "config-parse"
+)]
 #[case::legacy(
     "[vale]\nbinary = \"vale\"\n",
     "legacy",
-    "2.x configuration: run `slopvac migrate`"
+    "2.x configuration: run `slopvac migrate`",
+    "config-legacy-version"
 )]
-#[case::newer("schema_version = 4\n", "invalid", "unsupported schema_version")]
-#[case::unknown_key("schema_version = 3\nbogus = 1\n", "invalid", "unknown key (line 2)")]
+#[case::newer(
+    "schema_version = 4\n",
+    "invalid",
+    "unsupported schema_version",
+    "config-unsupported-version"
+)]
+#[case::unknown_key(
+    "schema_version = 3\nbogus = 1\n",
+    "invalid",
+    "unknown key (line 2)",
+    "config-unknown-key"
+)]
 #[case::bad_value(
     "schema_version = 3\n[network]\noffline = \"yes\"\n",
     "invalid",
-    "invalid configuration (line 3)"
+    "invalid configuration (line 3)",
+    "config-invalid-type"
 )]
 #[case::extends_loop(
     "schema_version = 3\nextends = [\"slopvac.toml\"]\n",
     "invalid",
-    "the `extends` entries form a loop (line 2)"
+    "the `extends` entries form a loop (line 2)",
+    "config-extends-cycle"
 )]
 fn a_refused_extended_file_gets_a_fixed_message_and_ends_the_list(
     #[case] body: &str,
     #[case] status: &str,
     #[case] error: &str,
+    #[case] cause: &str,
 ) {
     let w = World::new();
     w.write("slopvac.toml", EXTENDS_BASE);
@@ -538,7 +581,7 @@ fn a_refused_extended_file_gets_a_fixed_message_and_ends_the_list(
         doc["config"],
         json!({"ok": false, "sources": [
             source("project", "slopvac.toml", "ok", None),
-            source("extends", "base.toml", status, Some(error)),
+            source("extends", "base.toml", status, Some((error, cause))),
         ]})
     );
 }
@@ -587,7 +630,10 @@ fn a_2x_dotfile_met_by_the_search_is_listed_as_the_project_layer() {
             "project",
             ".slopvac.toml",
             "legacy",
-            Some("2.x configuration: run `slopvac migrate`")
+            Some((
+                "2.x configuration: run `slopvac migrate`",
+                "config-legacy-version"
+            ))
         )])
     );
 }
