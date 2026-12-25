@@ -1,4 +1,5 @@
 {
   ".": "3.0.0-rc.10",
-  "packages/slopvac-plugin": "0.2.0"
+  "packages/slopvac-plugin": "0.2.0",
+  "plugins/terms": "0.1.0"
 }
