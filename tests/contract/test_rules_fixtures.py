@@ -95,6 +95,28 @@ def test_the_cover_keeps_every_text_with_a_combining_mark_after_a_letter() -> No
     assert "Please leverage\u0903 this, then leverage this." in cover
 
 
+DOTTED_I = "Sp\u0130n up a repl\u0130ca before you m\u0130grate."
+
+
+def test_the_corpus_and_the_cover_keep_the_dotted_i_phrasal_verb_at_the_start() -> None:
+    """U+0130 folds differently across engines (``divergences.md``), and this text is the only
+    one in which both phrasal-verb rules match a dotted-I span at the start of the sentence."""
+    import json
+
+    parity = json.loads((SCRIPT.parent / "pattern-parity.json").read_text(encoding="utf-8"))
+    (index,) = [i for i, t in enumerate(parity["texts"]) if t == DOTTED_I]
+    spans = {
+        rule: hits[str(index)] for rule, hits in parity["spans"].items() if str(index) in hits
+    }
+    assert spans == {
+        "prose-discipline.phrasal-verb": [[0, 7]],
+        "ste-practices.phrasal-verb": [[0, 7]],
+    }
+    assert DOTTED_I[0:7] == "Sp\u0130n up"
+    cover, _, _ = _cover_module().derive()
+    assert DOTTED_I in cover
+
+
 def _generate_module():
     import importlib.util
 
