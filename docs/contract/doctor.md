@@ -120,7 +120,7 @@ Doctor reads the trust file like every other project file: without blocking, onl
 
 ### 2.5 Directories
 
-`directories` has `cache`, `data` and `state`. Each entry gives the `path`, the `source` of the choice (an environment variable name, `default` or `unresolved`), whether it exists, and the total size of the regular files below it. The size walk stops after 10000 entries. It then sets `truncated`, so `bytes` is a lower bound. Links are not followed. The working directory itself shows as `.`. A directory shows `<unresolved>` when the environment has no home to derive it from.
+`directories` has `cache`, `data` and `state`. Each entry gives the `path`, the `source` of the choice (an environment variable name, `default` or `unresolved`), whether it exists, and the total size of the regular files below it. The size walk stops after 10000 entries. It then sets `truncated`, so `bytes` is a lower bound. Links are not followed. The working directory itself shows as `.`, and a directory below it shows relative to it. Any other directory shows its location as its source spells it, with no absolute path: `$SLOPVAC_CACHE_DIR`, `$XDG_CACHE_HOME/slopvac` (and the same for the other two variables), or the home default with `~`, such as `~/.local/state/slopvac`. A directory shows `<unresolved>` when the environment has no home to derive it from.
 
 The cache directory is `SLOPVAC_CACHE_DIR` when set and not empty. Otherwise each location follows the XDG base directory specification. An `XDG_*` variable counts only when it holds an absolute path:
 
@@ -136,7 +136,7 @@ The data directory is the plugin store, and the state directory holds the trust 
 
 ## 3. Redaction
 
-A path in the report is relative to the working directory, or `<external>/<file name>` outside it (policies.md, section 1.7). The separator is `/` on every platform. Messages hold no absolute path and no file content. A per-user directory therefore shows as `<external>/slopvac`, and `source` says how the location was chosen.
+A path in the report is relative to the working directory, or `<external>/<file name>` outside it (policies.md, section 1.7). The separator is `/` on every platform. Messages hold no absolute path and no file content. A per-user directory is the exception: it shows its location spelled from its source (section 2.5), because `<external>/slopvac` would print the same for all three. That spelling holds a variable name or `~`, never the value.
 
 ## 4. Build status
 

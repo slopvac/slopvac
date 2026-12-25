@@ -864,7 +864,7 @@ fn directories_show_where_they_are_how_chosen_and_how_big() {
     assert_eq!(cache["exists"], true);
     assert_eq!(cache["bytes"], 123);
     assert_eq!(cache["truncated"], false);
-    assert!(cache["path"].as_str().unwrap().starts_with("<external>/"));
+    assert_eq!(cache["path"], "$SLOPVAC_CACHE_DIR");
 
     let data = &doc["directories"]["data"];
     assert!(cfg!(windows) || data["source"] == "default", "{data}");
@@ -1474,8 +1474,14 @@ fn directories_are_the_ones_the_shared_resolver_gives(#[case] relative_xdg: bool
         assert_eq!(got["source"], want.source, "{name}");
         assert_eq!(got["exists"], true, "{name}");
         assert_eq!(got["bytes"], 10 + i, "{name}");
-        let leaf = want.path.file_name().unwrap().to_str().unwrap();
-        assert_eq!(got["path"], format!("<external>/{leaf}"), "{name}");
+        // Each directory is spelled from its source, so the three no longer print alike.
+        let shown = match (want.source, *name) {
+            ("SLOPVAC_CACHE_DIR", _) => "$SLOPVAC_CACHE_DIR".to_owned(),
+            ("default", "data") => "~/.local/share/slopvac".to_owned(),
+            ("default", _) => "~/.local/state/slopvac".to_owned(),
+            (var, _) => format!("${var}/slopvac"),
+        };
+        assert_eq!(got["path"], shown, "{name}");
     }
 }
 
@@ -1498,7 +1504,7 @@ fn a_relative_xdg_value_falls_back_to_the_home_default(
     assert_eq!(got["source"], "default");
     assert_eq!(got["exists"], true);
     assert_eq!(got["bytes"], 7);
-    assert_eq!(got["path"], "<external>/slopvac");
+    assert_eq!(got["path"], format!("~/{home_default}/slopvac"));
 }
 
 mod compat {

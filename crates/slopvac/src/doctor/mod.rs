@@ -121,6 +121,10 @@ pub struct Located {
     pub path: Option<PathBuf>,
     /// An environment variable name, `default` or `unresolved`.
     pub source: String,
+    /// How to print the directory when it is outside the working directory: its location
+    /// spelled from its source, such as `~/.cache/slopvac` or `$XDG_STATE_HOME/slopvac`, which
+    /// holds no absolute path. `None` prints `<external>/<name>`.
+    pub shown: Option<String>,
 }
 
 impl Located {
@@ -130,7 +134,15 @@ impl Located {
         Self {
             path: Some(path),
             source: source.to_owned(),
+            shown: None,
         }
+    }
+
+    /// This directory, printed as `shown` when it is outside the working directory.
+    #[must_use]
+    pub fn shown_as(mut self, shown: String) -> Self {
+        self.shown = Some(shown);
+        self
     }
 
     /// No directory could be derived.
@@ -139,6 +151,7 @@ impl Located {
         Self {
             path: None,
             source: "unresolved".to_owned(),
+            shown: None,
         }
     }
 }
@@ -473,6 +486,9 @@ struct Trust {
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions)]
 struct Directory {
+    /// Relative to the working directory when the directory is below it. Otherwise its location
+    /// spelled from its source: `$SLOPVAC_CACHE_DIR`, `$XDG_<KIND>_HOME/slopvac` or the home
+    /// default such as `~/.cache/slopvac`. `<unresolved>` when no home can be derived.
     #[schemars(with = "schema::PathText")]
     path: String,
     /// How the location was chosen: an environment variable name, or `default`.
@@ -511,7 +527,12 @@ fn directory(located: &Located, cwd: &Path, walk_limit: usize) -> Directory {
     } else {
         (None, false)
     };
-    let shown = path_for_log(path, cwd);
+    // A per-user directory is nearly always outside the working directory, and `<external>`
+    // would print the same for all three, so its location is spelled from its source.
+    let shown = match &located.shown {
+        Some(label) if !path.starts_with(cwd) => label.clone(),
+        _ => path_for_log(path, cwd),
+    };
     Directory {
         // The working directory itself is the empty relative path; the schema wants a name.
         path: if shown.is_empty() {

@@ -105,7 +105,8 @@
           "type": "boolean"
         },
         "path": {
-          "$ref": "#/$defs/Path"
+          "$ref": "#/$defs/Path",
+          "description": "Relative to the working directory when the directory is below it. Otherwise its location spelled from its source: `$SLOPVAC_CACHE_DIR`, `$XDG_<KIND>_HOME/slopvac` or the home default such as `~/.cache/slopvac`. `<unresolved>` when no home can be derived."
         },
         "source": {
           "description": "How the location was chosen: an environment variable name, or `default`.",
@@ -557,7 +558,7 @@
   "$id": "https://slopvac.dev/schemas/v3/doctor-report.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "The document that `slopvac doctor --format json` prints. It reports the binary, update state, configuration sources, locked plugins, plugin trust and the per-user directories. Doctor reads local files only and never changes them. Paths are relative to the working directory, or `<external>/<name>` outside it (policies.md, section 1.7). Unknown keys are errors, and keys that start with `x-` are ignored. Semantics are specified in docs/contract/doctor.md.",
+  "description": "The document that `slopvac doctor --format json` prints. It reports the binary, update state, configuration sources, locked plugins, plugin trust and the per-user directories. Doctor reads local files only and never changes them. Paths are relative to the working directory, or `<external>/<name>` outside it (policies.md, section 1.7); a per-user directory outside it is spelled from its source, such as `~/.cache/slopvac`. Unknown keys are errors, and keys that start with `x-` are ignored. Semantics are specified in docs/contract/doctor.md.",
   "patternProperties": {
     "^x-": true
   },
