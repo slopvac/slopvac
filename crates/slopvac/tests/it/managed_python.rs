@@ -294,18 +294,17 @@ impl World {
         self.dir.path().join("home/data")
     }
 
-    /// Makes `uv` the uv that the world's runs find. slopvac takes uv only from a trusted `PATH`
-    /// directory (threat model section 6.6), judged by [`slopvac_fs::find_trusted`], the lookup
-    /// that the product runs. When that lookup accepts `uv` where it is, `PATH` stays as it is,
-    /// so a launcher that needs the files beside it still finds them. Otherwise uv is copied
-    /// into `bin` of the world, a directory only the current user can write, first on `PATH`:
+    /// Makes `uv` the uv that the world's runs find, unless they already find a trusted one.
+    /// slopvac takes uv only from a trusted `PATH` directory (threat model section 6.6), the
+    /// first that holds one, judged by [`slopvac_fs::find_trusted`] over the whole `PATH`, the
+    /// lookup that the product runs. When that lookup finds a uv, `PATH` stays as it is, so a
+    /// launcher that needs the files beside it still finds them. Otherwise `uv` is copied into
+    /// `bin` of the world, a directory only the current user can write, first on `PATH`:
     /// `setup-uv` on a GitHub-hosted runner installs a standalone uv below
     /// `/opt/hostedtoolcache`, which is world-writable and not sticky, so slopvac rightly refuses
     /// it there. A link would not do: the lookup follows it back to the refused directory.
     fn use_uv(&mut self, uv: &Path) {
-        let dir = uv.parent().unwrap().as_os_str();
-        let real = fs::canonicalize(uv).unwrap();
-        if slopvac_fs::find_trusted("uv", Some(dir), &self.project()) == Some(real) {
+        if slopvac_fs::find_trusted("uv", Some(self.path.as_ref()), &self.project()).is_some() {
             return;
         }
         let bin = self.dir.path().join("bin");
@@ -525,6 +524,42 @@ fn live_a_uv_in_a_world_writable_directory_is_copied_to_a_trusted_one() {
     world.use_uv(&cached);
 
     assert_the_plugin_runs_in_its_managed_environment(&world);
+}
+
+/// A refused uv first on `PATH` and a trusted uv later: slopvac takes the later one, so the
+/// fixture keeps `PATH` as it is and copies nothing, and the trusted uv stays the one selected.
+#[test]
+fn a_trusted_uv_later_on_path_stays_selected_over_a_refused_first_one() {
+    let empty = tempfile::tempdir().unwrap();
+    let mut world = World::new(&small_wheel(), empty.path().display().to_string(), None);
+    let open = mkdir(&world.dir.path().join("toolcache"), 0o777);
+    let private = mkdir(&world.dir.path().join("private"), 0o700);
+    for (dir, mode) in [(&open, 0o755), (&private, 0o700)] {
+        fs::write(dir.join("uv"), "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(dir.join("uv"), fs::Permissions::from_mode(mode)).unwrap();
+    }
+    let path = std::env::join_paths([&open, &private]).unwrap();
+    world.path = path.into_string().unwrap();
+    let before = world.path.clone();
+    let trusted = Some(fs::canonicalize(private.join("uv")).unwrap());
+    assert_eq!(
+        slopvac_fs::find_trusted("uv", Some(world.path.as_ref()), &world.project()),
+        trusted,
+        "the later uv is not the one slopvac picks"
+    );
+
+    world.use_uv(&open.join("uv"));
+
+    assert_eq!(world.path, before, "the fixture changed PATH");
+    assert!(
+        !world.dir.path().join("bin").exists(),
+        "the fixture staged a uv"
+    );
+    assert_eq!(
+        slopvac_fs::find_trusted("uv", Some(world.path.as_ref()), &world.project()),
+        trusted,
+        "the trusted uv is no longer the one slopvac picks"
+    );
 }
 
 /// A wheel that installs one empty module, for the cases that need no SDK.
