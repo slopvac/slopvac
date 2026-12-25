@@ -419,6 +419,16 @@ impl World {
         .unwrap();
     }
 
+    /// Make the plugin send one frame with the body `body`, as is, when it receives `shutdown`,
+    /// and answer its hooks with no edits.
+    pub(crate) fn shutdown_raw(&self, plugin: &str, body: &str) {
+        fs::write(
+            self.logs(plugin).join("script.json"),
+            json!({ "hooks": {}, "shutdown_raw": body }).to_string(),
+        )
+        .unwrap();
+    }
+
     /// Make the plugin pass its output pipes at `shutdown` to the process that listens on the
     /// Unix socket `socket`, so the pipes outlast the plugin.
     pub(crate) fn shutdown_hand_off(&self, plugin: &str, socket: &Path) {

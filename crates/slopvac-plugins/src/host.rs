@@ -524,11 +524,18 @@ impl Drop for Registration<'_> {
     }
 }
 
+/// The failure that ended a plugin, and whether its reason quotes the plugin's own output, as
+/// the refusal of a malformed frame or message does, so a report shows it without the reason.
+struct Ended {
+    error: PluginError,
+    quotes_output: bool,
+}
+
 struct Shared {
     name: String,
     group: Arc<Group>,
     pending: Mutex<HashMap<u64, Arc<Call>>>,
-    dead: Mutex<Option<PluginError>>,
+    dead: Mutex<Option<Ended>>,
     max_body: AtomicUsize,
     shutting_down: AtomicBool,
     frames: Mutex<Option<Sender<Outgoing>>>,
@@ -591,9 +598,19 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 impl Shared {
     /// First failure wins. Kills the plugin and fails every pending request.
     fn fail(&self, err: PluginError) -> PluginError {
+        self.fail_as(err, false)
+    }
+
+    /// `fail` with `err`, whose reason quotes the plugin's output when `quotes_output` is set.
+    fn fail_as(&self, err: PluginError, quotes_output: bool) -> PluginError {
         let first = {
             let mut dead = lock(&self.dead);
-            dead.get_or_insert_with(|| err).clone()
+            dead.get_or_insert_with(|| Ended {
+                error: err,
+                quotes_output,
+            })
+            .error
+            .clone()
         };
         self.group.kill();
         lock(&self.frames).take();
@@ -709,24 +726,29 @@ impl Shared {
     }
 
     fn violation(&self, msg: impl Into<String>) {
-        self.violation_at(Refusal::new(msg));
+        self.violation_at(Refusal::new(msg), false);
     }
 
-    /// `violation` for a refusal that keeps the pointer to the refused value.
-    fn violation_at(&self, refusal: Refusal) {
-        self.fail(PluginError::ProtocolViolation(Refusal {
-            reason: messages::named(&self.name, &refusal.reason),
-            pointer: refusal.pointer,
-        }));
+    /// `violation` for a refusal that keeps the pointer to the refused value. `quotes_output`
+    /// marks a refusal of the plugin's own frame or message, whose reason can quote it.
+    fn violation_at(&self, refusal: Refusal, quotes_output: bool) {
+        self.fail_as(
+            PluginError::ProtocolViolation(Refusal {
+                reason: messages::named(&self.name, &refusal.reason),
+                pointer: refusal.pointer,
+            }),
+            quotes_output,
+        );
     }
 
-    /// Route one message. `Ok(true)` means a pending request got its reply.
-    fn dispatch(
-        &self,
-        msg: &Value,
-        overflow: &Overflow,
-        unsolicited: &mut u32,
-    ) -> Result<bool, Refusal> {
+    /// The refusal of the plugin's own frame or message: its reason can quote the output.
+    fn malformed(&self, refusal: impl Into<Refusal>) {
+        self.violation_at(refusal.into(), true);
+    }
+
+    /// Route one message, whose envelope passed its checks. `Ok(true)` means a pending request
+    /// got its reply; an error is a cap that the message crossed.
+    fn dispatch(&self, envelope: Envelope, unsolicited: &mut u32) -> Result<bool, Refusal> {
         let unmatched = |n: &mut u32| {
             *n += 1;
             // Counts even when the message also crosses the plugin's own cap.
@@ -741,7 +763,7 @@ impl Shared {
             }
             .map_err(Refusal::new)
         };
-        let (id, reply) = match read_envelope(msg, overflow)? {
+        let (id, reply) = match envelope {
             Envelope::Unsolicited => return unmatched(unsolicited),
             Envelope::Reply { id, reply } => (id, reply),
         };
@@ -914,7 +936,7 @@ fn reader_loop(shared: &Shared, stdout: impl Read, limits_ready: &Receiver<()>) 
         }
         match frame {
             Ok(None) | Err(FrameError::Io(_)) => return shared.on_stream_end(),
-            Err(FrameError::Framing(m)) => return shared.violation(m),
+            Err(FrameError::Framing(m)) => return shared.malformed(m),
             Ok(Some(body)) => {
                 // Bytes buffered for the next frame are not consumed yet.
                 let total = r.get_ref().read - r.buffer().len() as u64;
@@ -922,23 +944,32 @@ fn reader_loop(shared: &Shared, stdout: impl Read, limits_ready: &Receiver<()>) 
                 if total > shared.caps.stdout_bytes {
                     return shared.violation(HostPhrase::StdoutCap.as_static());
                 }
-                let (msg, overflow) = match strict::parse_wire(&body) {
-                    Ok(v) => v,
-                    Err(m) => return shared.violation_at(m),
-                };
-                match shared.dispatch(&msg, &overflow, &mut unsolicited) {
-                    Err(m) => return shared.violation_at(m),
-                    Ok(true) if !negotiated => {
+                match route(shared, &body, &mut unsolicited) {
+                    None => return,
+                    Some(true) if !negotiated => {
                         if limits_ready.recv().is_err() {
                             return;
                         }
                         negotiated = true;
                     }
-                    Ok(_) => {}
+                    Some(_) => {}
                 }
             }
         }
     }
+}
+
+/// Parse and route one frame `body`. `Some(true)` means a pending request got its reply; `None`
+/// means the body ended the plugin: a malformed body, or a message past a cap.
+fn route(shared: &Shared, body: &[u8], unsolicited: &mut u32) -> Option<bool> {
+    let envelope = strict::parse_wire(body)
+        .and_then(|(msg, overflow)| read_envelope(&msg, &overflow))
+        .map_err(|m| shared.malformed(m))
+        .ok()?;
+    shared
+        .dispatch(envelope, unsolicited)
+        .map_err(|m| shared.violation_at(m, false))
+        .ok()
 }
 
 /// Splits stderr into lines for the debug log (plugin-protocol.md section 7).
@@ -1256,7 +1287,7 @@ impl Call {
 
 impl Conn {
     fn dead(&self) -> Option<PluginError> {
-        lock(&self.shared.dead).clone()
+        lock(&self.shared.dead).as_ref().map(|e| e.error.clone())
     }
 
     /// Encode `msg`, capped at the negotiated limit, and queue it for the writer.
@@ -2051,8 +2082,20 @@ impl Plugin {
             shared.stderr_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
         let stdout_drained =
             shared.reader_done.recv_timeout(DRAIN_WAIT) != Err(RecvTimeoutError::Timeout);
+        // A refusal of the plugin's own output is named without its reason, which can quote
+        // the document; the host's own reasons, such as a crossed cap, are shown.
         let violation = match lock(&shared.dead).as_ref() {
-            Some(PluginError::ProtocolViolation(r)) => Some(r.reason.clone()),
+            Some(Ended {
+                error: PluginError::ProtocolViolation(_),
+                quotes_output: true,
+            }) => Some(messages::named(
+                &shared.name,
+                HostPhrase::OutputWithheld.as_static(),
+            )),
+            Some(Ended {
+                error: PluginError::ProtocolViolation(r),
+                quotes_output: false,
+            }) => Some(r.reason.clone()),
             _ => None,
         };
         if left_unanswered {
@@ -2103,7 +2146,9 @@ pub struct Shutdown {
     /// What the teardowns left undone.
     pub teardown: Teardown,
     /// The protocol violation that ended the plugin, such as output past a
-    /// cap that arrived after the shutdown acknowledgement.
+    /// cap that arrived after the shutdown acknowledgement. A refused frame
+    /// or message of the plugin is named without its reason, which can quote
+    /// the document.
     pub violation: Option<String>,
     /// A standard output or standard error reader was still running when the
     /// drain wait ended, for example because a descendant holds the pipe, so

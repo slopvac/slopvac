@@ -32,6 +32,8 @@ A top-level "shutdown_noise": n makes the plugin send n unsolicited notification
 receives `shutdown`, before it answers, so the host's final drain reads them. A top-level
 "shutdown_hand_off": path makes it pass its standard output and standard error, at `shutdown`,
 to the process that listens on the Unix socket at path, so the pipes stay open after it exits.
+A top-level "shutdown_raw": text makes it send one frame with the body text, as is, when it
+receives `shutdown`, before it answers.
 """
 
 import json
@@ -202,6 +204,11 @@ while True:
     elif method == "shutdown":
         for _ in range(script().get("shutdown_noise", 0)):
             send({"jsonrpc": "2.0", "method": "noise", "params": {}})
+        raw = script().get("shutdown_raw")
+        if raw is not None:
+            body = raw.encode()
+            out.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+            out.flush()
         hand_off = script().get("shutdown_hand_off")
         if hand_off:
             import socket

@@ -108,6 +108,40 @@ fn a_plugin_cap_crossed_by_the_final_drain_makes_the_run_incomplete() {
 
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
     assert_eq!(run.report()["summary"]["passed"], false);
+    // The host's own reason, not taken from the plugin's output, is shown as is.
+    assert!(
+        run.stderr().contains("plugin-protocol-violation")
+            && run.stderr().contains("more than 1000 unsolicited messages"),
+        "{}",
+        run.stderr()
+    );
+}
+
+/// A text that stands for private document content in a key of the plugin's output.
+const PRIVATE: &str = "PRIVATE-MARKER-7f3c";
+
+/// The fixer answers its request, then sends a frame at `shutdown` whose body repeats a key
+/// that holds [`PRIVATE`]. The final drain refuses it as a protocol violation, and the run is
+/// incomplete, but the diagnostic names the violation without quoting the plugin's output.
+#[test]
+fn a_malformed_frame_read_by_the_final_drain_fails_the_run_without_quoting_it() {
+    let world = fixers(&["p1"]);
+    let body =
+        format!(r#"{{"jsonrpc":"2.0","method":"noise","params":{{"{PRIVATE}":1,"{PRIVATE}":2}}}}"#);
+    world.shutdown_raw("p1", &body);
+
+    let run = world.fix("a.md", &[]);
+
+    assert_eq!(world.fix_requests("p1").len(), 1, "the fixer was answered");
+    assert_eq!(run.code(), Some(2), "{}", run.stderr());
+    assert_eq!(run.report()["summary"]["passed"], false);
+    assert!(
+        run.stderr().contains("plugin-protocol-violation"),
+        "{}",
+        run.stderr()
+    );
+    assert!(!run.stderr().contains(PRIVATE), "{}", run.stderr());
+    assert!(!run.stdout().contains(PRIVATE), "{}", run.stdout());
 }
 
 /// Holds the file descriptors that one client of the Unix socket `argv[1]` passes, until its

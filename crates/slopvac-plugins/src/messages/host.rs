@@ -885,6 +885,13 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-drain-incomplete")]
     #[text("its output was still being read when its shutdown ended, so not all of it was counted")]
     DrainIncomplete,
+    /// Output that breaks the protocol, named without its content because it can quote the
+    /// document.
+    #[code("plugins-host-output-withheld")]
+    #[text(
+        "its output breaks the protocol; the output is withheld because it can quote the document"
+    )]
+    OutputWithheld,
     /// The standard output volume cap was reached.
     #[code("plugins-host-stdout-cap")]
     #[text("standard output volume cap reached")]
