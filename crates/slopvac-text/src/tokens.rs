@@ -111,6 +111,17 @@ static MIXED_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
         r"[A-Za-z][A-Za-z0-9_]*\d[A-Za-z0-9_]*(?!\w)"
     ))
 });
+/// The patterns the count collapses, in this order, before it reads quoted spans. The sentence
+/// splitter reads quoted spans through the same collapse.
+pub(crate) fn collapsed_before_quotes() -> [&'static Regex; 5] {
+    [
+        &CODE_SPAN,
+        &URL_OR_PATH,
+        &FLAG_OR_ENV,
+        &IDENTIFIER,
+        &MIXED_IDENTIFIER,
+    ]
+}
 pub(crate) static QUOTED_SPAN: LazyLock<Regex> = LazyLock::new(|| {
     re(concat!(
         r#"(?<![\w'])"[^"\n]{1,200}"(?!\w)|"#,
@@ -207,16 +218,7 @@ pub fn tokens(text: &str) -> Result<Vec<String>, TextError> {
 }
 
 pub(crate) fn stepless_tokens(text: &str) -> Result<Vec<String>, TextError> {
-    let text = collapse(
-        text,
-        &[
-            &CODE_SPAN,
-            &URL_OR_PATH,
-            &FLAG_OR_ENV,
-            &IDENTIFIER,
-            &MIXED_IDENTIFIER,
-        ],
-    )?;
+    let text = collapse(text, &collapsed_before_quotes())?;
     let text = collapse(&text, &[&ABBREVIATION_NUMBER, &QUOTED_SPAN])?;
     let text = collapse_proper_names(&text)?;
     let text = collapse(&text, &[&PAREN_SPAN])?;

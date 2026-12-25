@@ -10,7 +10,8 @@ use crate::lexicon::INITIALISM_SENTENCE_OPENERS;
 use crate::pattern::{TextError, find_all, matches_start, re};
 use crate::pyrules::{is_digit, is_upper, py_isspace, py_lstrip, py_strip, regex_space};
 use crate::tokens::{
-    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, SENTINEL, URL_OR_PATH, WORDLIKE, count_words,
+    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, SENTINEL, URL_OR_PATH, WORDLIKE,
+    collapsed_before_quotes, count_words,
 };
 
 /// One sentence of a block of text.
@@ -98,17 +99,26 @@ fn is_closer(c: char) -> bool {
 
 fn protected_ranges(text: &str) -> Result<Vec<(usize, usize)>, TextError> {
     let mut ranges = Vec::new();
-    for pattern in [
-        &*CODE_SPAN,
-        &*QUOTED_SPAN,
-        &*PAREN_SPAN,
-        &*URL_OR_PATH,
-        &*IDENTIFIER,
-    ] {
+    for pattern in [&*CODE_SPAN, &*PAREN_SPAN, &*URL_OR_PATH, &*IDENTIFIER] {
         ranges.extend(find_all(pattern, text)?);
     }
+    ranges.extend(find_all(&QUOTED_SPAN, &blank_collapsed(text)?)?);
     ranges.sort_unstable();
     Ok(ranges)
+}
+
+/// `text` with the spans that `count_words` collapses before its quoted spans blanked to
+/// spaces of the same byte length, in the same order. A quote that closes next to such a
+/// span is then a quote here, as it is to the count, so no cut falls inside a quote the count
+/// sees as one.
+fn blank_collapsed(text: &str) -> Result<String, TextError> {
+    let mut masked = text.to_owned();
+    for pattern in collapsed_before_quotes() {
+        for (start, end) in find_all(pattern, &masked)? {
+            masked.replace_range(start..end, &" ".repeat(end - start));
+        }
+    }
+    Ok(masked)
 }
 
 /// Python's `re.match(r"([A-Z][a-z]*)\b", text)` against the closed-class opener list.
@@ -969,27 +979,15 @@ mod tests {
     }
 
     #[test]
-    fn a_quote_the_word_count_finds_across_a_code_span_cut_counts_one_word_more() {
-        // The count collapses `a1` before quoted spans, so it sees the quote `'a. \0'` that
-        // the splitter, reading the raw text, does not protect. The cut splits that quote.
-        assert_eq!(texts("'a. \0'a1"), ["'a.", "\0'a1"]);
-        assert_eq!(
-            (words("'a. \0'a1", true), words("'a. \0'a1", false)),
-            (3, 2)
-        );
-    }
-
-    #[test]
-    fn a_quote_the_word_count_pairs_differently_across_a_cut_is_a_known_mismatch() {
-        // Opener on, the last two quotes pair (3 words); off, the first two pair (4 words)
-        // (slopvac-8l4.5.62).
-        assert_eq!(
-            (
-                words("'a. \0'a1 a a'", true),
-                words("'a. \0'a1 a a'", false)
-            ),
-            (3, 4)
-        );
+    fn a_quote_the_word_count_finds_next_to_a_collapsed_span_is_not_cut() {
+        // The count collapses `a1` before quoted spans, so it sees the quote `'a. \0'`. The
+        // splitter reads quotes through the same collapse, so no cut falls inside it and the
+        // word total is the same with the code-span opener on or off (slopvac-8l4.5.62).
+        for text in ["'a. \0'a1", "'a. B'a1", "'a. \0'a1 a a'"] {
+            assert_eq!(words(text, true), words(text, false), "{text:?}");
+            assert_eq!(words(text, true), count_words(text).unwrap(), "{text:?}");
+        }
+        assert_eq!(texts("'a. \0'a1"), ["'a. \0'a1"]);
     }
 
     #[rstest::rstest]
