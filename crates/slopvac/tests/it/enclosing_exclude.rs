@@ -43,6 +43,17 @@ fn documents(report: &Value) -> Vec<String> {
     paths
 }
 
+/// The messages of the `input-excluded` notices of `report`.
+fn excluded_notices(report: &Value) -> Vec<String> {
+    report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["code"] == "input-excluded")
+        .map(|n| n["message"].as_str().unwrap().to_owned())
+        .collect()
+}
+
 fn linted(dir: &Path) -> Vec<String> {
     documents(&report(dir, "."))
 }
@@ -64,6 +75,16 @@ fn project(nested: &str) -> tempfile::TempDir {
     guard
 }
 
+/// Assert that `report`, of the named `shown`, linted nothing and names `sub/**` in its one
+/// `input-excluded` notice.
+fn assert_named_excluded(report: &Value, shown: &str) {
+    assert_eq!(documents(report), Vec::<String>::new());
+    let notices = excluded_notices(report);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains(shown), "{notices:?}");
+    assert!(notices[0].contains("`sub/**`"), "{notices:?}");
+}
+
 #[test]
 fn a_root_exclude_reaches_a_directory_with_its_own_config() {
     let dir = project("schema_version = 3\n");
@@ -74,4 +95,17 @@ fn a_root_exclude_reaches_a_directory_with_its_own_config() {
 fn a_nested_config_cannot_pull_back_what_the_root_excluded() {
     let dir = project("schema_version = 3\nexclude = [\"!e.md\"]\n");
     assert_eq!(linted(dir.path()), ["a.md"]);
+}
+
+/// A config between the root and a valid nested config that fails to load hides only its own
+/// `exclude`: the root's still reaches the nested config's files.
+#[test]
+fn a_root_exclude_reaches_past_a_malformed_config_between() {
+    let dir = project("schema_version = = 3\n");
+    let deep = dir.path().join("sub/deep");
+    fs::create_dir(&deep).unwrap();
+    fs::write(deep.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::write(deep.join("e.md"), "# E\n\nText here.\n").unwrap();
+    let named = report(dir.path(), "sub/deep/e.md");
+    assert_named_excluded(&named, "sub/deep/e.md");
 }

@@ -76,13 +76,48 @@ impl<'p> Discovery<'p> {
             return Ok(Some(Arc::clone(wrapped)));
         }
         // The `exclude` of every enclosing config reaches this config's files. An enclosing
-        // config that fails to load has no known `exclude`, so it adds none.
-        let wrapped = match self.enclosing(&path) {
-            Ok(Some(outer)) => Arc::new(config.as_ref().clone().with_enclosing(&outer)),
-            _ => config,
+        // config that fails to load has no known `exclude`, so it adds none, and the configs
+        // above it still add theirs.
+        let outer = self.enclosing_chain(&path);
+        let wrapped = if outer.is_empty() {
+            config
+        } else {
+            let mut wrapped = config.as_ref().clone();
+            for enclosing in &outer {
+                wrapped = wrapped.with_enclosing(enclosing);
+            }
+            Arc::new(wrapped)
         };
         lock(&self.enclosed).insert(path, Arc::clone(&wrapped));
         Ok(Some(wrapped))
+    }
+
+    /// The configs that enclose the config file at `nearest`, nearest first, each as loaded,
+    /// without the `exclude` of the configs above it. The walk goes up to the ceiling that the
+    /// walk to `nearest` ends at. A config that fails to load is left out and the walk goes on
+    /// above it; a 2.x config met on the way ends it.
+    fn enclosing_chain(&self, nearest: &Path) -> Vec<Arc<LoadedConfig>> {
+        let mut chain = Vec::new();
+        let mut current = nearest.to_path_buf();
+        loop {
+            let Some(dir) = current.parent() else {
+                break;
+            };
+            if self.is_ceiling(dir) {
+                break;
+            }
+            let Some(Ok(Some(next))) = dir.parent().map(|outer| self.find(outer)) else {
+                break;
+            };
+            let label = next
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            if let Ok(config) = self.load_cached(next.clone(), &label) {
+                chain.push(config);
+            }
+            current = next;
+        }
+        chain
     }
 
     /// The path of the config that applies to files in `dir`, found as [`Discovery::nearest`]
