@@ -342,22 +342,127 @@
     }
   },
   "prose-craft.link-text": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern flags link text made only of generic words.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern flags link text made only of generic words. The owner's rule review (2026-12-24, rule 176) sets the rule text.",
     "source_pattern_sha256": "08c6c23ba9537962355b331998d82b583bda14f45eac95b5bec3f13f042b244c",
-    "pattern": "\\[[^\\]\\w]*(?:(?:see|click|read|learn|find out|go to|visit|check|the|this|our|more|here|link|page|docs?|documentation|website|site|about|on|for|out|to|document)\\b[^\\]\\w]*)+\\]\\("
+    "pattern": "\\[[^\\]\\w]*(?:(?:see|click|read|learn|find out|go to|visit|check|the|this|our|more|here|link|page|docs?|documentation|website|site|about|on|for|out|to|document)\\b[^\\]\\w]*)+\\]\\(",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a link label that names no destination."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A screen reader can list a page's links on their own, so `here` becomes an entry with no destination. A scanning eye lands on link text first."
+      },
+      "message": {
+        "source_sha256": "829a74c95dd33042d5d6406ec726b3b94928f9226f0b4cba82cb8374f50722e2",
+        "value": "link text: {match} -- `here` tells a screen reader and a scanning eye nothing. Name the destination in the link text."
+      },
+      "examples": {
+        "source_sha256": "640f19f2b4ac027589659a37dd49ccd2eb8a27ad1b9b3a7dec994a7442bc29f7",
+        "value": [
+          {
+            "bad": "See [here](https://example.com/install).",
+            "good": "See the [installation guide](https://example.com/install)."
+          },
+          {
+            "bad": "[Click here](https://example.com/dl) to download.",
+            "good": "Download the [release archive](https://example.com/dl)."
+          },
+          {
+            "bad": "Read more at [this link](https://example.com/limits).",
+            "good": "Read the [rate-limit reference](https://example.com/limits)."
+          },
+          {
+            "bad": "For details, see [the docs](https://example.com/api).",
+            "good": "For details, see the [API reference](https://example.com/api)."
+          }
+        ]
+      }
+    }
   },
   "prose-craft.negative-requirement": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern keeps a clause boundary between the negation and its exception word.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern keeps a clause boundary between the negation and its exception word. The owner's rule review (2026-12-24, rule 178) sets the rule text.",
     "source_pattern_sha256": "9913e28dcfce89b630f30588629ce1ad109b4030c43459d245c79cbb2a4aba21",
-    "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|never|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)(?:(?!\\b(?:and|but|or|so|then|while)\\s+(?:(?:it|they|we|you|he|she|there)\\b|(?:the|a|an|this|that|these|those|each|every|its|their|our|your|my|his|her|no|all|any|some)\\s+(?:\\w+\\s+){0,2}?(?:(?:is|are|was|were|will|would|can|could|may|might|must|should|shall|does|do|did|has|have)\\b|\\w*[a-rt-z]\\s+\\w*[a-rt-z]s\\b)))[^.!?;:,\\n]){1,60}\\b(?:without|unless|until you)\\b"
+    "pattern": "(?:\\b(?:must\\s+not|shall\\s+not|may\\s+not|never|cannot|can't)\\b|(?:(?<![a-z,]\\s)|(?<=\\bbut\\s|\\band\\s|\\bthen\\s|\\balso\\s|\\balways\\s|\\bplease\\s))\\b(?:do\\s+not|don't)\\b)(?:(?!\\b(?:and|but|or|so|then|while)\\s+(?:(?:it|they|we|you|he|she|there)\\b|(?:the|a|an|this|that|these|those|each|every|its|their|our|your|my|his|her|no|all|any|some)\\s+(?:\\w+\\s+){0,2}?(?:(?:is|are|was|were|will|would|can|could|may|might|must|should|shall|does|do|did|has|have)\\b|\\w*[a-rt-z]\\s+\\w*[a-rt-z]s\\b)))[^.!?;:,\\n]){1,60}\\b(?:without|unless|until you)\\b",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a requirement written as a prohibition."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A requirement stated as a prohibition makes the reader invert it to find what to do, and a non-native reader may need more than one pass."
+      },
+      "message": {
+        "source_sha256": "0a0193dae14551f260c24ac9f72ccea1931e45ae15fbe20c93ce33507d1005a5",
+        "value": "negative requirement: {match} -- the reader must invert it to find what to do. State what is required."
+      },
+      "examples": {
+        "source_sha256": "0151e744e89979d1b3d736f8cdacb61ba0feac3216c1f5ec6a8eb80433937760",
+        "value": [
+          {
+            "bad": "You cannot deploy without a token.",
+            "good": "Deploying requires a token."
+          },
+          {
+            "bad": "Do not run the job unless the backup has finished.",
+            "good": "After the backup finishes, run the job."
+          },
+          {
+            "bad": "The API will not respond until you send a token.",
+            "good": "The API responds after you send a token."
+          },
+          {
+            "bad": "The loader does not start unless the lockfile exists.",
+            "good": "The loader starts when the lockfile exists."
+          }
+        ]
+      }
+    }
   },
   "prose-craft.politeness": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips \"thanks to\" and \"thank the\".",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips \"thanks to\" and \"thank the\". The owner's rule review (2026-12-24, rule 181) sets the rule text.",
     "source_pattern_sha256": "17e8dd00ab50069050b269e4513c752c7ec0779c246f2fac20206e19613fedce",
-    "pattern": "(?<![\\w-])please\\b|(?<!that\\s)(?<!which\\s)\\bthank(?:s| you)\\b(?!\\s+(?:to|the)\\b)|\\bkindly\\s+(?=\\w)|\\b(?:sorry|we(?:'re| are) sorry|apologies)\\b|\\bunfortunately\\b|\\bfeel free to\\b"
+    "pattern": "(?<![\\w-])please\\b|(?<!that\\s)(?<!which\\s)\\bthank(?:s| you)\\b(?!\\s+(?:to|the)\\b)|\\bkindly\\s+(?=\\w)|\\b(?:sorry|we(?:'re| are) sorry|apologies)\\b|\\bunfortunately\\b|\\bfeel free to\\b",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a courtesy word in an instruction."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`Please` in a procedure reads as doubt about whether the step is required."
+      },
+      "message": {
+        "source_sha256": "c9e0ad6048346114d4d38077f55378b55f091951e0dc6d6a39912e0cfd62f11b",
+        "value": "politeness: {match} -- a courtesy word reads as doubt about whether the step is required. State the step."
+      },
+      "examples": {
+        "source_sha256": "a0715c7923f762fabe58762220ecef3e8297529283590954c1518449042e6aa0",
+        "value": [
+          {
+            "bad": "Please run the migration first.",
+            "good": "Run the migration first."
+          },
+          {
+            "bad": "Kindly restart the loader.",
+            "good": "Restart the loader."
+          },
+          {
+            "bad": "Unfortunately, the loader rejects globs.",
+            "good": "The loader rejects globs."
+          },
+          {
+            "bad": "Feel free to edit the config.",
+            "good": "To use a different port, edit the config."
+          }
+        ]
+      }
+    }
   },
   "prose-craft.versions": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"higher\" and \"lower\" alone, since they compare numbers.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule leaves \"higher\" and \"lower\" alone, since they compare numbers. The owner's rule review (2026-12-24, rule 188) sets the rule text.",
     "match_fields": {
       "substitutions": {
         "source_sha256": "f713e10f30c8fe9f5c8359ce4c2a04eeab07526ca56eeea5b3738d475fecf3a4",
@@ -375,15 +480,38 @@
         "value": [
           {
             "bad": "Python 3.2 and newer",
-            "good": "Python 3.2 and later",
-            "note": "\"higher\" and \"lower\" compare two numbers (\"a lower version replaces nothing\"), so the rule leaves them alone."
+            "good": "Python 3.2 and later"
+          },
+          {
+            "bad": "version 1.4 or older",
+            "good": "version 1.4 and earlier"
+          },
+          {
+            "bad": "Use newer versions of the loader.",
+            "good": "Use a later version of the loader."
+          },
+          {
+            "bad": "Node 18 or newer is required.",
+            "good": "Node 18 and later is required."
           }
         ]
+      },
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a version range written with higher, lower, newer or older."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order."
+      },
+      "message": {
+        "source_sha256": "948c6c5b8b5fcb3fa3790cee0eb03c2257aa65e9c51d08aa542756efaf17383f",
+        "value": "version comparison: {match} -- versions do not sort as numbers, so state the order. Use \"{replacement}\"."
       }
     }
   },
   "prose-craft.wordiness": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule rewrites \"whether or not\" only after a verb that takes a whether clause.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule rewrites \"whether or not\" only after a verb that takes a whether clause. The owner's rule review (2026-12-24, rule 189) sets the rule text.",
     "match_fields": {
       "substitutions": {
         "source_sha256": "4f2fe83868d51c997a137210eaab0bfc9dd8fdc2c74a9e680aac4fbb92ebfff5",
@@ -502,10 +630,45 @@
           "(?<=decide |decides |decided |check |checks |checked |know |knows |ask |asks |asked |determine |determines |determined |wonder |wonders |wondered )whether or not": "whether"
         }
       }
+    },
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a long phrase that a short word replaces."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The long phrase says what the short word says, so the reader spends words for no meaning."
+      },
+      "message": {
+        "source_sha256": "ff184b5bbfefafb808601315e7a4436dc5a4b0809f9044586ae09df442bec8f3",
+        "value": "wordy: {match} -- the short word carries the same meaning. Use \"{replacement}\"."
+      },
+      "examples": {
+        "source_sha256": "793710597c38bb771bbcd24a8e964d9895280759f5645a5dc47051a0e133729c",
+        "value": [
+          {
+            "bad": "Run the check in order to validate the lockfile.",
+            "good": "Run the check to validate the lockfile."
+          },
+          {
+            "bad": "Utilize the loader to read the manifest.",
+            "good": "Use the loader to read the manifest."
+          },
+          {
+            "bad": "The cache is cold at this point in time.",
+            "good": "The cache is cold now."
+          },
+          {
+            "bad": "The build failed due to the fact that the cache expired.",
+            "good": "The build failed because the cache expired."
+          }
+        ]
+      }
     }
   },
   "prose-craft.plural-abbreviation": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern tells a possessive from a plural by the word that follows.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern tells a possessive from a plural by the word that follows. The owner's rule review (2026-12-24, rule 190) sets the rule text.",
     "source_pattern_sha256": "3216201f6115afc76ad3cdd9ffe12f7f6d847f683a147212da23a6d7e41dccbf",
     "pattern": "(?:(?:(?<=\\b(?i:both)\\s)|(?<=\\b(?i:all)\\s)|(?<=\\b(?i:these)\\s)|(?<=\\b(?i:those)\\s)|(?<=\\b(?i:many)\\s)|(?<=\\b(?i:several)\\s)|(?<=\\b(?i:few)\\s)|(?<=\\b(?i:two)\\s)|(?<=\\b(?i:three)\\s)|(?<=\\b(?i:four)\\s)|(?<=\\b(?i:five)\\s)|(?<=\\b(?i:six)\\s)|(?<=\\b(?i:seven)\\s)|(?<=\\b(?i:eight)\\s)|(?<=\\b(?i:nine)\\s)|(?<=\\b(?i:ten)\\s)|(?<=\\b(?i:multiple)\\s)|(?<=\\b(?i:various)\\s))\\b[A-Z]{2,}'s(?!\\s+[a-z]*[a-rt-z]s\\b)|\\b[A-Z]{2,}'s(?!\\s+(?!(?:and|or|but|are|were|have|had|do|did|can|will|may|must|should|that|which|who|in|on|of|for|to|with|from|as|at|by|than)\\b)[A-Za-z`\\x00]))",
     "source_note_sha256": "4cef87c546bffd44a43b2fdef952fea269da2612c3f76b640bfc0685d8089a0a",
@@ -515,11 +678,30 @@
         "source_sha256": "5a9c58d72894b83ddada130fcae97fd1342c1cd3c9cbf2eccbd7e119130d5933",
         "value": [
           {
-            "bad": "three API's",
-            "good": "three APIs",
-            "note": "\"the API's rate limit\" and \"the SDK's native module\" are correct possessives and do not fire: a word that is not a conjunction, a preposition or an auxiliary after the `'s` reads as the noun it owns."
+            "bad": "Send three API's to the gateway.",
+            "good": "Send three APIs to the gateway."
+          },
+          {
+            "bad": "Two PR's merged after review.",
+            "good": "Two PRs merged after review."
+          },
+          {
+            "bad": "Reviewers approved the PR's.",
+            "good": "Reviewers approved the PRs."
           }
         ]
+      },
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an apostrophe in a plural initialism."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "An apostrophe in a plural initialism (`API's`) reads as a possessive, and the reader looks for the thing the API owns."
+      },
+      "message": {
+        "source_sha256": "978174a1ea0d3c8ee2957a20bb717b33768ec4264250d159b9182d05c0b1df34",
+        "value": "plural initialism: {match} -- the apostrophe reads as a possessive. Drop it."
       }
     }
   },
@@ -1272,9 +1454,44 @@
     "pattern": "\\b(under construction|work[- ]in[- ]progress|WIP|coming soon|Draft(?!\\s+(?-i:a|an|the|your)\\b)|being (specified|designed|implemented|built)|not yet (implemented|supported|available)|will (eventually|later|soon)\\b|to be (implemented|defined|determined)|TBD|TODO|for now|at the moment|currently(?! (running|active|open|connected|executing|loaded|mounted))|as of (now|writing|today)|planned(?!(?:(?<=^planned)|(?<=\\nplanned)|(?<=[.!?:]\\splanned)|(?<=[-*+]\\splanned))\\s+for\\s+v?\\d+(?:\\.\\d+)*\\s*:)( for)?|on the roadmap|in (a )?future (release|version)|stay tuned)\\b"
   },
   "prose-craft.hyphens": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a word that ends in -ly but is not an adverb (\"family-owned\", \"supply-side\", \"early-stage\", slopvac-sc49.8, rule 174).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a word that ends in -ly but is not an adverb (\"family-owned\", \"supply-side\", \"early-stage\", slopvac-sc49.8, rule 174). The owner's rule review (2026-12-24, rule 174) sets the rule text.",
     "source_pattern_sha256": "0069440f07366f0e452d404e8e2e4ba02f64b5bd5223c361018afdb5deeeef7b",
-    "pattern": "\\b(?!(?i:family|supply|early|only|daily|weekly|monthly|quarterly|yearly|hourly|nightly|friendly|holy|ugly|reply|apply|rely|ally|fly|assembly|anomaly|poly|july|italy|elderly|costly|deadly|lively|lonely|lovely|orderly|timely|curly|silly|jelly|belly|bully|rally|lily|homely|likely|unlikely|unruly|worldly)-)[^\\s-]+ly-\\w+\\b"
+    "pattern": "\\b(?!(?i:family|supply|early|only|daily|weekly|monthly|quarterly|yearly|hourly|nightly|friendly|holy|ugly|reply|apply|rely|ally|fly|assembly|anomaly|poly|july|italy|elderly|costly|deadly|lively|lonely|lovely|orderly|timely|curly|silly|jelly|belly|bully|rally|lily|homely|likely|unlikely|unruly|worldly)-)[^\\s-]+ly-\\w+\\b",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a hyphen after an `-ly` adverb."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "An `-ly` adverb can only modify the word after it, so a hyphen there adds nothing."
+      },
+      "message": {
+        "source_sha256": "38487f530b8fa7200f220aac627e40037ef7a6bbe67d8973095cc84e4487dac2",
+        "value": "adverb hyphen: {match} -- an -ly adverb can only modify the next word, so the hyphen adds nothing. Delete it."
+      },
+      "examples": {
+        "source_sha256": "bdd023a32861c5a23ec181742af338816b6f34e4acaf395acd5d0bf9622fa5fd",
+        "value": [
+          {
+            "bad": "a newly-added flag",
+            "good": "a newly added flag"
+          },
+          {
+            "bad": "The cluster is highly-available.",
+            "good": "The cluster is highly available."
+          },
+          {
+            "bad": "Use the fully-qualified name.",
+            "good": "Use the fully qualified name."
+          },
+          {
+            "bad": "an easily-missed step",
+            "good": "a step that is easy to miss"
+          }
+        ]
+      }
+    }
   },
   "ai-tells-formatting.emoji-list-markers": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also reads a numbered list marker of ASCII digits (\"1. 🚀 Install\", slopvac-sc49.8, rule 163); the rule skips code blocks, because a raw line in fenced or indented output is literal text, not a Markdown list (\"1. 🚀 Install\" in a `text` fence; PR #1720 review). The owner's rule review (2026-12-24, rule 163) sets the rule text.",
@@ -1323,9 +1540,44 @@
     }
   },
   "prose-craft.future-tense": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern reads a sentence-initial contraction (\"You'll need a token.\", slopvac-sc49.8, rule 172).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern reads a sentence-initial contraction (\"You'll need a token.\", slopvac-sc49.8, rule 172). The owner's rule review (2026-12-24, rule 172) sets the rule text.",
     "source_pattern_sha256": "73e64a4d140bc14d461e93fdffbb186664f1c171abd4e0359d832fad5f5c49cd",
-    "pattern": "\\b(?=(?:will|shall)\\s)(?!(?:(?<=\\bthat\\s{1,3})|(?<=\\b(?:which|where|when|what)(?:\\s{1,3}[\\w-]{1,40}){0,2}\\s{1,3}))(?:will|shall)\\s+(?:not\\s+)?be\\b)(?:will|shall)\\s+(?:not\\s+)?(?=[a-z])|\\b(?:[Ww]e|[Ii]t|[Tt]his|[Tt]hat|[Yy]ou|[Tt]hey)'ll\\b|\\b(?:is|are) going to\\s+(?=[a-z])"
+    "pattern": "\\b(?=(?:will|shall)\\s)(?!(?:(?<=\\bthat\\s{1,3})|(?<=\\b(?:which|where|when|what)(?:\\s{1,3}[\\w-]{1,40}){0,2}\\s{1,3}))(?:will|shall)\\s+(?:not\\s+)?be\\b)(?:will|shall)\\s+(?:not\\s+)?(?=[a-z])|\\b(?:[Ww]e|[Ii]t|[Tt]his|[Tt]hat|[Yy]ou|[Tt]hey)'ll\\b|\\b(?:is|are) going to\\s+(?=[a-z])",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a verb in the future tense."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A doc describes what the artifact does now. `Will` also hides the roadmap case: `the flag will support globs` reads as documentation and is a promise."
+      },
+      "message": {
+        "source_sha256": "edba0d9af0f818d4b4974857f33d8a55777cd03d46b7f3c3e3976a677ca5d6f1",
+        "value": "future tense: {match} -- a future verb can read as a promise. Describe what it does now."
+      },
+      "examples": {
+        "source_sha256": "af90765b2643f3cf9bd6136d1916652dc7eea300627cb00e75fb41cefb30c9f2",
+        "value": [
+          {
+            "bad": "The loader will retry twice.",
+            "good": "The loader retries twice."
+          },
+          {
+            "bad": "The flag will be removed.",
+            "good": "Version 4.0 removes the flag."
+          },
+          {
+            "bad": "Clicking Save will store the file.",
+            "good": "Save stores the file."
+          },
+          {
+            "bad": "First, you'll need a token.",
+            "good": "First, get a token."
+          }
+        ]
+      }
+    }
   },
   "ste-descriptive.paragraph-without-related-information": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 4) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -6311,6 +6563,564 @@
           {
             "bad": "$ cargo build --release",
             "good": "cargo build --release"
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.conflict-markers": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 168) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a leftover merge conflict marker."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A merge conflict marker is a broken file, and the rendered view can hide it."
+      },
+      "message": {
+        "source_sha256": "2e974d1dcd6bac7b6c0e892f4b5e22fe3f387d8515b72f971e162bba4929bd01",
+        "value": "merge conflict marker: {match} -- a conflict marker is a broken file, and the rendered view can hide it. Resolve the conflict."
+      },
+      "examples": {
+        "source_sha256": "73d060f50ad085c90009149e90820b0b55558bca6df05dbccb4b9139236dd4a0",
+        "value": [
+          {
+            "bad": "<<<<<<< HEAD",
+            "good": "The loader reads the lockfile."
+          },
+          {
+            "bad": "The loader retries twice. / =======",
+            "good": "The loader retries twice."
+          },
+          {
+            "bad": "<<<<<<< HEAD / Retry limit: 3 / ======= / Retry limit: 5 / >>>>>>> feature/retries",
+            "good": "Retry limit: 5"
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.dead-opener": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 169) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence that opens with filler before the real subject."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`There is` and `It is important to note that` push the real subject back. The reader reads filler before the sentence starts."
+      },
+      "message": {
+        "source_sha256": "82fa9c5b10a38fe7ac45ca141fa2b6f49bc842e120b27178dc890efe92eb0577",
+        "value": "dead opener: {match} -- the reader reads filler before the subject. Start with the real subject."
+      },
+      "examples": {
+        "source_sha256": "22a34bd25c20c414269fd845c22f3eb6acdbe2e5f0d66f679573bd52de63325b",
+        "value": [
+          {
+            "bad": "There is a flag that controls this.",
+            "good": "The `--strict` flag controls this."
+          },
+          {
+            "bad": "It is important to note that the loader retries.",
+            "good": "The loader retries."
+          },
+          {
+            "bad": "There are three workers that read the queue.",
+            "good": "Three workers read the queue."
+          },
+          {
+            "bad": "There was a retry loop that hid the error.",
+            "good": "A retry loop hid the error."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.directional-ref": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 170) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a reference by position instead of by name."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`Above` and `below` break when the page reflows, when a screen reader lists it, or when one section is read alone from search. WCAG 2.2 SC 1.3.3 names this. A name or a link survives."
+      },
+      "message": {
+        "source_sha256": "e33a333b0f1b44af1189b565f478abceaa1fa61371a1f02c76f82efb730fccac",
+        "value": "directional reference: {match} -- position breaks for screen readers and on reflow. Use \"{replacement}\", or link the heading by name."
+      },
+      "examples": {
+        "source_sha256": "3c9449dcfb566c724d6a383ccd3f54054a628d5a9c14898e5ac7dde94d1dedeb",
+        "value": [
+          {
+            "bad": "See the table below.",
+            "good": "See the Rule tiers table."
+          },
+          {
+            "bad": "As shown above, set the token.",
+            "good": "Set the token (see Authentication)."
+          },
+          {
+            "bad": "Use the button on the right.",
+            "good": "Select Save."
+          },
+          {
+            "bad": "The options listed below are required.",
+            "good": "The options in the Required settings section are required."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.first-person-plural": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 171) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags first-person plural voice in documentation."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "In product documentation `we` hides which artifact or team acts. The reader cannot tell whether the tool does it or a person does."
+      },
+      "message": {
+        "source_sha256": "7e23e5afdc595d42e758a0d9fc72dac6678b0a91e44f4b8e850aca70b2e5cf6c",
+        "value": "first-person plural: {match} -- the reader cannot tell whether the tool or a person acts. Name the artifact."
+      },
+      "examples": {
+        "source_sha256": "c190120ba38fbb04824b82b48f47a7e4bae762a79182d55b7d5d8b5b64e8df7d",
+        "value": [
+          {
+            "bad": "We read one config file.",
+            "good": "slopvac reads one config file."
+          },
+          {
+            "bad": "We retry failed requests twice.",
+            "good": "The client retries failed requests twice."
+          },
+          {
+            "bad": "Let's configure the loader.",
+            "good": "Configure the loader."
+          },
+          {
+            "bad": "Our parser reads JSON only.",
+            "good": "The parser reads JSON only."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.gerund-heading": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 173) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a task heading written as a gerund."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A task heading in the imperative (`Install the plugin`) tells the reader the action. A gerund reads as a topic and breaks the pattern the other task headings set."
+      },
+      "message": {
+        "source_sha256": "b06300546c9f220497f6e9e4e20f0fab692c8aea8bdbcaeef47dc3824ec5555f",
+        "value": "gerund heading: {match} -- a gerund reads as a topic. Name the task with the imperative."
+      },
+      "examples": {
+        "source_sha256": "3800590ec01dd66a86d6374029cf09fc0496de2dc03fce1d1091611991f34798",
+        "value": [
+          {
+            "bad": "## Installing the plugin",
+            "good": "## Install the plugin"
+          },
+          {
+            "bad": "## Configuring the retry limit",
+            "good": "## Configure the retry limit"
+          },
+          {
+            "bad": "## Upgrading your cluster",
+            "good": "## Upgrade your cluster"
+          },
+          {
+            "bad": "## Writing a custom rule",
+            "good": "## Write a custom rule"
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.latinisms": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 175) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a Latin abbreviation or word."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`E.g.` and `i.e.` are often swapped for each other, and a screen reader reads them letter by letter. `Etc.` means the writer stopped a list."
+      },
+      "message": {
+        "source_sha256": "f88d165c2b3818fcec4046a9d9f765a822c48d4eac8b19eceb9c3e3374c8ea5b",
+        "value": "Latin abbreviation: {match} -- the two are often confused and screen readers spell them out. Use \"{replacement}\"."
+      },
+      "examples": {
+        "source_sha256": "9766a769d9f77c8b039af68e8785e0215b128b098525c5005e409363b305500d",
+        "value": [
+          {
+            "bad": "Pass a glob, e.g. `*.md`.",
+            "good": "Pass a glob, for example `*.md`."
+          },
+          {
+            "bad": "Use the default region, i.e. the one in your profile.",
+            "good": "Use the default region, which is the one in your profile."
+          },
+          {
+            "bad": "Set the timeout, retries, etc.",
+            "good": "Set the timeout and the retry count."
+          },
+          {
+            "bad": "Send the report via SSH.",
+            "good": "Send the report using SSH."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.misnomer": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 177) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an initialism followed by a word it already contains."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The initialism already contains the trailing word, so `API interface` says interface twice."
+      },
+      "message": {
+        "source_sha256": "573ed33b1c82ef14a992b62db5ff1fe852259ea18e58ea048c1523a73331f195",
+        "value": "misnomer: {match} -- the initialism already contains that word. Delete the trailing noun."
+      },
+      "examples": {
+        "source_sha256": "e8088eb0f9d88d2bd843f418ae0b212c3dc3d0a28700ca52bbb8468fe73909eb",
+        "value": [
+          {
+            "bad": "the API interface",
+            "good": "the API"
+          },
+          {
+            "bad": "Enter your PIN number.",
+            "good": "Enter your PIN."
+          },
+          {
+            "bad": "Send it over the HTTP protocol.",
+            "good": "Send it over HTTP."
+          },
+          {
+            "bad": "The VM machine has 8 GB of RAM memory.",
+            "good": "The VM has 8 GB of RAM."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.optional-plural": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 179) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a plural written as an option."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`File(s)` makes the reader resolve the parenthetical, and the answer never matters. It also breaks search and translation."
+      },
+      "message": {
+        "source_sha256": "37236e23059455e8cd9c09f7154c38f003aec5e6b6614864f894f33e49cdfdb9",
+        "value": "optional plural: {match} -- the reader resolves a choice that never matters. Use the plural."
+      },
+      "examples": {
+        "source_sha256": "4506bc44fdf7ae734daa542d7f535b0da1a403e76db16b092dd8dff6e878c4af",
+        "value": [
+          {
+            "bad": "Select the file(s).",
+            "good": "Select the files."
+          },
+          {
+            "bad": "Enter the host name(s).",
+            "good": "Enter one or more host names."
+          },
+          {
+            "bad": "The match(es) appear in red.",
+            "good": "Matches appear in red."
+          },
+          {
+            "bad": "Remove the unused plugin(s).",
+            "good": "Remove each unused plugin."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.ordinals": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 180) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an ordinal adverb or a numeral ordinal."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`Firstly` adds `-ly` to a word that is already the ordinal, and `1st` reads like a date fragment in running prose. A list marker can carry the order."
+      },
+      "message": {
+        "source_sha256": "d92911aead48f3f59a1df1720c778adb2fa51853ba932cd48b2a5ff994280e25",
+        "value": "ordinal: {match} -- the ordinal adds a suffix or reads as a date. Use first, or let the list carry the order."
+      },
+      "examples": {
+        "source_sha256": "05f7f9a688aee9d888a6eb268b23caa304a7ffd4053abc5e9c5bdf69997cf62d",
+        "value": [
+          {
+            "bad": "Firstly, install the plugin.",
+            "good": "Install the plugin."
+          },
+          {
+            "bad": "The 1st step is to log in.",
+            "good": "First, log in."
+          },
+          {
+            "bad": "Secondly, set the token.",
+            "good": "Next, set the token."
+          },
+          {
+            "bad": "The 5th retry fails.",
+            "good": "The fifth retry fails."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.redundancy": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 182) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a phrase whose second word repeats the first."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The repeated half says what the other half already says."
+      },
+      "message": {
+        "source_sha256": "3a436b90f75ab14b0ffeeb90d44c6234cf172165453cfa355e3287a59e93f514",
+        "value": "redundant: {match} -- one half repeats what the other half says. Delete the repeated half."
+      },
+      "examples": {
+        "source_sha256": "ec10e20a3ed7b5eef4ae4b91432877c02a32f07bb6eaefaa1302f16c9dcdc0ad",
+        "value": [
+          {
+            "bad": "Merge together the two branches.",
+            "good": "Merge the two branches."
+          },
+          {
+            "bad": "Explain the reason why the build fails.",
+            "good": "Explain why the build fails."
+          },
+          {
+            "bad": "The end result is a single file.",
+            "good": "The result is a single file."
+          },
+          {
+            "bad": "It is absolutely essential to rotate the keys.",
+            "good": "Rotate the keys."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.relative-date": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 183) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a date word that is right only on the day it is written."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`Recently` and `last month` are right on the day they are written and wrong every day after. The doc does not carry its own write date, so a later reader cannot resolve them."
+      },
+      "message": {
+        "source_sha256": "dc45abd4e4d2e0452f548e3fddf626ed193b37c8d6afd7a4af75d04196bfa785",
+        "value": "relative date: {match} -- it goes wrong the day after it is written. Give the absolute date or version."
+      },
+      "examples": {
+        "source_sha256": "217fec91858355eecfc8a95254e6e4210d59dd39e4e1ce8ddb0c58ab50a77bf9",
+        "value": [
+          {
+            "bad": "The flag was added recently.",
+            "good": "Version 3.1.0 added the flag."
+          },
+          {
+            "bad": "Last month the service moved to the new API.",
+            "good": "In March 2026 the service moved to the v2 API."
+          },
+          {
+            "bad": "This changed two months ago.",
+            "good": "This changed in March 2026."
+          },
+          {
+            "bad": "Next sprint the loader gets retries.",
+            "good": "The loader gets retries in sprint 42."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.self-reference": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 184) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence that announces its own section."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A clause that names the section repeats the heading and delays the first fact."
+      },
+      "message": {
+        "source_sha256": "0365234487dde50fe1f54a4f2301c2bb24d6fdda76c8bd09a8d01c32bd02b7ed",
+        "value": "self-reference: {match} -- the heading already says this. Start with the first new fact."
+      },
+      "examples": {
+        "source_sha256": "bd6dcd92d91d535c87f6e71ca304b30ed8862e40a03c9240bc188811e77ba3a4",
+        "value": [
+          {
+            "bad": "This section explains the loader.",
+            "good": "The loader resolves every path in the manifest."
+          },
+          {
+            "bad": "The following section lists the flags.",
+            "good": "The flags are `--strict` and `--quiet`."
+          },
+          {
+            "bad": "In the sections that follow, we cover retries.",
+            "good": "Retries stop after three attempts."
+          },
+          {
+            "bad": "This chapter covers installation.",
+            "good": "Install the plugin with the package manager."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.sentence-length": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 185) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence of more than 34 words."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Past 34 words the reader holds too many clauses at once, and a sentence this long often holds two sentences or a list. The cap sits above Microsoft's 30 and Red Hat's 32, chosen by measurement."
+      },
+      "message": {
+        "source_sha256": "b62565963b95c0bfa8bcff1b5971fda37ae21ffface160722a7053e56e3be131",
+        "value": "sentence of {match} words, over 34 -- the reader holds too many clauses at once. Split it, or turn the series into a list."
+      },
+      "examples": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "bad": "The loader reads the lockfile, the manifest, the workspace config, the user config, the environment variables, the command line flags and the cache index, and then it merges all seven sources into a single settings object before it starts.",
+            "good": "The loader merges seven sources into one settings object: / - the lockfile / - the manifest / - the workspace config / - the user config / - the environment variables / - the flags / - the cache index"
+          },
+          {
+            "bad": "Every request must carry a signed token that the gateway checks against the key store before it forwards the call, except for the health endpoint, which any caller may reach without a token because the load balancer polls it every few seconds.",
+            "good": "Every request must carry a signed token. The gateway checks it against the key store before it forwards the call. The health endpoint needs no token, because the load balancer polls it."
+          },
+          {
+            "bad": "The cache, which the loader fills during the first run and which, as the design notes explain at some length, stores the hash of every manifest it reads, speeds up each later run by skipping the hashing step entirely.",
+            "good": "The cache stores the hash of every manifest the loader reads, so each later run skips the hashing step."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.spacing": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 186) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence break with no space or with two spaces."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "No space after a period is a paste artifact, and two spaces are a typewriter habit. Both show in the source and diff, and the zero-space form can break sentence splitting."
+      },
+      "message": {
+        "source_sha256": "c7f40cc3efb82184a0087edad62b80ff8bb5dbc8cfa9fd1434d4772b3526ac09",
+        "value": "sentence spacing: {match} -- a paste or typewriter artifact that can break sentence splitting. Use exactly one space."
+      },
+      "examples": {
+        "source_sha256": "4fb0142e3ebda70f7e5da26fde5277fe83876a377dcc96e4f6a1e460411d4fcc",
+        "value": [
+          {
+            "bad": "The loader retries.Twice.",
+            "good": "The loader retries. Twice."
+          },
+          {
+            "bad": "Run the job.  Then check the log.",
+            "good": "Run the job. Then check the log."
+          },
+          {
+            "bad": "Set the token.Then run the loader.",
+            "good": "Set the token. Then run the loader."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.unclear-antecedent": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 187) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a demonstrative that points at nothing named."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`This is why` makes the reader guess what `this` points at."
+      },
+      "message": {
+        "source_sha256": "0dc1746df9330241d70dd7573661bf5c7214f616d6c8fa625227a9e10801545a",
+        "value": "unclear antecedent: {match} -- the reader must guess what it points at. Add the noun after it."
+      },
+      "examples": {
+        "source_sha256": "b652d9fd9ef0a4dfcd3af72440dc58ad6e31f3a5dd2c5f600356fbbbb198e691",
+        "value": [
+          {
+            "bad": "This is why it fails.",
+            "good": "This lookahead is why it fails."
+          },
+          {
+            "bad": "That means the cache is stale.",
+            "good": "A changed lockfile means that the cache is stale."
+          },
+          {
+            "bad": "These are the defaults.",
+            "good": "The retry limit and the timeout are the defaults."
+          },
+          {
+            "bad": "Those cause the delay.",
+            "good": "The two migrations cause the delay."
           }
         ]
       }

@@ -743,6 +743,54 @@ FIX_OVERRIDES = {
         "Show the command alone; name the shell in the fence's language tag if it matters.",
         "Show the command alone. Name the shell in the fence's language tag if it matters.",
     ),
+    "prose-craft.dead-opener": (
+        "Move the real subject into the subject slot.",
+        "Move the real subject into the subject slot and delete the opener.",
+    ),
+    "prose-craft.directional-ref": (
+        "Name or link the target section, table, or element.",
+        "Name or link the target section, table or element.",
+    ),
+    "prose-craft.first-person-plural": (
+        "Put the artifact in the subject slot.",
+        "Put the artifact in the subject slot. In a commit, a decision record or CONTRIBUTING, `we` is correct voice.",
+    ),
+    "prose-craft.future-tense": (
+        "Put the verb in the present tense.",
+        "Put the verb in the present tense. If the behavior does not exist yet, move it to the roadmap with its target.",
+    ),
+    "prose-craft.gerund-heading": (
+        "Rewrite the heading in the imperative.",
+        "Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.",
+    ),
+    "prose-craft.latinisms": (
+        "Write the English phrase.",
+        "Write the English phrase. For `etc.`, finish the list or delete the tail.",
+    ),
+    "prose-craft.negative-requirement": (
+        "Invert the sentence to state the requirement.",
+        "Invert the sentence to state the requirement. A spec may state a constraint negatively on purpose.",
+    ),
+    "prose-craft.ordinals": (
+        "Use \"first\", or drop the ordinal and let the list marker carry it.",
+        "Use `first`, or drop the ordinal and let a numbered list carry the order.",
+    ),
+    "prose-craft.sentence-length": (
+        "Split the sentence, or turn the enumeration into a list.",
+        "Find what makes the sentence long. A series becomes a list, a second idea gets its own sentence, and a parenthetical aside may go.",
+    ),
+    "prose-craft.spacing": (
+        "Use exactly one space.",
+        "Use exactly one space after the period.",
+    ),
+    "prose-craft.versions": (
+        "Use \"and later\" or \"and earlier\".",
+        "Use `and later` or `and earlier`.",
+    ),
+    "prose-craft.wordiness": (
+        "Substitute the short word.",
+        "Use the short word.",
+    ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note

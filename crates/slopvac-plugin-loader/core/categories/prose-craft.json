@@ -211,7 +211,9 @@
     {
       "id": "conflict-markers",
       "name": "Resolve the merge conflict",
-      "message": "merge conflict marker: {match} -- resolve the conflict",
+      "message": "merge conflict marker: {match} -- a conflict marker is a broken file, and the rendered view can hide it. Resolve the conflict.",
+      "what": "Flags a leftover merge conflict marker.",
+      "why": "A merge conflict marker is a broken file, and the rendered view can hide it.",
       "severity": "error",
       "scope": "raw",
       "match": {
@@ -223,6 +225,14 @@
         {
           "bad": "<<<<<<< HEAD",
           "good": "The loader reads the lockfile."
+        },
+        {
+          "bad": "The loader retries twice. / =======",
+          "good": "The loader retries twice."
+        },
+        {
+          "bad": "<<<<<<< HEAD / Retry limit: 3 / ======= / Retry limit: 5 / >>>>>>> feature/retries",
+          "good": "Retry limit: 5"
         }
       ],
       "fix": "Resolve the conflict and delete the markers.",
@@ -237,7 +247,9 @@
     {
       "id": "dead-opener",
       "name": "Start the sentence with its real subject",
-      "message": "dead opener: {match} -- start the sentence with its real subject",
+      "message": "dead opener: {match} -- the reader reads filler before the subject. Start with the real subject.",
+      "what": "Flags a sentence that opens with filler before the real subject.",
+      "why": "`There is` and `It is important to note that` push the real subject back. The reader reads filler before the sentence starts.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -252,10 +264,18 @@
         },
         {
           "bad": "It is important to note that the loader retries.",
-          "good": "The loader retries twice."
+          "good": "The loader retries."
+        },
+        {
+          "bad": "There are three workers that read the queue.",
+          "good": "Three workers read the queue."
+        },
+        {
+          "bad": "There was a retry loop that hid the error.",
+          "good": "A retry loop hid the error."
         }
       ],
-      "fix": "Move the real subject into the subject slot.",
+      "fix": "Move the real subject into the subject slot and delete the opener.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -267,7 +287,9 @@
     {
       "id": "directional-ref",
       "name": "Link the heading by name instead of by position",
-      "message": "directional reference: use '{replacement}' instead of '{match}', or link the heading by name",
+      "message": "directional reference: {match} -- position breaks for screen readers and on reflow. Use \"{replacement}\", or link the heading by name.",
+      "what": "Flags a reference by position instead of by name.",
+      "why": "`Above` and `below` break when the page reflows, when a screen reader lists it, or when one section is read alone from search. WCAG 2.2 SC 1.3.3 names this. A name or a link survives.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -299,9 +321,21 @@
         {
           "bad": "See the table below.",
           "good": "See the Rule tiers table."
+        },
+        {
+          "bad": "As shown above, set the token.",
+          "good": "Set the token (see Authentication)."
+        },
+        {
+          "bad": "Use the button on the right.",
+          "good": "Select Save."
+        },
+        {
+          "bad": "The options listed below are required.",
+          "good": "The options in the Required settings section are required."
         }
       ],
-      "fix": "Name or link the target section, table, or element.",
+      "fix": "Name or link the target section, table or element.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -313,7 +347,9 @@
     {
       "id": "first-person-plural",
       "name": "Name the artifact, not the vendor",
-      "message": "first-person plural: {match} -- name the artifact instead of the vendor",
+      "message": "first-person plural: {match} -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+      "what": "Flags first-person plural voice in documentation.",
+      "why": "In product documentation `we` hides which artifact or team acts. The reader cannot tell whether the tool does it or a person does.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -331,9 +367,21 @@
         {
           "bad": "We read one config file.",
           "good": "slopvac reads one config file."
+        },
+        {
+          "bad": "We retry failed requests twice.",
+          "good": "The client retries failed requests twice."
+        },
+        {
+          "bad": "Let's configure the loader.",
+          "good": "Configure the loader."
+        },
+        {
+          "bad": "Our parser reads JSON only.",
+          "good": "The parser reads JSON only."
         }
       ],
-      "fix": "Put the artifact in the subject slot.",
+      "fix": "Put the artifact in the subject slot. In a commit, a decision record or CONTRIBUTING, `we` is correct voice.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -345,7 +393,9 @@
     {
       "id": "future-tense",
       "name": "Describe what it does now",
-      "message": "future tense: {match} -- describe what it does now",
+      "message": "future tense: {match} -- a future verb can read as a promise. Describe what it does now.",
+      "what": "Flags a verb in the future tense.",
+      "why": "A doc describes what the artifact does now. `Will` also hides the roadmap case: `the flag will support globs` reads as documentation and is a promise.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -360,10 +410,18 @@
         },
         {
           "bad": "The flag will be removed.",
-          "good": "The plan shows where each value will be dropped."
+          "good": "Version 4.0 removes the flag."
+        },
+        {
+          "bad": "Clicking Save will store the file.",
+          "good": "Save stores the file."
+        },
+        {
+          "bad": "First, you'll need a token.",
+          "good": "First, get a token."
         }
       ],
-      "fix": "Put the verb in the present tense.",
+      "fix": "Put the verb in the present tense. If the behavior does not exist yet, move it to the roadmap with its target.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -375,7 +433,9 @@
     {
       "id": "gerund-heading",
       "name": "Use the imperative in a task heading",
-      "message": "gerund heading: {match} -- use the imperative ('Install', not 'Installing')",
+      "message": "gerund heading: {match} -- a gerund reads as a topic. Name the task with the imperative.",
+      "what": "Flags a task heading written as a gerund.",
+      "why": "A task heading in the imperative (`Install the plugin`) tells the reader the action. A gerund reads as a topic and breaks the pattern the other task headings set.",
       "severity": "warning",
       "scope": "heading",
       "match": {
@@ -417,11 +477,23 @@
       ],
       "examples": [
         {
-          "bad": "Installing the plugin",
-          "good": "Install the plugin"
+          "bad": "## Installing the plugin",
+          "good": "## Install the plugin"
+        },
+        {
+          "bad": "## Configuring the retry limit",
+          "good": "## Configure the retry limit"
+        },
+        {
+          "bad": "## Upgrading your cluster",
+          "good": "## Upgrade your cluster"
+        },
+        {
+          "bad": "## Writing a custom rule",
+          "good": "## Write a custom rule"
         }
       ],
-      "fix": "Rewrite the heading in the imperative.",
+      "fix": "Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -433,7 +505,9 @@
     {
       "id": "hyphens",
       "name": "Drop the hyphen after an -ly adverb",
-      "message": "adverb hyphen: {match} -- an -ly adverb takes no hyphen",
+      "message": "adverb hyphen: {match} -- an -ly adverb can only modify the next word, so the hyphen adds nothing. Delete it.",
+      "what": "Flags a hyphen after an `-ly` adverb.",
+      "why": "An `-ly` adverb can only modify the word after it, so a hyphen there adds nothing.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -456,6 +530,18 @@
         {
           "bad": "a newly-added flag",
           "good": "a newly added flag"
+        },
+        {
+          "bad": "The cluster is highly-available.",
+          "good": "The cluster is highly available."
+        },
+        {
+          "bad": "Use the fully-qualified name.",
+          "good": "Use the fully qualified name."
+        },
+        {
+          "bad": "an easily-missed step",
+          "good": "a step that is easy to miss"
         }
       ],
       "fix": "Delete the hyphen.",
@@ -470,7 +556,9 @@
     {
       "id": "latinisms",
       "name": "Use the English phrase",
-      "message": "Latin abbreviation: use '{replacement}' instead of '{match}'",
+      "message": "Latin abbreviation: {match} -- the two are often confused and screen readers spell them out. Use \"{replacement}\".",
+      "what": "Flags a Latin abbreviation or word.",
+      "why": "`E.g.` and `i.e.` are often swapped for each other, and a screen reader reads them letter by letter. `Etc.` means the writer stopped a list.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -499,9 +587,21 @@
         {
           "bad": "Pass a glob, e.g. `*.md`.",
           "good": "Pass a glob, for example `*.md`."
+        },
+        {
+          "bad": "Use the default region, i.e. the one in your profile.",
+          "good": "Use the default region, which is the one in your profile."
+        },
+        {
+          "bad": "Set the timeout, retries, etc.",
+          "good": "Set the timeout and the retry count."
+        },
+        {
+          "bad": "Send the report via SSH.",
+          "good": "Send the report using SSH."
         }
       ],
-      "fix": "Write the English phrase.",
+      "fix": "Write the English phrase. For `etc.`, finish the list or delete the tail.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -513,7 +613,9 @@
     {
       "id": "link-text",
       "name": "Name the destination in the link text",
-      "message": "link text: {match} -- name the destination in the link text",
+      "message": "link text: {match} -- `here` tells a screen reader and a scanning eye nothing. Name the destination in the link text.",
+      "what": "Flags a link label that names no destination.",
+      "why": "A screen reader can list a page's links on their own, so `here` becomes an entry with no destination. A scanning eye lands on link text first.",
       "severity": "warning",
       "scope": "raw",
       "match": {
@@ -524,7 +626,19 @@
       "examples": [
         {
           "bad": "See [here](https://example.com/install).",
-          "good": "See the [install guide](https://example.com/install)."
+          "good": "See the [installation guide](https://example.com/install)."
+        },
+        {
+          "bad": "[Click here](https://example.com/dl) to download.",
+          "good": "Download the [release archive](https://example.com/dl)."
+        },
+        {
+          "bad": "Read more at [this link](https://example.com/limits).",
+          "good": "Read the [rate-limit reference](https://example.com/limits)."
+        },
+        {
+          "bad": "For details, see [the docs](https://example.com/api).",
+          "good": "For details, see the [API reference](https://example.com/api)."
         }
       ],
       "fix": "Replace the label with the target's name.",
@@ -539,7 +653,9 @@
     {
       "id": "misnomer",
       "name": "Drop the word the initialism already contains",
-      "message": "misnomer: {match} -- the initialism already contains that word",
+      "message": "misnomer: {match} -- the initialism already contains that word. Delete the trailing noun.",
+      "what": "Flags an initialism followed by a word it already contains.",
+      "why": "The initialism already contains the trailing word, so `API interface` says interface twice.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -551,6 +667,18 @@
         {
           "bad": "the API interface",
           "good": "the API"
+        },
+        {
+          "bad": "Enter your PIN number.",
+          "good": "Enter your PIN."
+        },
+        {
+          "bad": "Send it over the HTTP protocol.",
+          "good": "Send it over HTTP."
+        },
+        {
+          "bad": "The VM machine has 8 GB of RAM memory.",
+          "good": "The VM has 8 GB of RAM."
         }
       ],
       "fix": "Delete the trailing noun.",
@@ -565,7 +693,9 @@
     {
       "id": "negative-requirement",
       "name": "State what is required",
-      "message": "negative requirement: {match} -- state what is required, not what is forbidden",
+      "message": "negative requirement: {match} -- the reader must invert it to find what to do. State what is required.",
+      "what": "Flags a requirement written as a prohibition.",
+      "why": "A requirement stated as a prohibition makes the reader invert it to find what to do, and a non-native reader may need more than one pass.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -577,9 +707,21 @@
         {
           "bad": "You cannot deploy without a token.",
           "good": "Deploying requires a token."
+        },
+        {
+          "bad": "Do not run the job unless the backup has finished.",
+          "good": "After the backup finishes, run the job."
+        },
+        {
+          "bad": "The API will not respond until you send a token.",
+          "good": "The API responds after you send a token."
+        },
+        {
+          "bad": "The loader does not start unless the lockfile exists.",
+          "good": "The loader starts when the lockfile exists."
         }
       ],
-      "fix": "Invert the sentence to state the requirement.",
+      "fix": "Invert the sentence to state the requirement. A spec may state a constraint negatively on purpose.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -591,7 +733,9 @@
     {
       "id": "optional-plural",
       "name": "Use the plural",
-      "message": "optional plural: {match} -- use the plural",
+      "message": "optional plural: {match} -- the reader resolves a choice that never matters. Use the plural.",
+      "what": "Flags a plural written as an option.",
+      "why": "`File(s)` makes the reader resolve the parenthetical, and the answer never matters. It also breaks search and translation.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -603,6 +747,18 @@
         {
           "bad": "Select the file(s).",
           "good": "Select the files."
+        },
+        {
+          "bad": "Enter the host name(s).",
+          "good": "Enter one or more host names."
+        },
+        {
+          "bad": "The match(es) appear in red.",
+          "good": "Matches appear in red."
+        },
+        {
+          "bad": "Remove the unused plugin(s).",
+          "good": "Remove each unused plugin."
         }
       ],
       "fix": "Write the plural.",
@@ -617,7 +773,9 @@
     {
       "id": "ordinals",
       "name": "Write the word ordinal, or let the list carry the order",
-      "message": "ordinal: {match} -- use 'first', or let the list carry the order",
+      "message": "ordinal: {match} -- the ordinal adds a suffix or reads as a date. Use first, or let the list carry the order.",
+      "what": "Flags an ordinal adverb or a numeral ordinal.",
+      "why": "`Firstly` adds `-ly` to a word that is already the ordinal, and `1st` reads like a date fragment in running prose. A list marker can carry the order.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -629,9 +787,21 @@
         {
           "bad": "Firstly, install the plugin.",
           "good": "Install the plugin."
+        },
+        {
+          "bad": "The 1st step is to log in.",
+          "good": "First, log in."
+        },
+        {
+          "bad": "Secondly, set the token.",
+          "good": "Next, set the token."
+        },
+        {
+          "bad": "The 5th retry fails.",
+          "good": "The fifth retry fails."
         }
       ],
-      "fix": "Use \"first\", or drop the ordinal and let the list marker carry it.",
+      "fix": "Use `first`, or drop the ordinal and let a numbered list carry the order.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -643,7 +813,9 @@
     {
       "id": "politeness",
       "name": "State the step, not a request",
-      "message": "politeness: {match} -- an instruction is not a request; state the step",
+      "message": "politeness: {match} -- a courtesy word reads as doubt about whether the step is required. State the step.",
+      "what": "Flags a courtesy word in an instruction.",
+      "why": "`Please` in a procedure reads as doubt about whether the step is required.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -657,8 +829,16 @@
           "good": "Run the migration first."
         },
         {
-          "bad": "Kindly run the migration first.",
-          "good": "Repos with release-please never hand-edit CHANGELOG.md."
+          "bad": "Kindly restart the loader.",
+          "good": "Restart the loader."
+        },
+        {
+          "bad": "Unfortunately, the loader rejects globs.",
+          "good": "The loader rejects globs."
+        },
+        {
+          "bad": "Feel free to edit the config.",
+          "good": "To use a different port, edit the config."
         }
       ],
       "fix": "Delete the courtesy word and state the step.",
@@ -673,7 +853,9 @@
     {
       "id": "redundancy",
       "name": "Cut the repeated half",
-      "message": "redundant: {match} -- cut the repeated half",
+      "message": "redundant: {match} -- one half repeats what the other half says. Delete the repeated half.",
+      "what": "Flags a phrase whose second word repeats the first.",
+      "why": "The repeated half says what the other half already says.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -683,12 +865,20 @@
       },
       "examples": [
         {
-          "bad": "merge together",
-          "good": "merge"
+          "bad": "Merge together the two branches.",
+          "good": "Merge the two branches."
         },
         {
-          "bad": "the reason why",
-          "good": "the reason"
+          "bad": "Explain the reason why the build fails.",
+          "good": "Explain why the build fails."
+        },
+        {
+          "bad": "The end result is a single file.",
+          "good": "The result is a single file."
+        },
+        {
+          "bad": "It is absolutely essential to rotate the keys.",
+          "good": "Rotate the keys."
         }
       ],
       "fix": "Delete the repeated half.",
@@ -703,7 +893,9 @@
     {
       "id": "relative-date",
       "name": "Give the absolute date or version",
-      "message": "relative date: {match} -- give the absolute date or version",
+      "message": "relative date: {match} -- it goes wrong the day after it is written. Give the absolute date or version.",
+      "what": "Flags a date word that is right only on the day it is written.",
+      "why": "`Recently` and `last month` are right on the day they are written and wrong every day after. The doc does not carry its own write date, so a later reader cannot resolve them.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -714,7 +906,19 @@
       "examples": [
         {
           "bad": "The flag was added recently.",
-          "good": "The flag was added in v3.1.0."
+          "good": "Version 3.1.0 added the flag."
+        },
+        {
+          "bad": "Last month the service moved to the new API.",
+          "good": "In March 2026 the service moved to the v2 API."
+        },
+        {
+          "bad": "This changed two months ago.",
+          "good": "This changed in March 2026."
+        },
+        {
+          "bad": "Next sprint the loader gets retries.",
+          "good": "The loader gets retries in sprint 42."
         }
       ],
       "fix": "Give the absolute date or the version number.",
@@ -729,7 +933,9 @@
     {
       "id": "self-reference",
       "name": "Start with the first new fact",
-      "message": "self-reference: {match} -- the heading already says this; start with the first new fact",
+      "message": "self-reference: {match} -- the heading already says this. Start with the first new fact.",
+      "what": "Flags a sentence that announces its own section.",
+      "why": "A clause that names the section repeats the heading and delays the first fact.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -741,6 +947,18 @@
         {
           "bad": "This section explains the loader.",
           "good": "The loader resolves every path in the manifest."
+        },
+        {
+          "bad": "The following section lists the flags.",
+          "good": "The flags are `--strict` and `--quiet`."
+        },
+        {
+          "bad": "In the sections that follow, we cover retries.",
+          "good": "Retries stop after three attempts."
+        },
+        {
+          "bad": "This chapter covers installation.",
+          "good": "Install the plugin with the package manager."
         }
       ],
       "fix": "Delete the navigation clause.",
@@ -755,7 +973,9 @@
     {
       "id": "sentence-length",
       "name": "Split a long sentence",
-      "message": "sentence of {match} words > 34 -- split it, or convert the enumeration to a list",
+      "message": "sentence of {match} words, over 34 -- the reader holds too many clauses at once. Split it, or turn the series into a list.",
+      "what": "Flags a sentence of more than 34 words.",
+      "why": "Past 34 words the reader holds too many clauses at once, and a sentence this long often holds two sentences or a list. The cap sits above Microsoft's 30 and Red Hat's 32, chosen by measurement.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -764,19 +984,35 @@
         "threshold": 34,
         "comparison": "gt"
       },
-      "fix": "Split the sentence, or turn the enumeration into a list.",
+      "fix": "Find what makes the sentence long. A series becomes a list, a second idea gets its own sentence, and a parenthetical aside may go.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "Retired Vale style — prose-craft/SentenceLength.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/SentenceLength.yml",
         "note": "Converted from Vale `extends: occurrence` with `max: 34`, `token: \\b(\\w+)\\b`, `scope: sentence`. Threshold 34 is deliberately ABOVE Microsoft's 30 and Red Hat's 32: measured on the source repo's tracked prose, 30 flagged 12 sentences, most of them correct enumerations, and 34 flags the ones that are genuinely two sentences. Raise it rather than disable it if a corpus disagrees. Complements prose-format.prose-block, which measures the paragraph; a document can pass one and fail the other, and the fixes differ."
-      }
+      },
+      "examples": [
+        {
+          "bad": "The loader reads the lockfile, the manifest, the workspace config, the user config, the environment variables, the command line flags and the cache index, and then it merges all seven sources into a single settings object before it starts.",
+          "good": "The loader merges seven sources into one settings object: / - the lockfile / - the manifest / - the workspace config / - the user config / - the environment variables / - the flags / - the cache index"
+        },
+        {
+          "bad": "Every request must carry a signed token that the gateway checks against the key store before it forwards the call, except for the health endpoint, which any caller may reach without a token because the load balancer polls it every few seconds.",
+          "good": "Every request must carry a signed token. The gateway checks it against the key store before it forwards the call. The health endpoint needs no token, because the load balancer polls it."
+        },
+        {
+          "bad": "The cache, which the loader fills during the first run and which, as the design notes explain at some length, stores the hash of every manifest it reads, speeds up each later run by skipping the hashing step entirely.",
+          "good": "The cache stores the hash of every manifest the loader reads, so each later run skips the hashing step."
+        }
+      ]
     },
     {
       "id": "spacing",
       "name": "Use one space after a period",
-      "message": "sentence spacing: {match} -- use exactly one space after the period",
+      "message": "sentence spacing: {match} -- a paste or typewriter artifact that can break sentence splitting. Use exactly one space.",
+      "what": "Flags a sentence break with no space or with two spaces.",
+      "why": "No space after a period is a paste artifact, and two spaces are a typewriter habit. Both show in the source and diff, and the zero-space form can break sentence splitting.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -788,9 +1024,17 @@
         {
           "bad": "The loader retries.Twice.",
           "good": "The loader retries. Twice."
+        },
+        {
+          "bad": "Run the job.  Then check the log.",
+          "good": "Run the job. Then check the log."
+        },
+        {
+          "bad": "Set the token.Then run the loader.",
+          "good": "Set the token. Then run the loader."
         }
       ],
-      "fix": "Use exactly one space.",
+      "fix": "Use exactly one space after the period.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -802,7 +1046,9 @@
     {
       "id": "unclear-antecedent",
       "name": "Name the noun the demonstrative points at",
-      "message": "unclear antecedent: {match} -- name the noun the demonstrative points at",
+      "message": "unclear antecedent: {match} -- the reader must guess what it points at. Add the noun after it.",
+      "what": "Flags a demonstrative that points at nothing named.",
+      "why": "`This is why` makes the reader guess what `this` points at.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -814,6 +1060,18 @@
         {
           "bad": "This is why it fails.",
           "good": "This lookahead is why it fails."
+        },
+        {
+          "bad": "That means the cache is stale.",
+          "good": "A changed lockfile means that the cache is stale."
+        },
+        {
+          "bad": "These are the defaults.",
+          "good": "The retry limit and the timeout are the defaults."
+        },
+        {
+          "bad": "Those cause the delay.",
+          "good": "The two migrations cause the delay."
         }
       ],
       "fix": "Add the noun after the demonstrative.",
@@ -828,7 +1086,9 @@
     {
       "id": "versions",
       "name": "State version order, not magnitude",
-      "message": "version comparison: use '{replacement}' instead of '{match}'",
+      "message": "version comparison: {match} -- versions do not sort as numbers, so state the order. Use \"{replacement}\".",
+      "what": "Flags a version range written with higher, lower, newer or older.",
+      "why": "`3.2 and higher` is ambiguous once versions stop sorting as numbers: is 3.10 higher than 3.9? `And later` states the order.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -844,11 +1104,22 @@
       "examples": [
         {
           "bad": "Python 3.2 and newer",
-          "good": "Python 3.2 and later",
-          "note": "\"higher\" and \"lower\" compare two numbers (\"a lower version replaces nothing\"), so the rule leaves them alone."
+          "good": "Python 3.2 and later"
+        },
+        {
+          "bad": "version 1.4 or older",
+          "good": "version 1.4 and earlier"
+        },
+        {
+          "bad": "Use newer versions of the loader.",
+          "good": "Use a later version of the loader."
+        },
+        {
+          "bad": "Node 18 or newer is required.",
+          "good": "Node 18 and later is required."
         }
       ],
-      "fix": "Use \"and later\" or \"and earlier\".",
+      "fix": "Use `and later` or `and earlier`.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -860,7 +1131,9 @@
     {
       "id": "wordiness",
       "name": "Use the short word",
-      "message": "wordy: use '{replacement}' instead of '{match}'",
+      "message": "wordy: {match} -- the short word carries the same meaning. Use \"{replacement}\".",
+      "what": "Flags a long phrase that a short word replaces.",
+      "why": "The long phrase says what the short word says, so the reader spends words for no meaning.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -989,15 +1262,23 @@
       ],
       "examples": [
         {
-          "bad": "in order to validate",
-          "good": "to validate"
+          "bad": "Run the check in order to validate the lockfile.",
+          "good": "Run the check to validate the lockfile."
         },
         {
-          "bad": "utilize the loader",
-          "good": "use the loader"
+          "bad": "Utilize the loader to read the manifest.",
+          "good": "Use the loader to read the manifest."
+        },
+        {
+          "bad": "The cache is cold at this point in time.",
+          "good": "The cache is cold now."
+        },
+        {
+          "bad": "The build failed due to the fact that the cache expired.",
+          "good": "The build failed because the cache expired."
         }
       ],
-      "fix": "Substitute the short word.",
+      "fix": "Use the short word.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -1009,7 +1290,9 @@
     {
       "id": "plural-abbreviation",
       "name": "Drop the apostrophe from a plural initialism",
-      "message": "plural initialism: {match} -- drop the apostrophe",
+      "message": "plural initialism: {match} -- the apostrophe reads as a possessive. Drop it.",
+      "what": "Flags an apostrophe in a plural initialism.",
+      "why": "An apostrophe in a plural initialism (`API's`) reads as a possessive, and the reader looks for the thing the API owns.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -1019,9 +1302,16 @@
       },
       "examples": [
         {
-          "bad": "three API's",
-          "good": "three APIs",
-          "note": "\"the API's rate limit\" and \"the SDK's native module\" are correct possessives and do not fire: a word that is not a conjunction, a preposition or an auxiliary after the `'s` reads as the noun it owns."
+          "bad": "Send three API's to the gateway.",
+          "good": "Send three APIs to the gateway."
+        },
+        {
+          "bad": "Two PR's merged after review.",
+          "good": "Two PRs merged after review."
+        },
+        {
+          "bad": "Reviewers approved the PR's.",
+          "good": "Reviewers approved the PRs."
         }
       ],
       "fix": "Delete the apostrophe.",
