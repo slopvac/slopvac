@@ -134,6 +134,20 @@ fn say(out: &mut dyn Write, line: &str) -> Result<(), CliError> {
     })
 }
 
+/// The requested harnesses without repeats, or the default one when none is named.
+fn chosen_harnesses(requested: Vec<String>) -> Vec<String> {
+    let mut chosen: Vec<String> = Vec::new();
+    for h in requested {
+        if !chosen.contains(&h) {
+            chosen.push(h);
+        }
+    }
+    if chosen.is_empty() {
+        chosen.push(DEFAULT_HARNESS.to_owned());
+    }
+    chosen
+}
+
 fn io_error(path: &Path, err: &std::io::Error) -> CliError {
     CliError::new(
         "output-failed",
@@ -183,16 +197,37 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             text(&InitText::DirectoryPath { path: shown(&path) }),
         ));
     }
-    match publish(&target.path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {
-        Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
-        Published::Kept => say(out, &text(&InitText::Kept { path: shown(&path) }))?,
-    }
     // The resolved path, not the spelling: `missing/../slopvac.toml` writes to the working
     // directory, but its parent as spelled does not exist.
     let project = target
         .path
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
+    let chosen = chosen_harnesses(harnesses);
+    // Every harness is checked before the config or any steering file is written, so a
+    // refusal by a later one leaves nothing behind. A directory that does not exist yet holds
+    // nothing to refuse, and publishing creates it.
+    let options = |name: &str| setup::Options {
+        harness: Some(name.to_owned()),
+        list: false,
+        remove: false,
+        check: false,
+        root: project.clone(),
+        block: slopvac_agents::content::BlockKind::Standard,
+        no_skill: no_skills,
+        agent: false,
+        reviewer_model: None,
+    };
+    if !skip_agents && project.is_dir() {
+        for name in &chosen {
+            setup::preflight_keeping_unrequested(&options(name))
+                .map_err(|err| crate::owners::agents_error(&err, &project))?;
+        }
+    }
+    match publish(&target.path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {
+        Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
+        Published::Kept => say(out, &text(&InitText::Kept { path: shown(&path) }))?,
+    }
     let detection = slopvac_styles::detect_house_styles(&project);
     for found in &detection.suggestions {
         say(
@@ -210,15 +245,6 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         say(out, &notice)?;
     }
     if !skip_agents {
-        let mut chosen: Vec<String> = Vec::new();
-        for h in harnesses {
-            if !chosen.contains(&h) {
-                chosen.push(h);
-            }
-        }
-        if chosen.is_empty() {
-            chosen.push(DEFAULT_HARNESS.to_owned());
-        }
         say(
             out,
             &text(&InitText::Harnesses {
@@ -226,19 +252,9 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             }),
         )?;
         let root = project.clone();
-        for name in chosen {
-            let outcome = setup::install_keeping_unrequested(&setup::Options {
-                harness: Some(name),
-                list: false,
-                remove: false,
-                check: false,
-                root: root.clone(),
-                block: slopvac_agents::content::BlockKind::Standard,
-                no_skill: no_skills,
-                agent: false,
-                reviewer_model: None,
-            })
-            .map_err(|err| crate::owners::agents_error(&err, &root))?;
+        for name in &chosen {
+            let outcome = setup::install_keeping_unrequested(&options(name))
+                .map_err(|err| crate::owners::agents_error(&err, &root))?;
             for line in outcome.lines {
                 say(
                     out,
