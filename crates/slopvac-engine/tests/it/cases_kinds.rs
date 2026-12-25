@@ -278,8 +278,8 @@ fn diagram_pack_engine() -> Engine {
 fn every_example_of_the_shipped_diagram_pack_runs_and_passes() {
     let report = run_cases(&diagram_pack_engine(), None).unwrap();
     assert!(report.is_clean(), "{report}");
-    // label-run-on has two pairs, and the other four signal rules one pair each.
-    assert_eq!(report.passed(), 12, "{report}");
+    // label-run-on has four pairs, and the other four signal rules three pairs each.
+    assert_eq!(report.passed(), 32, "{report}");
 }
 
 #[test]

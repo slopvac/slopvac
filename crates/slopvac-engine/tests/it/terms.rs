@@ -46,7 +46,8 @@ fn a_miscased_term_is_a_finding_with_the_canonical_fix() {
     assert_eq!(finding.matched_text(), "Github");
     assert_eq!(
         finding.message().as_str(),
-        "\"Github\" is not the canonical spelling: write \"GitHub\"."
+        "\"Github\" is not the canonical spelling -- a variant breaks search and suggests a \
+         second thing. Write \"GitHub\"."
     );
     let edits = finding.fix().unwrap().edits();
     assert_eq!(edits.len(), 1);

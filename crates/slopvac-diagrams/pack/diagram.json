@@ -9,7 +9,9 @@
     {
       "id": "label-run-on",
       "name": "Keep a diagram label to a short noun phrase",
-      "message": "label run-on: use a short noun phrase and move the detail to the text",
+      "message": "label run-on: {match} -- a long label buries the component name. Use a short noun phrase and move the detail to the text.",
+      "what": "Flags a diagram label of seven or more words.",
+      "why": "A label of seven or more words is hard to read inside a shape and buries the component name the reader looks for.",
       "severity": "warning",
       "scope": "diagram-label",
       "match": {"kind": "structure", "check": "diagram-label-run-on"},
@@ -22,9 +24,17 @@
           "bad": "```mermaid\nflowchart LR\n  B[send the request to the remote service now]\n```\n",
           "good": "```mermaid\nflowchart LR\n  B[Request sender]\n```\n",
           "note": "the threshold is seven words"
+        },
+        {
+          "bad": "```mermaid\nflowchart LR\n  C[the database that stores every user session]\n```\n",
+          "good": "```mermaid\nflowchart LR\n  C[Session store]\n```\n"
+        },
+        {
+          "bad": "```mermaid\nflowchart LR\n  D[the worker that reads each job from the queue]\n```\n",
+          "good": "```mermaid\nflowchart LR\n  D[Worker]\n```\n"
         }
       ],
-      "fix": "Cut the label to a noun phrase of at most four words and put the rest in the surrounding text.",
+      "fix": "Cut the label to a noun phrase of at most four words. Put the rest in the text around the diagram.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -35,7 +45,9 @@
     {
       "id": "label-title-plus-gloss",
       "name": "Keep the name in the label and the description in the text",
-      "message": "label holds a name and a description: keep the name",
+      "message": "label holds a name and a description: {match} -- the gloss crowds the diagram. Keep the name, and move the description to the text.",
+      "what": "Flags a diagram label that holds a name and its description.",
+      "why": "A name plus a description in one label makes the diagram dense, and the reader must separate the name from the gloss in every shape.",
       "severity": "suggestion",
       "scope": "diagram-label",
       "match": {"kind": "structure", "check": "diagram-label-title-plus-gloss"},
@@ -43,9 +55,17 @@
         {
           "bad": "```mermaid\nflowchart LR\n  A[Clean Data: remove duplicates, nulls]\n```\n",
           "good": "```mermaid\nflowchart LR\n  A[Clean Data]\n```\n"
+        },
+        {
+          "bad": "```mermaid\nflowchart LR\n  B[Gateway - terminates TLS and routes]\n```\n",
+          "good": "```mermaid\nflowchart LR\n  B[Gateway]\n```\n"
+        },
+        {
+          "bad": "```mermaid\nflowchart LR\n  C[Worker (reads the queue every second)]\n```\n",
+          "good": "```mermaid\nflowchart LR\n  C[Worker]\n```\n"
         }
       ],
-      "fix": "Keep the component name and move the description to the text.",
+      "fix": "Keep the component name in the label and move the description to the text.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -56,7 +76,9 @@
     {
       "id": "note-long",
       "name": "Keep a diagram note to a few words",
-      "message": "note is long: name the component or cut the note to a few words",
+      "message": "note is long: {match} -- it crowds the diagram. Name the component, or cut the note to a few words.",
+      "what": "Flags a long note in a diagram.",
+      "why": "A long note crowds the diagram and competes with the text beside it.",
       "severity": "warning",
       "scope": "diagram-label",
       "match": {"kind": "structure", "check": "diagram-note-long"},
@@ -64,9 +86,17 @@
         {
           "bad": "```mermaid\nsequenceDiagram\n  participant A\n  note right of A: keys rotate every night at midnight\n```\n",
           "good": "```mermaid\nsequenceDiagram\n  participant A\n  note right of A: nightly key rotation\n```\n"
+        },
+        {
+          "bad": "```mermaid\nsequenceDiagram\n  participant B\n  note over B: this service retries three times before giving up\n```\n",
+          "good": "```mermaid\nsequenceDiagram\n  participant B\n  note over B: 3 retries\n```\n"
+        },
+        {
+          "bad": "```mermaid\nsequenceDiagram\n  participant C\n  note left of C: the cache is cleared each time a deploy happens\n```\n",
+          "good": "```mermaid\nsequenceDiagram\n  participant C\n  note left of C: cleared on deploy\n```\n"
         }
       ],
-      "fix": "Name the component, or cut the note to a few words.",
+      "fix": "Name the component, or cut the note to a few words and move the rest to the text.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -77,7 +107,9 @@
     {
       "id": "meta-reference",
       "name": "Do not point at the diagram",
-      "message": "this sentence points at the diagram: say what the system does",
+      "message": "meta-reference: {match} -- the sentence is about the diagram and says nothing about the system. Say what the system does.",
+      "what": "Flags a sentence that talks about the diagram and not the system.",
+      "why": "`As shown in the diagram` spends words on the figure and none on the system. The reader learns where to look and not what happens.",
       "severity": "warning",
       "scope": "prose",
       "match": {"kind": "structure", "check": "diagram-meta-reference"},
@@ -85,6 +117,14 @@
         {
           "bad": "As shown in the diagram, requests fan out.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n",
           "good": "Requests fan out to three workers.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n"
+        },
+        {
+          "bad": "The figure above illustrates the flow.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n",
+          "good": "Each request passes the gateway, then the auth service.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n"
+        },
+        {
+          "bad": "The diagram below shows how retries work.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n",
+          "good": "The router retries a failed request on a second worker.\n\n```mermaid\nflowchart LR\n  A[Router] --> B[Worker]\n```\n"
         }
       ],
       "fix": "Say what the system does and let the diagram show the shape.",
@@ -98,15 +138,25 @@
     {
       "id": "prose-restates-labels",
       "name": "Add what the diagram cannot show",
-      "message": "the text names most of the labels in the diagram: check that it adds what the diagram cannot show",
+      "message": "text restates the diagram labels: {match} -- the text repeats the diagram. Say what the diagram cannot show, such as reasons, limits, numbers and failure modes.",
+      "what": "Flags text that names most of the labels in the diagram next to it.",
+      "why": "Text that walks through the labels repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.",
       "severity": "suggestion",
       "scope": "prose",
       "match": {"kind": "structure", "check": "diagram-prose-restates-labels"},
       "examples": [
         {
-          "bad": "Requests reach the load balancer first. The balancer forwards each request to the API gateway, which asks the auth service to check the token.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[API gateway] --> D[Auth service]\n```\n\nThe browser receives the response once the auth service and the API gateway agree on the token.\n",
-          "good": "Each tenant is capped at 200 requests per second because the shared cache saturates beyond that.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[API gateway] --> D[Auth service]\n```\n\nWhen the cache fails, reads fall back to the primary database at a latency cost of about 40 milliseconds, so alerts fire on the hit ratio instead of on errors.\n",
+          "bad": "The browser calls the load balancer first. The load balancer forwards each call to the gateway, which checks the route table and picks a backend. The gateway then asks the auth service to check the token before it lets the call through to the backend service.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[Gateway] --> D[Auth service]\n```\n",
+          "good": "The shared cache saturates beyond 200 requests per second, so each tenant gets a cap of 200 requests per second.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[Gateway] --> D[Auth service]\n```\n",
           "note": "applies to the paragraphs next to a diagram with three or more labels and 40 or more prose words"
+        },
+        {
+          "bad": "Requests start at the browser, pass through the load balancer and the gateway on their way into the system, and end at the auth service, which checks the token and sends back an answer that the gateway then uses to decide what happens next.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[Gateway] --> D[Auth service]\n```\n",
+          "good": "A failed token check returns 401 within 50 ms, and the gateway never retries it.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[Gateway] --> D[Auth service]\n```\n"
+        },
+        {
+          "bad": "The diagram has four parts. The browser sends the request, the load balancer spreads the traffic, the gateway routes each call to a backend, and the auth service checks every token before the call goes any further than the gateway.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[Gateway] --> D[Auth service]\n```\n",
+          "good": "The auth service is the only part that holds keys, so a breach of the gateway exposes no secrets.\n\n```mermaid\nflowchart LR\n  A[Browser] --> B[Load balancer] --> C[Gateway] --> D[Auth service]\n```\n"
         }
       ],
       "fix": "If the text only walks through the diagram, say what the diagram cannot show instead: reasons, limits, numbers and failure modes. Text that already says them can stay.",
@@ -120,13 +170,33 @@
     {
       "id": "over-explained",
       "name": "Judge whether a label carries more than a noun phrase needs",
-      "message": "over-explained diagram: a short noun phrase would carry the same meaning",
+      "message": "over-explained diagram: the label restates what the shape shows. Use a short noun phrase.",
+      "what": "Checks for a diagram label that explains what the shape already shows.",
+      "why": "A label that spells out what the shape and its neighbors already show adds clutter and no information.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
         "kind": "judgement",
         "question": "For each node, edge and note in this diagram, would a short noun phrase of at most 4 words carry the same meaning for the intended reader? Quote any label that bundles a name with a description, any note that explains something the component name already says, and any edge label that is a sentence. Exempt sequence-diagram message verbs and legends. Answer yes/no per quoted item."
       },
+      "examples": [
+        {
+          "bad": "A[The service that receives requests from users]",
+          "good": "A[Frontend]"
+        },
+        {
+          "bad": "A -->|sends the data over to the next step| B",
+          "good": "A -->|data| B"
+        },
+        {
+          "bad": "B[Box representing the database]",
+          "good": "B[Database]"
+        },
+        {
+          "bad": "C[Component that is responsible for sending emails]",
+          "good": "C[Mailer]"
+        }
+      ],
       "fix": "Replace each quoted label with a short noun phrase.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
@@ -138,13 +208,29 @@
     {
       "id": "prose-restates",
       "name": "Judge whether the text only walks through the diagram",
-      "message": "the text walks through the diagram: keep what the diagram cannot show",
+      "message": "diagram prose: the text repeats the diagram and adds no insight. Delete it, or replace it with one sentence that adds a reason, a limit or a number.",
+      "what": "Checks for text that walks through a diagram and adds no insight.",
+      "why": "Text that walks through the diagram repeats it, and the reader gets no insight the figure cannot give.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
         "kind": "judgement",
         "question": "Does the paragraph before or after this diagram only walk through the nodes and edges in the diagram's own order, or enumerate the components that the diagram already names, without adding a reason, constraint, number, failure mode or decision? If yes, quote the sentences that can be deleted or replaced by one sentence of added insight."
       },
+      "examples": [
+        {
+          "bad": "The request goes from the browser to the load balancer, then to the gateway, then to the auth service.",
+          "good": "Auth runs last so a rejected token never costs a database call."
+        },
+        {
+          "bad": "The diagram shows a router, three workers and a cache. The router sends work to the workers. The workers read the cache.",
+          "good": "Workers read the shared cache, so a cache outage stops all three."
+        },
+        {
+          "bad": "First the producer writes to the queue, then the consumer reads it, then the consumer writes the result.",
+          "good": "The queue holds 10,000 jobs, and the producer blocks when it is full."
+        }
+      ],
       "fix": "Delete the quoted sentences, or replace them with one sentence that adds the insight.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
@@ -156,14 +242,30 @@
     {
       "id": "note-needed",
       "name": "Judge whether a note adds anything",
-      "message": "a note repeats what the component name and its neighbours already say",
+      "message": "diagram note: the note repeats what the component name and its neighbors already say. Delete it, or say what they leave out.",
+      "what": "Checks for a diagram note that repeats what the component name already says.",
+      "why": "A note that repeats the component name and its neighbors adds clutter and no information.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
         "kind": "judgement",
         "question": "Does each note or annotation on a component tell the reader something that is not obvious from the component's name and its neighbours?"
       },
-      "fix": "Delete the note, or say what the name and the neighbours leave out.",
+      "examples": [
+        {
+          "bad": "note right of Queue: the queue stores messages",
+          "good": "note right of Queue: holds 10,000 messages, then blocks the producer"
+        },
+        {
+          "bad": "note over Gateway: the gateway sends requests to the auth service",
+          "good": "note over Gateway: no retries, so a slow auth service fails the request"
+        },
+        {
+          "bad": "note left of Worker: this is a worker",
+          "good": "No note on Worker."
+        }
+      ],
+      "fix": "Delete the note, or say what the name and the neighbors leave out.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
