@@ -251,6 +251,10 @@ pub struct TrustSubject<'a> {
     /// The key that the load's pin check verified the entry's signature with, or `None` for an
     /// entry that is not signed. Trust binds it, as `plugins trust` records it.
     pub signer: Option<&'a PublicKey>,
+    /// The handle of the project directory that the load read in place, or `None` for a tree
+    /// from the store. A data plugin read in place is trusted by its location, never by the
+    /// lock's digest (plugins.md, section 5).
+    pub in_place: Option<&'a slopvac_plugins::sync::OpenedDir>,
 }
 
 impl<'a> TrustSubject<'a> {
@@ -274,6 +278,7 @@ impl<'a> TrustSubject<'a> {
             manifest_bytes,
             manifest,
             signer,
+            in_place: None,
         }
     }
 
@@ -281,6 +286,16 @@ impl<'a> TrustSubject<'a> {
     #[must_use]
     pub const fn with_exec(mut self, exec: ExecSource) -> Self {
         self.exec = exec;
+        self
+    }
+
+    /// The same installation, read in place from the project directory of the handle `opened`.
+    #[must_use]
+    pub const fn with_in_place(
+        mut self,
+        opened: Option<&'a slopvac_plugins::sync::OpenedDir>,
+    ) -> Self {
+        self.in_place = opened;
         self
     }
 }
@@ -1054,7 +1069,8 @@ fn load_inner(
                     m,
                     signer.as_ref(),
                 )
-                .with_exec(tree.exec),
+                .with_exec(tree.exec)
+                .with_in_place(tree.opened.as_ref()),
                 configured_id(requested, &locked),
                 trust,
                 load_for,

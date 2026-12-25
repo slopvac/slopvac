@@ -186,7 +186,7 @@ pub fn in_place_dir(
 ///
 /// # Errors
 /// As [`in_place_dir`].
-pub(super) fn in_place_tree(
+pub fn in_place_tree(
     project_root: &Path,
     id: &crate::lock::PackId,
     rel: &str,

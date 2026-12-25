@@ -416,9 +416,9 @@ cp words.keep "$W"
 sv_run "restored" o.txt "$DENY" "$SLOPVAC" plugins sync
 ```
 
-- **Expect:** `u.md exists` first: S20 wrote the document. `sync exit=0` and no `plugins-sync-` code: sync prints no `plugins-sync-untrusted` for the changed plugin. `status exit=0`, and the count `1`: the plugin is still trusted. `lint exit=0`, and the plugin rule line is `['demo-data:words.leverage']`: the rule from the edited file runs, under the trust that S22 recorded for the earlier content. `lock unchanged`. `restored exit=0`.
+- **Expect:** `u.md exists` first: S20 wrote the document. `sync exit=0` and no `plugins-sync-` code: sync prints no `plugins-sync-untrusted` for the changed plugin. `status exit=0`, and the count `1`: the plugin is still trusted. `lint exit=0`, and the plugin rule line is `['demo-data:words.leverage']`: the rule from the edited file runs, under the trust that S22 recorded for the directory. `lock unchanged`. `restored exit=0`.
 - **Expect (negative):** no run refuses the changed tree, asks for trust or rewrites the lock.
-- **Trace:** `docs/contract/plugins.md` section 7 (a path source that names a project directory pins that path and nothing else; a data plugin follows the working tree) and section 8 (the trust hash of such a data plugin covers its id and a stand-in made from the path), `docs/contract/threat-model.md` section 5.4, `crates/slopvac-plugins/src/lock/model.rs:198` (`Digest::of_path_source`). Replaces the refusal of a changed tree that this step checked before #1776. Retired S10 (G14).
+- **Trace:** `docs/contract/plugins.md` section 7 (a path source that names a project directory pins that path and nothing else; a data plugin follows the working tree) and section 8 (the trust store records such a data plugin under its id and the canonical path of the directory, and no digest of the lock enters it), `docs/contract/threat-model.md` section 5.4, `crates/slopvac-plugins/src/trust.rs` (`data_trust_hash_in_place`, `DataKey`). Replaces the refusal of a changed tree that this step checked before #1776. Retired S10 (G14).
 
 ### S27 -- Add and trust a code plugin {#S27}
 
