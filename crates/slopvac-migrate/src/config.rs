@@ -410,26 +410,41 @@ impl std::fmt::Debug for Layers<'_> {
     }
 }
 
+/// A config above the migration root, as [`load_scope_text`] loads it.
+#[derive(Debug)]
+pub(crate) enum AboveScope {
+    /// The config, or `None` when it is not TOML or the loader refuses it, as
+    /// [`load_scope`] says.
+    Loaded(Option<LoadedConfig>),
+    /// Its own text nests deeper than `migrate` parses: the refusal for a document whose
+    /// nearest config it is. Lint skips it when it encloses a nearer config, so it excludes
+    /// nothing then.
+    TooDeep(Error),
+}
+
 /// Load `text`, the config at `path` above the migration root, as [`load_scope`] does, after
 /// [`nesting::check`] passes it.
 ///
-/// `Ok(None)` when the text is not TOML, or when the loader refuses it as [`load_scope`] says.
-/// Lint skips such a config when it encloses a nearer one and refuses it when it is the
-/// nearest, as the comparison does, so no document is excluded by it here.
+/// A config that the loader refuses loads as `None`: lint skips such a config when it
+/// encloses a nearer one and refuses it when it is the nearest, as the comparison does, so no
+/// document is excluded by it here. Text that nests too deep is [`AboveScope::TooDeep`], for
+/// the caller to refuse only where it is the nearest config.
 ///
 /// # Errors
-/// As [`load_scope`], and text that nests too deep.
+/// As [`load_scope`]: a file it extends that nests too deep still stops the plan.
 pub(crate) fn load_scope_text(
     path: &Path,
     text: &str,
     bounds: &Bounds,
     budget: &mut Budget,
-) -> Result<Option<LoadedConfig>, Error> {
+) -> Result<AboveScope, Error> {
     let label = bounds.shown(path);
     match nesting::check(text) {
-        Ok(()) => load_scope(path, &label, text, bounds, budget),
-        Err(Refusal::TooDeep(e)) => Err(Error::Dropped(vec![e.dropped(&label, TABLES_KEY)])),
-        Err(Refusal::Invalid(_) | Refusal::ParserFailed) => Ok(None),
+        Ok(()) => load_scope(path, &label, text, bounds, budget).map(AboveScope::Loaded),
+        Err(Refusal::TooDeep(e)) => Ok(AboveScope::TooDeep(Error::Dropped(vec![
+            e.dropped(&label, TABLES_KEY),
+        ]))),
+        Err(Refusal::Invalid(_) | Refusal::ParserFailed) => Ok(AboveScope::Loaded(None)),
     }
 }
 

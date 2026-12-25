@@ -378,10 +378,11 @@ fn a_fifo_extends_is_refused_not_hung() {
     );
 }
 
-/// Failed capped reads of one oversized file are charged to the run: many configs that extend
-/// it pass a small byte budget.
+/// A capped read refused from the file's size reads no byte of it and is charged nothing: many
+/// configs that extend one oversized file stay within a byte budget that their reads would
+/// pass at the cap and one byte more each.
 #[test]
-fn failed_capped_reads_are_charged_to_the_run() {
+fn failed_capped_reads_are_charged_what_they_read() {
     let dir = tempfile::tempdir().unwrap();
     let big = format!("# {}\n", "x".repeat(1024 * 1024 + 16));
     write(
@@ -397,18 +398,18 @@ fn failed_capped_reads_are_charged_to_the_run() {
         );
         write(dir.path(), &format!("d{i}/a.md"), "Text\n");
     }
-    let error = plan_with_limits(
+    let plan = plan_with_limits(
         dir.path(),
         &RenameTable::bundled(),
         Options::default(),
         STEERING,
         Limits::new(1000, 2 * 1024 * 1024),
     )
-    .expect_err("the failed reads exhaust the budget");
-    let Error::RunLimit { what, .. } = &error else {
-        panic!("{error:?}");
-    };
-    assert_eq!(*what, "bytes");
+    .unwrap();
+    let docs: Vec<PathBuf> = (0..4)
+        .map(|i| PathBuf::from(format!("d{i}/a.md")))
+        .collect();
+    assert_eq!(plan.documents, docs);
 }
 
 /// A config above the root that is larger than the run's byte budget.
@@ -449,6 +450,26 @@ fn a_parent_config_that_a_nearer_config_shadows_is_still_read() {
         path.ends_with("/slopvac.toml") && !path.contains("sub/"),
         "{path}"
     );
+}
+
+/// A parent config over the per-file cap is refused from its size before any byte is read,
+/// so it costs the run nothing: a run whose byte budget is below that cap, and above what the
+/// nearer config and the document hold, still plans the document.
+#[test]
+fn a_parent_config_over_the_cap_costs_the_budget_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::File::options()
+        .append(true)
+        .open(dir.path().join("slopvac.toml"))
+        .unwrap()
+        .set_len(slopvac_config::MAX_CONFIG_BYTES + 1)
+        .unwrap();
+    write(dir.path(), "sub/slopvac.toml", "schema_version = 3\n");
+    write(dir.path(), "sub/a.md", "Text\n");
+    const { assert!(50_000 < slopvac_config::MAX_CONFIG_BYTES) };
+    let plan = small_budget(&dir.path().join("sub")).unwrap();
+    assert_eq!(plan.documents, [PathBuf::from("a.md")]);
 }
 
 /// A parent config that a document needs is charged to the run, and passing the budget stops
@@ -580,4 +601,79 @@ fn an_exclude_above_the_root_drops_a_document_from_the_plan() {
     let root = excluded_from_above(&fs::canonicalize(dir.path()).unwrap());
     let p = plan_of(&root).unwrap();
     assert_eq!(p.documents, [PathBuf::from("b.md")]);
+}
+
+/// A config whose unknown key holds 33 nested arrays, one level more than the planner parses.
+const TOO_DEEP: &str = "schema_version = 3\nfoo = [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]\n";
+
+/// A repository at `top` whose root config is `above`, with a document under `pkg/`, and under
+/// a nearer `pkg/slopvac.toml` when `nearer` holds.
+fn under_above(top: &Path, above: &str, nearer: bool) -> PathBuf {
+    fs::create_dir_all(top.join(".git")).unwrap();
+    write(top, "slopvac.toml", above);
+    if nearer {
+        write(top, "pkg/slopvac.toml", "schema_version = 3\n");
+    }
+    write(top, "pkg/a.md", "Text\n");
+    top.join("pkg")
+}
+
+/// An enclosing config whose own text nests too deep is skipped, as lint skips an enclosing
+/// config that fails to load: the plan selects the document that a nearer config covers.
+#[test]
+fn an_enclosing_config_that_nests_too_deep_is_skipped() {
+    assert_eq!(TOO_DEEP.matches('[').count(), 33);
+    let dir = tempfile::tempdir().unwrap();
+    let root = under_above(&fs::canonicalize(dir.path()).unwrap(), TOO_DEEP, true);
+    assert_eq!(plan_of(&root).unwrap().documents, [PathBuf::from("a.md")]);
+}
+
+/// The same config as the nearest config of the document stops the plan with the refusal of
+/// its key, file and line.
+#[test]
+fn a_nearest_config_above_the_root_that_nests_too_deep_stops_the_plan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = under_above(&fs::canonicalize(dir.path()).unwrap(), TOO_DEEP, false);
+    let error = plan_of(&root).unwrap_err();
+    let Error::Dropped(dropped) = &error else {
+        panic!("{error:?}");
+    };
+    let found: Vec<_> = dropped
+        .iter()
+        .map(|d| (d.file.as_str(), d.key.as_str(), d.line))
+        .collect();
+    assert_eq!(found, [("<external>/slopvac.toml", "tables", 2)]);
+}
+
+/// A 2.x config source between the nearer config and the root config ends the walk above the
+/// root, as it ends lint's discovery, so the root config's `exclude` does not reach the
+/// document; with no such source it does.
+#[rstest::rstest]
+#[case::dotfile(Some(("a/.slopvac.toml", "profile = \"strict\"\n")), true)]
+#[case::pyproject(Some(("a/pyproject.toml", "[tool.slopvac]\nprofile = \"strict\"\n")), true)]
+#[case::no_source(None, false)]
+fn a_legacy_source_ends_the_walk_above_the_root(
+    #[case] legacy: Option<(&str, &str)>,
+    #[case] selected: bool,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let top = fs::canonicalize(dir.path()).unwrap();
+    fs::create_dir_all(top.join(".git")).unwrap();
+    write(
+        &top,
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"a/b/**\"]\n",
+    );
+    if let Some((rel, text)) = legacy {
+        write(&top, rel, text);
+    }
+    write(&top, "a/b/slopvac.toml", "schema_version = 3\n");
+    write(&top, "a/b/doc.md", "Text\n");
+    let documents = plan_of(&top.join("a/b")).unwrap().documents;
+    let expected: &[PathBuf] = if selected {
+        &[PathBuf::from("doc.md")]
+    } else {
+        &[]
+    };
+    assert_eq!(documents, expected);
 }

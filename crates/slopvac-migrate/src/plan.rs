@@ -12,7 +12,9 @@ use toml_edit::{DocumentMut, Item, RawString, Table, Value};
 use crate::above::configs_above;
 use crate::blocklist::{self, Planned};
 use crate::capped::{Blockers, Capped, Listed};
-use crate::config::{Bounds, check_loads, load_scope, load_scope_text, migrate_config_in};
+use crate::config::{
+    AboveScope, Bounds, check_loads, load_scope, load_scope_text, migrate_config_in,
+};
 use crate::directives::before_directives;
 use crate::limits::{Budget, Kind, Limits};
 use crate::messages::{self, MigratePhrase, MigrateText};
@@ -228,7 +230,16 @@ pub fn plan_in_home(
     for (doc, kind) in &tree.docs {
         sink.refuse_linked_config(root, doc)?;
         if !sink.capped(doc) && matches!(above, Above::Unsearched) {
-            above = Above::Searched(scope_above(&bounds, home, &mut budget)?);
+            above = scope_above(&bounds, home, &mut budget)?;
+        }
+        // The nearest config above the root that nests too deep stops the plan only for a
+        // document whose nearest config it is; lint skips it when it encloses a nearer one.
+        if sink.nearest(doc).is_none()
+            && !sink.capped(doc)
+            && let Above::Searched { too_deep, .. } = &mut above
+            && let Some(refusal) = too_deep.take()
+        {
+            return Err(refusal);
         }
         let nearest = select_config(&sink, doc, &above);
         if is_excluded(root, &bounds.base, nearest, doc)
@@ -276,7 +287,7 @@ fn select_config<'a>(sink: &'a Sink, doc: &Path, above: &'a Above) -> Option<&'a
         return None;
     }
     match above {
-        Above::Searched(configs) => configs.first().and_then(Option::as_ref),
+        Above::Searched { configs, .. } => configs.first().and_then(Option::as_ref),
         Above::Unsearched => None,
     }
 }
@@ -285,7 +296,12 @@ fn select_config<'a>(sink: &'a Sink, doc: &Path, above: &'a Above) -> Option<&'a
 /// by the home directory. A config that could not be loaded is `None`.
 enum Above {
     Unsearched,
-    Searched(Vec<Option<LoadedConfig>>),
+    Searched {
+        configs: Vec<Option<LoadedConfig>>,
+        /// The refusal of the nearest config when its own text nests too deep, for the first
+        /// document whose nearest config it is.
+        too_deep: Option<Error>,
+    },
 }
 
 impl Above {
@@ -293,7 +309,7 @@ impl Above {
     /// (`docs/contract/config.md`, section 2, rule 8). The configs are read and not migrated.
     fn excludes(&self, root: &Path, base: &Path, doc: &Path) -> bool {
         match self {
-            Self::Searched(configs) => configs
+            Self::Searched { configs, .. } => configs
                 .iter()
                 .any(|config| is_excluded(root, base, config.as_ref(), doc)),
             Self::Unsearched => false,
@@ -302,22 +318,30 @@ impl Above {
 }
 
 /// The configs that `slopvac lint` finds above the canonical migration root, nearest first, as
-/// [`configs_above`] finds and reads them. One that cannot be read or loaded is `None`.
+/// [`configs_above`] finds and reads them. One that cannot be read or loaded is `None`, and so
+/// is one whose own text nests too deep, which only the nearest one keeps as its refusal.
 ///
 /// # Errors
 /// Those of [`configs_above`], and of [`load_scope_text`].
-fn scope_above(
-    bounds: &Bounds,
-    home: Option<&Path>,
-    budget: &mut Budget,
-) -> Result<Vec<Option<LoadedConfig>>, Error> {
-    configs_above(bounds, home, budget)?
-        .into_iter()
-        .map(|found| match found.text {
-            Ok(text) => load_scope_text(&found.dir.join("slopvac.toml"), &text, bounds, budget),
-            Err(_) => Ok(None),
-        })
-        .collect()
+fn scope_above(bounds: &Bounds, home: Option<&Path>, budget: &mut Budget) -> Result<Above, Error> {
+    let mut configs = Vec::new();
+    let mut too_deep = None;
+    for (i, found) in configs_above(bounds, home, budget)?.into_iter().enumerate() {
+        let loaded = match found.text {
+            Ok(text) => load_scope_text(&found.dir.join("slopvac.toml"), &text, bounds, budget)?,
+            Err(_) => AboveScope::Loaded(None),
+        };
+        configs.push(match loaded {
+            AboveScope::Loaded(config) => config,
+            AboveScope::TooDeep(refusal) => {
+                if i == 0 {
+                    too_deep = Some(refusal);
+                }
+                None
+            }
+        });
+    }
+    Ok(Above::Searched { configs, too_deep })
 }
 
 /// Whether `nearest`, the nearest config of `doc`, excludes it, as `slopvac lint` decides

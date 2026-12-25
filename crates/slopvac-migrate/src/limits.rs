@@ -129,8 +129,9 @@ impl Budget {
     /// blocking: the file is opened nonblocking and a FIFO, device or symlink is refused
     /// (`docs/contract/policies.md`, section 1).
     ///
-    /// A file over the cap was still read up to the cap and one byte more, so that read is
-    /// charged to the run before the refusal returns.
+    /// A file over the cap is charged to the run for what was read of it before the refusal
+    /// returns: nothing when its size was over the cap, the cap and one byte more when it held
+    /// more than its size said.
     pub(crate) fn read_regular(
         &mut self,
         path: &Path,
@@ -180,9 +181,10 @@ impl Budget {
             Err(e) => {
                 return match e.input_kind() {
                     Some(InputKind::TooLarge) => {
-                        let spent =
-                            usize::try_from(kind.cap().saturating_add(1)).unwrap_or(usize::MAX);
-                        self.charge_bytes(path, spent)?;
+                        let read = e
+                            .oversize_bytes_read()
+                            .unwrap_or_else(|| kind.cap().saturating_add(1));
+                        self.charge_bytes(path, usize::try_from(read).unwrap_or(usize::MAX))?;
                         Err(kind.too_large(path))
                     }
                     Some(InputKind::NotRegular) => Err(Error::Unsafe(path_reason(
