@@ -1104,7 +1104,7 @@ fn the_legacy_profile_style_applies_only_when_the_config_lists_it() {
     slopvac().arg("lint").arg(&listed).assert().code(0);
 }
 
-const HISTORY: &str = "# Title\n\nThe retry loop came with commit 3f9a2c1 after the outage.\n";
+const HISTORY: &str = "# Title\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n";
 
 fn history_severity(genre: &str, shift: i64) -> Option<String> {
     let config = format!(

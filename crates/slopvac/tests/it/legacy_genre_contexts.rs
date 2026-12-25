@@ -15,7 +15,7 @@ use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
 /// One `docs-discipline.history-internal-reference` finding.
-const HISTORY: &str = "# Title\n\nThe retry loop came with commit 3f9a2c1 after the outage.\n";
+const HISTORY: &str = "# Title\n\nThe retry loop landed in commit 3f9a2c1 after the outage.\n";
 const HISTORY_RULE: &str = "core:docs-discipline.history-internal-reference";
 
 /// One `prose-craft.negative-requirement` finding. The `agent-instructions` genre, which

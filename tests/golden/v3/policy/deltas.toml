@@ -555,7 +555,6 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
-
 [[delta]]
 input = "format-html"
 profile = "strict"
@@ -846,7 +845,6 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
-
 [[delta]]
 input = "format-html"
 profile = "normal"
@@ -1114,7 +1112,6 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
-
 [[delta]]
 input = "format-mdx"
 profile = "relaxed"
@@ -6560,7 +6557,6 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
-
 [[delta]]
 input = "format-python-comments"
 profile = "normal"
@@ -6586,7 +6582,6 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
-
 [[delta]]
 input = "format-javascript-comments"
 profile = "strict"
@@ -6612,7 +6607,6 @@ modes = ["parity", "preserve", "policy"]
 clear = ["replacement"]
 
 set = { message = "phrasal verb: circle back -- its idiomatic meaning is easy to misread. Use \"return to this\"." }
-
 [[delta]]
 input = "format-python-comments"
 profile = "strict"
@@ -22649,10 +22643,6 @@ approved_by = "owner rule review 2026-12-24 (rule 127)"
 modes = ["parity", "preserve", "policy"]
 set = { message = "universal slogan: Every Request Finds Its Way -- a scanning reader can't tell what the section covers. Title it with a noun phrase, or state one scoped fact" }
 
-# --- history rules (bead slopvac-sc49.3, owner request 2026-12-24)
-# history-internal-reference reads `landed in`, and both rules take the owner's
-# message text. The document values follow; `golden.py derive` writes the policy ones.
-
 # --- owner rule review 2026-12-24 (slopvac-sc49), rules 128 to 243
 # The message of each rule names what it matched, why that costs the reader, and the fix.
 # Each delta sets the new message on one recorded 2.x finding; nothing else moves.
@@ -30134,45 +30124,6 @@ modes = ["parity", "preserve", "policy"]
 set = { message = "history narration: previously -- a delta describes the past, and the reader came for the current behavior. A changelog or release note carries the delta." }
 
 [[delta]]
-input = "rule-examples-docs-discipline"
-profile = "strict"
-kind = "document"
-reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3). Counts, scores and gate after the new history-internal-reference finding above."
-approved_by = "lead ruling 2026-12-24"
-modes = ["parity", "preserve"]
-document = { categories = { docs-discipline = { errors = 16, findings = 16, gating_per_100_words = 8.466, per_100_words = 8.466 } }, errors = 20, gate = { passed = false, reasons = [
-  "20 error(s), limit 0",
-  "10.85 severity-weighted findings per 100 words, budget 1.5",
-  "score 0.0, minimum 85.0",
-  "docs-discipline at 8.47 severity-weighted findings per 100 words, budget 0.2",
-  "prose-scope at 0.53 severity-weighted findings per 100 words, budget 0.3",
-  "ste-verbs at 1.59 severity-weighted findings per 100 words, budget 0.4",
-] }, per_100_words = 11.64, prose = { findings = 22, errors = 20, warnings = 1, per_100_words = 11.64 }, total_findings = 22 }
-
-[[delta]]
-input = "rule-examples-docs-discipline"
-profile = "normal"
-kind = "document"
-reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3). Counts, scores and gate after the new history-internal-reference finding above."
-approved_by = "lead ruling 2026-12-24"
-modes = ["parity", "preserve"]
-document = { categories = { docs-discipline = { findings = 16, gating_per_100_words = 4.233, per_100_words = 8.466, warnings = 16 } }, gate = { passed = false, reasons = [
-  "4.50 severity-weighted findings per 100 words, budget 3.0",
-  "score 51.7, minimum 70.0",
-  "docs-discipline at 4.23 severity-weighted findings per 100 words, budget 0.5",
-] }, per_100_words = 11.64, prose = { findings = 22, errors = 0, warnings = 17, per_100_words = 11.64 }, score = 51.7, total_findings = 22, warnings = 17 }
-
-[[delta]]
-input = "rule-examples-docs-discipline"
-profile = "relaxed"
-kind = "added"
-reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3): intended new finding. history-internal-reference now reads `landed in`, so the commit example of the rule reports it. The 2.x relaxed profile had the rule off, so only the policy mode has it."
-approved_by = "lead ruling 2026-12-24"
-modes = ["policy"]
-finding = { rule_id = "core:docs-discipline.history-internal-reference", category = "docs-discipline", severity = "warning", line = 37, column = 16, end_line = 37, end_column = 25, span = { start = 670, end = 679 }, matched_text = "landed in", message = "internal history reference: landed in -- the origin of the code is not something the reader of the released artifact can act on. State the behavior.", ai_signal = "none" }
-clear = ["replacement"]
-
-[[delta]]
 input = "issue-255"
 profile = "strict"
 kind = "changed"
@@ -30198,16 +30149,6 @@ set = { message = "history narration: previously -- a delta describes the past, 
 
 [[delta]]
 input = "rule-examples-docs-discipline"
-profile = "normal"
-kind = "added"
-reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3): intended new finding. history-internal-reference now reads `landed in`, so the commit example of the rule reports it."
-approved_by = "lead ruling 2026-12-24"
-modes = ["parity", "preserve", "policy"]
-finding = { rule_id = "core:docs-discipline.history-internal-reference", category = "docs-discipline", severity = "warning", line = 37, column = 16, end_line = 37, end_column = 25, span = { start = 670, end = 679 }, matched_text = "landed in", message = "internal history reference: landed in -- the origin of the code is not something the reader of the released artifact can act on. State the behavior.", ai_signal = "none" }
-clear = ["replacement"]
-
-[[delta]]
-input = "rule-examples-docs-discipline"
 profile = "strict"
 kind = "changed"
 rule_id = "core:docs-discipline.history-narration"
@@ -30217,16 +30158,6 @@ reason = "Message text from the owner rule review 2026-12-24 (rule 239), by lead
 approved_by = "owner rule review 2026-12-24 (rule 239)"
 modes = ["parity", "preserve", "policy"]
 set = { message = "history narration: previously -- a delta describes the past, and the reader came for the current behavior. A changelog or release note carries the delta." }
-
-[[delta]]
-input = "rule-examples-docs-discipline"
-profile = "strict"
-kind = "added"
-reason = "lead ruling 2026-12-24: owner request 2026-12-24 (sc49.3): intended new finding. history-internal-reference now reads `landed in`, so the commit example of the rule reports it."
-approved_by = "lead ruling 2026-12-24"
-modes = ["parity", "preserve", "policy"]
-finding = { rule_id = "core:docs-discipline.history-internal-reference", category = "docs-discipline", severity = "error", line = 37, column = 16, end_line = 37, end_column = 25, span = { start = 670, end = 679 }, matched_text = "landed in", message = "internal history reference: landed in -- the origin of the code is not something the reader of the released artifact can act on. State the behavior.", ai_signal = "none" }
-clear = ["replacement"]
 
 [[delta]]
 input = "rule-examples-docs-discipline"
@@ -31501,7 +31432,7 @@ document = { ai_register = { strong = { findings = 7, errors = 4, warnings = 3, 
 input = "rule-examples-docs-discipline"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, after the new history-internal-reference finding of the history rules (lead ruling 2026-12-24: owner request 2026-12-24, sc49.3)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -31517,7 +31448,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ai-tells-structure = { clear = [
   "budget",
-] }, docs-discipline = { errors = 10, findings = 16, gating_per_100_words = 6.878, over_budget = false, per_100_words = 8.466, score = 31.2, warnings = 6, clear = [
+] }, docs-discipline = { errors = 10, gating_per_100_words = 6.614, over_budget = false, score = 33.9, warnings = 5, clear = [
   "budget",
 ] }, orwell = { clear = [
   "budget",
@@ -31537,9 +31468,9 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ste-descriptive = { budget = 1.0 }, ste-nouns = { budget = 0.5 }, ste-practices = { budget = 1.0 }, ste-procedural = { budget = 1.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { budget = 1.0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0 }, ste-verbs = { budget = 0.5, errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 } }, errors = 11, gate = { passed = false, reasons = [
   "11 error(s), limit 0",
-  "7.67 severity-weighted findings per 100 words, budget 1.5",
+  "7.41 severity-weighted findings per 100 words, budget 1.5",
   "score 0.0, minimum 85.0",
-] }, per_100_words = 9.524, prose = { findings = 18, errors = 11, warnings = 7, per_100_words = 9.524 }, suggestions = 0, total_findings = 18, warnings = 7 }
+] }, per_100_words = 8.995, prose = { findings = 17, errors = 11, warnings = 6, per_100_words = 8.995 }, suggestions = 0, total_findings = 17, warnings = 6 }
 
 [[delta]]
 input = "rule-examples-orwell"
@@ -33456,9 +33387,9 @@ run = { group = "prose:html", summary = { categories = { prose-discipline = { er
 input = "rule-examples-ai-residue"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The history rules move the docs-discipline counts of the run (lead ruling 2026-12-24: owner request 2026-12-24, sc49.3)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
-run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 14, errors = 6, warnings = 8, per_100_words = 0.09 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-content-shape = { errors = 6, score = 98.7, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 11, score = 98.5, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 33, per_100_words = 0.213, score = 97.2, warnings = 6 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { score = 98.2 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, suggestions = 0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 94.4, warnings = 13 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { errors = 30, findings = 41, per_100_words = 0.265, score = 95.7, warnings = 11 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, warnings = 5 }, ste-descriptive = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-procedural = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 145, findings = 477, per_100_words = 3.077, prose = { findings = 331, errors = 118, warnings = 213, per_100_words = 2.135 }, score = 69.9, suggestions = 0, warnings = 332 } }
+run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 14, errors = 6, warnings = 8, per_100_words = 0.09 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-content-shape = { errors = 6, score = 98.7, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 11, score = 98.5, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { score = 98.2 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, suggestions = 0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 94.4, warnings = 13 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { errors = 30, findings = 41, per_100_words = 0.265, score = 95.7, warnings = 11 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, warnings = 5 }, ste-descriptive = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-nouns = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-procedural = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-verbs = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-words = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 145, findings = 476, per_100_words = 3.071, prose = { findings = 330, errors = 118, warnings = 212, per_100_words = 2.129 }, score = 69.9, suggestions = 0, warnings = 331 } }
 
 [[delta]]
 input = "format-mdx"
@@ -33784,7 +33715,7 @@ document = { ai_register = { strong = { findings = 7, errors = 4, warnings = 3, 
 input = "rule-examples-docs-discipline"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, after the new history-internal-reference finding of the history rules (lead ruling 2026-12-24: owner request 2026-12-24, sc49.3)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -33800,7 +33731,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ai-tells-structure = { clear = [
   "budget",
-] }, docs-discipline = { errors = 10, findings = 16, gating_per_100_words = 6.878, over_budget = false, per_100_words = 8.466, score = 31.2, warnings = 6, clear = [
+] }, docs-discipline = { errors = 10, gating_per_100_words = 6.614, over_budget = false, score = 33.9, warnings = 5, clear = [
   "budget",
 ] }, orwell = { clear = [
   "budget",
@@ -33820,9 +33751,9 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ste-descriptive = { budget = 1.5 }, ste-practices = { budget = 2.0 }, ste-procedural = { budget = 2.0, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0 }, ste-verbs = { budget = 1.5, findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 11, gate = { passed = false, reasons = [
   "11 error(s), limit 0",
-  "7.67 severity-weighted findings per 100 words, budget 3.0",
-  "score 33.7, minimum 70.0",
-] }, per_100_words = 9.524, prose = { findings = 18, errors = 11, warnings = 7, per_100_words = 9.524 }, score = 33.7, suggestions = 0, total_findings = 18, warnings = 7 }
+  "7.41 severity-weighted findings per 100 words, budget 3.0",
+  "score 35.7, minimum 70.0",
+] }, per_100_words = 8.995, prose = { findings = 17, errors = 11, warnings = 6, per_100_words = 8.995 }, score = 35.7, suggestions = 0, total_findings = 17, warnings = 6 }
 
 [[delta]]
 input = "rule-examples-orwell"
@@ -35707,9 +35638,9 @@ run = { group = "prose:html", summary = { categories = { prose-craft = { score =
 input = "rule-examples-ai-residue"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The history rules move the docs-discipline counts of the run (lead ruling 2026-12-24: owner request 2026-12-24, sc49.3)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
-run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 14, errors = 6, warnings = 8, per_100_words = 0.09 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-content-shape = { score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 11, score = 98.5, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 33, per_100_words = 0.213, score = 97.2, warnings = 6 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, warnings = 0 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, suggestions = 0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 96.0, warnings = 13 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { findings = 41, per_100_words = 0.265, score = 95.7, suggestions = 0, warnings = 11 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, suggestions = 0, warnings = 5 }, ste-descriptive = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-verbs = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, errors = 145, findings = 477, per_100_words = 3.077, prose = { findings = 331, errors = 118, warnings = 213, per_100_words = 2.135 }, score = 82.2, suggestions = 0, warnings = 332 } }
+run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 14, errors = 6, warnings = 8, per_100_words = 0.09 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-content-shape = { score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { score = 99.3 }, ai-tells-formatting = { score = 97.5, suggestions = 0, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, warnings = 4 }, ai-tells-structure = { errors = 11, score = 98.5, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, score = 97.7, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, warnings = 0 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, suggestions = 0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 96.0, warnings = 13 }, prose-format = { errors = 5, score = 98.9, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { findings = 41, per_100_words = 0.265, score = 95.7, suggestions = 0, warnings = 11 }, prose-promotion = { errors = 6, score = 98.9, warnings = 5 }, prose-scope = { errors = 9, score = 98.2, suggestions = 0, warnings = 5 }, ste-descriptive = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-nouns = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-practices = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-procedural = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-punctuation = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-safety = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 }, ste-verbs = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 }, ste-words = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0, warnings = 0 } }, errors = 145, findings = 476, per_100_words = 3.071, prose = { findings = 330, errors = 118, warnings = 212, per_100_words = 2.129 }, score = 82.2, suggestions = 0, warnings = 331 } }
 
 [[delta]]
 input = "format-mdx"
@@ -35957,7 +35888,7 @@ document = { ai_register = { strong = { findings = 7, errors = 4, warnings = 3, 
 input = "rule-examples-docs-discipline"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, after the new history-internal-reference finding of the history rules (lead ruling 2026-12-24: owner request 2026-12-24, sc49.3)."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35967,7 +35898,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ai-tells-structure = { clear = [
   "budget",
-] }, docs-discipline = { errors = 10, findings = 16, gating_per_100_words = 6.878, per_100_words = 8.466, score = 31.2, warnings = 6 }, orwell = { clear = [
+] }, docs-discipline = { errors = 10, findings = 15, gating_per_100_words = 6.614, per_100_words = 7.937, score = 33.9, warnings = 5 }, orwell = { clear = [
   "budget",
 ] }, prose-agency = { clear = [
   "budget",
@@ -35983,7 +35914,7 @@ document = { categories = { ai-residue = { clear = [
   "budget",
 ] }, ste-sentences = { clear = [
   "budget",
-] } }, errors = 11, per_100_words = 9.524, prose = { findings = 18, errors = 11, warnings = 7, per_100_words = 9.524 }, score = 71.2, total_findings = 18, warnings = 7 }
+] } }, errors = 11, per_100_words = 8.995, prose = { findings = 17, errors = 11, warnings = 6, per_100_words = 8.995 }, score = 72.2, total_findings = 17, warnings = 6 }
 
 [[delta]]
 input = "rule-examples-orwell"
@@ -37442,9 +37373,9 @@ run = { group = "prose:html", summary = { categories = { orwell = { errors = 3, 
 input = "rule-examples-ai-residue"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21). The history rules move the docs-discipline counts of the run (lead ruling 2026-12-24: owner request 2026-12-24, sc49.3)."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
-run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 14, errors = 6, warnings = 8, per_100_words = 0.09 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-agentic = { findings = 3, per_100_words = 0.019, score = 99.4, warnings = 3 }, ai-tells-content-shape = { errors = 6, findings = 13, per_100_words = 0.084, score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { findings = 18, per_100_words = 0.116, score = 99.3, warnings = 18 }, ai-tells-formatting = { findings = 28, per_100_words = 0.181, score = 97.5, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, suggestions = 0, warnings = 4 }, ai-tells-structure = { errors = 11, findings = 70, per_100_words = 0.452, score = 98.5, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 33, per_100_words = 0.213, score = 97.2, warnings = 6 }, orwell = { errors = 10, findings = 16, per_100_words = 0.103, score = 97.7, suggestions = 0, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, suggestions = 0 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 98.1, suggestions = 0, warnings = 13 }, prose-format = { errors = 5, score = 98.9, suggestions = 0, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { errors = 30, findings = 41, per_100_words = 0.265, score = 95.7, suggestions = 0, warnings = 11 }, prose-promotion = { errors = 6, findings = 11, per_100_words = 0.071, warnings = 5 }, prose-scope = { errors = 9, findings = 14, per_100_words = 0.09, score = 98.2, warnings = 5 }, ste-safety = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 145, findings = 477, per_100_words = 3.077, prose = { findings = 331, errors = 118, warnings = 213, per_100_words = 2.135 }, score = 92.5, suggestions = 0, warnings = 332 } }
+run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 14, errors = 6, warnings = 8, per_100_words = 0.09 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-agentic = { findings = 3, per_100_words = 0.019, score = 99.4, warnings = 3 }, ai-tells-content-shape = { errors = 6, findings = 13, per_100_words = 0.084, score = 98.7, suggestions = 0, warnings = 7 }, ai-tells-figurative = { findings = 18, per_100_words = 0.116, score = 99.3, warnings = 18 }, ai-tells-formatting = { findings = 28, per_100_words = 0.181, score = 97.5, warnings = 28 }, ai-tells-register = { errors = 10, score = 98.8, suggestions = 0, warnings = 4 }, ai-tells-structure = { errors = 11, findings = 70, per_100_words = 0.452, score = 98.5, suggestions = 0, warnings = 59 }, docs-discipline = { errors = 27, findings = 32, per_100_words = 0.206, score = 97.3, warnings = 5 }, orwell = { errors = 10, findings = 16, per_100_words = 0.103, score = 97.7, suggestions = 0, warnings = 6 }, prose-agency = { errors = 17, score = 98.2, suggestions = 0 }, prose-craft = { errors = 1, findings = 152, per_100_words = 0.981, score = 94.0, warnings = 151 }, prose-discipline = { errors = 10, findings = 23, per_100_words = 0.148, score = 98.1, suggestions = 0, warnings = 13 }, prose-format = { errors = 5, score = 98.9, suggestions = 0, warnings = 1 }, prose-inclusive = { findings = 4, per_100_words = 0.026, score = 99.3, warnings = 4 }, prose-inflation = { errors = 30, findings = 41, per_100_words = 0.265, score = 95.7, suggestions = 0, warnings = 11 }, prose-promotion = { errors = 6, findings = 11, per_100_words = 0.071, warnings = 5 }, prose-scope = { errors = 9, findings = 14, per_100_words = 0.09, score = 98.2, warnings = 5 }, ste-safety = { findings = 0, per_100_words = 0.0, score = 100.0, warnings = 0 }, ste-sentences = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 145, findings = 476, per_100_words = 3.071, prose = { findings = 330, errors = 118, warnings = 212, per_100_words = 2.129 }, score = 92.5, suggestions = 0, warnings = 331 } }
 
 [[delta]]
 input = "format-mdx"

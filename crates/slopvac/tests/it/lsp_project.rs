@@ -750,7 +750,7 @@ fn rst_driver_output(title: &str, paragraph: &str) -> String {
 #[test]
 fn an_rst_buffer_gets_the_genre_its_content_signals() -> TestResult {
     use std::os::unix::fs::PermissionsExt;
-    const SENTENCE: &str = "The retry loop came with commit 3f9a2c1 after the outage.";
+    const SENTENCE: &str = "The retry loop landed in commit 3f9a2c1 after the outage.";
     let tools = tempfile::tempdir()?;
     let notes = tools.path().join("notes.json");
     let overview = tools.path().join("overview.json");

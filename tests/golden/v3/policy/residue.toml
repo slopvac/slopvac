@@ -180,7 +180,7 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'warnings']"
-fingerprint = "7cf08aac71cc44e8bbd564fb8dd8113509ed2684985809d6013ddd49a245603a"
+fingerprint = "c4010858c9d8aa4ac88b2d07561af16eb3a25f996cf9a83b80fab6a4c01b1f28"
 class = ["vale", "block-position"]
 reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
 modes = ["parity", "preserve"]
@@ -201,7 +201,7 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "normal: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'warnings']"
-fingerprint = "ae491d3e0f7d1e59620dd917af6d8f501494582f4a88b615d3597790e4e1ac83"
+fingerprint = "9e76ff6184f985105a72a2469037ed047bb06440bc450d86acab3d180f513e43"
 class = ["vale", "block-position"]
 reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
 modes = ["parity", "preserve"]
