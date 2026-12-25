@@ -1,5 +1,6 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
+assertion_line: 187
 expression: project(&doc)
 ---
 {
@@ -60,6 +61,20 @@ expression: project(&doc)
         "end": 831,
         "start": 828
       }
+    },
+    {
+      "column": 24,
+      "end_column": 46,
+      "end_line": 33,
+      "fix": null,
+      "line": 33,
+      "matched_text": "performs the following",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 1543,
+        "start": 1521
+      }
     }
   ],
   "gate": {
@@ -67,10 +82,10 @@ expression: project(&doc)
     "reason_count": 1
   },
   "paragraphs": 3,
-  "score": 94.5,
+  "score": 93.1,
   "sentences": 27,
-  "suggestions": 4,
-  "total_findings": 4,
+  "suggestions": 5,
+  "total_findings": 5,
   "warnings": 0,
   "words": 181
 }

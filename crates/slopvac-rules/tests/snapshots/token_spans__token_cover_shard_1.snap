@@ -3,8 +3,6 @@ source: crates/slopvac-rules/tests/token_spans.rs
 assertion_line: 74
 expression: "spans(&core(), &texts, range)"
 ---
-1017	core:ste-verbs.passive-voice	17..26	"is closed"
-1018	core:ste-verbs.passive-voice	91..103	"is published"
 1019	core:ste-verbs.complex-tense	51..58	"has one"
 1019	core:ste-verbs.passive-voice	793..804	"be exceeded"
 1020	core:ste-verbs.passive-voice	167..179	"is versioned"
