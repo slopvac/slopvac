@@ -281,9 +281,8 @@ impl Project {
         ) {
             Ok(bytes) => Ok(Some(bytes)),
             Err(e) => match e.input_kind() {
-                Some(slopvac_fs::InputKind::NotFound) => Ok(None),
                 // Only a capped read can pass its cap; `read` passes none.
-                Some(slopvac_fs::InputKind::TooLarge) => Ok(None),
+                Some(slopvac_fs::InputKind::NotFound | slopvac_fs::InputKind::TooLarge) => Ok(None),
                 Some(
                     slopvac_fs::InputKind::NotRegular
                     | slopvac_fs::InputKind::Symlink
