@@ -340,7 +340,10 @@ fn the_term_casing_rule_can_be_turned_off_by_its_id() {
 fn a_malformed_default_terms_file_fails_lint_but_not_rules_or_explain() {
     let (dir, path) = project(
         "schema_version = 3\n",
-        &[(".slopvac/terms.toml", "schema_version = 3\n\n[[terms]]\nterm = 1\n")],
+        &[(
+            ".slopvac/terms.toml",
+            "schema_version = 3\n\n[[terms]]\nterm = 1\n",
+        )],
         MISCASED,
     );
     let lint = slopvac().arg("lint").arg(&path).output().expect("run");
@@ -358,7 +361,10 @@ fn a_malformed_default_terms_file_fails_lint_but_not_rules_or_explain() {
             .output()
             .expect("run");
         assert_eq!(
-            (out.status.code(), String::from_utf8_lossy(&out.stderr).into_owned()),
+            (
+                out.status.code(),
+                String::from_utf8_lossy(&out.stderr).into_owned()
+            ),
             (Some(0), String::new()),
             "{args:?}"
         );
