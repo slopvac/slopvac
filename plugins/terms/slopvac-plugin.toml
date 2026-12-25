@@ -1,6 +1,6 @@
 schema_version = 3
 id = "terms"
-version = "0.1.0"
+version = "0.1.1"
 slopvac_api = 1
 kind = "data"
 description = "Cloud vendor service and product spellings for cloud docs, including the AWS and Azure Well-Architected frameworks."

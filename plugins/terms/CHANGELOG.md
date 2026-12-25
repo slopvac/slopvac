@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.1](https://github.com/slopvac/slopvac/compare/plugin-terms-v0.1.0...plugin-terms-v0.1.1) (2026-12-25)
+
+
+### Documentation
+
+* **terms:** note that 0.1.0 was tagged but never published ([#1757](https://github.com/slopvac/slopvac/issues/1757)) ([574720a](https://github.com/slopvac/slopvac/commit/574720a98a0a6e0ba9c9246a13ecc3b045f2f5e8))
+
 ## 0.1.0 (2026-12-25)
 
 

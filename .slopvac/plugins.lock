@@ -3,7 +3,7 @@ schema_version = 3
 [[plugins]]
 id = "terms"
 kind = "data"
-version = "0.1.0"
+version = "0.1.1"
 slopvac_api = 1
 source = "plugins/terms"
-digest = "sha256:92915c0062e90f134c6f9ba9f6ee7a421382b366082d161cfa2d3aed459633de"
+digest = "sha256:44ec7c128c94f6be0a49bb3c96b6ec33b2bb2445a13d69f1d778768862d265f1"
