@@ -3064,8 +3064,8 @@ Give information gradually
 - **Ships as.** suggestion
 - **Scope.** paragraph
 - **Applies to.** descriptive text
-- **What.** Asks the reviewer whether each sentence of the paragraph introduces at most one new idea, and whether each term comes after the sentence that introduces it.
-- **Why.** A sentence that stacks new ideas makes the reader hold all of them before any one is complete. A non-native reader or a translator loses the thread first.
+- **What.** Checks for a paragraph where one sentence introduces more than one new idea, or uses a term before the sentence that introduces it.
+- **Why.** A sentence that stacks new ideas makes the reader hold all of them before any one is complete. Non-native readers and translators lose the thread first.
 - **Fix.** Give each new idea its own sentence, in the order the reader needs them.
 - **Question.** Does each sentence introduce at most one new idea, and does every term appear after the sentence that introduced it? If a reader must already know a later term to parse an earlier sentence, reorder.
 - **Reference.** ASD-STE100 issue 9, rule 6.1
@@ -3081,8 +3081,8 @@ Use key words to structure the text
 - **Ships as.** suggestion
 - **Scope.** paragraph
 - **Applies to.** descriptive text
-- **What.** Asks the reviewer whether each sentence carries a key word or key phrase forward from the sentence before it, written the same way each time.
-- **Why.** When a later sentence calls the same thing by a new name, the reader assumes a second thing. Repeating the key word keeps one referent across the paragraph.
+- **What.** Checks for a paragraph where a later sentence calls something from an earlier sentence by a different word.
+- **Why.** When a later sentence calls the same thing by a new name, the reader assumes there's a second thing. Repeating the key word keeps one thing in view across the paragraph.
 - **Fix.** Use the same noun for the same thing through the paragraph, and change the word only when the thing changes.
 - **Question.** Does each sentence pick up a key word or key phrase from the sentence before it, and is that key word written the same way each time?
 - **Reference.** ASD-STE100 issue 9, rule 6.2

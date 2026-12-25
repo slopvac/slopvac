@@ -608,11 +608,11 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Asks the reviewer whether each sentence of the paragraph introduces at most one new idea, and whether each term comes after the sentence that introduces it."
+        "value": "Checks for a paragraph where one sentence introduces more than one new idea, or uses a term before the sentence that introduces it."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "A sentence that stacks new ideas makes the reader hold all of them before any one is complete. A non-native reader or a translator loses the thread first."
+        "value": "A sentence that stacks new ideas makes the reader hold all of them before any one is complete. Non-native readers and translators lose the thread first."
       },
       "message": {
         "source_sha256": "7175f04867aa400e81459eb757b5edf5f7a4d7e860db11edc1413d2b9770a44b",
@@ -642,11 +642,11 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Asks the reviewer whether each sentence carries a key word or key phrase forward from the sentence before it, written the same way each time."
+        "value": "Checks for a paragraph where a later sentence calls something from an earlier sentence by a different word."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "When a later sentence calls the same thing by a new name, the reader assumes a second thing. Repeating the key word keeps one referent across the paragraph."
+        "value": "When a later sentence calls the same thing by a new name, the reader assumes there's a second thing. Repeating the key word keeps one thing in view across the paragraph."
       },
       "message": {
         "source_sha256": "bb41b0d2a681d4a50398a139fee80c6f68f779fab06983bf89e00badbc94ae8c",
