@@ -743,6 +743,8 @@ ADAPTER = ("pytest", "Run the live diagram adapter test")
     [
         "crates/slopvac-diagrams/src/mermaid.rs",
         "crates/slopvac-engine/src/lint.rs",
+        "crates/slopvac-parse/src/lib.rs",
+        "crates/slopvac-text/src/lib.rs",
         "evals/diagrams.py",
         "tests/test_evals_diagrams.py",
         "tests/fixtures/diagram_eval_output.json",

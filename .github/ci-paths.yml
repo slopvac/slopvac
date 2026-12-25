@@ -358,6 +358,14 @@ diagram-adapter:
   - '.github/workflows/**'
   - 'crates/slopvac-diagrams/**'
   - 'crates/slopvac-engine/**'
+  # The crates that shape what the adapter reports: the diagram crate's own dependencies, the
+  # text splitter and the rule engine. Other engine dependencies rely on the merge queue's
+  # force_all run.
+  - 'crates/slopvac-messages/**'
+  - 'crates/slopvac-model/**'
+  - 'crates/slopvac-parse/**'
+  - 'crates/slopvac-rules/**'
+  - 'crates/slopvac-text/**'
   - 'evals/**'
   - 'tests/test_evals_diagrams.py'
   - 'tests/fixtures/diagram_eval_output.json'
