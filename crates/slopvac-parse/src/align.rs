@@ -48,9 +48,13 @@ impl ProseBuilder {
     /// The space after the comment is then a second space of the same gap.
     pub(crate) fn after_comment_gap(&self) -> bool {
         matches!(self.tokens.last(), Some((TokenKind::Masked, text, _)) if text.is_empty())
-            && self
-                .last_text()
-                .is_some_and(|text| text.ends_with(char::is_whitespace))
+            && self.ends_in_space()
+    }
+
+    /// Whether the last projected text ends in whitespace.
+    pub(crate) fn ends_in_space(&self) -> bool {
+        self.last_text()
+            .is_some_and(|text| text.ends_with(char::is_whitespace))
     }
 
     /// Whether any token has projected text.

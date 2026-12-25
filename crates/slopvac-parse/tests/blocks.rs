@@ -647,6 +647,59 @@ fn a_comment_between_two_sentences_leaves_one_space() {
     );
 }
 
+/// A comment takes out one separator, never a space the source has in surplus, and a break
+/// after a space adds none. Each case gives the source and the projected text.
+#[test]
+fn a_comment_or_a_break_keeps_every_surplus_space_and_adds_none() {
+    let one_space = [
+        ("A. <!-- c --> B.", "A. B."),
+        ("A.<!-- c --> B.", "A. B."),
+        ("A. <!-- c -->B.", "A. B."),
+        ("A. <!-- c --> <!-- d --> B.", "A. B."),
+        ("A. <!-- c -->\nB.", "A. B."),
+        ("A. <!-- c -->  \nB.", "A. B."),
+        ("A. <!-- c -->\\\nB.", "A. B."),
+        ("A. \\\nB.", "A. B."),
+        ("A.  \nB.", "A. B."),
+        ("A.\\\nB.", "A. B."),
+        ("A. *<!-- c -->* B.", "A. B."),
+    ];
+    let surplus = [
+        ("A. <!-- c -->  B.", "A.  B."),
+        ("A.  <!-- c --> B.", "A.  B."),
+        ("A. <!-- c -->   B.", "A.   B."),
+        ("A.  <!-- c -->  B.", "A.   B."),
+        ("A.  B.", "A.  B."),
+        ("A. <!-- c --> <!-- d -->  B.", "A.  B."),
+        ("A.  <!-- c -->\nB.", "A.  B."),
+        ("A.  <!-- c -->  \nB.", "A.  B."),
+        (
+            "Run the job. <!-- note -->  Then check the log.",
+            "Run the job.  Then check the log.",
+        ),
+        ("A.\t<!-- c --> B.", "A.\tB."),
+    ];
+    let got: Vec<(&str, String)> = one_space
+        .iter()
+        .chain(&surplus)
+        .map(|&(source, _)| {
+            let text = md(source).blocks[0]
+                .projection
+                .clone()
+                .unwrap()
+                .text()
+                .to_owned();
+            (source, text)
+        })
+        .collect();
+    let want: Vec<(&str, String)> = one_space
+        .iter()
+        .chain(&surplus)
+        .map(|&(source, text)| (source, text.to_owned()))
+        .collect();
+    assert_eq!(got, want);
+}
+
 #[test]
 fn blocks_come_in_source_order_with_containers_first() {
     let source = "# H\n\n::: note\npara\n:::\n\n| a |\n|---|\n";

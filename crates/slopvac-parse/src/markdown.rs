@@ -241,12 +241,11 @@ impl<'a> Collector<'a> {
             range.start
         };
         // A comment between two sentences leaves the space before it and the space after
-        // it; the gap is one space, so the second one is dropped.
-        let (start, text) = if self.prose().prose.after_comment_gap() {
-            let kept = text.trim_start_matches(' ');
-            (start + text.len() - kept.len(), kept)
-        } else {
-            (start, text)
+        // it. Those two are one separator, so the space after goes; any further space is
+        // surplus in the source and stays.
+        let (start, text) = match text.strip_prefix(' ') {
+            Some(kept) if self.prose().prose.after_comment_gap() => (start + 1, kept),
+            _ => (start, text),
         };
         self.inline_range(&(start..range.end));
         let (masked, coords) = (&self.masked.text, self.masked);
@@ -338,7 +337,13 @@ impl<'a> Collector<'a> {
                     self.prose().prose.wrap();
                 }
             }
-            Event::HardBreak if self.image_depth == 0 && self.prose().prose.has_text() => {
+            // A break after a space, such as one after a comment that follows a space, adds
+            // no second space.
+            Event::HardBreak
+                if self.image_depth == 0
+                    && self.prose().prose.has_text()
+                    && !self.prose().prose.ends_in_space() =>
+            {
                 let span = self.masked.span(range.start, range.end);
                 self.prose().prose.push(TokenKind::Collapse, " ", span);
             }
