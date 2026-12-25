@@ -159,6 +159,31 @@ genre = "tutorial"
 "inputs.0.settings.18.source.line" = 4
 
 [[steps]]
+name = "The config file of --config supplies the plugins"
+argv = ["lint", "docs/a/page.md", "--config", "other.toml", "--format", "json"]
+exit = 2
+parse = "json"
+notice_codes = ["plugin-not-locked"]
+[steps.write]
+"other.toml" = """
+schema_version = 3
+[[plugins]]
+id = "acme"
+source = "./plugins/acme"
+"""
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "plugin-not-locked"
+
+[[steps]]
+name = "The config of the working directory lists no plugin"
+argv = ["lint", "docs/a/page.md", "--format", "json"]
+exit = 0
+parse = "json"
+[steps.expect]
+"summary.documents" = 1
+
+[[steps]]
 name = "An x- key under categories"
 argv = ["lint", ".", "--format", "json"]
 exit = 2

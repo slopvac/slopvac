@@ -113,7 +113,7 @@ The [Plugins page](../plugins/bundled/index.md) lists the first-party plugins an
 Two cases decide which plugins a file gets:
 
 - A run that uses only data plugins loads the plugins of each file's own nearest config, with the lock in that config's directory. Run `slopvac plugins sync` in the directory of each `slopvac.toml` that lists or extends a list.
-- A run with a `[hooks]` route or a `[formats]` mapping to a plugin hook, or with a plugin reporter selected by `--format`, gives every file the plugins, hooks and formats of the root config. The root config is the config of the working directory. That holds below a nested config that does not extend the root config too: the plugins of the nested config do not apply, and syncing its lock does not change the run. The [contract](../contract/config.md) states this under plugin sets.
+- A run with a `[hooks]` route or a `[formats]` mapping to a plugin hook, or with a plugin reporter selected by `--format`, gives every file the plugins, hooks and formats of the root config. The root config is the `--config` file when you pass one, or else the nearest config of the working directory. With `--config`, the named file supplies the plugins, hooks and formats, and the config of the working directory supplies none. A route in any config that the run reaches, a nested config included, switches the run to the root set. Below a nested config that does not extend the root config, the plugins of the nested config then do not apply, and syncing its lock does not change the run. The [contract](../contract/config.md) states this under plugin sets.
 
 In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`.
 
