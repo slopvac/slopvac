@@ -1,6 +1,6 @@
 //! Text analysis shared by the engine: word counting, sentence splitting and the
 //! procedural/descriptive classifier. A port of the Python reference
-//! (`packages/slopvac-lint/src/slopvac/analyze.py`); offsets are UTF-8 bytes.
+//! (`analyze.py` at the `v2.18.1` tag, <https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/src/slopvac/analyze.py>); offsets are UTF-8 bytes.
 //!
 //! # Input size
 //!

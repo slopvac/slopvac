@@ -4,7 +4,7 @@ Status: contract for 3.0. Plan: [slopvac-3.md](../design/slopvac-3.md).
 
 This document sets three policies that the 3.0 binary, its schemas, and its plugin protocol must follow.
 
-Paragraphs and bullets labeled **2.x behavior** describe `packages/slopvac-lint`, and each names the source file. Every other statement is a 3.0 requirement. The release-readiness gate lists this document and blocks on its conformance tests (section 4).
+Paragraphs and bullets labeled **2.x behavior** describe the 2.x package at the [`v2.18.1` tag](https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint), and each names the source file. Every other statement is a 3.0 requirement. The release-readiness gate lists this document and blocks on its conformance tests (section 4).
 
 "Must" is a requirement on the 3.0 binary. "Network" means any connection outside the local machine, including DNS lookups and registry or API calls.
 
@@ -184,7 +184,7 @@ Two features need consent beyond installing slopvac: issue submission and model-
 
 **2.x behavior.** Slopvac has no logging framework and no log file. Two redactions exist:
 
-- Slopvac stages `--stdin` input in a temporary file. Every report shows the path as `<stdin>`, and the temporary directory name never reaches output (`pipeline.py`, `redact_stdin`). Tests in `packages/slopvac-lint/tests/test_cli.py` cover text, JSON, and error output.
+- Slopvac stages `--stdin` input in a temporary file. Every report shows the path as `<stdin>`, and the temporary directory name never reaches output (`pipeline.py`, `redact_stdin`). Tests in [`test_cli.py`](https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/tests/test_cli.py) cover text, JSON, and error output.
 - The update-check cache stores the check time and the latest version string.
 
 **3.0 requirement.**
@@ -791,7 +791,7 @@ The 3.0 binary must pass these tests. Each runs the installed binary with an iso
 | V9 | The Python SDK example plugin passes the conformance suite. |
 | V10 | Each 2.x setting in the mapping table of [config.md](config.md), section 5.2, maps in `slopvac migrate` as its disposition says, or produces `config-legacy-dropped`. |
 
-The Python 2.x tests that cover current behavior sit in `packages/slopvac-lint/tests/`:
+The Python 2.x tests that cover current behavior sit in [`packages/slopvac-lint/tests/`](https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/tests) at the `v2.18.1` tag:
 
 - stdin redaction in text, JSON, and error output: `test_cli.py`.
 - update-check opt-outs and machine-format suppression: `test_update_notice.py`.

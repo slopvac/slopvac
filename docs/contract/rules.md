@@ -206,7 +206,7 @@ The Rust test `conformance` checks that loading fails for each invalid vector wi
 
 In four places this contract follows the native engine of 2.x, not the behavior of Vale. They are the procedural or descriptive `text_type`, the position of a metric finding, a match that spans more than one line, and `match_all_caps`.
 
-A word, and the class of a character, follow the Python reference as `slopvac-text` implements it. The reference is `packages/slopvac-lint/src/slopvac/analyze.py`, and [`metrics.md`](../../packages/slopvac-lint/docs/metrics.md) states the word-counting phases.
+A word, and the class of a character, follow the Python reference as `slopvac-text` implements it. The reference is [`analyze.py`](https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/src/slopvac/analyze.py) at the `v2.18.1` tag, and [`metrics.md`](https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/docs/metrics.md) states the word-counting phases.
 
 Part-of-speech tags are English and use the Penn Treebank tag set. The tagger is a Rust port of the tagger of the `prose` library, version 3.3.1.
 

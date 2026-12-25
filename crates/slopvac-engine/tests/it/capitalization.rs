@@ -190,7 +190,7 @@ fn decimal_digits_of_any_script_are_numbers() {
 }
 
 /// The 2.x `title-case-heading` regex decided each case of the fixture, with the same allowed
-/// words injected (`fixtures/generate_title_case.py`).
+/// words injected (recorded from the `v2.18.1` tag).
 #[test]
 fn capitalization_matches_the_2x_regex_on_generated_headings() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

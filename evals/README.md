@@ -53,7 +53,6 @@ Maintainers run these steps in order. The first needs the network and a GitHub t
 ```sh
 python -m evals.curate                         # sources.toml -> manifest.json and corpus/
 python -m evals.curate --only 'vendor-docs'    # only sources whose name holds the text
-uv run python -m evals.build_defect_bank       # rule examples -> defect-bank.json
 python -m evals.build_derived --materialise    # defects, controls, rewrite pairs, twin slots
 python -m evals.notice                         # NOTICE
 ```
@@ -242,7 +241,7 @@ The manifest digest does not cover these fields, so a schema 2 file passes the s
 python -m evals run --engine ./target/release/slopvac --config evals/eval.toml --out rust.json
 ```
 
-The Python reference cannot read 3.x config and has no diagram extractor. `evals run --engine python --config ...` exits 2 and runs nothing.
+The Python reference is retired, and `evals run --engine python` exits 2 and runs nothing. Its results are the recorded baselines under `evals/baselines/`; the `v2.18.1` tag runs it.
 
 ### Results
 
@@ -624,7 +623,7 @@ Reviews follow the current family rule, so an archived same-family review is lef
 An `--only-model` run also needs `--candidates-from <earlier journal>`. The task set must hash to the run's `tasks_sha256`. Without `--tasks`, it is built from the corpus with the run's `task_filter`. The corpus has changed since the 2026-11 runs, so build their task set at the commit of the run and pass it as a JSON list:
 
 ```sh
-git archive <run commit> evals packages/slopvac-lint/src/slopvac/rules | tar -x -C <dir>
+git archive <run commit> evals tests/fixtures/rules-2x | tar -x -C <dir>
 cd <dir> && python -c 'import json; from pathlib import Path; from evals import corpuslib as lib, labelling, models; from evals.__main__ import DEFAULT_RULES_DIR; print(json.dumps(models.build_tasks(lib.load_manifest(), lib.DEFAULT_CACHE, notes=labelling.rule_notes(Path(DEFAULT_RULES_DIR)))))' > tasks.json
 ```
 

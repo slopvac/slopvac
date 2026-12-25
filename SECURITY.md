@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Slopvac provides security fixes for the latest minor release on PyPI. Older minor releases do not receive backported fixes.
+Slopvac provides security fixes for the latest minor release on PyPI. Older minor releases do not receive backported fixes. The 2.x line is frozen at the `v2.18.1` tag and gets no fixes.
 
 ## Report a vulnerability
 

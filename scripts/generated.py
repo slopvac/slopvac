@@ -11,14 +11,12 @@ generator writes any more shows up as a deletion, not as silent drift.
     python3 scripts/generated.py --write          # regenerate only (pre-commit hooks)
     python3 scripts/generated.py --only schemas   # one entry (repeat for more)
     python3 scripts/generated.py --changed        # entries touched since the last push
-    python3 scripts/generated.py --group pre-release-once
 
 The default run refuses to start while an output has uncommitted changes, because it could
 not tell them from drift. `--write` has no such rule.
 
-Groups: `recurring` runs in CI and the pre-push hook. `pre-release-once` holds the checks
-against the 2.x implementation and Vale; they run once, by hand, before 3.0 ships, and
-never in a workflow.
+Every entry is in the `recurring` group: it runs in CI and the pre-push hook. The checks against
+the 2.x implementation are gone with the package; its recorded data is fixed.
 
 Needs `uv`, `cargo` and `node` on PATH, and `npm ci` run in packages/slopvac-plugin-ts. The pinned Python below must match mise.toml: the Unicode
 tables depend on the interpreter's Unicode version, and their generator exits 77 on another.
@@ -42,7 +40,6 @@ UV_PY = ["uv", "run", "--no-project", "--python", PYTHON, "python"]
 UV_DEV = ["uv", "run", "--locked", "--extra", "dev", "--python", PYTHON, "python"]
 
 RECURRING = "recurring"
-PRE_RELEASE_ONCE = "pre-release-once"
 
 
 @dataclass(frozen=True)
@@ -357,7 +354,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", action="append", default=[], metavar="NAME")
     parser.add_argument("--changed", action="store_true", help="skip untouched entries")
     parser.add_argument(
-        "--group", default=RECURRING, choices=[RECURRING, PRE_RELEASE_ONCE]
+        "--group", default=RECURRING, choices=[RECURRING]
     )
     args = parser.parse_args(argv)
 

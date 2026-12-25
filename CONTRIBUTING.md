@@ -10,13 +10,13 @@ mise install
 
 `mise.toml` pins the Rust toolchain, cargo-nextest, `task`, the supply-chain tools, and the released 3.x `slopvac` CLI for `slopvac prime` and ad hoc runs. `rust-toolchain.toml` pins the same Rust version, so a global mise `rust` setting does not override it. Run `task --list` to see the tasks.
 
-Python remains for three parts. They are the eval harness under `evals/` and the repository scripts and their tests under `tests/`, and the plugin SDK in `packages/slopvac-plugin`. The third is the rule-data generators, which read the 2.x package in `packages/slopvac-lint`. The 2.x package is frozen and gets no fixes. Install the Python environment with `uv sync --extra dev` and run the Python tests from the repository root:
+Python remains for two parts. They are the eval harness under `evals/` and the repository scripts and their tests under `tests/`, and the plugin SDK in `packages/slopvac-plugin`. The 2.x package is gone from the tree: it is frozen at the `v2.18.1` tag and gets no fixes. Install the Python environment with `uv sync --extra dev` and run the Python tests from the repository root:
 
 ```sh
 mise exec -- uv run pytest tests packages/slopvac-plugin/tests
 ```
 
-Run it through `mise exec --` so the tools resolve to the versions pinned in `mise.toml`. CI tests the same roots. The 2.x suite under `packages/slopvac-lint/tests` runs once before 3.0, by hand, in `pre-3.0-2x.yml`.
+Run it through `mise exec --` so the tools resolve to the versions pinned in `mise.toml`. CI tests the same roots.
 
 ## Rust workspace
 
@@ -46,7 +46,7 @@ A new crate needs a `Cargo.lock` entry in `extra-files` in `release-please-confi
 
 Run `task generated -- --write` to regenerate without the check. A generator owns its output directory, so a file that no generator writes any more shows up as a deletion.
 
-The fixtures that record what the 2.x implementation does are not in that check. Run them once, by hand, before 3.0 ships: `task generated -- --group pre-release-once`. No workflow runs them (bead slopvac-8l4.23.166).
+The fixtures that record what the 2.x implementation did are not in that check: the package is gone, and the data is fixed at the `v2.18.1` tag.
 
 A first-party plugin under `plugins/<name>/` needs its own release-please package. After you add or remove a plugin directory, run `task sync-release-please` too. The [plugin versions](docs/release/distribution.md#plugin-versions) section describes the package it generates.
 
@@ -80,12 +80,12 @@ Licences: `deny.toml` allows permissive licences plus MPL-2.0. The CC BY-SA 4.0 
 
 ## Rules
 
-The 3.x core rules are the category files under [`crates/slopvac-plugin-loader/core/categories/`](crates/slopvac-plugin-loader/core/categories/). They are converted from the YAML sources in [`packages/slopvac-lint/src/slopvac/rules/`](packages/slopvac-lint/src/slopvac/rules/) by `scripts/contract/convert_rules_v2_to_v3.py`. Each YAML file defines a category and its rules. Add examples of text the rule should flag and text it should leave alone.
+The 3.x core rules are the category files under [`crates/slopvac-plugin-loader/core/categories/`](crates/slopvac-plugin-loader/core/categories/). They were converted from the recorded 2.x YAML sources in [`tests/fixtures/rules-2x/`](tests/fixtures/rules-2x/) by `scripts/contract/convert_rules_v2_to_v3.py`. Each YAML file defines a category and its rules. Add examples of text the rule should flag and text it should leave alone.
 
 Run the rule-data tests after changing a rule or its examples:
 
 ```sh
-mise exec -- uv run pytest packages/slopvac-lint/tests/test_ruleset.py tests/contract
+mise exec -- uv run pytest tests/contract
 ```
 
 The ruleset tests check that each lexical rule has an example, that each `bad` example matches its pattern and that no `good` example matches. For substitutions, they check that each example resolves to a replacement. The contract tests convert every rule, validate the result, and fail when the committed category files drift from the conversion.
@@ -96,7 +96,7 @@ Merge the release PR. Then run `task -x release -- X.Y.Z` to start publishing fr
 
 You cut a 3.x candidate by pushing an `rc/vX.Y.Z-rc.N` tag. See [release candidates](docs/release/candidates.md).
 
-2.x is frozen. `publish-lint.yml` still publishes a 2.x release, by hand only, if a security fix ever needs one. `task release` starts it for a version below 3.0.0.
+2.x is frozen at the `v2.18.1` tag and has no publish workflow. A 2.x security fix, if one is ever needed, branches from that tag. `task release` refuses a version below 3.0.0.
 
 Plain installs and `slopvac@latest` stay on the latest stable release. The package README lists how to opt in to a candidate.
 
