@@ -1029,7 +1029,7 @@ dependencies = [
 
 [[package]]
 name = "frontmatter-spans"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "proptest",
  "saphyr",
@@ -3081,7 +3081,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "slopvac"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "anstream",
  "assert_cmd",
@@ -3147,7 +3147,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-agents"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "aho-corasick",
  "cap-std",
@@ -3182,7 +3182,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-comments"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "proptest",
  "rstest",
@@ -3197,7 +3197,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-config"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "annotate-snippets",
  "clap",
@@ -3224,7 +3224,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-context"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "clap",
  "globset",
@@ -3251,7 +3251,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-diagrams"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "base64",
  "cap",
@@ -3270,7 +3270,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-engine"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -3316,7 +3316,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-extract"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "proptest",
  "rstest",
@@ -3329,7 +3329,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-fs"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -3344,7 +3344,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-lsp"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "cap",
  "clap",
@@ -3372,7 +3372,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-messages"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "rstest",
  "slopvac-messages-derive",
@@ -3382,7 +3382,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-messages-derive"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3391,7 +3391,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-migrate"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -3423,7 +3423,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-model"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "jsonschema",
  "proptest",
@@ -3440,7 +3440,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-office"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "cap",
  "flate2",
@@ -3455,7 +3455,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-parse"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "html5ever",
  "html5gum",
@@ -3473,7 +3473,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-pcre2"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "pcre2-sys",
  "proptest",
@@ -3484,7 +3484,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-plugin"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "caseless",
  "regex",
@@ -3499,7 +3499,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-plugin-loader"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "cap-std",
  "flate2",
@@ -3528,7 +3528,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-plugin-node"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "napi",
  "napi-build",
@@ -3541,7 +3541,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-plugin-py"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "pyo3",
  "pyo3-build-config",
@@ -3552,7 +3552,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-plugins"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "base64",
  "cap-fs-ext",
@@ -3599,7 +3599,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-pos"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "serde",
  "slopvac-messages",
@@ -3609,7 +3609,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-report"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "annotate-snippets",
  "anstyle",
@@ -3630,7 +3630,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-rules"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "frontmatter-spans",
  "insta",
@@ -3653,14 +3653,14 @@ dependencies = [
 
 [[package]]
 name = "slopvac-sanitize"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "slopvac-schemas"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "clap",
  "jsonschema",
@@ -3687,7 +3687,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-styles"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "rstest",
  "rustix",
@@ -3703,7 +3703,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-terms"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "cap",
  "clap",
@@ -3727,7 +3727,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-text"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "proptest",
  "rstest",
@@ -3740,7 +3740,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-update"
-version = "3.0.0-rc.11"
+version = "3.0.0-rc.12"
 dependencies = [
  "cap-std",
  "clap",

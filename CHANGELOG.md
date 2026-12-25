@@ -1,5 +1,21 @@
 # Changelog
 
+## [3.0.0-rc.12](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.11...rc/v3.0.0-rc.12) (2026-12-25)
+
+
+### Features
+
+* **config:** per-file config slice 4a, launch pin, one output budget per run, plugin-hosts limit ([#1724](https://github.com/slopvac/slopvac/issues/1724)) ([f300df6](https://github.com/slopvac/slopvac/commit/f300df6ed51b8a5e173e85e8616492c4b7d9e81d))
+* **rules:** the owner-reviewed what, why, message, fix and examples for rules 1 to 127 ([#1723](https://github.com/slopvac/slopvac/issues/1723)) ([56bb3dc](https://github.com/slopvac/slopvac/commit/56bb3dcf111b81b2928b86b66e6c404bf566e8c8))
+
+
+### Bug Fixes
+
+* **ci:** the rc.11 publish fixes, combined (managed-python uv, arm conformance, macOS tests, insta tier) ([#1735](https://github.com/slopvac/slopvac/issues/1735)) ([3ee5118](https://github.com/slopvac/slopvac/commit/3ee5118024ec4b66106e5654f24083c09f22c6e3))
+* **config:** init leaves profile unset, root excludes reach everywhere, relative parent paths, terms skip hyphenated names ([#1731](https://github.com/slopvac/slopvac/issues/1731)) ([025fe9b](https://github.com/slopvac/slopvac/commit/025fe9bd5aeb99a1a1d60d001561510c7bcb058d))
+* **evals:** the accuracy harness applies genre levels like lint ([#1729](https://github.com/slopvac/slopvac/issues/1729)) ([e8927e3](https://github.com/slopvac/slopvac/commit/e8927e3e9a9de3b81dafe27478106331207dcc77))
+* **release:** build only the slopvac package in the dist archives ([#1727](https://github.com/slopvac/slopvac/issues/1727)) ([668ba9b](https://github.com/slopvac/slopvac/commit/668ba9bd05946e0eabd198cd1bffe10b4f1e794b))
+
 ## [3.0.0-rc.11](https://github.com/slopvac/slopvac/compare/rc/v3.0.0-rc.10...rc/v3.0.0-rc.11) (2026-12-25)
 
 
