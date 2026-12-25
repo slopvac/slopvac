@@ -2247,6 +2247,67 @@ impl TrustGate {
 }
 
 #[cfg(test)]
+mod data_key_tests {
+    use super::*;
+
+    fn open(dir: &Path) -> cap_std::fs::Dir {
+        cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority()).unwrap()
+    }
+
+    /// The store hash of a directory read in place names its canonical location, and the env
+    /// hash names the id and the path text: neither reads the lock's digest, and they differ.
+    #[test]
+    fn an_in_place_key_hashes_the_location_for_the_store_and_the_path_text_for_the_env() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("plugins/acme");
+        fs::create_dir_all(&dir).unwrap();
+        let opened = open(&dir);
+        let key = DataKey::InPlace {
+            rel: "plugins/acme",
+            dir: &dir,
+            opened: &opened,
+        };
+        let location = fs::canonicalize(&dir).unwrap().into_os_string().into_string().unwrap();
+
+        assert_eq!(
+            key.store_hash("acme").unwrap(),
+            data_trust_hash_in_place("acme", &location)
+        );
+        assert_eq!(
+            key.env_hash("acme"),
+            data_trust_hash(
+                "acme",
+                crate::lock::Digest::of_path_source("plugins/acme").as_str()
+            )
+        );
+        assert_ne!(key.store_hash("acme").unwrap(), key.env_hash("acme"));
+    }
+
+    /// A path that no longer names the directory that the walk opened, as after a segment is
+    /// swapped between the walk and the resolution, gives no location: the plugin is untrusted.
+    #[test]
+    fn a_location_that_names_another_directory_than_the_handle_gives_no_hash() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("acme");
+        let other = tmp.path().join("other");
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(&other).unwrap();
+        let opened = open(&other);
+        let key = DataKey::InPlace {
+            rel: "acme",
+            dir: &dir,
+            opened: &opened,
+        };
+
+        assert!(
+            matches!(key.store_hash("acme"), Err(TrustError::TreeUnresolved(_))),
+            "{:?}",
+            key.store_hash("acme")
+        );
+    }
+}
+
+#[cfg(test)]
 mod launch_tests {
     use super::*;
     use crate::protocol::FeatureSet;

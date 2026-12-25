@@ -36,6 +36,19 @@ fn category() -> String {
     )
 }
 
+/// The `SLOPVAC_TRUST` hash of the data plugin `pack` of the project at `project`: the portable
+/// hash of its id and path text for a directory read in place, and the hash of the lock's digest
+/// for any other source (policies.md, section 1.6).
+fn env_hash(project: &std::path::Path, pack: &slopvac_plugins::lock::LockedPack) -> String {
+    let tree = match pack.source.kind() {
+        slopvac_plugins::lock::SourceKind::Path(rel) if project.join(rel).is_dir() => {
+            slopvac_plugins::lock::Digest::of_path_source(rel).to_string()
+        }
+        _ => pack.digest.to_string(),
+    };
+    slopvac_plugins::trust::data_trust_hash(pack.id.as_str(), &tree).to_string()
+}
+
 /// A data plugin for [`Sandbox::install_data`]: its id, its `provides` table and its files.
 type DataPlugin<'a> = (&'a str, &'a str, &'a [(&'a str, String)]);
 
@@ -220,10 +233,7 @@ impl Sandbox {
             .packs()
             .iter()
             .filter(|p| p.kind == slopvac_plugins::lock::PackKind::Data)
-            .map(|p| {
-                slopvac_plugins::trust::data_trust_hash(p.id.as_str(), p.digest.as_str())
-                    .to_string()
-            })
+            .map(|p| env_hash(&self.project(), p))
             .collect();
         (!hashes.is_empty()).then(|| hashes.join(","))
     }

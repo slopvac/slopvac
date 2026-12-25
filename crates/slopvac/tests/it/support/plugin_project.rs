@@ -123,10 +123,13 @@ impl Tree {
         )
         .unwrap()
         .to_string();
+        // `SLOPVAC_TRUST` names a plugin read in place by its id and its path text, the
+        // `plugins/<id>` source that every caller locks (policies.md, section 1.6).
         if trusted {
+            let stand_in = slopvac_plugins::lock::Digest::of_path_source(&format!("plugins/{id}"));
             self.trust
                 .borrow_mut()
-                .push(slopvac_plugins::trust::data_trust_hash(id, &digest).to_string());
+                .push(slopvac_plugins::trust::data_trust_hash(id, stand_in.as_str()).to_string());
         }
         digest
     }

@@ -3564,10 +3564,9 @@ mod binary_read_tests {
 
     /// The `SLOPVAC_TRUST` value that trusts the data plugin [`install_backtracking_genre`]
     /// wrote under `root`.
-    fn trust_of_installed_genre(root: &Path) -> String {
-        let digest =
-            slopvac_plugins::extract::tree_hash(&root.join("plugins/acme")).expect("digest");
-        slopvac_plugins::trust::data_trust_hash("acme", &digest.to_string()).to_string()
+    fn trust_of_installed_genre(_root: &Path) -> String {
+        let stand_in = slopvac_plugins::lock::Digest::of_path_source("plugins/acme");
+        slopvac_plugins::trust::data_trust_hash("acme", stand_in.as_str()).to_string()
     }
 
     /// When genre detection fails after extraction, the run reports the probe's error once

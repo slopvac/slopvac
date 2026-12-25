@@ -103,8 +103,17 @@ impl Sandbox {
                     .iter()
                     .filter(|p| p.kind == slopvac_plugins::lock::PackKind::Data)
                     .map(|p| {
-                        slopvac_plugins::trust::data_trust_hash(p.id.as_str(), p.digest.as_str())
-                            .to_string()
+                        // A directory read in place is named by its id and path text
+                        // (policies.md, section 1.6), any other source by the lock's digest.
+                        let tree = match p.source.kind() {
+                            slopvac_plugins::lock::SourceKind::Path(rel)
+                                if self.project().join(rel).is_dir() =>
+                            {
+                                slopvac_plugins::lock::Digest::of_path_source(rel).to_string()
+                            }
+                            _ => p.digest.to_string(),
+                        };
+                        slopvac_plugins::trust::data_trust_hash(p.id.as_str(), &tree).to_string()
                     })
                     .collect()
             });
@@ -139,8 +148,9 @@ mod conformance {
         assert_eq!(
             paragraph,
             "Record trust for an installed plugin, after checking it against the lock and its \
-             provenance: the trust hash of a code plugin, or the content hash that the lock pins \
-             for a data plugin. Refuse an entry below its provenance floor \
+             provenance: the trust hash of a code plugin, or, for a data plugin, the content hash \
+             that the lock pins or the location of the project directory it reads in place. \
+             Refuse an entry below its provenance floor \
              with `lock-provenance-downgrade` unless `--allow-provenance-downgrade` is passed. \
              Exit 2 and record no trust when the plugin, the lock or a check is not valid."
         );
