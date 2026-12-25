@@ -2072,7 +2072,7 @@ Write one instruction per sentence
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Applies to.** procedural text
-- **What.** Flags a step that gives more than one instruction in one sentence. The one exception is exactly two commands joined by a comma plus "then", as in "Open the dialog, then select Save."
+- **What.** Flags a step that gives two instructions in one sentence.
 - **Why.** A step with two instructions lets the reader do one and miss the other, or do them in the wrong order.
 - **Fix.** Give each instruction its own sentence or step.
 - **Suppressible with.** `quotation`, `code-span`, `simultaneous-actions`. Any other reason is reported, not honoured.
