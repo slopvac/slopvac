@@ -963,6 +963,75 @@ mod shared_destinations {
         );
     }
 
+    /// A project with Codex set up, its block in `AGENTS.override.md`, and the peer
+    /// `AGENTS.md` replaced by a link to `target`, which leaves the project.
+    fn codex_with_outside_peer(project: &Path, target: &Path) -> Options {
+        let codex = Options {
+            agent: false,
+            ..opts(project, "codex")
+        };
+        execute(&codex).unwrap();
+        fs::remove_file(project.join("AGENTS.md")).unwrap();
+        fs::write(
+            project.join("AGENTS.override.md"),
+            format!(
+                "keep me\n\n{}",
+                content::steering_block(BlockKind::Standard)
+            ),
+        )
+        .unwrap();
+        symlink(target, project.join("AGENTS.md")).unwrap();
+        Options {
+            remove: true,
+            ..codex
+        }
+    }
+
+    #[test]
+    fn an_outside_peer_through_a_regular_file_names_no_file_and_does_not_stop_removal() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let file = outside.path().join("file.txt");
+        fs::write(&file, "x\n").unwrap();
+        // `file.txt/x` fails with ENOTDIR: an ancestor is a file, so no file is named.
+        let o = codex_with_outside_peer(project.path(), &file.join("x"));
+        execute(&o).unwrap();
+        assert_eq!(
+            fs::read(project.path().join("AGENTS.override.md")).unwrap(),
+            b"keep me\n"
+        );
+        assert!(
+            project.path().join(SKILL).exists(),
+            "the peer may still use it"
+        );
+    }
+
+    #[test]
+    fn an_outside_peer_that_cannot_be_examined_refuses_the_removal_unchanged() {
+        use std::os::unix::fs::PermissionsExt;
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let locked = outside.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::write(locked.join("peer.md"), "x\n").unwrap();
+        let o = codex_with_outside_peer(project.path(), &locked.join("peer.md"));
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        let before = snapshot(project.path());
+        let result = if fs::metadata(locked.join("peer.md")).is_ok() {
+            None
+        } else {
+            Some(execute(&o))
+        };
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+        let Some(result) = result else {
+            eprintln!("skipped: the permission bits do not stop this user");
+            return;
+        };
+        let err = result.unwrap_err();
+        assert_eq!(err.code(), "setup-io");
+        assert_eq!(snapshot(project.path()), before);
+    }
+
     /// Build `AGENTS.md -> ../outside/c1 -> ... -> cN -> ../real/AGENTS.override.md`. The
     /// chain runs through a directory beside the project, so the confined resolver refuses it.
     fn link_chain(real: &Path, outside: &Path, n: usize) {
