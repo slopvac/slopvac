@@ -331,12 +331,22 @@ mod tests {
             "a condition names a kind the enum lacks, or the reverse"
         );
         for name in &listed {
-            let read = serde_json::from_str::<SignalKind>(&json!(name).to_string());
+            let owned = serde_json::from_value::<SignalKind>(json!(name));
             assert!(
-                read.is_ok(),
-                "the reader refuses `{name}`, which the schema accepts"
+                owned.is_ok(),
+                "the reader refuses `{name}` as an owned string, which the schema accepts"
+            );
+            let read = serde_json::from_str::<SignalKind>(&json!(name).to_string());
+            assert_eq!(
+                read.ok(),
+                owned.ok(),
+                "the reader reads `{name}` as text and as a value differently"
             );
         }
+        assert_eq!(
+            serde_json::from_value::<SignalKind>(json!("heading")).ok(),
+            Some(SignalKind::Heading)
+        );
     }
 
     #[test]

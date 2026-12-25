@@ -6,6 +6,7 @@ mod clean_differential;
 mod conformance;
 mod content_types;
 mod declared;
+mod enum_field_inputs;
 mod error_codes;
 mod error_text;
 mod files_agreement;

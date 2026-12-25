@@ -43,7 +43,7 @@ pub enum Unit {
     TableCell,
 }
 
-plain_name_enum!(Unit, "Unit", [Sentence => "sentence", Paragraph => "paragraph", Heading => "heading", ListItem => "list-item", TableCell => "table-cell"]);
+plain_name_enum!(Unit, [Sentence => "sentence", Paragraph => "paragraph", Heading => "heading", ListItem => "list-item", TableCell => "table-cell"]);
 
 impl Unit {
     fn as_str(self) -> &'static str {

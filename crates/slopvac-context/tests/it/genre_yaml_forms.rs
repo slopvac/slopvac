@@ -28,32 +28,42 @@ fn table(spec: &GenreSpec) -> &slopvac_context::CategoryTable {
 }
 
 // The one-entry map form `{<name>: ~}` of a unit enum is in no schema and not in the config
-// reader, so the reader refuses it at every enum field with an error that names the plain form.
+// reader, so the reader refuses it at every enum field, at the position of the map.
 #[rstest]
-#[case::profile("profile: {strict: ~}\n", "Profile")]
-#[case::rule_level("rules:\n  r.a: {error: ~}\n", "RuleLevel")]
+#[case::profile("profile: {strict: ~}\n", (3, 10))]
+#[case::rule_level("rules:\n  r.a: {error: ~}\n", (4, 8))]
 #[case::signal_kind(
     "detect:\n  signals:\n    - kind: {heading: ~}\n      pattern: x\n",
-    "SignalKind"
+    (5, 13)
 )]
-#[case::category_severity("categories:\n  c:\n    severity: {warning: ~}\n", "RuleLevel")]
-#[case::category_minimum("categories:\n  c:\n    minimum_severity: {off: ~}\n", "RuleLevel")]
-#[case::budget_none("categories:\n  c:\n    max_per_100_words: {none: ~}\n", "NoBudget")]
-fn a_unit_enum_in_the_one_entry_map_form_is_refused(#[case] body: &str, #[case] what: &str) {
+#[case::category_severity("categories:\n  c:\n    severity: {warning: ~}\n", (5, 15))]
+#[case::category_minimum("categories:\n  c:\n    minimum_severity: {off: ~}\n", (5, 23))]
+#[case::budget_none("categories:\n  c:\n    max_per_100_words: {none: ~}\n", (5, 24))]
+fn a_unit_enum_in_the_one_entry_map_form_is_refused(#[case] body: &str, #[case] at: (u64, u64)) {
     let error = refusal(body);
     assert_eq!(error.code(), "context-yaml-invalid", "{error}");
-    assert!(error.yaml_position().is_some(), "{error}");
-    assert!(error.to_string().contains(what), "{error}");
+    assert_eq!(error.yaml_position(), Some(at), "{error}");
 }
 
 #[rstest]
-#[case::scope("scope: {section: ~}\n", "Scope")]
-#[case::unit("unit: {paragraph: ~}\n", "Unit")]
-fn a_tagger_enum_in_the_one_entry_map_form_is_refused(#[case] body: &str, #[case] what: &str) {
+#[case::scope("scope: {section: ~}\n", (6, 8))]
+#[case::unit("unit: {paragraph: ~}\n", (6, 7))]
+fn a_tagger_enum_in_the_one_entry_map_form_is_refused(#[case] body: &str, #[case] at: (u64, u64)) {
     let yaml = format!("schema_version: 3\nid: t\ntag: procedure\nwhen:\n  sentence: x\n{body}");
     let error = TaggerSpec::from_yaml(&yaml).unwrap_err();
     assert_eq!(error.code(), "context-yaml-invalid", "{error}");
-    assert!(error.to_string().contains(what), "{error}");
+    assert_eq!(error.yaml_position(), Some(at), "{error}");
+}
+
+// A YAML 1.1 boolean is no level: `false` once read as `off` and disabled the rule. The refusal
+// sits at the field `r.a`, where the parser reports a name it does not know. The plain
+// name `off` still reads.
+#[test]
+fn a_false_rule_level_is_refused_at_the_value_and_off_still_reads() {
+    let error = refusal("rules: {r.a: false}\n");
+    assert_eq!(error.code(), "context-yaml-invalid", "{error}");
+    assert_eq!(error.yaml_position(), Some((3, 9)), "{error}");
+    assert_eq!(parse("rules: {r.a: off}\n").rules["r.a"], RuleLevel::Off);
 }
 
 #[test]

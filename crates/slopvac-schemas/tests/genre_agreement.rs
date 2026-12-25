@@ -80,10 +80,8 @@ fn instance(path: &Path) -> Value {
 }
 
 /// What the reader says about a document: it parses and passes every check of `validate`.
-/// Read through `from_str`: the reader takes a name only as a borrowed string, which `from_value` never gives.
 fn reader_accepts(document: &Value) -> bool {
-    serde_json::from_str::<GenreSpec>(&document.to_string())
-        .is_ok_and(|spec| spec.validate().is_ok())
+    serde_json::from_value::<GenreSpec>(document.clone()).is_ok_and(|spec| spec.validate().is_ok())
 }
 
 /// Every corpus file on which the reader and the schema differ, or on which the reader differs
