@@ -1227,6 +1227,7 @@ fn doctor(
             root.get_flag("offline"),
         ),
         reviewers: &crate::doctor::reviewers::InstalledReviewers,
+        revocation: &crate::doctor::revocation::CachedRevocations::at(utc_now()),
     });
     let text = if output::format_value(m) == Some("json") {
         report.to_json()
