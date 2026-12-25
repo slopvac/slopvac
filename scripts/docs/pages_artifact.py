@@ -25,6 +25,7 @@ from __future__ import annotations
 import argparse
 import html
 import json
+import os
 import posixpath
 import shutil
 import sys
@@ -185,8 +186,35 @@ def api_index(api: Path) -> str | None:
     )
 
 
+def check_api_unlinked(dist: Path) -> None:
+    """Refuse a linked ``api`` directory or ``api/index.html``: a write would leave ``dist``."""
+    for path in (dist / "api", dist / "api" / "index.html"):
+        if path.is_symlink():
+            raise SystemExit(f"{path} is a link; the API index is written only inside {dist}")
+
+
+def publish_api_index(api: Path, page: str) -> None:
+    """Write ``api/index.html`` whole or not at all, and never replace an existing page.
+
+    The page goes to a temporary file in the same directory first, and a hard link
+    publishes it, so an interrupted run leaves no partial ``index.html`` for the next
+    run to mistake for rustdoc output.
+    """
+    tmp = api / "index.html.tmp"
+    tmp.unlink(missing_ok=True)
+    try:
+        tmp.write_text(page)
+        try:
+            os.link(tmp, api / "index.html")
+        except FileExistsError:
+            pass
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def finish(dist: Path, site: Site) -> dict[str, Entry]:
     """Write ``CNAME``, the API index and the legacy tree into ``dist``; return the legacy plan."""
+    check_api_unlinked(dist)
     legacy = legacy_dir(dist, site)
     if legacy is not None and legacy.exists():
         shutil.rmtree(legacy)
@@ -194,7 +222,7 @@ def finish(dist: Path, site: Site) -> dict[str, Entry]:
     if api.is_dir() and not (api / "index.html").exists():
         page = api_index(api)
         if page is not None:
-            (api / "index.html").write_text(page)
+            publish_api_index(api, page)
     plan = legacy_plan(files_below(dist), site)
     (dist / "CNAME").write_text(cname(site))
     for path, entry in plan.items():

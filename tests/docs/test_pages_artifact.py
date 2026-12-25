@@ -135,6 +135,58 @@ def test_an_api_index_from_rustdoc_is_kept(dist: Path) -> None:
     assert (dist / "api/index.html").read_text() == "<html>mine</html>"
 
 
+def test_a_linked_api_directory_is_refused_before_anything_changes(tmp_path: Path) -> None:
+    dist = _write_site(tmp_path / "dist")
+    outside = tmp_path / "outside"
+    (outside / "slopvac").mkdir(parents=True)
+    (outside / "slopvac/index.html").write_text("<html>crate</html>")
+    shutil.rmtree(dist / "api")
+    (dist / "api").symlink_to(outside, target_is_directory=True)
+    before = _files(tmp_path)
+    with pytest.raises(SystemExit, match="link"):
+        pages_artifact.finish(dist, SITE)
+    assert _files(tmp_path) == before
+    assert not (dist / "CNAME").exists()
+
+
+def test_a_dangling_api_index_link_is_refused_and_its_target_is_not_created(
+    tmp_path: Path,
+) -> None:
+    dist = _write_site(tmp_path / "dist")
+    (dist / "api/index.html").symlink_to(tmp_path / "outside.html")
+    with pytest.raises(SystemExit, match="link"):
+        pages_artifact.finish(dist, SITE)
+    assert not (tmp_path / "outside.html").exists()
+    assert not (dist / "CNAME").exists()
+
+
+def test_an_interrupted_api_index_publication_leaves_nothing_and_a_retry_completes(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupted(src: object, dst: object) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pages_artifact.os, "link", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            pages_artifact.finish(dist, SITE)
+    assert sorted(p.name for p in (dist / "api").iterdir()) == ["slopvac"]
+    pages_artifact.finish(dist, SITE)
+    links = _Links()
+    links.feed((dist / "api/index.html").read_text())
+    assert links.hrefs == ["slopvac/"]
+    assert not (dist / "api/index.html.tmp").exists()
+
+
+def test_a_partial_temporary_file_from_a_killed_run_is_not_published(dist: Path) -> None:
+    (dist / "api/index.html.tmp").write_text("<html>par")
+    pages_artifact.finish(dist, SITE)
+    links = _Links()
+    links.feed((dist / "api/index.html").read_text())
+    assert links.hrefs == ["slopvac/"]
+    assert not (dist / "api/index.html.tmp").exists()
+
+
 def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> None:
     pages_artifact.finish(dist, SITE)
     copies = {
@@ -166,6 +218,10 @@ def test_a_site_without_a_legacy_url_gets_cname_and_the_api_index(dist: Path) ->
     pages_artifact.finish(dist, site)
     after = {p: (dist / p).read_bytes() for p in _files(dist)}
     assert set(after) - set(before) == {"CNAME", "api/index.html"}
+    assert after["CNAME"] == b"slopvac.dev\n"
+    links = _Links()
+    links.feed(after["api/index.html"].decode())
+    assert links.hrefs == ["slopvac/"]
     assert {p: after[p] for p in before} == before
 
 
