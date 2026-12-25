@@ -410,6 +410,8 @@ It applies the rules above with these differences:
 - A rule the baseline lacks, or holds without a false-positive rate, is held to zero false positives on its clean controls, as `gate.py` does. That fallback does not count toward the check that at least one stored rate with 10 or more cases was gated.
 - It reads only files that git tracks in `corpus`, `labels/rule-accuracy` and the core rule directory, so a stray file cannot change a count.
 - Precision is gated for a rule with at least 20 adjudicated true positives, which is one rule.
+- A corpus document runs as `lint` runs a file under the core defaults. Its upstream `source.path` is its path for genre detection, its own `slopvac:` front matter or inline directive declares its genre, and the levels of the genre apply. Three limits remain. Every document is parsed as Markdown, so the 22 `.rst` entries and the 45 source-comment excerpts read differently under `lint`; pathless entries and files with no `lint` kind are Markdown too. Front-matter names are not checked against the catalogue. Project `[[genres]]` assignments and rule overrides do not apply.
+- A defect-bank snippet runs at one fixed genre, `reference`: it has no genre of its own, and a detected genre would silence the rule it tests. Those fixed settings do not give every rule a gated recall sample.
 
 ```sh
 cargo nextest run -p slopvac-engine --test it -E 'test(/^accuracy::/)'   # check against the baseline
