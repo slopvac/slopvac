@@ -161,6 +161,142 @@ pub(crate) fn shapes(source: &str, language: Language) -> Result<Vec<Shape>, Eng
         .collect())
 }
 
+/// The comments of `source` that a fix must leave alone because the toolchain of `language`
+/// reads them, as source ranges that include the delimiters. Only Go has such comments:
+///
+/// - a comment with a line that starts with a toolchain directive: `//go:`, `//line`,
+///   `/*line`, `//export`, `//extern` or `// +build`;
+/// - the cgo preamble: the comments right before an `import "C"`, or before the import
+///   group that holds `"C"`, which the C compiler reads. Comments elsewhere in the file stay
+///   fixable;
+/// - a line of a code block in a doc comment, which `go doc` shows as code: only that line.
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit.
+pub(crate) fn held(source: &str, language: Language) -> Result<Vec<Span>, EngineError> {
+    if language != Language::Go {
+        return Ok(Vec::new());
+    }
+    let shapes = shapes(source, language)?;
+    let preamble = cgo_preamble(source, &shapes);
+    let mut held = Vec::new();
+    for (shape, preamble) in shapes.iter().zip(preamble) {
+        let text = source.get(shape.span.clone()).unwrap_or_default();
+        if preamble || text.lines().any(go_directive) {
+            held.push(model_span(shape.span.start, shape.span.end)?);
+            continue;
+        }
+        let mut at = shape.span.start;
+        for line in text.split_inclusive('\n') {
+            if go_code_line(line) {
+                held.push(model_span(at, at + line.len())?);
+            }
+            at += line.len();
+        }
+    }
+    Ok(held)
+}
+
+/// Whether a line of a Go comment is a line of a code block in a doc comment, as `go doc`
+/// reads it: a `//` line whose text is indented by a tab or by more than one space, or a line
+/// inside a block comment that starts with a tab or two spaces.
+fn go_code_line(line: &str) -> bool {
+    let indented = |rest: &str| rest.starts_with('\t') || rest.starts_with("  ");
+    match line.trim_start().strip_prefix("//") {
+        Some(rest) => indented(rest),
+        None => !line.starts_with("/*") && indented(line),
+    }
+}
+
+/// Which of the comments `shapes` of a Go file are its cgo preamble: the comment group whose
+/// last comment ends on the line right above a line of [`cgo_anchors`]. A group is a run of
+/// comments with only whitespace and at most one line break between each two.
+fn cgo_preamble(source: &str, shapes: &[Shape]) -> Vec<bool> {
+    let anchors = cgo_anchors(source);
+    let mut preamble = vec![false; shapes.len()];
+    if anchors.is_empty() {
+        return preamble;
+    }
+    let breaks: Vec<usize> = source.match_indices('\n').map(|(at, _)| at).collect();
+    let line_of = |at: usize| breaks.partition_point(|b| *b < at);
+    let joined = |previous: &Shape, next: &Shape| {
+        source
+            .get(previous.span.end..next.span.start)
+            .is_some_and(|b| b.trim().is_empty() && b.matches('\n').count() <= 1)
+    };
+    for (at, shape) in shapes.iter().enumerate() {
+        let last = line_of(shape.span.end.saturating_sub(1).max(shape.span.start));
+        if !anchors.contains(&(last + 1)) && !anchors.contains(&last) {
+            continue;
+        }
+        let mut first = at;
+        while first > 0 && joined(&shapes[first - 1], &shapes[first]) {
+            first -= 1;
+        }
+        preamble[first..=at].iter_mut().for_each(|p| *p = true);
+    }
+    preamble
+}
+
+/// The zero-based lines of a Go file that a cgo preamble sits above or on: each `import` line
+/// that holds `"C"`, each line whose first token is a `"C"` spec, and the `import` line
+/// before such a spec. Block comments before the first token are skipped. A string or
+/// comment that reads the same counts too, which only holds back more comments.
+fn cgo_anchors(source: &str) -> Vec<usize> {
+    let lines: Vec<&str> = source.lines().collect();
+    let mut anchors = Vec::new();
+    for (at, line) in lines.iter().enumerate() {
+        if !line.contains("\"C\"") {
+            continue;
+        }
+        let head = past_block_comments(line);
+        if head.starts_with("import") {
+            anchors.push(at);
+            continue;
+        }
+        if !head.starts_with("\"C\"") {
+            continue;
+        }
+        anchors.push(at);
+        if let Some(open) = lines[..at]
+            .iter()
+            .rposition(|l| l.trim_start().starts_with("import"))
+        {
+            anchors.push(open);
+        }
+    }
+    anchors
+}
+
+/// `text` without the block comments, `(` and whitespace at its start.
+fn past_block_comments(mut text: &str) -> &str {
+    loop {
+        text = text.trim_start().trim_start_matches('(').trim_start();
+        match text
+            .strip_prefix("/*")
+            .and_then(|rest| rest.split_once("*/"))
+        {
+            Some((_, rest)) => text = rest,
+            None => return text,
+        }
+    }
+}
+
+/// Whether a line of a Go comment starts with a directive that the toolchain reads.
+fn go_directive(line: &str) -> bool {
+    let line = line.trim_start();
+    [
+        "//go:",
+        "//line ",
+        "/*line ",
+        "//export ",
+        "//extern ",
+        "// +build",
+    ]
+    .iter()
+    .any(|prefix| line.starts_with(prefix))
+}
+
 /// The `<!-- ... -->` runs of one line, as byte ranges. A run that does not close on its line
 /// is not one.
 fn html_runs(line: &str) -> Vec<Range<usize>> {

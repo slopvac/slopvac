@@ -13,6 +13,7 @@ mod cases;
 mod cases_kinds;
 mod code_block_sentences;
 mod code_hooks;
+mod comment_fixes;
 mod comments;
 mod context_lookup_scaling;
 mod declared_contexts;

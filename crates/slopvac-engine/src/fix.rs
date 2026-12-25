@@ -34,10 +34,12 @@
 //!
 //! # Source code
 //!
-//! A fix in a source file would edit comment text only, and only in a language whose reader
-//! knows every literal form ([`slopvac_comments::Language::fix_safe`]). No language qualifies
-//! today, so every fix is refused as [`SkipReason::Protected`], because a string the reader
-//! misses can read as a comment. The edit must lie inside one run of comment text in the current source (an
+//! A fix in a source file edits comment text only, and only in a language whose reader
+//! knows every literal form ([`slopvac_comments::Language::fix_safe`]). Rust and Go qualify;
+//! a fix in any other language is refused as [`SkipReason::Protected`], because a string the
+//! reader misses can read as a comment. In Rust and Go, an edit that adds or removes a `/*`
+//! or `*/` is refused, and so is an edit in a Go comment that the toolchain reads: a
+//! directive such as `//go:` and the cgo preamble. The edit must lie inside one run of comment text in the current source (an
 //! insertion strictly inside), so it never touches code, a string, a comment delimiter, the
 //! decoration of a block comment or a `<!-- ... -->` directive, and a finding from an older
 //! version of the file cannot rewrite code that was a comment. The fixed file is read again:
@@ -45,7 +47,8 @@
 //! so a replacement cannot end the comment it sits in or open another. Every byte outside
 //! the edits stays, so the decoration, the line endings and a BOM are kept.
 //!
-//! Links and addresses in a comment are protected as in Markdown. Each comment is read as
+//! Links and addresses in a comment are protected as in Markdown, and so are inline code and
+//! code blocks, such as a Rust doc test. Each comment is read as
 //! Markdown on its own, without its decoration, so a code fence in one never reaches the
 //! next, and the protected spans map back to the source. The reference definitions of all the
 //! comments are shared: a reference in one comment resolves against a definition in another,
@@ -187,6 +190,8 @@ struct Guards {
     refuse: bool,
     /// In a source file, the runs of comment text that an edit must stay inside.
     runs: Vec<std::ops::Range<usize>>,
+    /// In a source file, the comments the toolchain reads, which no edit may touch.
+    held: Vec<Span>,
     /// Front matter, code and link targets.
     protected: Vec<Span>,
 }
@@ -211,12 +216,14 @@ impl Guards {
         let refuse = input.kind == Kind::Html || language.is_some_and(|l| !l.fix_safe());
         // In a source file, the runs of comment text that an edit must stay inside.
         let mut runs = Vec::new();
+        let mut held = Vec::new();
         let protected = if refuse {
             Vec::new()
         } else if let Some(language) = language {
-            let text = comments::read(input.source, language)?;
-            runs = text.text;
-            comment_destinations(&text.parsed)
+            let guards = CommentGuards::of(input.source, language)?;
+            runs = guards.runs;
+            held = guards.held;
+            guards.protected
         } else if input.kind != Kind::Rst {
             protected_spans(input)?
         } else if doc.findings.iter().any(|f| f.fix().is_some()) || proposed {
@@ -237,6 +244,7 @@ impl Guards {
             language,
             refuse,
             runs,
+            held,
             protected,
         })
     }
@@ -274,6 +282,7 @@ pub fn fix_document_with(
         language,
         refuse,
         runs,
+        held,
         protected,
     } = Guards::of(engine, input, doc, !plugin.is_empty())?;
     let index = SourceIndex::new(input.source, input.bom);
@@ -339,7 +348,10 @@ pub fn fix_document_with(
         }
         if reason.is_none()
             && language.is_some()
-            && !fix.edits().iter().all(|e| inside_a_run(e.span, &runs))
+            && !fix
+                .edits()
+                .iter()
+                .all(|e| comment_edit_allowed(input.source, e, &runs, &held))
         {
             reason = Some(SkipReason::Protected);
         }
@@ -420,6 +432,92 @@ fn largest_fit<'a>(
         }
     }
     (kept, refused)
+}
+
+/// What an edit in the comments of a source file must keep out of.
+struct CommentGuards {
+    /// The runs of comment text that an edit must stay inside.
+    runs: Vec<std::ops::Range<usize>>,
+    /// The comments the toolchain reads, which no edit may touch.
+    held: Vec<Span>,
+    /// The links, addresses and code in the comments.
+    protected: Vec<Span>,
+}
+
+impl CommentGuards {
+    fn of(source: &str, language: slopvac_comments::Language) -> Result<Self, EngineError> {
+        let text = comments::read(source, language)?;
+        let mut protected = comment_destinations(&text.parsed);
+        protected.extend(comment_code(&text.parsed)?);
+        Ok(Self {
+            runs: text.text,
+            held: comments::held(source, language)?,
+            protected,
+        })
+    }
+}
+
+/// Drop the fix of each comment finding of `source` that a fix run would refuse on its own,
+/// so a report carries only a fix that `--fix` applies: an edit that touches a link, an
+/// address, code or a comment the toolchain reads, leaves the comment text, changes a block
+/// comment delimiter or moves a comment boundary. `language` is
+/// [`slopvac_comments::Language::fix_safe`].
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit while the comments are read.
+pub(crate) fn withhold_unsafe_comment_fixes(
+    source: &str,
+    language: slopvac_comments::Language,
+    findings: &mut [Finding],
+) -> Result<(), EngineError> {
+    if !findings.iter().any(|f| f.fix().is_some()) {
+        return Ok(());
+    }
+    let guards = CommentGuards::of(source, language)?;
+    let shapes = comments::shapes(source, language)?;
+    for finding in findings.iter_mut() {
+        let allowed = finding.fix().is_none_or(|fix| {
+            fix.edits().iter().all(|e| {
+                !overlaps_any(e.span, &guards.protected)
+                    && comment_edit_allowed(source, e, &guards.runs, &guards.held)
+            }) && keeps_shapes(source, language, &shapes, fix.edits())
+        });
+        if !allowed {
+            finding.clear_fix();
+        }
+    }
+    Ok(())
+}
+
+/// Whether `edit` may apply in a source file: it lies inside one of the comment text `runs`,
+/// touches no comment in `held`, and keeps the block comment delimiters as they were.
+fn comment_edit_allowed(
+    source: &str,
+    edit: &Edit,
+    runs: &[std::ops::Range<usize>],
+    held: &[Span],
+) -> bool {
+    inside_a_run(edit.span, runs)
+        && !overlaps_any(edit.span, held)
+        && keeps_delimiters(source, edit)
+}
+
+/// Whether `edit` leaves the block comment delimiters `/*` and `*/` as they were, counting the
+/// character before and the character after it, which the new text may join to. A Rust block
+/// comment nests, so an added pair changes what the comment holds even when its shape does
+/// not.
+fn keeps_delimiters(source: &str, edit: &Edit) -> bool {
+    let (start, end) = (edit.span.start(), edit.span.end());
+    let before = source.get(..start).and_then(|s| s.chars().next_back());
+    let after = source.get(end..).and_then(|s| s.chars().next());
+    let count = |middle: &str| {
+        let mut text = String::new();
+        text.extend(before);
+        text.push_str(middle);
+        text.extend(after);
+        (text.matches("/*").count(), text.matches("*/").count())
+    };
+    count(&edit.text) == count(source.get(start..end).unwrap_or_default())
 }
 
 /// Whether `span` lies inside one of the sorted, disjoint `runs`. An empty span must lie
@@ -626,6 +724,37 @@ fn comment_destinations(comments: &Parsed) -> Vec<Span> {
             })
             .collect()
     })
+}
+
+/// The code in the comments of a file, in source bytes: the inline code and the code blocks
+/// of each comment, read as Markdown on its own as [`comment_destinations`] reads it. A Rust
+/// doc test and the indented code of a Go doc comment are code that tools run or show.
+///
+/// # Errors
+/// Returns the [`ParseError`] of a comment that does not parse.
+fn comment_code(comments: &Parsed) -> Result<Vec<Span>, ParseError> {
+    let mut spans = Vec::new();
+    for projection in comments.blocks.iter().filter_map(|b| b.projection.as_ref()) {
+        let text = projection.text();
+        let Ok(body) = Span::new(0, text.len()) else {
+            continue;
+        };
+        let parsed = parse_markdown(text, body)?;
+        let blocks = parsed
+            .blocks
+            .iter()
+            .filter(|b| matches!(b.kind, BlockKind::CodeBlock { .. }))
+            .map(|b| b.span);
+        spans.extend(
+            parsed
+                .code_spans
+                .iter()
+                .copied()
+                .chain(blocks)
+                .map(|s| projection.span_for_bytes(s.start(), s.end())),
+        );
+    }
+    Ok(spans)
 }
 
 /// A unified diff of `before` to `after`, headed `a/<path>` and `b/<path>`, with three

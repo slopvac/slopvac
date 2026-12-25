@@ -204,16 +204,22 @@ impl Language {
 
     /// Whether a fix may edit the comments of this language in this build: the reader knows
     /// every literal form of the language, so no code or string text reads as a comment, and
-    /// the toolchain reads no comment as code.
+    /// the toolchain reads no comment as code, except where the engine holds the comment back.
     ///
-    /// No language qualifies in slopvac 3.0. Each one misses a form or treats some comments
-    /// as code:
+    /// Rust and Go qualify:
     ///
-    /// - Rust: `#!` followed only by whitespace and non-doc comments, then `[`, is an inner
-    ///   attribute, not a shebang line.
+    /// - Rust: the lexer reads raw strings, nested block comments and a leading `#!` before
+    ///   `[` as an inner attribute, as `rustc` does. The engine refuses an edit that adds or
+    ///   removes a `/*` or `*/`, because a Rust block comment nests.
+    /// - Go: the engine refuses an edit in a toolchain directive (`//go:`, `//line`, `/*line`,
+    ///   `//export`, `//extern`, `// +build`) and in the cgo preamble, the comments right
+    ///   before an `import "C"`.
+    ///
+    /// No other language qualifies in slopvac 3.0. Each one misses a form or treats some
+    /// comments as code:
+    ///
     /// - Java: a `\u000a` escape ends a line comment before the lexer runs.
     /// - C and C++: a backslash-newline splice can join lines.
-    /// - Go: `//go:` directives and the cgo preamble are comments that the toolchain reads.
     /// - Proto: the tree-sitter grammar and `protoc` disagree on string escapes. `protoc`
     ///   accepts a one-digit `\x` escape, the grammar needs two digits and recovers by reading
     ///   later string text as a comment. The check that re-reads an edited file uses the same
@@ -222,8 +228,8 @@ impl Language {
     ///   template literals and regular expressions.
     /// - The rest are not checked form by form.
     #[must_use]
-    pub fn fix_safe(self) -> bool {
-        false
+    pub const fn fix_safe(self) -> bool {
+        matches!(self, Self::Rust | Self::Go)
     }
 
     /// The tree-sitter grammar, when the build links one.

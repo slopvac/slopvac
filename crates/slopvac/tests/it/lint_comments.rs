@@ -180,13 +180,25 @@ mod compat {
     }
 }
 
-/// A comment-mode finding is reported with no fix: the JSON report carries none, and the
-/// Reviewdog stream carries no suggestion for it. The same text in a Markdown file does.
+/// A comment-mode finding in a language that is not fix-safe is reported with no fix: the JSON
+/// report carries none, and the Reviewdog stream carries no suggestion for it. The same text
+/// in a Markdown file does.
 #[rstest]
-#[case::rust("src/a.rs", "// We utilize it.\nfn main() {}\n")]
+#[case::c("a.c", "// We utilize it.\nint main(void) {}\n")]
 #[case::proto("a.proto", "// We utilize it.\nmessage M {}\n")]
 fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] source: &str) {
     let (_, report) = lint(CONFIG, file, source);
+    let found = wordiness(&report);
+    assert!(found.get("fix").is_none_or(Value::is_null), "{found:?}");
+
+    let out = run_lint(CONFIG, file, source, "rdjsonl");
+    let stream = String::from_utf8(out.stdout).expect("utf-8");
+    assert!(stream.contains("wordiness"), "{stream}");
+    assert!(!stream.contains("suggestions"), "{stream}");
+}
+
+/// The one `wordiness` finding of the first document of `report`.
+fn wordiness(report: &Value) -> Value {
     let findings = report["documents"][0]["findings"]
         .as_array()
         .expect("findings");
@@ -199,16 +211,28 @@ fn a_comment_finding_carries_no_fix_or_suggestion(#[case] file: &str, #[case] so
         })
         .collect();
     assert_eq!(found.len(), 1, "{findings:?}");
-    assert!(
-        found[0].get("fix").is_none_or(Value::is_null),
-        "{:?}",
-        found[0]
-    );
+    found[0].clone()
+}
 
-    let out = run_lint(CONFIG, file, source, "rdjsonl");
-    let stream = String::from_utf8(out.stdout).expect("utf-8");
-    assert!(stream.contains("wordiness"), "{stream}");
-    assert!(!stream.contains("suggestions"), "{stream}");
+/// `--fix` rewrites a Rust or Go comment finding in the comment text and nothing else.
+#[rstest]
+#[case::rust("src/a.rs", "// We utilize it.\nfn main() {}\n")]
+#[case::go("a.go", "package a\n\n// We utilize it.\nfunc F() {}\n")]
+fn a_rust_or_go_comment_finding_is_fixed(#[case] file: &str, #[case] source: &str) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), CONFIG).expect("write config");
+    let path = dir.path().join(file);
+    fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+    fs::write(&path, source).expect("write source");
+    Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .args(["lint", "--mode", "code-comments", "--fix", file])
+        .output()
+        .expect("run");
+    let fixed = fs::read_to_string(&path).expect("read");
+    assert_eq!(fixed, source.replace("utilize", "use"));
 }
 
 /// The contrast: a Markdown file with the same prose still carries a suggestion.
