@@ -176,6 +176,74 @@ fn refused(cause: &io::Error) -> io::Error {
     io::Error::new(cause.kind(), Unreadable)
 }
 
+/// `ACL_FIRST_ENTRY` and `ACL_NEXT_ENTRY` (`<sys/acl.h>`), the selectors of `acl_get_entry`.
+#[cfg(any(target_os = "macos", test))]
+const ACL_FIRST_ENTRY: std::ffi::c_int = 0;
+#[cfg(any(target_os = "macos", test))]
+const ACL_NEXT_ENTRY: std::ffi::c_int = -1;
+/// `ACL_MAX_ENTRIES` (`<sys/acl.h>`): the most entries the system builds into one ACL.
+#[cfg(any(target_os = "macos", test))]
+const ACL_MAX_ENTRIES: usize = 128;
+/// `_FILESEC_REMOVE_ACL` from `<sys/fcntl.h>`, a marker address that is not an ACL.
+#[cfg(any(target_os = "macos", test))]
+const FILESEC_REMOVE_ACL: usize = 1;
+
+/// The ACL that `acl_get_fd_np` returned as `raw`, if it is one the caller may own. A null
+/// return fails with `cause`, the `errno` of the call, which [`absent_or_refused`] reads. The
+/// `_FILESEC_REMOVE_ACL` marker is not an ACL and not the caller's to free, so it refuses.
+///
+/// # Errors
+/// `cause()` for a null return, and an [`io::Error`] that holds [`Unreadable`] for the marker.
+#[cfg(any(target_os = "macos", test))]
+fn owned_acl<P>(
+    raw: *mut P,
+    cause: impl FnOnce() -> io::Error,
+) -> io::Result<std::ptr::NonNull<P>> {
+    let Some(acl) = std::ptr::NonNull::new(raw) else {
+        return Err(cause());
+    };
+    if acl.as_ptr().addr() == FILESEC_REMOVE_ACL {
+        return Err(io::Error::other(Unreadable));
+    }
+    Ok(acl)
+}
+
+/// Every entry of an ACL, in order. `get` makes one `acl_get_entry` call with the selector it
+/// is passed and returns the entry the call wrote, `None` for a null one, or the error of the
+/// call; `read` reads one entry.
+///
+/// `EINVAL` from `get` past the last entry is the end, which returns the entries read so far.
+/// Every other error refuses the whole ACL, never only its tail: a prefix can miss the entry
+/// that grants a write. So do a null entry and an entry past the 128th.
+///
+/// # Errors
+/// The error of `get` or `read`, or an [`io::Error`] that holds [`Unreadable`].
+#[cfg(any(target_os = "macos", test))]
+fn walk<T, E>(
+    mut get: impl FnMut(std::ffi::c_int) -> io::Result<Option<T>>,
+    mut read: impl FnMut(T) -> io::Result<E>,
+) -> io::Result<Vec<E>> {
+    let mut out = Vec::new();
+    let mut which = ACL_FIRST_ENTRY;
+    loop {
+        let entry = match get(which) {
+            Ok(entry) => entry,
+            Err(e) if e.raw_os_error() == Some(rustix::io::Errno::INVAL.raw_os_error()) => {
+                return Ok(out);
+            }
+            Err(e) => return Err(e),
+        };
+        let Some(entry) = entry else {
+            return Err(io::Error::other(Unreadable));
+        };
+        if out.len() == ACL_MAX_ENTRIES {
+            return Err(io::Error::other(Unreadable));
+        }
+        out.push(read(entry)?);
+        which = ACL_NEXT_ENTRY;
+    }
+}
+
 /// The answer when `acl_get_fd_np` returned no ACL. `ENOENT` is a file without an extended
 /// ACL. Every other cause, an error without an `errno` included, refuses.
 ///
@@ -357,6 +425,142 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
     }
 
+    fn errno(code: rustix::io::Errno) -> io::Error {
+        io::Error::from_raw_os_error(code.raw_os_error())
+    }
+
+    fn holds_unreadable(e: &io::Error) -> bool {
+        e.get_ref()
+            .is_some_and(<dyn std::error::Error + Send + Sync>::is::<Unreadable>)
+    }
+
+    /// A fake `acl_get_entry` over `count` entries: it hands out the index of each, then
+    /// answers `end`, and records each selector it was passed.
+    fn fake_acl(
+        count: usize,
+        end: io::Error,
+        selectors: &mut Vec<std::ffi::c_int>,
+    ) -> impl FnMut(std::ffi::c_int) -> io::Result<Option<usize>> + '_ {
+        let mut end = Some(end);
+        let mut next = 0;
+        move |which| {
+            selectors.push(which);
+            if next < count {
+                next += 1;
+                Ok(Some(next - 1))
+            } else {
+                Err(end
+                    .take()
+                    .unwrap_or_else(|| io::Error::other("called past the end")))
+            }
+        }
+    }
+
+    #[test]
+    fn the_walk_reads_every_entry_up_to_the_system_maximum() {
+        use rustix::io::Errno;
+        for count in [0, 1, 2, ACL_MAX_ENTRIES] {
+            let mut selectors = Vec::new();
+            let got = walk(fake_acl(count, errno(Errno::INVAL), &mut selectors), Ok).unwrap();
+            assert_eq!(got, (0..count).collect::<Vec<_>>());
+            let mut want = vec![ACL_FIRST_ENTRY];
+            want.resize(count + 1, ACL_NEXT_ENTRY);
+            assert_eq!(selectors, want, "{count}");
+        }
+    }
+
+    #[test]
+    fn an_entry_past_the_system_maximum_refuses_the_acl() {
+        let mut selectors = Vec::new();
+        let mut read = 0;
+        let got = walk(
+            fake_acl(
+                ACL_MAX_ENTRIES + 1,
+                errno(rustix::io::Errno::INVAL),
+                &mut selectors,
+            ),
+            |entry| {
+                read += 1;
+                Ok(entry)
+            },
+        );
+        assert!(got.as_ref().is_err_and(holds_unreadable), "{got:?}");
+        assert_eq!(read, ACL_MAX_ENTRIES);
+    }
+
+    /// The error after a valid entry refuses the whole ACL: the tail it hides could hold the
+    /// entry that grants a write.
+    #[test]
+    fn an_iteration_error_after_a_valid_entry_refuses_rather_than_returning_the_prefix() {
+        use rustix::io::Errno;
+        for code in [Errno::IO, Errno::NOMEM, Errno::ACCESS, Errno::NOENT] {
+            let mut selectors = Vec::new();
+            let got = walk(fake_acl(1, errno(code), &mut selectors), Ok);
+            assert_eq!(
+                got.map_err(|e| e.raw_os_error()),
+                Err(Some(code.raw_os_error())),
+                "{code:?}"
+            );
+        }
+        // An error without an errno refuses too.
+        let mut selectors = Vec::new();
+        let got = walk(
+            fake_acl(1, io::Error::other("no errno"), &mut selectors),
+            Ok,
+        );
+        assert!(got.is_err());
+    }
+
+    #[test]
+    fn a_null_entry_from_a_successful_call_refuses_the_acl() {
+        let mut calls = 0;
+        let got = walk(
+            |_| {
+                calls += 1;
+                Ok(if calls == 1 { Some(()) } else { None })
+            },
+            |()| Ok(()),
+        );
+        assert!(got.as_ref().is_err_and(holds_unreadable), "{got:?}");
+    }
+
+    /// `EINVAL` ends the walk only as the answer of `acl_get_entry`, never from the read of an
+    /// entry, which would cut the ACL short.
+    #[test]
+    fn an_einval_from_reading_an_entry_refuses_rather_than_ending_the_walk() {
+        use rustix::io::Errno;
+        let mut selectors = Vec::new();
+        let got = walk(fake_acl(2, errno(Errno::INVAL), &mut selectors), |entry| {
+            if entry == 1 {
+                Err(errno(Errno::INVAL))
+            } else {
+                Ok(entry)
+            }
+        });
+        assert_eq!(
+            got.map_err(|e| e.raw_os_error()),
+            Err(Some(Errno::INVAL.raw_os_error()))
+        );
+    }
+
+    #[test]
+    fn the_filesec_marker_refuses_and_a_null_return_keeps_its_errno() {
+        use rustix::io::Errno;
+        let marker = std::ptr::without_provenance_mut::<u8>(FILESEC_REMOVE_ACL);
+        let got = owned_acl(marker, || io::Error::other("the errno must not be read"));
+        assert!(got.as_ref().is_err_and(holds_unreadable), "{got:?}");
+
+        let got = owned_acl(std::ptr::null_mut::<u8>(), || errno(Errno::NOENT));
+        let cause = got.unwrap_err();
+        assert_eq!(cause.raw_os_error(), Some(Errno::NOENT.raw_os_error()));
+        assert_eq!(absent_or_refused(&cause).unwrap(), Vec::new());
+
+        let mut acl = 0u8;
+        let live = &raw mut acl;
+        let got = owned_acl(live, || io::Error::other("the errno must not be read"));
+        assert_eq!(got.unwrap().as_ptr(), live);
+    }
+
     #[test]
     fn an_entry_kind_other_than_allow_or_deny_refuses() {
         for tag in [0, 3, -1] {
@@ -478,18 +682,34 @@ mod tests {
             assert!(grants_write(&got[0]), "the hostile entry must refuse");
         }
 
-        /// The lookup follows the descriptor, not the path: after the held directory is
-        /// renamed away and a clean one takes its name, the hostile ACL is still the answer.
+        /// The lookup follows the descriptor, not a path. The held directory is renamed into
+        /// a parent that this user cannot search, and a clean directory takes its old name.
+        /// A lookup by the path the descriptor now resolves to cannot reach the held directory
+        /// and fails, and one by the old name finds the clean directory; only a lookup
+        /// through the descriptor still reads the hostile entry.
         #[test]
-        fn a_swap_after_the_open_does_not_hide_the_acl_of_the_held_directory() {
+        fn a_held_directory_moved_out_of_reach_still_has_its_acl_read() {
+            use std::os::unix::fs::PermissionsExt as _;
             let root = tempfile::tempdir().unwrap();
             let named = root.path().join("d");
+            let locked = root.path().join("locked");
             std::fs::create_dir(&named).unwrap();
+            std::fs::create_dir(&locked).unwrap();
             chmod_acl("everyone allow add_file", &named);
             let held = std::fs::File::open(&named).unwrap();
-            std::fs::rename(&named, root.path().join("away")).unwrap();
+            std::fs::rename(&named, locked.join("away")).unwrap();
             std::fs::create_dir(&named).unwrap();
-            let got = entries(&held).unwrap();
+            let mode = |m| std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(m));
+            mode(0o000).unwrap();
+            let reached_by_path = std::fs::symlink_metadata(locked.join("away")).is_ok();
+            let got = entries(&held);
+            mode(0o700).unwrap();
+            // As root the path stays reachable and the test could not tell the two apart.
+            assert!(
+                !reached_by_path,
+                "the moved directory must be out of reach by path"
+            );
+            let got = got.unwrap();
             assert!(got.iter().any(grants_write), "{got:?}");
             let clean = std::fs::File::open(&named).unwrap();
             assert_eq!(entries(&clean).unwrap(), Vec::new());

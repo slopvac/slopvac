@@ -453,7 +453,15 @@ mod unix {
     fn has_acl(fd: impl std::os::fd::AsFd, which: Acl) -> std::io::Result<bool> {
         slopvac_fs::acl::entries(fd)
             .map(|entries| refuses(&entries, which))
-            .map_err(|_| std::io::Error::other(super::AclCheckFailed))
+            .map_err(|e| check_failed(&e))
+    }
+
+    /// The error of a failed ACL lookup: [`super::AclCheckFailed`], which the CLI words
+    /// itself, with the kind of the lookup's own error, so a caller can still tell a refused
+    /// permission from a failed read. The lookup's error holds no path.
+    #[cfg(any(target_os = "macos", test))]
+    pub(super) fn check_failed(cause: &std::io::Error) -> std::io::Error {
+        std::io::Error::new(cause.kind(), super::AclCheckFailed)
     }
 
     #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
@@ -698,8 +706,10 @@ mod unix {
 
         use std::path::Path;
 
-        use super::{Acl, acl_decision, directory_trusted, open, owner_trusted, refuses};
-        use crate::commit::{Refusal, seam};
+        use super::{
+            Acl, acl_decision, check_failed, directory_trusted, open, owner_trusted, refuses,
+        };
+        use crate::commit::{AclCheckFailed, Refusal, seam};
         use slopvac_fs::acl::{AclEntry, Kind, Right};
 
         fn project(text: &str) -> tempfile::TempDir {
@@ -808,6 +818,29 @@ mod unix {
                 inherited: false,
                 kind,
                 rights: rights.to_vec(),
+            }
+        }
+
+        /// A failed lookup keeps the kind of its cause, so a refused permission stays apart
+        /// from a failed read, and keeps [`AclCheckFailed`] as its direct source, which is
+        /// what the CLI matches to word it as its registered ACL check reason.
+        #[test]
+        fn a_failed_lookup_keeps_its_kind_under_the_acl_check_error() {
+            use std::io::{Error, ErrorKind};
+            for kind in [
+                ErrorKind::PermissionDenied,
+                ErrorKind::Other,
+                ErrorKind::NotFound,
+            ] {
+                let cause = Error::new(kind, slopvac_fs::acl::Unreadable);
+                let got = check_failed(&cause);
+                assert_eq!(got.kind(), kind);
+                assert!(
+                    got.get_ref()
+                        .is_some_and(<dyn std::error::Error + Send + Sync>::is::<AclCheckFailed>),
+                    "{kind:?}: {got:?}"
+                );
+                assert_eq!(got.to_string(), "the ACL check failed");
             }
         }
 

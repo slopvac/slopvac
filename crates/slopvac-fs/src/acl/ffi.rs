@@ -26,14 +26,6 @@ use std::ptr::{self, NonNull};
 
 /// `ACL_TYPE_EXTENDED`, the only type `acl_get_fd_np` reads on macOS.
 const ACL_TYPE_EXTENDED: c_int = 0x0000_0100;
-/// `ACL_FIRST_ENTRY`.
-const ACL_FIRST_ENTRY: c_int = 0;
-/// `ACL_NEXT_ENTRY`.
-const ACL_NEXT_ENTRY: c_int = -1;
-/// `ACL_MAX_ENTRIES`: the most entries the system builds into one ACL.
-const ACL_MAX_ENTRIES: usize = 128;
-/// `_FILESEC_REMOVE_ACL` from `<sys/fcntl.h>`, a marker address that is not an ACL.
-const FILESEC_REMOVE_ACL: usize = 1;
 
 unsafe extern "C" {
     fn __error() -> *mut c_int;
@@ -72,39 +64,27 @@ impl Acl {
         // SAFETY: `acl_get_fd_np` takes any descriptor number and the type by value; it
         // reads no caller memory. `fd` stays open for the call because it is borrowed.
         let raw = unsafe { acl_get_fd_np(fd.as_raw_fd(), ACL_TYPE_EXTENDED) };
-        let Some(acl) = NonNull::new(raw) else {
-            return Err(io::Error::last_os_error());
-        };
-        if acl.as_ptr().addr() == FILESEC_REMOVE_ACL {
-            // Not an ACL and not ours to free. Fail closed.
-            return Err(io::Error::other(super::Unreadable));
-        }
-        Ok(Self(acl))
+        // The `errno` is read right after the call, before any other foreign call.
+        super::owned_acl(raw, io::Error::last_os_error).map(Self)
     }
 
-    /// Every entry, in order. An ACL with more entries than the system allows fails.
+    /// Every entry, in order, walked by [`super::walk`], which decides the end and every
+    /// refusal. An ACL with more entries than the system allows fails.
     pub(super) fn entries(&mut self) -> io::Result<Vec<RawEntry>> {
-        let mut out = Vec::new();
-        let mut which = ACL_FIRST_ENTRY;
-        loop {
-            let mut entry = ptr::null_mut();
-            // SAFETY: `self.0` is a live ACL (module invariants) and `entry` is a live local
-            // out pointer. The call moves the ACL's own iterator, which `&mut self` guards.
-            let got = unsafe { acl_get_entry(self.0.as_ptr(), which, &raw mut entry) };
-            if got != 0 {
-                let e = io::Error::last_os_error();
-                // `EINVAL` past the last entry is the end; any other failure refuses.
-                return match e.raw_os_error() {
-                    Some(code) if code == rustix::io::Errno::INVAL.raw_os_error() => Ok(out),
-                    _ => Err(e),
-                };
-            }
-            if entry.is_null() || out.len() == ACL_MAX_ENTRIES {
-                return Err(io::Error::other(super::Unreadable));
-            }
-            out.push(read_entry(entry)?);
-            which = ACL_NEXT_ENTRY;
-        }
+        let acl = self.0.as_ptr();
+        super::walk(
+            |which| {
+                let mut entry = ptr::null_mut();
+                // SAFETY: `acl` is a live ACL (module invariants) and `entry` is a live local
+                // out pointer. The call moves the ACL's own iterator, which `&mut self`
+                // guards for the whole walk.
+                if unsafe { acl_get_entry(acl, which, &raw mut entry) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(NonNull::new(entry))
+            },
+            |entry| read_entry(entry.as_ptr()),
+        )
     }
 }
 

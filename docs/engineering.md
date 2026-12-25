@@ -43,7 +43,7 @@ Each rule gives a source. A repository source is a link. A source written as ski
 ## Workspace and manifests
 
 - Declare every dependency version once under `[workspace.dependencies]` and use `dep.workspace = true` in the crate. This includes dev-dependencies, patch pins and feature sets. Target: after `slopvac-8l4.21.5`, because 15 dependency declarations are still inline in member manifests. Source: skill `lang-rust-packaging`.
-- Every crate except `slopvac-pcre2` and `slopvac-plugin-node` sets `[lints] workspace = true`. Every crate inherits `version`, `edition`, `rust-version` and `license` from `[workspace.package]`. Source: [`Cargo.toml`](../Cargo.toml).
+- Every crate except `slopvac-pcre2`, `slopvac-plugin-node` and `slopvac-fs` sets `[lints] workspace = true`. Each of the three repeats the workspace lints with `unsafe_code = "deny"`, so only its FFI module can opt in; the `slopvac-fs` exception, for `src/acl/ffi.rs`, is the one the owner approved on 2026-12-25 (see the approved departures). Every crate inherits `version`, `edition`, `rust-version` and `license` from `[workspace.package]`. Source: [`Cargo.toml`](../Cargo.toml).
 - Keep the toolchain pin and the `rust-version` floor. `rust-toolchain.toml` pins the dev toolchain. `mise.toml` repeats its version, components and profile, so a global mise config does not override it. A global override file still wins. Bump both together. The `Rust pins agree` step of the `Fast checks` job fails when they differ. `rust-version` in `Cargo.toml` trails stable by two minor releases. Raise it only with a recorded reason. Normal CI builds and tests use the pinned toolchain, and sanitizer fuzzing in `rust-fuzz.yml` uses a dated nightly. No CI job checks the `rust-version` floor. Source: [`Cargo.toml`](../Cargo.toml).
 - Pin a dependency only with a comment that gives the reason. Source: [`Cargo.toml`](../Cargo.toml) (`pcre2-sys`, `saphyr-parser`).
 - A new crate needs a `Cargo.lock` entry in `extra-files` of `release-please-config.json`. Run `task sync-release-please`. Source: [CONTRIBUTING, Rust workspace](../CONTRIBUTING.md#rust-workspace).
@@ -1012,6 +1012,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - `errno` is cleared before the read, and only `ENOENT`, the answer for a file without an extended ACL, reads as no entry. Any other failure refuses. So do the `_FILESEC_REMOVE_ACL` marker, an entry tag other than allow or deny, an unknown permission bit and more than 128 entries.
   - Scope: the macOS build of `slopvac_fs::acl::entries`. The engine's write check (`commit.rs`), the trust key check (`key.rs`) and the run-directory ancestor check (`run_copy.rs`) share it.
   - Residual risk: the lint table can drift from the root. A person reads the declarations against `<sys/acl.h>`, and only the macOS CI leg runs the calls.
+  - The decisions around them (the end of the walk, a null entry, the 128-entry cap and the marker) sit in `walk` and `owned_acl` in `acl.rs`, which the tests run on every platform.
   - Revisit if `rustix` or a vetted crate gains a descriptor-bound ACL read.
 - Source: [`ffi.rs`](../crates/slopvac-fs/src/acl/ffi.rs), [`acl.rs`](../crates/slopvac-fs/src/acl.rs), [`slopvac-fs/Cargo.toml`](../crates/slopvac-fs/Cargo.toml)
 
