@@ -412,64 +412,62 @@ fn both_lock_read_errors_have_a_registered_code() {
     );
 }
 
-#[test]
-fn the_variants_that_hold_library_errors_report_their_own_code() {
-    let sync = |e: SyncError| e.code();
-    assert_eq!(
-        sync(SyncError::LockMismatch(Box::default())),
-        "lock-mismatch"
-    );
-    assert_eq!(
-        sync(SyncError::Launcher {
-            id: id(),
-            source: PluginError::LauncherNotInstalled,
-        }),
-        "launcher-not-installed"
-    );
-    assert_eq!(
-        sync(SyncError::Extract {
-            id: id(),
-            source: ExtractError::Refused("r".into()),
-        }),
-        "sync-failed"
-    );
-    assert_eq!(
-        sync(SyncError::PythonEnv {
-            id: id(),
-            source: PyEnvError::Lock("l".into()),
-        }),
-        "sync-failed"
-    );
-    assert_eq!(
-        sync(SyncError::PythonEnv {
-            id: id(),
-            source: PyEnvError::UvNotFound,
-        }),
-        "plugins-pyenv-uv-not-found"
-    );
-    for why in [
-        slopvac_fs::DirRefusal::NotAbsolute,
-        slopvac_fs::DirRefusal::Inside,
-        slopvac_fs::DirRefusal::Untrusted,
-    ] {
-        assert_eq!(
-            sync(SyncError::PythonEnv {
-                id: id(),
-                source: PyEnvError::PythonDirUntrusted(why),
-            }),
-            "plugins-pyenv-python-dir-untrusted"
-        );
+/// A variant that holds a library error reports the code of that error, one case each so a
+/// failure names its case.
+#[rstest::rstest]
+#[case::lock_mismatch(SyncError::LockMismatch(Box::default()), "lock-mismatch")]
+#[case::launcher_not_installed(
+    SyncError::Launcher { id: id(), source: PluginError::LauncherNotInstalled },
+    "launcher-not-installed"
+)]
+#[case::extract_refused(
+    SyncError::Extract { id: id(), source: ExtractError::Refused("r".into()) },
+    "sync-failed"
+)]
+#[case::python_env_lock(
+    SyncError::PythonEnv { id: id(), source: PyEnvError::Lock("l".into()) },
+    "sync-failed"
+)]
+#[case::python_env_uv_not_found(
+    SyncError::PythonEnv { id: id(), source: PyEnvError::UvNotFound },
+    "plugins-pyenv-uv-not-found"
+)]
+#[case::python_dir_not_absolute(python_dir(slopvac_fs::DirRefusal::NotAbsolute), PYTHON_DIR)]
+#[case::python_dir_inside(python_dir(slopvac_fs::DirRefusal::Inside), PYTHON_DIR)]
+#[case::python_dir_untrusted(python_dir(slopvac_fs::DirRefusal::Untrusted), PYTHON_DIR)]
+fn a_sync_variant_that_holds_a_library_error_reports_its_own_code(
+    #[case] error: SyncError,
+    #[case] code: &str,
+) {
+    assert_eq!(error.code(), code);
+}
+
+const PYTHON_DIR: &str = "plugins-pyenv-python-dir-untrusted";
+
+fn python_dir(why: slopvac_fs::DirRefusal) -> SyncError {
+    SyncError::PythonEnv {
+        id: id(),
+        source: PyEnvError::PythonDirUntrusted(why),
     }
-    let downgrade = UpdateError::Provenance(ProvenanceError::Downgrade {
+}
+
+#[rstest::rstest]
+#[case::provenance_downgrade(
+    UpdateError::Provenance(ProvenanceError::Downgrade {
         id: id(),
         origin: "o".into(),
         change: "c".into(),
         cause: crate::provenance::DowngradeCause::Changed,
-    });
-    assert_eq!(downgrade.code(), "lock-provenance-downgrade");
-    let damaged = UpdateError::Provenance(ProvenanceError::Damaged {
-        path: "p".into(),
-        why: "w",
-    });
-    assert_eq!(damaged.code(), "plugins-store-failed");
+    }),
+    "lock-provenance-downgrade"
+)]
+#[case::provenance_damaged(
+    UpdateError::Provenance(ProvenanceError::Damaged { path: "p".into(), why: "w" }),
+    "plugins-store-failed"
+)]
+fn an_update_variant_that_holds_a_library_error_reports_its_own_code(
+    #[case] error: UpdateError,
+    #[case] code: &str,
+) {
+    assert_eq!(error.code(), code);
 }
