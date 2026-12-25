@@ -127,7 +127,7 @@ A nested config that fails to load makes the files under it incomplete and no ot
 
 ## Move from 2.x
 
-A 2.x config makes every command exit 2 with `config-legacy-version`. Run `slopvac migrate` to convert the config, the inline directives and the steering blocks, and read the [migration guide](../migrate-2-to-3.md) first.
+A command that needs a valid config rejects a 2.x config with `config-legacy-version` and exit 2. `--help` and `--version` without `--json` still run, and so does `migrate`. Run `slopvac migrate` to convert the config, the inline directives and the steering blocks, and read the [migration guide](../migrate-2-to-3.md) first.
 
 ## Next steps
 

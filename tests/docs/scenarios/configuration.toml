@@ -107,3 +107,19 @@ parse = "json"
 [steps.expect]
 "summary.documents" = 0
 "notices.0.code" = "config-unknown-key"
+
+[[steps]]
+name = "A 2.x config rejects lint"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"slopvac.toml" = "schema_version = 2\n"
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "config-legacy-version"
+
+[[steps]]
+name = "A 2.x config keeps help and version"
+argv = ["--version"]
+exit = 0
