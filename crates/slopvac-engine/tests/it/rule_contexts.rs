@@ -390,6 +390,13 @@ fn the_one_instruction_fix_recommends_only_a_form_the_rule_does_not_flag() {
         count("Delete the stale branch. Then push the new tag.\n"),
         0
     );
+    // A comma plus then allows one more command, not two, whatever the verbs are.
+    assert_eq!(
+        count("Open the dialog, then select Save, then confirm.\n"),
+        1
+    );
+    assert_eq!(count("Open the dialog, then select Save,\n"), 0);
+    assert_eq!(count("Run then verify the job.\n"), 1);
     let (_, fix) = what_and_fix(&id);
     assert_eq!(fix, "Give each instruction its own sentence or step.");
 }
