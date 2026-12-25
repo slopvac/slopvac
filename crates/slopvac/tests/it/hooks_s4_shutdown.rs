@@ -1,0 +1,98 @@
+//! The verdict of a `lint` run includes what the shutdown of its code plugins finds: the final
+//! drain of each plugin's output is counted, and a cap that only that drain crosses makes the run
+//! incomplete (threat model P3 and section 5.5).
+//!
+//! Each case starts plugin processes through the CLI and takes 1 s or more, because the cap under
+//! test is crossed only by the final drain of a real shutdown, so they run nightly and in the
+//! merge queue (`.config/nextest.toml`, profile `ci-pr`).
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test code: a panic is a failed test"
+)]
+
+use crate::hooks_s4;
+
+use hooks_s4::{EVALUATIVE, FIRST_PERSON, INFLATION, Plugin, World, fixer_entry};
+
+const IDS: [&str; 5] = ["p1", "p2", "p3", "p4", "p5"];
+
+/// One rule for each plugin, each with a finding in [`DOC`], so every fixer is called.
+const RULES: [&str; 5] = [
+    EVALUATIVE,
+    FIRST_PERSON,
+    INFLATION,
+    "core:prose-inflation.business-jargon",
+    "core:prose-inflation.intensifier",
+];
+
+const DOC: &str = "# T\n\nIt is robust. We delve into it. We leverage synergy. Very unique.\n";
+
+/// A world with the fixer plugins `ids`, the n-th routed the n-th of [`RULES`], trusted.
+fn fixers(ids: &[&'static str]) -> World {
+    let plugins: Vec<Plugin> = ids.iter().map(|id| Plugin::fixers(id, &["fix"])).collect();
+    let config: String = ids
+        .iter()
+        .zip(RULES)
+        .map(|(id, rule)| fixer_entry(&format!("{id}:fix"), &[rule]))
+        .collect();
+    let world = World::new(&plugins, &config);
+    world.trust();
+    world.write("a.md", DOC);
+    world
+}
+
+/// Five plugins each answer their fixer within every cap, then send 801 unsolicited messages
+/// at `shutdown`: 801 is within each plugin's cap of 1,000, and 4,005 in all crosses the run's
+/// cap of 4,000 during the final drain only. The run is incomplete and exits 2.
+#[test]
+fn a_run_budget_crossed_only_by_the_final_drain_makes_the_run_incomplete() {
+    let world = fixers(&IDS);
+    for id in IDS {
+        world.shutdown_noise(id, 801);
+    }
+
+    let run = world.fix("a.md", &[]);
+
+    let spawns: Vec<usize> = IDS.iter().map(|id| world.spawns(id)).collect();
+    assert_eq!(spawns, [1; 5], "each plugin started once");
+    assert_eq!(run.code(), Some(2), "{}", run.stderr());
+    assert_eq!(run.report()["summary"]["passed"], false);
+    assert!(
+        run.stderr().contains("plugin-protocol-violation"),
+        "{}",
+        run.stderr()
+    );
+}
+
+/// The control: 800 messages each, 4,000 in all, stay within the run's cap, so the same run
+/// passes its gate as a run with quiet plugins does.
+#[test]
+fn a_final_drain_within_the_run_budget_leaves_the_verdict_alone() {
+    let world = fixers(&IDS);
+    for id in IDS {
+        world.shutdown_noise(id, 800);
+    }
+
+    let run = world.fix("a.md", &[]);
+
+    assert_ne!(run.code(), Some(2), "{}", run.stderr());
+    assert!(
+        !run.stderr().contains("plugin-protocol-violation"),
+        "{}",
+        run.stderr()
+    );
+}
+
+/// One plugin sends 1,001 unsolicited messages at `shutdown`, past its own cap of 1,000: the
+/// violation that its final drain finds makes the run incomplete too.
+#[test]
+fn a_plugin_cap_crossed_by_the_final_drain_makes_the_run_incomplete() {
+    let world = fixers(&["p1"]);
+    world.shutdown_noise("p1", 1001);
+
+    let run = world.fix("a.md", &[]);
+
+    assert_eq!(run.code(), Some(2), "{}", run.stderr());
+    assert_eq!(run.report()["summary"]["passed"], false);
+}

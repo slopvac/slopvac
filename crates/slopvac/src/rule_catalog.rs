@@ -587,6 +587,15 @@ impl Catalog {
         self.context.as_ref().and_then(|c| c.binary.reporter())
     }
 
+    /// The run is over: shut down the code plugins of this catalogue's routes but the selected
+    /// reporter's, with the failures that their shutdowns found
+    /// ([`formats::Routing::finish`]).
+    pub(crate) fn finish(&self) -> Vec<CliError> {
+        self.context
+            .as_ref()
+            .map_or_else(Vec::new, |c| c.binary.finish())
+    }
+
     /// The genres and taggers of the run's synced plugins, or `None` when the engines use
     /// their built-in ones.
     pub(crate) const fn context(&self) -> Option<&RunContext> {

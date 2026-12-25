@@ -27,6 +27,9 @@ entry are:
 - "mutate": {"path": absolute path, "text": text}. The plugin writes the file before it
   answers, once, so the file changes after the host read it.
 - "error": true answers every document with an error object and no edits.
+
+A top-level "shutdown_noise": n makes the plugin send n unsolicited notifications when it
+receives `shutdown`, before it answers, so the host's final drain reads them.
 """
 
 import json
@@ -195,6 +198,8 @@ while True:
         log("extract_requests", params)
         send({"jsonrpc": "2.0", "id": id_, "result": extract(params)})
     elif method == "shutdown":
+        for _ in range(script().get("shutdown_noise", 0)):
+            send({"jsonrpc": "2.0", "method": "noise", "params": {}})
         send({"jsonrpc": "2.0", "id": id_, "result": None})
     elif method == "exit":
         sys.exit(0)

@@ -707,7 +707,9 @@ mod tests {
             Err("plugin-hook-missing")
         }
 
-        fn shutdown(self: Box<Self>) {}
+        fn shutdown(self: Box<Self>) -> Option<String> {
+            None
+        }
     }
 
     type Seen = std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>;

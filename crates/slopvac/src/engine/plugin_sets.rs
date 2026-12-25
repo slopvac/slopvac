@@ -436,6 +436,22 @@ impl PluginSets {
         &self.catalogs[0].0
     }
 
+    /// The run is over: shut down the code plugins of every catalogue but the selected
+    /// reporter's, and return the failures that their shutdowns found, each once. A breach of
+    /// the whole-run budget that only a final drain reads is one of them, so it makes the run
+    /// incomplete.
+    pub(crate) fn finish(&self) -> Vec<CliError> {
+        let mut out: Vec<CliError> = Vec::new();
+        for (catalog, _) in &self.catalogs {
+            for error in catalog.finish() {
+                if !out.iter().any(|e| e.message == error.message) {
+                    out.push(error);
+                }
+            }
+        }
+        out
+    }
+
     /// Take `n` set slots, as `n` loads of other configs would, so a test reaches the
     /// plugin-sets limit without building `n` plugins.
     #[cfg(test)]

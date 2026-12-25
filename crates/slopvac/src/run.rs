@@ -1759,6 +1759,14 @@ fn lint_with(
         write_stdout(out, slopvac_sanitize::terminal(&outcome.diff).as_bytes())?;
     }
     output::deliver(m, &outcome, console, out, err_out)?;
+    // The selected reporter's plugin shuts down once it rendered: what its final drain finds,
+    // such as a breach of the whole-run budget, makes the run incomplete.
+    if let Some(reporter) = outcome.reporter.take() {
+        for err in reporter.finish() {
+            let _ = writeln!(err_out, "{err}");
+            outcome.incomplete.push(err);
+        }
+    }
     tracing::info!(documents = outcome.documents, "lint done");
     Ok(if !outcome.incomplete.is_empty() {
         exit::INCOMPLETE

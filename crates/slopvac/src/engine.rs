@@ -701,6 +701,11 @@ impl Linter for EngineLinter {
                 run.content_not_applied(&sets);
                 let mut outcome = lint_items(request, root.as_ref(), items, &sets, run);
                 outcome.reporter = sets.first().reporter();
+                // The plugins shut down before the verdict: what their final drain finds, such
+                // as a breach of the whole-run budget, makes the run incomplete.
+                let finished = sets.finish();
+                outcome.report.summary.passed &= finished.is_empty();
+                outcome.incomplete.extend(finished);
                 outcome
             }
             Err(err) => failed(request, run, &err),

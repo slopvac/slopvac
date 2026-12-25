@@ -219,6 +219,10 @@ pub(crate) struct Routing {
     extractors: Vec<ExtractorRoute>,
     reporter: Option<Reporter>,
     fixers: Arc<Fixers>,
+    /// Every host of the run's routes, finished when the run ends.
+    hosts: Vec<Arc<PluginHost>>,
+    /// The whole-run budget that the hosts draw on.
+    budget: Option<Arc<RunBudget>>,
 }
 
 /// One key of `[hooks.extractors]`: the suffix, and the hook of its plugin's host that reads
@@ -347,11 +351,13 @@ impl Routing {
                 return Err(unclaimed(mapped, &claimants));
             }
         }
-        let hosts = hosts(map, preflight)?;
+        let (hosts, budget) = hosts(map, preflight)?;
         if purpose == Purpose::Match {
             plugin_host::check_called(&map.hooks)?;
         }
-        routing.reporter = reporter(map, &hosts);
+        routing.reporter = reporter(map, &hosts).map(|r| r.with_budget(Arc::clone(&budget)));
+        routing.hosts = hosts.values().cloned().collect();
+        routing.budget = Some(budget);
         for mapped in &map.entries {
             let claimants = claims
                 .get(mapped.format.as_str())
@@ -439,6 +445,19 @@ impl Routing {
             .iter()
             .filter(|r| lower.ends_with(r.suffix.as_str()))
             .max_by_key(|r| r.suffix.len())
+    }
+
+    /// The run is over: shut down and drain every host of these routes but the selected
+    /// reporter's, which renders after the run and finishes then ([`Reporter::finish`]). The
+    /// failures that the shutdowns found, the whole-run budget's breach included.
+    pub(crate) fn finish(&self) -> Vec<CliError> {
+        let violations = self
+            .hosts
+            .iter()
+            .filter(|host| !self.reporter.as_ref().is_some_and(|r| r.served_by(host)))
+            .filter_map(|host| host.finish())
+            .collect::<Vec<_>>();
+        plugin_host::finished(violations, self.budget.as_deref())
     }
 
     /// The reporter that the run's `--format` selected, ready to render.
@@ -543,7 +562,7 @@ fn lint_host_count(map: &FormatMap) -> usize {
 fn hosts(
     map: &FormatMap,
     preflight: &dyn Fn(&str) -> Result<ExpectedLaunch, CliError>,
-) -> Result<BTreeMap<String, Arc<PluginHost>>, CliError> {
+) -> Result<(BTreeMap<String, Arc<PluginHost>>, Arc<RunBudget>), CliError> {
     let mut routed: BTreeMap<String, Vec<(slopvac_plugins::HookKind, String)>> = BTreeMap::new();
     let every = map.routes();
     for route in every
@@ -570,7 +589,7 @@ fn hosts(
         );
         hosts.insert(plugin, Arc::new(host));
     }
-    Ok(hosts)
+    Ok((hosts, budget))
 }
 
 /// One mapped format of a [`PluginHost`], as the engine's extractor for that format.

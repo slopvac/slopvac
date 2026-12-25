@@ -798,8 +798,9 @@ pub(crate) trait Hosted: Send {
     /// The code of the failure, such as `plugin-timeout` or `plugin-output-invalid`.
     fn fix(&self, hook: &str, doc: FindingsDocument) -> Result<Vec<FixEdit>, &'static str>;
 
-    /// The run is over, or the plugin is no longer used.
-    fn shutdown(self: Box<Self>);
+    /// The run is over, or the plugin is no longer used. The protocol violation that ended
+    /// the plugin during its shutdown, such as output past a cap that its final drain read.
+    fn shutdown(self: Box<Self>) -> Option<String>;
 }
 
 /// The one outcome of a request that held one document.
@@ -859,9 +860,8 @@ impl Hosted for Plugin {
         only(Self::fix(self, hook, &[doc]))
     }
 
-    fn shutdown(self: Box<Self>) {
-        // The run's result is already final, so the outcome of the shutdown changes nothing.
-        drop((*self).shutdown());
+    fn shutdown(self: Box<Self>) -> Option<String> {
+        (*self).shutdown().violation
     }
 }
 
@@ -945,7 +945,8 @@ impl PluginHost {
                 if let State::Started(plugin) =
                     std::mem::replace(&mut *state, State::Failed(TIMEOUT))
                 {
-                    plugin.shutdown();
+                    // The timeout already fails the hook, so the shutdown adds nothing.
+                    drop(plugin.shutdown());
                 }
                 Err(HookFailure::new(TIMEOUT))
             }
@@ -994,6 +995,8 @@ pub(crate) struct Reporter {
     hook: String,
     label: String,
     options: serde_json::Value,
+    /// The whole-run budget that the host draws on, read when the reporter finishes.
+    budget: Option<Arc<RunBudget>>,
 }
 
 impl std::fmt::Debug for Reporter {
@@ -1017,7 +1020,26 @@ impl Reporter {
             hook: hook.to_owned(),
             label: slopvac_sanitize::line(&format!("{plugin}:{hook}")),
             options,
+            budget: None,
         }
+    }
+
+    /// This reporter, whose host draws on the whole-run budget `budget`.
+    #[must_use]
+    pub(crate) fn with_budget(mut self, budget: Arc<RunBudget>) -> Self {
+        self.budget = Some(budget);
+        self
+    }
+
+    /// Whether `host` serves this reporter.
+    pub(crate) fn served_by(&self, host: &Arc<PluginHost>) -> bool {
+        Arc::ptr_eq(&self.host, host)
+    }
+
+    /// The run delivered its report: shut the reporter's plugin down and drain its output, then
+    /// the failures of the run that the shutdown found ([`finished`]).
+    pub(crate) fn finish(&self) -> Vec<CliError> {
+        finished(self.host.finish(), self.budget.as_deref())
     }
 
     /// Render `report`, the schema-3 report that `--format json` writes, and return the
@@ -1155,15 +1177,59 @@ impl PluginHost {
     }
 }
 
+impl PluginHost {
+    /// The run is over: a started plugin gets `shutdown` and `exit`, and its output is drained
+    /// and counted. The protocol violation that ended it during the shutdown, if any. A later
+    /// request fails as one to a plugin that shut down; the host does not start it again.
+    pub(crate) fn finish(&self) -> Option<String> {
+        let state = std::mem::replace(
+            &mut *self.state.lock().unwrap_or_else(PoisonError::into_inner),
+            State::Failed(shut_down_code()),
+        );
+        match state {
+            State::Started(plugin) => plugin.shutdown(),
+            State::Idle | State::Failed(_) => None,
+        }
+    }
+}
+
+/// The failures of a run that the shutdown of its plugins found: each protocol violation in
+/// `violations`, such as output past a plugin's cap read by its final drain, then the breach of
+/// `budget`, the whole-run budget, unless a violation already reports it. A breach found only
+/// while a plugin's output drained still makes the run incomplete (threat model P3).
+pub(crate) fn finished(
+    violations: impl IntoIterator<Item = String>,
+    budget: Option<&RunBudget>,
+) -> Vec<CliError> {
+    let code = PluginError::ProtocolViolation(String::new().into()).slopvac_code();
+    let mut out: Vec<CliError> = violations
+        .into_iter()
+        .map(|v| CliError::new(code, slopvac_sanitize::line(&v)))
+        .collect();
+    if let Some(breach) = budget.and_then(RunBudget::breach) {
+        let breach = slopvac_sanitize::line(&breach);
+        if !out.iter().any(|e| e.message.contains(&breach)) {
+            out.push(CliError::new(code, breach));
+        }
+    }
+    out
+}
+
+/// The code of a request to a plugin that the run shut down.
+fn shut_down_code() -> &'static str {
+    PluginError::Usage(String::new().into()).slopvac_code()
+}
+
 impl Drop for PluginHost {
-    /// The run is over: a started plugin gets `shutdown` and `exit`.
+    /// A host that the run did not finish: a started plugin gets `shutdown` and `exit`. Only a
+    /// run that [`PluginHost::finish`]es its hosts reads the outcome of the shutdown.
     fn drop(&mut self) {
         let state = std::mem::replace(
             self.state.get_mut().unwrap_or_else(PoisonError::into_inner),
             State::Idle,
         );
         if let State::Started(plugin) = state {
-            plugin.shutdown();
+            drop(plugin.shutdown());
         }
     }
 }
@@ -1439,7 +1505,9 @@ mod tests {
             Err("plugin-hook-missing")
         }
 
-        fn shutdown(self: Box<Self>) {}
+        fn shutdown(self: Box<Self>) -> Option<String> {
+            None
+        }
     }
 
     /// A host over [`Fake`] with `answers`, routed `routed` and offering `offered`, and the

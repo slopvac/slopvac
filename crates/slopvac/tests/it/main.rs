@@ -93,6 +93,7 @@ mod hooks_s4_merge;
 mod hooks_s4_preview;
 mod hooks_s4_protected;
 mod hooks_s4_select;
+mod hooks_s4_shutdown;
 mod hooks_s5_journal;
 mod hooks_s5_paths;
 mod hooks_s5_write;

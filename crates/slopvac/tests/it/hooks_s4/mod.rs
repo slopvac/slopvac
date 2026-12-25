@@ -352,6 +352,16 @@ impl World {
         .unwrap();
     }
 
+    /// Make the plugin send `n` unsolicited notifications when it receives `shutdown`, and
+    /// answer its hooks with no edits.
+    pub(crate) fn shutdown_noise(&self, plugin: &str, n: usize) {
+        fs::write(
+            self.logs(plugin).join("script.json"),
+            json!({ "hooks": {}, "shutdown_noise": n }).to_string(),
+        )
+        .unwrap();
+    }
+
     /// How many times the plugin process started.
     pub(crate) fn spawns(&self, plugin: &str) -> usize {
         fs::read_to_string(self.logs(plugin).join("spawns")).map_or(0, |s| s.lines().count())
