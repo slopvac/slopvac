@@ -156,6 +156,17 @@ fn a_config_that_does_not_parse_reports_config_parse_without_its_text() -> Outco
 }
 
 #[test]
+fn a_duplicate_key_reports_config_parse_without_the_key() -> Outcome {
+    let dir = project(&format!("{SENTINEL} = 1\n{SENTINEL} = 2\n"))?;
+    let ran = migrate(dir.path(), &[], &NullLinter)?;
+    assert_eq!((ran.code, &ran.doc["exit"]), (2, &json!(2)));
+    assert_eq!(ran.doc["error"]["code"], "config-parse");
+    assert!(!ran.stdout.contains(SENTINEL), "{}", ran.stdout);
+    assert!(!ran.stderr.contains(SENTINEL), "{}", ran.stderr);
+    Ok(())
+}
+
+#[test]
 fn a_preview_lists_the_changes_and_the_rules_that_moved() -> Outcome {
     let dir = project("profile = \"strict\"\n")?;
     let ran = migrate(dir.path(), &[], &OneBefore)?;
