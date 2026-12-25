@@ -608,7 +608,11 @@ fn fresh_init_lets_genres_pick_the_profile() {
     let dir = tempfile::tempdir().unwrap();
     slopvac(dir.path()).arg("init").assert().code(0);
     fs::create_dir_all(dir.path().join("docs/reference")).unwrap();
-    fs::write(dir.path().join("docs/reference/api.md"), "# API\n\nRun it.\n").unwrap();
+    fs::write(
+        dir.path().join("docs/reference/api.md"),
+        "# API\n\nRun it.\n",
+    )
+    .unwrap();
     let out = slopvac(dir.path())
         .args(["lint", ".", "--format", "json"])
         .assert()

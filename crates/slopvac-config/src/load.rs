@@ -133,7 +133,9 @@ impl LoadedConfig {
                     Some(real) if !real.starts_with(&self.root) => {
                         match self.repository_root() {
                             // A file in the same repository shows relative to the root.
-                            Some(repo) if real.starts_with(repo) => relative_display(real, &self.root),
+                            Some(repo) if real.starts_with(repo) => {
+                                relative_display(real, &self.root)
+                            }
                             _ => slopvac_fs::display_external(&lexical),
                         }
                     }
@@ -235,7 +237,8 @@ impl LoadedConfig {
     /// an exclusion of an outer config reaches the files under this one.
     #[must_use]
     pub fn with_enclosing(mut self, enclosing: &LoadedConfig) -> Self {
-        self.outer.push((enclosing.root.clone(), enclosing.exclude.clone()));
+        self.outer
+            .push((enclosing.root.clone(), enclosing.exclude.clone()));
         self.outer.extend(enclosing.outer.iter().cloned());
         self
     }

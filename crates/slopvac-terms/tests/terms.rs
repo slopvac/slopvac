@@ -403,13 +403,20 @@ fn whole_token_decides_path_and_handle_exclusion() {
 
 #[test]
 fn a_term_inside_a_hyphenated_compound_is_not_a_whole_word() {
-    for text in ["a github-hosted repo", "run the upload-github step", "a-github-b"] {
+    for text in [
+        "a github-hosted repo",
+        "run the upload-github step",
+        "a-github-b",
+    ] {
         assert_eq!(found(text), [], "{text}");
     }
     // A hyphen that joins no word leaves the term a whole word.
     let f = set().check_casing("see github - and github-", &[]);
     assert_eq!(f.len(), 2);
-    assert_eq!(found("Use github output."), [("github".into(), "GitHub".into())]);
+    assert_eq!(
+        found("Use github output."),
+        [("github".into(), "GitHub".into())]
+    );
 }
 
 #[test]
