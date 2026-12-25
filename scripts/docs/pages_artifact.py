@@ -244,6 +244,20 @@ def publish_api_index(dist: Path, page: str) -> None:
         staged.unlink(missing_ok=True)
 
 
+def ensure_api_index(dist: Path) -> None:
+    """Give ``api`` an index when it has none, and refuse a staging file before and after."""
+    api = dist / "api"
+    if not api.is_dir():
+        return
+    if left := staging_files(api):
+        raise SystemExit(f"{api} holds staging files {left}; remove them before finishing")
+    page = None if (api / "index.html").exists() else api_index(api)
+    if page is not None:
+        publish_api_index(dist, page)
+    if left := staging_files(api):
+        raise SystemExit(f"{api} holds staging files {left} after publication")
+
+
 def finish(dist: Path, site: Site) -> dict[str, Entry]:
     """Write ``CNAME``, the API index and the legacy tree into ``dist``; return the legacy plan.
 
@@ -252,16 +266,7 @@ def finish(dist: Path, site: Site) -> dict[str, Entry]:
     """
     check_api_unlinked(dist)
     legacy = legacy_dir(dist, site)
-    api = dist / "api"
-    if api.is_dir():
-        if left := staging_files(api):
-            raise SystemExit(f"{api} holds staging files {left}; remove them before finishing")
-        if not (api / "index.html").exists():
-            page = api_index(api)
-            if page is not None:
-                publish_api_index(dist, page)
-        if left := staging_files(api):
-            raise SystemExit(f"{api} holds staging files {left} after publication")
+    ensure_api_index(dist)
     if legacy is not None and legacy.exists():
         shutil.rmtree(legacy)
     plan = legacy_plan(files_below(dist), site)
