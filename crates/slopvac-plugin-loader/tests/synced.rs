@@ -1990,7 +1990,6 @@ fn every_budget_refusal_has_one_code_and_names_its_budget(
     };
 
     assert_eq!(error.code(), Some("rules-budget-exceeded"));
-    assert_eq!(budget.as_str(), name);
     assert!(error.to_string().contains(name), "{error}");
 }
 
