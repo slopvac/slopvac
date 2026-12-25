@@ -385,20 +385,20 @@ for f in dup unk bad; do n=$(grep -c -i -E 'Zephyrleak|leakedkey|leakedsnippet' 
 
 ### S18 -- A term inside a hyphenated name is not a whole word {#S18}
 
-- **Do:** add the term `SARIF`, then lint a sentence that holds `upload-sarif`, `SARIF-based` and a standalone `sarif`.
+- **Do:** add the term `SARIF`, then lint a sentence that holds `upload-sarif`, `sarif-based` and a standalone `sarif`.
 
 ```sh
 . "$JLIB"
-cd "$JROOT/work/j07"; rm -rf hy; mkdir hy; cd hy; git init -q
+cd "$JROOT/work/j07" && rm -rf hy && mkdir hy && cd hy && git init -q || exit 1
 printf 'schema_version = 3\n\n[terms]\nfiles = [".slopvac/terms.toml"]\n' > slopvac.toml
 "$SLOPVAC" terms add SARIF > /dev/null
-printf 'Run the upload-sarif step, the SARIF-based tool and sarif now.\n' > h.md
+printf 'Run the upload-sarif step, the sarif-based tool and sarif now.\n' > h.md
 rc=0; "$SLOPVAC" lint h.md --format json > l.json 2> l.err || rc=$?; echo "lint exit=$rc"
 "$VENV/bin/python" -c 'import json; d=json.load(open("l.json")); print(sorted((f["rule_id"], f["matched_text"], f["line"], f["column"]) for f in d["documents"][0]["findings"] if f["rule_id"] == "core:terms.casing"))'
 ```
 
-- **Expect:** `lint exit=0` and one finding, `[('core:terms.casing', 'sarif', 1, 53)]`: the standalone `sarif` is the only match. `upload-sarif` and `SARIF-based` give none.
-- **Expect (negative):** a hyphen between word characters does not split a name into words, so no finding names `upload-sarif` or `SARIF-based`.
+- **Expect:** `lint exit=0` and one finding, `[('core:terms.casing', 'sarif', 1, 53)]`: the standalone `sarif` is the only match. `upload-sarif` and `sarif-based` give none.
+- **Expect (negative):** a hyphen between word characters does not split a name into words, so no finding names `upload-sarif` or `sarif-based`.
 - **Trace:** `docs/contract/plugins.md` section 6 (the casing check matches a term only as a whole word, and a hyphen between word characters is part of the word), PR #1731.
 
 ## Success criteria
