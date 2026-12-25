@@ -94,7 +94,15 @@ impl Sandbox {
             .env("NO_COLOR", "1")
             .env("SOURCE_DATE_EPOCH", EPOCH)
             .timeout(Duration::from_secs(60));
-        for var in ["SLOPVAC_OFFLINE", "SLOPVAC_LOG", "SLOPVAC_TRUST", "CI"] {
+        // NO_PROXY would let the client bypass a proxy listener, so no run inherits it.
+        for var in [
+            "SLOPVAC_OFFLINE",
+            "SLOPVAC_LOG",
+            "SLOPVAC_TRUST",
+            "CI",
+            "NO_PROXY",
+            "no_proxy",
+        ] {
             cmd = cmd.env_remove(var);
         }
         for (k, v) in vars {
@@ -310,7 +318,16 @@ fn publish_of_an_api_over_the_cap_names_the_api_and_opens_no_connection() {
         .stderr_has("extension API 4294967296")
         .stderr_has("nothing was published");
     assert!(ran.out.is_empty(), "{}", ran.out);
-    assert!(proxy.accept().is_err(), "publish opened a connection");
+    assert_no_connection(&proxy);
+}
+
+/// Nothing connected to `listener`: a non-blocking `accept` finds an empty queue (`WouldBlock`),
+/// not a connection and not another error.
+fn assert_no_connection(listener: &std::net::TcpListener) {
+    match listener.accept() {
+        Ok((_, from)) => panic!("publish opened a connection from {from}"),
+        Err(e) => assert_eq!(e.kind(), std::io::ErrorKind::WouldBlock, "{e}"),
+    }
 }
 
 /// The layout's own record of its repository is not trusted, because the signature does not
@@ -347,7 +364,7 @@ fn publish_refuses_another_repository_in_the_namespace_before_any_network_access
         .stderr_starts("error[plugins-publish-destination-differs]: ");
     assert!(ran.out.is_empty(), "{}", ran.out);
     // A connection that the binary opened waits in the listen queue after it exits.
-    assert!(proxy.accept().is_err(), "publish opened a connection");
+    assert_no_connection(&proxy);
 }
 
 /// `--to` is required, and one that is not a repository is refused as build refuses it.
