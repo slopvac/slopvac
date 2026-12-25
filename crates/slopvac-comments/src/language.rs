@@ -206,14 +206,16 @@ impl Language {
     /// every literal form of the language, so no code or string text reads as a comment, and
     /// the toolchain reads no comment as code, except where the engine holds the comment back.
     ///
-    /// Rust and Go qualify:
+    /// Rust qualifies, and Go in a build with its tree-sitter grammar (`lang-go`):
     ///
     /// - Rust: the lexer reads raw strings, nested block comments and a leading `#!` before
     ///   `[` as an inner attribute, as `rustc` does. The engine refuses an edit that adds or
     ///   removes a `/*` or `*/`, because a Rust block comment nests.
-    /// - Go: the engine refuses an edit in a toolchain directive (`//go:`, `//line`, `/*line`,
-    ///   `//export`, `//extern`, `// +build`) and in the cgo preamble, the comments right
-    ///   before an `import "C"`.
+    /// - Go: the engine refuses an edit in a toolchain directive, such as `//go:`, and in
+    ///   the cgo preamble, every comment before the last `"C"` in the code. Without the
+    ///   grammar, the fallback lexer reads a backslash in a raw string as an escape.
+    ///
+    /// The engine also leaves a file alone when [`crate::reads_cleanly`] is false.
     ///
     /// No other language qualifies in slopvac 3.0. Each one misses a form or treats some
     /// comments as code:
@@ -229,7 +231,13 @@ impl Language {
     /// - The rest are not checked form by form.
     #[must_use]
     pub const fn fix_safe(self) -> bool {
-        matches!(self, Self::Rust | Self::Go)
+        match self {
+            Self::Rust => true,
+            // The lexer that reads Go without the grammar takes a backslash in a raw string
+            // for an escape, so only a build with the grammar fixes Go comments.
+            Self::Go => cfg!(feature = "lang-go"),
+            _ => false,
+        }
     }
 
     /// The tree-sitter grammar, when the build links one.

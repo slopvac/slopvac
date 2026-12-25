@@ -175,6 +175,39 @@ pub fn extract_lexical(
     ))
 }
 
+/// Whether the backend [`Language::backend`] names reads every byte of `source` with
+/// certainty, within the default [`Limits`]: the source holds no NUL and no carriage return
+/// outside a CRLF, and the reader ends in code, with no comment or string left open and,
+/// for a tree-sitter grammar, no syntax error.
+///
+/// A compiler can read a lone CR or an unclosed literal differently from the reader, so a
+/// caller that edits comments must leave a file alone when this is false.
+///
+/// # Errors
+/// Returns the [`ExtractError`] of a limit that is hit or a grammar that does not load.
+pub fn reads_cleanly(language: Language, source: &str) -> Result<bool, ExtractError> {
+    let limits = Limits::default();
+    check_size(source, &limits)?;
+    let bytes = source.as_bytes();
+    let lone_cr = |at: usize| bytes[at] == b'\r' && bytes.get(at + 1) != Some(&b'\n');
+    if bytes.contains(&0) || (0..bytes.len()).any(lone_cr) {
+        return Ok(false);
+    }
+    #[cfg(any(
+        feature = "lang-c",
+        feature = "lang-go",
+        feature = "lang-java",
+        feature = "lang-proto"
+    ))]
+    if language.backend() == crate::Backend::TreeSitter {
+        return crate::treesitter::parses_cleanly(language, source, &limits);
+    }
+    let budget = limits.max_walk_steps.unwrap_or(1024 + 8 * source.len());
+    let scan = lexer::scan(source, language.syntax(), budget)
+        .map_err(|_| ExtractError::WalkBudget { budget })?;
+    Ok(!scan.open)
+}
+
 fn check_size(source: &str, limits: &Limits) -> Result<(), ExtractError> {
     if source.len() > limits.max_bytes {
         return Err(ExtractError::TooLarge {

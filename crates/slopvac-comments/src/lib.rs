@@ -59,7 +59,7 @@ mod strip;
 mod treesitter;
 
 pub use extract::{
-    ExtractError, Extraction, Limits, Stats, extract, extract_lexical, extract_with,
+    ExtractError, Extraction, Limits, Stats, extract, extract_lexical, extract_with, reads_cleanly,
 };
 pub use language::{Backend, Language};
 pub use span::{Projection, Span, SpanError, Token, TokenKind};

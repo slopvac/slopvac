@@ -80,6 +80,16 @@ pub(crate) fn extract(
     ))
 }
 
+/// Whether `source` parses with the language's grammar and no syntax error.
+pub(crate) fn parses_cleanly(
+    language: Language,
+    source: &str,
+    limits: &Limits,
+) -> Result<bool, ExtractError> {
+    let (tree, _, _) = parse(language, source, limits)?;
+    Ok(!tree.root_node().has_error())
+}
+
 /// Parse `source` under the parse and read budgets. Returns the tree and the work used.
 fn parse(
     language: Language,
