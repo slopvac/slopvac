@@ -668,24 +668,32 @@ _JOBS_PAGE = 100
 _JOBS_MAX_PAGES = 20
 
 
-def _nightly_jobs(runner: Runner, repo: str, run_id: int) -> list[tuple[str, str]]:
-    """Every (name, conclusion) of the run's latest jobs, across all pages.
+def _nightly_jobs(
+    runner: Runner, repo: str, run_id: int, attempt: int
+) -> list[tuple[str, str]]:
+    """Every (name, conclusion) of the jobs of the completed attempt, across all pages.
 
-    The whole reply is checked before any waiver applies: a row without a string `name`
-    and `conclusion`, a missing `total_count`, or pages that end short of it or overrun it
-    raise ValueError, so a partial list is never judged.
+    The jobs come from that attempt, not from `filter=latest`, which would follow a rerun
+    that started after the run list was read. The whole reply is checked before any waiver
+    applies: a row without a string `name` and `conclusion`, a missing `total_count` or one
+    that changes between pages, or pages that end short of it or overrun it raise
+    ValueError, so a partial list is never judged.
     """
     rows: list[object] = []
     total: object = None
     for page in range(1, _JOBS_MAX_PAGES + 1):
         reply = _gh_json(
             runner,
-            f"repos/{repo}/actions/runs/{run_id}/jobs"
-            f"?filter=latest&per_page={_JOBS_PAGE}&page={page}",
+            f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs"
+            f"?per_page={_JOBS_PAGE}&page={page}",
         )
-        total, batch = reply.get("total_count"), reply.get("jobs")
+        first, (total, batch) = total, (reply.get("total_count"), reply.get("jobs"))
         if not isinstance(total, int) or isinstance(total, bool) or not isinstance(batch, list):
             raise ValueError(f"run {run_id}: the jobs list is unreadable")
+        if first is not None and total != first:
+            raise ValueError(
+                f"run {run_id}: the jobs total changed from {first} to {total} between pages"
+            )
         rows += batch
         if len(rows) >= total or not batch:
             break
@@ -721,12 +729,15 @@ def check_nightly(runner: Runner, repo: str, waivers: Path) -> Result:
         raise ValueError("no completed nightly run on main to judge")
     run = runs[0]
     run_id, conclusion = run.get("id"), run.get("conclusion")
+    attempt = run.get("run_attempt")
     if not isinstance(run_id, int) or not isinstance(conclusion, str):
         raise ValueError("the latest nightly run lacks an `id` or a `conclusion`")
     where = f"run {run_id} ({run.get('html_url', 'no url')})"
     if conclusion == "success":
         return Result(_NIGHTLY_ID, _NIGHTLY_TITLE, PASS, f"{where} succeeded")
-    jobs = _nightly_jobs(runner, repo, run_id)
+    if not isinstance(attempt, int) or isinstance(attempt, bool):
+        raise ValueError(f"{where} lacks an integer `run_attempt`")
+    jobs = _nightly_jobs(runner, repo, run_id, attempt)
     failed = sorted(
         name for name, job_conclusion in jobs if job_conclusion in _NIGHTLY_FAILED
     ) or [_WHOLE_RUN]

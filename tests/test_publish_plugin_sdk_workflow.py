@@ -309,9 +309,15 @@ def test_the_published_draft_carries_the_checksums_and_is_not_latest(
         hashlib.sha256(b"sdist").hexdigest(),
         "slopvac_plugin-1.2.3.tar.gz",
     ]
-    edit = next(
-        line.split()
-        for line in (tmp_path / "log").read_text(encoding="utf-8").splitlines()
-        if line.startswith("gh release edit ")
-    )
+    log = (tmp_path / "log").read_text(encoding="utf-8").splitlines()
+    upload = next(line.split() for line in log if line.startswith("gh release upload "))
+    assert upload[3:] == [
+        SDK_TAG,
+        "--repo",
+        "o/r",
+        "--clobber",
+        "dist/SHA256SUMS",
+        "dist/slopvac_plugin-1.2.3.tar.gz",
+    ]
+    edit = next(line.split() for line in log if line.startswith("gh release edit "))
     assert edit[3:] == [SDK_TAG, "--repo", "o/r", "--draft=false", "--latest=false"]

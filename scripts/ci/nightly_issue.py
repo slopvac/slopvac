@@ -3,7 +3,9 @@
 
 nightly.yml runs this as its last job, with the result of each job it needs as JSON in
 `NEEDS`. A failed or cancelled job opens the issue labelled `nightly-failure`, or adds a
-comment to the open one, and a run with none closes it. The REST API only, through `gh api`.
+comment to the open one, and a run with none closes it. A rerun of an older scheduled run
+keeps the `schedule` event, so a run older than the newest completed scheduled run on main
+changes nothing: its result is superseded. The REST API only, through `gh api`.
 """
 
 from __future__ import annotations
@@ -15,6 +17,7 @@ import sys
 
 LABEL = "nightly-failure"
 TITLE = "Nightly failed on main"
+WORKFLOW = "nightly.yml"
 BAD = {"failure", "cancelled"}
 
 
@@ -73,8 +76,23 @@ def open_issue(repo: str) -> int | None:
     return issues[0]["number"] if issues else None
 
 
+def superseded(repo: str, run_number: int) -> bool:
+    """Whether a newer scheduled nightly on main has completed since this run started."""
+    out = gh(
+        f"repos/{repo}/actions/workflows/{WORKFLOW}/runs"
+        "?event=schedule&branch=main&status=completed&per_page=1"
+    )
+    runs = json.loads(out).get("workflow_runs")
+    if not isinstance(runs, list):
+        sys.exit("gh api: the nightly run list is unreadable")
+    return bool(runs) and runs[0]["run_number"] > run_number
+
+
 def main() -> int:
     repo, run_url = os.environ["GITHUB_REPOSITORY"], os.environ["RUN_URL"]
+    if superseded(repo, int(os.environ["GITHUB_RUN_NUMBER"])):
+        print(f"{run_url}: a newer scheduled nightly has completed; the issue stays as is")
+        return 0
     failed = failing_jobs(json.loads(os.environ["NEEDS"]))
     number = open_issue(repo)
     if not failed:

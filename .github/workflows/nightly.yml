@@ -217,7 +217,8 @@ jobs:
   # One tracking issue for a failed nightly: opened or commented with the failing jobs and the
   # run link, and closed by the next nightly that passes. The lead's pass turns each failure
   # into a bead. Only this job holds `issues: write`; it checks out nothing but the script.
-  # A scheduled run on main or a dispatch on main counts, so a dispatch on a branch stays quiet.
+  # Only a scheduled run counts, as the release gate judges only those: a dispatch stays
+  # quiet, and a rerun of an older scheduled run changes nothing once a newer one completed.
   nightly-issue:
     name: Nightly tracking issue
     needs:
@@ -234,6 +235,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       contents: read
       issues: write
     steps:
