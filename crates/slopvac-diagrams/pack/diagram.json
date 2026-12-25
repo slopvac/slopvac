@@ -138,7 +138,7 @@
     {
       "id": "prose-restates-labels",
       "name": "Add what the diagram cannot show",
-      "message": "text restates the diagram labels: {match} -- if the text only repeats the diagram, say what the diagram cannot show, such as reasons, limits, numbers and failure modes.",
+      "message": "diagram label words recur in the text: {match} -- text that only names the labels adds nothing the diagram does not show. Say what the diagram cannot show, such as reasons, limits, numbers and failure modes.",
       "what": "Flags text that names most of the labels in the diagram next to it.",
       "why": "Text that only walks through the labels repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.",
       "severity": "suggestion",

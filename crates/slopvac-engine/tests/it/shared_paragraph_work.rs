@@ -41,6 +41,9 @@ fn document() -> String {
     )
 }
 
+/// The span of the restatement in the paragraph: from its first label word to its last.
+const RESTATED: &str = "load balancer first. The balancer forwards each request to the API gateway. The gateway asks the auth service to check the token, and then the user database returns the account record for that user";
+
 /// The text of the one meta reference in the paragraph.
 const META: &str = "As shown in the diagram";
 
@@ -90,7 +93,7 @@ fn a_restatement_of_a_shared_paragraph_is_reported_once() {
     let (_guard, run) = run();
     let found = of_rule(&run, "core:diagram.prose-restates-labels");
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].matched_text(), PARAGRAPH);
+    assert_eq!(found[0].matched_text(), RESTATED);
 }
 
 #[test]
@@ -105,7 +108,7 @@ fn a_meta_reference_in_a_shared_paragraph_is_reported_once() {
 fn findings_retain_exactly_one_copy_of_the_paragraph() {
     let (_guard, run) = run();
     let retained: usize = run.findings.iter().map(|f| f.matched_text().len()).sum();
-    assert_eq!(retained, PARAGRAPH.len() + META.len());
+    assert_eq!(retained, RESTATED.len() + META.len());
 }
 
 #[test]
@@ -113,7 +116,7 @@ fn a_repeated_paragraph_finding_is_not_built_for_every_fence() {
     let (_guard, run) = run();
     assert_eq!(
         run.built_bytes,
-        PARAGRAPH.len() + META.len(),
+        RESTATED.len() + META.len(),
         "{FENCES} fences share one paragraph"
     );
 }
@@ -137,6 +140,6 @@ fn a_paragraph_between_two_fences_is_reported_once() {
             .map(Finding::matched_text)
             .collect()
     };
-    assert_eq!(matched("core:diagram.prose-restates-labels"), [PARAGRAPH]);
+    assert_eq!(matched("core:diagram.prose-restates-labels"), [RESTATED]);
     assert_eq!(matched("core:diagram.meta-reference"), [META]);
 }
