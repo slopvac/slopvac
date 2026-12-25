@@ -4,9 +4,9 @@ exit: Some(2)
 ok.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We  -- name the artifact instead of the vendor
 ok.md:1:4 warning core:prose-craft.future-tense future tense: will  -- describe what it does now
 ok.md:1:9 warning core:prose-craft.wordiness wordy: use 'use' instead of 'utilize'
-ok.md:1:33 warning core:orwell.compound-preposition Use "to" rather than "in order to".
+ok.md:1:33 warning core:orwell.compound-preposition compound preposition: use "to" for "in order to" -- the extra words add length and no meaning
 ok.md:1:33 warning core:prose-craft.wordiness wordy: use 'to' instead of 'in order to'
-ok.md:1:45 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- delete it or replace it with a measurable claim
+ok.md:1:45 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 ok.md: FAIL score 30.0
 ok.md: 1 error(s), limit 0
 ok.md: score 30.0, minimum 70.0

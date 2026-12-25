@@ -405,7 +405,8 @@ exit: Some(2)
           "plugin": "core",
           "category": "orwell",
           "severity": "warning",
-          "message": "Use \"to\" rather than \"in order to\".",
+          "message": "compound preposition: use \"to\" for \"in order to\" -- the extra words add length and no meaning",
+          "why": "\"prior to\" and \"in order to\" take two or three words to do what one does. Orwell names them as padding that pushes out the simple connective.",
           "span": {
             "start": 32,
             "end": 43
@@ -469,7 +470,8 @@ exit: Some(2)
           "plugin": "core",
           "category": "prose-inflation",
           "severity": "error",
-          "message": "slop lexicon: leverage -- delete it or replace it with a measurable claim",
+          "message": "slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it",
+          "why": "Words like \"robust\" and \"comprehensive\" claim quality the reader can't check. Generated text overuses them, and readers learn to skip them.",
           "span": {
             "start": 44,
             "end": 52

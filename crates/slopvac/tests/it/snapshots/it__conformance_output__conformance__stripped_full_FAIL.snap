@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac/tests/conformance_output.rs
+source: crates/slopvac/tests/it/conformance_output.rs
 expression: stripped
 ---
 doc.md  4 findings: FAIL, score 47.5
@@ -10,8 +10,9 @@ name the artifact instead of the vendor
 3 | We leverage the tools.
   | ^^^
 
-error[core:prose-inflation.slop-lexicon]: slop lexicon: leverage -- delete it or
-replace it with a measurable claim
+error[core:prose-inflation.slop-lexicon]: slop lexicon: leverage -- it claims
+quality the reader can't check. Delete it, or give the number or feature behind
+it
  --> doc.md:3:4
   |
 3 | We leverage the tools.
@@ -24,8 +25,9 @@ start the sentence with its real subject
 5 | It is important to note that this is a game-changer.
   | ^^^^^^^^^^^^^^^^^^^^^^^
 
-error[core:prose-inflation.slop-lexicon]: slop lexicon: game-changer -- delete
-it or replace it with a measurable claim
+error[core:prose-inflation.slop-lexicon]: slop lexicon: game-changer -- it
+claims quality the reader can't check. Delete it, or give the number or feature
+behind it
  --> doc.md:5:40
   |
 5 | It is important to note that this is a game-changer.
