@@ -1391,6 +1391,16 @@ fn a_busy_plugin_file_fails_its_start_alike_with_and_without_debug_logging() {
         .write(true)
         .open(&program)
         .unwrap();
+    // Linux refuses to run a file open for writing with `ETXTBSY`; macOS runs it, so no start
+    // there finds the file busy, and the test skips and says so.
+    match std::process::Command::new(&program).status() {
+        Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {}
+        Ok(status) => {
+            eprintln!("skipped: this system runs a file open for writing ({status})");
+            return;
+        }
+        Err(e) => panic!("probe the busy file: {e}"),
+    }
     let mut spec = spec("ok");
     spec.program = program;
     spec.args = vec![];

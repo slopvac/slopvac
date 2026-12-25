@@ -493,7 +493,8 @@ mod tests {
 
     /// Review P1: a checkout whose name is not UTF-8. Its lossy path text differs from the
     /// resolved state path, so only the identity test finds the state directory inside it, and
-    /// nothing is created there.
+    /// nothing is created there. A file system that refuses such a name, as APFS does with
+    /// `EILSEQ`, can hold no such checkout, so the test skips there and says so.
     #[test]
     fn a_state_directory_inside_a_checkout_with_a_non_utf8_name_is_refused() {
         use std::os::unix::ffi::OsStrExt as _;
@@ -501,7 +502,14 @@ mod tests {
         let checkout = scratch
             .path()
             .join(std::ffi::OsStr::from_bytes(b"repo-\xFF"));
-        std::fs::create_dir(&checkout).unwrap();
+        match std::fs::create_dir(&checkout) {
+            Ok(()) => {}
+            Err(e) if e.raw_os_error() == Some(rustix::io::Errno::ILSEQ.raw_os_error()) => {
+                eprintln!("skipped: this file system refuses a name that is not UTF-8 ({e})");
+                return;
+            }
+            Err(e) => panic!("create the checkout: {e}"),
+        }
         let root = real_root(&checkout);
         let state = checkout.join("state").join("slopvac");
         assert_eq!(code(open(&state, &root)), "recipe-journal-invalid");
