@@ -418,6 +418,22 @@ fn assert_one_unknown_rule_notice(
     "slopvac.toml",
     4
 )]
+// Rule 134 left in 3.0. Its ids are unknown rules like any other (docs/contract/config.md,
+// section 4; policies.md, section 3.6): the notice names the id, and the run still lints.
+#[case::removed_3x_rule(
+    "schema_version = 3\n\n[rules]\n\"core:spelling.locale-variant\" = \"warning\"\n",
+    None,
+    "core:spelling.locale-variant",
+    "slopvac.toml",
+    4
+)]
+#[case::removed_2x_rule(
+    "schema_version = 3\n\n[rules]\n\"ste-words.spelling\" = \"off\"\n",
+    None,
+    "ste-words.spelling",
+    "slopvac.toml",
+    4
+)]
 #[case::bare_key(
     "schema_version = 3\n\n[rules]\n\"orwell.no-such-rule\" = \"warning\"\n",
     None,
@@ -460,6 +476,60 @@ fn an_unknown_rule_in_a_config_layer_is_one_warning_notice_and_the_run_still_lin
     let report = lint_clean_project(&dir);
     // Each key starts its line, so the notice points at column 1.
     assert_one_unknown_rule_notice(&dir, &report, rule, file, line, 1);
+}
+
+/// The other surfaces that can name rule 134 or its `spelling` category treat them as unknown,
+/// as for any name that no rule or category has: front matter warns, the category is a config
+/// error, `--category` is a usage error and `explain` exits 2 with `unknown-rule`.
+#[test]
+fn the_removed_spelling_rule_and_category_are_unknown_on_every_surface() {
+    let doc = "---\nslopvac:\n  v: 3\n  rules:\n    core:spelling.locale-variant: warning\n---\n\nThe cat sat on the mat.\n";
+    let config = "schema_version = 3\n\n[frontmatter]\nallow = [\"rules\"]\n";
+    let (dir, path) = project("ok.md", doc, Some(config));
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(&path)
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    let rules: Vec<&Value> = notices_with(&report, "config-unknown-rule")
+        .into_iter()
+        .map(|n| &n["data"]["rule"])
+        .collect();
+    assert_eq!(rules, [&Value::from("core:spelling.locale-variant")]);
+    drop(dir);
+
+    let (dir, path) = project(
+        "ok.md",
+        CLEAN,
+        Some("schema_version = 3\n\n[categories]\nspelling = { severity = \"warning\" }\n"),
+    );
+    let out = slopvac().arg("lint").arg(&path).output().expect("run");
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).starts_with("error[config-unknown-category]"),
+        "{out:?}"
+    );
+    drop(dir);
+
+    for args in [
+        &["lint", "--category", "spelling", "ok.md"][..],
+        &["explain", "core:spelling.locale-variant"][..],
+    ] {
+        let (dir, _) = project("ok.md", CLEAN, Some("schema_version = 3\n"));
+        let out = slopvac()
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .expect("run");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let code = stderr
+            .strip_prefix("error[")
+            .and_then(|rest| rest.split(']').next());
+        let want = if args[0] == "explain" { "unknown-rule" } else { "usage" };
+        assert_eq!((out.status.code(), code), (Some(2), Some(want)), "{args:?}: {stderr}");
+    }
 }
 
 /// The data of an unknown rule notice is exactly `rule`, `line` and `column`, and the report
