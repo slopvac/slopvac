@@ -412,7 +412,7 @@ export interface Name {
     version: string;
 }
 /**
- * Reply to initialize. protocolVersion is the negotiated version: the highest version both sides support. It must lie in the host's range. capabilities repeat the pre-spawn declaration: the host compares them with the manifest and rejects the reply, with plugin-declaration-mismatch, when requiresNetwork differs, a hook of a known kind matches none in the manifest, or a required feature is absent from it. A hook of an unknown kind is ignored. features.required names features the plugin cannot work without; the host stops the load if it lacks one. limits.maxMessageBytes, maxBatchDocuments and maxInFlight may lower the host ceilings but not raise them; a higher value is plugin-output-invalid.
+ * Reply to initialize. protocolVersion is the negotiated version: the highest version both sides support. It must lie in the host's range. capabilities repeat the pre-spawn declaration: the host compares them with the manifest and rejects the reply, with plugin-declaration-mismatch, when requiresNetwork differs, a hook of a known kind matches none in the manifest, or a required feature is absent from it. A hook of an unknown kind is ignored. features.required names features the plugin cannot work without; the host stops the load if it lacks one. For a required feature that the host lacks, required-feature-missing comes before the manifest check, so it is reported even when the manifest does not list that feature. limits.maxMessageBytes, maxBatchDocuments and maxInFlight may lower the host ceilings but not raise them; a higher value is plugin-output-invalid.
  *
  * This interface was referenced by `undefined`'s JSON-Schema
  * via the `definition` "InitializeResult".
