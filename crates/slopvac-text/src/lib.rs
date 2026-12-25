@@ -28,7 +28,8 @@ mod unicode_data;
 pub use classify::{TextType, classify_text_type};
 pub use measure::{
     bold_spans, clause_boundaries, coordinated_items, dashes_as_aside, is_bold_colon_bullet,
-    longest_noun_stack, plain_words, suffix_counts, without_code_and_comments,
+    longest_noun_stack, opens_with_bold_label, plain_words, suffix_counts,
+    without_code_and_comments,
 };
 pub use messages::message_entries;
 pub use pattern::{Pattern, PatternError, TextError, escape};

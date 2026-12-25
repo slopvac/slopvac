@@ -588,6 +588,13 @@ pub(crate) struct ProseBlock<'a> {
     pub(crate) sentences: Vec<Sentence>,
 }
 
+impl ProseBlock<'_> {
+    /// The source extent of the block.
+    pub(crate) const fn span(&self) -> Span {
+        self.span
+    }
+}
+
 /// The whole document as one text, and where the sentences of each block it joins are.
 pub(crate) struct Composite {
     projection: Projection,

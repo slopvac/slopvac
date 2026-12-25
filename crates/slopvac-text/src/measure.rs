@@ -53,6 +53,15 @@ static BOLD_COLON_BULLET: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
+/// Markup that opens with a bold label and its colon, such as `**Expect:**`, after an optional
+/// list marker.
+static BOLD_LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    re(concat!(
+        r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\*\*|__)[^*_\n]+?",
+        r"(?::(?:\*\*|__)|(?:\*\*|__)\s*:)"
+    ))
+});
+
 static TOKEN: LazyLock<Regex> = LazyLock::new(|| re(r"[\w'\x00-]+"));
 
 /// How many times the sentence starts a new independent idea.
@@ -456,15 +465,12 @@ pub fn longest_noun_stack(sentence: &str) -> Result<usize, TextError> {
     Ok(longest.max(closed_stack(&run)))
 }
 
-/// Distinct words with an adjective suffix and words with a noun suffix in `text`, in that
-/// order. An adjective counts once however often it recurs: the same label on every step is a
-/// format, and decoration varies.
+/// Words with an adjective suffix and words with a noun suffix in `text`, in that order.
 pub fn suffix_counts(text: &str) -> Result<(usize, usize), TextError> {
-    let adjectives: std::collections::HashSet<String> = find_all(&ADJECTIVE_SUFFIX, text)?
-        .into_iter()
-        .map(|(start, end)| text[start..end].to_lowercase())
-        .collect();
-    Ok((adjectives.len(), find_all(&NOUN_SUFFIX, text)?.len()))
+    Ok((
+        find_all(&ADJECTIVE_SUFFIX, text)?.len(),
+        find_all(&NOUN_SUFFIX, text)?.len(),
+    ))
 }
 
 /// Runs of ASCII letters and apostrophes, the words that the density metrics divide by.
@@ -537,6 +543,11 @@ pub fn without_code_and_comments(markup: &str) -> Result<String, TextError> {
     }
     blanked.push_str(&out[last..]);
     Ok(blanked)
+}
+
+/// Whether markup opens with a bold label and its colon, as `**Expect:** text` does.
+pub fn opens_with_bold_label(markup: &str) -> Result<bool, TextError> {
+    matches_start(&BOLD_LABEL, markup)
 }
 
 /// Whether a raw line is a bullet that opens with a bold run and a colon.
@@ -640,11 +651,26 @@ mod tests {
     }
 
     #[test]
-    fn a_repeated_adjective_counts_once() {
+    fn a_repeated_adjective_counts_each_time() {
         assert_eq!(
-            suffix_counts("negative migration, Negative strategy, negative").unwrap(),
-            (1, 1)
+            suffix_counts("Beautiful migration. Beautiful validation.").unwrap(),
+            (2, 2)
         );
+    }
+
+    #[test]
+    fn a_bold_label_opens_with_bold_text_and_a_colon() {
+        for (markup, want) in [
+            ("**Expect:** text", true),
+            ("- **Expect (negative):** text", true),
+            ("__Note__: text", true),
+            ("1. **Step**: text", true),
+            ("**bold** text: more", false),
+            ("Text **Expect:** more", false),
+            ("Expect: text", false),
+        ] {
+            assert_eq!(opens_with_bold_label(markup).unwrap(), want, "{markup}");
+        }
     }
 
     #[test]

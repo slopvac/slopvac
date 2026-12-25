@@ -13,8 +13,8 @@ use slopvac_parse::{BlockKind, Document as Parsed};
 use slopvac_rules::{Comparison, MetricMatch};
 use slopvac_text::{
     TextError, TextType, bold_spans, clause_boundaries, coordinated_items, count_words,
-    dashes_as_aside, is_bold_colon_bullet, longest_noun_stack, plain_words, suffix_counts,
-    without_code_and_comments,
+    dashes_as_aside, is_bold_colon_bullet, longest_noun_stack, opens_with_bold_label, plain_words,
+    suffix_counts, without_code_and_comments,
 };
 
 use crate::directives::Lines;
@@ -149,22 +149,28 @@ impl<'a> Subject<'a> {
         })
     }
 
-    /// The prose of paragraphs, without headings and table cells: a heading or a table cell is
-    /// a label, not a noun with a modifier.
-    fn running_prose(&self) -> String {
-        let texts: Vec<&str> = self
-            .prepared
-            .blocks()
-            .iter()
-            .filter(|b| {
-                !matches!(
-                    b.kind,
-                    BlockKind::Heading { .. } | BlockKind::TableCell { .. }
-                )
-            })
-            .map(|b| b.projection.text())
-            .collect();
-        texts.join("\n")
+    /// The prose of paragraphs, without labels: a heading, a table cell and the bold label that
+    /// opens a paragraph or a list item, such as `**Expect:**`. A label names a part; it is not
+    /// a noun with a modifier.
+    fn running_prose(&self) -> Result<String, TextError> {
+        let source = self.lines.source();
+        let mut texts = Vec::new();
+        for b in self.prepared.blocks() {
+            if matches!(
+                b.kind,
+                BlockKind::Heading { .. } | BlockKind::TableCell { .. }
+            ) {
+                continue;
+            }
+            let text = b.projection.text();
+            let labelled = matches!(b.kind, BlockKind::Paragraph)
+                && opens_with_bold_label(&source[b.span().start()..])?;
+            texts.push(match text.split_once(':') {
+                Some((_, rest)) if labelled => rest,
+                _ => text,
+            });
+        }
+        Ok(texts.join("\n"))
     }
 
     /// The source without code blocks and front matter, with markup intact. The hidden lines
@@ -286,7 +292,7 @@ impl<'a> Subject<'a> {
                 count_words(b.projection.text()).map(Some)
             }),
             "adjectives_per_noun" => {
-                let (adjectives, nouns) = suffix_counts(&self.running_prose())?;
+                let (adjectives, nouns) = suffix_counts(&self.running_prose()?)?;
                 let value = if nouns == 0 {
                     0.0
                 } else {
