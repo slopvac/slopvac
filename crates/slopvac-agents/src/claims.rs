@@ -593,8 +593,6 @@ fn dropped_facts(
     revised: &str,
     work: &mut Work,
 ) -> Result<Vec<Dropped>, AgentsError> {
-    let revised_lower = revised.to_lowercase();
-    let revised_tokens: HashSet<String> = tokens(revised)?.into_iter().collect();
     // Every literal of the unaligned segments, lowercased, then one search for all of them.
     let unaligned: Vec<(&Segment, Vec<(Literal, String)>)> = old
         .iter()
@@ -611,10 +609,18 @@ fn dropped_facts(
             (seg, lowered)
         })
         .collect();
+    // With no unaligned sentence the revision is neither lowercased nor tokenized: that cost
+    // grows with the whole text, blank lines included.
+    if unaligned.is_empty() {
+        return Ok(Vec::new());
+    }
     let wanted: HashSet<&str> = unaligned
         .iter()
         .flat_map(|(_, found_here)| found_here.iter().map(|(_, lower)| lower.as_str()))
         .collect();
+    let revised_lower = revised.to_lowercase();
+    align::count_revision_tokenization();
+    let revised_tokens: HashSet<String> = tokens(revised)?.into_iter().collect();
     let present = occurring(&revised_lower, &wanted, work)?;
     let mut dropped = Vec::new();
     for (seg, found_here) in &unaligned {
