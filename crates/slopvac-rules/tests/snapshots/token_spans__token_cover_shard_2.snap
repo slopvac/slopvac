@@ -3,7 +3,6 @@ source: crates/slopvac-rules/tests/token_spans.rs
 expression: "spans(&core(), &texts, range)"
 ---
 1048	core:ai-tells-structure.staccato-negative-parallel-frames	8963..9003	"not be confirmed. No issue was filed.\n  "
-1048	core:prose-craft.self-reference	1925..1937	"this section"
 1048	core:ste-practices.phrasal-verb	15151..15158	"turn on"
 1048	core:ste-practices.omitted-conjunction-that	696..705	"check the"
 1048	core:ste-practices.omitted-conjunction-that	2815..2824	"means the"

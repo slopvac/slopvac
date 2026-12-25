@@ -940,7 +940,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:this|the (?:following|preceding|current|next|previous))\\s+(?:section|chapter|subsection|topic|module|assembly|part)\\b|\\bin the (?:sections?|chapters?) that follows?\\b",
+        "pattern": "(?:^|(?<=[.!?\\n]\\s)|(?<=\\n))(?:in\\s+)?(?:this|the (?:following|preceding|current|next|previous))\\s+(?:section|chapter|subsection|topic|module|assembly|part)\\b|\\bin the (?:sections?|chapters?) that follows?\\b",
         "ignore_case": true
       },
       "examples": [
