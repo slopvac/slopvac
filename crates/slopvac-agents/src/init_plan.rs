@@ -4,20 +4,31 @@
 //! Init writes a config file and, for each harness, a steering file and a skill. The plan
 //! resolves each destination through every link, the way the writes follow them, and a
 //! destination with no file yet up to its nearest existing ancestor (the rest of its path
-//! is plain names). It then refuses a plan where two destinations of different roles are one
+//! is plain names). A skill that `--no-skills` keeps is in the plan too, though it is not
+//! written. The plan then refuses a layout where two destinations of different roles are one
 //! file, or where one destination lies under another, which must stay a regular file. Two
 //! harnesses may share a steering file, such as `AGENTS.md`, or a skill, since each harness
 //! writes the same text there; any other shared destination is refused. Names are
 //! compared case-folded, so a filesystem that folds case is covered; on one that does not,
 //! two names that differ only in case are refused as well, which errs on writing nothing.
 //!
+//! A symlink with a missing target on the way to any file a harness writes, keeps or reads
+//! is refused. It names no file now and the file one of init's own writes creates, so the
+//! plan could not tell which file each harness ends up with. A link whose target exists is
+//! followed like any other path.
+//!
 //! Codex reads a non-empty `AGENTS.override.md` instead of `AGENTS.md`, and init's own writes
 //! can give that file text: publishing it as the config, or a harness file that resolves to
-//! it. So Codex is planned against the tree as init leaves it.
+//! it. So Codex is planned against the tree as init leaves it, and whether a planned file is
+//! the override is decided by the files themselves: by identity when both exist, so a
+//! case-sensitive filesystem keeps `agents.override.md` apart.
 //!
 //! The install then writes the destinations of the plan, not ones looked up again. Before a
-//! harness writes, each of its destinations must still resolve as planned; a change by another
-//! writer since the plan fails that harness, and the files written before it stay.
+//! harness writes, each of its destinations must still resolve as planned, and setup gets the
+//! resolved paths, so a link changed after that check is not followed again. This is no
+//! atomicity against another writer: setup still opens each resolved path, so a directory
+//! swapped on it after the check can fail the write or move it to another file in the
+//! project, and the files written before it stay.
 
 use std::path::{Path, PathBuf};
 
