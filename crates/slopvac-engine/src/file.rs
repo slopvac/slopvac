@@ -308,6 +308,7 @@ pub fn fix_file_with(
     };
     let linted = engine.lint_outcome(&scoped)?;
     let mut notices = fix_notices(&input, linted.withheld_fixes);
+    let unverified = linted.unverified_fixes;
     let document = linted.document;
     let proposed = if matches!(kind, Kind::Html | Kind::Comments(_)) {
         PluginFixes::default()
@@ -316,6 +317,16 @@ pub fn fix_file_with(
     };
     notices.extend(proposed.notices);
     let report = fix_document_with(engine, &input, &document, changed_lines, &proposed.fixes)?;
+    if unverified + report.unverified > 0 {
+        let mut notice = crate::lint::notice(
+            NoticeLevel::Info,
+            &EngineNotice::FixCommentUnverified {
+                path: input.path.to_owned(),
+            },
+        );
+        notice.path = Some(input.path.to_owned());
+        notices.push(notice);
+    }
     let diff = unified_diff(&shown, &source, &report.text);
     let mut handle = match handle {
         Some(handle) if !dry_run && report.text != source => handle,

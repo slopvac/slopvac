@@ -1092,6 +1092,12 @@ pub(crate) enum EngineNotice {
     #[code("fix-html-unavailable")]
     #[notice("{path}: fixes are not applied in HTML files")]
     FixHtmlUnavailable { path: String },
+    /// `--fix` left the comment fixes of a source file alone because slopvac could not show
+    /// that they keep the code as it was: the file does not read cleanly, or the checks ran
+    /// past their budget.
+    #[code("fix-comment-unverified")]
+    #[notice("{path}: comment fixes are not applied, because slopvac cannot show that they leave the code unchanged")]
+    FixCommentUnverified { path: String },
     /// A file read through an extractor hook has no fix.
     #[code("fix-extracted-unavailable")]
     #[notice("{path}: fixes are not applied in files read through an extractor")]

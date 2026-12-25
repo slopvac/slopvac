@@ -35,17 +35,24 @@
 //! # Source code
 //!
 //! A fix in a source file edits comment text only, and only in a language whose reader
-//! knows every literal form ([`slopvac_comments::Language::fix_safe`]). Rust and Go qualify;
-//! a fix in any other language is refused as [`SkipReason::Protected`], because a string the
-//! reader misses can read as a comment. In Rust and Go, an edit that adds or removes a `/*`
-//! or `*/` is refused, and so is an edit in a Go comment that the toolchain reads: a
-//! directive such as `//go:` and the cgo preamble. The edit must lie inside one run of comment text in the current source (an
-//! insertion strictly inside), so it never touches code, a string, a comment delimiter, the
-//! decoration of a block comment or a `<!-- ... -->` directive, and a finding from an older
-//! version of the file cannot rewrite code that was a comment. The fixed file is read again:
-//! a fix is kept only when every comment keeps its kinds and decoration at its moved place,
-//! so a replacement cannot end the comment it sits in or open another. Every byte outside
-//! the edits stays, so the decoration, the line endings and a BOM are kept.
+//! knows every literal form ([`slopvac_comments::Language::fix_safe`]): Rust, and Go in a
+//! build with its grammar. A fix in any other language is refused as
+//! [`SkipReason::Protected`], because a string the reader misses can read as a comment. So is
+//! the fix of a core rule that `CORE_COMMENT_FIXES` does not list. The edit must lie inside
+//! one run of comment text in the current source (an insertion strictly inside), so it never
+//! touches code, a string, a comment delimiter, the decoration of a block comment or a
+//! `<!-- ... -->` directive, and a finding from an older version of the file cannot rewrite
+//! code that was a comment. It writes no line break and adds or removes no `/*` or `*/`. It
+//! touches no comment text a tool reads: a Go directive, a comment before the last `"C"` of
+//! Go code, and a code line of a doc comment.
+//!
+//! The fixed file is read again by a `Verifier`: a fix is kept only when the file reads
+//! cleanly, every comment keeps its kinds and decoration at its moved place, the code bytes
+//! are the same and no Go directive is new or changed. A file that does not read cleanly
+//! ([`slopvac_comments::reads_cleanly`]) keeps every byte, and so does one whose fixes pass
+//! `MAX_FILE_CHECKS`; [`FixReport::unverified`] counts their fixes, and a fix run reports
+//! `fix-comment-unverified`. Every byte outside the edits stays, so the decoration, the line
+//! endings and a BOM are kept.
 //!
 //! Links and addresses in a comment are protected as in Markdown, and so are inline code and
 //! code blocks, such as a Rust doc test. Each comment is read as
@@ -133,6 +140,11 @@ pub struct FixReport {
     pub applied: usize,
     /// The findings with a fix that were left alone, in report order.
     pub skipped: Vec<Skipped>,
+    /// How many of [`FixReport::skipped`] were left alone because slopvac could not show
+    /// that their comment fixes keep the code of a source file as it was: the file does not
+    /// read cleanly, or the checks ran past their budget. A fix run reports
+    /// `fix-comment-unverified` when this is not zero.
+    pub unverified: usize,
 }
 
 /// Why a fix run failed.
@@ -348,10 +360,7 @@ pub fn fix_document_with(
         }
         if reason.is_none()
             && language.is_some()
-            && !fix
-                .edits()
-                .iter()
-                .all(|e| comment_edit_allowed(input.source, e, &runs, &held))
+            && !comment_fix_allowed(input.source, finding, fix, &runs, &held)
         {
             reason = Some(SkipReason::Protected);
         }
@@ -362,16 +371,20 @@ pub fn fix_document_with(
         edits.extend(fix.edits().iter().cloned());
         accepted.push((at, finding, fix));
     }
-    // A fix in a comment must leave every comment where it was, with its delimiters: a
-    // replacement must not end the comment or docstring it sits in, or open another.
+    // A fix in a comment must leave every comment where it was, with its delimiters, and
+    // every code byte: a replacement must not end the comment it sits in, or open another.
+    // A fix that cannot be shown to do so is not applied either.
+    let mut unverified = 0;
     if let Some(language) = language {
-        let refused;
-        (accepted, refused, edits) = fit_comments(input.source, language, accepted, edits)?;
-        skipped.extend(
-            refused
-                .into_iter()
-                .map(|(at, finding, _)| (at, skip(finding, SkipReason::Protected))),
-        );
+        let fitted = fit_comments(input.source, language, accepted)?;
+        unverified = fitted.unverified.len();
+        let refused = fitted.refused.into_iter().chain(fitted.unverified);
+        skipped.extend(refused.map(|(at, finding, _)| (at, skip(finding, SkipReason::Protected))));
+        accepted = fitted.kept;
+        edits = accepted
+            .iter()
+            .flat_map(|(_, _, fix)| fix.edits().iter().cloned())
+            .collect();
     }
     skipped.sort_by_key(|(at, _)| *at);
     let text = apply_edits(input.source, &edits)?;
@@ -379,66 +392,197 @@ pub fn fix_document_with(
         text,
         applied: accepted.len(),
         skipped: skipped.into_iter().map(|(_, s)| s).collect(),
+        unverified,
     })
 }
 
 /// A fix taken in a source file: the index of its finding, the finding and its fix.
 type Taken<'a> = (usize, &'a Finding, &'a Fix);
 
-/// The fixes that fit, those that do not, and the edits of the first.
-type Fitted<'a> = (Vec<Taken<'a>>, Vec<Taken<'a>>, Vec<Edit>);
+/// The most whole-file checks that the comment fixes of one source file get, past the one
+/// final check of a fix run. Each check reads the whole file again, so a file with many fixes
+/// costs a bounded number of reads; a fix that the budget leaves unchecked is not applied.
+pub(crate) const MAX_FILE_CHECKS: usize = 64;
 
-/// The fixes of `accepted` that keep every comment of `source` as it was, those that do not,
-/// and the edits of the first. `edits` are the edits of all of `accepted`.
+#[cfg(test)]
+thread_local! {
+    /// The whole-file checks made on this thread, for the test that bounds them.
+    pub(crate) static FILE_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// What the edits of a comment fix must keep in a source file, read once: the comments, the
+/// code bytes outside them and the toolchain directives.
+pub(crate) struct Verifier<'s> {
+    source: &'s str,
+    language: slopvac_comments::Language,
+    shapes: Vec<comments::Shape>,
+    code: Vec<u8>,
+    directives: Vec<String>,
+    checks: usize,
+}
+
+/// The fixes of a set split by a [`Verifier`]: those that apply, those that change the file
+/// beyond their comment text, and those it could not check within [`MAX_FILE_CHECKS`].
+pub(crate) struct Fitted<T> {
+    pub(crate) kept: Vec<T>,
+    pub(crate) refused: Vec<T>,
+    pub(crate) unverified: Vec<T>,
+}
+
+impl<T> Default for Fitted<T> {
+    fn default() -> Self {
+        Self {
+            kept: Vec::new(),
+            refused: Vec::new(),
+            unverified: Vec::new(),
+        }
+    }
+}
+
+impl<'s> Verifier<'s> {
+    /// The verifier of `source`, or `None` when the reader cannot read every byte of it with
+    /// certainty ([`slopvac_comments::reads_cleanly`]): then no comment fix applies.
+    ///
+    /// # Errors
+    /// Returns [`EngineError::Comments`] when a limit is hit.
+    pub(crate) fn of(
+        source: &'s str,
+        language: slopvac_comments::Language,
+    ) -> Result<Option<Self>, EngineError> {
+        if !slopvac_comments::reads_cleanly(language, source).map_err(EngineError::Comments)? {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            source,
+            language,
+            shapes: comments::shapes(source, language)?,
+            code: comments::code_bytes(source, language)?,
+            directives: comments::directive_lines(source, language)?,
+            checks: 0,
+        }))
+    }
+
+    /// Whether `source` with `edits` applied reads cleanly and keeps every comment where it
+    /// was with its kinds and decoration, every code byte and every directive, and no new
+    /// directive appears. This check is not budgeted.
+    pub(crate) fn holds(&self, edits: &[Edit]) -> bool {
+        #[cfg(test)]
+        FILE_CHECKS.with(|c| c.set(c.get() + 1));
+        let Ok(text) = apply_edits(self.source, edits) else {
+            return false;
+        };
+        let language = self.language;
+        slopvac_comments::reads_cleanly(language, &text).unwrap_or(false)
+            && keeps_shapes(&text, language, &self.shapes, edits)
+            && comments::code_bytes(&text, language).is_ok_and(|c| c == self.code)
+            && comments::directive_lines(&text, language).is_ok_and(|d| d == self.directives)
+    }
+
+    /// [`Verifier::holds`] within the budget: `None` once [`MAX_FILE_CHECKS`] are spent.
+    fn try_holds(&mut self, edits: &[Edit]) -> Option<bool> {
+        if self.checks >= MAX_FILE_CHECKS {
+            return None;
+        }
+        self.checks += 1;
+        Some(self.holds(edits))
+    }
+
+    /// Split `items`, fixes whose edits do not overlap, into those that hold together, those
+    /// that do not and those the budget leaves unchecked. All of them are checked at once,
+    /// and a set that fails is halved until each failing fix stands alone, so `k` failing
+    /// fixes among `n` cost about `2 k log n` checks. The kept fixes of two halves are checked
+    /// together once more; when that fails they count as unchecked.
+    pub(crate) fn fit<T>(
+        &mut self,
+        items: Vec<T>,
+        edits: impl Fn(&T) -> &[Edit] + Copy,
+    ) -> Fitted<T> {
+        let mut fitted = Fitted::default();
+        if items.is_empty() {
+            return fitted;
+        }
+        let all: Vec<Edit> = items
+            .iter()
+            .flat_map(|i| edits(i).iter().cloned())
+            .collect();
+        match self.try_holds(&all) {
+            Some(true) => fitted.kept = items,
+            None => fitted.unverified = items,
+            Some(false) if items.len() == 1 => fitted.refused = items,
+            Some(false) => {
+                let mut items = items;
+                let right = items.split_off(items.len() / 2);
+                let mut left = self.fit(items, edits);
+                let right = self.fit(right, edits);
+                left.kept.extend(right.kept);
+                left.refused.extend(right.refused);
+                left.unverified.extend(right.unverified);
+                let kept: Vec<Edit> = left
+                    .kept
+                    .iter()
+                    .flat_map(|i| edits(i).iter().cloned())
+                    .collect();
+                if !left.kept.is_empty() && self.try_holds(&kept) != Some(true) {
+                    let kept = std::mem::take(&mut left.kept);
+                    left.unverified.extend(kept);
+                }
+                fitted = left;
+            }
+        }
+        fitted
+    }
+}
+
+/// Split `accepted`, the fixes taken in a source file, into those that keep the file as
+/// [`Verifier::holds`] asks, those that do not, and those it could not check. The fixes that
+/// apply are checked together once more at the end, outside the budget: when that fails, or
+/// the file does not read cleanly, no fix applies and all of them count as unchecked.
 fn fit_comments<'a>(
     source: &str,
     language: slopvac_comments::Language,
     accepted: Vec<Taken<'a>>,
-    edits: Vec<Edit>,
-) -> Result<Fitted<'a>, FixError> {
+) -> Result<Fitted<Taken<'a>>, FixError> {
     if accepted.is_empty() {
-        return Ok((accepted, Vec::new(), edits));
+        return Ok(Fitted::default());
     }
-    let before = comments::shapes(source, language)?;
-    if keeps_shapes(source, language, &before, &edits) {
-        return Ok((accepted, Vec::new(), edits));
-    }
-    let (kept, refused) = largest_fit(source, language, &before, accepted);
-    let edits = kept
+    let Some(mut verifier) = Verifier::of(source, language)? else {
+        return Ok(Fitted {
+            unverified: accepted,
+            ..Fitted::default()
+        });
+    };
+    let mut fitted = verifier.fit(accepted, |t| t.2.edits());
+    let edits: Vec<Edit> = fitted
+        .kept
         .iter()
-        .flat_map(|(_, _, fix)| fix.edits().iter().cloned())
+        .flat_map(|t| t.2.edits().iter().cloned())
         .collect();
-    Ok((kept, refused, edits))
+    if !fitted.kept.is_empty() && !verifier.holds(&edits) {
+        let kept = std::mem::take(&mut fitted.kept);
+        fitted.unverified.extend(kept);
+    }
+    Ok(fitted)
 }
 
-/// Split `accepted` into the fixes that keep the comments `before` and those that do not,
-/// taking them in order: each one is kept when it fits together with those kept before it.
-fn largest_fit<'a>(
-    source: &str,
-    language: slopvac_comments::Language,
-    before: &[comments::Shape],
-    accepted: Vec<Taken<'a>>,
-) -> (Vec<Taken<'a>>, Vec<Taken<'a>>) {
-    let mut edits: Vec<Edit> = Vec::new();
-    let (mut kept, mut refused) = (Vec::new(), Vec::new());
-    for taken in accepted {
-        let mut trial = edits.clone();
-        trial.extend(taken.2.edits().iter().cloned());
-        if keeps_shapes(source, language, before, &trial) {
-            edits = trial;
-            kept.push(taken);
-        } else {
-            refused.push(taken);
-        }
-    }
-    (kept, refused)
+/// The core rules whose fixes apply in a code comment, by qualified id, as the lint report
+/// contract lists them (`docs/contract/lint-report.md`). Each fix of these keeps the meaning:
+/// it spells a version comparison or a term as the rule asks. Another core replacement reads
+/// well in prose but can change what a comment says about code, such as "command below" for
+/// "the following one" or "unpacks" for "explain", so in code-comment mode such a finding is
+/// reported with no fix. A fix of a rule from a plugin pack applies.
+pub(crate) const CORE_COMMENT_FIXES: &[&str] = &["core:prose-craft.versions", "core:terms.casing"];
+
+/// Whether a fix of `rule` may apply in a code comment: the rule is not from the core pack,
+/// or `allowed` names it.
+pub(crate) fn fixes_in_comments(rule: &RuleId, allowed: &[&str]) -> bool {
+    rule.pack() != "core" || allowed.contains(&rule.as_str())
 }
 
 /// What an edit in the comments of a source file must keep out of.
 struct CommentGuards {
     /// The runs of comment text that an edit must stay inside.
     runs: Vec<std::ops::Range<usize>>,
-    /// The comments the toolchain reads, which no edit may touch.
+    /// The comment text a tool reads, which no edit may touch.
     held: Vec<Span>,
     /// The links, addresses and code in the comments.
     protected: Vec<Span>,
@@ -459,9 +603,13 @@ impl CommentGuards {
 
 /// Drop the fix of each comment finding of `source` that a fix run would refuse on its own,
 /// so a report carries only a fix that `--fix` applies: an edit that touches a link, an
-/// address, code or a comment the toolchain reads, leaves the comment text, changes a block
-/// comment delimiter or moves a comment boundary. `language` is
-/// [`slopvac_comments::Language::fix_safe`].
+/// address, code or a comment a tool reads, leaves the comment text, breaks a line, changes a
+/// block comment delimiter, or changes the file beyond its comment text as
+/// [`Verifier::holds`] reads it. `language` is [`slopvac_comments::Language::fix_safe`].
+///
+/// The fixes that pass the local checks are checked in rounds of fixes that do not overlap,
+/// within [`MAX_FILE_CHECKS`] whole-file checks. Returns how many fixes were dropped because
+/// they could not be checked: the file does not read cleanly, or the budget ran out.
 ///
 /// # Errors
 /// Returns [`EngineError::Comments`] when a limit is hit while the comments are read.
@@ -469,28 +617,95 @@ pub(crate) fn withhold_unsafe_comment_fixes(
     source: &str,
     language: slopvac_comments::Language,
     findings: &mut [Finding],
-) -> Result<(), EngineError> {
+) -> Result<usize, EngineError> {
+    withhold_comment_fixes_with(source, language, findings, CORE_COMMENT_FIXES)
+}
+
+/// [`withhold_unsafe_comment_fixes`] with `allowed` as the core rules whose fixes apply.
+fn withhold_comment_fixes_with(
+    source: &str,
+    language: slopvac_comments::Language,
+    findings: &mut [Finding],
+    allowed: &[&str],
+) -> Result<usize, EngineError> {
+    findings
+        .iter_mut()
+        .filter(|f| !fixes_in_comments(f.rule_id(), allowed))
+        .for_each(Finding::clear_fix);
     if !findings.iter().any(|f| f.fix().is_some()) {
-        return Ok(());
+        return Ok(0);
     }
+    let Some(mut verifier) = Verifier::of(source, language)? else {
+        let cleared = findings.iter().filter(|f| f.fix().is_some()).count();
+        findings.iter_mut().for_each(Finding::clear_fix);
+        return Ok(cleared);
+    };
     let guards = CommentGuards::of(source, language)?;
-    let shapes = comments::shapes(source, language)?;
-    for finding in findings.iter_mut() {
-        let allowed = finding.fix().is_none_or(|fix| {
+    let mut pending: Vec<usize> = Vec::new();
+    for (at, finding) in findings.iter_mut().enumerate() {
+        let passes = finding.fix().map(|fix| {
             fix.edits().iter().all(|e| {
                 !overlaps_any(e.span, &guards.protected)
                     && comment_edit_allowed(source, e, &guards.runs, &guards.held)
-            }) && keeps_shapes(source, language, &shapes, fix.edits())
+            })
         });
-        if !allowed {
-            finding.clear_fix();
+        match passes {
+            Some(true) => pending.push(at),
+            Some(false) => finding.clear_fix(),
+            None => {}
         }
     }
-    Ok(())
+    let mut unverified = 0;
+    while !pending.is_empty() {
+        let round;
+        (round, pending) = one_round(findings, pending);
+        let fitted = verifier.fit(round, |(_, fix)| fix.edits());
+        unverified += fitted.unverified.len();
+        for (at, _) in fitted.refused.into_iter().chain(fitted.unverified) {
+            findings[at].clear_fix();
+        }
+    }
+    Ok(unverified)
+}
+
+/// Split `pending`, indexes of findings with a fix, into one round of fixes in report order
+/// whose edits overlap no earlier one of the round, and the rest.
+fn one_round(findings: &[Finding], pending: Vec<usize>) -> (Vec<(usize, Fix)>, Vec<usize>) {
+    let (mut round, mut rest) = (Vec::new(), Vec::new());
+    let mut taken: Vec<Span> = Vec::new();
+    for at in pending {
+        let Some(fix) = findings[at].fix() else {
+            continue;
+        };
+        if fix.edits().iter().any(|e| overlaps_any(e.span, &taken)) {
+            rest.push(at);
+        } else {
+            taken.extend(fix.edits().iter().map(|e| e.span));
+            round.push((at, fix.clone()));
+        }
+    }
+    (round, rest)
+}
+
+/// Whether the fix `fix` of `finding` may apply in a source file on its own: its rule may fix
+/// a comment ([`fixes_in_comments`]) and each edit passes [`comment_edit_allowed`].
+fn comment_fix_allowed(
+    source: &str,
+    finding: &Finding,
+    fix: &Fix,
+    runs: &[std::ops::Range<usize>],
+    held: &[Span],
+) -> bool {
+    fixes_in_comments(finding.rule_id(), CORE_COMMENT_FIXES)
+        && fix
+            .edits()
+            .iter()
+            .all(|e| comment_edit_allowed(source, e, runs, held))
 }
 
 /// Whether `edit` may apply in a source file: it lies inside one of the comment text `runs`,
-/// touches no comment in `held`, and keeps the block comment delimiters as they were.
+/// touches no comment text in `held`, writes no line break, and keeps the block comment
+/// delimiters as they were.
 fn comment_edit_allowed(
     source: &str,
     edit: &Edit,
@@ -499,6 +714,7 @@ fn comment_edit_allowed(
 ) -> bool {
     inside_a_run(edit.span, runs)
         && !overlaps_any(edit.span, held)
+        && !edit.text.contains(['\n', '\r'])
         && keeps_delimiters(source, edit)
 }
 
@@ -534,18 +750,15 @@ fn inside_a_run(span: Span, runs: &[std::ops::Range<usize>]) -> bool {
     })
 }
 
-/// Whether `source` with `edits` applied has the comments `before`, each moved by the edits
-/// in front of it: the same number, kinds and decoration.
+/// Whether `text`, a source with `edits` applied, has the comments `before`, each moved by
+/// the edits in front of it: the same number, kinds and decoration.
 fn keeps_shapes(
-    source: &str,
+    text: &str,
     language: slopvac_comments::Language,
     before: &[comments::Shape],
     edits: &[Edit],
 ) -> bool {
-    let Ok(text) = apply_edits(source, edits) else {
-        return false;
-    };
-    let Ok(after) = comments::shapes(&text, language) else {
+    let Ok(after) = comments::shapes(text, language) else {
         return false;
     };
     // Where `at` moves to: every edit that ends at or before it shifts it by its change.
@@ -769,4 +982,123 @@ pub fn unified_diff(path: &str, before: &str, after: &str) -> String {
         .context_radius(3)
         .header(&format!("a/{path}"), &format!("b/{path}"))
         .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use slopvac_comments::Language;
+
+    use super::*;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    /// A source and one edit list per fix.
+    type Planted = (String, Vec<Vec<Edit>>);
+
+    /// A Rust file of `n` comment lines, each with one `leverage`, and one edit per line that
+    /// writes `text` over it.
+    fn lines(n: usize, text: &str) -> Result<Planted, Box<dyn std::error::Error>> {
+        use std::fmt::Write as _;
+        let mut source = String::new();
+        let mut edits = Vec::new();
+        for at in 0..n {
+            let start = source.len() + 3;
+            writeln!(source, "// leverage {at}")?;
+            edits.push(vec![Edit {
+                span: Span::new(start, start + 8)?,
+                text: text.to_owned(),
+            }]);
+        }
+        source.push_str("fn f() {}\n");
+        Ok((source, edits))
+    }
+
+    fn checks() -> usize {
+        FILE_CHECKS.with(std::cell::Cell::get)
+    }
+
+    /// Independent fixes cost one whole-file check, whatever their number, and all apply.
+    #[test]
+    fn independent_fixes_cost_one_file_check() -> TestResult {
+        for n in [100, 200] {
+            let (source, edits) = lines(n, "use")?;
+            let mut verifier = Verifier::of(&source, Language::Rust)?.ok_or("reads cleanly")?;
+            let before = checks();
+            let fitted = verifier.fit(edits, |e| e.as_slice());
+            assert_eq!(
+                (
+                    checks() - before,
+                    fitted.kept.len(),
+                    fitted.refused.len(),
+                    fitted.unverified.len()
+                ),
+                (1, n, 0, 0)
+            );
+        }
+        Ok(())
+    }
+
+    /// Fixes that each end their line comment cost at most the budget, and none of them applies.
+    #[test]
+    fn failing_fixes_stop_at_the_budget() -> TestResult {
+        for n in [100, 200] {
+            let (source, edits) = lines(n, "x\ny")?;
+            let mut verifier = Verifier::of(&source, Language::Rust)?.ok_or("reads cleanly")?;
+            let before = checks();
+            let fitted = verifier.fit(edits, |e| e.as_slice());
+            assert!(checks() - before <= 64, "{}", checks() - before);
+            assert_eq!(fitted.kept.len(), 0);
+            assert_eq!(fitted.refused.len() + fitted.unverified.len(), n);
+        }
+        Ok(())
+    }
+
+    /// One failing fix among many is found and refused, the rest apply, within the budget.
+    #[test]
+    fn one_failing_fix_is_found_by_halving() -> TestResult {
+        let (source, mut edits) = lines(200, "use")?;
+        edits[137][0].text = "x\ny".to_owned();
+        let mut verifier = Verifier::of(&source, Language::Rust)?.ok_or("reads cleanly")?;
+        let before = checks();
+        let fitted = verifier.fit(edits, |e| e.as_slice());
+        assert!(checks() - before <= 64, "{}", checks() - before);
+        assert_eq!((fitted.kept.len(), fitted.refused.len()), (199, 1));
+        assert_eq!(fitted.refused[0][0].text, "x\ny");
+        Ok(())
+    }
+
+    /// The core rules whose fixes apply in a code comment are the ones the lint report
+    /// contract lists, in order: the list item lines under the paragraph that names them.
+    #[test]
+    fn the_comment_fix_allowlist_is_the_contract_list() -> TestResult {
+        let contract = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../docs/contract/lint-report.md"
+        ))?;
+        let (_, after) = contract
+            .split_once("<!-- comment-fix-allowlist -->")
+            .ok_or("the contract marks the list")?;
+        let listed: Vec<&str> = after
+            .lines()
+            .skip_while(|l| !l.starts_with("  - `"))
+            .take_while(|l| l.starts_with("  - `"))
+            .filter_map(|l| l.split('`').nth(1))
+            .collect();
+        assert_eq!(listed, CORE_COMMENT_FIXES);
+        Ok(())
+    }
+
+    /// A core rule's fix applies in a comment only when the list names it; a rule of another
+    /// pack always may.
+    #[test]
+    fn only_listed_core_rules_fix_comments() -> TestResult {
+        let versions = RuleId::new("core:prose-craft.versions")?;
+        let wordiness = RuleId::new("core:prose-craft.wordiness")?;
+        let plugin = RuleId::new("acme:prose-craft.wordiness")?;
+        assert!(!fixes_in_comments(&versions, &[]));
+        assert!(fixes_in_comments(&versions, &["core:prose-craft.versions"]));
+        assert!(!fixes_in_comments(&wordiness, CORE_COMMENT_FIXES));
+        assert!(fixes_in_comments(&plugin, &[]));
+        Ok(())
+    }
 }

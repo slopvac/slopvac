@@ -161,34 +161,37 @@ pub(crate) fn shapes(source: &str, language: Language) -> Result<Vec<Shape>, Eng
         .collect())
 }
 
-/// The comments of `source` that a fix must leave alone because the toolchain of `language`
-/// reads them, as source ranges that include the delimiters. Only Go has such comments:
+/// The comment text of `source` that a fix must leave alone because a tool reads it, as
+/// source ranges:
 ///
-/// - a comment with a line that starts with a toolchain directive: `//go:`, `//line`,
-///   `/*line`, `//export`, `//extern` or `// +build`;
-/// - the cgo preamble: the comments right before an `import "C"`, or before the import
-///   group that holds `"C"`, which the C compiler reads. Comments elsewhere in the file stay
-///   fixable;
-/// - a line of a code block in a doc comment, which `go doc` shows as code: only that line.
+/// - in Go, a comment with a line that is a toolchain directive ([`go_directive`]);
+/// - in Go, the cgo preamble: every comment that starts before the last `"C"` in the code of
+///   the file. The C compiler reads the comment right before an `import "C"`, in whatever
+///   layout, and holding every comment before it holds that one. A `"C"` in a string only
+///   holds back more comments;
+/// - a line of a code block in a doc comment, which `go doc` shows as code or `rustdoc` runs
+///   as a doc test: only that line ([`code_line`]).
 ///
 /// # Errors
 /// Returns [`EngineError::Comments`] when a limit is hit.
 pub(crate) fn held(source: &str, language: Language) -> Result<Vec<Span>, EngineError> {
-    if language != Language::Go {
-        return Ok(Vec::new());
-    }
     let shapes = shapes(source, language)?;
-    let preamble = cgo_preamble(source, &shapes);
+    let preamble_end = if language == Language::Go {
+        last_code_c(source, &shapes)
+    } else {
+        None
+    };
     let mut held = Vec::new();
-    for (shape, preamble) in shapes.iter().zip(preamble) {
+    for shape in &shapes {
         let text = source.get(shape.span.clone()).unwrap_or_default();
-        if preamble || text.lines().any(go_directive) {
+        let preamble = preamble_end.is_some_and(|end| shape.span.start < end);
+        if preamble || (language == Language::Go && text.lines().any(go_directive)) {
             held.push(model_span(shape.span.start, shape.span.end)?);
             continue;
         }
         let mut at = shape.span.start;
         for line in text.split_inclusive('\n') {
-            if go_code_line(line) {
+            if code_line(line, language) {
                 held.push(model_span(at, at + line.len())?);
             }
             at += line.len();
@@ -197,104 +200,116 @@ pub(crate) fn held(source: &str, language: Language) -> Result<Vec<Span>, Engine
     Ok(held)
 }
 
-/// Whether a line of a Go comment is a line of a code block in a doc comment, as `go doc`
-/// reads it: a `//` line whose text is indented by a tab or by more than one space, or a line
-/// inside a block comment that starts with a tab or two spaces.
-fn go_code_line(line: &str) -> bool {
-    let indented = |rest: &str| rest.starts_with('\t') || rest.starts_with("  ");
-    match line.trim_start().strip_prefix("//") {
-        Some(rest) => indented(rest),
-        None => !line.starts_with("/*") && indented(line),
-    }
+/// The end of the last `"C"` in the code of a Go file: outside every comment of `shapes`.
+fn last_code_c(source: &str, shapes: &[Shape]) -> Option<usize> {
+    source
+        .match_indices("\"C\"")
+        .map(|(at, c)| at + c.len())
+        .filter(|end| !shapes.iter().any(|s| s.span.contains(&(end - 1))))
+        .last()
 }
 
-/// Which of the comments `shapes` of a Go file are its cgo preamble: the comment group whose
-/// last comment ends on the line right above a line of [`cgo_anchors`]. A group is a run of
-/// comments with only whitespace and at most one line break between each two.
-fn cgo_preamble(source: &str, shapes: &[Shape]) -> Vec<bool> {
-    let anchors = cgo_anchors(source);
-    let mut preamble = vec![false; shapes.len()];
-    if anchors.is_empty() {
-        return preamble;
-    }
-    let breaks: Vec<usize> = source.match_indices('\n').map(|(at, _)| at).collect();
-    let line_of = |at: usize| breaks.partition_point(|b| *b < at);
-    let joined = |previous: &Shape, next: &Shape| {
-        source
-            .get(previous.span.end..next.span.start)
-            .is_some_and(|b| b.trim().is_empty() && b.matches('\n').count() <= 1)
+/// Whether a line of a comment is a line of a code block in a doc comment, read leniently so
+/// that it holds more lines, not fewer. In Go, as `go doc` reads it: a `//` line whose text is
+/// indented by a tab or by more than one space, or a line inside a block comment that starts
+/// with a tab or two spaces. In Rust, as Markdown reads an indented code block under any
+/// common indent that `rustdoc` strips: text indented by a tab or four spaces after the
+/// marker, or after the `*` of a block comment line.
+fn code_line(line: &str, language: Language) -> bool {
+    let indented = |rest: &str, width: usize| {
+        rest.starts_with('\t') || rest.bytes().take_while(|b| *b == b' ').count() >= width
     };
-    for (at, shape) in shapes.iter().enumerate() {
-        let last = line_of(shape.span.end.saturating_sub(1).max(shape.span.start));
-        if !anchors.contains(&(last + 1)) && !anchors.contains(&last) {
-            continue;
+    let width = match language {
+        Language::Go => 2,
+        Language::Rust => 4,
+        _ => return false,
+    };
+    match line.trim_start().strip_prefix("//") {
+        Some(rest) if language == Language::Rust => {
+            indented(rest.trim_start_matches(['/', '!']), width)
         }
-        let mut first = at;
-        while first > 0 && joined(&shapes[first - 1], &shapes[first]) {
-            first -= 1;
+        Some(rest) => indented(rest, width),
+        None if line.trim_start().starts_with("/*") => false,
+        None if language == Language::Rust => {
+            let rest = line.trim_start_matches(' ');
+            indented(rest.strip_prefix('*').unwrap_or(rest), width)
         }
-        preamble[first..=at].iter_mut().for_each(|p| *p = true);
-    }
-    preamble
-}
-
-/// The zero-based lines of a Go file that a cgo preamble sits above or on: each `import` line
-/// that holds `"C"`, each line whose first token is a `"C"` spec, and the `import` line
-/// before such a spec. Block comments before the first token are skipped. A string or
-/// comment that reads the same counts too, which only holds back more comments.
-fn cgo_anchors(source: &str) -> Vec<usize> {
-    let lines: Vec<&str> = source.lines().collect();
-    let mut anchors = Vec::new();
-    for (at, line) in lines.iter().enumerate() {
-        if !line.contains("\"C\"") {
-            continue;
-        }
-        let head = past_block_comments(line);
-        if head.starts_with("import") {
-            anchors.push(at);
-            continue;
-        }
-        if !head.starts_with("\"C\"") {
-            continue;
-        }
-        anchors.push(at);
-        if let Some(open) = lines[..at]
-            .iter()
-            .rposition(|l| l.trim_start().starts_with("import"))
-        {
-            anchors.push(open);
-        }
-    }
-    anchors
-}
-
-/// `text` without the block comments, `(` and whitespace at its start.
-fn past_block_comments(mut text: &str) -> &str {
-    loop {
-        text = text.trim_start().trim_start_matches('(').trim_start();
-        match text
-            .strip_prefix("/*")
-            .and_then(|rest| rest.split_once("*/"))
-        {
-            Some((_, rest)) => text = rest,
-            None => return text,
-        }
+        None => indented(line, width),
     }
 }
 
-/// Whether a line of a Go comment starts with a directive that the toolchain reads.
-fn go_directive(line: &str) -> bool {
+/// Whether a line of a Go comment is a directive that a tool reads, read as `go/ast` reads
+/// one and wider: `//line `, `//extern `, `//export `, `//` and a lowercase name with a colon
+/// right after it (`//go:noinline`, `//lint:ignore`), a build constraint (`//go:build`,
+/// `// +build`, `//+build`), `//nolint`, a `/*line` comment and a cgo `#cgo` line.
+pub(crate) fn go_directive(line: &str) -> bool {
     let line = line.trim_start();
-    [
-        "//go:",
-        "//line ",
-        "/*line ",
-        "//export ",
-        "//extern ",
-        "// +build",
-    ]
-    .iter()
-    .any(|prefix| line.starts_with(prefix))
+    if line.starts_with("#cgo") || line.starts_with("/*line ") {
+        return true;
+    }
+    let Some(rest) = line.strip_prefix("//") else {
+        return false;
+    };
+    if ["line ", "extern ", "export ", "nolint"]
+        .iter()
+        .any(|p| rest.starts_with(p))
+        || rest.trim_start().starts_with("+build")
+    {
+        return true;
+    }
+    let name = rest
+        .bytes()
+        .take_while(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        .count();
+    name > 0
+        && rest.as_bytes().get(name) == Some(&b':')
+        && rest
+            .as_bytes()
+            .get(name + 1)
+            .is_some_and(|b| !b.is_ascii_whitespace())
+}
+
+/// The directive lines of the comments of a Go `source`, in order, for a check that a fix
+/// neither made nor changed one. Empty for another language.
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit.
+pub(crate) fn directive_lines(
+    source: &str,
+    language: Language,
+) -> Result<Vec<String>, EngineError> {
+    if language != Language::Go {
+        return Ok(Vec::new());
+    }
+    Ok(shapes(source, language)?
+        .iter()
+        .filter_map(|s| source.get(s.span.clone()))
+        .flat_map(str::lines)
+        .filter(|l| go_directive(l))
+        .map(str::to_owned)
+        .collect())
+}
+
+/// The bytes of `source` outside its comments, with each comment cut to one NUL so that two
+/// tokens that a comment separated stay apart: the code a fix must keep.
+///
+/// # Errors
+/// Returns [`EngineError::Comments`] when a limit is hit.
+pub(crate) fn code_bytes(source: &str, language: Language) -> Result<Vec<u8>, EngineError> {
+    let mut code = Vec::with_capacity(source.len());
+    let mut at = 0;
+    for shape in shapes(source, language)? {
+        code.extend_from_slice(
+            source
+                .as_bytes()
+                .get(at..shape.span.start)
+                .unwrap_or_default(),
+        );
+        code.push(0);
+        at = shape.span.end.max(at);
+    }
+    code.extend_from_slice(source.as_bytes().get(at..).unwrap_or_default());
+    Ok(code)
 }
 
 /// The `<!-- ... -->` runs of one line, as byte ranges. A run that does not close on its line

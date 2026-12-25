@@ -214,25 +214,111 @@ fn wordiness(report: &Value) -> Value {
     found[0].clone()
 }
 
-/// `--fix` rewrites a Rust or Go comment finding in the comment text and nothing else.
-#[rstest]
-#[case::rust("src/a.rs", "// We utilize it.\nfn main() {}\n")]
-#[case::go("a.go", "package a\n\n// We utilize it.\nfunc F() {}\n")]
-fn a_rust_or_go_comment_finding_is_fixed(#[case] file: &str, #[case] source: &str) {
+/// Run `lint --mode code-comments --fix --format json` on `file` holding `source` in a fresh
+/// project; return the exit code, the report and the file as `--fix` left it.
+fn fix_file(file: &str, source: &str) -> (Option<i32>, Value, String) {
     let dir = tempfile::tempdir().expect("tempdir");
     fs::write(dir.path().join("slopvac.toml"), CONFIG).expect("write config");
     let path = dir.path().join(file);
     fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
     fs::write(&path, source).expect("write source");
-    Command::new(cargo_bin!("slopvac"))
+    let out = Command::new(cargo_bin!("slopvac"))
         .env("NO_COLOR", "1")
         .env("SLOPVAC_NO_UPDATE_CHECK", "1")
         .current_dir(dir.path())
-        .args(["lint", "--mode", "code-comments", "--fix", file])
+        .args([
+            "lint",
+            "--mode",
+            "code-comments",
+            "--fix",
+            "--format",
+            "json",
+            file,
+        ])
         .output()
         .expect("run");
+    let report = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("a JSON report ({e}): {out:?}"));
     let fixed = fs::read_to_string(&path).expect("read");
-    assert_eq!(fixed, source.replace("utilize", "use"));
+    (out.status.code(), report, fixed)
+}
+
+/// The rule ids of the findings of the first document of `report`, each with whether it
+/// carries a fix, and the codes of its notices.
+fn findings_and_notices(report: &Value) -> (Vec<(String, bool)>, Vec<String>) {
+    let findings = report["documents"][0]["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .map(|f| {
+            (
+                f["rule_id"].as_str().expect("rule id").to_owned(),
+                !f["fix"].is_null(),
+            )
+        })
+        .collect();
+    let notices = report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .map(|n| n["code"].as_str().expect("code").to_owned())
+        .collect();
+    (findings, notices)
+}
+
+/// The exit code of a complete run with `report`: 0 when its gate passed, 1 when it failed.
+/// A run that exits 2 fails this.
+fn gate_code(report: &Value) -> i32 {
+    i32::from(report["summary"]["passed"] != json!(true))
+}
+
+/// `--fix` writes the fix of a listed core rule into a Rust or Go comment and changes
+/// nothing else, then reports the fixed file: the version finding is gone.
+#[rstest]
+#[case::rust("src/a.rs", "// Read the older version.\nfn main() {}\n")]
+#[case::go("a.go", "package a\n\n// Read the older version.\nfunc F() {}\n")]
+fn a_listed_core_fix_is_written_to_a_rust_or_go_comment(#[case] file: &str, #[case] source: &str) {
+    let (code, report, fixed) = fix_file(file, source);
+    assert_eq!(fixed, source.replace("older", "earlier"));
+    let (findings, notices) = findings_and_notices(&report);
+    assert!(
+        !findings
+            .iter()
+            .any(|(id, _)| id == "core:prose-craft.versions"),
+        "{findings:?}"
+    );
+    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(code, Some(gate_code(&report)), "{findings:?}");
+}
+
+/// The fix of an unlisted core rule stays out of a comment: the finding reports with no fix,
+/// the file keeps every byte, and the run is complete.
+#[rstest]
+#[case::rust("src/a.rs", "// Utilize it.\nfn main() {}\n")]
+#[case::go("a.go", "package a\n\n// Utilize it.\nfunc F() {}\n")]
+fn an_unlisted_core_fix_is_not_written(#[case] file: &str, #[case] source: &str) {
+    let (code, report, fixed) = fix_file(file, source);
+    assert_eq!(fixed, source);
+    let (findings, notices) = findings_and_notices(&report);
+    assert_eq!(findings, [("core:prose-craft.wordiness".to_owned(), false)]);
+    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(code, Some(gate_code(&report)));
+}
+
+/// A Rust file with a lone CR keeps every byte under `--fix`, and the report says why with
+/// `fix-comment-unverified`: `rustc` reads the `/*` after the CR as comment text.
+#[test]
+fn a_file_that_does_not_read_cleanly_keeps_every_byte() {
+    let source = "// note\r/*\nfn main() {}\n// */\n// Read the older version.\nfn f() {}\n";
+    let (code, report, fixed) = fix_file("src/a.rs", source);
+    assert_eq!(fixed, source);
+    let (findings, notices) = findings_and_notices(&report);
+    assert!(
+        findings.contains(&("core:prose-craft.versions".to_owned(), false)),
+        "{findings:?}"
+    );
+    assert_eq!(notices, ["fix-comment-unverified"]);
+    assert_eq!(code, Some(gate_code(&report)));
 }
 
 /// The contrast: a Markdown file with the same prose still carries a suggestion.

@@ -75,6 +75,24 @@ An integer field of a report, such as a line, a column or a count, follows the [
   the project root, stays unchanged and does not appear in `documents`. The report
   carries a `warning` notice with the refusal code, such as `fix-outside-root`, and the
   file's path, and the run exits 2.
+- In code-comments mode, `--fix` edits comment text only, in Rust, and in Go when the
+  build links the Go grammar. A comment in any other language gets no fix. A fix applies
+  only when it stays inside one run of comment text and writes no line break, `/*` or
+  `*/`. It must also leave alone inline code, code blocks (a doc test included), links,
+  Go toolchain directives and every comment before the last `"C"` in Go code, which can
+  hold a cgo preamble. Slopvac reads the fixed file again and checks that the comments
+  keep their places and shape, that the code bytes match, and that no directive is new or
+  changed. A fix that fails is dropped. When a file holds a NUL, a carriage return outside
+  a CRLF, an unclosed string or comment, or a Go syntax error, or when the checks pass
+  their budget, the file keeps every byte. `--fix` then reports one
+  `fix-comment-unverified` notice at level `info` for it. A report carries only the fixes
+  that `--fix` applies.
+- In code-comments mode, a core rule keeps its fix only when this list names it. Every
+  other core finding reports with no fix, because its replacement can change what a
+  comment says about code. A fix from a plugin pack applies.
+  <!-- comment-fix-allowlist -->
+  - `core:prose-craft.versions`
+  - `core:terms.casing`
 - `--out` with `--fix` takes the report. Slopvac still writes the fixes to the files in
   place.
 - `--out` must name a file apart from every lint input. When `--out` names a file that a
