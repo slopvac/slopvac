@@ -8,9 +8,9 @@ failure.
 from __future__ import annotations
 
 import collections
-import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -49,9 +49,14 @@ def _section(text: str, heading: str) -> list[str]:
 
 
 def _blob_sha(path: Path) -> str:
-    """Return the git blob SHA-1 of ``path``, the form ``page_revision`` uses."""
-    data = path.read_bytes()
-    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+    """Return the git blob id of ``path``, the form ``page_revision`` uses."""
+    done = subprocess.run(
+        ["git", "hash-object", "--", str(path)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return done.stdout.strip()
 
 
 def test_every_verdict_is_known(ledger: dict) -> None:
