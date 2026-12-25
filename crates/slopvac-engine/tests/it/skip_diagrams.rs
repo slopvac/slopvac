@@ -657,7 +657,8 @@ fn eval_sample(name: &str) -> String {
 
 /// The hard negatives of the eval set name every label and add a limit, a reason and a failure
 /// mode. Token overlap cannot tell that from a walk-through, so the rule reports them, as a
-/// suggestion whose message reads as an overlap signal.
+/// suggestion that quotes the paragraph. The overlap alone cannot say the text repeats the
+/// diagram, so the message asks for what the diagram cannot show only if it does.
 #[rstest]
 #[case::mermaid("mermaid-27-clean-hard-restates")]
 #[case::plantuml("plantuml-13-clean-hard-restates")]
@@ -666,18 +667,20 @@ fn prose_that_names_the_labels_and_adds_reasons_is_an_overlap_suggestion(#[case]
     let doc = diagram_engine(settings())
         .lint(&Input::markdown("a.md", &source))
         .unwrap();
-    let found: Vec<_> = doc
-        .findings
-        .iter()
-        .map(|f| (f.rule_id().as_str(), f.severity(), f.message().as_str()))
-        .collect();
+    let [finding] = doc.findings.as_slice() else {
+        panic!("{:?}", doc.findings)
+    };
     assert_eq!(
-        found,
-        [(
-            "core:diagram.prose-restates-labels",
-            Severity::Suggestion,
-            "the text names most of the labels in the diagram: check that it adds what the diagram cannot show"
-        )]
+        (finding.rule_id().as_str(), finding.severity()),
+        ("core:diagram.prose-restates-labels", Severity::Suggestion)
+    );
+    assert_eq!(
+        finding.message().as_str(),
+        format!(
+            "text restates the diagram labels: {} -- if the text only repeats the diagram, say \
+             what the diagram cannot show, such as reasons, limits, numbers and failure modes.",
+            finding.matched_text()
+        )
     );
 }
 

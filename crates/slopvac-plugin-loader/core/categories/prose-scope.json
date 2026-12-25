@@ -14,26 +14,44 @@
     {
       "id": "code-change-prose-scope",
       "name": "Keep code-change prose scoped",
-      "message": "Unrelated prose changed during a code edit is a scope defect. Keep only prose that directly explains or specifies changed code, unless the user explicitly requested the prose edit.",
+      "message": "prose scope: unrelated prose changed in a code edit widens the review and hides the change that matters. Keep only prose that explains the changed code, unless the user asked for the edit.",
+      "what": "Checks for prose changed in a code edit without a link to that edit.",
+      "why": "Unrelated prose edits in a code change widen the review and hide the change the reviewer must check.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
         "kind": "judgement",
         "question": "For every changed comment or documentation passage, does the code diff show that it directly explains or specifies the changed code? If not, did the user explicitly request that prose edit? Treat unrelated same-file comments and documentation elsewhere as defects, while correcting a stale comment that describes changed behavior."
       },
-      "fix": "Revert unrelated prose changes; retain directly related stale-comment corrections and explicitly requested prose edits.",
+      "fix": "Revert unrelated prose changes. Keep corrections of stale comments about the changed behavior, and prose edits the user asked for.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "Slopvac review contract",
         "url": "https://github.com/srobroek/slopvac",
         "note": "This judgement rule requires the code diff and user request, which only the reviewer holds. The native engine never emits findings for judgement rules."
-      }
+      },
+      "examples": [
+        {
+          "bad": "A change to the retry logic that also rewords three unrelated comments in the same file.",
+          "good": "A change to the retry logic that updates only the comment above the retry loop."
+        },
+        {
+          "bad": "A bug fix whose diff also rewrites the README introduction.",
+          "good": "A bug fix whose diff leaves the README alone."
+        },
+        {
+          "bad": "A rename of one function that also fixes typos in the docs folder.",
+          "good": "A rename of one function that updates each comment naming the old function."
+        }
+      ]
     },
     {
       "id": "rejected-alternative",
       "name": "Move the decision to an ADR, spec, or commit",
-      "message": "rejected alternative: {match} -- state what it does; the decision belongs in an ADR, spec, or commit",
+      "message": "rejected alternative: {match} -- decision history delays the behavior and goes stale. State what it does, and move the decision to a decision record, spec or commit.",
+      "what": "Flags the road not taken.",
+      "why": "The road not taken is decision history. In a doc body it delays the behavior and goes stale. A decision record, spec or commit keeps it where readers look for decisions.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -45,9 +63,21 @@
         {
           "bad": "The loader uses a lockfile rather than a resolver because resolution is slow.",
           "good": "The loader reads the lockfile."
+        },
+        {
+          "bad": "We picked TOML over YAML because YAML is ambiguous.",
+          "good": "The config file is TOML."
+        },
+        {
+          "bad": "The cache deliberately skips network calls.",
+          "good": "The cache reads only local files."
+        },
+        {
+          "bad": "The parser uses a hand-written scanner instead of a regex because regexes backtrack.",
+          "good": "The parser reads each file with a hand-written scanner."
         }
       ],
-      "fix": "Cut to the behaviour; move the decision to an ADR, a spec, or the commit that made it.",
+      "fix": "Cut to the behavior. Move the decision to a decision record, a spec, or the commit that made it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -59,7 +89,9 @@
     {
       "id": "implementation-leak",
       "name": "Move a benchmark result out of the doc",
-      "message": "implementation leak: {match} -- the reader cannot act on this; move it to the commit, ADR, or spec",
+      "message": "implementation leak: {match} -- a figure without its conditions gives the reader nothing to act on. Delete it, or move it to a benchmarks page.",
+      "what": "Flags a benchmark figure in prose.",
+      "why": "A benchmark figure without its conditions gives the reader nothing to act on and goes stale with the code.",
       "severity": "error",
       "scope": "paragraph",
       "match": {
@@ -77,6 +109,18 @@
         {
           "bad": "The in-process walk beats the subprocess by 104x, taking 0.4 ms.",
           "good": "The loader walks the parent chain in process."
+        },
+        {
+          "bad": "The scan takes 120 ms per file.",
+          "good": "The scan reads each file once."
+        },
+        {
+          "bad": "The new parser is 3x faster.",
+          "good": "The parser reads each file in a single pass."
+        },
+        {
+          "bad": "Each check spawns two subprocesses.",
+          "good": "Each check runs in the loader process."
         }
       ],
       "fix": "Delete the measurement, or move it to a benchmarks page that carries its conditions and a reproduction command.",
@@ -91,7 +135,9 @@
     {
       "id": "unrequested-reassurance",
       "name": "State the positive, or say nothing",
-      "message": "unrequested reassurance: {match} -- state what it does, or say nothing",
+      "message": "unrequested reassurance: {match} -- it answers a worry nobody raised and reads as sales copy. State what it does, or say nothing.",
+      "what": "Flags a sentence that answers a worry the reader did not raise.",
+      "why": "Reassurance such as `no configuration required` answers a worry the reader did not raise. It reads as sales copy and invites the reader to doubt the claim.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -103,9 +149,21 @@
         {
           "bad": "No configuration required -- it just works.",
           "good": "The linter reads `.slopvac.toml` when one is present."
+        },
+        {
+          "bad": "Don't worry, your data is safe.",
+          "good": "Backups run every hour and keep 30 days."
+        },
+        {
+          "bad": "No installation needed.",
+          "good": "Run `slopvac lint` from any directory."
+        },
+        {
+          "bad": "Rest assured, the upgrade keeps your settings.",
+          "good": "The upgrade keeps your config file."
         }
       ],
-      "fix": "Keep the positive statement alone, or delete the sentence -- a step that needs no setup has no setup step.",
+      "fix": "Keep the positive statement alone, or delete the sentence. If the reader has nothing to configure, leave configuration out of the page.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -117,7 +175,9 @@
     {
       "id": "epigram",
       "name": "Cut the closing flourish",
-      "message": "epigram: {match} -- the section already made this point; cut the flourish",
+      "message": "epigram: {match} -- the section already made this point. Cut the flourish.",
+      "what": "Flags a quotable flourish built on parallel sentences.",
+      "why": "A closing epigram repeats the point the section already made, in a form chosen to sound quotable.",
       "severity": "warning",
       "scope": "paragraph",
       "match": {
@@ -128,14 +188,18 @@
       "examples": [
         {
           "bad": "The gate finds tokens. The catalog finds voice.",
-          "good": "The gate matches tokens; the catalog lists voice tells."
+          "good": "The gate matches tokens, and the catalog lists voice tells."
         },
         {
           "bad": "The scripts are its tools, not yours.",
           "good": "The skill invokes the scripts."
+        },
+        {
+          "bad": "The cache is fast. The store is slow.",
+          "good": "The cache serves reads, and the store holds the full history."
         }
       ],
-      "fix": "Delete it; the paragraph or table above already carried the content.",
+      "fix": "Delete it. The paragraph or table above already carried the content.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -147,7 +211,9 @@
     {
       "id": "formulaic-subject-verb-slogan",
       "name": "Replace a paired subject-verb slogan with a title",
-      "message": "formulaic slogan: {match} -- title it with a noun phrase, or state one scoped fact",
+      "message": "formulaic slogan: {match} -- it sounds conclusive and names no topic. Title it with a noun phrase, or state one scoped fact.",
+      "what": "Flags a two-clause slogan used as a title or paragraph.",
+      "why": "A two-clause title slogan (`The Harness Reports, The Customer Decides`) sounds conclusive and states no fact. A scanning reader cannot tell what the section covers.",
       "severity": "warning",
       "scope": "paragraph",
       "match": {
@@ -162,12 +228,15 @@
         },
         {
           "bad": "The Boundary Protects, The Audit Proves",
-          "good": "The boundary rejects unsigned requests; the audit log records each rejection."
+          "good": "The boundary rejects unsigned requests. The audit log records each rejection."
         },
         {
-          "bad": "The Parser Reads, The Loader Rejects",
-          "good": "The parser reads JSON, not YAML.",
-          "note": "The rewrite is an object-level factual contrast, which is the shape this rule must never claim. The loader proves the non-match: the second half of a real contrast is a bare object, not a second determiner-led clause."
+          "bad": "The Cache Remembers, The Store Forgets",
+          "good": "Cache and store retention"
+        },
+        {
+          "bad": "The Gate Blocks, The Report Explains",
+          "good": "The gate blocks a merge, and the report lists each finding."
         }
       ],
       "fix": "Name the section with a noun phrase, or state the one fact the two clauses gesture at.",
@@ -181,7 +250,9 @@
     {
       "id": "mixed-content-types",
       "name": "Serve one reader need per page",
-      "message": "mixed content types: split the page so each page serves one reader need",
+      "message": "mixed content types: the page mixes reader needs and serves none of them well. Split it so each page serves one need.",
+      "what": "Checks for a page that mixes tutorial, how-to, reference or explanation content.",
+      "why": "A page that mixes tutorial, how-to, reference and explanation content serves none of its readers well.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -191,13 +262,15 @@
       "examples": [
         {
           "bad": "A tutorial page that has a \"How to deploy\" section with its own steps.",
-          "good": "The tutorial page ends with a link to a separate how-to page that holds the deploy steps.",
-          "note": "split: the deploy steps belong in a how-to page"
+          "good": "The tutorial page ends with a link to a separate how-to page that holds the deployment steps."
         },
         {
-          "bad": "A reference page that ends with a one-line link to the matching how-to.",
-          "good": "A reference page that ends with a one-line link to the matching how-to.",
-          "note": "preserve: a cross-link is not a second content type"
+          "bad": "A reference page with a long section explaining why the cache design works as it does.",
+          "good": "The reference page lists the cache keys and links to an explanation page that covers the design."
+        },
+        {
+          "bad": "A how-to page that opens with a two-section lesson for beginners.",
+          "good": "The how-to page opens with a link to the beginner tutorial."
         }
       ],
       "fix": "Split the page by content type and link the pages to each other.",

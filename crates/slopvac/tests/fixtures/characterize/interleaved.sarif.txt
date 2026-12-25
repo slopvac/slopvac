@@ -104,7 +104,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "first-person plural: We  -- name the artifact instead of the vendor"
+            "text": "first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact."
           },
           "ruleId": "core:prose-craft.first-person-plural",
           "ruleIndex": 0
@@ -127,7 +127,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "future tense: will  -- describe what it does now"
+            "text": "future tense: will  -- a future verb can read as a promise. Describe what it does now."
           },
           "ruleId": "core:prose-craft.future-tense",
           "ruleIndex": 1
@@ -156,7 +156,7 @@ exit: Some(2)
                 }
               ],
               "description": {
-                "text": "wordy: use 'use' instead of 'utilize'"
+                "text": "wordy: utilize -- the short word carries the same meaning. Use \"use\"."
               }
             }
           ],
@@ -177,7 +177,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "wordy: use 'use' instead of 'utilize'"
+            "text": "wordy: utilize -- the short word carries the same meaning. Use \"use\"."
           },
           "ruleId": "core:prose-craft.wordiness",
           "ruleIndex": 2
@@ -256,7 +256,7 @@ exit: Some(2)
                 }
               ],
               "description": {
-                "text": "wordy: use 'to' instead of 'in order to'"
+                "text": "wordy: in order to -- the short word carries the same meaning. Use \"to\"."
               }
             }
           ],
@@ -277,7 +277,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "wordy: use 'to' instead of 'in order to'"
+            "text": "wordy: in order to -- the short word carries the same meaning. Use \"to\"."
           },
           "ruleId": "core:prose-craft.wordiness",
           "ruleIndex": 2
@@ -379,7 +379,7 @@ exit: Some(2)
                 }
               ],
               "description": {
-                "text": "wordy: use 'to' instead of 'in order to'"
+                "text": "wordy: in order to -- the short word carries the same meaning. Use \"to\"."
               }
             }
           ],
@@ -400,7 +400,7 @@ exit: Some(2)
             }
           ],
           "message": {
-            "text": "wordy: use 'to' instead of 'in order to'"
+            "text": "wordy: in order to -- the short word carries the same meaning. Use \"to\"."
           },
           "ruleId": "core:prose-craft.wordiness",
           "ruleIndex": 2
@@ -442,7 +442,7 @@ exit: Some(2)
                 "plugin": "core"
               },
               "shortDescription": {
-                "text": "first-person plural: We  -- name the artifact instead of the vendor"
+                "text": "first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact."
               }
             },
             {
@@ -453,7 +453,7 @@ exit: Some(2)
                 "plugin": "core"
               },
               "shortDescription": {
-                "text": "future tense: will  -- describe what it does now"
+                "text": "future tense: will  -- a future verb can read as a promise. Describe what it does now."
               }
             },
             {
@@ -464,7 +464,7 @@ exit: Some(2)
                 "plugin": "core"
               },
               "shortDescription": {
-                "text": "wordy: use 'use' instead of 'utilize'"
+                "text": "wordy: utilize -- the short word carries the same meaning. Use \"use\"."
               }
             },
             {

@@ -486,24 +486,16 @@ fn core_engine() -> Engine {
 /// starts to pass must leave the list.
 const KNOWN_FAILURES: &[(&str, &str)] = &[];
 
-const METRIC: &str = "metric rule: no cases or examples, or a metric the engine does not measure";
-const STRUCTURE: &str = "structure rule: no cases or checkable examples";
+/// The checks of the known failures that fail, by rule and origin. Every other check of those
+/// rules must pass, so a new failure in a listed rule still fails the suite.
+const KNOWN_FAILING_CHECKS: &[(&str, Origin)] = &[];
+
 const VOCABULARY: &str = "vocabulary rule: no cases, and it needs a word blocklist to run";
 
 /// Core rules with no executable check, with the reason. They report `Incomplete`, so the
 /// suite lists them instead of passing them. Authoring cases (and for structure and
 /// vocabulary rules, engine support) clears an entry; the test fails if an entry is stale.
 const NO_EXECUTABLE_CHECK: &[(&str, &str)] = &[
-    (
-        "core:ai-tells-content-shape.adjective-per-noun-spray",
-        METRIC,
-    ),
-    ("core:ai-tells-formatting.em-dash-density", METRIC),
-    ("core:ai-tells-formatting.bold-spray", METRIC),
-    ("core:ai-tells-formatting.inline-header-list", METRIC),
-    ("core:ai-tells-formatting.heading-hierarchy", STRUCTURE),
-    ("core:prose-craft.sentence-length", METRIC),
-    ("core:prose-format.prose-block", METRIC),
     ("core:ste-verbs.verb-form-not-listed", VOCABULARY),
     (
         "core:ste-words.word-outside-controlled-vocabulary",
@@ -579,9 +571,9 @@ fn coverage_lists_the_shipped_metric_rules() {
 }
 
 /// Every check the runner should pass on the shipped core rules: each case, each `bad` and
-/// each `good` of a mechanical rule, less the rules listed as failing or unexecutable.
+/// each `good` of a mechanical rule, less the unexecutable rules and the known failing checks.
 fn expected_passes(set: &RuleSet) -> BTreeSet<(String, Origin)> {
-    let skipped = [names(KNOWN_FAILURES), names(NO_EXECUTABLE_CHECK)].concat();
+    let skipped = names(NO_EXECUTABLE_CHECK);
     let mut want = BTreeSet::new();
     for rule in set.rules() {
         let name = rule.id().to_string();
@@ -597,6 +589,9 @@ fn expected_passes(set: &RuleSet) -> BTreeSet<(String, Origin)> {
                 want.insert((name.clone(), Origin::ExampleGood(i)));
             }
         }
+    }
+    for (rule, origin) in KNOWN_FAILING_CHECKS {
+        want.remove(&((*rule).to_owned(), *origin));
     }
     want
 }
@@ -617,6 +612,17 @@ fn every_core_case_and_example_passes_but_the_known_failures() {
         .filter(|r| r.outcome == Outcome::Passed)
         .map(|r| (r.rule.to_string(), r.origin))
         .collect();
+    let failed: BTreeSet<(String, Origin)> = report
+        .results
+        .iter()
+        .filter(|r| matches!(r.outcome, Outcome::Failed(_)))
+        .map(|r| (r.rule.to_string(), r.origin))
+        .collect();
+    let known: BTreeSet<(String, Origin)> = KNOWN_FAILING_CHECKS
+        .iter()
+        .map(|(rule, origin)| ((*rule).to_owned(), *origin))
+        .collect();
+    assert_eq!(failed, known, "{report}");
     let want = expected_passes(&set);
     let missing: Vec<_> = want.difference(&passed).collect();
     let extra: Vec<_> = passed.difference(&want).collect();

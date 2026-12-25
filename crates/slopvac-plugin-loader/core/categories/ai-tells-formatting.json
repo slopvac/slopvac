@@ -14,7 +14,9 @@
     {
       "id": "em-dash-density",
       "name": "Keep only the em dashes that mark a real aside",
-      "message": "dash density: {match} dashes per 1000 words -- most become commas, colons, or two sentences",
+      "message": "dash density: {match} dashes per 1000 words -- each dash hides a boundary or a relation. Keep the real asides, and give the rest the punctuation they need.",
+      "what": "Flags a document with more than 6 dashes per 1,000 words.",
+      "why": "Heavy dash use is a measured trait of generated prose, and each dash replaces a sentence boundary or a clause relation the reader needs. The count includes `--`, because swapping the glyph keeps the habit.",
       "severity": "warning",
       "scope": "document",
       "match": {
@@ -23,19 +25,39 @@
         "threshold": 6,
         "comparison": "gt"
       },
-      "fix": "Convert each dash that is not marking a real aside into a comma, a colon, or two sentences. Every em or en dash is also flagged by `prose-format.no-unicode-dash`, on by default.",
+      "fix": "Keep a dash only where it marks a real aside. Give each other dash the punctuation it needs: a comma, a colon, parentheses or a full stop.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — formatting.md (\"Em-dash density\", \"Hyphen-swap\")",
         "url": "https://techcrunch.com/2025/11/14/openai-says-its-fixed-chatgpts-em-dash-problem/",
         "note": "The catalog's tell is DENSITY, not presence, and this is the metric form of it. Deliberately counts the ASCII `--` form as well as U+2014/U+2013, which is what makes it usable in a repo whose house style writes `--`: the catalog's \"Hyphen-swap\" row says a find-and-replace on a tell is still the tell, and the measured `--`-to-dash ratio in the source corpus is 6,743 to 2,124. Threshold 6 per 1000 words is INFERRED from the catalog's \"several dramatic pivots per page\" and is NOT measured -- calibrate before enforcing outside strict. prose-format.no-unicode-dash bans the Unicode characters outright and is the presence rule; this is the density rule, and they are complements. https://github.com/srobroek/slopvac/blob/18c37dcaf2d11ef43ab9cf4610cae0664e2644af/packages/slopvac-lint/docs/exclusions.md records why upstream ai-tells.EmDashUsage is disabled."
-      }
+      },
+      "examples": [
+        {
+          "bad": "The loader -- which is fast -- reads the lockfile.",
+          "good": "The fast loader reads the lockfile."
+        },
+        {
+          "bad": "One rule matters -- the cap.",
+          "good": "One rule matters: the cap."
+        },
+        {
+          "bad": "It retries -- then it fails -- then it logs.",
+          "good": "It retries, fails and logs the failure."
+        },
+        {
+          "bad": "The config needs one key -- timeout -- to start.",
+          "good": "The config needs one key to start (timeout)."
+        }
+      ]
     },
     {
       "id": "title-case-heading",
       "name": "Use sentence case in headings",
-      "message": "title-case heading: {match} -- use sentence case unless house style says otherwise",
+      "message": "title-case heading: {match} -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise.",
+      "what": "Flags a heading written in title case.",
+      "why": "Headings in mixed casing make the page look unedited. Sentence case also keeps proper nouns visible, because they are the only capitalized words.",
       "severity": "warning",
       "scope": "heading",
       "match": {
@@ -52,32 +74,16 @@
           "good": "Install the plugin from source"
         },
         {
-          "bad": "Getting Started",
-          "good": "Getting started"
+          "bad": "Quick Start Guide",
+          "good": "Quick start guide"
         },
         {
-          "bad": "Table of Contents",
-          "good": "Table of contents"
+          "bad": "Configure The GitHub Integration",
+          "good": "Configure the GitHub integration"
         },
         {
-          "bad": "Step 1: Check Replication Lag",
-          "good": "Step 1: check replication lag"
-        },
-        {
-          "good": "Installation",
-          "bad": "Quick Start Guide"
-        },
-        {
-          "good": "Using the `--json` flag",
-          "bad": "Using The JSON Flag"
-        },
-        {
-          "good": "Use the TypeScript SDK",
-          "bad": "Configure The Server"
-        },
-        {
-          "good": "Implement EventLog",
-          "bad": "Configure Brave Search"
+          "bad": "Check Replication Lag",
+          "good": "Check replication lag"
         }
       ],
       "fix": "Lower-case every word but the first and any proper noun.",
@@ -97,7 +103,9 @@
     {
       "id": "bold-spray",
       "name": "Bold at most the first definitional use",
-      "message": "bold spray: {match} bold spans per 1000 words -- bold at most first definitional use",
+      "message": "bold spray: {match} bold spans per 1000 words -- when much is bold nothing stands out. Bold only the first definitional use.",
+      "what": "Flags a document with more than 20 bold spans per 1,000 words.",
+      "why": "When many spans are bold, none stands out, and the reader loses the one definition or warning that mattered. Human prose measured 2.64 bold spans per 1,000 words against 6.32 in model prose.",
       "severity": "warning",
       "scope": "document",
       "match": {
@@ -112,12 +120,32 @@
       "citation": {
         "source": "AI tells catalog — formatting.md (\"Bold spray\")",
         "note": "Density metric, matching the catalog's shape (\"every occurrence of chosen terms bolded\"). Threshold 20 per 1000 words was set in the 2026-09-12 audit: measured bold density was 2.64 per 1000 words on pre-2022 human prose, 6.32 on unguided model prose; the earlier threshold of 10 fired on 2 of 11 human documents, 20 on none while still catching 2 of 17 model documents. The catalog's \"key takeaway\" styling half is heading content, not bold density."
-      }
+      },
+      "examples": [
+        {
+          "bad": "**Important:** **always** run the **migration** first.",
+          "good": "Run the migration first."
+        },
+        {
+          "bad": "The **loader** reads the **lockfile**, then the **manifest**, then the **cache**.",
+          "good": "The loader reads the lockfile, then the manifest, then the cache."
+        },
+        {
+          "bad": "A **cache** holds **resolved** paths and **hashed** keys.",
+          "good": "A **cache** holds resolved paths and hashed keys. The loader fills it on the first run and reads it on every later run, so a second build skips the network. Delete the cache folder to force a fresh fetch, for example after you change the registry URL or the lockfile. The cache keeps no secrets, so users on one machine can share it."
+        },
+        {
+          "bad": "**Warning:** this **deletes** all **data**.",
+          "good": "**Warning:** this deletes all data. The command removes the database, the uploaded files and the search index, and it does not ask again before it starts. Take a backup first and check that you can restore it on a second machine. Run the command only on a test system or on a system you plan to rebuild from scratch."
+        }
+      ]
     },
     {
       "id": "inline-header-list",
       "name": "Convert a repeated bold-colon bullet run to prose or a table",
-      "message": "inline-header list: {match} consecutive bold-colon bullets -- prose, or a table with real columns",
+      "message": "inline-header list: {match} consecutive bold-colon bullets -- structure on the surface, sentences underneath. Write prose, or a table with real columns.",
+      "what": "Flags a run of four or more bold-colon bullets.",
+      "why": "A run of bold-colon bullets gives prose the look of structure. The reader scans for columns that are absent and gets sentences in a list.",
       "severity": "warning",
       "scope": "document",
       "match": {
@@ -126,36 +154,68 @@
         "threshold": 4,
         "comparison": "gte"
       },
-      "fix": "Rewrite as prose, or as a table when there are real columns.",
+      "fix": "Rewrite as prose when the bullets are sentences. Use a table when the items share real columns, and a numbered list for steps.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — formatting.md (\"Inline-header list\")",
         "note": "This is the mechanizable SHAPE half of two catalog entries: the retired formatting.md's \"Inline-header list\" and the retired structure.md's \"Bold-lead-in bullet symmetry\". The content half -- whether the bullets carry distinct substance -- is ai-tells-structure.tricolon-abuse-remainder, and the document-level framing judgement is ai-tells-register.over-formatting-reflex. Threshold 4 is INFERRED from the structure catalog's \"x 6\" illustration; calibrate."
-      }
+      },
+      "examples": [
+        {
+          "bad": "- **Speed:** fast.\n- **Safety:** safe.\n- **Scale:** scales.\n- **Cost:** low.",
+          "good": "The service answers each request from the nearest region, tolerates one replica failure and costs $12 a month."
+        },
+        {
+          "bad": "- **us-east:** a.example.com\n- **us-west:** b.example.com\n- **eu-west:** c.example.com\n- **ap-south:** d.example.com",
+          "good": "| Region | Endpoint |\n|---|---|\n| us-east | a.example.com |\n| us-west | b.example.com |\n| eu-west | c.example.com |\n| ap-south | d.example.com |"
+        },
+        {
+          "bad": "- **Step 1:** install\n- **Step 2:** configure\n- **Step 3:** run\n- **Step 4:** verify",
+          "good": "1. Install the package.\n2. Edit the config file.\n3. Run the loader.\n4. Check the exit code."
+        }
+      ]
     },
     {
       "id": "heading-hierarchy",
       "name": "Fix a skipped heading level",
-      "message": "heading hierarchy: {match} -- fix the level; delete the rule before it",
+      "message": "heading hierarchy: {match} -- a skipped level breaks screen readers and the table of contents. Use the next level down.",
+      "what": "Flags a skipped heading level.",
+      "why": "A skipped heading level breaks screen-reader navigation and table-of-contents generators.",
       "severity": "warning",
       "scope": "document",
       "match": {
         "kind": "structure",
         "check": "heading-hierarchy"
       },
-      "fix": "Use the next level down, and delete any horizontal rule immediately before a heading.",
+      "fix": "Use the next level down.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
         "source": "AI tells catalog — formatting.md (\"Skipped heading levels; horizontal rules before headings\")",
         "note": "kind=structure, because the check is block-level shape over the heading sequence, not a regex over text: it needs the previous heading's level. Two defects in one rule, matching the catalog row -- an H2 followed by an H4, and a horizontal rule immediately preceding a heading. Enforced at every tier: a skipped level breaks screen-reader navigation and every TOC generator, which makes it an accessibility defect rather than a register preference. No existing Vale rule covers it, ours or upstream."
-      }
+      },
+      "examples": [
+        {
+          "bad": "## Install\n#### Options",
+          "good": "## Install\n### Options"
+        },
+        {
+          "bad": "# Title\n### First section",
+          "good": "# Title\n## First section"
+        },
+        {
+          "bad": "## Setup\n## Config\n#### Keys",
+          "good": "## Setup\n## Config\n### Keys"
+        }
+      ]
     },
     {
       "id": "table-wrapping-one-sentence",
       "name": "Unwrap a table that holds one sentence",
-      "message": "table wrapping prose: unwrap it",
+      "message": "table wrapping prose: the table adds markup and no columns. Unwrap it into the sentence it holds.",
+      "what": "Checks for a table that holds one sentence.",
+      "why": "A table that holds one sentence adds markup and no columns. The reader gets less than a plain sentence gives.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -166,6 +226,14 @@
         {
           "bad": "| Note |\n|---|\n| The loader reads the lockfile. |",
           "good": "The loader reads the lockfile."
+        },
+        {
+          "bad": "| Warning |\n|---|\n| The upgrade deletes the old index. |",
+          "good": "Warning: the upgrade deletes the old index."
+        },
+        {
+          "bad": "| Notes |\n|---|\n| The loader reads the lockfile first. |\n| It then reads the manifest. |",
+          "good": "The loader reads the lockfile first. It then reads the manifest."
         }
       ],
       "fix": "Unwrap the table into the sentence it holds.",
@@ -179,7 +247,9 @@
     {
       "id": "italicised-copula",
       "name": "Delete manufactured emphasis",
-      "message": "italicised copula: {match} -- delete the emphasis; let word order carry the contrast",
+      "message": "italicised copula: {match} -- the stress implies a contrast the text never states. Delete it, or state the contrast.",
+      "what": "Flags an italic copula or helper verb used for stress.",
+      "why": "Italic `is` or `are` stresses a contrast the text never states. The reader is told something matters and not why.",
       "severity": "warning",
       "scope": "raw",
       "match": {
@@ -191,9 +261,21 @@
         {
           "bad": "The loader *is* the cache.",
           "good": "The loader caches every resolved path."
+        },
+        {
+          "bad": "The cache *does* work offline.",
+          "good": "The cache works offline."
+        },
+        {
+          "bad": "Tokens *are* rotated.",
+          "good": "Tokens rotate every 24 hours."
+        },
+        {
+          "bad": "The loader does *not* write the cache.",
+          "good": "The loader reads the cache and never writes it."
         }
       ],
-      "fix": "Delete the emphasis; rewrite so word order carries the contrast if it is real.",
+      "fix": "Delete the emphasis. If the contrast is real, state it in words.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -204,7 +286,9 @@
     {
       "id": "cross-reference-signposting",
       "name": "Delete the cross-reference signpost",
-      "message": "cross-reference signposting: {match} -- delete it; a doc with a TOC is not read linearly",
+      "message": "cross-reference signposting: {match} -- a document with a table of contents is not read in order. Delete it, or link the named section.",
+      "what": "Flags a phrase that points at other text in the document.",
+      "why": "A document with a table of contents is not read in order, so `as mentioned above` points at text the reader may not have seen.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -226,6 +310,18 @@
         {
           "bad": "As mentioned above, the loader caches.",
           "good": "The loader caches every resolved path."
+        },
+        {
+          "bad": "Recall that the cache key includes the manifest hash.",
+          "good": "The cache key includes the manifest hash."
+        },
+        {
+          "bad": "As we'll see, the retry limit matters.",
+          "good": "[Retries](#retries) covers the retry limit."
+        },
+        {
+          "bad": "We saw earlier that the gate reads one file.",
+          "good": "The gate reads one file."
         }
       ],
       "fix": "Delete the signpost, or link the named section.",
@@ -239,7 +335,9 @@
     {
       "id": "emoji-list-markers",
       "name": "Delete emoji used as list markers",
-      "message": "emoji list marker: {match} -- delete it; the list marker carries the structure",
+      "message": "emoji list marker: {match} -- the list marker already carries the structure, and a screen reader reads the emoji name aloud. Delete the emoji.",
+      "what": "Flags an emoji directly after a list marker.",
+      "why": "An emoji before a list item adds decoration, and a screen reader reads its name aloud.",
       "severity": "warning",
       "scope": "raw",
       "match": {
@@ -253,11 +351,19 @@
           "good": "- Install the plugin"
         },
         {
-          "good": "🚀 Install the plugin",
-          "bad": "* 📦 Install the plugin"
+          "bad": "* 📦 Install the plugin",
+          "good": "* Install the plugin"
+        },
+        {
+          "bad": "+ ⚠️ Review the changes first",
+          "good": "+ Review the changes first"
+        },
+        {
+          "bad": "- ✅ The lockfile is current",
+          "good": "- The lockfile is current"
         }
       ],
-      "fix": "Delete the emoji; use a plain list marker.",
+      "fix": "Delete the emoji and use a plain list marker.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {

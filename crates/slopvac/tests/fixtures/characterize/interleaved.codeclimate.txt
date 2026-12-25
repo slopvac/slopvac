@@ -7,8 +7,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "core:prose-craft.first-person-plural",
-    "description": "first-person plural: We  -- name the artifact instead of the vendor",
-    "fingerprint": "985d6250b5be1a50",
+    "description": "first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.",
+    "fingerprint": "19e06acc2140a966",
     "location": {
       "lines": {
         "begin": 1,
@@ -24,8 +24,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "core:prose-craft.future-tense",
-    "description": "future tense: will  -- describe what it does now",
-    "fingerprint": "e0a25e7722a1e3b2",
+    "description": "future tense: will  -- a future verb can read as a promise. Describe what it does now.",
+    "fingerprint": "dc6b07cd804670b1",
     "location": {
       "lines": {
         "begin": 1,
@@ -41,8 +41,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "core:prose-craft.wordiness",
-    "description": "wordy: use 'use' instead of 'utilize'",
-    "fingerprint": "3762a52abe41e067",
+    "description": "wordy: utilize -- the short word carries the same meaning. Use \"use\".",
+    "fingerprint": "8d02d70aa5494420",
     "location": {
       "lines": {
         "begin": 1,
@@ -75,8 +75,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "core:prose-craft.wordiness",
-    "description": "wordy: use 'to' instead of 'in order to'",
-    "fingerprint": "7bebb61d6711bdc2",
+    "description": "wordy: in order to -- the short word carries the same meaning. Use \"to\".",
+    "fingerprint": "a985280c37a2f0df",
     "location": {
       "lines": {
         "begin": 1,
@@ -126,8 +126,8 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "core:prose-craft.wordiness",
-    "description": "wordy: use 'to' instead of 'in order to'",
-    "fingerprint": "66719ec52636dd21",
+    "description": "wordy: in order to -- the short word carries the same meaning. Use \"to\".",
+    "fingerprint": "373ffefa0178a708",
     "location": {
       "lines": {
         "begin": 1,

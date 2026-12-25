@@ -13,7 +13,11 @@ deterministic:
    it takes the text that adds the most uncovered pairs, the lower index on a tie.
 2. Every corpus text with U+0130 (İ) or U+0131 (ı) is added, because the two characters
    fold differently across regex engines (`divergences.md`).
-3. A `tokens` rule can declare a token that no corpus text matches. Each such token gets one
+3. Every corpus text in which a combining mark (Unicode category M) follows a letter is added,
+   because the mark is its own code point and the byte conversion of a span next to it is a
+   boundary case (`docs/contract/positions.md`). The greedy cover alone keeps such a text
+   only while some rule pair needs it.
+4. A `tokens` rule can declare a token that no corpus text matches. Each such token gets one
    probe text, `Probe: <token>.`, so a dropped token changes the snapshot. A corpus text
    covers a token only when one of the rule's matched forms equals it under simple
    lowercasing (`str.lower`), not full case folding: PCRE2's caseless matching does not
@@ -31,6 +35,7 @@ from __future__ import annotations
 
 import json
 import sys
+import unicodedata
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -64,6 +69,7 @@ def derive() -> tuple[list[str], int, list[tuple[str, str, bool]]]:
         chosen.add(best)
         uncovered -= by_text[best]
     chosen |= {i for i, t in enumerate(texts) if "\u0130" in t or "\u0131" in t}
+    chosen |= {i for i, t in enumerate(texts) if _mark_after_letter(t)}
     probes: list[str] = []
     declared: list[tuple[str, str, bool]] = []
     for path in sorted(CORE.glob("*.json")):
@@ -80,6 +86,14 @@ def derive() -> tuple[list[str], int, list[tuple[str, str, bool]]]:
                     probes.append(f"Probe: {token}.")
     cover = [texts[i] for i in sorted(chosen)] + list(dict.fromkeys(probes))
     return cover, len(chosen), declared
+
+
+def _mark_after_letter(text: str) -> bool:
+    """Whether a combining mark follows a letter somewhere in ``text``."""
+    return any(
+        unicodedata.category(mark).startswith("M") and unicodedata.category(base).startswith("L")
+        for base, mark in zip(text, text[1:])
+    )
 
 
 def uncovered_tokens(cover: list[str], declared: list[tuple[str, str, bool]]) -> list[str]:

@@ -1,14 +1,14 @@
 args: lint --format github zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
 exit: Some(2)
 --- stdout
-::warning file=ok.md,line=1,col=1,title=core%3Aprose-craft.first-person-plural::first-person plural: We  -- name the artifact instead of the vendor
-::warning file=ok.md,line=1,col=4,title=core%3Aprose-craft.future-tense::future tense: will  -- describe what it does now
-::warning file=ok.md,line=1,col=9,title=core%3Aprose-craft.wordiness::wordy: use 'use' instead of 'utilize'
+::warning file=ok.md,line=1,col=1,title=core%3Aprose-craft.first-person-plural::first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.
+::warning file=ok.md,line=1,col=4,title=core%3Aprose-craft.future-tense::future tense: will  -- a future verb can read as a promise. Describe what it does now.
+::warning file=ok.md,line=1,col=9,title=core%3Aprose-craft.wordiness::wordy: utilize -- the short word carries the same meaning. Use "use".
 ::warning file=ok.md,line=1,col=33,title=core%3Aorwell.compound-preposition::compound preposition: use "to" for "in order to" -- the extra words add length and no meaning
-::warning file=ok.md,line=1,col=33,title=core%3Aprose-craft.wordiness::wordy: use 'to' instead of 'in order to'
+::warning file=ok.md,line=1,col=33,title=core%3Aprose-craft.wordiness::wordy: in order to -- the short word carries the same meaning. Use "to".
 ::error file=ok.md,line=1,col=45,title=core%3Aprose-inflation.slop-lexicon::slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 ::warning file=dir/a.md,line=1,col=13,title=core%3Aorwell.compound-preposition::compound preposition: use "to" for "in order to" -- the extra words add length and no meaning
-::warning file=dir/a.md,line=1,col=13,title=core%3Aprose-craft.wordiness::wordy: use 'to' instead of 'in order to'
+::warning file=dir/a.md,line=1,col=13,title=core%3Aprose-craft.wordiness::wordy: in order to -- the short word carries the same meaning. Use "to".
 ::error file=dir/a.md,line=1,col=25,title=core%3Aprose-inflation.slop-lexicon::slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
 --- stderr
 error[input-unsupported]: n.xyz: not a file kind this run lints

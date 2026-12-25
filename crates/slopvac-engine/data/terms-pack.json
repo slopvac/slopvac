@@ -9,7 +9,9 @@
     {
       "id": "casing",
       "name": "Spell a term the way its owner does",
-      "message": "\"{match}\" is not the canonical spelling: write \"{replacement}\".",
+      "message": "\"{match}\" is not the canonical spelling -- a variant breaks search and suggests a second thing. Write \"{replacement}\".",
+      "what": "Flags a term spelled differently from the way its owner writes it.",
+      "why": "A product name with a second spelling makes the reader ask whether a second product exists, and a search for one spelling misses the other.",
       "severity": "warning",
       "scope": "prose",
       "exclude_blocks": ["code", "front-matter"],
@@ -23,6 +25,10 @@
         {
           "bad": "The Javascript runtime starts first.",
           "good": "The JavaScript runtime starts first."
+        },
+        {
+          "bad": "Install it with NPM.",
+          "good": "Install it with npm."
         }
       ],
       "fix": "Use the canonical spelling from the terms list. Declare a variant for a spelling the project accepts.",

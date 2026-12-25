@@ -233,7 +233,7 @@ FIX_OVERRIDES = {
     ),
     "prose-agency.unattributed-recommendation": (
         "Name the recommender, or drop the frame and give the instruction.",
-        "Name the recommender, or drop the frame and say what to do.",
+        "Drop the frame and state the step, or name the recommender.",
     ),
     "ste-descriptive.information-not-gradual": (
         "Split the paragraph so each sentence adds one idea in reading order.",
@@ -634,6 +634,238 @@ FIX_OVERRIDES = {
     "ai-tells-agentic.formulaic-universal-heading": (
         "Name the section with a noun phrase, or scope the claim and state it as a sentence.",
         "Name the section with a noun phrase for its topic, or scope the claim and state it as a sentence.",
+    ),
+    "prose-format.no-unicode-dash": (
+        "Replace with `--`, a comma, a colon, or two sentences. For a range, write \"to\".",
+        "Pick the punctuation the sentence needs: `--` in this house style, a comma, a colon, a full stop, or `to` for a range.",
+    ),
+    "prose-format.emoji-heading": (
+        "Delete the emoji; the heading text carries the meaning.",
+        "Delete the emoji. The heading text carries the meaning.",
+    ),
+    "prose-format.prose-block": (
+        "Split the paragraph, or turn the enumeration into a list or a table.",
+        "Pull the series out into a list or a table. If the paragraph holds one argument, split it where the argument turns.",
+    ),
+    "prose-inclusive.exclusive": (
+        "Use the settled replacement.",
+        "Use the settled replacement. An identifier such as a branch name or an API field stays as written.",
+    ),
+    "prose-agency.false-agency": (
+        "Name the human, or use \"you\" and put the reader in the seat.",
+        "Name the person or team who acted, or address the reader as `you` when the reader acts.",
+    ),
+    "prose-agency.anthropomorphism": (
+        "Replace the cognition verb with the mechanism -- matches, requires, selects, branches.",
+        "Replace the cognition verb with the mechanism: matches, requires, selects, branches.",
+    ),
+    "prose-agency.narrator-distance": (
+        "Name the actor, or address the reader directly with a concrete action.",
+        "Name the actor, or address the reader directly with the concrete action or condition.",
+    ),
+    "ai-tells-content-shape.fabricated-citations-core": (
+        "Strip the tracking parameters from the URL.",
+        "Open the reference and confirm it supports the claim, then strip the tracking parameters from the URL.",
+    ),
+    "ai-tells-content-shape.fabricated-citations-remainder": (
+        "Fetch each reference, or delete the claim that rests on it.",
+        "Fetch each reference and confirm it says what the sentence claims. Delete the claim if the source cannot be found.",
+    ),
+    "ai-tells-content-shape.fake-specificity": (
+        "Give the count, or delete the quantifier.",
+        "Give the count, list the items, or delete the quantifier.",
+    ),
+    "ai-tells-content-shape.vaporware-description": (
+        "For current artifacts, delete an unsupported claim or keep only the documented opt-in behavior. For change, history, decisions, plans, and specifications, label the status and date or target explicitly instead of disguising it as current behavior.",
+        "For a current artifact, delete the unsupported claim and keep the documented behavior. For a change note, plan or spec, label the status and the date or target.",
+    ),
+    "ai-tells-content-shape.adjective-per-noun-spray": (
+        "Keep adjectives that change what the reader does; cut decoration.",
+        "Keep adjectives that change what the reader does. Cut decoration.",
+    ),
+    "ai-tells-content-shape.one-point-dilution": (
+        "Delete each restatement after the first unless it carries a distinct required fact or purpose.",
+        "Keep the clearest statement and delete each restatement after it, unless one carries a distinct required fact.",
+    ),
+    "ai-tells-content-shape.padded-symmetry": (
+        "Delete the padding and let the section be short.",
+        "Delete the padding. A section of one or two sentences is fine.",
+    ),
+    "ai-tells-content-shape.superficial-ing-analysis": (
+        "State the claim as its own sentence, or delete the clause.",
+        "If the clause hides a fact, state the fact. If it does not, delete the clause.",
+    ),
+    "ai-tells-content-shape.durable-vocabulary-habits": (
+        "Replace with the concrete verb or noun.",
+        "Replace it with the concrete verb or noun.",
+    ),
+    "ai-tells-content-shape.textbook-connector-runs": (
+        "Delete the connectors; if the relation is real, rewrite so the sentences carry it.",
+        "Delete the connectors. If a real relation exists, name it with because, so, then or but.",
+    ),
+    "ai-tells-content-shape.over-writing-remainder": (
+        "Cut to the behavior; move decision history to an ADR, spec, commit, or change record.",
+        "Cut the passage to the behavior. Move decision history to a decision record, spec, commit or change note.",
+    ),
+    "ai-tells-content-shape.unasked-for-rationale": (
+        "Delete the rationale and keep the behavior, or move the reason to the appropriate decision or change record.",
+        "Delete the rationale and keep the behavior, or move the reason to the decision or change record.",
+    ),
+    "ai-tells-formatting.em-dash-density": (
+        "Convert each dash that is not marking a real aside into a comma, a colon, or two sentences. Every em or en dash is also flagged by `prose-format.no-unicode-dash`, on by default.",
+        "Keep a dash only where it marks a real aside. Give each other dash the punctuation it needs: a comma, a colon, parentheses or a full stop.",
+    ),
+    "ai-tells-formatting.inline-header-list": (
+        "Rewrite as prose, or as a table when there are real columns.",
+        "Rewrite as prose when the bullets are sentences. Use a table when the items share real columns, and a numbered list for steps.",
+    ),
+    "ai-tells-formatting.heading-hierarchy": (
+        "Use the next level down, and delete any horizontal rule immediately before a heading.",
+        "Use the next level down.",
+    ),
+    "ai-tells-formatting.italicised-copula": (
+        "Delete the emphasis; rewrite so word order carries the contrast if it is real.",
+        "Delete the emphasis. If the contrast is real, state it in words.",
+    ),
+    "ai-tells-formatting.emoji-list-markers": (
+        "Delete the emoji; use a plain list marker.",
+        "Delete the emoji and use a plain list marker.",
+    ),
+    "prose-craft.ambiguity": (
+        "State the reading you meant -- \"a and b\", \"a or b\", or \"a, b, or both\".",
+        "State the reading you meant: \"a and b\", \"a or b\", or \"a, b, or both\".",
+    ),
+    "prose-craft.articles": (
+        "Use the article the initialism's spoken form takes.",
+        "Use the article that the initialism's spoken form takes.",
+    ),
+    "prose-craft.command-prompt": (
+        "Show the command alone; name the shell in the fence's language tag if it matters.",
+        "Show the command alone. Name the shell in the fence's language tag if it matters.",
+    ),
+    "prose-craft.dead-opener": (
+        "Move the real subject into the subject slot.",
+        "Move the real subject into the subject slot and delete the opener.",
+    ),
+    "prose-craft.directional-ref": (
+        "Name or link the target section, table, or element.",
+        "Name or link the target section, table or element.",
+    ),
+    "prose-craft.first-person-plural": (
+        "Put the artifact in the subject slot.",
+        "Put the artifact in the subject slot. In a commit, a decision record or CONTRIBUTING, `we` is correct voice.",
+    ),
+    "prose-craft.future-tense": (
+        "Put the verb in the present tense.",
+        "Put the verb in the present tense. If the behavior does not exist yet, move it to the roadmap with its target.",
+    ),
+    "prose-craft.gerund-heading": (
+        "Rewrite the heading in the imperative.",
+        "Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.",
+    ),
+    "prose-craft.latinisms": (
+        "Write the English phrase.",
+        "Write the English phrase. For `etc.`, finish the list or delete the tail.",
+    ),
+    "prose-craft.negative-requirement": (
+        "Invert the sentence to state the requirement.",
+        "Invert the sentence to state the requirement. A spec may state a constraint negatively on purpose.",
+    ),
+    "prose-craft.ordinals": (
+        "Use \"first\", or drop the ordinal and let the list marker carry it.",
+        "Use `first`, or drop the ordinal and let a numbered list carry the order.",
+    ),
+    "prose-craft.sentence-length": (
+        "Split the sentence, or turn the enumeration into a list.",
+        "Find what makes the sentence long. A series becomes a list, a second idea gets its own sentence, and a parenthetical aside may go.",
+    ),
+    "prose-craft.spacing": (
+        "Use exactly one space.",
+        "Use exactly one space after the period.",
+    ),
+    "prose-craft.versions": (
+        "Use \"and later\" or \"and earlier\".",
+        "Use `and later` or `and earlier`.",
+    ),
+    "prose-craft.wordiness": (
+        "Substitute the short word.",
+        "Use the short word.",
+    ),
+    "prose-scope.code-change-prose-scope": (
+        "Revert unrelated prose changes; retain directly related stale-comment corrections and explicitly requested prose edits.",
+        "Revert unrelated prose changes. Keep corrections of stale comments about the changed behavior, and prose edits the user asked for.",
+    ),
+    "prose-scope.rejected-alternative": (
+        "Cut to the behaviour; move the decision to an ADR, a spec, or the commit that made it.",
+        "Cut to the behavior. Move the decision to a decision record, a spec, or the commit that made it.",
+    ),
+    "prose-scope.unrequested-reassurance": (
+        "Keep the positive statement alone, or delete the sentence -- a step that needs no setup has no setup step.",
+        "Keep the positive statement alone, or delete the sentence. If the reader has nothing to configure, leave configuration out of the page.",
+    ),
+    "prose-scope.epigram": (
+        "Delete it; the paragraph or table above already carried the content.",
+        "Delete it. The paragraph or table above already carried the content.",
+    ),
+    "ai-tells-register.hedged-symmetry": (
+        "Delete the invented counter-claim and state the position the evidence supports.",
+        "Delete the invented counter-claim and state the position the evidence supports. A real trade-off with a named cost stays.",
+    ),
+    "ai-tells-register.figurative-verb-verdict-core": (
+        "State the judgement as a claim, with the observation that supports it.",
+        "State the judgment as a claim, with the observation that supports it.",
+    ),
+    "ai-tells-register.figurative-verb-verdict-remainder": (
+        "Replace the metaphor with the observation and the judgement it supports.",
+        "Replace the metaphor with the observation and the judgment it supports.",
+    ),
+    "ai-tells-register.false-agency-remainder": (
+        "Name the human. Where no specific person fits, use \"you\" and put the reader in the seat.",
+        "Name the human. Where no specific person fits, use `you` and put the reader in the seat. A component that acts, such as a parser, stays.",
+    ),
+    "ai-tells-register.disclaimed-claim-core": (
+        "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+        "Name the check and its result, such as `This branch does not test X`, or delete the sentence.",
+    ),
+    "ai-tells-register.disclaimed-claim-remainder": (
+        "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+        "Name the check and its result, such as `This branch does not test X`, or delete the sentence. A component contract stays.",
+    ),
+    "prose-discipline.phrasal-verb": (
+        "Replace with the plain verb the list names.",
+        "Replace it with the plain verb the list names. Names of real operations such as `set up` and `log in` stay.",
+    ),
+    "prose-discipline.hedged-hedge": (
+        "Delete the hedging verbs and the quantifier, then name what actually changes.",
+        "Delete the hedging verbs and the quantifier, then name what changes.",
+    ),
+    "prose-discipline.bare-quantifier-with-figure-available": (
+        "Replace the quantifier with the figure. Where the set is genuinely unmeasured, say so and name why.",
+        "Replace the quantifier with the figure or the list. Where the set is unmeasured, say so and why.",
+    ),
+    "prose-discipline.no-longer-change-remainder": (
+        "State the current behaviour; move the delta to a changelog or release note.",
+        "State the current behavior. Move the delta to a changelog or release note. Runtime state such as `the run is no longer live` stays.",
+    ),
+    "docs-discipline.status-language": (
+        "Delete the passage, or state the behaviour the code has now.",
+        "Delete the passage, or state the behavior the code has now. A plan belongs in a roadmap or a change note with its target.",
+    ),
+    "docs-discipline.history-narration": (
+        "Delete the delta; a changelog or release note carries it.",
+        "Delete the delta. A changelog or release note carries it.",
+    ),
+    "docs-discipline.no-longer-change": (
+        "State the current behaviour; a changelog or release note carries the delta.",
+        "State the current behavior. A changelog or release note carries the delta.",
+    ),
+    "docs-discipline.internal-refs": (
+        "State the behaviour; drop the pointer to internal process.",
+        "State the behavior and drop the pointer to internal process.",
+    ),
+    "docs-discipline.history-internal-reference": (
+        "State the behaviour. Move the commit, PR or ticket pointer to the change note or the tracker.",
+        "State the behavior. Move the commit, PR or ticket pointer to the change note or the tracker.",
     ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;

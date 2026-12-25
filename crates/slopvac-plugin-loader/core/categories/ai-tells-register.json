@@ -14,7 +14,9 @@
     {
       "id": "faux-candor-core",
       "name": "Cut the intimacy performance",
-      "message": "faux candor: {match} -- cut the intimacy performance; candor is the unhedged claim",
+      "message": "faux candor: {match} -- the frame performs honesty in place of making the claim. Make the claim.",
+      "what": "Flags a candor frame in front of a claim.",
+      "why": "A candor frame (`let's be real`) performs honesty in place of making the claim.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -35,6 +37,18 @@
         {
           "bad": "Let's be real: the gate is slow on a cold cache.",
           "good": "The gate takes 12 s on a cold cache."
+        },
+        {
+          "bad": "To be honest, the retry logic is fragile.",
+          "good": "The retry logic fails when two workers start at once."
+        },
+        {
+          "bad": "Real talk: you need a lockfile.",
+          "good": "You need a lockfile because builds drift without one."
+        },
+        {
+          "bad": "Honestly? The cache hides bugs.",
+          "good": "The cache hides bugs when the lockfile is stale."
         }
       ],
       "fix": "Delete the frame and make the claim it was protecting.",
@@ -49,7 +63,9 @@
     {
       "id": "faux-candor-remainder",
       "name": "Judge whether an admission carries risk",
-      "message": "faux candor: candor is the unhedged claim itself",
+      "message": "faux candor: an admission that costs the author nothing gives the reader no real fact. Name the specific admission and its cost.",
+      "what": "Checks for an admission that costs the author nothing.",
+      "why": "An admission that costs nothing performs honesty and gives the reader no real fact.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -59,7 +75,15 @@
       "examples": [
         {
           "bad": "We're not perfect, and we're always learning.",
-          "good": "The 3.0 release shipped with a broken lockfile path for six days."
+          "good": "Version 3.0 shipped with a broken lockfile path for six days."
+        },
+        {
+          "bad": "Frankly, we make mistakes too.",
+          "good": "Version 2.3 deleted user caches because the cache key included an absolute path."
+        },
+        {
+          "bad": "We know the docs could be better.",
+          "good": "Chapter 4 documents 12 of the 30 flags."
         }
       ],
       "fix": "Replace the performance with the specific admission and its cost.",
@@ -73,7 +97,9 @@
     {
       "id": "intensifier-tics-core",
       "name": "Drop the unearned intensifier",
-      "message": "intensifier tic: {match} -- drop it; add the specific claim that would justify it",
+      "message": "intensifier tic: {match} -- the adverb announces a feeling and gives no claim to check. Drop it, and add the claim that would justify it.",
+      "what": "Flags an intensifier that announces a feeling.",
+      "why": "`Genuinely` and `deeply` announce a feeling and give the reader no claim to check.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -95,6 +121,18 @@
         {
           "bad": "The API is genuinely well designed.",
           "good": "The API has four endpoints and one auth mode."
+        },
+        {
+          "bad": "The rewrite is remarkably small.",
+          "good": "The rewrite deletes 400 lines and adds one function."
+        },
+        {
+          "bad": "The cache is fundamentally different from the store.",
+          "good": "The cache keeps entries in memory and the store keeps them on disk."
+        },
+        {
+          "bad": "The tool is deeply integrated with git.",
+          "good": "The tool reads the git index and writes hooks."
         }
       ],
       "fix": "Delete the adverb and add the claim that would have justified it.",
@@ -109,7 +147,9 @@
     {
       "id": "intensifier-tics-remainder",
       "name": "Judge whether emotion is announced or earned",
-      "message": "unearned emotion: add the specific claim, or drop the adverb",
+      "message": "unearned emotion: the adverb announces a reaction nothing in the passage supports. Add the specific claim, or drop the adverb.",
+      "what": "Checks for an adverb that announces an emotion the passage does not support.",
+      "why": "An announced emotion gives the reader a feeling where a claim belongs.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -120,6 +160,18 @@
         {
           "bad": "The rewrite is remarkably clean.",
           "good": "The rewrite deletes 400 lines and adds one function."
+        },
+        {
+          "bad": "The interface is refreshingly simple.",
+          "good": "The interface has three commands."
+        },
+        {
+          "bad": "The results are surprisingly good.",
+          "good": "Recall rose from 71% to 84% on the test set."
+        },
+        {
+          "bad": "The migration went incredibly smoothly.",
+          "good": "The migration moved 2 million rows in 9 minutes."
         }
       ],
       "fix": "Supply the support, or delete the adverb.",
@@ -133,7 +185,9 @@
     {
       "id": "corporate-analytic-filler-core",
       "name": "Delete the analysis wrapper and keep the noun",
-      "message": "analytic filler: {match} -- delete the wrapper; keep the noun",
+      "message": "analytic filler: {match} -- the wrapper adds tone and no content. Delete it and keep the noun.",
+      "what": "Flags a consultant-style wrapper around a plain noun.",
+      "why": "A wrapper such as `it's worth noting that, at its core,` adds length and a consultant's tone, and carries nothing beyond the noun inside it.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -160,6 +214,18 @@
         {
           "bad": "It's worth noting that, at its core, the loader is a cache.",
           "good": "The loader caches resolved paths."
+        },
+        {
+          "bad": "A nuanced understanding of retries is key.",
+          "good": "Retries need a backoff."
+        },
+        {
+          "bad": "At a high level, the CLI is small.",
+          "good": "The CLI has four commands."
+        },
+        {
+          "bad": "Importantly, the cache expires after an hour.",
+          "good": "The cache expires after an hour."
         }
       ],
       "fix": "Delete the wrapper and keep the noun it packaged.",
@@ -173,7 +239,9 @@
     {
       "id": "over-formatting-reflex",
       "name": "Format only when the data has columns",
-      "message": "over-formatting: format only when the data has columns or the items are parallel and independent",
+      "message": "over-formatting: a table, heading or bullet for data with no columns splits prose that should flow. Format only when the data has columns or the items are parallel and independent.",
+      "what": "Checks for structure that wraps data with no columns.",
+      "why": "A table or list for data with no columns adds markup and splits prose that should flow.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -184,6 +252,14 @@
         {
           "bad": "| Field | Value |\n|---|---|\n| Purpose | It loads things |",
           "good": "The loader reads the lockfile."
+        },
+        {
+          "bad": "- **Cache:** it stores results\n- **Retries:** it retries twice",
+          "good": "The cache stores results, and the loader retries twice."
+        },
+        {
+          "bad": "A heading, a bold label and a bullet around each of three one-sentence facts.",
+          "good": "One paragraph of three sentences."
         }
       ],
       "fix": "Unwrap the structure into prose where the items are neither columnar nor independent.",
@@ -198,7 +274,9 @@
     {
       "id": "hedged-symmetry",
       "name": "Take the position the evidence supports",
-      "message": "hedged symmetry: take the position the evidence supports; cut the ballast",
+      "message": "hedged symmetry: an invented counter-claim leaves the reader no position to act on. State the position the evidence supports.",
+      "what": "Checks for a counter-claim invented to balance a statement.",
+      "why": "A counter-claim invented to balance every statement (`though some argue`) leaves the reader with no position to act on, and the `some` often has no holder.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -209,9 +287,21 @@
         {
           "bad": "Lockfiles help reproducibility, though some argue they add friction.",
           "good": "The lockfile pins every transitive dependency."
+        },
+        {
+          "bad": "Tabs are clearer, but others prefer spaces.",
+          "good": "The formatter writes four spaces."
+        },
+        {
+          "bad": "Caching speeds reads, though it may have downsides.",
+          "good": "Caching speeds reads and adds 200 MB of memory per 10,000 entries."
+        },
+        {
+          "bad": "Retries improve reliability, but critics say they hide bugs.",
+          "good": "Retries recover from timeouts, and the log records each retry."
         }
       ],
-      "fix": "Delete the invented counter-claim and state the position the evidence supports.",
+      "fix": "Delete the invented counter-claim and state the position the evidence supports. A real trade-off with a named cost stays.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -223,7 +313,9 @@
     {
       "id": "sycophantic-meta-residue",
       "name": "Delete the approval residue and audit the surrounding text",
-      "message": "sycophancy residue: {match} -- delete it, then audit the surrounding text",
+      "message": "sycophancy residue: {match} -- praise is residue of the generating session and shows the page was not read. Delete it, then re-read the surrounding text.",
+      "what": "Flags praise left over from a chat session.",
+      "why": "Praise such as `Great question!` is residue of the generating session and shows the page was not read.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -245,6 +337,18 @@
         {
           "bad": "Great question! The loader reads the lockfile.",
           "good": "The loader reads the lockfile."
+        },
+        {
+          "bad": "You're absolutely right, the cache was stale.",
+          "good": "The cache was stale."
+        },
+        {
+          "bad": "I'd be happy to explain the retry loop.",
+          "good": "The retry loop runs three times."
+        },
+        {
+          "bad": "Certainly! Here are the three flags.",
+          "good": "The three flags are `--strict`, `--quiet` and `--json`."
         }
       ],
       "fix": "Delete the phrase, then re-read the surrounding prose, which came from the same session.",
@@ -258,7 +362,9 @@
     {
       "id": "figurative-verb-verdict-core",
       "name": "State the judgement literally",
-      "message": "figurative verdict: {match} -- state the judgement literally, with the observation that supports it",
+      "message": "figurative verdict: {match} -- the metaphor carries the verdict so no evidence has to. State the judgment with the observation that supports it.",
+      "what": "Flags a verdict delivered by a figurative verb.",
+      "why": "A metaphor such as `earns its keep` carries the verdict, so no evidence has to.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -281,9 +387,21 @@
         {
           "bad": "The abstraction earns its keep.",
           "good": "The abstraction removes three near-duplicate functions."
+        },
+        {
+          "bad": "The parser punches above its weight.",
+          "good": "The parser handles nested lists in 300 lines."
+        },
+        {
+          "bad": "The cache does the heavy lifting.",
+          "good": "The cache serves 95% of reads."
+        },
+        {
+          "bad": "The argument holds.",
+          "good": "Every benchmark run reproduced the result."
         }
       ],
-      "fix": "State the judgement as a claim, with the observation that supports it.",
+      "fix": "State the judgment as a claim, with the observation that supports it.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -294,7 +412,9 @@
     {
       "id": "figurative-verb-verdict-remainder",
       "name": "Judge whether a metaphor carries a verdict with no evidence",
-      "message": "figurative verdict: the construction carries the verdict so no evidence has to",
+      "message": "figurative verdict: a metaphor carries the verdict and skips the evidence. Replace it with the observation and the judgment it supports.",
+      "what": "Checks for a verdict carried by a metaphor with no observation behind it.",
+      "why": "A metaphor that carries the verdict lets the sentence skip the evidence.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -305,9 +425,17 @@
         {
           "bad": "The design pays for itself.",
           "good": "The design removes the second config file, so there is one place to look."
+        },
+        {
+          "bad": "The path module is the backbone of the loader.",
+          "good": "Every loader command calls the path module."
+        },
+        {
+          "bad": "The cache is a game changer.",
+          "good": "The cache cuts a cold build from 90 s to 12 s."
         }
       ],
-      "fix": "Replace the metaphor with the observation and the judgement it supports.",
+      "fix": "Replace the metaphor with the observation and the judgment it supports.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -318,7 +446,9 @@
     {
       "id": "urgency-inflation-core",
       "name": "Name what breaks, or drop the framing",
-      "message": "urgency inflation: {match} -- name what breaks if the reader ignores it, or drop the framing",
+      "message": "urgency inflation: {match} -- asserted stakes leave the reader unsure what breaks. Name the consequence, or drop the framing.",
+      "what": "Flags asserted stakes with no named consequence.",
+      "why": "Asserted stakes stand in for the consequence, and the reader still does not know what breaks.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -340,6 +470,18 @@
         {
           "bad": "The importance of the lockfile cannot be overstated.",
           "good": "Without the lockfile, a transitive minor bump breaks the build."
+        },
+        {
+          "bad": "Key rotation is more important than ever.",
+          "good": "Keys expire after 90 days."
+        },
+        {
+          "bad": "In today's fast-paced release cycle, tests matter.",
+          "good": "A failing test blocks the merge."
+        },
+        {
+          "bad": "Backups matter now more than ever.",
+          "good": "A failed disk loses the last 24 hours of data."
         }
       ],
       "fix": "Name the consequence, or delete the framing.",
@@ -353,7 +495,9 @@
     {
       "id": "urgency-inflation-remainder",
       "name": "Judge whether stakes name a consequence",
-      "message": "urgency inflation: name what breaks if the reader ignores it",
+      "message": "urgency inflation: asserted stakes leave the reader unsure what breaks. Name what breaks if the reader ignores it.",
+      "what": "Checks for urgency with no failure mode.",
+      "why": "Asserted stakes stand in for the consequence, and the reader still does not know what breaks.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -364,6 +508,14 @@
         {
           "bad": "Getting this right is critical.",
           "good": "A wrong value here silently skips every file."
+        },
+        {
+          "bad": "It is vital that you read the warning.",
+          "good": "Skipping the warning deletes the cache."
+        },
+        {
+          "bad": "This step is essential.",
+          "good": "Without this step, the build uses stale files."
         }
       ],
       "fix": "State the failure mode, or delete the urgency.",
@@ -377,7 +529,9 @@
     {
       "id": "organic-consequence-core",
       "name": "Say the choice was made, and why",
-      "message": "organic-consequence framing: {match} -- say the choice was made, and who made it",
+      "message": "organic-consequence framing: {match} -- the choice reads as something that happened, and the person who chose disappears. Say the choice was made, and who made it.",
+      "what": "Flags a decision presented as something that happened on its own.",
+      "why": "`Falls out naturally` presents a choice as something that happened, and the person who chose disappears.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -407,6 +561,18 @@
         {
           "bad": "The single-config design falls out naturally.",
           "good": "The maintainers chose one config file so there is one place to look."
+        },
+        {
+          "bad": "The retry limit emerges organically from the timeouts.",
+          "good": "The maintainers set the retry limit to three after measuring timeouts."
+        },
+        {
+          "bad": "Caching comes for free with the lockfile.",
+          "good": "The lockfile includes the cache key, so the loader reuses entries."
+        },
+        {
+          "bad": "The file format is a natural consequence of the parser.",
+          "good": "The team picked TOML because the parser already reads it."
         }
       ],
       "fix": "Name the person who chose it and the constraint that drove the choice.",
@@ -420,7 +586,9 @@
     {
       "id": "organic-consequence-remainder",
       "name": "Judge whether a design is presented as self-caused",
-      "message": "organic-consequence framing: a designed decision presented as something that happened",
+      "message": "organic-consequence framing: a designed decision reads as something that happened. Name the chooser and the reason.",
+      "what": "Checks for a designed decision described as something that happened.",
+      "why": "A design presented as self-caused hides who chose it and why.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -431,6 +599,18 @@
         {
           "bad": "The threshold settles at 34 words.",
           "good": "The maintainers set the threshold at 34 words after measuring 30 and 32."
+        },
+        {
+          "bad": "The design settled on one config file.",
+          "good": "The team chose one config file so there is one place to look."
+        },
+        {
+          "bad": "The format evolved into TOML.",
+          "good": "The team moved the format to TOML in version 3.0."
+        },
+        {
+          "bad": "The API grew into three endpoints.",
+          "good": "The platform team added three endpoints for billing."
         }
       ],
       "fix": "Name the chooser and the reason.",
@@ -444,7 +624,9 @@
     {
       "id": "false-agency-remainder",
       "name": "Judge whether an abstraction occupies the subject slot",
-      "message": "false agency: name the human, or use \"you\" and put the reader in the seat",
+      "message": "false agency: an abstraction acts where a person did. Name the person, or put the reader in the seat with `you`.",
+      "what": "Checks for an abstraction that acts where a person would.",
+      "why": "An abstraction in the subject slot (`a bet lives or dies`) hides the person who decided or acts, so the reader cannot tell who to ask or what to do.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -461,27 +643,15 @@
           "good": "You learn within a week whether the bet paid."
         },
         {
-          "bad": "The parser rejects malformed JSON.",
-          "note": "preserve: technical actor performing a checkable operation"
+          "bad": "The strategy demands focus.",
+          "good": "The leads cut the roadmap to two items."
         },
         {
-          "bad": "The cache evicts entries.",
-          "note": "preserve: component performing a checkable operation"
-        },
-        {
-          "bad": "MUST reject invalid input.",
-          "note": "preserve: normative specification line"
-        },
-        {
-          "bad": "Run the migration.",
-          "note": "preserve: imperative steering"
-        },
-        {
-          "bad": "The cache wants to protect you.",
-          "good": "The cache evicts entries."
+          "bad": "The culture rewards speed.",
+          "good": "Managers promote the engineers who ship first."
         }
       ],
-      "fix": "Name the human. Where no specific person fits, use \"you\" and put the reader in the seat.",
+      "fix": "Name the human. Where no specific person fits, use `you` and put the reader in the seat. A component that acts, such as a parser, stays.",
       "ai_signal": "weak",
       "ai_signal_source": "measured",
       "citation": {
@@ -492,7 +662,9 @@
     {
       "id": "anthropomorphised-justification-core",
       "name": "State the measured property, not the desert",
-      "message": "anthropomorphised justification: {match} -- state the measured property",
+      "message": "anthropomorphised justification: {match} -- merit with no evidence. State the measured property that justifies it.",
+      "what": "Flags a merit claim about a component with no measurement.",
+      "why": "`Load-bearing` and `earns its keep` give a component merit with no evidence. The reader gets a verdict where a measured property belongs.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -520,6 +692,18 @@
         {
           "bad": "The lookbehind is load-bearing.",
           "good": "Removing the lookbehind adds five false positives per README."
+        },
+        {
+          "bad": "The cache earns its keep.",
+          "good": "The cache serves 90% of reads."
+        },
+        {
+          "bad": "This abstraction pulls its weight.",
+          "good": "The abstraction replaces three near-duplicate functions."
+        },
+        {
+          "bad": "The retry loop proves its worth.",
+          "good": "The retry loop recovered 40 failed runs."
         }
       ],
       "fix": "State the measured property that would justify the claim.",
@@ -533,7 +717,9 @@
     {
       "id": "anthropomorphised-justification-remainder",
       "name": "Judge whether a component is granted intent",
-      "message": "anthropomorphised justification: a component granted intent so its value needs no argument",
+      "message": "anthropomorphised justification: a component is granted merit, so its value goes unargued. Replace the merit claim with a property a reader can check.",
+      "what": "Checks for a component given merit in place of a checkable property.",
+      "why": "Giving a component intent lets its value go unargued.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -544,6 +730,14 @@
         {
           "bad": "The cache more than repays its complexity.",
           "good": "The cache removes one network round trip per run."
+        },
+        {
+          "bad": "The lock manager justifies its existence.",
+          "good": "The lock manager keeps two workers from writing the same file."
+        },
+        {
+          "bad": "The retry wrapper has earned its place.",
+          "good": "The retry wrapper recovers 9 of 10 timeouts."
         }
       ],
       "fix": "Replace the merit claim with the checkable property.",
@@ -557,7 +751,9 @@
     {
       "id": "disclaimed-claim-core",
       "name": "Say what was checked, not what the artifact claims",
-      "message": "disclaimed claim: {match} -- say who checked what, or that nobody did",
+      "message": "disclaimed claim: {match} -- the reader cannot tell whether anyone checked. Say who checked what, or that nobody did.",
+      "what": "Flags an artifact that disclaims a claim.",
+      "why": "A sentence such as `this change makes no claim about endpoint health` reports what an artifact does not claim. The reader still does not know whether anyone checked.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -584,15 +780,15 @@
           "good": "This branch does not test whether the server launches."
         },
         {
-          "bad": "Keep the IaC server configured without claiming it manages the same resources.",
-          "good": "Keep the IaC server configured. It cannot delete stacks directly."
+          "bad": "The release makes no claim about Windows support.",
+          "good": "Nobody tested the release on Windows."
         },
         {
-          "bad": "The brief has no links, so this description cannot independently verify the results.",
-          "good": "The brief has no links, and nobody reran these checks."
+          "bad": "We ship this note without implying a fix date.",
+          "good": "The note gives no fix date."
         }
       ],
-      "fix": "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+      "fix": "Name the check and its result, such as `This branch does not test X`, or delete the sentence.",
       "ai_signal": "weak",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -603,7 +799,9 @@
     {
       "id": "disclaimed-claim-remainder",
       "name": "Judge whether an artifact disclaims instead of a check being named",
-      "message": "disclaimed claim: say who checked what, or that nobody did",
+      "message": "disclaimed claim: an artifact that disclaims a claim leaves the reader unsure whether anyone checked. Say who checked what, or that nobody did.",
+      "what": "Checks for a paraphrased disclaimer that leaves open whether anyone checked.",
+      "why": "A paraphrased disclaimer (`is not evidence that`) reports what an artifact does not show, and leaves the reader unsure whether anyone checked.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -613,18 +811,18 @@
       "examples": [
         {
           "bad": "The registry metadata is not evidence that the package installs.",
-          "good": "Nobody has installed the package from the registry yet."
+          "good": "Nobody installed the package from the registry."
         },
         {
           "bad": "These results should not be read as confirming browser support.",
-          "good": "This branch runs no browser tests."
+          "good": "Nobody ran the browser tests on this branch."
         },
         {
-          "bad": "The queue does not guarantee that jobs run in order.",
-          "note": "preserve: a component contract, not an artifact disclaiming a claim"
+          "bad": "The green build is not proof the migration works.",
+          "good": "CI does not run the migration against real data."
         }
       ],
-      "fix": "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+      "fix": "Name the check and its result, such as `This branch does not test X`, or delete the sentence. A component contract stays.",
       "ai_signal": "weak",
       "ai_signal_source": "unmeasured",
       "citation": {

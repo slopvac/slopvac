@@ -4,9 +4,11 @@ expression: stripped
 ---
 doc.md  4 findings: FAIL, score 47.5
   3:1   suggestion  first-person plural:  core:prose-craft.first-person-plural
-                    We  -- name the
-                    artifact instead of
-                    the vendor
+                    We  -- the reader
+                    cannot tell whether
+                    the tool or a person
+                    acts. Name the
+                    artifact.
   3:4   error       slop lexicon:         core:prose-inflation.slop-lexicon
                     leverage -- it
                     claims quality the
@@ -16,9 +18,10 @@ doc.md  4 findings: FAIL, score 47.5
                     feature behind it
   5:1   warning     dead opener: It is    core:prose-craft.dead-opener
                     important to note --
-                    start the sentence
-                    with its real
-                    subject
+                    the reader reads
+                    filler before the
+                    subject. Start with
+                    the real subject.
   5:40  error       slop lexicon:         core:prose-inflation.slop-lexicon
                     game-changer -- it
                     claims quality the

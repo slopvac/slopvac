@@ -38,9 +38,14 @@ def catalogue() -> dict:
     return _built_catalogue()
 
 
+# The example fence lines the renderer records on each rule page (``site_gate.py``).
+_SPECIMENS: dict[str, list[list[int]]] = {}
+
+
 @pytest.fixture(scope="module")
 def pages() -> dict[str, str]:
-    return build_site.build(build_site.load_site())
+    _SPECIMENS.clear()
+    return build_site.build(build_site.load_site(), specimens=_SPECIMENS)
 
 
 def _core_rules(catalogue: dict) -> list[dict]:
@@ -391,23 +396,31 @@ def test_a_citation_note_spells_out_a_dash_it_quotes_as_a_character(catalogue: d
     assert "rewritten as the literal U+2014 character" in page
 
 
-def test_every_rule_page_passes_the_docs_site_page_lint(
-    pages: dict[str, str], tmp_path: Path
-) -> None:
-    import subprocess
+def _site_gate(
+    pages: dict[str, str], tmp_path: Path, lint: str = "rules"
+) -> tuple[int, list[dict]]:
+    """Lint the pages under ``lint`` as the docs-site workflow does: on a copy with the
+    recorded specimens of the rule pages blanked (``site_gate.py``), at
+    ``docs/site-lint.toml``. Returns the exit code and the documents of the JSON report."""
+    import site_gate
 
     root = tmp_path / "site-src"
     for rel, text in pages.items():
         target = root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(text, encoding="utf-8")
+    gate = tmp_path / "site-gate"
+    assert _SPECIMENS, "the pages fixture recorded no specimen"
+    site_gate.prepare(root, gate, {k: v for k, v in _SPECIMENS.items() if k in pages})
     result = subprocess.run(
         [
             str(build_site.slopvac_binary()),
             "lint",
-            str(root / "rules"),
+            str(gate / lint),
             "--config",
             str(ROOT / "docs" / "site-lint.toml"),
+            "--format",
+            "json",
         ],
         env={
             "PATH": os.environ.get("PATH", ""),
@@ -424,4 +437,117 @@ def test_every_rule_page_passes_the_docs_site_page_lint(
         check=False,
         cwd=tmp_path,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout, result.stderr
+    return result.returncode, json.loads(result.stdout)["documents"]
+
+
+def _document(documents: list[dict], page: str) -> dict:
+    (found,) = [d for d in documents if d["path"].endswith("/" + page)]
+    return found
+
+
+def _rule_findings(document: dict, rule: str) -> list[int]:
+    return [f["line"] for f in document["findings"] if f["rule_id"] == rule]
+
+
+def test_every_rule_page_passes_the_docs_site_page_lint(
+    pages: dict[str, str], tmp_path: Path
+) -> None:
+    code, documents = _site_gate(pages, tmp_path)
+    failed = [(d["path"], d["gate"]["reasons"]) for d in documents if not d["gate"]["passed"]]
+    assert (code, failed) == (0, [])
+
+
+def test_the_recorded_specimens_of_a_rule_page_are_its_example_texts(
+    catalogue: dict, pages: dict[str, str]
+) -> None:
+    # Each recorded range is a whole fence whose body is one example text, and every example
+    # text the page shows is recorded: nothing else on a rule page is blanked.
+    for rule in _core_rules(catalogue):
+        local = rule["id"].split(":", 1)[1]
+        category = local.split(".", 1)[0]
+        path = build_site.rule_page_path(category, local)
+        if path not in pages:
+            continue
+        lines = pages[path].split("\n")
+        bodies = [
+            "\n".join(lines[first : last - 1]) for first, last in _SPECIMENS.get(path, [])
+        ]
+        expected = []
+        for example in rule.get("examples") or []:
+            expected.append(example["bad"].strip("\n"))
+            keep = (example.get("note") or "").startswith("preserve:")
+            if not keep and (example.get("good") or "").strip():
+                expected.append(example["good"].strip("\n"))
+        assert (path, bodies) == (path, expected)
+
+
+DASH_PAGE = "rules/prose-format/no-unicode-dash.md"
+CONFLICT_PAGE = "rules/prose-craft/conflict-markers.md"
+
+
+def test_a_rule_page_shows_its_specimens_and_the_gate_reads_none_of_them(
+    catalogue: dict, pages: dict[str, str], tmp_path: Path
+) -> None:
+    # The published page keeps each example as written; the gate blanks only those lines.
+    dash = next(r for r in catalogue["rules"] if r["id"] == "core:prose-format.no-unicode-dash")
+    specimens = [e["bad"] for e in dash["examples"]]
+    assert sum(t.count("\u2014") + t.count("\u2013") for t in specimens) > 1
+    assert all(t in pages[DASH_PAGE] for t in specimens)
+    assert "<<<<<<< HEAD" in pages[CONFLICT_PAGE]
+    _, documents = _site_gate(pages, tmp_path)
+    assert _rule_findings(_document(documents, DASH_PAGE), dash["id"]) == []
+    assert _rule_findings(
+        _document(documents, CONFLICT_PAGE), "core:prose-craft.conflict-markers"
+    ) == []
+
+
+def test_a_specimen_moved_into_the_page_prose_still_fails_the_gate(
+    pages: dict[str, str], tmp_path: Path
+) -> None:
+    # The same text outside a marked fence is authored prose: it reports at its own line,
+    # and two dashes break the page ceiling of one.
+    dash_line = len(pages[DASH_PAGE].splitlines()) + 2
+    conflict_line = len(pages[CONFLICT_PAGE].splitlines()) + 2
+    moved = {
+        DASH_PAGE: pages[DASH_PAGE] + "\nThe loader retries \u2014 twice \u2014 at most.\n",
+        CONFLICT_PAGE: pages[CONFLICT_PAGE] + "\n<<<<<<< HEAD\n",
+    }
+    code, documents = _site_gate(moved, tmp_path)
+    dash = _document(documents, DASH_PAGE)
+    assert code == 1
+    assert dash["gate"]["reasons"] == ["2 Unicode dash(es), limit 1"]
+    assert _rule_findings(dash, "core:prose-format.no-unicode-dash") == [dash_line, dash_line]
+    assert _rule_findings(
+        _document(documents, CONFLICT_PAGE), "core:prose-craft.conflict-markers"
+    ) == [conflict_line]
+
+
+def test_the_gate_blanks_a_specimen_of_a_rule_page_and_no_fence_of_another_page(
+    catalogue: dict, pages: dict[str, str], tmp_path: Path
+) -> None:
+    # The same fence, with the old marker line before it, on a generated rule page and on a
+    # page the renderer did not record. Only the fences the renderer recorded are blanked.
+    import site_gate
+
+    rule = next(r for r in catalogue["rules"] if r["id"] == "core:prose-craft.conflict-markers")
+    specimen = rule["examples"][2]["bad"]
+    lines = pages[CONFLICT_PAGE].split("\n")
+    (fence,) = [
+        lines[first - 1 : last]
+        for first, last in _SPECIMENS[CONFLICT_PAGE]
+        if "\n".join(lines[first : last - 1]) == specimen
+    ]
+    other = "\n".join(["# A guide", "", "<!-- specimen -->", *fence, ""])
+    _, documents = _site_gate(
+        {CONFLICT_PAGE: pages[CONFLICT_PAGE], "guides/specimen.md": other}, tmp_path, lint="."
+    )
+    gated = tmp_path / "site-gate"
+    blanked = site_gate.blank_specimens(pages[CONFLICT_PAGE], _SPECIMENS[CONFLICT_PAGE])
+    assert specimen not in blanked
+    assert (gated / CONFLICT_PAGE).read_text(encoding="utf-8") == blanked
+    assert (gated / "guides" / "specimen.md").read_text(encoding="utf-8") == other
+    conflict = "core:prose-craft.conflict-markers"
+    assert _rule_findings(_document(documents, CONFLICT_PAGE), conflict) == []
+    # The guide's fence holds the three markers of the specimen, on lines 5, 7 and 9.
+    assert _rule_findings(_document(documents, "guides/specimen.md"), conflict) == [5, 7, 9]

@@ -1,6 +1,5 @@
 ---
-source: crates/slopvac/tests/rules_output_bytes.rs
-assertion_line: 46
+source: crates/slopvac/tests/it/rules_output_bytes.rs
 expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"json\"])"
 ---
 {
@@ -384,7 +383,15 @@ expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"js
         },
         {
           "bad": "As a large language model, I cannot browse the internet.",
-          "good": "The documentation describes the supported behaviour."
+          "good": "The loader reads local files only."
+        },
+        {
+          "bad": "The loader retries twice. I hope this helps.",
+          "good": "The loader retries twice."
+        },
+        {
+          "bad": "The cache expires after an hour [cite: 3].",
+          "good": "The cache expires after an hour."
         }
       ],
       "exceptions": [
@@ -400,13 +407,15 @@ expression: "raw(&[\"rules\", \"--category\", \"ai-residue\", \"--format\", \"js
         "kind": "pattern",
         "pattern": "(\\bas an AI\\b|\\bas a large language model\\b|\\bI'?m an AI\\b|\\bas of my (last )?(update|knowledge cut[- ]?off)\\b|\\bmy (training data|knowledge) (only )?(goes up to|extends to|cut[- ]?off)\\b|\\bI (cannot|can'?t|am unable to) (browse|access the internet|provide)\\b|\\bI (apologi[sz]e|hope this helps)\\b|\\bfeel free to ask\\b|\\bthis section would (contain|describe|explain)\\b|\\b(insert|your) [a-z ]{3,20} here\\b|oaicite|contentReference|\\[cite:\\s*\\d+\\]|grok_card|【\\d+†[^】]*】)"
       },
-      "message": "chat-session leakage: {match} -- delete it, then audit the surrounding prose",
+      "message": "chat-session leakage: {match} -- it is residue of the generating session and shows the page was not read. Delete it, then re-read the surrounding prose.",
       "name": "Delete chat-session leakage",
       "plugin": "core",
       "scope": "prose",
       "severity": "error",
       "text_type": "any",
-      "url": "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/"
+      "url": "https://slopvac.dev/v3/rules/ai-residue/chat-leakage/",
+      "what": "Flags text left over from a chat session.",
+      "why": "A cutoff disclaimer or a tool citation token is residue of the generating session, and it shows the page was not read before it shipped."
     }
   ],
   "schema_version": 3

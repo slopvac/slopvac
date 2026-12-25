@@ -31,3 +31,9 @@ All NASA's missions use UTC.
 
 <!-- silent: fp, a possessive before its noun (rule 190 probe; fixed after rc.9 in #1685) -->
 The API's rate limit is 100.
+
+<!-- fires: a former rule example (owner rule review 2026-12-24) -->
+three API's
+
+<!-- silent: the clean case of a former rule example -->
+three APIs

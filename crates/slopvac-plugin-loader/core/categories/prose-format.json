@@ -13,7 +13,9 @@
     {
       "id": "no-unicode-dash",
       "name": "Write ASCII double-hyphen instead of an em or en dash",
-      "message": "em/en dash: {match} -- write `--` instead, or a comma, colon, or two sentences",
+      "message": "em/en dash: {match} -- it pastes badly into code and terminals and reads as generated. Use `--`, a comma, a colon, a full stop or `to`.",
+      "what": "Flags a Unicode em dash or en dash.",
+      "why": "A Unicode dash is the strongest single sign of generated text: 6.79 per 1,000 words in unguided model prose against 0.28 in human prose. It also pastes as the wrong glyph in terminals and source.",
       "severity": "error",
       "scope": "raw",
       "match": {
@@ -24,10 +26,22 @@
       "examples": [
         {
           "bad": "The loader retries — twice.",
-          "good": "The loader retries -- twice."
+          "good": "The loader retries twice."
+        },
+        {
+          "bad": "Ports 8000–8080 are open.",
+          "good": "Ports 8000 to 8080 are open."
+        },
+        {
+          "bad": "One rule matters — the cap.",
+          "good": "One rule matters: the cap."
+        },
+        {
+          "bad": "The cache expired — the loader fetched it again.",
+          "good": "The cache expired. The loader fetched it again."
         }
       ],
-      "fix": "Replace with `--`, a comma, a colon, or two sentences. For a range, write \"to\".",
+      "fix": "Pick the punctuation the sentence needs: `--` in this house style, a comma, a colon, a full stop, or `to` for a range.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -39,7 +53,9 @@
     {
       "id": "emoji-heading",
       "name": "Delete emoji from a heading",
-      "message": "emoji in heading: {match} -- delete it",
+      "message": "emoji in heading: {match} -- anchors pick up an odd slug and screen readers read its name aloud. Delete it.",
+      "what": "Flags an emoji inside a heading.",
+      "why": "An emoji in a heading gives the anchor an odd slug, and a screen reader reads its name aloud. It adds decoration and no meaning.",
       "severity": "warning",
       "scope": "heading",
       "match": {
@@ -51,9 +67,21 @@
         {
           "bad": "## 🚀 Install",
           "good": "## Install"
+        },
+        {
+          "bad": "### ✅ Requirements",
+          "good": "### Requirements"
+        },
+        {
+          "bad": "## Build errors 🔧",
+          "good": "## Build errors"
+        },
+        {
+          "bad": "### ⚠️ Known limits",
+          "good": "### Known limits"
         }
       ],
-      "fix": "Delete the emoji; the heading text carries the meaning.",
+      "fix": "Delete the emoji. The heading text carries the meaning.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -65,7 +93,9 @@
     {
       "id": "prose-block",
       "name": "Convert a long paragraph to a list or table",
-      "message": "prose block of {match} words > {replacement} strings a series through three or more sentences -- convert to a list or table",
+      "message": "prose block of {match} words, over {replacement}, strings a series through three or more sentences -- the reader cannot scan the items. Make the series a list or a table.",
+      "what": "Flags a long paragraph that hides a series of items.",
+      "why": "A paragraph over the word cap that strings a series through three or more sentences hides the items. The reader cannot scan or compare them.",
       "severity": "warning",
       "scope": "paragraph",
       "match": {
@@ -74,14 +104,28 @@
         "threshold": 100,
         "comparison": "gt"
       },
-      "fix": "Split the paragraph, or turn the enumeration into a list or a table.",
+      "fix": "Pull the series out into a list or a table. If the paragraph holds one argument, split it where the argument turns.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "Retired Vale style — prose-format/ProseBlock.yml",
         "url": "https://github.com/srobroek/slopvac/blob/29d6a802562e6454bc2131e8ac7eb24eab72c1bf/packages/slopvac-lint/vale-styles/prose-format/ProseBlock.yml",
         "note": "W1 in the retired slop-lint.py, converted from Vale `extends: occurrence` with `max: 80`, `token: \\b(\\w+)\\b`, `scope: paragraph`. Vale's paragraph scope replaced the original line-prefix heuristic, which miscounted wrapped list-item continuations and markdown syntax as prose words. The Vale message needed `%d` and not `%s`, because occurrence populates an int and `%s` renders it as `%!s(int=N)`; our schema interpolates `{match}` with no format verb, so the trap does not carry over. Advisory at relaxed: an essay or a spec legitimately carries a long paragraph. Complements prose-craft.sentence-length, which measures the sentence. Human labelling, 2026-10: nearly every finding was cohesive argument, narrative, or an overview a few words past 80, which a list cannot improve; the defects were release-note paragraphs that strung series after series into prose. The rule now measures only a paragraph in which three or more sentences carry a series of three or more items, and raises the bound from 80 to 100 words."
-      }
+      },
+      "examples": [
+        {
+          "bad": "The loader reads five config keys. The cache_dir key sets where the loader writes the index, the lockfile and the hash table. The timeout key sets how long the loader waits for the network, the disk or the registry before it stops. The retries key sets how often the loader tries the registry, the mirror and the fallback host. The log_level key takes error, warning, info or debug, and the default is warning. The offline key, which most users leave off, turns off the registry, the mirror and the update check, so the loader reads only what the cache already holds on the disk and never opens a socket, a pipe or a remote file.",
+          "good": "| Key | Sets |\n|---|---|\n| cache_dir | Where the loader writes the index, the lockfile and the hash table |\n| timeout | How long the loader waits for the network, the disk or the registry |\n| retries | How often the loader tries the registry, the mirror and the fallback host |\n| log_level | One of error, warning, info or debug. The default is warning. |\n| offline | Turns off the registry, the mirror and the update check |"
+        },
+        {
+          "bad": "A release takes nine steps. First you update the changelog, the version file and the lockfile on a release branch. Then you run the unit tests, the lint gate, the contract tests and the golden check on that branch. Once the tests pass, you build the Linux, macOS and Windows binaries and sign each of them with the release key that the maintainers hold. After that you upload the binaries, the checksums and the signatures to the draft release and check that the download links, the checksums and the install script work. Last you tag the commit, publish the release, update the Homebrew formula and post the notes to the forum, the chat and the mailing list.",
+          "good": "1. Update the changelog, the version file and the lockfile on a release branch.\n2. Run the unit tests and the lint gate.\n3. Run the contract tests.\n4. Run the golden check.\n5. Build and sign the Linux, macOS and Windows binaries.\n6. Upload the binaries, checksums and signatures to the draft release.\n7. Tag the commit.\n8. Publish the release and update the Homebrew formula.\n9. Post the notes to the forum, the chat and the mailing list."
+        },
+        {
+          "bad": "We compared three storage engines on size, speed and cost. SQLite stores the test corpus in 40 MB, answers a lookup in 2 ms and costs nothing to run or host. Postgres stores the same corpus in 95 MB, answers in 4 ms, needs a server and costs about 30 dollars a month on the smallest plan. RocksDB stores it in 30 MB, answers in 1 ms, needs a native build and costs nothing, but it takes the most work to back up, restore and inspect. On size, speed and cost taken together across the whole test, RocksDB wins on the first two, while SQLite wins on cost and on the work it takes to run.",
+          "good": "| Engine | Size | Lookup | Cost per month |\n|---|---|---|---|\n| SQLite | 40 MB | 2 ms | none |\n| Postgres | 95 MB | 4 ms | about 30 dollars |\n| RocksDB | 30 MB | 1 ms | none |"
+        }
+      ]
     }
   ]
 }

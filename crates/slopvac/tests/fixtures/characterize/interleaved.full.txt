@@ -3,19 +3,19 @@ exit: Some(2)
 --- stdout
 zz/zz.md  0 findings: PASS, score 100.0
 ok.md  6 findings: FAIL, score 30.0
-warning[core:prose-craft.first-person-plural]: first-person plural: We  -- name the artifact instead of the vendor
+warning[core:prose-craft.first-person-plural]: first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact.
  --> ok.md:1:1
   |
 1 | We will utilize the colour tool in order to leverage it.
   | ^^^
 
-warning[core:prose-craft.future-tense]: future tense: will  -- describe what it does now
+warning[core:prose-craft.future-tense]: future tense: will  -- a future verb can read as a promise. Describe what it does now.
  --> ok.md:1:4
   |
 1 | We will utilize the colour tool in order to leverage it.
   |    ^^^^^
 
-warning[core:prose-craft.wordiness]: wordy: use 'use' instead of 'utilize'
+warning[core:prose-craft.wordiness]: wordy: utilize -- the short word carries the same meaning. Use "use".
  --> ok.md:1:9
   |
 1 | We will utilize the colour tool in order to leverage it.
@@ -27,7 +27,7 @@ warning[core:orwell.compound-preposition]: compound preposition: use "to" for "i
 1 | We will utilize the colour tool in order to leverage it.
   |                                 ^^^^^^^^^^^
 
-warning[core:prose-craft.wordiness]: wordy: use 'to' instead of 'in order to'
+warning[core:prose-craft.wordiness]: wordy: in order to -- the short word carries the same meaning. Use "to".
  --> ok.md:1:33
   |
 1 | We will utilize the colour tool in order to leverage it.
@@ -49,7 +49,7 @@ warning[core:orwell.compound-preposition]: compound preposition: use "to" for "i
 1 | Alpha text, in order to leverage it.
   |             ^^^^^^^^^^^
 
-warning[core:prose-craft.wordiness]: wordy: use 'to' instead of 'in order to'
+warning[core:prose-craft.wordiness]: wordy: in order to -- the short word carries the same meaning. Use "to".
  --> dir/a.md:1:13
   |
 1 | Alpha text, in order to leverage it.

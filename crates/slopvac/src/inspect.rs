@@ -1154,4 +1154,27 @@ mod tests {
         );
         assert!(!out.contains(['\u{202e}', '\u{2066}']), "{out:?}");
     }
+
+    /// An example's `good` text is absent, empty or present, and each prints its own line. The
+    /// expected lines are written out here, not read from the message registry, so a change
+    /// to the deletion copy fails this test.
+    #[test]
+    fn an_example_tells_an_absent_good_from_an_empty_one() {
+        let lines = |good: Option<&str>| {
+            example_lines(1, &Example::new("bad".to_owned(), good.map(str::to_owned)))
+        };
+        let head = ["- Example 1, `bad`:", "", "  ```text", "  bad", "  ```", ""];
+        let expect = |tail: &[&str]| -> Vec<String> {
+            head.iter().chain(tail).map(|l| (*l).to_owned()).collect()
+        };
+        assert_eq!(lines(None), expect(&["  `good`: none."]));
+        assert_eq!(
+            lines(Some(" ")),
+            expect(&["  `good`: empty, so the fix deletes the text."])
+        );
+        assert_eq!(
+            lines(Some("good")),
+            expect(&["  `good`:", "", "  ```text", "  good", "  ```"])
+        );
+    }
 }
