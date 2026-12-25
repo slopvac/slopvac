@@ -4036,3 +4036,12 @@ pointer = "/properties/exclude/default"
 kind = "unverified"
 reason = "The default annotation shows the built-in skip list that lint already applies when a config sets no exclude. It changes no instance's validity."
 approved_by = "release lead (8l4.24.53)"
+
+[[allow]]
+file = "config.schema.json"
+pointer = "/properties/exclude/default"
+kind = "unverified"
+from = '["**/node_modules/**", "**/apm_modules/**", "**/.venv/**", "**/dist/**", "**/build/**", "**/CHANGELOG.md", "**/.git/**"]'
+to = '["**/node_modules/**", "**/apm_modules/**", "**/.venv/**", "**/venv/**", "**/dist/**", "**/build/**", "**/vendor/**", "**/target/**", "**/__pycache__/**", "**/CHANGELOG.md", "**/.git/**"]'
+reason = "The default annotation lists the built-in skip list that lint applies when a config sets no exclude. The list now holds the directories that a hard-coded skip list held before (venv, vendor, target, __pycache__), so it shows what the walk skips. It changes no instance's validity."
+approved_by = "lead (2026-12-25), per the owner's decision kjzt.11 (dogfood item 9: visible default excludes)"
