@@ -65,8 +65,9 @@ fn a_run_budget_crossed_only_by_the_final_drain_makes_the_run_incomplete() {
     );
 }
 
-/// The control: 800 messages each, 4,000 in all, stay within the run's cap, so the same run
-/// passes its gate as a run with quiet plugins does.
+/// The control: 800 messages each, 4,000 in all, stay within the run's cap. All five plugins
+/// start and get their fixer request, so the drain reads all 4,000, and the run ends as a run
+/// with quiet plugins does: its findings fail the gate with exit 1, and no error is printed.
 #[test]
 fn a_final_drain_within_the_run_budget_leaves_the_verdict_alone() {
     let world = fixers(&IDS);
@@ -76,12 +77,17 @@ fn a_final_drain_within_the_run_budget_leaves_the_verdict_alone() {
 
     let run = world.fix("a.md", &[]);
 
-    assert_ne!(run.code(), Some(2), "{}", run.stderr());
-    assert!(
-        !run.stderr().contains("plugin-protocol-violation"),
-        "{}",
-        run.stderr()
-    );
+    let spawns: Vec<usize> = IDS.iter().map(|id| world.spawns(id)).collect();
+    assert_eq!(spawns, [1; 5], "each plugin started once, so 4,000 messages were drained");
+    let fixed: Vec<usize> = IDS.iter().map(|id| world.fix_requests(id).len()).collect();
+    assert_eq!(fixed, [1; 5], "each plugin got its fixer request");
+    assert_eq!(run.code(), Some(1), "{}", run.stderr());
+    assert_eq!(run.report()["summary"]["passed"], false, "the findings fail the gate");
+    let rules: Vec<String> = run.findings().into_iter().map(|(rule, _)| rule).collect();
+    for rule in RULES {
+        assert!(rules.iter().any(|r| r == rule), "{rule} missing: {rules:?}");
+    }
+    assert_eq!(run.stderr(), "", "no error line");
 }
 
 /// One plugin sends 1,001 unsolicited messages at `shutdown`, past its own cap of 1,000: the
