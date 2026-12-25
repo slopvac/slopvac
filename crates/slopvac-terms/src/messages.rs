@@ -29,6 +29,15 @@ pub(crate) enum TermsMessage {
         #[count]
         cap: u64,
     },
+    /// The files that one `terms suggest` run reads are larger than its input budget together.
+    #[code("terms-suggest-inputs-too-large")]
+    #[message("{path} takes the files that terms suggest reads over {cap} bytes in all")]
+    InputsTooLarge {
+        #[display_path]
+        path: String,
+        #[count]
+        cap: u64,
+    },
     /// A file is larger than its size cap. The code names the cap that applies.
     #[code("terms-error-too-large")]
     #[text("[{code}] {path} is larger than {cap} bytes")]
@@ -214,6 +223,10 @@ pub(crate) enum TermsText {
     #[code("terms-import-cspell-yaml")]
     #[text("cspell YAML configs are not supported; convert the file to JSON")]
     CspellYaml,
+    /// An edit would leave the terms file as text that does not load, so nothing is written.
+    #[code("terms-edit-invalid")]
+    #[text("the edit would leave an invalid terms file, so the file is unchanged")]
+    EditInvalid,
     /// A codespell `ignore-words-list` is a TOML array.
     #[code("terms-import-words-array")]
     #[text("ignore-words-list: TOML arrays are not supported; use a comma-separated string")]
@@ -384,6 +397,23 @@ pub(crate) enum TermsPhrase {
     #[code("terms-case-sensitive-help")]
     #[text("Match only the exact spelling; other casings are different words")]
     CaseSensitiveHelp,
+    /// Help for the `--kind` option of `terms add`. It names every value that
+    /// `shape::KNOWN_KINDS` holds; a test keeps the two in step.
+    #[code("terms-kind-help")]
+    #[text(
+        "Kind of term: acronym, database, format, framework, identifier, jargon, language, \
+         library, platform, product, proper-noun, protocol, runtime, tool or vendor. A terms \
+         file may hold any kebab-case kind"
+    )]
+    KindHelp,
+    /// Help for the `PATHS` operand of `terms suggest`.
+    #[code("terms-suggest-paths-help")]
+    #[text(
+        "Files or directories to read. A directory is walked as lint walks it, with each file's \
+         own config exclude list. The walk takes only Markdown, MDX, HTML, reStructuredText and \
+         plain text, not the binary containers or configured extensions that lint also reads"
+    )]
+    SuggestPathsHelp,
     /// Help for the `--min` option.
     #[code("terms-min-help")]
     #[text("Only candidates seen at least N times")]
@@ -398,6 +428,16 @@ pub(crate) enum TermsPhrase {
 #[must_use]
 pub fn file_too_large_code() -> &'static str {
     TermsMessage::FileTooLarge {
+        path: String::new(),
+        cap: 0,
+    }
+    .code()
+}
+
+/// The stable code of a `terms suggest` run whose files go over its input budget.
+#[must_use]
+pub fn inputs_too_large_code() -> &'static str {
+    TermsMessage::InputsTooLarge {
         path: String::new(),
         cap: 0,
     }

@@ -232,6 +232,7 @@ The span crates index text with 32-bit offsets and size their structures from it
 | Style file | 1 MiB | `style-too-large` | The built-in styles are a few KiB. |
 | House-style detection read (`.vale.ini`, `STYLE.md`, `_STYLE.md`, `CONTRIBUTING.md`) | 1 MiB | `style-detect-file-too-large` | A real style note is a few KiB. Detection skips a larger file and does not fail. `slopvac init` reports the skipped file as an info notice with this code, naming the file by its root-relative label. |
 | Terms file | 1 MiB | `terms-file-too-large` | The built-in terms file is about 30 KiB. |
+| Files read by one `terms suggest` run, all together | 128 MiB (two documents at the document cap) | `terms-suggest-inputs-too-large` | A directory operand can reach a whole checkout, and the run keeps the text of every file it reads. Each file still has the 64 MiB document cap. The run stops before it writes any term. |
 | Reporting record (`reporting.json`) | 64 KiB | `report-state-failed` | A real record is a few hundred bytes, and holds one timestamp for each unattended filing. A larger file is damaged, and the command leaves it as it is. |
 | Key file for `plugins pin --key` | 4 KiB | `key-invalid` | A `minisign.pub` file is two lines of under 200 bytes. |
 | Rotation statement for `plugins rotate --statement` | 4 KiB | `rotation-invalid` | The rotation format caps the statement at 4 KiB (threat-model.md, section 5.3). |

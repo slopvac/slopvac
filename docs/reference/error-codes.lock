@@ -2592,6 +2592,7 @@ terms-case-sensitive-help text
 terms-check-about text
 terms-check-finding text
 terms-defines-nothing text
+terms-edit-invalid text
 terms-entry error
 terms-entry-bad-kind text
 terms-entry-conflicting-casing text
@@ -2623,6 +2624,7 @@ terms-import-words-array text
 terms-import-words-quote text
 terms-invalid error
 terms-io error
+terms-kind-help text
 terms-list-about text
 terms-min-help text
 terms-missing-schema-version error
@@ -2647,6 +2649,8 @@ terms-removed text
 terms-schema-version error
 terms-search-about text
 terms-suggest-about text
+terms-suggest-inputs-too-large error
+terms-suggest-paths-help text
 terms-unknown-key error
 text-match-failed text
 text-pattern-invalid text

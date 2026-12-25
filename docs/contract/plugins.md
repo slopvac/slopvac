@@ -100,7 +100,7 @@ The run exits 2 with `plugin-tagger-collision`, and nothing from the plugin load
 
 ## 6. Terms and blocklists
 
-A terms entry needs `term`. The `term` must hold at least one character that is not white space. This rule does not apply to `variants`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label.
+A terms entry needs `term`. The `term` must hold at least one character that is not white space. This rule does not apply to `variants`. `variants` lists spellings that checks may accept or flag and correct to `term`. `kind` is an optional kebab-case label. Any terms file, including one that a plugin ships, may hold any kebab-case `kind`. `slopvac terms add --kind` accepts only the kinds that the terms schema names and the built-in terms use: `acronym`, `database`, `format`, `framework`, `identifier`, `jargon`, `language`, `library`, `platform`, `product`, `proper-noun`, `protocol`, `runtime`, `tool` and `vendor`. Write another kind into the file by hand.
 
 Casing has three modes:
 
@@ -118,6 +118,8 @@ A term occurrence also exempts its span from the lexical rules. A lint run drops
 A spelling exempts only when, with leading and trailing white space trimmed, it holds an uppercase letter or a space, such as `Well-Architected` or `HPE Synergy`. A hyphen does not join words for this test, so `well-architected` is one lowercase word. For an `ignore_case` term, both the declared spelling and the text of the occurrence must pass the test.
 
 A lowercase single-word spelling, one that holds no white space, still drives casing but exempts no span from lexical rules. Unless its term is `case_sensitive`, it also joins the allowlist of the spelling rule in `slopvac lint`, `slopvac rules`, `slopvac explain` and the language server, so the spelling rule no longer flags it. The allowlist ignores case, so the spellings of a `case_sensitive` term stay out of it. A hyphenated spelling such as `well-architected` counts as single-word. When a project, plugin or style terms file declares one, the run raises one `term-exemption-refused` info notice that lists it (policies.md, section 3.5). The notice leaves out built-in terms such as `npm`.
+
+`slopvac terms suggest` reads the files and directories that it is given. It walks a directory as `slopvac lint` does, with each file's own config exclude list, but it selects only the built-in prose types: Markdown, MDX, HTML, reStructuredText and plain text. It does not select a binary container such as `.docx`, or a file of an extension that a config maps to an extractor, which `lint` reads. A directory that holds only such files yields no suggestions.
 
 The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.
 

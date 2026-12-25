@@ -24,6 +24,7 @@ use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
 
 mod messages;
+mod terms_paths;
 use messages::OwnersMessage;
 pub use messages::message_entries;
 
@@ -215,9 +216,22 @@ fn agents_message(err: &AgentsError, root: &Path) -> String {
 
 /// `slopvac terms`. A file newer than this build is refused with `upgrade` as the help.
 pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Result<u8, CliError> {
-    slopvac_terms::cli::run(m, &cwd(), out)
-        .map(exit_code)
-        .map_err(|e| terms_error(&e, upgrade))
+    let root = cwd();
+    let discovery = Discovery::new(crate::lint_settings::presets()).with_upgrade(upgrade.clone());
+    let walk = terms_paths::Walk::new(&root, discovery);
+    let result = {
+        let expand = |path: &str| walk.expand(path);
+        let source = slopvac_terms::cli::SuggestSource::new(
+            &expand,
+            slopvac_terms::cli::SUGGEST_INPUT_BYTES,
+        );
+        slopvac_terms::cli::run_expanding(m, &root, out, &source)
+    };
+    // A config that stopped the walk is reported as `lint` reports it.
+    if let Some(failure) = walk.failure() {
+        return Err(failure);
+    }
+    result.map(exit_code).map_err(|e| terms_error(&e, upgrade))
 }
 
 /// `slopvac genre`: each file's genre as `slopvac lint` chooses it, through the same probe

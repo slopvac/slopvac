@@ -383,3 +383,235 @@ fn the_language_server_reports_a_project_term_and_honours_terms_allow() {
     let quiet = lsp_output(dir2.path(), MISCASED);
     assert!(!quiet.contains("core:terms.casing"), "{quiet}");
 }
+
+/// `terms suggest` takes a directory and walks it as `lint` does: prose files, no
+/// `node_modules`, no source files.
+#[test]
+fn terms_suggest_walks_a_directory_like_lint() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(docs.join("node_modules")).expect("dirs");
+    fs::write(docs.join("a.md"), "Ask Zephyrix about Zephyrix today.\n").expect("a");
+    fs::write(
+        docs.join("b.txt"),
+        "Zephyrix and Quuxlabs agree. Quuxlabs ships.\n",
+    )
+    .expect("b");
+    fs::write(
+        docs.join("node_modules/c.md"),
+        "Vendored Vendoria. Vendoria.\n",
+    )
+    .expect("c");
+    fs::write(docs.join("d.rs"), "// Sourceco and Sourceco\n").expect("d");
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["terms", "suggest", "docs"])
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    let text = String::from_utf8(out).expect("utf8");
+    let suggested: Vec<&str> = text.lines().filter_map(|l| l.split('\t').next()).collect();
+    assert!(suggested.contains(&"Zephyrix"), "{suggested:?}");
+    assert!(suggested.contains(&"Quuxlabs"), "{suggested:?}");
+    assert!(!suggested.contains(&"Vendoria"), "{suggested:?}");
+    assert!(!suggested.contains(&"Sourceco"), "{suggested:?}");
+}
+
+/// One row of `terms suggest`: the term, its count, the files it is in and its first place.
+#[derive(Debug, PartialEq, Eq)]
+struct Suggested {
+    term: String,
+    count: usize,
+    files: usize,
+    first: String,
+}
+
+/// The rows of `terms suggest` output; a row that is not four tab-separated fields fails.
+fn suggested(stdout: &[u8]) -> Vec<Suggested> {
+    let text = std::str::from_utf8(stdout).expect("utf8");
+    text.lines()
+        .map(|line| {
+            let fields: Vec<&str> = line.split('\t').collect();
+            assert_eq!(fields.len(), 4, "a row of four fields: {line:?}");
+            let (term, count, files, first) = (fields[0], fields[1], fields[2], fields[3]);
+            Suggested {
+                term: term.to_owned(),
+                count: count.parse().expect("count"),
+                files: files.parse().expect("files"),
+                first: first.to_owned(),
+            }
+        })
+        .collect()
+}
+
+/// `terms suggest <args>` in `dir`, exit 0, and its rows.
+fn suggest_rows(dir: &Path, args: &[&str]) -> Vec<Suggested> {
+    let out = slopvac()
+        .current_dir(dir)
+        .args(["terms", "suggest"])
+        .args(args)
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    suggested(&out)
+}
+
+/// A walked file is read by its own path, so a name that is not UTF-8 still reads.
+#[cfg(unix)]
+#[test]
+fn terms_suggest_reads_a_walked_file_whose_name_is_not_utf8() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(&docs).expect("docs");
+    let raw = docs.join(std::ffi::OsStr::from_bytes(b"\xff.md"));
+    fs::write(raw, "Ask Zephyrix about Zephyrix today.\n").expect("raw");
+    let rows = suggest_rows(dir.path(), &["docs"]);
+    let zephyrix = rows
+        .iter()
+        .find(|r| r.term == "Zephyrix")
+        .expect("Zephyrix");
+    assert_eq!((zephyrix.count, zephyrix.files), (2, 1), "{rows:?}");
+}
+
+/// A walked file's name is escaped in its row, so a tab in it cannot add a field.
+#[cfg(unix)]
+#[test]
+fn terms_suggest_escapes_a_tab_in_a_walked_file_name() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(&docs).expect("docs");
+    fs::write(docs.join("a\tb.md"), "Quuxlabs and Quuxlabs agree.\n").expect("tab");
+    let rows = suggest_rows(dir.path(), &["docs"]);
+    let quux = rows
+        .iter()
+        .find(|r| r.term == "Quuxlabs")
+        .expect("Quuxlabs");
+    assert_eq!((quux.count, quux.files), (2, 1), "{rows:?}");
+    assert!(quux.first.starts_with("docs/a\\u{9}b.md:"), "{rows:?}");
+}
+
+/// A project for the config tests: a ceiling at the root and `docs/guide.md`, which holds a
+/// term that every case suggests.
+fn nested_project() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::create_dir_all(dir.path().join(".git")).expect("ceiling");
+    fs::create_dir_all(dir.path().join("docs/sub/private")).expect("dirs");
+    fs::write(
+        dir.path().join("docs/guide.md"),
+        "Ask Zephyrix about Zephyrix today.\n",
+    )
+    .expect("guide");
+    fs::write(
+        dir.path().join("docs/sub/private/notes.md"),
+        "Hiddenco and Hiddenco meet.\n",
+    )
+    .expect("notes");
+    dir
+}
+
+/// Each walked file follows its own nearest config, as in `lint`: a nested config's `exclude`
+/// drops a file that the config of the operand would keep.
+#[test]
+fn terms_suggest_skips_a_file_that_its_nested_config_excludes() {
+    let dir = nested_project();
+    fs::write(
+        dir.path().join("docs/sub/slopvac.toml"),
+        "schema_version = 3\nexclude = [\"private/**\"]\n",
+    )
+    .expect("config");
+    let rows = suggest_rows(dir.path(), &["docs"]);
+    let terms: Vec<&str> = rows.iter().map(|r| r.term.as_str()).collect();
+    assert_eq!(terms, ["Zephyrix"], "{rows:?}");
+    assert_eq!((rows[0].count, rows[0].files), (2, 1), "{rows:?}");
+}
+
+/// The code of the first `error[<code>]` line on `stderr`.
+fn error_code(stderr: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(stderr).ok()?;
+    let rest = text.lines().next()?.strip_prefix("error[")?;
+    Some(rest.split(']').next()?.to_owned())
+}
+
+/// A governing config that does not load stops the run with the code `lint` gives it, and no
+/// file under it is read.
+#[test]
+fn terms_suggest_reports_a_governing_config_that_does_not_load() {
+    let dir = nested_project();
+    fs::write(
+        dir.path().join("docs/sub/slopvac.toml"),
+        "schema_version = [\n",
+    )
+    .expect("bad");
+    let suggest = slopvac()
+        .current_dir(dir.path())
+        .args(["terms", "suggest", "docs"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert_eq!(suggest.stdout, b"");
+    let lint = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "docs/sub/private/notes.md"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let code = error_code(&suggest.stderr);
+    assert!(
+        code.is_some(),
+        "{:?}",
+        String::from_utf8_lossy(&suggest.stderr)
+    );
+    assert_eq!(code, error_code(&lint.stderr));
+}
+
+/// A config that does not load is no failure when the config above it excludes its files, as
+/// in `lint`.
+#[test]
+fn terms_suggest_skips_a_broken_config_that_the_enclosing_one_excludes() {
+    let dir = nested_project();
+    fs::write(
+        dir.path().join("docs/slopvac.toml"),
+        "schema_version = 3\nexclude = [\"sub/**\"]\n",
+    )
+    .expect("config");
+    fs::write(
+        dir.path().join("docs/sub/slopvac.toml"),
+        "schema_version = [\n",
+    )
+    .expect("bad");
+    let rows = suggest_rows(dir.path(), &["docs"]);
+    let terms: Vec<&str> = rows.iter().map(|r| r.term.as_str()).collect();
+    assert_eq!(terms, ["Zephyrix"], "{rows:?}");
+}
+
+/// Operands that overlap read each file once, so the counts of `suggest docs docs/sub` and of a
+/// file named twice are those of `suggest docs`.
+#[test]
+fn terms_suggest_reads_a_file_once_however_many_operands_reach_it() {
+    let dir = nested_project();
+    fs::write(
+        dir.path().join("docs/sub/private/notes.md"),
+        "Zephyrix and Hiddenco meet. Hiddenco agrees.\n",
+    )
+    .expect("notes");
+    let once = suggest_rows(dir.path(), &["docs"]);
+    assert!(
+        once.iter().any(|r| r.term == "Zephyrix" && r.files == 2),
+        "{once:?}"
+    );
+    assert_eq!(suggest_rows(dir.path(), &["docs", "docs/sub"]), once);
+    assert_eq!(
+        suggest_rows(
+            dir.path(),
+            &["docs", "docs/sub/private/notes.md", "./docs/guide.md"]
+        ),
+        once
+    );
+}

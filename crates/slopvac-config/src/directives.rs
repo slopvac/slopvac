@@ -422,12 +422,22 @@ impl Literals {
     }
 }
 
+/// The text after `slopvac:` in each ownership marker that `init` and `setup` write at the top
+/// of a skill file (`crates/slopvac-agents/src/managed.rs`, `KNOWN_MARKERS`). Keep the two in
+/// step: a marker missing here is read as a directive and reported.
+const MANAGED_MARKERS: [&str; 2] = [
+    "managed; slopvac setup rewrites this file",
+    "managed; slopvac init or slopvac setup rewrites this file",
+];
+
 /// Whether the text after `slopvac:` makes the comment a steering marker. A comment whose body
 /// is exactly `slopvac:begin` or `slopvac:end`, compared after trimming, is the marker that
-/// the 2.x steering block carries, not a directive. Every other `slopvac:` comment is read as
-/// a directive, so a mistyped one is reported.
+/// the 2.x steering block carries, not a directive. The same holds for the exact ownership
+/// markers in `MANAGED_MARKERS`. Every other `slopvac:` comment is read as a directive, so a
+/// mistyped one, or a setting written after the word `managed`, is reported.
 fn is_steering_marker(after_keyword: &str) -> bool {
-    matches!(after_keyword.trim_end(), "begin" | "end")
+    let marker = after_keyword.trim_end();
+    matches!(marker, "begin" | "end") || MANAGED_MARKERS.contains(&marker)
 }
 
 /// The byte range of the text after `slopvac:` in a directive comment, if `line` is one.

@@ -432,16 +432,22 @@ fn importing_zero_words_into_a_new_file_leaves_a_loadable_file() {
 }
 
 #[test]
-fn add_with_an_invalid_kind_fails_and_leaves_the_file_unchanged() {
+fn add_with_an_invalid_kind_fails_and_leaves_the_document_unchanged() {
     let dir = scratch("add-bad-kind");
     terms(&dir, &["add", "Acme"]);
-    let before = file(&dir);
-    let m = command()
-        .try_get_matches_from(["terms", "add", "Widget", "--kind", "Proper Noun"])
-        .unwrap();
-    let e = run(&m, &dir, &mut Vec::new()).unwrap_err().to_string();
+    let path = dir.join(".slopvac/terms.toml");
+    let mut doc = slopvac_terms::TermsDoc::open(&path).unwrap();
+    let before = doc.render();
+    let entry = slopvac_terms::TermEntry {
+        term: "Widget".to_owned(),
+        variants: vec![],
+        kind: Some("Proper Noun".to_owned()),
+        ignore_case: false,
+        case_sensitive: false,
+    };
+    let e = doc.add(&entry).unwrap_err().to_string();
     assert!(e.contains("kebab-case"), "{e}");
-    assert_eq!(file(&dir), before);
+    assert_eq!(doc.render(), before);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -636,4 +642,402 @@ fn cspell_error_after_a_multibyte_comment_reports_the_original_column() {
     };
     // `?` is on line 2 at byte column 21 of the original text.
     assert_eq!(at, Some((2, 21)));
+}
+
+#[test]
+fn add_refuses_an_unknown_kind_and_lists_the_valid_ones() {
+    let err = command()
+        .try_get_matches_from(["terms", "add", "Acme", "--kind", "bogus"])
+        .unwrap_err();
+    assert_eq!(err.kind(), clap::error::ErrorKind::InvalidValue);
+    assert_eq!(err.exit_code(), 2);
+    let valid = err
+        .context()
+        .find_map(|(k, v)| match (k, v) {
+            (clap::error::ContextKind::ValidValue, clap::error::ContextValue::Strings(s)) => {
+                Some(s.clone())
+            }
+            _ => None,
+        })
+        .expect("the error lists the valid kinds");
+    assert!(valid.contains(&"product".to_owned()), "{valid:?}");
+    assert!(!valid.contains(&"bogus".to_owned()), "{valid:?}");
+}
+
+/// The kinds that `text` lists after `marker`, up to the full stop: `a, b and c`, or
+/// `a, b or c`.
+fn listed(text: &str, marker: &str) -> std::collections::BTreeSet<String> {
+    let (_, rest) = text.split_once(marker).unwrap();
+    let (list, _) = rest.split_once('.').unwrap();
+    list.split(", ")
+        .flat_map(|part| part.split(" and ").flat_map(|p| p.split(" or ")))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The values that `terms add --kind` accepts, from clap.
+fn accepted_kinds() -> std::collections::BTreeSet<String> {
+    let command = command();
+    let add = command.find_subcommand("add").unwrap();
+    let kind = add.get_arguments().find(|a| a.get_id() == "kind").unwrap();
+    kind.get_possible_values()
+        .iter()
+        .map(|v| v.get_name().to_owned())
+        .collect()
+}
+
+/// `--kind` accepts exactly the kinds that the terms schema names and the kinds the built-in
+/// terms use: no built-in kind is refused, and no kind outside the two is offered.
+#[test]
+fn add_accepts_the_schema_kinds_and_every_built_in_kind() {
+    let schema = include_str!("../../../schemas/v3/terms.schema.json");
+    let mut expected = listed(schema, "Known values: ");
+    assert!(expected.contains("proper-noun"), "{expected:?}");
+    expected.extend(
+        slopvac_terms::TermsFile::builtin()
+            .terms
+            .into_iter()
+            .filter_map(|t| t.kind),
+    );
+    assert_eq!(accepted_kinds(), expected);
+}
+
+/// The `--kind` help lists the accepted kinds, so the reference names every one.
+#[test]
+fn the_kind_help_names_every_accepted_kind() {
+    let command = command();
+    let add = command.find_subcommand("add").unwrap();
+    let kind = add.get_arguments().find(|a| a.get_id() == "kind").unwrap();
+    let help = kind.get_help().unwrap().to_string();
+    assert_eq!(listed(&help, "Kind of term: "), accepted_kinds());
+}
+
+/// A project in a fresh temporary directory whose terms file holds `text`, and the path of
+/// that file. Hold the guard until the test ends: dropping it deletes the project.
+fn terms_file(text: &str) -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join(".slopvac")).unwrap();
+    let path = tmp.path().join(".slopvac/terms.toml");
+    std::fs::write(&path, text).unwrap();
+    (tmp, path)
+}
+
+const V: &str = "schema_version = 3\n";
+
+/// A terms file of `schema_version = 3` and then `text`.
+fn versioned(text: &str) -> (tempfile::TempDir, PathBuf) {
+    terms_file(&format!("{V}{text}"))
+}
+
+/// The terms file after its `schema_version = 3` line.
+fn body(dir: &Path) -> String {
+    file(dir).strip_prefix(V).unwrap().to_owned()
+}
+
+const HEAD: &str = "# Project terms.\nschema_version = 3\n\n# Add new terms below.\n";
+
+/// Each add to an inline `terms` array writes the new entry on a line of its own, checked
+/// straight after the add.
+#[test]
+fn each_add_to_an_empty_inline_array_puts_the_entry_on_its_own_line() {
+    let (tmp, _) = terms_file(&format!("{HEAD}terms = []\n"));
+    let dir = tmp.path();
+    terms(dir, &["add", "Acme", "--kind", "product"]);
+    assert_eq!(
+        file(dir),
+        format!("{HEAD}terms = [\n  {{ term = \"Acme\", kind = \"product\" }},\n]\n")
+    );
+    terms(dir, &["add", "dbt"]);
+    assert_eq!(
+        file(dir),
+        format!(
+            "{HEAD}terms = [\n  {{ term = \"Acme\", kind = \"product\" }},\n  \
+             {{ term = \"dbt\", ignore_case = true }},\n]\n"
+        )
+    );
+}
+
+/// A one-line array is laid out one entry per line by an add.
+#[test]
+fn an_add_to_a_one_line_array_puts_each_entry_on_its_own_line() {
+    let (tmp, _) = versioned("terms = [{ term = \"Acme\" }]\n");
+    let dir = tmp.path();
+    terms(dir, &["add", "Widget"]);
+    assert_eq!(
+        body(dir),
+        "terms = [\n  { term = \"Acme\" },\n  { term = \"Widget\" },\n]\n"
+    );
+}
+
+/// An array that is already one entry per line keeps its own indent, comments and trailing
+/// white space: an add copies the indent of the last entry and a remove takes out one line.
+#[test]
+fn edits_to_a_multiline_array_leave_the_other_lines_alone() {
+    let text = "terms = [\n    # Products.\n    { term = \"Acme\" },   \n    \
+                { term = \"Beta\" },\n    { term = \"Gamma\" }\n]\n";
+    let (tmp, _) = versioned(text);
+    let dir = tmp.path();
+    terms(dir, &["remove", "Beta"]);
+    assert_eq!(
+        body(dir),
+        "terms = [\n    # Products.\n    { term = \"Acme\" },   \n    { term = \"Gamma\" }\n]\n"
+    );
+    terms(dir, &["add", "Widget"]);
+    assert_eq!(
+        body(dir),
+        "terms = [\n    # Products.\n    { term = \"Acme\" },   \n    { term = \"Gamma\" },\n    \
+         { term = \"Widget\" }\n]\n"
+    );
+}
+
+/// One edit of an inline `terms` array and the array it must leave.
+struct Layout {
+    name: &'static str,
+    seed: &'static str,
+    edit: [&'static str; 2],
+    after: &'static str,
+    listed: &'static [&'static str],
+}
+
+/// The array layouts next to a comment that ends an entry's line. Each edit keeps that
+/// comment on its own entry's line, keeps `]` on a line of its own, and leaves a file that
+/// `terms list` loads again. `toml_edit` writes every line break as LF, so a CRLF file comes
+/// back with LF line breaks, as it did before these layouts were kept.
+const LAYOUTS: &[Layout] = &[
+    Layout {
+        name: "remove the last entry, no trailing comma",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Beta\" }\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove the last entry, trailing comma",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Beta\" }, # Beta\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove the last entry, no comment before it",
+        seed: "terms = [\n  { term = \"Acme\" },\n  { term = \"Beta\" }\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove the last entry, blank lines around it",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n\n  { term = \"Beta\" }\n\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove a middle entry that has its own comment",
+        seed: "terms = [\n  { term = \"Acme\" },\n  { term = \"Beta\" }, # Beta\n  \
+               { term = \"Gamma\" }\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" },\n  { term = \"Gamma\" }\n]\n",
+        listed: &["Acme", "Gamma"],
+    },
+    Layout {
+        name: "remove an entry that shares a line with the next",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Beta\" }, \
+               { term = \"Gamma\" },\n]\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n { term = \"Gamma\" },\n]\n",
+        listed: &["Acme", "Gamma"],
+    },
+    Layout {
+        name: "remove the last entry, CRLF in, LF out",
+        seed: "terms = [\r\n  { term = \"Acme\" }, # keep Acme\r\n  { term = \"Beta\" }\r\n]\r\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n]\n",
+        listed: &["Acme"],
+    },
+    Layout {
+        name: "remove a middle entry, CRLF in, LF out",
+        seed: "terms = [\r\n  { term = \"Acme\" }, # keep Acme\r\n  { term = \"Beta\" },\r\n  \
+               { term = \"Gamma\" }\r\n]\r\n",
+        edit: ["remove", "Beta"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Gamma\" }\n]\n",
+        listed: &["Acme", "Gamma"],
+    },
+    Layout {
+        name: "add after a commented last entry, trailing comma",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n]\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Widget\" },\n]\n",
+        listed: &["Acme", "Widget"],
+    },
+    Layout {
+        name: "add after a commented last entry, no trailing comma",
+        seed: "terms = [\n  { term = \"Acme\" }, # a\n  { term = \"Beta\" } # b\n]\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # a\n  { term = \"Beta\" }, # b\n  \
+                { term = \"Widget\" }\n]\n",
+        listed: &["Acme", "Beta", "Widget"],
+    },
+    Layout {
+        name: "add after a commented last entry, blank line before `]`",
+        seed: "terms = [\n  { term = \"Acme\" }, # keep Acme\n\n]\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Widget\" },\n\n]\n",
+        listed: &["Acme", "Widget"],
+    },
+    Layout {
+        name: "add to a one-line array with a comment before `]`",
+        seed: "terms = [{ term = \"Acme\" }, # keep Acme\n]\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Widget\" },\n]\n",
+        listed: &["Acme", "Widget"],
+    },
+    Layout {
+        name: "add after a commented last entry, CRLF in, LF out",
+        seed: "terms = [\r\n  { term = \"Acme\" }, # keep Acme\r\n]\r\n",
+        edit: ["add", "Widget"],
+        after: "terms = [\n  { term = \"Acme\" }, # keep Acme\n  { term = \"Widget\" },\n]\n",
+        listed: &["Acme", "Widget"],
+    },
+];
+
+/// Each layout in [`LAYOUTS`] comes out of its edit as written there, and `terms list` reads
+/// the saved file again.
+#[test]
+fn edits_next_to_a_comment_keep_the_comment_and_the_file_valid() {
+    let mut wrong = Vec::new();
+    for layout in LAYOUTS {
+        let (tmp, _) = versioned(layout.seed);
+        let dir = tmp.path();
+        let m = command()
+            .try_get_matches_from(["terms", layout.edit[0], layout.edit[1]])
+            .unwrap();
+        if let Err(e) = run(&m, dir, &mut Vec::new()) {
+            wrong.push(format!("{}: the edit failed: {e}", layout.name));
+            continue;
+        }
+        let saved = body(dir);
+        if saved != layout.after {
+            wrong.push(format!("{}: saved {saved:?}", layout.name));
+            continue;
+        }
+        let (_, out) = terms(dir, &["list"]);
+        let listed: Vec<&str> = out.lines().filter_map(|l| l.split('\t').next()).collect();
+        if listed != layout.listed {
+            wrong.push(format!("{}: listed {listed:?}", layout.name));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Removing every entry leaves `terms = []`.
+#[test]
+fn removing_every_entry_leaves_an_empty_array() {
+    let text = format!("{HEAD}terms = [\n  {{ term = \"Acme\" }},\n  {{ term = \"Beta\" }},\n]\n");
+    let (tmp, _) = terms_file(&text);
+    let dir = tmp.path();
+    terms(dir, &["remove", "Acme"]);
+    assert_eq!(
+        file(dir),
+        format!("{HEAD}terms = [\n  {{ term = \"Beta\" }},\n]\n")
+    );
+    terms(dir, &["remove", "Beta"]);
+    assert_eq!(file(dir), format!("{HEAD}terms = []\n"));
+}
+
+/// A comment after the last entry outlives that entry: it moves after the empty array.
+#[test]
+fn removing_the_last_entry_keeps_the_array_comment() {
+    let (tmp, _) = versioned("terms = [{ term = \"Acme\" }, # keep this note\n]\n");
+    let dir = tmp.path();
+    terms(dir, &["remove", "Acme"]);
+    assert_eq!(body(dir), "terms = [] # keep this note\n");
+    let parsed: toml::Value = toml::from_str(&body(dir)).unwrap();
+    assert_eq!(parsed["terms"].as_array().map(Vec::len), Some(0));
+}
+
+/// A file with no final newline ends with one after an add: the array is no longer the last
+/// thing on its line.
+#[test]
+fn an_add_to_a_file_with_no_final_newline_ends_it_with_one() {
+    let (tmp, _) = versioned("terms = []");
+    let dir = tmp.path();
+    terms(dir, &["add", "Acme"]);
+    assert_eq!(body(dir), "terms = [\n  { term = \"Acme\" },\n]\n");
+}
+
+/// A duplicate add to an inline array is refused and changes nothing, in memory or on disk.
+#[test]
+fn a_duplicate_add_to_an_inline_array_changes_nothing() {
+    let text = "terms = [\n  { term = \"Acme\" },\n]\n";
+    let (tmp, path) = versioned(text);
+    let dir = tmp.path();
+    let mut doc = slopvac_terms::TermsDoc::open(&path).unwrap();
+    let entry = slopvac_terms::TermEntry {
+        term: "Acme".to_owned(),
+        variants: vec![],
+        kind: None,
+        ignore_case: false,
+        case_sensitive: false,
+    };
+    assert!(doc.add(&entry).is_err());
+    assert_eq!(doc.render(), format!("{V}{text}"));
+    let m = command()
+        .try_get_matches_from(["terms", "add", "Acme"])
+        .unwrap();
+    assert!(run(&m, dir, &mut Vec::new()).is_err());
+    assert_eq!(body(dir), text);
+}
+
+/// `terms suggest` with `budget` bytes for its inputs, the files named as given.
+fn suggest_within(
+    dir: &Path,
+    budget: u64,
+    cli_args: &[&str],
+) -> Result<String, slopvac_terms::TermsError> {
+    let mut argv = vec!["terms", "suggest"];
+    argv.extend_from_slice(cli_args);
+    let m = command().try_get_matches_from(argv).unwrap();
+    let given = |path: &str| Ok(vec![slopvac_terms::cli::SuggestFile::given(path)]);
+    let source = slopvac_terms::cli::SuggestSource::new(&given, budget);
+    let mut buf = Vec::new();
+    slopvac_terms::cli::run_expanding(&m, dir, &mut buf, &source)?;
+    Ok(String::from_utf8(buf).unwrap())
+}
+
+/// The input budget bounds the bytes of all files together: files that fill it exactly are
+/// read, and one byte more stops the run with a typed error before any term is written.
+#[test]
+fn suggest_reads_up_to_its_input_budget_and_refuses_one_byte_more() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = "Ask Zephyrix about Zephyrix.\n";
+    let b = "Zephyrix and Quuxlabs. Quuxlabs.\n";
+    std::fs::write(dir.join("a.md"), a).unwrap();
+    std::fs::write(dir.join("b.md"), b).unwrap();
+    let total = (a.len() + b.len()) as u64;
+    let out = suggest_within(dir, total, &["a.md", "b.md"]).unwrap();
+    let terms: Vec<&str> = out.lines().filter_map(|l| l.split('\t').next()).collect();
+    assert_eq!(terms, ["Zephyrix", "Quuxlabs"]);
+    let args = ["a.md", "b.md", "--accept", "Zephyrix"];
+    let err = suggest_within(dir, total - 1, &args).unwrap_err();
+    let slopvac_terms::TermsError::TooLarge { code, cap, .. } = err else {
+        panic!("expected the budget error: {err:?}");
+    };
+    assert_eq!(code, slopvac_terms::inputs_too_large_code());
+    assert_eq!(cap, total - 1);
+    assert!(!dir.join(".slopvac/terms.toml").exists());
+}
+
+/// One file alone over the budget is the budget error too, not the document cap.
+#[test]
+fn suggest_refuses_one_file_over_its_input_budget() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    std::fs::write(dir.join("a.md"), "Zephyrix and Zephyrix.\n").unwrap();
+    let err = suggest_within(dir, 4, &["a.md"]).unwrap_err();
+    let slopvac_terms::TermsError::TooLarge { code, .. } = err else {
+        panic!("expected the budget error: {err:?}");
+    };
+    assert_eq!(code, slopvac_terms::inputs_too_large_code());
 }

@@ -2671,6 +2671,14 @@
       "summary": "A terms file declares a `schema_version` that is not supported."
     },
     {
+      "catalog": "slopvac-terms",
+      "code": "terms-suggest-inputs-too-large",
+      "kind": "error",
+      "retired": false,
+      "source": "TermsMessage",
+      "summary": "The files that one `terms suggest` run reads are larger than its input budget together."
+    },
+    {
       "catalog": "owners",
       "code": "terms-unknown-key",
       "kind": "error",
