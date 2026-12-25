@@ -767,3 +767,161 @@ fn fresh_init_lets_genres_pick_the_profile() {
     assert_eq!(profile_of("docs/reference/api.md"), "strict");
     assert_eq!(profile_of("AGENTS.md"), "strict");
 }
+
+/// One cross-destination layout: the tree before the run, the command, and the outcome.
+#[cfg(unix)]
+struct Layout {
+    /// Regular files and their text.
+    files: &'static [(&'static str, &'static str)],
+    /// Directories, created before the files and links.
+    dirs: &'static [&'static str],
+    /// Symlinks, `(link, target)`; a target may dangle.
+    links: &'static [(&'static str, &'static str)],
+    /// Hard links, `(new name, existing file)`.
+    hard: &'static [(&'static str, &'static str)],
+    /// The arguments after `slopvac`.
+    args: &'static [&'static str],
+    /// The config the command publishes or keeps, when it has one.
+    config: Option<&'static str>,
+    /// `None` for success; else the code in `error[<code>]`, with exit 2.
+    refused: Option<&'static str>,
+    /// The steering files a successful run writes, none of which may be the config.
+    steering: &'static [&'static str],
+}
+
+/// Each layout: a refusal exits 2 with its code and leaves the tree as it was (bytes, entry
+/// types, link targets, directories, no temporary file); a success leaves no Markdown block
+/// in the config, and no steering file is the config. A refused layout may hold such an
+/// alias already; the unchanged tree shows that the run added nothing.
+#[cfg(unix)]
+#[rstest::rstest]
+#[case::all_shared_harnesses_on_an_empty_tree(Layout { files: &[], dirs: &[], links: &[], hard: &[],
+    args: &["init", "--harness", "agents", "--harness", "codex", "--harness", "pi", "--harness", "opencode", "--harness", "omp", "--harness", "claude", "--harness", "kiro"],
+    config: Some("slopvac.toml"), refused: None, steering: &["AGENTS.md", "CLAUDE.md", ".omp/AGENTS.md", ".kiro/steering/slopvac.md"] })]
+#[case::harness_dir_linked_to_the_new_config(Layout { files: &[], dirs: &[], links: &[(".omp", "target.md")], hard: &[],
+    args: &["init", "--path", "target.md", "--harness", "agents", "--harness", "omp"],
+    config: Some("target.md"), refused: Some("usage"), steering: &[] })]
+#[case::steering_linked_to_the_new_config(Layout { files: &[], dirs: &[], links: &[("AGENTS.md", "config.md")], hard: &[],
+    args: &["init", "--path", "config.md", "--harness", "agents"],
+    config: Some("config.md"), refused: Some("usage"), steering: &[] })]
+#[case::steering_linked_to_a_kept_config(Layout { files: &[("config.md", "[rules]\n")], dirs: &[], links: &[("AGENTS.md", "config.md")], hard: &[],
+    args: &["init", "--path", "config.md", "--harness", "agents"],
+    config: Some("config.md"), refused: Some("usage"), steering: &[] })]
+#[case::steering_linked_to_a_forced_config(Layout { files: &[("config.md", "[rules]\n")], dirs: &[], links: &[("AGENTS.md", "config.md")], hard: &[],
+    args: &["init", "--force", "--path", "config.md", "--harness", "agents"],
+    config: Some("config.md"), refused: Some("usage"), steering: &[] })]
+#[case::link_chain_to_the_default_config(Layout { files: &[], dirs: &[], links: &[("AGENTS.md", "a.md"), ("a.md", "b.md"), ("b.md", "slopvac.toml")], hard: &[],
+    args: &["init", "--harness", "agents"],
+    config: Some("slopvac.toml"), refused: Some("steering-unsafe-target"), steering: &[] })]
+#[case::harness_dir_linked_to_another_harness_dir(Layout { files: &[], dirs: &[".claude"], links: &[(".omp", ".claude")], hard: &[],
+    args: &["init", "--harness", "omp", "--harness", "claude"],
+    config: Some("slopvac.toml"), refused: None, steering: &[".omp/AGENTS.md", "CLAUDE.md"] })]
+#[case::harness_dir_linked_to_another_steering_file(Layout { files: &[], dirs: &[], links: &[(".omp", "CLAUDE.md")], hard: &[],
+    args: &["init", "--harness", "claude", "--harness", "omp"],
+    config: Some("slopvac.toml"), refused: Some("usage"), steering: &[] })]
+#[case::steering_linked_to_another_harness_skill(Layout { files: &[], dirs: &[".omp"], links: &[(".omp/AGENTS.md", "../.agents/skills/slopvac-prose/SKILL.md")], hard: &[],
+    args: &["init", "--harness", "agents", "--harness", "omp"],
+    config: Some("slopvac.toml"), refused: Some("usage"), steering: &[] })]
+#[case::claude_steering_linked_to_the_shared_skill(Layout { files: &[], dirs: &[], links: &[("CLAUDE.md", ".agents/skills/slopvac-prose/SKILL.md")], hard: &[],
+    args: &["init", "--harness", "claude", "--harness", "agents"],
+    config: Some("slopvac.toml"), refused: Some("usage"), steering: &[] })]
+#[case::config_named_as_a_harness_dir_in_another_case(Layout { files: &[], dirs: &[], links: &[], hard: &[],
+    args: &["init", "--path", ".OMP", "--harness", "omp"],
+    config: Some(".OMP"), refused: Some("usage"), steering: &[] })]
+#[case::config_named_as_a_steering_file_in_another_case(Layout { files: &[], dirs: &[], links: &[], hard: &[],
+    args: &["init", "--path", "agents.md", "--harness", "agents"],
+    config: Some("agents.md"), refused: Some("usage"), steering: &[] })]
+#[case::config_equal_to_a_steering_file(Layout { files: &[], dirs: &[], links: &[], hard: &[],
+    args: &["init", "--path", "CLAUDE.md", "--harness", "claude"],
+    config: Some("CLAUDE.md"), refused: Some("usage"), steering: &[] })]
+#[case::config_inside_a_harness_dir(Layout { files: &[], dirs: &[".omp"], links: &[], hard: &[],
+    args: &["init", "--path", ".omp/slopvac.toml", "--harness", "omp"],
+    config: Some(".omp/slopvac.toml"), refused: None, steering: &[".omp/.omp/AGENTS.md"] })]
+#[case::config_as_a_harness_dir_in_a_new_nested_project(Layout { files: &[], dirs: &[], links: &[], hard: &[],
+    args: &["init", "--path", "a/b/.omp", "--harness", "omp"],
+    config: Some("a/b/.omp"), refused: Some("usage"), steering: &[] })]
+#[case::config_becomes_the_codex_override(Layout { files: &[], dirs: &[], links: &[], hard: &[],
+    args: &["init", "--path", "AGENTS.override.md", "--harness", "codex"],
+    config: Some("AGENTS.override.md"), refused: Some("usage"), steering: &[] })]
+#[case::forced_config_over_an_empty_codex_override(Layout { files: &[("AGENTS.override.md", "")], dirs: &[], links: &[], hard: &[],
+    args: &["init", "--force", "--path", "AGENTS.override.md", "--harness", "codex"],
+    config: Some("AGENTS.override.md"), refused: Some("usage"), steering: &[] })]
+#[case::kept_config_that_is_the_codex_override(Layout { files: &[("AGENTS.override.md", "# local\n")], dirs: &[], links: &[], hard: &[],
+    args: &["init", "--path", "AGENTS.override.md", "--harness", "codex"],
+    config: Some("AGENTS.override.md"), refused: Some("usage"), steering: &[] })]
+#[case::codex_override_linked_to_the_new_config(Layout { files: &[], dirs: &[], links: &[("AGENTS.override.md", "slopvac.toml")], hard: &[],
+    args: &["init", "--harness", "codex"],
+    config: Some("slopvac.toml"), refused: Some("steering-unsafe-target"), steering: &[] })]
+#[case::claude_steering_linked_to_the_codex_override(Layout { files: &[], dirs: &[], links: &[("CLAUDE.md", "AGENTS.override.md")], hard: &[],
+    args: &["init", "--harness", "claude", "--harness", "codex"],
+    config: Some("slopvac.toml"), refused: None, steering: &["CLAUDE.md", "AGENTS.override.md"] })]
+#[case::kiro_dir_linked_to_the_new_config(Layout { files: &[], dirs: &[], links: &[(".kiro", "slopvac.toml")], hard: &[],
+    args: &["init", "--harness", "kiro"],
+    config: Some("slopvac.toml"), refused: Some("usage"), steering: &[] })]
+#[case::directory_at_a_steering_file(Layout { files: &[], dirs: &[".omp/AGENTS.md"], links: &[], hard: &[],
+    args: &["init", "--harness", "agents", "--harness", "omp"],
+    config: Some("slopvac.toml"), refused: Some("steering-unsafe-target"), steering: &[] })]
+#[case::directory_at_a_skill_file(Layout { files: &[], dirs: &[".claude/skills/slopvac-prose/SKILL.md"], links: &[], hard: &[],
+    args: &["init", "--harness", "agents", "--harness", "claude"],
+    config: Some("slopvac.toml"), refused: Some("steering-unsafe-target"), steering: &[] })]
+#[case::regular_file_as_a_harness_dir(Layout { files: &[(".omp", "x\n")], dirs: &[], links: &[], hard: &[],
+    args: &["init", "--harness", "agents", "--harness", "omp"],
+    config: Some("slopvac.toml"), refused: Some("setup-io"), steering: &[] })]
+#[case::config_hard_linked_to_a_steering_file(Layout { files: &[("AGENTS.md", "# a\n")], dirs: &[], links: &[], hard: &[("slopvac.toml", "AGENTS.md")],
+    args: &["init", "--harness", "agents"],
+    config: Some("slopvac.toml"), refused: Some("steering-unsafe-target"), steering: &[] })]
+#[case::forced_config_hard_linked_to_a_steering_file(Layout { files: &[("AGENTS.md", "# a\n")], dirs: &[], links: &[], hard: &[("slopvac.toml", "AGENTS.md")],
+    args: &["init", "--force", "--harness", "agents"],
+    config: Some("slopvac.toml"), refused: Some("steering-unsafe-target"), steering: &[] })]
+#[case::config_path_that_is_a_link(Layout { files: &[], dirs: &[], links: &[("slopvac.toml", "AGENTS.md")], hard: &[],
+    args: &["init", "--harness", "agents"],
+    config: None, refused: Some("output-failed"), steering: &[] })]
+#[case::skip_agents_with_a_steering_link_to_the_config(Layout { files: &[], dirs: &[], links: &[("AGENTS.md", "slopvac.toml")], hard: &[],
+    args: &["init", "--skip-agents"],
+    config: Some("slopvac.toml"), refused: None, steering: &[] })]
+#[case::remove_through_a_steering_link_to_the_config(Layout { files: &[("slopvac.toml", "schema_version = 3\n")], dirs: &[], links: &[("AGENTS.md", "slopvac.toml")], hard: &[],
+    args: &["setup", "agents", "--remove"],
+    config: Some("slopvac.toml"), refused: Some("steering-unsafe-target"), steering: &[] })]
+#[case::remove_with_the_skill_linked_to_the_steering_file(Layout { files: &[("AGENTS.md", "# a\n")], dirs: &[".agents/skills/slopvac-prose"], links: &[(".agents/skills/slopvac-prose/SKILL.md", "../../../AGENTS.md")], hard: &[],
+    args: &["setup", "agents", "--remove"],
+    config: None, refused: Some("steering-unsafe-target"), steering: &[] })]
+fn a_cross_destination_layout_writes_all_or_nothing(#[case] layout: Layout) {
+    let work = tempfile::tempdir().unwrap();
+    let root = work.path();
+    for dir in layout.dirs {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    for (file, text) in layout.files {
+        fs::write(root.join(file), text).unwrap();
+    }
+    for (link, to) in layout.links {
+        std::os::unix::fs::symlink(to, root.join(link)).unwrap();
+    }
+    for (new, existing) in layout.hard {
+        fs::hard_link(root.join(existing), root.join(new)).unwrap();
+    }
+    let before = tree(root);
+    let out = slopvac(root).args(layout.args).output().expect("run");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    match layout.refused {
+        Some(code) => {
+            assert_eq!(out.status.code(), Some(2), "{stderr}");
+            assert!(stderr.starts_with(&format!("error[{code}]: ")), "{stderr}");
+            assert_eq!(tree(root), before);
+            return;
+        }
+        None => assert_eq!(out.status.code(), Some(0), "{stderr}"),
+    }
+    let config = root.join(layout.config.expect("a run that writes has a config"));
+    let text = fs::read_to_string(&config).unwrap();
+    assert!(!text.contains("slopvac:begin"), "Markdown in the config: {text}");
+    let config_meta = fs::metadata(&config).unwrap();
+    for steering in layout.steering {
+        if let Ok(meta) = fs::metadata(root.join(steering)) {
+            assert!(
+                !slopvac_fs::same_file(&meta, &config_meta),
+                "{steering} is the config"
+            );
+        }
+    }
+}
