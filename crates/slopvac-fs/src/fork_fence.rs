@@ -110,13 +110,13 @@ impl Drop for Spawning {
 ///
 /// The deadline is checked each time the fence is found free, right before it is granted, so a
 /// spawn never starts after its deadline: not with an idle fence, and not for a waiter that
-/// wakes to a free fence after the deadline passed.
-fn exclusive(deadline: Option<Instant>) -> Option<Spawning> {
+/// wakes to a free fence after the deadline passed. `now` reads the clock, under the lock.
+fn exclusive(deadline: Option<Instant>, now: impl Fn() -> Instant) -> Option<Spawning> {
     let mut h = holders();
     h.waiting += 1;
     let busy = |h: &Holders| h.spawning || h.writing > 0;
     let free = loop {
-        let left = deadline.map(|d| d.saturating_duration_since(Instant::now()));
+        let left = deadline.map(|d| d.saturating_duration_since(now()));
         if left.is_some_and(|d| d.is_zero()) {
             break false;
         }
@@ -150,7 +150,7 @@ fn exclusive(deadline: Option<Instant>) -> Option<Spawning> {
 /// # Errors
 /// The error of [`Command::spawn`].
 pub fn spawn(cmd: &mut Command) -> io::Result<Child> {
-    let _fenced = exclusive(None);
+    let _fenced = exclusive(None, Instant::now);
     #[expect(clippy::disallowed_methods, reason = "the one fenced spawn")]
     cmd.spawn()
 }
@@ -161,7 +161,16 @@ pub fn spawn(cmd: &mut Command) -> io::Result<Child> {
 /// [`io::ErrorKind::TimedOut`] when `deadline` passed before the fence was free, else the error
 /// of [`Command::spawn`].
 pub fn spawn_by(cmd: &mut Command, deadline: Instant) -> io::Result<Child> {
-    let Some(_fenced) = exclusive(Some(deadline)) else {
+    spawn_by_at(cmd, deadline, Instant::now)
+}
+
+/// [`spawn_by`] with the clock that `now` reads.
+fn spawn_by_at(
+    cmd: &mut Command,
+    deadline: Instant,
+    now: impl Fn() -> Instant,
+) -> io::Result<Child> {
+    let Some(_fenced) = exclusive(Some(deadline), now) else {
         return Err(io::ErrorKind::TimedOut.into());
     };
     #[expect(clippy::disallowed_methods, reason = "the one fenced spawn")]
@@ -226,9 +235,11 @@ impl FencedCommand for Command {
 #[cfg(all(test, unix))]
 mod tests {
     use std::process::Command;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, mpsc};
     use std::time::{Duration, Instant};
 
-    use super::{spawn_by, writing};
+    use super::{spawn_by, spawn_by_at, writing};
 
     /// A program that does not exist: a spawn that ran would fail with `NotFound`, so a
     /// `TimedOut` shows the spawn never started.
@@ -256,28 +267,36 @@ mod tests {
         assert_eq!(kind(got), Some(std::io::ErrorKind::NotFound));
     }
 
-    /// A waiter that wakes to a free fence after its deadline passed does not start. The test
-    /// holds the fence's lock from before the deadline until after it, and frees the fence under
-    /// that lock, so the waiter's first look after the deadline finds the fence free.
+    /// A waiter that wakes to a free fence after its deadline passed does not start. The
+    /// waiter reads a clock of the test's own, which reports the deadline as passed only once
+    /// the test says so. The waiter reads the clock under the fence's lock and then lets go
+    /// of the lock only by waiting, so once the test holds the lock after a read, the waiter
+    /// waits. Under that lock the test moves the clock past the deadline and frees the fence,
+    /// so the waiter's next look finds the fence free after its deadline.
     #[test]
     fn a_waiter_that_wakes_to_a_free_fence_after_its_deadline_does_not_start() {
         let writer = writing();
-        let deadline = Instant::now() + Duration::from_millis(50);
-        let waiter =
-            std::thread::spawn(move || kind(spawn_by(&mut Command::new(MISSING), deadline)));
-        let mut h = loop {
-            let h = super::holders();
-            if h.waiting > 0 {
-                break h;
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(1);
+        let passed = Arc::new(AtomicBool::new(false));
+        let (read, reads) = mpsc::channel();
+        let clock = {
+            let passed = Arc::clone(&passed);
+            move || {
+                let _ = read.send(()); // The test stops listening once the waiter waits.
+                if passed.load(Ordering::SeqCst) {
+                    deadline + Duration::from_secs(1)
+                } else {
+                    start
+                }
             }
-            drop(h);
-            std::thread::yield_now();
         };
-        // The waiter counted itself under the lock and released it only by waiting, so it
-        // waits now. Keep the lock until its deadline has passed.
-        while Instant::now() <= deadline {
-            std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-        }
+        let waiter = std::thread::spawn(move || {
+            kind(spawn_by_at(&mut Command::new(MISSING), deadline, clock))
+        });
+        reads.recv().unwrap();
+        let mut h = super::holders();
+        passed.store(true, Ordering::SeqCst);
         // Free the fence as dropping `writer` would, without letting go of the lock.
         std::mem::forget(writer);
         h.writing -= 1;
