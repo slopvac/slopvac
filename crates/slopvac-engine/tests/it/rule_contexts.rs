@@ -343,13 +343,11 @@ const ONE_INSTRUCTION: &str = "multiple-instructions-per-sentence";
 
 const HISTORY_NARRATION: &str = "core:docs-discipline.history-narration";
 
-/// `At first,` before anything but a pronoun subject and a closed past-tense verb. The rule is
-/// error severity, so it stays silent on every shape it cannot name for certain: present tense,
-/// participles and reduced relative clauses, adverbials such as `one by one` and `the week before`,
-/// names, plural nouns, `at first` inside a sentence, a past form that is also a present verb
-/// (`found`), and a noun subject even where the sentence is past tense
-/// (`At first, the team shipped a stub.`).
-const AT_FIRST_PRESENT: &[&str] = &[
+/// `At first,` before any subject and verb. The rule is error severity, and every earlier
+/// `At first,` branch also reported ordinary current-behaviour prose (a modal `had better`, a
+/// hyphenated subject, present tense, participles, adverbials such as `one by one`), so the rule
+/// has no `At first,` branch and each sentence here is silent.
+const AT_FIRST_SILENT: &[&str] = &[
     "At first, the loader reads cached responses.",
     "At first, the cache keeps stale entries.",
     "At first, the parser accepted values are empty.",
@@ -440,57 +438,43 @@ const AT_FIRST_PRESENT: &[&str] = &[
     "It is slow at first, but the cache warms up.",
     "Nothing is cached at first, so we read every file.",
     "Each node is idle at first, then it takes a shard.",
+    "At first, we had better keep both keys, or the importer will refuse the file.",
+    "At first, we used-car dealers receive the preliminary quote.",
 ];
 
-/// `At first,` before a pronoun subject (`we`, `I`, `they`, `he`, `she`, `it`) and a verb from the
-/// closed past-tense list: the only shape the error-severity rule reports.
-const AT_FIRST_PAST: &[&str] = &[
-    "At first, we kept every row.",
-    "At first, they used a flat file.",
-    "At first, it was a shell script.",
-    "At first, I wrote the parser by hand.",
-    "At first, he tried a lock file.",
-    "At first, she built the index in memory.",
-    "At first, we did no caching.",
-    "At first, they stored tokens in plain text.",
-    "At first, it ran once a day.",
-    "At first, we shipped a stub.",
-    "At first, I needed a token for each call.",
-    "At first, they were unsorted.",
-    "At first, she chose a flat layout.",
-    "At first, he wrote one test per module.",
-    "At first, it cached every response.",
-    "At first, we copied each table by hand.",
-];
-
-/// `At first,` reports only a past tense it can identify from the subject and the verb after it,
-/// never a verb it finds by scanning into the object: every present-tense sentence is silent and
-/// every listed narration reports `At first`.
-#[test]
-fn at_first_reports_only_an_identified_past_tense() {
-    let engine = core_engine();
-    let matched = |sentence: &str| -> Vec<String> {
-        engine
-            .lint(&Input::markdown("a.md", &format!("{sentence}\n")))
-            .unwrap()
-            .findings
-            .iter()
-            .filter(|f| f.rule_id().as_str() == HISTORY_NARRATION)
-            .map(|f| f.matched_text().to_owned())
-            .collect()
-    };
-    let wrong_silent: Vec<(&str, Vec<String>)> = AT_FIRST_PRESENT
+/// The matched texts of the shipped history-narration rule on one sentence.
+fn history_narration_matches(engine: &Engine, sentence: &str) -> Vec<String> {
+    engine
+        .lint(&Input::markdown("a.md", &format!("{sentence}\n")))
+        .unwrap()
+        .findings
         .iter()
-        .map(|s| (*s, matched(s)))
+        .filter(|f| f.rule_id().as_str() == HISTORY_NARRATION)
+        .map(|f| f.matched_text().to_owned())
+        .collect()
+}
+
+/// No sentence that starts with `At first,` reports history narration.
+#[test]
+fn at_first_reports_no_history_narration() {
+    let engine = core_engine();
+    let reported: Vec<(&str, Vec<String>)> = AT_FIRST_SILENT
+        .iter()
+        .map(|s| (*s, history_narration_matches(&engine, s)))
         .filter(|(_, m)| !m.is_empty())
         .collect();
-    let wrong_fires: Vec<(&str, Vec<String>)> = AT_FIRST_PAST
-        .iter()
-        .map(|s| (*s, matched(s)))
-        .filter(|(_, m)| m != &["At first"])
-        .collect();
-    assert_eq!(wrong_silent, Vec::<(&str, Vec<String>)>::new());
-    assert_eq!(wrong_fires, Vec::<(&str, Vec<String>)>::new());
+    assert_eq!(reported, Vec::<(&str, Vec<String>)>::new());
+}
+
+/// A known recall gap (slopvac-sc49.33): a pronoun subject and a past verb after `At first,`
+/// narrate a change, and the rule does not report them.
+#[test]
+fn at_first_before_a_pronoun_and_a_past_verb_is_a_known_miss() {
+    let engine = core_engine();
+    assert_eq!(
+        history_narration_matches(&engine, "At first, we kept every row."),
+        Vec::<String>::new()
+    );
 }
 
 /// An engine that runs only the shipped rule `ste-procedural.<rule>`.

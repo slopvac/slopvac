@@ -65,7 +65,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old|(?<!\\bis )(?<!\\bare )originally|at first(?=,\\s+(?:we|they|i|he|she|it)\\s+(?:was|were|did|took|wrote|ran|went|came|became|began|gave|chose|grew|knew|threw|had|kept|made|built|sent|held|lost|spent|brought|thought|meant|used|tried|added|dropped|removed|changed|switched|migrated|shipped|stored|loaded|cached|copied|parsed|skipped|ignored|returned|accepted|rejected|supported|allowed|required|wanted|needed|planned|started|stopped|moved|called|checked|tracked|logged|relied|treated|counted|created|deleted|renamed|replaced|wrapped|fixed|released|published|merged)\\b)|back in (?:v\\d+(?:\\.\\d+)*|\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b)|in (?:earlier|older|previous|prior) (?:versions|releases)|until (?:v?\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b))\\b",
+        "pattern": "\\b(previously|formerly|used to (be|do|have)|has been (refactored|migrated|renamed|rewritten)|was (refactored|migrated|renamed|rewritten|extracted)|renamed from|moved (over )?from|we (dropped|removed|changed|switched|migrated)|instead of the old|(?<!\\bis )(?<!\\bare )originally|back in (?:v\\d+(?:\\.\\d+)*|\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b)|in (?:earlier|older|previous|prior) (?:versions|releases)|until (?:v?\\d+\\.(?:\\d+|x)(?:\\.\\d+)*|version \\d+(?:\\.\\d+)*)(?!\\.?\\w)(?!\\s+(?:ms|s|secs?|seconds?|mins?|minutes?|hours?|hrs?|days?|weeks?|months?|years?)\\b))\\b",
         "ignore_case": true
       },
       "contexts": {
@@ -102,10 +102,6 @@
         {
           "bad": "Originally, the loader read every file.",
           "good": "The loader reads the files that changed."
-        },
-        {
-          "bad": "At first, we kept empty rows.",
-          "good": "The importer skips empty rows."
         },
         {
           "bad": "Back in 2.4, the gate had no score.",
