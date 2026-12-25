@@ -535,9 +535,9 @@ pub fn without_code_and_comments(markup: &str) -> Result<String, TextError> {
     for (start, end) in find_all(&HTML_COMMENT, &out)? {
         blanked.push_str(&out[last..start]);
         blanked.extend(
-            out[start..end]
-                .chars()
-                .map(|c| if c == '\n' { c } else { ' ' }),
+            out.as_bytes()[start..end]
+                .iter()
+                .map(|&b| if b == b'\n' { '\n' } else { ' ' }),
         );
         last = end;
     }
@@ -732,6 +732,15 @@ mod tests {
         let out = without_code_and_comments("a `x` b <!-- c\nd --> e").unwrap();
         assert_eq!(out, "a     b       \n      e");
         assert_eq!(out.len(), "a `x` b <!-- c\nd --> e".len());
+    }
+
+    #[test]
+    fn a_comment_is_blanked_one_space_per_byte() {
+        let markup = "<!-- 中é -->\n| A | x **B** |";
+        let out = without_code_and_comments(markup).unwrap();
+        assert_eq!(out.len(), markup.len());
+        assert_eq!(out.find("**B**"), markup.find("**B**"));
+        assert_eq!(out, format!("{}\n| A | x **B** |", " ".repeat("<!-- 中é -->".len())));
     }
 
     #[test]
