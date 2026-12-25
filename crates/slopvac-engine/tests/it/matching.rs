@@ -993,14 +993,26 @@ fn the_spacing_rule_reads_a_comment_between_two_spaces_as_one(
     assert_eq!(spans_of(&doc, "core:prose-craft.spacing"), expected);
 
 /// `max_unicode_dashes` counts the dashes in an extracted file, not the findings of the dash
-/// rule: no rule is loaded here, so there are no findings and the count is all that gates.
-#[test]
-fn an_extracted_file_counts_its_dashes_against_the_ceiling() {
+/// rule: no rule is loaded here, so there are no findings and the count is all that gates. Line
+/// 2 holds one dash and line 3 two. A count at the limit passes, and a changed-line scope counts
+/// only the dashes on its lines, as the text path does.
+#[rstest]
+#[case::over_the_limit(1, None, &["3 Unicode dash(es), limit 1"])]
+#[case::at_the_limit(3, None, &[])]
+#[case::changed_line_within_the_limit(1, Some(2..=2), &[])]
+#[case::changed_line_over_the_limit(1, Some(3..=3), &["2 Unicode dash(es), limit 1"])]
+fn an_extracted_file_counts_its_dashes_against_the_ceiling(
+    #[case] limit: usize,
+    #[case] changed: Option<std::ops::RangeInclusive<u32>>,
+    #[case] reasons: &[&str],
+) {
     let mut settings = crate::common::settings();
-    settings.thresholds.max_unicode_dashes = Some(1);
+    settings.thresholds.max_unicode_dashes = Some(limit);
     let e = slopvac_engine::Engine::new(Vec::new(), settings).unwrap();
-    let source = "== Title\nOne \u{2014} two \u{2014} three \u{2013} four.\n";
-    let input = slopvac_engine::ExtractedInput::new("doc.adoc", source, "acme:asciidoc");
+    let source = "== Title\nOne \u{2014} two.\nThree \u{2014} four \u{2013} five.\n";
+    let lines: Option<Vec<_>> = changed.map(|r| vec![r]);
+    let input = slopvac_engine::ExtractedInput::new("doc.adoc", source, "acme:asciidoc")
+        .with_changed_lines(lines.as_deref());
     let segment = slopvac_engine::ExtractedSegment {
         span: 9..source.len(),
         context: "prose".to_owned(),
@@ -1008,5 +1020,5 @@ fn an_extracted_file_counts_its_dashes_against_the_ceiling() {
     };
     let doc = e.lint_extracted(&input, Ok(vec![segment])).unwrap().0;
     assert!(doc.findings.is_empty());
-    assert_eq!(doc.gate.reasons(), ["3 Unicode dash(es), limit 1"]);
+    assert_eq!(doc.gate.reasons(), reasons);
 }

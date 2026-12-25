@@ -149,7 +149,7 @@ fn force_color_styles_pretty(#[case] tty: bool, #[case] args: &[&str]) {
     let env = MapEnv::new(&[("FORCE_COLOR", "1")], tty);
     let out = lint(&p.doc, args, &env);
     assert!(out.contains("\u{1b}[1m\u{1b}[31merror\u{1b}[0m"), "{out:?}");
-    assert!(out.contains(" words"), "{out:?}");
+    assert!(is_pretty(&out), "{out:?}");
 }
 
 #[test]
