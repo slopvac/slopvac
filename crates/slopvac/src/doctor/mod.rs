@@ -9,6 +9,7 @@ pub mod dirs;
 pub mod load;
 mod messages;
 pub mod read;
+pub mod reviewers;
 mod schema;
 pub mod update;
 
@@ -16,6 +17,7 @@ use std::path::{Path, PathBuf};
 
 use schemars::JsonSchema;
 use serde::Serialize;
+use slopvac_messages::Catalog as _;
 use slopvac_model::x_extensions;
 use slopvac_plugins::lock::{LockError, Lockfile, PackKind};
 use slopvac_plugins::sign::PublicKey;
@@ -188,6 +190,8 @@ pub struct Inputs<'a> {
     pub plugin_load: &'a dyn load::PluginLoad,
     /// The routes of the project config, each with its status, checked without a spawn.
     pub routes: &'a dyn RouteProbe,
+    /// The reviewer agent files of the project. Use [`reviewers::InstalledReviewers`].
+    pub reviewers: &'a dyn ReviewerProbe,
 }
 
 /// One route of a project's config and where it stands, as a [`RouteProbe`] gives it.
@@ -207,6 +211,33 @@ pub struct RouteLine {
 pub trait RouteProbe {
     /// Each route, in route order.
     fn routes(&self) -> Vec<RouteLine>;
+}
+
+/// One reviewer agent file of the project, as a [`ReviewerProbe`] gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewerLine {
+    /// The harness name.
+    pub harness: &'static str,
+    /// The file, relative to the project root.
+    pub path: PathBuf,
+    /// The model the file sets, or `None` when the harness picks one.
+    pub model: Option<String>,
+}
+
+/// The reviewer agent files that `slopvac setup` manages in a project.
+pub trait ReviewerProbe {
+    /// Each managed reviewer agent file under `project_root`, in harness order.
+    fn reviewers(&self, project_root: &Path) -> Vec<ReviewerLine>;
+}
+
+/// A project with no reviewer agent.
+#[derive(Debug, Default)]
+pub struct NoReviewers;
+
+impl ReviewerProbe for NoReviewers {
+    fn reviewers(&self, _: &Path) -> Vec<ReviewerLine> {
+        Vec::new()
+    }
 }
 
 /// A project with no route.
@@ -246,8 +277,95 @@ pub struct Report {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
     routes: Vec<RouteEntry>,
+    /// One entry per reviewer agent file that `slopvac setup` manages, in harness order. Absent
+    /// when the project has none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    reviewers: Vec<ReviewerEntry>,
     trust: Trust,
     directories: Directories,
+    /// Facts worth acting on that do not make `ok` false, such as a reviewer agent that sets no
+    /// model. Absent when there is none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[schemars(default)]
+    warnings: Vec<Warning>,
+}
+
+/// A reviewer agent file and the model it sets.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+struct ReviewerEntry {
+    /// The harness the file is for, such as `claude` or `pi`.
+    #[schemars(length(min = 1))]
+    harness: &'static str,
+    #[schemars(with = "schema::PathText")]
+    file: String,
+    /// Whether the file sets a model. False when the `model:` line is absent, commented out or
+    /// `inherit`, so the harness picks the model.
+    model_set: bool,
+    /// The model the file sets, or null when it sets none or the value is not a printable model
+    /// name.
+    #[schemars(schema_with = "schema::nullable_model")]
+    model: Option<String>,
+}
+
+/// A fact worth acting on that does not make `ok` false.
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+struct Warning {
+    /// The stable warning code, such as `doctor-reviewer-model-unset`.
+    #[schemars(schema_with = "schema::code")]
+    code: &'static str,
+    #[schemars(with = "schema::MessageText")]
+    message: String,
+}
+
+impl Warning {
+    fn of(message: &Doctor) -> Self {
+        Self {
+            code: message.code(),
+            message: message.to_string(),
+        }
+    }
+}
+
+/// Whether a model name from a reviewer file may be printed: a short name of letters, digits
+/// and the punctuation of model ids, so a hand-edited file cannot put other text in the report.
+fn printable_model(model: &str) -> bool {
+    model.len() <= 128
+        && model.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && model
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._:/@+#-".contains(c))
+}
+
+/// The reviewer entries of the project and a warning for each one that sets no model.
+fn reviewers_report(
+    probe: &dyn ReviewerProbe,
+    project_root: &Path,
+    cwd: &Path,
+) -> (Vec<ReviewerEntry>, Vec<Warning>) {
+    let mut warnings = Vec::new();
+    let entries = probe
+        .reviewers(project_root)
+        .into_iter()
+        .map(|line| {
+            let file = path_for_log(&project_root.join(&line.path), cwd);
+            if line.model.is_none() {
+                warnings.push(Warning::of(&Doctor::ReviewerModelUnset {
+                    harness: line.harness.to_owned(),
+                    path: slopvac_sanitize::line(&file),
+                }));
+            }
+            ReviewerEntry {
+                harness: line.harness,
+                model_set: line.model.is_some(),
+                model: line.model.filter(|m| printable_model(m)),
+                file,
+            }
+        })
+        .collect();
+    (entries, warnings)
 }
 
 /// One route of the project config and where it stands before any spawn.
@@ -805,6 +923,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
     };
 
     let (routes, routes_ok) = routes_report(i.routes);
+    let (reviewers, warnings) = reviewers_report(i.reviewers, &project_root, i.cwd);
     let ok = report_ok(&config, &plugins, &trust) && routes_ok;
 
     Report {
@@ -837,12 +956,14 @@ pub fn build(i: &Inputs<'_>) -> Report {
         config,
         plugins,
         routes,
+        reviewers,
         trust,
         directories: Directories {
             cache: directory(&cache, i.cwd, i.walk_limit),
             data: directory(&data, i.cwd, i.walk_limit),
             state: directory(&state, i.cwd, i.walk_limit),
         },
+        warnings,
     }
 }
 
@@ -917,6 +1038,7 @@ impl Report {
             };
             push_line(&mut out, &line);
         }
+        self.text_reviewers(&mut out);
         let trust = Doctor::LineTrust {
             status: self.trust.status.to_owned(),
             approvals: self.trust.trusted_plugins,
@@ -924,6 +1046,13 @@ impl Report {
         };
         push_line(&mut out, &trust);
         self.text_directories(&mut out);
+        for warning in &self.warnings {
+            let line = Doctor::LineWarning {
+                code: warning.code.to_owned(),
+                message: warning.message.clone(),
+            };
+            push_line(&mut out, &line);
+        }
         let verdict = if self.ok {
             Doctor::LineOk
         } else {
@@ -1090,6 +1219,26 @@ impl Report {
         }
     }
 
+    /// One line for each reviewer agent file.
+    fn text_reviewers(&self, out: &mut String) {
+        for r in &self.reviewers {
+            let (harness, path) = (r.harness.to_owned(), slopvac_sanitize::line(&r.file));
+            let line = match (&r.model, r.model_set) {
+                (Some(model), _) => Doctor::LineReviewer {
+                    harness,
+                    path,
+                    model: model.clone(),
+                },
+                (None, set) => Doctor::LineReviewerUnset {
+                    harness,
+                    path,
+                    state: if set { "model not shown" } else { "no model" }.to_owned(),
+                },
+            };
+            push_line(out, &line);
+        }
+    }
+
     /// One line for each per-user directory.
     fn text_directories(&self, out: &mut String) {
         for (name, d) in [
@@ -1142,6 +1291,7 @@ mod tests {
             walk_limit: WALK_LIMIT,
             plugin_load: &Loads,
             routes: &NoRoutes,
+            reviewers: &NoReviewers,
         })
     }
 
@@ -1282,6 +1432,7 @@ mod tests {
             walk_limit,
             plugin_load: &Loads,
             routes: &NoRoutes,
+            reviewers: &NoReviewers,
         })
     }
 

@@ -311,6 +311,47 @@ pub(super) enum Doctor {
         #[count]
         bytes: u64,
     },
+    /// A reviewer agent file that sets a model.
+    #[code("cli-doctor-line-reviewer")]
+    #[text("reviewer {harness}: {path} (model {model})")]
+    LineReviewer {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
+        /// The model, checked against the printable model pattern.
+        model: String,
+    },
+    /// A reviewer agent file whose model doctor does not print: none is set, or the value is not
+    /// a printable model name.
+    #[code("cli-doctor-line-reviewer-unset")]
+    #[text("reviewer {harness}: {path} ({state})")]
+    LineReviewerUnset {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
+        /// `no model` or `model not shown`, fixed values.
+        state: String,
+    },
+    /// A warning of the report.
+    #[code("cli-doctor-line-warning")]
+    #[text("warning[{code}]: {message}")]
+    LineWarning {
+        /// The warning code.
+        code: String,
+        /// The warning message, which holds no absolute path.
+        message: String,
+    },
+    /// A reviewer agent that sets no model, so the harness picks one.
+    #[code("doctor-reviewer-model-unset")]
+    #[text("the {harness} reviewer agent {path} sets no model, so the harness picks one")]
+    ReviewerModelUnset {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
+    },
     /// Nothing needs attention.
     #[code("cli-doctor-line-ok")]
     #[text("ok")]

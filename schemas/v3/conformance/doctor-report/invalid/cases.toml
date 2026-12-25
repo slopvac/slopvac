@@ -13,3 +13,5 @@
 "config-layer-unknown.json" = "/config/sources/0/layer"
 "plugin-load-code-not-a-code.json" = "/plugins/items/0/load/code"
 "route-code-not-a-code.json" = "/routes/0/code"
+"warning-code-not-a-code.json" = "/warnings/0/code"
+"reviewer-model-not-printable.json" = "/reviewers/0/model"

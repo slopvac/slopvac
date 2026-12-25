@@ -399,6 +399,46 @@
       ],
       "type": "object"
     },
+    "ReviewerEntry": {
+      "additionalProperties": false,
+      "description": "A reviewer agent file and the model it sets.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "file": {
+          "$ref": "#/$defs/Path"
+        },
+        "harness": {
+          "description": "The harness the file is for, such as `claude` or `pi`.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "model": {
+          "description": "The model the file sets, or null when it sets none or the value is not a printable model name.",
+          "oneOf": [
+            {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}(?![\\s\\S])",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "model_set": {
+          "description": "Whether the file sets a model. False when the `model:` line is absent, commented out or `inherit`, so the harness picks the model.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "harness",
+        "file",
+        "model_set",
+        "model"
+      ],
+      "type": "object"
+    },
     "RouteEntry": {
       "additionalProperties": false,
       "description": "One route of the project config and where it stands before any spawn.",
@@ -553,6 +593,28 @@
         "checked_at"
       ],
       "type": "object"
+    },
+    "Warning": {
+      "additionalProperties": false,
+      "description": "A fact worth acting on that does not make `ok` false.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "code": {
+          "description": "The stable warning code, such as `doctor-reviewer-model-unset`.",
+          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(?![\\s\\S])",
+          "type": "string"
+        },
+        "message": {
+          "$ref": "#/$defs/Message"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
     }
   },
   "$id": "https://slopvac.dev/schemas/v3/doctor-report.schema.json",
@@ -582,6 +644,13 @@
     "plugins": {
       "$ref": "#/$defs/Plugins"
     },
+    "reviewers": {
+      "description": "One entry per reviewer agent file that `slopvac setup` manages, in harness order. Absent when the project has none.",
+      "items": {
+        "$ref": "#/$defs/ReviewerEntry"
+      },
+      "type": "array"
+    },
     "routes": {
       "description": "One entry per hook that `[formats]` or `[hooks]` routes to a plugin, in config order. Doctor checks each route as a run does before it lints, and starts no plugin. Absent when the config routes no hook.",
       "items": {
@@ -600,6 +669,13 @@
     },
     "update": {
       "$ref": "#/$defs/Update"
+    },
+    "warnings": {
+      "description": "Facts worth acting on that do not make `ok` false, such as a reviewer agent that sets no model. Absent when there is none.",
+      "items": {
+        "$ref": "#/$defs/Warning"
+      },
+      "type": "array"
     }
   },
   "required": [

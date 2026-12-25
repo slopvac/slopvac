@@ -1545,3 +1545,50 @@ mod compat {
         }
     }
 }
+
+/// Install the slopvac reviewer agent of `harness` in the project, with `model` or none.
+fn install_reviewer(w: &World, harness: &str, model: Option<&str>) {
+    slopvac_agents::setup::execute(&slopvac_agents::setup::Options {
+        harness: Some(harness.into()),
+        list: false,
+        remove: false,
+        check: false,
+        root: w.project(),
+        block: slopvac_agents::content::BlockKind::Standard,
+        no_skill: true,
+        agent: true,
+        reviewer_model: model.map(Into::into),
+    })
+    .unwrap();
+}
+
+/// Each reviewer agent is listed with its model, and one without a model gets a warning that
+/// leaves `ok` and the exit code alone.
+#[test]
+fn reviewer_agents_are_listed_and_one_without_a_model_is_a_warning() {
+    let w = World::new();
+    install_reviewer(&w, "claude", Some("opus"));
+    install_reviewer(&w, "opencode", None);
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 0);
+    assert_eq!(doc["ok"], true);
+    assert_eq!(
+        doc["reviewers"],
+        json!([
+            {"harness": "claude", "file": ".claude/agents/slopvac-reviewer.md", "model_set": true, "model": "opus"},
+            {"harness": "opencode", "file": ".opencode/agents/slopvac-reviewer.md", "model_set": false, "model": null},
+        ])
+    );
+    let warnings = doc["warnings"].as_array().unwrap();
+    let codes: Vec<&str> = warnings.iter().map(|w| w["code"].as_str().unwrap()).collect();
+    assert_eq!(codes, ["doctor-reviewer-model-unset"]);
+}
+
+/// A project with no reviewer agent has neither section.
+#[test]
+fn a_project_without_reviewer_agents_has_no_reviewers_or_warnings() {
+    let w = World::new();
+    let (_, doc) = w.json(&[], |_| {});
+    assert!(doc.get("reviewers").is_none(), "{doc}");
+    assert!(doc.get("warnings").is_none(), "{doc}");
+}

@@ -1158,6 +1158,7 @@ fn doctor(
                 .and_then(|o| o.as_ref().ok().cloned().flatten()),
             root.get_flag("offline"),
         ),
+        reviewers: &crate::doctor::reviewers::InstalledReviewers,
     });
     let text = if output::format_value(m) == Some("json") {
         report.to_json()

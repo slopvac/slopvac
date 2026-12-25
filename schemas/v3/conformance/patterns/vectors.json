@@ -1622,6 +1622,18 @@
       "input": "acme:",
       "python": false,
       "rust": false
+    },
+    {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}(?![\\s\\S])",
+      "input": "openai/gpt-5#high",
+      "python": true,
+      "rust": true
+    },
+    {
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}(?![\\s\\S])",
+      "input": "opus\n",
+      "python": false,
+      "rust": false
     }
   ]
 }

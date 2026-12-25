@@ -154,6 +154,19 @@ pub(super) fn code(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
+/// A model name that doctor prints, or `null`.
+pub(super) fn nullable_model(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({
+        "oneOf": [
+            {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@+#-]{0,127}(?![\\s\\S])"
+            },
+            { "type": "null" }
+        ]
+    })
+}
+
 /// A stable kebab-case code, or `null` when there is no refusal.
 pub(super) fn nullable_code(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
