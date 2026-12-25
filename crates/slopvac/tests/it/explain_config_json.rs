@@ -563,13 +563,13 @@ fn explain_config_shows_an_extended_config_in_the_same_repository_relative_to_th
     let proj = repo.path().join("a").join("proj");
     fs::create_dir_all(&proj).expect("proj");
     fs::write(
-        repo.path().join("slopvac.toml"),
+        repo.path().join("base.toml"),
         "schema_version = 3\nlocale = \"en-GB\"\n",
     )
     .expect("write parent config");
     fs::write(
         proj.join("slopvac.toml"),
-        "schema_version = 3\nextends = [\"../../slopvac.toml\"]\n",
+        "schema_version = 3\nextends = [\"../../base.toml\"]\n",
     )
     .expect("write config");
     fs::write(proj.join("a.md"), "# Title\n\nText.\n").expect("write document");
@@ -579,14 +579,14 @@ fn explain_config_shows_an_extended_config_in_the_same_repository_relative_to_th
         input["config_sources"],
         json!([
             {"layer": "core"},
-            {"layer": "extends", "file": "../../slopvac.toml"},
+            {"layer": "extends", "file": "../../base.toml"},
             {"layer": "project", "file": "slopvac.toml"},
         ]),
         "{doc}"
     );
     assert_eq!(
         setting(input, "locale")["source"],
-        json!({"layer": "extends", "file": "../../slopvac.toml", "line": 2, "column": 1}),
+        json!({"layer": "extends", "file": "../../base.toml", "line": 2, "column": 1}),
         "{doc}"
     );
 }
