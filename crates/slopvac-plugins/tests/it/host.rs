@@ -1405,7 +1405,7 @@ fn a_busy_plugin_file_fails_its_start_alike_with_and_without_debug_logging() {
     // Linux refuses to run a file open for writing with `ETXTBSY`; macOS runs it. The probe
     // tells which this system does, and the test asserts the same outcome for both starts
     // either way, plus the busy-file failure itself only where exec refuses the file.
-    let refuses = match std::process::Command::new(&program).status() {
+    let refuses = match std::process::Command::new(&program).status_fenced() {
         Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => true,
         Ok(_) => false,
         Err(e) => panic!("probe the busy file: {e}"),

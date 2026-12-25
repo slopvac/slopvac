@@ -55,6 +55,7 @@ mod accuracy {
     use slopvac_config::document::Blocks;
     use slopvac_config::frontmatter::Policy;
     use slopvac_engine::{Engine, Input};
+    use slopvac_fs::fork_fence::FencedCommand as _;
     use slopvac_model::{Document, PackId};
     use slopvac_rules::{CompileOptions, RuleSet};
     use stats::{
@@ -278,7 +279,7 @@ mod accuracy {
         let out = checkout
             .git(cwd)
             .args(["ls-files", "-z", "--", pathspec])
-            .output()
+            .output_fenced()
             .unwrap_or_else(|e| panic!("git ls-files: {e}"));
         assert!(out.status.success(), "git ls-files {pathspec} failed");
         String::from_utf8(out.stdout)
@@ -513,7 +514,7 @@ mod accuracy {
         let out = std::process::Command::new("git")
             .args(args)
             .current_dir(env!("CARGO_MANIFEST_DIR"))
-            .output()
+            .output_fenced()
             .unwrap_or_else(|e| panic!("git {args:?}: {e}"));
         assert!(out.status.success(), "git {args:?} failed");
         String::from_utf8(out.stdout).unwrap()
@@ -630,7 +631,11 @@ mod accuracy {
 
     /// Run `git args` in the test repository `dir`, isolated from the caller's repository.
     fn fixture_git(dir: &Path, args: &[&str]) -> String {
-        let out = Checkout::Fixture.git(dir).args(args).output().unwrap();
+        let out = Checkout::Fixture
+            .git(dir)
+            .args(args)
+            .output_fenced()
+            .unwrap();
         assert!(
             out.status.success(),
             "git {args:?}: {}",
@@ -764,7 +769,7 @@ mod accuracy {
             ])
             .env("GIT_INDEX_FILE", &index)
             .env(FIXTURE_CHILD_DIR, &fixture)
-            .output()
+            .output_fenced()
             .unwrap();
         let shown = format!(
             "{}{}",

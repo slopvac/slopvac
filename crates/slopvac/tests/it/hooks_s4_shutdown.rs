@@ -12,6 +12,7 @@
 )]
 
 use crate::hooks_s4;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use hooks_s4::{EVALUATIVE, FIRST_PERSON, INFLATION, Plugin, World, fixer_entry};
 
@@ -170,7 +171,7 @@ impl Holder {
             .arg(socket)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .spawn()
+            .spawn_fenced()
             .unwrap();
         let mut line = String::new();
         std::io::BufReader::new(child.stdout.as_mut().unwrap())
