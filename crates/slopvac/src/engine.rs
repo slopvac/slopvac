@@ -4224,13 +4224,12 @@ mod parser_failure_tests {
 mod config_dirs_tests {
     use super::*;
 
-    /// The paths of the config files that the run reported a `code` notice for.
-    fn notice_paths(run: &Run, code: &str) -> Vec<String> {
+    /// How many `code` notices the run reported, with a path or without.
+    fn notice_count(run: &Run, code: &str) -> usize {
         run.notices
             .iter()
             .filter(|notice| notice.code.as_str() == code)
-            .filter_map(|notice| notice.path.clone())
-            .collect()
+            .count()
     }
 
     /// `outer/` warns on an unknown rule; the named operand `outer/child/` has its own config,
@@ -4267,15 +4266,19 @@ mod config_dirs_tests {
         let (root, request) = tree(dir.path());
         let mut run = Run::default();
         let (from, to) = (root.join("outer/child"), root.join("outer/moved"));
+        let renamed = std::rc::Rc::new(std::cell::Cell::new(false));
+        let seen = std::rc::Rc::clone(&renamed);
         before_validation::set(Box::new(move || {
             std::fs::rename(&from, &to).expect("rename the operand");
+            seen.set(true);
         }));
 
         let _ = prepare(&request, &mut run, Purpose::Match);
 
+        assert!(renamed.get(), "preparation reached validation");
         assert_eq!(
-            notice_paths(&run, "config-unknown-rule"),
-            Vec::<String>::new(),
+            notice_count(&run, "config-unknown-rule"),
+            0,
             "{:?}",
             run.notices
         );
@@ -4292,9 +4295,6 @@ mod config_dirs_tests {
         let (_, items) = prepare(&request, &mut run, Purpose::Match).expect("the run prepares");
 
         assert_eq!(items.len(), 1);
-        assert_eq!(
-            notice_paths(&run, "config-unknown-rule"),
-            Vec::<String>::new()
-        );
+        assert_eq!(notice_count(&run, "config-unknown-rule"), 0);
     }
 }
