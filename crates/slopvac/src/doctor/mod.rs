@@ -9,6 +9,7 @@ pub mod dirs;
 pub mod load;
 mod messages;
 pub mod read;
+pub mod revocation;
 pub mod reviewers;
 mod schema;
 pub mod update;
@@ -192,6 +193,8 @@ pub struct Inputs<'a> {
     pub routes: &'a dyn RouteProbe,
     /// The reviewer agent files of the project. Use [`reviewers::InstalledReviewers`].
     pub reviewers: &'a dyn ReviewerProbe,
+    /// The revocation list cache. Use [`revocation::CachedRevocations`].
+    pub revocation: &'a dyn RevocationProbe,
 }
 
 /// One route of a project's config and where it stands, as a [`RouteProbe`] gives it.
@@ -240,6 +243,66 @@ impl ReviewerProbe for NoReviewers {
     }
 }
 
+/// What the revocation list cache holds, as a [`RevocationProbe`] gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevocationFacts {
+    /// `ok`, `expired`, `absent` or `invalid`.
+    pub status: &'static str,
+    /// The signed `issued` time of the list.
+    pub issued: Option<String>,
+    /// The signed `expires` time of the list.
+    pub expires: Option<String>,
+    /// The unsigned time the list was fetched.
+    pub fetched_at: Option<String>,
+    /// Whole days from now to `expires`, negative once it has passed.
+    pub days_left: Option<i64>,
+}
+
+impl RevocationFacts {
+    /// No list was ever fetched, or there is no state directory.
+    #[must_use]
+    pub const fn absent() -> Self {
+        Self {
+            status: "absent",
+            issued: None,
+            expires: None,
+            fetched_at: None,
+            days_left: None,
+        }
+    }
+
+    /// A cache that does not hold a list the compiled root signed.
+    #[must_use]
+    pub const fn invalid() -> Self {
+        Self {
+            status: "invalid",
+            issued: None,
+            expires: None,
+            fetched_at: None,
+            days_left: None,
+        }
+    }
+}
+
+/// The revocation list cache of the per-user state directory, read without a fetch.
+pub trait RevocationProbe {
+    /// The cache under `state_dir`, or `None` when this probe reports no revocation section.
+    fn facts(&self, state_dir: Option<&Path>) -> Option<RevocationFacts>;
+}
+
+/// A report with no revocation section.
+#[derive(Debug, Default)]
+pub struct NoRevocations;
+
+impl RevocationProbe for NoRevocations {
+    fn facts(&self, _: Option<&Path>) -> Option<RevocationFacts> {
+        None
+    }
+}
+
+/// Fewer whole days than this to the signed `expires` of the cached list is a warning.
+pub const REVOCATIONS_WARN_DAYS: i64 = 7;
+
 /// A project with no route.
 #[derive(Debug, Default)]
 pub struct NoRoutes;
@@ -283,12 +346,81 @@ pub struct Report {
     #[schemars(default)]
     reviewers: Vec<ReviewerEntry>,
     trust: Trust,
+    /// The cached revocation list, read without a fetch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revocations: Option<RevocationSection>,
     directories: Directories,
     /// Facts worth acting on that do not make `ok` false, such as a reviewer agent that sets no
     /// model. Absent when there is none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[schemars(default)]
     warnings: Vec<Warning>,
+}
+
+/// The revocation list cache (doctor.md, section 2.8).
+#[derive(Debug, Serialize, JsonSchema)]
+#[schemars(transform = x_extensions)]
+struct RevocationSection {
+    /// `ok`: a list the compiled release root signed, before its `expires`. `expired`: such a
+    /// list past its `expires`, which a run uses with a notice. `absent`: no list was ever
+    /// fetched. `invalid`: the cache does not hold a list the root signed, so every plugin
+    /// spawn and every offline sync exits 2.
+    #[schemars(schema_with = "schema::revocations_status")]
+    status: &'static str,
+    #[schemars(schema_with = "schema::nullable_message")]
+    error: Option<String>,
+    /// The signed `issued` time, or null without a list.
+    #[schemars(schema_with = "schema::nullable_utc_time")]
+    issued: Option<String>,
+    /// The signed `expires` time, or null without a list.
+    #[schemars(schema_with = "schema::nullable_utc_time")]
+    expires: Option<String>,
+    /// When the list was fetched. Unsigned and for display only. Null without a list.
+    #[schemars(schema_with = "schema::nullable_utc_time")]
+    fetched_at: Option<String>,
+    /// Whole days from the run to `expires`, negative once it has passed. Null without a list.
+    days_left: Option<i64>,
+}
+
+/// The revocation section and its warnings.
+fn revocations_report(facts: RevocationFacts) -> (RevocationSection, Vec<Warning>) {
+    let mut warnings = Vec::new();
+    match facts.status {
+        "absent" => {
+            let notice = slopvac_plugins::revoke::RevocationNotice::Missing;
+            warnings.push(Warning {
+                code: notice.code(),
+                message: notice.to_string(),
+            });
+        }
+        "expired" => {
+            let notice = slopvac_plugins::revoke::RevocationNotice::Stale {
+                issued: facts.issued.clone().unwrap_or_default(),
+                expires: facts.expires.clone().unwrap_or_default(),
+            };
+            warnings.push(Warning {
+                code: notice.code(),
+                message: notice.to_string(),
+            });
+        }
+        _ => {}
+    }
+    if let Some(days) = facts.days_left.filter(|d| (0..REVOCATIONS_WARN_DAYS).contains(d))
+        && facts.status == "ok"
+    {
+        warnings.push(Warning::of(&Doctor::RevocationsExpiring {
+            days: days.unsigned_abs(),
+        }));
+    }
+    let section = RevocationSection {
+        status: facts.status,
+        error: (facts.status == "invalid").then(|| Doctor::RevocationsInvalid.to_string()),
+        issued: facts.issued,
+        expires: facts.expires,
+        fetched_at: facts.fetched_at,
+        days_left: facts.days_left,
+    };
+    (section, warnings)
 }
 
 /// A reviewer agent file and the model it sets.
@@ -923,8 +1055,17 @@ pub fn build(i: &Inputs<'_>) -> Report {
     };
 
     let (routes, routes_ok) = routes_report(i.routes);
-    let (reviewers, warnings) = reviewers_report(i.reviewers, &project_root, i.cwd);
-    let ok = report_ok(&config, &plugins, &trust) && routes_ok;
+    let (reviewers, mut warnings) = reviewers_report(i.reviewers, &project_root, i.cwd);
+    let revocations = i
+        .revocation
+        .facts(state.path.as_deref())
+        .map(|facts| {
+            let (section, more) = revocations_report(facts);
+            warnings.extend(more);
+            section
+        });
+    let revocations_ok = revocations.as_ref().is_none_or(|r| r.status != "invalid");
+    let ok = report_ok(&config, &plugins, &trust) && routes_ok && revocations_ok;
 
     Report {
         schema_version: SCHEMA_VERSION,
@@ -958,6 +1099,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
         routes,
         reviewers,
         trust,
+        revocations,
         directories: Directories {
             cache: directory(&cache, i.cwd, i.walk_limit),
             data: directory(&data, i.cwd, i.walk_limit),
@@ -1045,6 +1187,7 @@ impl Report {
             pins: self.trust.pinned_keys.len(),
         };
         push_line(&mut out, &trust);
+        self.text_revocations(&mut out);
         self.text_directories(&mut out);
         for warning in &self.warnings {
             let line = Doctor::LineWarning {
@@ -1239,6 +1382,28 @@ impl Report {
         }
     }
 
+    /// The revocation line, when the report has the section.
+    fn text_revocations(&self, out: &mut String) {
+        let Some(r) = &self.revocations else {
+            return;
+        };
+        let status = r.status.to_owned();
+        let line = match (&r.error, &r.issued, &r.expires) {
+            (Some(error), _, _) => Doctor::LineRevocationsError {
+                status,
+                error: error.clone(),
+            },
+            (None, Some(issued), Some(expires)) => Doctor::LineRevocationsList {
+                status,
+                issued: issued.clone(),
+                expires: expires.clone(),
+                fetched: r.fetched_at.clone().unwrap_or_default(),
+            },
+            _ => Doctor::LineRevocations { status },
+        };
+        push_line(out, &line);
+    }
+
     /// One line for each per-user directory.
     fn text_directories(&self, out: &mut String) {
         for (name, d) in [
@@ -1292,7 +1457,81 @@ mod tests {
             plugin_load: &Loads,
             routes: &NoRoutes,
             reviewers: &NoReviewers,
+            revocation: &NoRevocations,
         })
+    }
+
+    /// Fixed revocation facts.
+    struct Revs(RevocationFacts);
+
+    impl RevocationProbe for Revs {
+        fn facts(&self, _: Option<&Path>) -> Option<RevocationFacts> {
+            Some(self.0.clone())
+        }
+    }
+
+    fn revocations(facts: RevocationFacts) -> serde_json::Value {
+        let env = MapEnv::default();
+        let report = build(&Inputs {
+            env: &env,
+            cwd: Path::new("/nonexistent-cwd"),
+            offline_flag: false,
+            version: "3.0.0",
+            update: &Fixed(None),
+            config: &ConfigScan::default(),
+            dirs: &dirs::SharedDirs,
+            walk_limit: WALK_LIMIT,
+            plugin_load: &Loads,
+            routes: &NoRoutes,
+            reviewers: &NoReviewers,
+            revocation: &Revs(facts),
+        });
+        serde_json::from_str(&report.to_json()).unwrap()
+    }
+
+    fn listed(status: &'static str, days_left: i64) -> RevocationFacts {
+        RevocationFacts {
+            status,
+            issued: Some("2026-11-12T00:00:00Z".into()),
+            expires: Some("2026-12-12T00:00:00Z".into()),
+            fetched_at: Some("2026-11-13T00:00:00Z".into()),
+            days_left: Some(days_left),
+        }
+    }
+
+    fn warning_codes(doc: &serde_json::Value) -> Vec<String> {
+        doc["warnings"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|w| w["code"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    /// Missing, expired and soon-expiring lists are warnings that leave `ok` alone; a cache
+    /// that does not verify makes `ok` false.
+    #[test]
+    fn the_revocation_list_state_gives_its_warning_and_only_an_invalid_cache_fails() {
+        for (facts, ok, codes) in [
+            (listed("ok", 20), true, &[][..]),
+            (listed("ok", 7), true, &[][..]),
+            (listed("ok", 6), true, &["doctor-revocations-expiring"][..]),
+            (listed("ok", 0), true, &["doctor-revocations-expiring"][..]),
+            (listed("expired", -3), true, &["revocation-list-stale"][..]),
+            (RevocationFacts::absent(), true, &["revocation-list-missing"][..]),
+            (RevocationFacts::invalid(), false, &[][..]),
+        ] {
+            let status = facts.status;
+            let doc = revocations(facts);
+            assert_eq!(doc["ok"], ok, "{status}: {doc}");
+            assert_eq!(doc["revocations"]["status"], status);
+            assert_eq!(warning_codes(&doc), codes, "{status}: {doc}");
+            assert_eq!(
+                doc["revocations"]["error"].is_string(),
+                status == "invalid",
+                "{doc}"
+            );
+        }
     }
 
     /// A load that every plugin passes. The unit reports here reach no lockfile.
@@ -1433,6 +1672,7 @@ mod tests {
             plugin_load: &Loads,
             routes: &NoRoutes,
             reviewers: &NoReviewers,
+            revocation: &NoRevocations,
         })
     }
 

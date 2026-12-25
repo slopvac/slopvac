@@ -15,3 +15,4 @@
 "route-code-not-a-code.json" = "/routes/0/code"
 "warning-code-not-a-code.json" = "/warnings/0/code"
 "reviewer-model-not-printable.json" = "/reviewers/0/model"
+"revocations-status-unknown.json" = "/revocations/status"

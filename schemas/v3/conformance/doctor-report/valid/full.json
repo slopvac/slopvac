@@ -34,12 +34,14 @@
     "trusted_plugins": 1,
     "pinned_keys": [{"namespace": "acme", "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000"}]
   },
+  "revocations": {"status": "ok", "error": null, "issued": "2026-11-12T00:00:00Z", "expires": "2026-12-12T00:00:00Z", "fetched_at": "2026-11-13T08:00:00Z", "days_left": 5},
   "directories": {
     "cache": {"path": "$SLOPVAC_CACHE_DIR", "source": "SLOPVAC_CACHE_DIR", "exists": true, "bytes": 4096, "truncated": false},
     "data": {"path": "$XDG_DATA_HOME/slopvac", "source": "XDG_DATA_HOME", "exists": true, "bytes": 1048576, "truncated": true},
     "state": {"path": "~/.local/state/slopvac", "source": "default", "exists": false, "bytes": null, "truncated": false}
   },
   "warnings": [
+    {"code": "doctor-revocations-expiring", "message": "the cached revocation list expires in 5 days: run `slopvac plugins sync` online to refresh it"},
     {"code": "doctor-reviewer-model-unset", "message": "the opencode reviewer agent .opencode/agents/slopvac-reviewer.md sets no model, so the harness picks one"}
   ],
   "x-note": "extension keys are ignored"

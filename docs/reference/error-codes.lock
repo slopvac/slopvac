@@ -96,6 +96,9 @@ cli-doctor-line-plugins-error text
 cli-doctor-line-problems text
 cli-doctor-line-reviewer text
 cli-doctor-line-reviewer-unset text
+cli-doctor-line-revocations text
+cli-doctor-line-revocations-error text
+cli-doctor-line-revocations-list text
 cli-doctor-line-route text
 cli-doctor-line-route-refused text
 cli-doctor-line-trust text
@@ -112,6 +115,7 @@ cli-doctor-lock-not-regular text
 cli-doctor-lock-store-unreadable text
 cli-doctor-lock-too-large text
 cli-doctor-lock-unreadable text
+cli-doctor-revocations-invalid text
 cli-doctor-trust-damaged text
 cli-doctor-trust-invalid-pin text
 cli-doctor-trust-not-regular text
@@ -652,6 +656,7 @@ doctor-config-unknown-key text
 doctor-config-unreadable text
 doctor-config-unsupported-version text
 doctor-reviewer-model-unset text
+doctor-revocations-expiring text
 document-invalid error
 document-too-large error
 dry-run-format-unsupported error

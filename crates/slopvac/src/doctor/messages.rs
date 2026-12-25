@@ -352,6 +352,47 @@ pub(super) enum Doctor {
         /// The file, already redacted by `path_for_log`.
         path: String,
     },
+    /// The revocation list cache does not verify or is not a regular file.
+    #[code("cli-doctor-revocations-invalid")]
+    #[text("the cached revocation list does not verify: run `slopvac plugins sync` online to replace it")]
+    RevocationsInvalid,
+    /// The revocation line with no list.
+    #[code("cli-doctor-line-revocations")]
+    #[text("revocations: {status}")]
+    LineRevocations {
+        /// The status id.
+        status: String,
+    },
+    /// The revocation line of a verified list.
+    #[code("cli-doctor-line-revocations-list")]
+    #[text("revocations: {status} (issued {issued}, expires {expires}, fetched {fetched})")]
+    LineRevocationsList {
+        /// The status id.
+        status: String,
+        /// The signed `issued` time.
+        issued: String,
+        /// The signed `expires` time.
+        expires: String,
+        /// The time the list was fetched.
+        fetched: String,
+    },
+    /// The revocation line with an error message.
+    #[code("cli-doctor-line-revocations-error")]
+    #[text("revocations: {status}: {error}")]
+    LineRevocationsError {
+        /// The status id.
+        status: String,
+        /// The fixed message of the failure.
+        error: String,
+    },
+    /// The cached revocation list expires within a week.
+    #[code("doctor-revocations-expiring")]
+    #[text("the cached revocation list expires in {days} days: run `slopvac plugins sync` online to refresh it")]
+    RevocationsExpiring {
+        /// Whole days until the signed `expires` time.
+        #[count]
+        days: u64,
+    },
     /// Nothing needs attention.
     #[code("cli-doctor-line-ok")]
     #[text("ok")]

@@ -1580,15 +1580,59 @@ fn reviewer_agents_are_listed_and_one_without_a_model_is_a_warning() {
         ])
     );
     let warnings = doc["warnings"].as_array().unwrap();
-    let codes: Vec<&str> = warnings.iter().map(|w| w["code"].as_str().unwrap()).collect();
+    let codes: Vec<&str> = warnings
+        .iter()
+        .map(|w| w["code"].as_str().unwrap())
+        .filter(|c| *c != "revocation-list-missing")
+        .collect();
     assert_eq!(codes, ["doctor-reviewer-model-unset"]);
 }
 
-/// A project with no reviewer agent has neither section.
+/// A project with no reviewer agent has no reviewers section and no reviewer warning.
 #[test]
-fn a_project_without_reviewer_agents_has_no_reviewers_or_warnings() {
+fn a_project_without_reviewer_agents_has_no_reviewers_or_reviewer_warning() {
     let w = World::new();
     let (_, doc) = w.json(&[], |_| {});
     assert!(doc.get("reviewers").is_none(), "{doc}");
-    assert!(doc.get("warnings").is_none(), "{doc}");
+    let reviewer_warnings = doc["warnings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|w| w["code"] == "doctor-reviewer-model-unset")
+        .count();
+    assert_eq!(reviewer_warnings, 0, "{doc}");
+}
+
+/// Doctor reads the revocation list cache in the state directory and fetches nothing: no cache
+/// is `absent` with a warning, and a cache that does not verify is `invalid` and fails the check.
+#[test]
+fn the_revocation_list_cache_is_reported_without_a_fetch() {
+    let w = World::new();
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
+    assert_eq!(code, 0);
+    assert_eq!(doc["revocations"]["status"], "absent");
+    assert_eq!(doc["warnings"][0]["code"], "revocation-list-missing");
+
+    fs::create_dir_all(w.state_root()).unwrap();
+    fs::write(w.state_root().join("revocations.json"), "{\"schema_version\":1}").unwrap();
+    let (code, doc) = w.json(&[], |c| w.place_dirs(c));
+    assert_eq!(code, 2);
+    assert_eq!(doc["ok"], false);
+    assert_eq!(doc["revocations"]["status"], "invalid");
+    assert_eq!(doc["revocations"]["issued"], Value::Null);
+}
+
+/// A FIFO where the cache belongs is not opened, so doctor does not hang on it.
+#[cfg(unix)]
+#[test]
+fn a_fifo_revocation_cache_does_not_hang_doctor() {
+    let w = World::new();
+    fs::create_dir_all(w.state_root()).unwrap();
+    fifo(&w.state_root().join("revocations.json"));
+    let (code, doc) = w.json(&[], |c| {
+        w.place_dirs(c);
+        c.timeout(std::time::Duration::from_secs(30));
+    });
+    assert_eq!(code, 2);
+    assert_eq!(doc["revocations"]["status"], "invalid");
 }

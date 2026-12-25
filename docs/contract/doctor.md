@@ -31,6 +31,7 @@ The 2.x report had its own `schema_version` of 1. The 3.0 report uses 3, like ev
 | `trust` | The trust store status, the number of plugin approvals and the pinned keys. |
 | `routes` | Each hook that the project config routes to a plugin, with its status. Absent when there is none. |
 | `reviewers` | Each reviewer agent file that `slopvac setup` manages, with its model. Absent when there is none. |
+| `revocations` | The cached revocation list: whether it verifies, when it was issued, fetched and expires. |
 | `directories` | The cache, data and state directories. |
 | `warnings` | Facts worth acting on that leave `ok` alone. Absent when there is none. |
 
@@ -122,6 +123,7 @@ A run checks the limit on live plugin hosts (policies.md, section 1.9) before an
 - The load refuses a plugin for a cause other than awaiting trust.
 - The trust store is `unreadable`.
 - A route's status is other than `ready`, `untrusted` or `offline-refused`.
+- The revocation list cache is `invalid` (section 2.8).
 
 ### 2.5 Directories
 
@@ -158,6 +160,22 @@ Each reviewer whose `model_set` is false adds the warning `doctor-reviewer-model
 | Code | Cause |
 |---|---|
 | `doctor-reviewer-model-unset` | A reviewer agent sets no model (section 2.6). |
+| `revocation-list-missing` | No revocation list has been fetched on this machine (section 2.8). |
+| `revocation-list-stale` | The cached revocation list is past its signed `expires`. |
+| `doctor-revocations-expiring` | The cached list expires in fewer than 7 days. |
+
+### 2.8 Revocation list
+
+`revocations` reports the cached revocation list in the state directory (threat-model.md, section 5.3). Doctor reads the cache only and never fetches the list, so live reachability is not part of the report. The read verifies the signed list against the release root compiled into the binary, as every spawn does. A path that is not a regular file is not opened.
+
+| Status | Meaning |
+|---|---|
+| `ok` | A list the release root signed, before its signed `expires`. |
+| `expired` | Such a list past its `expires`. A run uses it and prints a notice. |
+| `absent` | No list was ever fetched, or no state directory can be derived. |
+| `invalid` | The cache does not hold a list the release root signed, or is not a regular file. Every plugin spawn and every offline sync exits 2 until an online `slopvac plugins sync` replaces it, so it makes `ok` false. |
+
+`issued` and `expires` are the signed times of the list. `fetched_at` is the time of the fetch, which the cache keeps beside the list unsigned, for display only. `days_left` is the whole days from the run to `expires`, rounded down and negative once it has passed. All four are null without a list. `error` is a fixed message for `invalid` and null otherwise. The set of statuses can grow.
 
 ## 3. Redaction
 
