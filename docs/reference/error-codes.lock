@@ -953,6 +953,7 @@ migrate-guide-link text
 migrate-held-changed text
 migrate-help-about text
 migrate-help-force text
+migrate-help-format text
 migrate-help-long-about text
 migrate-help-path text
 migrate-help-preserve-behavior text

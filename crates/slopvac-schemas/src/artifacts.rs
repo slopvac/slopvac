@@ -328,6 +328,19 @@ pub const ARTIFACTS: &[Artifact] = &[
         build: review_plan,
     },
     Artifact {
+        file: "migrate-output.schema.json",
+        title: "slopvac v3 migrate output",
+        description: Some(
+            "The document that `slopvac migrate --format json` prints: the files the migration \
+             edits, the rules whose finding count changed, and the settings that stop it with \
+             the file, line and code of each. It is public output.",
+        ),
+        imports: &["common.schema.json"],
+        inline: &[],
+        keep: &[],
+        build: migrate_output,
+    },
+    Artifact {
         file: "setup-output.schema.json",
         title: "slopvac v3 setup output",
         description: Some(
@@ -459,6 +472,14 @@ fn review_plan() -> Result<Value> {
     Ok(schema_settings(Contract::Serialize)
         .into_generator()
         .into_root_schema_for::<slopvac_agents::review::Plan>()
+        .to_value())
+}
+
+/// The producer contract: what `slopvac migrate --format json` serializes.
+fn migrate_output() -> Result<Value> {
+    Ok(schema_settings(Contract::Serialize)
+        .into_generator()
+        .into_root_schema_for::<slopvac_migrate::Output>()
         .to_value())
 }
 

@@ -43,6 +43,7 @@ pub fn supported() -> Supported {
                 vec![u64::from(slopvac_context::GENRE_SCHEMA_VERSION)],
             ),
             ("lint-report", vec![report]),
+            ("migrate-output", vec![report]),
             (
                 "plugin-manifest",
                 vec![u64::from(slopvac_plugin_loader::MANIFEST_SCHEMA_VERSION)],

@@ -1,0 +1,212 @@
+{
+  "$defs": {
+    "Blocker": {
+      "description": "A 2.x setting that 3.0 cannot represent. The migration writes nothing until it is gone.",
+      "properties": {
+        "code": {
+          "description": "The stable code of the blocker.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The key path, such as `vale.binary` or `overrides[0].guidance`.",
+          "type": "string"
+        },
+        "line": {
+          "description": "One-based line of the key.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The file that holds the setting, relative to the project root.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why 3.0 cannot take it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "path",
+        "line",
+        "key",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "FileChange": {
+      "description": "One file the migration edits.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/MigrateFileAction",
+          "description": "What happens to it."
+        },
+        "path": {
+          "description": "The path, relative to the project root.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "action"
+      ],
+      "type": "object"
+    },
+    "MigrateFailure": {
+      "description": "The failure that stopped a run other than a blocker.",
+      "properties": {
+        "code": {
+          "description": "The stable error code.",
+          "type": "string"
+        },
+        "message": {
+          "description": "The message, escaped for a terminal.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "type": "object"
+    },
+    "MigrateFileAction": {
+      "description": "What a migration does to one file.",
+      "enum": [
+        "write",
+        "delete"
+      ]
+    },
+    "MigrateMode": {
+      "description": "What the command did.",
+      "enum": [
+        "preview",
+        "write",
+        "restore"
+      ]
+    },
+    "RuleCount": {
+      "description": "One rule whose finding count differs before and after the migration.",
+      "properties": {
+        "after": {
+          "description": "Findings after the migration.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "before": {
+          "description": "Findings before the migration.",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "rule": {
+          "description": "The 3.0 rule id.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "rule",
+        "before",
+        "after"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://slopvac.dev/schemas/v3/migrate-output.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The document that `slopvac migrate --format json` prints: the files the migration edits, the rules whose finding count changed, and the settings that stop it with the file, line and code of each. It is public output.",
+  "properties": {
+    "blockers": {
+      "description": "The settings that stop the run, in the order the migration found them.",
+      "items": {
+        "$ref": "#/$defs/Blocker"
+      },
+      "type": "array"
+    },
+    "blockers_suppressed": {
+      "description": "How many further blockers the run left out of `blockers`.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "by_rule": {
+      "description": "The rules whose finding count changed.",
+      "items": {
+        "$ref": "#/$defs/RuleCount"
+      },
+      "type": "array"
+    },
+    "changes": {
+      "description": "The files the plan edits. Empty when there is nothing to migrate, when a blocker stopped the run and for `--restore`.",
+      "items": {
+        "$ref": "#/$defs/FileChange"
+      },
+      "type": "array"
+    },
+    "error": {
+      "$ref": "#/$defs/MigrateFailure",
+      "description": "The failure that stopped the run, when it is not a blocker."
+    },
+    "exit": {
+      "description": "The exit code of the command.",
+      "maximum": 255,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "incomplete": {
+      "description": "The configs whose 2.x settings the comparison could not reproduce, so `by_rule` is incomplete there.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "kept": {
+      "description": "For `--restore`, the files left as they are, relative to the project root.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "mode": {
+      "$ref": "#/$defs/MigrateMode",
+      "description": "What the command did."
+    },
+    "notes": {
+      "description": "Config changes that are more than a plain copy, escaped for a terminal.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "restored": {
+      "description": "For `--restore`, how many files are back in their state before the write.",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "schema_version": {
+      "$ref": "common.schema.json#/$defs/SchemaVersion",
+      "description": "Always 3."
+    },
+    "warnings": {
+      "description": "Things to check, escaped for a terminal.",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "mode",
+    "changes",
+    "by_rule",
+    "incomplete",
+    "warnings",
+    "notes",
+    "blockers",
+    "blockers_suppressed",
+    "restored",
+    "kept",
+    "exit"
+  ],
+  "title": "slopvac v3 migrate output",
+  "type": "object"
+}

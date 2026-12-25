@@ -630,6 +630,10 @@ pub(crate) enum MigratePhrase {
     #[code("migrate-help-force")]
     #[text("With --restore, also put back files that changed since the write")]
     HelpForce,
+    /// Help for `--format`.
+    #[code("migrate-help-format")]
+    #[text("The report format: text for a person, json for a program")]
+    HelpFormat,
     /// Nothing to do.
     #[code("migrate-out-nothing")]
     #[text("Nothing to migrate.")]
