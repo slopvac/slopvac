@@ -230,6 +230,21 @@ fn a_document_metric_reports_on_the_first_line() {
 }
 
 #[test]
+fn a_bold_key_that_opens_a_table_cell_is_not_emphasis() {
+    let rule = metric(
+        "bold_spans_per_1000_words",
+        5.0,
+        "gt",
+        &json!({"scope": "document"}),
+    );
+    let doc = lint(
+        &rule,
+        "| **One.** | word word |\n|---|---|\n| **Two.** | word |\n",
+    );
+    assert_eq!(hits(&doc), []);
+}
+
+#[test]
 fn dashes_are_counted_per_thousand_prose_words() {
     // Two dashes over four words: 500 per thousand.
     let doc = lint(

@@ -479,9 +479,16 @@ pub fn plain_words(text: &str) -> usize {
     count
 }
 
-/// Bold spans in markup text.
+/// Bold spans in markup text, except a span that opens a table cell: that bold is the key of
+/// the row, not emphasis.
 pub fn bold_spans(markup: &str) -> Result<usize, TextError> {
-    Ok(find_all(&BOLD_SPAN, markup)?.len())
+    Ok(find_all(&BOLD_SPAN, markup)?
+        .into_iter()
+        .filter(|&(start, _)| {
+            let line = markup[..start].rsplit('\n').next().unwrap_or("");
+            !line.trim_end().ends_with('|')
+        })
+        .count())
 }
 
 /// Em dashes and double hyphens used as an aside in markup text.

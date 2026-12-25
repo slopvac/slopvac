@@ -6443,6 +6443,10 @@
           {
             "bad": "**Warning:** this **deletes** all **data**.",
             "good": "**Warning:** this deletes all data. The command removes the database, the uploaded files and the search index, and it does not ask again before it starts. Take a backup first and check that you can restore it on a second machine. Run the command only on a test system or on a system you plan to rebuild from scratch."
+          },
+          {
+            "bad": "| Row | Note |\n|---|---|\n| A | The **cache** holds **resolved** paths and **hashed** keys. |",
+            "good": "| Clause | Test |\n|---|---|\n| **Mapping.** | A suffix maps to a listed hook. |\n| **Edges.** | A cut link stays cut. |\n| **Scope.** | A walked file is read. |"
           }
         ]
       }
