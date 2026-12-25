@@ -34,7 +34,7 @@ const ARRAYS: [&str; 3] = ["plugins", "genres", "overrides"];
 /// Keys the template sets for real.
 const ACTIVE: [(&str, &str); 1] = [("schema_version", "3")];
 /// Said above `profile`, which the template leaves unset.
-const PROFILE_NOTE: &str = "While `profile` is unset, each file's genre picks its strictness: strict for reference docs and agent files, normal elsewhere. Uncomment it to apply one tier everywhere.";
+const PROFILE_NOTE: &str = "While `profile` is unset, each file's genre picks its strictness tier: strict for reference docs and agent files, relaxed for informal notes and drafts, and normal for the other genres. Uncomment it to apply one tier everywhere.";
 /// Names tried, in order, for a string with a `pattern`. The first one that matches wins.
 const NAME_CANDIDATES: [&str; 3] = ["example", "example-name", "plugin:hook"];
 
