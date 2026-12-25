@@ -1360,20 +1360,31 @@ def _derived_key(input_id: str, profile: str, values: dict) -> str:
     return json.dumps([input_id, profile, body], sort_keys=True)
 
 
-def baseline_digest(values: dict) -> str:
+def baseline_digest(values: object) -> str:
     """A short digest of the reviewed ``values`` a derived delta moves away from."""
     text = json.dumps(values, sort_keys=True, ensure_ascii=False)
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
-def _moved_from(want: dict, moved: dict) -> dict:
-    """The values of ``want`` under the top-level keys of ``moved``, recursing into tables."""
-    return {
-        k: _moved_from(want.get(k, {}), v)
-        if k in ("document", "summary") and isinstance(v, dict)
-        else want.get(k)
-        for k, v in moved.items()
-    }
+def _moved_from(want: object, moved: dict) -> object:
+    """The values of ``want`` at the keys ``moved`` sets or clears, recursing into tables.
+
+    A list of category rows is read as a table keyed by category name, as the patch is, so
+    a category the delta does not touch leaves the baseline as it is.
+    """
+    if isinstance(want, list) and all(isinstance(c, dict) and "category" in c for c in want):
+        want = {c["category"]: c for c in want}
+    if not isinstance(want, dict):
+        return want
+    out: dict = {}
+    for k, v in moved.items():
+        if k == "clear" and isinstance(v, list):
+            out["clear"] = {c: want.get(c) for c in v}
+        elif isinstance(v, dict):
+            out[k] = _moved_from(want.get(k), v)
+        else:
+            out[k] = want.get(k)
+    return out
 
 
 def _reviewed_reasons(derived: list[dict]) -> dict[str, str]:
@@ -1416,6 +1427,30 @@ def uncited_deltas(
         if shown(d) not in held
         and citation not in d.get("reason", "")
     ]
+
+
+def with_baselines(text: str) -> list[dict]:
+    """The deltas of deltas.toml ``text``, each derived one with the ``baseline`` it moves from.
+
+    For a file that predates the digest: the baseline is read from the reviewed deltas of
+    ``text`` and the goldens under ``GOLDEN``, which must be the goldens of the same revision.
+    """
+    head, _, tail = text.partition(f"\n{DERIVED_MARKER}\n")
+    reviewed = tomllib.loads(head).get("delta", [])
+    runs: dict[str, dict] = {}
+    derived = []
+    for d in tomllib.loads(tail).get("delta", []):
+        if "run" in d:
+            if d["profile"] not in runs:
+                runs[d["profile"]] = expected_runs("policy", d["profile"], reviewed=reviewed)
+            want = runs[d["profile"]][d["run"]["group"]]
+            run = {k: v for k, v in d["run"].items() if k != "group"}
+            moved = _moved_from({"summary": want["summary"], "exit_code": want["exit_code"]}, run)
+        else:
+            want = expected("policy", d["profile"], d["input"], reviewed=reviewed)
+            moved = _moved_from(want, {k: d[k] for k in ("document", "exit_code") if k in d})
+        derived.append(d | {"baseline": baseline_digest(moved)})
+    return reviewed + derived
 
 
 # A ruling a reason cites, by its date.

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import io
 import json
 import shlex
 import subprocess
 import sys
+import tarfile
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -1903,7 +1906,11 @@ def test_a_new_or_changed_delta_without_the_citation_is_reported():
 
 
 def _deltas_of_origin_main() -> list[dict] | None:
-    """The deltas of origin/main, or None when no such ref is present (a shallow clone)."""
+    """The deltas of origin/main, or None when no such ref is present (a shallow clone).
+
+    When origin/main predates the ``baseline`` digest, each derived delta gets the digest
+    read from origin/main's own goldens, so the checks compare transitions, not payloads.
+    """
     path = golden.DELTAS_TOML.relative_to(ROOT).as_posix()
     done = subprocess.run(
         ["git", "show", f"origin/main:{path}"],
@@ -1912,7 +1919,26 @@ def _deltas_of_origin_main() -> list[dict] | None:
         text=True,
         check=False,
     )
-    return tomllib.loads(done.stdout)["delta"] if done.returncode == 0 else None
+    if done.returncode != 0:
+        return None
+    deltas = tomllib.loads(done.stdout)["delta"]
+    if any("baseline" in d for d in deltas):
+        return deltas
+    with tempfile.TemporaryDirectory() as tree:
+        archive = subprocess.run(
+            ["git", "archive", "origin/main", golden.GOLDEN.relative_to(ROOT).as_posix()],
+            cwd=ROOT,
+            capture_output=True,
+            check=True,
+        )
+        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
+            tar.extractall(tree, filter="data")
+        saved = golden.GOLDEN
+        golden.GOLDEN = Path(tree) / golden.GOLDEN.relative_to(ROOT)
+        try:
+            return golden.with_baselines(done.stdout)
+        finally:
+            golden.GOLDEN = saved
 
 
 def test_every_delta_that_a_branch_adds_or_changes_cites_a_lead_ruling():
@@ -1971,6 +1997,28 @@ def test_an_unchanged_derived_delta_that_acquires_the_rule_134_ruling_is_reporte
     assert golden.misattributed_rulings([based], [retold | {"baseline": based["baseline"]}]) == [
         retold | {"baseline": based["baseline"]}
     ]
+
+
+def test_the_baseline_of_a_category_patch_reads_only_the_categories_it_moves():
+    # Another category of the reviewed document, here one a removed rule leaves, does not
+    # move the baseline of a delta that patches `ste-practices`.
+    practices = {"category": "ste-practices", "findings": 1, "score": 90.0}
+    spelling = {"category": "spelling", "findings": 2, "score": 80.0}
+    moved = {"document": {"categories": {"ste-practices": {"findings": 0}}}}
+    with_spelling = {"document": {"categories": [practices, spelling]}}
+    without = {"document": {"categories": [practices]}}
+    assert golden._moved_from(with_spelling, moved) == {
+        "document": {"categories": {"ste-practices": {"findings": 1}}}
+    }
+    assert golden._moved_from(with_spelling, moved) == golden._moved_from(without, moved)
+    rescored = {"document": {"categories": [practices | {"findings": 3}]}}
+    assert golden.baseline_digest(golden._moved_from(rescored, moved)) != golden.baseline_digest(
+        golden._moved_from(without, moved)
+    )
+    cleared = {"document": {"categories": {"ste-practices": {"clear": ["score"]}}}}
+    assert golden._moved_from(without, cleared) == {
+        "document": {"categories": {"ste-practices": {"clear": {"score": 90.0}}}}
+    }
 
 
 def test_a_base_with_baseline_digests_binds_each_ruling_to_its_transition():
