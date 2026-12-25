@@ -45,7 +45,7 @@ Worked examples of each tool live in [`crates/slopvac/tests/it/testing_toolkit.r
 | `macos-arm64` | `slopvac-engine` | unit tests, `fix_file`, `diagram_eval_example`, `private_dir` | The commit's ACL checks branch on `target_os`. `fix_file` holds macOS-only cases; the FIFO refusal of `diagram_eval_example` failed on macOS only. |
 | `macos-arm64` | `slopvac-update` | all | The update lock reads `/proc/locks` on Linux only; the release target depends on the platform. |
 | `macos-arm64` | `slopvac-pcre2` | all | The vendored C library and its JIT, which maps memory differently on Apple silicon. |
-| `macos-arm64` | `slopvac-agents` | `setup_safety`, only `a_deep_project_with_a_short_root_still_removes_with_an_outside_peer` | macOS has its own path limit and resolves symlinks differently, which a Linux run cannot prove. |
+| `macos-arm64` | `slopvac-agents` | `setup_safety`, only the deep-project tests `a_deep_project_with_a_short_root_still_removes_with_an_outside_peer` and `a_deep_project_with_a_short_root_removes_with_a_looping_peer` | macOS has its own path limit and resolves symlinks differently, which a Linux run cannot prove. |
 | `macos-arm64` | `slopvac-migrate` | `extends_bounds` | The file system ignores case, so an `extends` spelled in another case resolves. |
 | `macos-arm64` | `slopvac` | unit tests, `open`, `format_shorthands`, `plugins_author` | The opener (`open` or `xdg-open`) and the umask probe of `plugins new`. |
 | `linux-arm64` | `slopvac-pcre2` | all | PCRE2's JIT has its own aarch64 code generator. |
