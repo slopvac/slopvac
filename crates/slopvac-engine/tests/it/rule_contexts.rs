@@ -389,10 +389,15 @@ const AT_FIRST_PRESENT: &[&str] = &[
     "At first, the editor shows staged changes.",
     "At first, the cached response was stale.",
     "At first, the loader skipped blank lines.",
+    "At first, the team shipped to each site consists of two technicians.",
+    "At first, the team shipped yesterday consists of two people.",
+    "At first, the team kept in reserve is small.",
+    "At first, the maintainers made redundant are rehired.",
 ];
 
 /// `At first,` before a subject and a past-tense verb the matcher can name: a pronoun, an agent
-/// noun such as `the team`, or one word after a determiner before an irregular past form.
+/// noun such as `the team` with an object after the verb, or one word after a determiner before an
+/// irregular past form.
 const AT_FIRST_PAST: &[&str] = &[
     "At first, we kept every row.",
     "At first, the team shipped a stub.",
@@ -409,7 +414,7 @@ const AT_FIRST_PAST: &[&str] = &[
     "At first, our importer ran once a day.",
     "At first, the rows were unsorted.",
     "At first, we did no caching.",
-    "At first, the developers switched to events.",
+    "At first, the developers switched the loader to events.",
 ];
 
 /// `At first,` reports only a past tense it can identify from the subject and the verb after it,
