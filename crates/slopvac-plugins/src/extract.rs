@@ -3313,6 +3313,7 @@ pub fn clean_staging(store: &Path, max_age: Duration) -> Result<StagingReport, E
 #[cfg(test)]
 mod open_regular_tests {
     use super::*;
+    #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
     use std::sync::mpsc;
 
@@ -3379,6 +3380,7 @@ mod open_regular_tests {
 #[cfg(test)]
 mod single_read_tests {
     use super::*;
+    #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
 
     /// A tree with one executable file and the sidecar that lists it.

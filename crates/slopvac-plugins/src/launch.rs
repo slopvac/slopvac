@@ -46,6 +46,7 @@
 //! only its standard streams. It then lists its open descriptors, and on Linux
 //! reads the flags of each one; when it cannot, it starts no plugin.
 
+#[cfg(target_os = "linux")]
 use slopvac_fs::fork_fence::FencedCommand as _;
 use std::ffi::{OsStr, OsString};
 #[cfg(unix)]

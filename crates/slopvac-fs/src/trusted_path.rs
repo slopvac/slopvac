@@ -257,6 +257,7 @@ fn group_gid(groups: &str, name: &str) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use crate::fork_fence::FencedCommand as _;
 
     fn find(path: &OsStr, project: &Path) -> Option<PathBuf> {

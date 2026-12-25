@@ -5,6 +5,7 @@
 //! the real checked load, because the budget and JIT sharing under test live in that load; a PR
 //! that touches plugin loading must catch a regression before merge.
 
+#[cfg(unix)]
 use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -1227,6 +1227,7 @@ pub(crate) use unix::proc_ppid;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
 
     #[cfg(unix)]

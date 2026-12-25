@@ -7,6 +7,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
+#[cfg(target_os = "linux")]
 use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::path::{Path, PathBuf};

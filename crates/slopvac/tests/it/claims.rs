@@ -4,6 +4,7 @@
 
 use assert_cmd::Command;
 use serde_json::Value;
+#[cfg(unix)]
 use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
 use std::io::ErrorKind;

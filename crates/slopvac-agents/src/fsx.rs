@@ -446,6 +446,7 @@ impl Project {
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
+    #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
 
     use super::*;

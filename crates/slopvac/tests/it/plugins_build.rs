@@ -8,6 +8,7 @@
 )]
 
 use serde_json::Value;
+#[cfg(unix)]
 use slopvac_fs::fork_fence::FencedCommand as _;
 use snapbox::cmd::{Command, cargo_bin};
 use std::collections::BTreeMap;

@@ -764,6 +764,7 @@ fn check_status(what: &str, status: ExitStatus, stderr: &[u8]) -> Result<(), Git
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
 
     /// Set in the child that runs the working-directory lookup check.

@@ -11,6 +11,7 @@
 )]
 
 use crate::support;
+#[cfg(unix)]
 use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::fs;

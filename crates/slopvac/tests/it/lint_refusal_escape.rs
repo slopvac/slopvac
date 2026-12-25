@@ -4,6 +4,7 @@
 //! the raw text, which each report format escapes for itself.
 #![allow(clippy::expect_used, reason = "test code: a panic is a failed test")]
 
+#[cfg(unix)]
 use slopvac_fs::fork_fence::FencedCommand as _;
 use std::path::Path;
 use std::time::Duration;

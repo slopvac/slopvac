@@ -16,6 +16,7 @@ use crate::oci_server;
 use crate::revocations;
 use crate::signed_fixture;
 use crate::support;
+#[cfg(unix)]
 use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::collections::{BTreeMap, HashMap};

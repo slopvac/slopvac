@@ -13,6 +13,7 @@
 
 use crate::common;
 use crate::log_capture;
+#[cfg(unix)]
 use slopvac_fs::fork_fence::FencedCommand as _;
 
 use std::collections::HashSet;

@@ -912,6 +912,7 @@ fn grant_owner(dir: &Dir, name: &OsStr, _: Unseal<'_>) -> io::Result<()> {
 mod tests {
     use super::acl_passes;
     use slopvac_fs::acl::parse_ls;
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     use slopvac_fs::fork_fence::FencedCommand as _;
     use std::fmt::Write as _;
     use std::io;

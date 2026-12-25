@@ -63,6 +63,7 @@ pub fn read_bounded(path: &Path, cap: u64) -> Result<Option<String>, ReadProblem
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
 
     #[test]

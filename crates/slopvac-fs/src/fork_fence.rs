@@ -67,7 +67,7 @@ fn holders() -> MutexGuard<'static, Holders> {
 
 /// How many spawns wait for the fence now. A spawn whose deadline has passed counts itself and
 /// gives up without letting go of the lock, so a count seen here is a spawn that waits.
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(crate) fn waiting() -> usize {
     holders().waiting
 }

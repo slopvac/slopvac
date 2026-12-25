@@ -528,6 +528,7 @@ pub(crate) fn case_twin(parent: &Dir, name: &OsStr) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
 
     fn dir(path: &Path) -> Dir {

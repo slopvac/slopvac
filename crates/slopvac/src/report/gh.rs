@@ -526,6 +526,7 @@ mod tests {
     #[cfg(unix)]
     use super::child_writer;
     use super::*;
+    #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
 
     #[test]

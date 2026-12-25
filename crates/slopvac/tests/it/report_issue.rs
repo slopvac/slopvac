@@ -198,6 +198,7 @@ fn refs(v: &[String]) -> Vec<&str> {
 
 mod conformance {
     use super::*;
+    #[cfg(unix)]
     use slopvac_fs::fork_fence::FencedCommand as _;
     /// Conformance: N9
     #[test]

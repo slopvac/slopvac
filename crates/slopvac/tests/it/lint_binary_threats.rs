@@ -14,6 +14,7 @@
 #[path = "../../../slopvac-office/tests/fixture/mod.rs"]
 mod fixture;
 
+#[cfg(unix)]
 use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fmt::Write as _;
 use std::fs;
