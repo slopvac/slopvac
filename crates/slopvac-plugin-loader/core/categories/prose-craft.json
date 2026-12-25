@@ -900,7 +900,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:recently|lately|nowadays|these days|of late|historically)\\b|\\b(?:(?:last|next|past|coming|previous|upcoming)\\s+(?:week|month|quarter|year|release|version|sprint)|this\\s+(?:week|month|quarter|year|sprint)|(?<!\\bnames\\s)(?:(?<!\\band\\s)|(?!this\\s+(?:release|version)\\b(?:\\s*(?:[.,;:!?()]|$)|\\s+(?:of|for|from|in|on|to|with|at|by)\\b)))this\\s+(?:release|version))\\b|\\b(?:a|one|two|three|several|few)\\s+(?:days?|weeks?|months?|years?)\\s+ago\\b|\\b(?:in|since|as of)\\s+(?:the\\s+)?(?:last|past|recent|coming)\\s+(?:few\\s+)?(?:days?|weeks?|months?|years?)\\b|\\b(?:yesterday|today|tomorrow)\\b|\\bthe other (?:day|week)\\b",
+        "pattern": "\\b(?:recently|lately|nowadays|these days|of late|historically)\\b|\\b(?:(?:last|next|past|coming|previous|upcoming)\\s+(?:week|month|quarter|year|release|version|sprint)|this\\s+(?:week|month|quarter|year|sprint)|(?:(?<!\\bnames\\s)|(?!this\\s+(?:release|version)\\b(?:\\s*(?:[.,;:!?()]|$)|\\s+(?:of|for|from|in|on|to|with|at|by)\\b)))(?:(?<!\\band\\s)|(?!this\\s+(?:release|version)\\b(?:\\s*(?:[.,;:!?()]|$)|\\s+(?:of|for|from|in|on|to|with|at|by)\\b)))this\\s+(?:release|version))\\b|\\b(?:a|one|two|three|several|few)\\s+(?:days?|weeks?|months?|years?)\\s+ago\\b|\\b(?:in|since|as of)\\s+(?:the\\s+)?(?:last|past|recent|coming)\\s+(?:few\\s+)?(?:days?|weeks?|months?|years?)\\b|\\b(?:yesterday|today|tomorrow)\\b|\\bthe other (?:day|week)\\b",
         "ignore_case": true
       },
       "examples": [
