@@ -29,6 +29,7 @@ import os
 import posixpath
 import shutil
 import sys
+import tempfile
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -193,23 +194,24 @@ def check_api_unlinked(dist: Path) -> None:
             raise SystemExit(f"{path} is a link; the API index is written only inside {dist}")
 
 
-def publish_api_index(api: Path, page: str) -> None:
+def publish_api_index(dist: Path, page: str) -> None:
     """Write ``api/index.html`` whole or not at all, and never replace an existing page.
 
-    The page goes to a temporary file in the same directory first, and a hard link
-    publishes it, so an interrupted run leaves no partial ``index.html`` for the next
-    run to mistake for rustdoc output.
+    The page goes to a staging file that this call alone creates, in a fresh directory
+    beside ``dist`` (the same filesystem, outside the published tree), and a hard link
+    publishes it. Another publisher or a killed run therefore cannot share or leave a
+    file in the artifact, and an interrupted run leaves no partial ``index.html``.
     """
-    tmp = api / "index.html.tmp"
-    tmp.unlink(missing_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".api-index-", dir=dist.resolve().parent))
     try:
-        tmp.write_text(page)
+        staged = staging / "index.html"
+        staged.write_text(page)
         try:
-            os.link(tmp, api / "index.html")
+            os.link(staged, dist / "api" / "index.html")
         except FileExistsError:
             pass
     finally:
-        tmp.unlink(missing_ok=True)
+        shutil.rmtree(staging, ignore_errors=True)
 
 
 def finish(dist: Path, site: Site) -> dict[str, Entry]:
@@ -222,7 +224,7 @@ def finish(dist: Path, site: Site) -> dict[str, Entry]:
     if api.is_dir() and not (api / "index.html").exists():
         page = api_index(api)
         if page is not None:
-            publish_api_index(api, page)
+            publish_api_index(dist, page)
     plan = legacy_plan(files_below(dist), site)
     (dist / "CNAME").write_text(cname(site))
     for path, entry in plan.items():

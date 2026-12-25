@@ -160,6 +160,12 @@ def test_a_dangling_api_index_link_is_refused_and_its_target_is_not_created(
     assert not (dist / "CNAME").exists()
 
 
+def _index_links(dist: Path) -> list[str]:
+    links = _Links()
+    links.feed((dist / "api/index.html").read_text())
+    return links.hrefs
+
+
 def test_an_interrupted_api_index_publication_leaves_nothing_and_a_retry_completes(
     dist: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -171,20 +177,67 @@ def test_an_interrupted_api_index_publication_leaves_nothing_and_a_retry_complet
         with pytest.raises(KeyboardInterrupt):
             pages_artifact.finish(dist, SITE)
     assert sorted(p.name for p in (dist / "api").iterdir()) == ["slopvac"]
+    assert not [p for p in dist.parent.iterdir() if p.name.startswith(".api-index-")]
     pages_artifact.finish(dist, SITE)
-    links = _Links()
-    links.feed((dist / "api/index.html").read_text())
-    assert links.hrefs == ["slopvac/"]
-    assert not (dist / "api/index.html.tmp").exists()
+    assert _index_links(dist) == ["slopvac/"]
 
 
-def test_a_partial_temporary_file_from_a_killed_run_is_not_published(dist: Path) -> None:
-    (dist / "api/index.html.tmp").write_text("<html>par")
+def test_two_publishers_that_interleave_leave_a_complete_index(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = os.link
+    rival = "<html>rival page, complete</html>"
+    nested: list[bool] = []
+
+    def interleaved(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        if not nested:
+            nested.append(True)
+            # A second publisher runs from staging to publication before the first links.
+            pages_artifact.publish_api_index(dist, rival)
+        link(src, dst)
+
+    monkeypatch.setattr(pages_artifact.os, "link", interleaved)
+    pages_artifact.publish_api_index(dist, "<html>first page, complete</html>")
+    assert (dist / "api/index.html").read_text() == rival
+    assert sorted(p.name for p in (dist / "api").iterdir()) == ["index.html", "slopvac"]
+    assert not [p for p in dist.parent.iterdir() if p.name.startswith(".api-index-")]
+
+
+KILL_AFTER_LINK = """
+import os, signal, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+import pages_artifact
+
+link = os.link
+
+def link_then_die(src, dst):
+    link(src, dst)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+os.link = link_then_die
+pages_artifact.finish(Path(sys.argv[1]), pages_artifact.load_site())
+"""
+
+
+def test_a_run_killed_right_after_the_link_ships_no_staging_file_and_a_retry_keeps_the_index(
+    dist: Path,
+) -> None:
+    script = ROOT / "scripts" / "docs"
+    done = subprocess.run(
+        [sys.executable, "-c", KILL_AFTER_LINK, str(dist), str(script)], check=False
+    )
+    assert done.returncode != 0
+    written = (dist / "api/index.html").read_bytes()
+    assert sorted(p.name for p in (dist / "api").iterdir()) == ["index.html", "slopvac"]
     pages_artifact.finish(dist, SITE)
-    links = _Links()
-    links.feed((dist / "api/index.html").read_text())
-    assert links.hrefs == ["slopvac/"]
-    assert not (dist / "api/index.html.tmp").exists()
+    assert (dist / "api/index.html").read_bytes() == written
+    assert _index_links(dist) == ["slopvac/"]
+    assert sorted(p for p in _files(dist) if p.startswith("api/")) == [
+        "api/index.html",
+        "api/slopvac/index.html",
+        "api/slopvac/struct.Thing.html",
+    ]
 
 
 def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> None:
