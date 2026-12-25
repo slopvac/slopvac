@@ -213,6 +213,22 @@ def test_the_dev_extra_locks_the_markdown_parser_the_audit_action_pins():
     assert pins == {packages["markdown-it-py"]["version"]}, pins
 
 
+def test_the_dev_extra_locks_the_regex_module_the_word_class_generator_imports():
+    """`scripts/generated.py` runs generate_word_class.py, which imports `regex`.
+
+    The 2.x package used to pull it in; without it in the dev extra, the generated check
+    fails in a clean `uv sync --extra dev` environment.
+    """
+    import tomllib
+
+    generator = ROOT / "crates/slopvac-text/tests/fixtures/generate_word_class.py"
+    assert re.search(r"^import regex$", generator.read_text(encoding="utf-8"), re.MULTILINE)
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = {package["name"]: package for package in lock["package"]}
+    dev = {dep["name"] for dep in packages["slopvac-workspace"]["optional-dependencies"]["dev"]}
+    assert "regex" in dev, sorted(dev)
+
+
 @pytest.mark.parametrize("job", sorted(LANE_OF_JOB))
 def test_no_pytest_lane_names_the_retired_2x_package(job):
     script = _lane_script(job)
