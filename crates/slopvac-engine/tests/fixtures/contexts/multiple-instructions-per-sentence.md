@@ -15,3 +15,14 @@ Open the file, set the value, then close it.
 
 <!-- fires: tp, and then without a comma -->
 Delete the stale branch and then push the new tag.
+
+<!-- fires: tp, a bare then right after the first command still fires -->
+<!-- matches: Run then -->
+Run then verify the job.
+
+<!-- silent: fp, a comma plus then with the second command after it -->
+Run the job, then verify it.
+
+<!-- fires: tp, three comma-separated commands with no and or then -->
+<!-- matches: Edit the manifest, restart the worker, run -->
+Edit the manifest, restart the worker, run the tests.
