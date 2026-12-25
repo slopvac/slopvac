@@ -18,7 +18,9 @@
     {
       "id": "semicolon-used",
       "name": "Do not use a semicolon",
-      "message": "The semicolon is not permitted. Write two sentences.",
+      "message": "semicolon: {match} -- it lets the sentence run long and hides how the clauses relate. End the sentence, name the relation with a conjunction, or use a list",
+      "what": "Flags a semicolon in prose.",
+      "why": "ASD-STE100 bans the semicolon because it lets a sentence grow long, and the reader or a translator must work out how the two joined clauses relate.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -45,9 +47,17 @@
         {
           "bad": "The worker drains the queue; the exporter writes the report.",
           "good": "The worker drains the queue. The exporter writes the report."
+        },
+        {
+          "bad": "The import failed; the lock was held.",
+          "good": "The import failed because another process held the lock."
+        },
+        {
+          "bad": "Supported stores: S3; GCS; Azure Blob.",
+          "good": "Supported stores:\n\n- S3\n- GCS\n- Azure Blob"
         }
       ],
-      "fix": "Replace the semicolon with a period and capitalize the next word.",
+      "fix": "Pick the form that shows how the clauses relate: a full stop, a conjunction that names the relation, or a list when the clauses are parallel items. Write it the way that fits. Don't copy one shape.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -59,7 +69,9 @@
     {
       "id": "hyphen-missing-in-compound-modifier",
       "name": "Hyphenate a compound modifier before a noun",
-      "message": "Hyphenate the compound modifier \"{match}\".",
+      "message": "hyphenate the compound modifier \"{match}\" -- without the hyphen, the words can parse apart",
+      "what": "Flags a two-word modifier before a noun that lacks its hyphen.",
+      "why": "Without the hyphen, a two-word modifier can read as two separate words: \"read only traffic\" can mean traffic that is only read, or the only traffic that is read.",
       "severity": "suggestion",
       "scope": "prose",
       "match": {
@@ -90,9 +102,13 @@
         {
           "bad": "Use the command line client for the first run.",
           "good": "Use the command-line client for the first run."
+        },
+        {
+          "bad": "Start with the high level design.",
+          "good": "Start with the high-level design."
         }
       ],
-      "fix": "Join the two modifier words with a hyphen.",
+      "fix": "Join the two words with a hyphen when they come before the noun. After the noun, leave the hyphen out (\"the traffic is read only\").",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -104,7 +120,9 @@
     {
       "id": "hyphen-group-too-long",
       "name": "Do not hyphenate more than three words",
-      "message": "This hyphen group joins more than three words (\"{match}\").",
+      "message": "hyphen group joins more than three words: {match} -- it reads as one jammed word. Break it with a preposition, or register it as a domain term",
+      "what": "Flags a hyphen group of four or more words.",
+      "why": "A group of four or more hyphenated words reads as one jammed word, and the reader has to take it apart to see which word is the head.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -134,9 +152,17 @@
         {
           "bad": "Use the read-only-replica-failover path during the migration.",
           "good": "Use the failover path for the read-only replica during the migration."
+        },
+        {
+          "bad": "Set the per-tenant-rate-limit-override flag.",
+          "good": "Set the flag that overrides the rate limit for one tenant."
+        },
+        {
+          "bad": "Run the end-to-end-smoke-test suite.",
+          "good": "Run the end-to-end smoke tests."
         }
       ],
-      "fix": "Break the group with a preposition, or register it as a domain term.",
+      "fix": "Break the group with a preposition so the head noun stands alone, or register it as a domain term when it's a fixed name.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -148,7 +174,9 @@
     {
       "id": "parentheses-misuse",
       "name": "Use parentheses only for the listed purposes",
-      "message": "Check that this parenthetical serves a listed purpose.",
+      "message": "parenthetical carries content: {match} -- readers skip asides. Give it its own sentence, fold it into the sentence, or delete it",
+      "what": "Checks for a parenthetical that carries content beyond the allowed short uses.",
+      "why": "Many readers skip brackets, so information that matters, or an aside that makes a full claim, gets lost there.",
       "severity": "suggestion",
       "scope": "sentence",
       "match": {
@@ -159,9 +187,17 @@
         {
           "bad": "Rotate the signing key (we found that most teams forget this until an audit, which is why the runbook exists).",
           "good": "Rotate the signing key. Most teams do this only after an audit finds the old key."
+        },
+        {
+          "bad": "Set the timeout (the default of 30 seconds is too short for large uploads).",
+          "good": "For large uploads, set the timeout above the 30-second default."
+        },
+        {
+          "bad": "The job runs nightly (unless the flag is off).",
+          "good": "If the flag is on, the job runs nightly."
         }
       ],
-      "fix": "Promote the parenthetical to its own sentence, or delete it.",
+      "fix": "If the content matters, move it out of the brackets into its own sentence or a clause of the main one. If it doesn't, delete it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -173,7 +209,9 @@
     {
       "id": "colon-terminates-sentence-for-count",
       "name": "Count a list lead-in as its own sentence",
-      "message": "The lead-in before the colon has {value} words. Use the sentence cap.",
+      "message": "lead-in before the colon has {value} words, over the cap of 20 -- the reader must hold it before the first item. Shorten it, or move detail into the items",
+      "what": "Flags a lead-in of more than 20 words before a list colon.",
+      "why": "The text before a list colon is a sentence of its own, and a long lead-in makes the reader hold a long clause before they reach the first item.",
       "severity": "error",
       "scope": "sentence",
       "match": {
@@ -195,9 +233,18 @@
         {
           "bad": "Before you promote the release candidate to production, make sure that each of the following six preconditions holds true without exception:",
           "good": "Check these preconditions before you promote the release candidate:"
+        },
+        {
+          "bad": "The following settings, which you can change in the admin console or in the config file if you have shell access, control retries:",
+          "good": "These settings control retries:",
+          "note": "Where to change them moves into the list or a note."
+        },
+        {
+          "bad": "To configure a new tenant in the shared cluster without restarting any of the running workers or the scheduler, set these values:",
+          "good": "To add a tenant without a restart, set these values:"
         }
       ],
-      "fix": "Shorten the lead-in, or move detail into the list items.",
+      "fix": "Cut the lead-in to what the reader needs to read the list. Detail that belongs to one item moves into that item.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

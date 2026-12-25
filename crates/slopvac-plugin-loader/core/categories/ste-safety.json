@@ -18,7 +18,9 @@
     {
       "id": "risk-level-word-missing-or-wrong",
       "name": "Mark the risk level with the right word",
-      "message": "Check that this block uses the risk word that matches its actual risk level.",
+      "message": "risk marker missing or wrong: {match} -- the reader judges caution by the marker. Use WARNING for loss that can't be recovered or a security exposure, and CAUTION for a recoverable failure",
+      "what": "Checks for a block that describes a risk with no risk marker, or with one that is too low or too high for the consequence.",
+      "why": "The risk word tells the reader how careful to be. A missing or low marker on an action that can't be undone lets the reader run it without the care it needs.",
       "severity": "suggestion",
       "scope": "paragraph",
       "text_type": "safety",
@@ -34,9 +36,13 @@
         {
           "bad": "This command deletes every snapshot and cannot be undone.",
           "good": "WARNING: This command deletes every snapshot. You cannot recover the data."
+        },
+        {
+          "bad": "WARNING: The cache may serve stale reads for an hour.",
+          "good": "CAUTION: The cache serves stale reads for up to one hour after a config change."
         }
       ],
-      "fix": "Add the correct risk marker, or raise the existing marker to match the consequence.",
+      "fix": "Decide what the worst outcome is. Loss that can't be recovered, or a security exposure, takes WARNING. A recoverable failure takes CAUTION. Add the marker, or change it to match.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -48,7 +54,9 @@
     {
       "id": "safety-block-does-not-start-with-command",
       "name": "Start a safety block with the command or the condition",
-      "message": "This safety block does not open with a command or condition (\"{match}\").",
+      "message": "safety block opens with a description: {match} -- a reader may stop after one line. Open with the command or the condition",
+      "what": "Flags a safety block that opens with a description instead of what to do.",
+      "why": "A reader who stops after the first line of a warning must still know what to do. A block that opens with a description hides the action that keeps them safe.",
       "severity": "warning",
       "scope": "paragraph",
       "text_type": "safety",
@@ -74,9 +82,13 @@
         {
           "bad": "CAUTION: The cache can serve stale reads for one hour after you change the config.",
           "good": "CAUTION: Wait one hour after you change the config. The cache serves stale reads until then."
+        },
+        {
+          "bad": "WARNING: The key rotation invalidates all sessions.",
+          "good": "WARNING: If users are signed in, schedule the key rotation for a quiet period. Rotation ends every session."
         }
       ],
-      "fix": "Move the command or the condition to the first sentence of the block.",
+      "fix": "Move the instruction or the condition to the first sentence of the block, with the explanation after it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

@@ -311,6 +311,82 @@ FIX_OVERRIDES = {
         "Replace the verb-as-noun with the noun form, or rewrite with the verb.",
         "Replace the word with its noun form, or rewrite the sentence around the verb.",
     ),
+    "ste-safety.risk-level-word-missing-or-wrong": (
+        "Add the correct risk marker, or raise the existing marker to match the consequence.",
+        "Decide what the worst outcome is. Loss that can't be recovered, or a security exposure, takes WARNING. A recoverable failure takes CAUTION. Add the marker, or change it to match.",
+    ),
+    "ste-safety.safety-block-does-not-start-with-command": (
+        "Move the command or the condition to the first sentence of the block.",
+        "Move the instruction or the condition to the first sentence of the block, with the explanation after it.",
+    ),
+    "ste-nouns.multiword-noun-too-long": (
+        "Break the stack with a preposition, or define a short form.",
+        "Break the stack with a preposition such as of, for or in, or define a short form once and use it.",
+    ),
+    "ste-nouns.long-domain-term-without-short-form": (
+        "Write the term in full once, then declare a short form or hyphenate the fixed unit.",
+        "Write the full term at its first use and name the short form there. Use the short form after that.",
+    ),
+    "ste-verbs.verb-form-not-listed": (
+        "Use a listed form of the verb.",
+        "Use a listed form of the verb. The simple past or present often does the job.",
+    ),
+    "ste-verbs.complex-tense": (
+        "Rewrite in the simple present, simple past, or simple future tense.",
+        "Rewrite the verb in the simple present, past or future tense.",
+    ),
+    "ste-verbs.past-participle-not-adjectival": (
+        "Move the participle before the noun it describes, or rewrite in the active voice.",
+        "Move the participle before the noun it describes, or rewrite the clause in the active voice with the actor as subject.",
+    ),
+    "ste-verbs.auxiliary-stacking": (
+        "Rewrite as an imperative, or name the actor and use the active voice.",
+        "Rewrite as a command, or name the actor and use the active voice.",
+    ),
+    "ste-verbs.gerund-outside-noun-use": (
+        "Rewrite the clause with a finite verb, or split it into a separate sentence.",
+        "Rewrite the clause with a finite verb. When it hides a second step, give that step its own sentence.",
+    ),
+    "ste-verbs.passive-voice": (
+        "Name the actor as the subject, or rewrite as an imperative.",
+        "Make the actor the subject, or write a command when the reader is the actor.",
+    ),
+    "ste-punctuation.semicolon-used": (
+        "Replace the semicolon with a period and capitalize the next word.",
+        "Pick the form that shows how the clauses relate: a full stop, a conjunction that names the relation, or a list when the clauses are parallel items. Write it the way that fits. Don't copy one shape.",
+    ),
+    "ste-punctuation.hyphen-missing-in-compound-modifier": (
+        "Join the two modifier words with a hyphen.",
+        "Join the two words with a hyphen when they come before the noun. After the noun, leave the hyphen out (\"the traffic is read only\").",
+    ),
+    "ste-punctuation.hyphen-group-too-long": (
+        "Break the group with a preposition, or register it as a domain term.",
+        "Break the group with a preposition so the head noun stands alone, or register it as a domain term when it's a fixed name.",
+    ),
+    "ste-punctuation.parentheses-misuse": (
+        "Promote the parenthetical to its own sentence, or delete it.",
+        "If the content matters, move it out of the brackets into its own sentence or a clause of the main one. If it doesn't, delete it.",
+    ),
+    "ste-punctuation.colon-terminates-sentence-for-count": (
+        "Shorten the lead-in, or move detail into the list items.",
+        "Cut the lead-in to what the reader needs to read the list. Detail that belongs to one item moves into that item.",
+    ),
+    "ste-sentences.omitted-subject": (
+        "Restore the omitted subject.",
+        "Put the subject back into the opening clause.",
+    ),
+    "ste-sentences.sentence-not-short-or-clear": (
+        "Split the sentence into one instruction or topic per sentence.",
+        "Give each related instruction its own sentence, and use a numbered list when the instructions are a sequence. Move an unrelated topic to the section where it belongs. Write it the way that fits. Don't copy one shape.",
+    ),
+    "ste-sentences.complex-text-not-in-vertical-list": (
+        "Convert the coordinated series into a vertical list.",
+        "Move the items into a vertical list under a short lead-in. When the items have attributes, a table may fit better.",
+    ),
+    "ste-sentences.missing-connector-between-related-sentences": (
+        "Add a connecting word or phrase that names the relation.",
+        "Add the word or phrase that names the relation, such as because, then, so or but.",
+    ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note
