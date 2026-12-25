@@ -362,7 +362,7 @@ cd "$JROOT/work/j04"
 ## Success criteria
 
 - SC1: Steps S1 to S3 give the fields kind, severity, scope, fix and exceptions for `core:prose-inflation.slop-lexicon` in text, JSON and Markdown, and the effective level follows the config (`warning` or `error`).
-- SC2: Steps S5 to S8 give a total of 240 rules in 29 categories, a kind sum of 240, and category sets that match `recommended_for` for 3 genres.
+- SC2: Steps S5 to S8 count 240 rules in 29 categories, a kind sum of 240, and category sets that match `recommended_for` for 3 genres.
 - SC3: Step S9 gives exit 0 for all 12 genres, and a rule count of 0 for `ui-copy` only.
 - SC4: Steps S11 and S12 give the genre sources `detected`, `default` and `explicit` (twice), the same genre as `lint` for 4 files, and no step changes a file.
 - SC5: Steps S13 to S17 report each of the 4 invalid documents and the invalid config with a code and a non-zero exit code, and the valid inputs with exit 0 and no code.
