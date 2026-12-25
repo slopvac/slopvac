@@ -111,9 +111,8 @@ static MIXED_IDENTIFIER: LazyLock<Regex> = LazyLock::new(|| {
         r"[A-Za-z][A-Za-z0-9_]*\d[A-Za-z0-9_]*(?!\w)"
     ))
 });
-/// The patterns the count collapses, in this order, before it reads quoted spans. The sentence
-/// splitter reads quoted spans through the same collapse.
-pub(crate) fn collapsed_before_quotes() -> [&'static Regex; 5] {
+/// The patterns the count collapses, in this order, before it reads quoted spans.
+fn collapsed_before_quotes() -> [&'static Regex; 5] {
     [
         &CODE_SPAN,
         &URL_OR_PATH,
@@ -180,6 +179,36 @@ fn collapse(text: &str, patterns: &[&Regex]) -> Result<String, TextError> {
         text = replace_all(pattern, &text, |_, _| Ok(format!(" {SENTINEL} ")))?;
     }
     Ok(text)
+}
+
+/// The stream the count reads quoted spans in: `text` with [`collapsed_before_quotes`]
+/// collapsed exactly as [`collapse`] collapses it, and for each byte boundary of that stream
+/// the byte offset in `text` it stands for. A boundary inside a replacement maps to the start
+/// of the replaced span when it is the replacement's first byte and to its end otherwise, so a
+/// quote that closes before a replacement or opens after one maps to its own offsets.
+pub(crate) fn quote_stream(text: &str) -> Result<(String, Vec<usize>), TextError> {
+    let mut stream = text.to_owned();
+    let mut source: Vec<usize> = (0..=text.len()).collect();
+    let replacement = format!(" {SENTINEL} ");
+    for pattern in collapsed_before_quotes() {
+        let mut next = String::with_capacity(stream.len());
+        let mut next_source = Vec::with_capacity(source.len());
+        let mut last = 0;
+        for (start, end) in find_all(pattern, &stream)? {
+            next.push_str(&stream[last..start]);
+            next_source.extend_from_slice(&source[last..start]);
+            next.push_str(&replacement);
+            next_source.push(source[start]);
+            next_source.extend(std::iter::repeat_n(source[end], replacement.len() - 1));
+            last = end;
+        }
+        next.push_str(&stream[last..]);
+        next_source.extend_from_slice(&source[last..]);
+        stream = next;
+        source = next_source;
+    }
+    debug_assert_eq!(source.len(), stream.len() + 1);
+    Ok((stream, source))
 }
 
 /// Phase 4: a run of two or more capitalised tokens is one word. The first two

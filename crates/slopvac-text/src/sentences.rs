@@ -10,8 +10,8 @@ use crate::lexicon::INITIALISM_SENTENCE_OPENERS;
 use crate::pattern::{TextError, find_all, matches_start, re};
 use crate::pyrules::{is_digit, is_upper, py_isspace, py_lstrip, py_strip, regex_space};
 use crate::tokens::{
-    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, SENTINEL, URL_OR_PATH, WORDLIKE,
-    collapsed_before_quotes, count_words,
+    CODE_SPAN, IDENTIFIER, PAREN_SPAN, QUOTED_SPAN, SENTINEL, URL_OR_PATH, WORDLIKE, count_words,
+    quote_stream,
 };
 
 /// One sentence of a block of text.
@@ -102,23 +102,16 @@ fn protected_ranges(text: &str) -> Result<Vec<(usize, usize)>, TextError> {
     for pattern in [&*CODE_SPAN, &*PAREN_SPAN, &*URL_OR_PATH, &*IDENTIFIER] {
         ranges.extend(find_all(pattern, text)?);
     }
-    ranges.extend(find_all(&QUOTED_SPAN, &blank_collapsed(text)?)?);
+    // Quotes are read on the stream the count reads them in, so a cut never falls inside a
+    // quote the count sees as one, and a quote the count does not see is not protected.
+    let (stream, source) = quote_stream(text)?;
+    ranges.extend(
+        find_all(&QUOTED_SPAN, &stream)?
+            .into_iter()
+            .map(|(start, end)| (source[start], source[end])),
+    );
     ranges.sort_unstable();
     Ok(ranges)
-}
-
-/// `text` with the spans that `count_words` collapses before its quoted spans blanked to
-/// spaces of the same byte length, in the same order. A quote that closes next to such a
-/// span is then a quote here, as it is to the count, so no cut falls inside a quote the count
-/// sees as one.
-fn blank_collapsed(text: &str) -> Result<String, TextError> {
-    let mut masked = text.to_owned();
-    for pattern in collapsed_before_quotes() {
-        for (start, end) in find_all(pattern, &masked)? {
-            masked.replace_range(start..end, &" ".repeat(end - start));
-        }
-    }
-    Ok(masked)
 }
 
 /// Python's `re.match(r"([A-Z][a-z]*)\b", text)` against the closed-class opener list.
@@ -988,6 +981,65 @@ mod tests {
             assert_eq!(words(text, true), count_words(text).unwrap(), "{text:?}");
         }
         assert_eq!(texts("'a. \0'a1"), ["'a. \0'a1"]);
+        assert_eq!(words("'a. \0'a1", true), 2);
+    }
+
+    /// A quote that is 200 characters long to a reader of the raw text but 201 to the count,
+    /// because the count replaces `a1` with three characters, is no quote to either: the cut
+    /// after `"Stop.` stands (slopvac-8l4.5.62).
+    #[test]
+    fn a_quote_the_count_reads_as_too_long_is_cut() {
+        let text = format!("\"Stop. After {}a1\"a1 left.", "x ".repeat(93));
+        let found = texts(&text);
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[0], "\"Stop.");
+        assert_eq!(found[1], format!("After {}a1\"a1 left.", "x ".repeat(93)));
+        assert_eq!(words(&text, true), count_words(&text).unwrap());
+    }
+
+    /// One char shorter, the count reads a 200-character quote, and no cut falls inside it.
+    #[test]
+    fn a_quote_the_count_reads_at_the_limit_is_not_cut() {
+        let text = format!("\"Stop. After {}a\"a1 left.", "x ".repeat(93));
+        assert_eq!(texts(&text), std::slice::from_ref(&text));
+        assert_eq!(words(&text, true), count_words(&text).unwrap());
+    }
+
+    /// Quote shapes: each splits into the sentences listed, and the word total is the same
+    /// summed over the sentences, with the code-span opener on or off, and over the whole text.
+    #[rstest::rstest]
+    #[case::straight_double("He said \"stop. Go.\" Then left.", &["He said \"stop. Go.\"", "Then left."])]
+    #[case::straight_single("He said 'stop. Go.' Then left.", &["He said 'stop. Go.'", "Then left."])]
+    #[case::curly_double("He said “stop. Go.” Then left.", &["He said “stop. Go.”", "Then left."])]
+    #[case::curly_single("He said ‘stop. Go.’ Then left.", &["He said ‘stop. Go.’", "Then left."])]
+    #[case::nested("He said \"she wrote 'no. Yes.' once.\" Then left.", &["He said \"she wrote 'no. Yes.' once.\"", "Then left."])]
+    #[case::apostrophe("It's late. Don't go.", &["It's late.", "Don't go."])]
+    #[case::apostrophes_around_a_cut("It's late. Bob's car left.", &["It's late.", "Bob's car left."])]
+    #[case::unbalanced_open("He said \"stop. Then he left.", &["He said \"stop.", "Then he left."])]
+    #[case::unbalanced_close("He stopped. Then left.\" Done.", &["He stopped.", "Then left.\"", "Done."])]
+    #[case::quote_ends_the_sentence("He said \"stop.\" Then left.", &["He said \"stop.\"", "Then left."])]
+    #[case::quote_across_a_sentence_end("\"Stop. Go.\" He left.", &["\"Stop. Go.\"", "He left."])]
+    #[case::quote_in_a_code_span("Run `say \"a. B\"` now. Then stop.", &["Run `say \"a. B\"` now.", "Then stop."])]
+    #[case::code_span_in_a_quote("He said \"run `a. B` now.\" Then left.", &["He said \"run `a. B` now.\"", "Then left."])]
+    #[case::quote_next_to_a_code_span("'a. B'`x` ok. Then stop.", &["'a. B'`x` ok.", "Then stop."])]
+    #[case::quote_next_to_an_identifier("'a. B'a1 ok. Then stop.", &["'a. B'a1 ok.", "Then stop."])]
+    #[case::abbreviation_in_a_quote("He said \"e.g. this. And that.\" Then left.", &["He said \"e.g. this. And that.\"", "Then left."])]
+    #[case::abbreviation_outside("See e.g. the docs. \"Then. Go.\"", &["See e.g. the docs. \"Then. Go.\""])]
+    #[case::two_quotes("\"A. B.\" and \"C. D.\" Done.", &["\"A. B.\" and \"C. D.\"", "Done."])]
+    #[case::quote_over_a_line("He said \"stop.\nGo.\" Then left.", &["He said \"stop.", "Go.\"", "Then left."])]
+    #[case::empty_quotes("He said \"\". Then left.", &["He said \"\".", "Then left."])]
+    #[case::url_in_a_quote("See \"https://a.b/c. D\" now. Then stop.", &["See \"https://a.b/c. D\" now.", "Then stop."])]
+    #[case::no_quotes("The tool stops. A user reads it.", &["The tool stops.", "A user reads it."])]
+    #[case::no_quotes_with_a_code_span("Run `a. B` now. Then stop.", &["Run `a. B` now.", "Then stop."])]
+    #[case::no_quotes_with_an_identifier("Set a1. Then b2. Done.", &["Set a1.", "Then b2.", "Done."])]
+    fn a_quote_splits_as_the_count_reads_it(#[case] text: &str, #[case] want: &[&str]) {
+        assert_eq!(texts(text), want, "{text:?}");
+        let total = count_words(text).unwrap();
+        assert_eq!(
+            (words(text, true), words(text, false)),
+            (total, total),
+            "{text:?}"
+        );
     }
 
     #[rstest::rstest]
