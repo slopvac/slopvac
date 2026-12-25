@@ -3129,6 +3129,8 @@ mod unix_only {
         // A directory with no lock under a copy's name, which no run made.
         fs::create_dir(runs.join("unlocked")).unwrap();
         fs::write(runs.join("unlocked/file"), "kept").unwrap();
+        // A copy that cleanup emptied and whose own removal then failed: no lock, no entries.
+        fs::create_dir(runs.join("emptied")).unwrap();
         let p = Plugin::start(&spec, &cfg(), &g).unwrap();
         assert!(!runs.join("ended").exists(), "the copy of the ended run");
         assert!(
@@ -3146,6 +3148,10 @@ mod unix_only {
         assert!(
             !runs.join(".new-abandoned").exists(),
             "an old staging directory with no lock"
+        );
+        assert!(
+            !runs.join("emptied").exists(),
+            "an empty directory with no lock under a copy's name"
         );
         assert!(
             runs.join("unlocked/file").exists(),
