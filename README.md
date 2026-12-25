@@ -171,8 +171,8 @@ The `decision-record` genre extends `internal`. Slopvac detects it from a path u
 `adrs/`, `decisions/` or `decision-records/`. Outside those paths a record needs a numbered file
 name, such as `0001-use-postgres.md` or `20201010-choice.md`, and a MADR or log4brains heading:
 `Context and Problem Statement`, `Decision Outcome`, `Decision Drivers`, `Considered Options`,
-`Pros and Cons of the Options`, `Positive Consequences` or `Negative Consequences`. Headings
-alone never make a page a record, so a PR write-up with them stays a change communication.
+`Pros and Cons of the Options`, `Positive Consequences` or `Negative Consequences`. A PR
+write-up with those headings and no numbered file name stays a change communication.
 A record narrates the past and cites its sources on purpose, so the genre lowers
 `docs-discipline.history-narration`, `docs-discipline.history-internal-reference` and
 `prose-scope.implementation-leak` to `suggestion` and turns `docs-discipline.internal-refs` off.
