@@ -77,7 +77,7 @@ Originally, the loader read every file.
 The loader reads the files that changed.
 
 <!-- fires: example 5, bad -->
-At first, the importer kept empty rows.
+At first, we kept empty rows.
 
 <!-- silent: example 5, good -->
 The importer skips empty rows.
@@ -167,13 +167,19 @@ At first, this cached value is empty.
 <!-- silent: at first before a reduced relative clause and a present-tense verb -->
 At first, the file named config is read.
 
-<!-- fires: at first before a participial adjective and a past-tense verb -->
-<!-- matches: At first -->
+<!-- silent: at first before a two-word noun phrase is ambiguous, so the error rule stays silent -->
 At first, the cached response was stale.
 
-<!-- fires: at first before a noun and an -ed past-tense verb -->
+<!-- fires: at first before a one-word subject and an irregular past form -->
 <!-- matches: At first -->
+At first, the response was stale.
+
+<!-- silent: at first before a noun and a regular -ed form is ambiguous, so the error rule stays silent -->
 At first, the loader skipped blank lines.
+
+<!-- fires: at first before an agent noun and a past-tense verb -->
+<!-- matches: At first -->
+At first, the team shipped a stub.
 
 <!-- fires: originally needs no verb, so a participial adjective after it changes nothing -->
 <!-- matches: Originally -->
@@ -182,6 +188,12 @@ Originally, the cached file is stale.
 <!-- silent: at first before a participle and a two-word noun -->
 At first, the old cached index file is stale.
 
-<!-- fires: at first before an -ed verb and a relative clause -->
-<!-- matches: At first -->
+<!-- silent: at first before a noun, an -ed form and a relative clause is ambiguous -->
 At first, the loader dropped rows that are empty.
+
+<!-- fires: at first before a pronoun, an -ed verb and a relative clause -->
+<!-- matches: At first -->
+At first, we kept rows that are empty.
+
+<!-- silent: at first before a noun, a present-tense verb and an -ed adjective in the object -->
+At first, the loader reads cached responses.
