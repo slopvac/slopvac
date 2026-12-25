@@ -79,6 +79,22 @@ def test_a_token_that_only_full_case_folding_matches_gets_a_probe(tmp_path) -> N
     ]
 
 
+def _cover_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("token_cover_marks", COVER_SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_cover_keeps_every_text_with_a_combining_mark_after_a_letter() -> None:
+    """No rule pair needs the Devanagari probe any more, and it stays in the PR-tier cover."""
+    cover, _, _ = _cover_module().derive()
+    assert "Please leverage\u0903 this, then leverage this." in cover
+
+
 def _generate_module():
     import importlib.util
 
