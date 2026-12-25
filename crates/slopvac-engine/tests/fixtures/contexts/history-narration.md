@@ -170,16 +170,20 @@ At first, the file named config is read.
 <!-- silent: at first before a two-word noun phrase is ambiguous, so the error rule stays silent -->
 At first, the cached response was stale.
 
-<!-- fires: at first before a one-word subject and an irregular past form -->
-<!-- matches: At first -->
+<!-- silent: at first before a noun subject is not a pronoun subject, so the error rule stays silent -->
 At first, the response was stale.
 
 <!-- silent: at first before a noun and a regular -ed form is ambiguous, so the error rule stays silent -->
 At first, the loader skipped blank lines.
 
-<!-- fires: at first before an agent noun and a past-tense verb -->
-<!-- matches: At first -->
+<!-- silent: at first before an agent noun is not a pronoun subject, so the error rule stays silent -->
 At first, the team shipped a stub.
+
+<!-- silent: at first before a participle and the adverbial one by one, with keep as the main verb -->
+At first, the developers migrated one by one keep their existing permissions.
+
+<!-- silent: at first before a participle and the adverbial the week before, with sees as the main verb -->
+At first, the team switched the week before rollout sees the legacy dashboard.
 
 <!-- fires: originally needs no verb, so a participial adjective after it changes nothing -->
 <!-- matches: Originally -->
