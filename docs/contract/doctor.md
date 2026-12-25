@@ -133,7 +133,7 @@ The `path` holds no absolute path:
 
 - The working directory itself shows as `.`, and a directory below it shows relative to it.
 - Any other directory shows its location as its source spells it: `$SLOPVAC_CACHE_DIR`, `$XDG_CACHE_HOME/slopvac` (and the same for the other two variables), or the home default with `~`, such as `~/.local/state/slopvac`.
-- A directory shows `<unresolved>` when the environment has no home to derive it from.
+- A directory shows `<unresolved>` when no home can be found to derive it from.
 
 The cache directory is `SLOPVAC_CACHE_DIR` when set and not empty. Otherwise each location follows the XDG base directory specification. An `XDG_*` variable counts only when it holds an absolute path:
 
@@ -142,6 +142,8 @@ The cache directory is `SLOPVAC_CACHE_DIR` when set and not empty. Otherwise eac
 | cache | `$XDG_CACHE_HOME/slopvac`, else `~/.cache/slopvac` |
 | data | `$XDG_DATA_HOME/slopvac`, else `~/.local/share/slopvac` |
 | state | `$XDG_STATE_HOME/slopvac`, else `~/.local/state/slopvac` |
+
+`~` is `HOME`, or the home directory of the account when `HOME` is unset or empty. Doctor resolves each directory with the same function as the plugin commands, so it reports the stores and the revocation cache that those commands use.
 
 The same locations apply on macOS and under WSL. 3.0 has no native Windows build.
 
