@@ -43,10 +43,18 @@ jobs:
         with:
           tool: nextest@0.9.152,cargo-llvm-cov@0.9.1
 
+      # Both tiers, as the old `ci` profile ran them: the `ci` profile, then the `nightly` profile
+      # without the run copy's stress test, which no coverage run measured. The report merges both.
       - name: Run the tests with coverage
+        run: cargo llvm-cov nextest --no-report --workspace --locked --profile ci --no-tests=fail
+
+      - name: Run the nightly tier with coverage
         run: >-
-          cargo llvm-cov nextest --workspace --locked --profile ci --no-tests=pass
-          --lcov --output-path "$RUNNER_TEMP/lcov.info"
+          cargo llvm-cov nextest --no-report --workspace --locked --profile nightly --no-tests=fail
+          -E 'not (binary_id(slopvac-plugins::it) & test(/^runner_start::stress::/))'
+
+      - name: Write the lcov report
+        run: cargo llvm-cov report --lcov --output-path "$RUNNER_TEMP/lcov.info"
 
       - name: Summarise
         run: |

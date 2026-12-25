@@ -175,3 +175,21 @@ def test_an_empty_nightly_tier_fails_the_gate_and_no_candidate_publishes(tmp_pat
     assert proc.returncode != 0
     assert candidate_publishes("failure") is False
     assert candidate_publishes("success") is True
+
+
+def test_coverage_reports_both_tiers_but_the_stress_test():
+    steps = steps_of("rust-coverage.yml", "coverage")
+    runs = [words(steps[n]["run"]) for n in ("Run the tests with coverage", "Run the nightly tier with coverage")]
+    assert [r[r.index("--profile") + 1] for r in runs] == ["ci", "nightly"]
+    for argv in runs:
+        assert argv[:3] == ["cargo", "llvm-cov", "nextest"]
+        assert "--no-report" in argv
+        assert "--no-tests=fail" in argv
+    expr = runs[1][runs[1].index("-E") + 1 :]
+    assert " ".join(expr) == f"'not {STRESS}'"
+    report = words(steps["Write the lcov report"]["run"])
+    assert report[:3] == ["cargo", "llvm-cov", "report"]
+    assert "--lcov" in report
+    names = list(steps)
+    assert names.index("Run the nightly tier with coverage") < names.index("Write the lcov report")
+    assert names.index("Write the lcov report") < names.index("Summarise")
