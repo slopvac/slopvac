@@ -1636,11 +1636,7 @@ def test_the_scans_leave_the_schedule_to_nightly_yml():
     assert JOBS["static-checks"]["uses"].startswith(SHARED)
     assert JOBS["static-checks"]["uses"].split("@")[0].endswith("/static-checks.yml")
     assert not {"supply-chain", "workflow-security"} & set(JOBS)
-    assert (
-        nightly["jobs"]["static-checks"]["uses"]
-        .split("@")[0]
-        .endswith("/static-checks.yml")
-    )
+    assert nightly["jobs"]["static-checks"]["uses"] == JOBS["static-checks"]["uses"]
     assert nightly["jobs"]["codeql"]["uses"].startswith(SHARED)
 
 
@@ -1651,7 +1647,11 @@ def test_the_nightly_scanners_are_one_static_checks_call():
     for part in ("supply-chain", "security", "secrets-scan"):
         upload = jobs[f"sarif-{part}"]
         assert upload["needs"] == "static-checks"
-        assert f"needs.static-checks.outputs.{part}-sarif" in upload["if"]
+        key = f"needs.static-checks.outputs.{part}-sarif"
+        # The upload runs only when the part reported a SARIF file.
+        assert evaluate_expr(upload["if"], {key: "true"}) is True
+        assert evaluate_expr(upload["if"], {key: "false"}) is False
+        assert evaluate_expr(upload["if"], {}) is False
 
 
 def test_the_secret_history_scan_is_a_part_of_static_checks_not_a_job_of_its_own():
