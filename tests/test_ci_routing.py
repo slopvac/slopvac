@@ -225,6 +225,20 @@ def test_code_class_runs_the_cla_text_test(path):
 @pytest.mark.parametrize(
     "path",
     [
+        "CONTRIBUTING.md",
+        ".github/PULL_REQUEST_TEMPLATE.md",
+        ".github/ISSUE_TEMPLATE/config.yml",
+    ],
+)
+def test_the_github_template_inputs_run_the_tools_lane(path):
+    # tests/test_github_templates.py couples these files, so a docs-only edit must run it.
+    assert in_class("code", path)
+    assert in_class("py-tools", path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
         "tests/test_user_text_literal_files.py",
         "ast-grep/rules/user-text-literal.yml",
         "ast-grep/tests/user-text-literal-test.yml",
