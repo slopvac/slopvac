@@ -419,6 +419,26 @@ fn a_term_inside_a_hyphenated_compound_is_not_a_whole_word() {
     );
 }
 
+/// A hyphen joins a compound only between two word characters. A term that ends or starts
+/// with punctuation, such as `C++` or `.NET`, stays a whole word next to a hyphen.
+#[test]
+fn a_hyphen_next_to_a_punctuation_edge_of_a_term_is_no_compound() {
+    let set = TermSet::new([term("C++"), term(".NET"), term("GitHub")]);
+    let found = |text: &str| -> Vec<(String, String)> {
+        set.check_casing(text, &[])
+            .into_iter()
+            .map(|f| (f.found, f.expected))
+            .collect()
+    };
+    assert_eq!(found("a c++-based tool"), [("c++".into(), "C++".into())]);
+    assert_eq!(found("an asp-.net app"), [(".net".into(), ".NET".into())]);
+    assert_eq!(found("a github-hosted repo"), []);
+    assert_eq!(
+        found("see github output"),
+        [("github".into(), "GitHub".into())]
+    );
+}
+
 /// A declared term that holds a hyphen is still one whole word: its wrong case with the same
 /// hyphen is flagged, and a compound that holds it is not. Lookup folds case only, so another
 /// separator, such as `Wi Fi`, is not the term.

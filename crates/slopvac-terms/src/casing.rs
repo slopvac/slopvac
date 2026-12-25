@@ -441,24 +441,35 @@ fn first_of_each<T, K: Eq + std::hash::Hash>(
 }
 
 /// Whether the text before `at` leaves the match a whole word. A hyphen between word
-/// characters is part of the word, so a match after `upload-` is inside a compound.
+/// characters is part of the word, so a match after `upload-` is inside a compound; a hyphen
+/// next to a match that starts with punctuation, as in `asp-.net`, joins nothing.
 fn left_ok(text: &str, at: usize) -> bool {
     let mut before = text[..at].chars().rev();
     match before.next() {
         None => true,
-        Some('-') => !before.next().is_some_and(is_word),
+        Some('-') => {
+            !(before.next().is_some_and(is_word) && text[at..].chars().next().is_some_and(is_word))
+        }
         Some(c) => !is_word(c) && !"/@.\\#$~".contains(c),
     }
 }
 
 /// Whether the text after `at` leaves the match a whole word, as [`left_ok`] does for the
-/// text before it.
+/// text before it: a hyphen after a match that ends with punctuation, as in `c++-based`,
+/// joins nothing.
 fn right_ok(text: &str, at: usize) -> bool {
     let rest = strip_suffix_forms(text, at);
     let mut chars = rest.chars();
     match chars.next() {
         Some(c) if is_word(c) || "/@\\".contains(c) => false,
-        Some('.' | '-') => !chars.next().is_some_and(is_word),
+        Some('.') => !chars.next().is_some_and(is_word),
+        Some('-') => {
+            let joined_before = text[..text.len() - rest.len()]
+                .chars()
+                .next_back()
+                .is_some_and(is_word);
+            !(joined_before && chars.next().is_some_and(is_word))
+        }
         _ => true,
     }
 }
