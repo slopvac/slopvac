@@ -121,9 +121,9 @@ In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`.
 
 - `slopvac validate` checks the config, front matter, inline directives and the files a config names, without linting.
 - `slopvac lint <file> --explain-config` prints every resolved setting with its source.
-- `slopvac doctor` reports each config file and the health of the plugins.
+- `slopvac doctor` reports the config chain of the working directory, which is its nearest config and the files that config extends, and the health of the plugins. It does not list the configs of nested directories.
 
-A config that fails to load makes the files under it incomplete and no others. The run lints everything else and exits 2.
+A nested config that fails to load makes the files under it incomplete and no others. The run lints everything else and exits 2. A failure in the config of the working directory, or in the file that `--config` names, stops the run before it finds any file, and `lint` reports no documents.
 
 ## Move from 2.x
 

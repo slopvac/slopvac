@@ -83,3 +83,27 @@ notice_codes = ["input-excluded"]
 [steps.expect]
 "summary.documents" = 0
 "notices.0.path" = "docs/nested/build/generated.md"
+
+[[steps]]
+name = "A broken nested config"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"docs/broken/slopvac.toml" = "schema_version = 3\nbogus = 1\n"
+"docs/broken/page.md" = "We use plain words.\n"
+[steps.expect]
+"summary.documents" = 2
+"notices.0.code" = "config-unknown-key"
+"notices.0.path" = "docs/broken/slopvac.toml"
+
+[[steps]]
+name = "A broken config in the working directory"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"slopvac.toml" = "schema_version = 3\nbogus = 1\n"
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "config-unknown-key"
