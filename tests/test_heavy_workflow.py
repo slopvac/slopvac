@@ -116,6 +116,18 @@ def test_every_leg_tests_the_whole_workspace():
 
 NEXTEST = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text(encoding="utf-8"))
 
+# The snapshot readers that `--unreferenced=reject` judges, as (package, test binary): pinned
+# here, not read from the step, so a selector dropped from both the step and the profile fails.
+SNAPSHOT_BINARIES = [
+    ("slopvac-engine", "it"),
+    ("slopvac-rules", "core_rules"),
+    ("slopvac-rules", "token_spans"),
+]
+SNAPSHOT_FILTER = (
+    "binary_id(slopvac-rules::core_rules) | binary_id(slopvac-rules::token_spans) | "
+    "(binary_id(slopvac-engine::it) & test(/^golden::/))"
+)
+
 
 def test_the_snapshot_tier_selects_its_tests_through_a_nextest_profile():
     """cargo-insta 1.49 puts the arguments after `--` behind nextest's own `--`.
@@ -134,9 +146,10 @@ def test_the_snapshot_tier_selects_its_tests_through_a_nextest_profile():
     selection = " ".join(profile["default-filter"].split())
     packages = [words[i + 1] for i, w in enumerate(words) if w == "-p"]
     binaries = [words[i + 1] for i, w in enumerate(words) if w == "--test"]
-    # Every binary the step builds is one the profile selects from, in a package it names.
-    for binary in binaries:
-        assert any(f"binary_id({package}::{binary})" in selection for package in packages)
+    assert sorted(packages) == sorted({package for package, _ in SNAPSHOT_BINARIES})
+    assert sorted(binaries) == sorted(binary for _, binary in SNAPSHOT_BINARIES)
+    # The engine's `it` binary holds more than the snapshot readers: only `golden::` reads one.
+    assert selection == SNAPSHOT_FILTER
 
 
 def test_the_snapshot_tier_runs_once_on_the_docutils_leg():
