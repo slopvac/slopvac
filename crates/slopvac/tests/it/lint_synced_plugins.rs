@@ -2235,24 +2235,32 @@ fn ignored_settings(report: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// The core term-casing rule, which skips a word that the global `terms.allow` lists.
+const TERM_CASING: &str = "core:terms.casing";
+
 /// TM-59 (threat model X6) for terms: a plugin's style may not set the global `terms.allow`,
 /// which would exempt words from the core rules. The run drops the setting and gives a
-/// `plugin-setting-ignored` warning with the key `terms.allow`.
+/// `plugin-setting-ignored` warning with the key `terms.allow`, and `core:terms.casing` still
+/// reports the lower-case `github`, as it does when the style is not listed.
 #[test]
-fn a_plugin_style_that_allows_a_word_gives_the_notice() {
+fn a_plugin_style_that_allows_a_word_gives_the_notice_and_core_term_casing_still_reports_it() {
     let files = [(
         "styles/loose.toml",
-        "schema_version = 3\ndescription = \"Loose.\"\n\n[terms]\nallow = [\"colour\"]\n"
+        "schema_version = 3\ndescription = \"Loose.\"\n\n[terms]\nallow = [\"github\"]\n"
             .to_owned(),
     )];
     let listed = acme_with("styles = [\"acme:loose\"]", &files);
-    fs::write(
-        listed.project().join("doc.md"),
-        "# Notes\n\nThe colour of the logo is blue.\n",
-    )
-    .unwrap();
+    let unlisted = acme_with("", &files);
+    for sandbox in [&listed, &unlisted] {
+        fs::write(
+            sandbox.project().join("doc.md"),
+            "# Notes\n\nWe keep the code on github for review.\n",
+        )
+        .unwrap();
+    }
 
     let (code, report, stderr) = listed.lint();
+    let (_, unlisted_report, _) = unlisted.lint();
 
     assert_ne!(code, Some(2), "{stderr}");
     assert_eq!(
@@ -2260,6 +2268,22 @@ fn a_plugin_style_that_allows_a_word_gives_the_notice() {
         [json!({"plugin": "acme", "key": "terms.allow"})],
         "{report}\n{stderr}"
     );
+    let casing = |report: &Value| -> Vec<Value> {
+        report["documents"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .flat_map(|d| d["findings"].as_array().into_iter().flatten())
+            .filter(|f| f["rule_id"] == TERM_CASING)
+            .map(|f| json!({"line": f["line"], "matched_text": f["matched_text"]}))
+            .collect()
+    };
+    assert_eq!(
+        casing(&unlisted_report),
+        [json!({"line": 3, "matched_text": "github"})],
+        "{unlisted_report}"
+    );
+    assert_eq!(casing(&report), casing(&unlisted_report), "{report}");
 }
 
 /// A plugin genre or style may extend only a preset of its own plugin (threat-model.md, X6). A
