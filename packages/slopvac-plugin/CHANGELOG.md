@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.2.1](https://github.com/slopvac/slopvac/compare/slopvac-plugin-v0.2.0...slopvac-plugin-v0.2.1) (2026-12-25)
+
+
+### Features
+
+* **plugins:** [hooks] config, generic plugin host and route table, data-plugin trust ([#1608](https://github.com/slopvac/slopvac/issues/1608)) ([f721a09](https://github.com/slopvac/slopvac/commit/f721a09038065ab4193806ea49abe2c47bc9c7ef))
+* **plugin:** the Rust driver and hook trait API for every hook kind ([#1639](https://github.com/slopvac/slopvac/issues/1639)) ([ba28d91](https://github.com/slopvac/slopvac/commit/ba28d913473eb12ea14e15fb4678a4b4e84555c7))
+* **sdk:** the Python plugin SDK on PyO3 over the Rust driver ([#1641](https://github.com/slopvac/slopvac/issues/1641)) ([56ff5b5](https://github.com/slopvac/slopvac/commit/56ff5b55964077cb1e5a4bd28ddc1a63c3c4b419))
+
+
+### Bug Fixes
+
+* **plugins:** settle every protocol corpus disagreement (host fixes and contract text) ([#1620](https://github.com/slopvac/slopvac/issues/1620)) ([8522b3c](https://github.com/slopvac/slopvac/commit/8522b3ccedc490d9840f9005181edd626e4fe8cf))
+
+
+### Documentation
+
+* fix the repo's own slopvac findings across the reference and contract docs ([#1691](https://github.com/slopvac/slopvac/issues/1691)) ([4e5f2f3](https://github.com/slopvac/slopvac/commit/4e5f2f3798088ff27e6ba0dd88cb0fb103c76d0a))
+* **site:** lint and judgment-review 14 of 26 site pages; rest tracked in slopvac-8l4.24.34 ([#1660](https://github.com/slopvac/slopvac/issues/1660)) ([b97bfeb](https://github.com/slopvac/slopvac/commit/b97bfebae18d1922f5c798e511c4ef50e9de78d8))
+
 ## [0.2.0](https://github.com/slopvac/slopvac/compare/slopvac-plugin-v0.1.0...slopvac-plugin-v0.2.0) (2026-12-20)
 
 

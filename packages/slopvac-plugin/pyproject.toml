@@ -6,7 +6,7 @@ build-backend = "maturin"
 
 [project]
 name = "slopvac-plugin"
-version = "0.2.0"
+version = "0.2.1"
 description = "Python SDK and conformance suite for slopvac plugin protocol v1, on the slopvac-plugin Rust driver."
 readme = "README.md"
 license = "Apache-2.0"
