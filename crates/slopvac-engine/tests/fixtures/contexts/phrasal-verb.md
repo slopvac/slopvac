@@ -40,3 +40,71 @@ You level up after the review.
 <!-- fires: tp, "to level up" as an infinitive -->
 <!-- matches: level up -->
 The guide helps teams to level up their tests.
+
+<!-- The r1 table: each sentence pins one boundary of the class. -->
+
+<!-- fires: tp, level up after a relative that is a verb -->
+<!-- matches: level up -->
+The teams that level up first qualify.
+
+<!-- fires: tp, level up after a relative that, with an adverb -->
+<!-- matches: level up -->
+Players that level up quickly win.
+
+<!-- fires: tp, level up after who -->
+<!-- matches: level up -->
+The engineers who level up their skills lead.
+
+<!-- fires: tp, levels up after a subject that each opens -->
+<!-- matches: levels up -->
+Each team levels up its tests.
+
+<!-- fires: tp, levelling up as a progressive verb -->
+<!-- matches: levelling up -->
+We are levelling up the docs.
+
+<!-- fires: tp, levels up after a relative which -->
+<!-- matches: levels up -->
+The code which levels up the parser ships today.
+
+<!-- fires: tp, level up as an imperative -->
+<!-- matches: Level up -->
+Level up your tests.
+
+<!-- fires: tp, level up after a plural subject -->
+<!-- matches: level up -->
+Teams level up by pairing.
+
+<!-- fires: tp, level up after a relative that, with an object -->
+<!-- matches: level up -->
+The tools that level up teams are cheap.
+
+<!-- silent: one level up is a noun phrase -->
+Move the file one level up.
+
+<!-- silent: a numeral before levels up is a noun phrase -->
+The config sits two levels up.
+
+<!-- silent: that after a preposition is a determiner -->
+Go to that level up from the root.
+
+<!-- silent: a level up is a noun phrase -->
+Climb a level up.
+
+<!-- silent: the level up is a noun phrase -->
+The parent is the level up from here.
+
+<!-- silent: three levels up is a noun phrase -->
+Look three levels up the tree.
+
+<!-- silent: every level up is a noun phrase -->
+Search every level up to the root.
+
+<!-- silent: several levels up is a noun phrase -->
+The setting lives several levels up.
+
+<!-- silent: that after reach is a determiner -->
+Reach that level up and stop.
+
+<!-- silent: that after at is a determiner -->
+The file sits at that level up.

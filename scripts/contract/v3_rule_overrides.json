@@ -735,7 +735,7 @@
           "\\btouch base\\b": "speak",
           "\\bdouble(?:s|d)? down on\\b": "commit to",
           "\\blean(?:s|ing)? into\\b": "prioritize",
-          "(?<!\\bnext\\s)(?<!\\bone\\s)(?<!\\ba\\s)(?<!\\bthe\\s)(?<!\\beach\\s)(?<!\\bevery\\s)(?<!\\bhigher\\s)(?<!\\blower\\s)(?<!\\bthat\\s)(?<!\\bthis\\s)(?<!\\bany\\s)(?<!\\bwhich\\s)(?<!\\bsame\\s)\\blevel(?:s|ling|ing)? up\\b": "improve",
+          "(?<!\\bnext\\s)(?<!\\bone\\s)(?<!\\ba\\s)(?<!\\bthe\\s)(?<!\\beach\\s)(?<!\\bevery\\s)(?<!\\bhigher\\s)(?<!\\blower\\s)(?<!\\bthis\\s)(?<!\\bany\\s)(?<!\\bsame\\s)(?<!\\b(?:two|six|ten|few|all)\\s|\\b(?:four|five|nine|many|some)\\s|\\b(?:three|seven|eight)\\s|\\bseveral\\s|\\bmultiple\\s|\\d\\s)(?<!\\b(?:to|at|on|in|of|go)\\sthat\\s|\\b(?:from|into|onto|move|went|goes)\\sthat\\s|\\b(?:reach|moves|moved)\\sthat\\s|\\b(?:reaches|reached)\\sthat\\s|\\b(?:to|at|on|in|of|go)\\swhich\\s|\\b(?:from|into|onto|move|went|goes)\\swhich\\s|\\b(?:reach|moves|moved)\\swhich\\s|\\b(?:reaches|reached)\\swhich\\s)\\blevel(?:s|ling|ing)? up\\b": "improve",
           "\\bwind(?:s|ing)? down\\b": "stop",
           "\\bsun ?set(?:s|ting)?\\b": "withdraw",
           "\\bunpack(?:s|ing)?\\b(?!\\s+(?:\\S+\\s+){0,3}?(?:archives?|tarballs?|zips?|files?|packages?|bundles?|assets?|wheels?|crates?|payloads?|installers?|downloads?|binary|binaries|directory|directories|folders?)\\b)": "explain"
