@@ -883,7 +883,7 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md --format json > l.json 2> l.err || r
 "$VENV/bin/python" -c 'import json,sys; d=json.load(open("l.json")); print("both", sys.argv[1], [(x["path"], len([f for f in x["findings"] if f["plugin"] == "demo-data"])) for x in d["documents"]])' $rc
 ```
 
-- **Expect:** `add exit=0`, `trust exit=0` and `both 0 [('u.md', 1), ('sub/u.md', 1)]`: the nested config lists no plugin, so its document takes the plugin of the root config. <!-- 3.0: owner decision 2026-12-25, no bead yet; until the code lands, the nested document gets 0 findings, as S39 shows for a nested config that lists a plugin itself -->
+- **Expect:** `add exit=0`, `trust exit=0` and `both 0 [('u.md', 1), ('sub/u.md', 1)]`: the nested config lists no plugin, so its document takes the plugin of the root config.
 - **Expect (negative):** the nested config does not drop the plugin of the root config, and no run reaches the network.
 - **Trace:** owner decision of 2026-12-25 (a nested config inherits the plugins of the root config). `docs/contract/config.md` section 1.3.5 still says that each input takes `[[plugins]]` from its own effective config, so the contract needs the same change; the report of this sweep lists it.
 
@@ -920,7 +920,7 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md --format json > l.json 2> l.err || r
 - G15: Resolved by S27, which adds a code plugin whose command has mode 0755 under `"$DENY"` (JV-0007).
 - G16: Resolved by S27, which adds and trusts a code plugin whose command has mode 0644 under `"$DENY"`.
 - G17: The retired step S12a read the help text of `plugins trust`. A help text is wording, so no step reads it. JV-0008 was fixed by #1277.
-- G18: No step covers the `plugin-hosts` limit: a config that routes the `lint` hooks of more than 8 code plugins stops the run with `config-budget-exceeded` and `data.budget = "plugin-hosts"` (`docs/contract/config.md` section 1.3.5, PR #1724). The contract reads no lock, manifest or install for this check, so a journey needs only a config with 9 `[[plugins]]` routes that name code plugins. It needs no installed plugin, and no step builds it. The Rust test `the_plugin_hosts_limit_is_checked_before_any_plugin_is_read` (`crates/slopvac/tests/it/per_file_plugins.rs`) covers the refusal at 9 and the pass at 8, so the gap is in the journey only. Unconfirmed.
+- G18: No step covers the `plugin-hosts` limit: a config that routes the `lint` hooks of more than 8 code plugins stops the run with `config-budget-exceeded` and `data.budget = "plugin-hosts"` (`docs/contract/config.md` section 1.3.5, PR #1724). The contract reads no lock, manifest or install for this check, so a journey needs only a config with 9 `[[plugins]]` declarations (`p0` to `p8`, each with a `source`) and 9 `[hooks].taggers` routes (`p0:t` to `p8:t`). The declarations alone route no hook and count nothing. It needs no installed plugin, and no step builds it. The Rust test `the_plugin_hosts_limit_is_checked_before_any_plugin_is_read` (`crates/slopvac/tests/it/per_file_plugins.rs`) covers the refusal at 9 and, at 8, the pass of the budget check: the fixture still exits 2 for the missing lock, with no `config-budget-exceeded` notice. So the gap is in the journey only. Unconfirmed.
 
 ## Delta log
 
