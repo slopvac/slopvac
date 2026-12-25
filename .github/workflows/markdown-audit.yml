@@ -21,7 +21,6 @@ on:
       - "docs/contract/**"
       - "docs/reference/error-codes.*"
       - "docs/site.toml"
-      - "packages/slopvac-lint/examples/**"
       - ".github/workflows/markdown-audit.yml"
 
 permissions:
@@ -51,8 +50,7 @@ jobs:
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
             'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
-            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
-            'packages/slopvac-lint/examples/**') }}
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml') }}
           lookup-only: true
       - name: Cache cargo artifacts
         if: ${{ steps.binary.outputs.cache-hit != 'true' }}
@@ -77,8 +75,7 @@ jobs:
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
             'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
-            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
-            'packages/slopvac-lint/examples/**') }}
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml') }}
 
   inventory-and-audit:
     if: ${{ github.event_name != 'push' }}
@@ -107,8 +104,7 @@ jobs:
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
             'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
-            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
-            'packages/slopvac-lint/examples/**') }}
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml') }}
       # Restore only: the `warm-cache` job writes it, on main.
       - name: Cache cargo artifacts
         if: ${{ steps.binary.outputs.cache-hit != 'true' }}

@@ -491,10 +491,9 @@ def test_the_gate_installs_the_tools_the_contract_tests_require(docs):
     assert uv["with"]["enable-cache"] == "false"
 
 
-def test_the_gate_builds_the_python_sdk_and_keeps_slopvac_before_its_pytest_items(docs):
-    # `--all-packages` makes maturin build the SDK's native module. Leaving `slopvac` out
-    # would turn the two `pre30_2x` modules into collection skips, which the gate counts as
-    # JUnit skips and fails. The step must run unconditionally.
+def test_the_gate_builds_the_python_sdk_before_its_pytest_items(docs):
+    # `--all-packages` makes maturin build the SDK's native module, which the gate's pytest
+    # items import. The step must run unconditionally.
     steps = gate_job(docs)["steps"]
     runs = [s.get("run", "") for s in steps]
     build = [i for i, run in enumerate(runs) if "uv sync" in run]

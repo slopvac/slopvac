@@ -81,8 +81,6 @@ def test_the_manual_profiles_are_out_of_every_tier():
     assert "not test(/^perf_budget::/)" in base
     assert "not binary_id(slopvac-plugin-node::conformance)" in base
     assert "not (binary_id(slopvac::it) & test(/^validation_plugins::/))" in base
-    pre30 = PROFILES["pre30"]["default-filter"].strip()
-    assert base.endswith(f"not (\n{pre30}\n) &")
 
 
 def test_the_heavy_workflow_runs_the_nightly_tier_after_ci_on_every_leg():

@@ -59,7 +59,6 @@ PINACT = find("suzuki-shunsuke/pinact-action@")
     if step.get("uses", "").startswith("actions/cache/restore@")
     and "aquaproj-aqua" in step["with"]["path"]
 ]
-COMPLEXITY = find("uvx lizard")
 SHELLCHECK = find("shellcheck --severity")
 PROSE_SCOPE = find("docs_scope.py")
 # The job's other restore is pinact's aqua registry (tests/test_aqua_registry_cache.py).
@@ -93,7 +92,6 @@ NEEDS: dict[int, tuple[set[str] | None, set[int]]] = {
     LYCHEE: ({"docs"}, {LYCHEE_INSTALL}),
     MARKDOWNLINT: ({"docs"}, set()),
     PINACT: ({"ci", "action"}, set()),
-    COMPLEXITY: ({"complexity"}, {UV}),
     SHELLCHECK: ({"shell"}, set()),
     PROSE_SCOPE: ({"docs"}, {HISTORY}),
     PROSE_RESTORE: ({"docs"}, set()),
@@ -170,7 +168,7 @@ FULL: set[str] = set(INPUTS)
 
 def test_every_suite_runs_when_nothing_fails():
     assert simulate(FULL) == expected(FULL, frozenset())
-    assert PINACT in simulate(FULL) and COMPLEXITY in simulate(FULL)
+    assert PINACT in simulate(FULL)
 
 
 @pytest.mark.parametrize("name", INPUTS)

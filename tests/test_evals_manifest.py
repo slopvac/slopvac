@@ -245,8 +245,7 @@ OWNER_RULE = "ste-words.word-outside-controlled-vocabulary"
 EVAL_BLOCKLIST = lib.EVALS_DIR / "eval-blocklist.toml"
 
 
-@pytest.mark.pre30_2x
-def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist(tmp_path):
+def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist():
     needing_blocklist = {e["rule"] for e in BANK["entries"] if e["kind"] == "vocabulary"}
     assert set(build_derived.UNEMITTABLE_RULES) == needing_blocklist
     assert all(build_derived.UNEMITTABLE_RULES.values())
@@ -256,11 +255,6 @@ def test_unemittable_rules_are_exactly_the_bank_rules_that_need_a_blocklist(tmp_
     rules = tomllib.loads(EVAL_CONFIG.read_text("utf-8")).get("rules", {})
     on = {r.removeprefix("core:") for r, level in rules.items() if level != "off"}
     assert on & needing_blocklist == {OWNER_RULE}
-    # Python: it reads no config, and `compile_ruleset` takes its blocklist only
-    # through `vocabulary` (`compile_vale.py`, the `if not vocabulary` branch). The
-    # runner passes none, so every vocabulary rule compiles native and cannot emit.
-    assert runner.Engine.parse("python").reads_config is False
-    assert _python_native_rules(tmp_path) >= needing_blocklist
 
 
 def _committed_human_texts():
@@ -280,23 +274,6 @@ def test_the_eval_blocklist_flags_no_committed_human_document():
     assert [doc_id for doc_id, text in texts.items() if listed.search(text)] == []
     # The check reads whole words in any case, so a listed word in a document fails it.
     assert listed.search(f"We {entries[0]['word'].upper()} now.")
-
-
-def _python_native_rules(tmp_path):
-    """Rule ids the Python compiler leaves native when it is given no blocklist."""
-    # The 2.x package is imported here, not at the top: the recurring run does not install it.
-    from slopvac.compile_vale import compile_ruleset
-    from slopvac.config import Config, resolve_for
-    from slopvac.rules import load_ruleset
-    source = tmp_path / "a.md"
-    source.write_text("text\n", "utf-8")
-    result = compile_ruleset(
-        load_ruleset(),
-        resolve_for(Config(root=tmp_path), source),
-        outdir=tmp_path / "compiled",
-        validate=False,
-    )
-    return {native.rule_id for native in result.native_rules}
 
 
 def _perfect_run(documents):

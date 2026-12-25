@@ -19,7 +19,6 @@ vars:
     crates/frontmatter-spans crates/slopvac-plugin packages/slopvac-plugin-ts
     packages/slopvac-plugin-ts/npm/darwin-arm64 packages/slopvac-plugin-ts/npm/linux-arm64-gnu
     packages/slopvac-plugin-ts/npm/linux-x64-gnu packages/slopvac-plugin-ts/npm/linux-x64-musl
-    packages/slopvac-lint
 
 tasks:
   release:
@@ -29,7 +28,7 @@ tasks:
       The version is the one argument after `--`. A `VERSION` variable, on the command line or
       in the environment, is never read: an exported one must not pick a tag to publish.
       3.x and later publish the binary wheels from publish-pypi.yml, which checks for a
-      passed candidate first. Earlier versions publish from publish-lint.yml.
+      passed candidate first. A version below 3.0.0 is refused: 2.x is frozen at v2.18.1.
     cmds:
       - |
         bash -euo pipefail -s -- {{.CLI_ARGS}} <<'EOF'
@@ -48,13 +47,12 @@ tasks:
             echo "tag $tag does not exist on origin" >&2
             exit 1
         fi
-        if (( major >= 3 )); then
-            run_url="$(gh workflow run publish-pypi.yml --ref "$tag" -f tag="$tag" -f dry-run=false)"
-            note="Run checks for a passed candidate, then waits for the pypi environment approval."
-        else
-            run_url="$(gh workflow run publish-lint.yml --ref "$tag" -f dry-run=false -f target=pypi)"
-            note="Run waits for the pypi environment approval."
+        if (( major < 3 )); then
+            echo "2.x is frozen at v2.18.1 and has no publish workflow; a 2.x fix branches from that tag" >&2
+            exit 2
         fi
+        run_url="$(gh workflow run publish-pypi.yml --ref "$tag" -f tag="$tag" -f dry-run=false)"
+        note="Run checks for a passed candidate, then waits for the pypi environment approval."
         printf '%s\n%s\n' "$run_url" "$note"
         EOF
 
@@ -122,90 +120,6 @@ tasks:
           cargo +nightly fuzz run {{.TARGET | shellQuote}} -- -max_total_time={{.SECONDS | default "60" |
           shellQuote}} -rss_limit_mb=4096
 
-  perf-wait-idle:
-    desc: Wait for a normal system load before measuring.
-    cmds:
-      - uv run --group profile
-          python scripts/perf/perf.py wait-idle
-
-  perf-bench:
-    desc: Benchmark all scenarios or the selected SCENARIO; retain Hyperfine exports.
-    cmds:
-      - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
-          python scripts/perf/perf.py bench --idle-checked
-
-  perf-import:
-    desc: Profile Python import time; PERF_OPEN=1 opens Tuna interactively.
-    cmds:
-      - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
-          python scripts/perf/perf.py import --idle-checked
-
-  perf-cpu:
-    desc: Capture a pyinstrument text and HTML profile.
-    cmds:
-      - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
-          python scripts/perf/perf.py cpu --idle-checked
-
-  perf-scalene:
-    desc: Capture Scalene JSON and its CLI rendering.
-    cmds:
-      - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
-          python scripts/perf/perf.py scalene --idle-checked
-
-  perf-timeline:
-    desc: Capture a VizTracer JSON timeline.
-    cmds:
-      - task: perf-wait-idle
-      - >-
-          PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile python
-          scripts/perf/perf.py timeline --idle-checked
-
-  perf-mem:
-    desc: Capture Memray stats and an HTML flamegraph.
-    cmds:
-      - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
-          python scripts/perf/perf.py mem --idle-checked
-
-  perf-spy:
-    desc: Record py-spy speedscope output with sudo (may prompt for a password).
-    cmds:
-      - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
-          python scripts/perf/perf.py spy --idle-checked
-
-  perf:
-    desc: Run the benchmark and all profilers in sequence after one idle gate.
-    cmds:
-      - task: perf-wait-idle
-      - PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
-          python scripts/perf/perf.py all --idle-checked
-
-  perf-lines:
-    desc: Time each line of FUNCS (space-separated module:qualname) without decorators.
-    requires:
-      vars: [FUNCS]
-    cmds:
-      - task: perf-wait-idle
-      - >-
-          PERF_LINE_FUNCS={{.FUNCS | default "" | shellQuote}}
-          PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile
-          python scripts/perf/perf.py lines --idle-checked
-
-  perf-check:
-    desc: Compare BASE and HEAD in one interleaved run; report unless PERF_FAIL=1.
-    summary: Optional BASE=<ref> and SCENARIO=<name>.
-    cmds:
-      - task: perf-wait-idle
-      - >-
-          PERF_BASE={{.BASE | default "" | shellQuote}}
-          PERF_SCENARIO={{.SCENARIO | default "" | shellQuote}} uv run --group profile python
-          scripts/perf/perf.py check --idle-checked
-
   complexity:
     desc: Complexity ratchet (ci-workflows hygiene), report only; `ENFORCE=complexity` or `task hygiene:ci` enforces.
     summary: |
@@ -270,7 +184,7 @@ tasks:
         uvx --python 3.12 --exclude-newer 2026-12-21T00:00:00Z
         --from git+https://github.com/sjors-agentic/ci-workflows@{{.CIWF_REF}}
         ciwf-hygiene {{.ARGS}} --limit 15
-        --exclude 'packages/slopvac-lint/**' --exclude 'tests/golden/**' --exclude '**/fixtures/**'
+        --exclude 'tests/golden/**' --exclude '**/fixtures/**'
         --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_models.py'
         --exclude 'packages/slopvac-plugin/src/slopvac_plugin/_values.py'
         --exclude 'packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py'

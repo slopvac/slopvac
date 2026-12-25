@@ -489,7 +489,7 @@ jobs:
 
       - name: Ruff
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.uv.outcome == 'success' }}
-        run: uvx ruff@0.16.3 check packages/slopvac-lint tests scripts evals
+        run: uvx ruff@0.16.3 check tests scripts evals
 
       - name: Validate hook JSON
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -714,7 +714,6 @@ jobs:
         if: ${{ !cancelled() && steps.lychee.outcome == 'success' }}
         run: >-
           lychee --config .lychee.toml --no-progress README.md
-          packages/slopvac-lint/README.md packages/slopvac-lint/docs/
 
       - name: "markdownlint"
         if: >-
@@ -722,35 +721,6 @@ jobs:
           (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
           (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') }}
         run: npx --yes markdownlint-cli2@0.18.1
-
-      - name: "complexity: measure the target complexity"
-        if: >-
-          ${{ !cancelled() && steps.uv.outcome == 'success' && steps.checkout.outcome == 'success' &&
-          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
-          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.complexity == 'true') }}
-        run: |
-          set -euo pipefail
-          set +e
-          uvx lizard==1.24.0 packages/slopvac-lint/src/slopvac/cli.py \
-            packages/slopvac-lint/src/slopvac/score.py -C 15 \
-            > "$RUNNER_TEMP/lizard.txt"
-          status=$?
-          set -e
-          if (( status > 1 )); then
-            exit "$status"
-          fi
-          cat "$RUNNER_TEMP/lizard.txt"
-          LIZARD_REPORT="$RUNNER_TEMP/lizard.txt" python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          report = Path(os.environ["LIZARD_REPORT"]).read_text()
-          warnings = report.split("!!!! Warnings", 1)[1] if "!!!! Warnings" in report else ""
-          targets = (" lint@", " score_document@")
-          failed = [line for line in warnings.splitlines() if any(t in line for t in targets)]
-          if failed:
-              raise SystemExit("target complexity exceeded 15:\n" + "\n".join(failed))
-          PY
 
       # ci-workflows scores a Go file only inside a module, and unicode_tables.go has no go.mod,
       # so the shared hygiene job never sees it. The retired task ran lizard on it at the same
@@ -795,8 +765,7 @@ jobs:
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
             'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
-            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
-            'packages/slopvac-lint/examples/**') }}
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml') }}
 
       # The cache of the generated part and of the debug binary on a miss. The plugin checks
       # below keep their own cache. The key stands alone, with no job id, so nightly.yml
@@ -913,8 +882,7 @@ jobs:
       # Every committed generated file has one check: regenerate it in place, then fail on a git
       # difference (scripts/generated.py lists the generators). It replaces the schema, fixture
       # and table drift tests, the release-please `--check` step and the RST `--check` runs. The
-      # pre-push hook runs the same script. The 2.x and Vale checks are not in it: they run by
-      # hand once before 3.0 (`--group pre-release-once`).
+      # pre-push hook runs the same script.
 
       # The TypeScript SDK's type generator (ts-sdk-types), pinned in its lock file.
       - name: "generated: install the TypeScript SDK's generator"
@@ -1981,7 +1949,7 @@ jobs:
           set -euo pipefail
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py sdk)
           # --all-packages installs the SDK itself, so maturin builds its native module.
-          uv sync --locked --extra dev --all-packages --no-install-package slopvac
+          uv sync --locked --extra dev --all-packages
           uv run --no-sync python -m pytest -n auto --dist loadfile --durations=50 \
             "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit-sdk.xml"
 
@@ -2228,7 +2196,7 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py tools)
-          uv sync --locked --extra dev --no-install-package slopvac
+          uv sync --locked --extra dev
           uv run --no-sync python -m pytest -n 4 --dist loadfile --durations=50 \
             "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
 
@@ -2336,7 +2304,6 @@ jobs:
         packages/slopvac-plugin-ts/npm/linux-arm64-gnu
         packages/slopvac-plugin-ts/npm/linux-x64-gnu
         packages/slopvac-plugin-ts/npm/linux-x64-musl
-        packages/slopvac-lint
 
   # The shared hygiene block (sjors-agentic/ci-workflows docs/hygiene.md): cargo-shear for unused
   # Rust dependencies, vulture at confidence 100 for dead Python and the cognitive-complexity
@@ -2368,7 +2335,6 @@ jobs:
         crates/slopvac-engine/src/rst/driver.py
       vulture-whitelist: vulture_allowlist.py
       exclude-paths: |
-        packages/slopvac-lint/**
         tests/golden/**
         **/fixtures/**
         packages/slopvac-plugin/src/slopvac_plugin/_models.py

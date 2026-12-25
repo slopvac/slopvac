@@ -75,13 +75,11 @@ def test_version_three_and_later_dispatch_the_wheel_publisher_with_its_tag(
 
 
 @pytest.mark.parametrize("version", ["2.19.3", "2.0.0", "0.9.1"])
-def test_earlier_versions_dispatch_the_python_publisher(task_bin, tmp_path, version):
+def test_earlier_versions_are_refused_and_dispatch_nothing(task_bin, tmp_path, version):
     done, calls = release(task_bin, tmp_path, version)
-    assert done.returncode == 0, done.stderr
-    assert calls == [
-        f"workflow run publish-lint.yml --ref v{version} -f dry-run=false -f target=pypi"
-    ]
-    assert done.stdout.splitlines()[1] == "Run waits for the pypi environment approval."
+    assert done.returncode == 2
+    assert "2.x is frozen at v2.18.1" in done.stderr
+    assert calls == []
 
 
 @pytest.mark.parametrize("version", ["3.0", "v3.0.0", "03.0.0", "3.0.0-rc.1", "x"])
@@ -113,10 +111,9 @@ def test_the_named_form_does_not_carry_a_version_either(task_bin, tmp_path):
 
 def test_an_inherited_version_does_not_replace_the_one_on_the_command_line(task_bin, tmp_path):
     done, calls = release(task_bin, tmp_path, "2.19.3", inherited="3.0.0")
-    assert done.returncode == 0, done.stderr
-    assert calls == [
-        "workflow run publish-lint.yml --ref v2.19.3 -f dry-run=false -f target=pypi"
-    ]
+    assert done.returncode == 2
+    assert "2.x is frozen at v2.18.1" in done.stderr
+    assert calls == []
 
 
 def test_a_version_with_an_apostrophe_is_refused_and_shown_whole(task_bin, tmp_path):

@@ -7,7 +7,6 @@ the plan that scripts/ci/ci_plan.py writes for a class of changed paths.
 from __future__ import annotations
 
 import importlib.util
-import re
 import subprocess
 
 import pytest
@@ -154,11 +153,6 @@ def test_the_file_list_sees_root_level_and_sdk_tests():
 WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text("utf-8"))
 
 
-# The contracts lane imports the 2.x `slopvac` package: the compatibility matrix, the golden
-# pin and the rule fixtures read it. Every other lane leaves it out.
-NEEDS_2X = {"test-contracts"}
-
-
 def _lane_script(job):
     """The one step of test.yml that runs the lane: `test-tools` is a job, the others parts of `pytest`."""
     lane = LANE_OF_JOB[job]
@@ -172,27 +166,8 @@ def _lane_script(job):
     return runs[0].replace("\\\n", " ")  # join the continued lines of each command
 
 
-@pytest.mark.parametrize("job", sorted(NEEDS_2X))
-def test_the_contracts_lane_keeps_the_2x_package(job):
+@pytest.mark.parametrize("job", sorted(LANE_OF_JOB))
+def test_no_pytest_lane_installs_or_excludes_the_retired_2x_package(job):
+    """The 2.x `slopvac` package is gone from the workspace, so no lane names it."""
     script = _lane_script(job)
     assert "--no-install-package slopvac" not in script, script
-    # It shares its job with the SDK lane, so it syncs the default environment exactly first.
-    assert "uv sync --locked --extra dev\n" in script + "\n", script
-
-
-@pytest.mark.parametrize("job", sorted(set(LANE_OF_JOB) - NEEDS_2X))
-def test_a_pytest_lane_leaves_the_2x_package_out_of_its_environment(job):
-    """No other recurring lane imports the 2.x `slopvac` package, so none may install it.
-
-    Every test of those lanes that imports it carries `pre30_2x`, which the recurring runs
-    deselect. A lane that runs `uv run --locked` instead of `uv sync ... --no-install-package slopvac` builds
-    the 2.x package on each run for nothing.
-    """
-    script = _lane_script(job)
-    assert "--no-install-package slopvac" in script, script
-    # `uv run` syncs again unless told not to, and would put the 2.x package back.
-    pytest = [c for c in script.splitlines() if "-m pytest" in c]
-    assert len(pytest) == 1, script
-    assert re.match(
-        r"\s*uv run (--\S+ )*--no-sync (--\S+ )*python -m pytest ", pytest[0]
-    ), pytest[0]

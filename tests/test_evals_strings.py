@@ -187,8 +187,8 @@ def test_the_runner_stages_values_maps_lines_and_skips_bad_documents(
     assert out["staging"] == {"ui_strings_extractor": strings.EXTRACTOR_VERSION}
 
 
-def test_the_python_reference_still_skips_json_and_ini():
-    engine = runner.Engine.parse("python")
+def test_an_engine_without_string_extractors_skips_json_and_ini():
+    engine = runner.Engine("python", ("x",), unsupported=runner.PYTHON_UNSUPPORTED)
     for fmt in ("json", "ini"):
         assert "no extractor" in runner.classify(make_doc("d", fmt), engine)
 

@@ -311,8 +311,6 @@ def test_the_sdk_setup_builds_for_the_host_on_a_musl_leg(tmp_path):
         "--extra",
         "dev",
         "--all-packages",
-        "--no-install-package",
-        "slopvac",
     ]
     names = {line.split("=", 1)[0] for line in environment.splitlines() if "=" in line}
     assert "CARGO_BUILD_TARGET" not in names

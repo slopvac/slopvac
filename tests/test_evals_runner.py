@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import sys
 from pathlib import Path
 
@@ -298,29 +297,6 @@ def test_an_incomplete_run_with_a_report_keeps_its_findings(tmp_path):
     assert out["documents"]["a"]["unchecked"] == 2
     manifest = {"documents": [d]}
     assert scoring.score(manifest, out, resamples=5)["incomplete_documents"] == 1
-
-
-@pytest.mark.skipif(shutil.which("vale") is None, reason="needs vale on PATH")
-def test_the_python_reference_lints_staged_corpus_files(tmp_path, monkeypatch):
-    committed = tmp_path / "x.corpus"
-    committed.write_text("We delve into the topic.\n")
-    monkeypatch.setattr(runner.lib, "committed_file", lambda doc: committed)
-    comment = tmp_path / "c.txt"
-    comment.write_text("// We delve into the topic.\nfn main() {}\n")
-    manifest = {
-        "documents": [
-            make_doc("prose", "markdown", committed=True),
-            {**make_doc("code", "rust"), "committed": False},
-        ]
-    }
-    cache = tmp_path / "cache"
-    (cache / "docs").mkdir(parents=True)
-    (cache / "docs" / "code.txt").write_text(comment.read_text())
-    out = runner.run_engine(runner.Engine.parse("python"), manifest, cache)
-    assert {f["rule"] for f in out["documents"]["prose"]["findings"]} >= {
-        "prose-inflation.slop-lexicon"
-    }
-    assert "code" in out["documents"]
 
 
 def labelled_manifest():
@@ -771,12 +747,12 @@ def test_cmd_run_leaves_out_untouched_after_a_mid_run_blocklist_edit(
 def test_the_python_engine_refuses_a_config(tmp_path):
     config = tmp_path / "eval.toml"
     config.write_text("schema_version = 3\n")
-    engine = runner.Engine.parse("python")
+    engine = runner.Engine("python", ("x",), reads_config=False)
     with pytest.raises(runner.EngineError, match="cannot read a 3.x config"):
         runner.run_engine(engine, {"documents": []}, tmp_path, config=config)
 
 
-def test_cmd_run_exits_2_for_the_python_engine_with_a_config(tmp_path, capsys):
+def test_cmd_run_exits_2_for_the_retired_python_engine(tmp_path, capsys):
     config = tmp_path / "eval.toml"
     config.write_text("schema_version = 3\n")
     code = cli.main(
@@ -791,7 +767,7 @@ def test_cmd_run_exits_2_for_the_python_engine_with_a_config(tmp_path, capsys):
         ]
     )
     assert code == 2
-    assert "cannot read a 3.x config" in capsys.readouterr().err
+    assert "retired" in capsys.readouterr().err
 
 
 def test_the_committed_eval_config_turns_on_the_diagram_category():
@@ -893,7 +869,7 @@ def test_only_documented_notice_fields_are_stored(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("flags", [[], ["--skip-format", "drawio"]])
-def test_config_support_follows_the_engine_not_skip_format(tmp_path, monkeypatch, flags):
+def test_a_config_reaches_the_engine_whatever_skip_format_says(tmp_path, monkeypatch, flags):
     config = tmp_path / "eval.toml"
     config.write_text("schema_version = 3\n")
     out = tmp_path / "o.json"
@@ -901,7 +877,6 @@ def test_config_support_follows_the_engine_not_skip_format(tmp_path, monkeypatch
     fake = tmp_path / "e.py"
     fake.write_text("import json\nprint(json.dumps({'documents': []}))\n")
     common = ["--config", str(config), "--out", str(out), *flags]
-    assert cli.main(["run", "--engine", "python", *common]) == 2
     assert cli.main(["run", "--engine", f"{sys.executable} {fake}", *common]) == 0
 
 

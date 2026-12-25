@@ -237,54 +237,23 @@ ENTRIES: tuple[Entry, ...] = (
         ),
         outputs=("crates/slopvac-engine/tests/fixtures/rst",),
     ),
-    # The entries below run the 2.x Python implementation (`slopvac` from the dev extra) and
-    # record what it does as committed data. Rust tests read that data and never run 2.x.
-    # They run once, by hand, before 3.0 ships (`--group pre-release-once`, bead
-    # slopvac-8l4.23.166); no workflow runs them. After 3.0, delete them with the 2.x code.
-    # The Vale fixtures and Go-built tables of slopvac-pos are not here: they need Vale and an
-    # external corpus, and 3.0 drops Vale (crates/slopvac-pos/tools).
+    # The 2.x generators that imported the `slopvac` package are gone with it. Their output is
+    # recorded data that Rust tests read; to record it again, check out the `v2.18.1` tag
+    # (see tests/golden/v3/README.md).
     *(
         Entry(
             name,
             (*UV_DEV, script, *extra),
-            inputs=("packages/slopvac-lint/src", script, "uv.lock"),
+            inputs=(script, "uv.lock"),
             outputs=outputs,
-            group=PRE_RELEASE_ONCE,
-            check_flag="" if name == "comments-parity" else "--check",
+            check_flag="--check",
         )
         for name, script, extra, outputs in (
-            (
-                "engine-fix",
-                "crates/slopvac-engine/tests/fixtures/generate_fix.py",
-                (),
-                ("crates/slopvac-engine/tests/fixtures/fix-parity.json",),
-            ),
-            (
-                "engine-locale",
-                "crates/slopvac-engine/tests/fixtures/generate_locale.py",
-                (),
-                (
-                    "crates/slopvac-engine/tests/fixtures/locale-parity.json",
-                    "crates/slopvac-engine/data/locale-variants.json",
-                ),
-            ),
-            (
-                "engine-title-case",
-                "crates/slopvac-engine/tests/fixtures/generate_title_case.py",
-                (),
-                ("crates/slopvac-engine/tests/fixtures/title-case-differential.json",),
-            ),
             (
                 "engine-exclude-parity",
                 "scripts/discover_exclude_parity.py",
                 (),
                 ("crates/slopvac-engine/tests/fixtures/exclude_parity.tsv",),
-            ),
-            (
-                "text-reference",
-                "crates/slopvac-text/tests/fixtures/generate.py",
-                (),
-                ("crates/slopvac-text/tests/fixtures/reference.json",),
             ),
             (
                 "text-word-class",
@@ -293,52 +262,10 @@ ENTRIES: tuple[Entry, ...] = (
                 ("crates/slopvac-text/tests/fixtures/word_class_differential.json",),
             ),
             (
-                "rules",
-                "crates/slopvac-rules/tests/fixtures/generate.py",
-                (),
-                (
-                    "crates/slopvac-rules/tests/fixtures/pattern-parity.json",
-                    "crates/slopvac-plugin-loader/core/categories",
-                ),
-            ),
-            (
-                "migrate",
-                "crates/slopvac-migrate/tests/fixtures/generate.py",
-                (),
-                (
-                    "crates/slopvac-migrate/data",
-                    "crates/slopvac-migrate/tests/fixtures/preserve",
-                ),
-            ),
-            (
-                "parse",
-                "crates/slopvac-parse/tests/fixtures/generate.py",
-                (),
-                ("crates/slopvac-parse/tests/fixtures/reference.json",),
-            ),
-            (
-                "parse-html",
-                "crates/slopvac-parse/tests/fixtures/html/generate.py",
-                (),
-                ("crates/slopvac-parse/tests/fixtures/html/reference.json",),
-            ),
-            (
-                "comments-parity",
-                "crates/slopvac-comments/tests/fixtures/parity/generate_reference_2x.py",
-                ("crates/slopvac-comments/tests/fixtures/parity",),
-                ("crates/slopvac-comments/tests/fixtures/parity/reference_2x.txt",),
-            ),
-            (
                 "compat-matrix",
                 "scripts/contract/compat_matrix.py",
                 (),
                 ("docs/contract/compat/matrix.json", "docs/contract/compat/matrix.md"),
-            ),
-            (
-                "profile-mapping",
-                "scripts/contract/profile_mapping.py",
-                (),
-                ("docs/contract/compat/profiles",),
             ),
         )
     ),

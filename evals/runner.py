@@ -4,7 +4,6 @@ An engine is any command that takes `lint <paths> --format json` and prints a
 lint report. The Python reference and the Rust binary share that contract, so
 the harness runs either one by changing the command.
 
-    python -m evals run --engine python --out results.json
     python -m evals run --engine ./target/release/slopvac --out rust.json
 
 The runner stages every document under a name with the right extension, in a
@@ -19,14 +18,12 @@ starts an engine.
 from __future__ import annotations
 
 import hashlib
-import importlib.util
 import json
 import os
 import re
 import shlex
 import shutil
 import subprocess
-import sys
 import tempfile
 import tomllib
 from collections.abc import Callable, Iterable, Mapping
@@ -48,22 +45,6 @@ BATCH = 50
 COMMENT_UNRUN_RULES = ("core:ste-words.word-outside-controlled-vocabulary",)
 MAX_KIND = 256  # a notice kind is a diagram format or a relative container member
 REPO_ROOT = lib.EVALS_DIR.parent
-
-# The Python reference is the engine until cutover; pass the Rust binary to
-# --engine afterwards, since the command line is the same.
-PYTHON_FALLBACK = f"uv run --project {shlex.quote(str(REPO_ROOT / 'packages/slopvac-lint'))} --offline slopvac"
-
-
-def python_reference() -> tuple[str, ...]:
-    """Command for the Python reference.
-
-    Use the interpreter that runs the harness when it can import slopvac, so CI
-    and `uv run` need no second tool. Otherwise ask uv for the package project.
-    """
-    if importlib.util.find_spec("slopvac"):
-        return (sys.executable, "-c", "from slopvac.cli import main; main()")
-    return tuple(shlex.split(PYTHON_FALLBACK))
-
 
 # The reference reads prose and source comments only. Diagram and structured
 # string extractors arrive with the Rust engine.
@@ -116,8 +97,9 @@ class Engine:
     @classmethod
     def parse(cls, spec: str, cwd: Path | None = None) -> Engine:
         if spec == "python":
-            return cls(
-                "python", python_reference(), cwd, PYTHON_UNSUPPORTED, reads_config=False
+            raise EngineError(
+                "the Python 2.x reference is retired; its results are the recorded "
+                "baselines in evals/baselines/python.json, and the v2.18.1 tag runs it"
             )
         command = shlex.split(spec)
         return cls(

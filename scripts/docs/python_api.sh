@@ -12,7 +12,7 @@ set -euo pipefail
 
 out="${1:?usage: python_api.sh OUT}"
 rm -rf "$out"
-uv sync --locked --inexact --all-packages --group docs --no-install-package slopvac
+uv sync --locked --inexact --all-packages --group docs
 # `Plugin` loads the native module lazily, so the package imports without it; touching it
 # first puts it in the module namespace, where pdoc looks for the members of `__all__`.
 uv run --no-sync python - "$out" <<'PY'

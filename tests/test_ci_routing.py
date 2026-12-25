@@ -455,7 +455,7 @@ def test_the_validation_plugins_smoke_runs_on_a_cli_dispatch_change():
     [
         "evals/gate.py",
         "docs/contract/policies.md",
-        "packages/slopvac-lint/src/slopvac/cli.py",
+        "tests/test_style_presets.py",
         "scripts/install_vale.py",
     ],
 )
@@ -875,10 +875,9 @@ def lanes_for(paths: list[str], event: str = "pull_request") -> set[str]:
     return selected_lanes(classes_of(paths), event)
 
 
-DOCS_ONLY = ["README.md", "docs/design/slopvac-3.md", "packages/slopvac-lint/README.md"]
+DOCS_ONLY = ["README.md", "docs/design/slopvac-3.md", "docs/guide/start.md"]
 PYTHON_ONLY = [
-    "packages/slopvac-lint/src/slopvac/report.py",
-    "packages/slopvac-lint/tests/test_report.py",
+    "tests/test_style_presets.py",
     "tests/test_release_please_config.py",
 ]
 HEAVY = [
@@ -2447,7 +2446,7 @@ def selection_jobs() -> dict[str, dict]:
         # The gate stays closed where it was: docs and Python only.
         ([("docs/guide/start.md", "modified")], "none"),
         ([("README.md", "modified")], "none"),
-        ([("packages/slopvac-lint/src/slopvac/report.py", "modified")], "none"),
+        ([("tests/test_style_presets.py", "modified")], "none"),
     ],
 )
 def test_the_selection_decides_whether_the_rust_test_jobs_run(changes, mode):
@@ -3174,7 +3173,7 @@ def test_the_scan_finds_the_known_embedded_inputs():
     assert {
         "keys/slopvac-release.pub",
         "docs/contract/compat/profiles/legacy-strict.toml",
-        "packages/slopvac-lint/examples/blocklist.toml",
+        "tests/fixtures/blocklist.toml",
         "tests/fixtures/workflow-escape-vectors.json",
         "docs/site.toml",
         "docs/reference/error-codes.lock",
@@ -3206,8 +3205,8 @@ def test_every_input_a_crate_embeds_trips_a_cargo_delta_wire(path):
         ".cargo/config.toml",
         "docs/contract/compat/dispositions.toml",
         "docs/contract/compat/removed-rules.toml",
-        "packages/slopvac-lint/src/slopvac/rules/prose-craft.yaml",
-        "packages/slopvac-lint/tests/fixtures/regression/issues/x.md",
+        "tests/fixtures/rules-2x/prose-craft.yml",
+        "tests/golden/v3/inputs/regression/issues/x.md",
         "docs/reference/cli.md",
         "docs/migrate-2-to-3.md",
         "docs/model-recommendations.md",
