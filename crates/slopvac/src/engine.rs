@@ -613,10 +613,18 @@ fn config_message(
     }
 }
 
+/// The text of a refused config as stderr lays it out, each pointer and help on a line of its
+/// own, with nothing escaped and URL credentials stripped: what `migrate` reports, which
+/// escapes it once. A report notice carries the one-line form of [`config_error`].
+pub(crate) fn config_error_lines(err: &ConfigError, root: &Path) -> String {
+    redact::strip_url_userinfo(&config_message(err, root, &str::to_owned, Layout::Lines))
+}
+
 pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
     let message = config_message(err, root, &|text| line(text), Layout::Lines);
     // The notice is one line: a text report prints it as `notice[<code>]: <message>`, where
-    // a newline would show as an escape.
+    // a newline would show as an escape. `migrate` takes its text from
+    // [`config_error_lines`] instead.
     let raw = config_message(err, root, &str::to_owned, Layout::Flat);
     let mut error = CliError::from_text(err.code().as_str(), message).with_report_message(&raw);
     // The notice names the config file as a user can find it: relative to the root, or

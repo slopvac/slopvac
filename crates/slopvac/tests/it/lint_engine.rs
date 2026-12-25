@@ -247,7 +247,14 @@ fn a_refused_config_is_one_notice_on_one_line_with_the_config_as_its_path() {
     assert_eq!(notice["code"], "config-invalid-value", "{report}");
     assert_eq!(notice["path"], "slopvac.toml", "{report}");
     let message = notice["message"].as_str().expect("a message");
-    assert!(!message.contains('\n'), "{message:?}");
+    assert_eq!(
+        message,
+        "`nope` is not an accepted value --> slopvac.toml:2:11; \
+         help: use one of `strict`, `normal`, `relaxed`; \
+         error[config-invalid-value]: `nope` is not an accepted value --> slopvac.toml:3:10; \
+         help: use one of `en-US`, `en-GB`, `und`",
+        "{report}"
+    );
 }
 
 /// One dead-opener warning (`It is important to note`) in a document long enough for the
