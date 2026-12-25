@@ -46,6 +46,15 @@ repos:
         language: system
         pass_filenames: false
         files: ^(\.github/workflows/test\.yml|tests/(test_ci_routing|workflow_expr)\.py)$
+      # dist builds each release on its own (`precise-builds`), so the musl archive never compiles
+      # a cdylib workspace member. The test reads parsed TOML only, so the hook runs pytest through
+      # uvx with no build. CI's tools lane (tests/ root) stays the authority.
+      - id: dist-builds
+        name: dist precise builds
+        entry: uvx --from pytest==9.2.0 pytest -p no:cacheprovider tests/test_dist_builds.py
+        language: system
+        pass_filenames: false
+        files: ^(dist-workspace\.toml|Cargo\.toml|crates/[^/]+/Cargo\.toml|tests/test_dist_builds\.py)$
       - id: cargo-fmt
         name: cargo fmt
         entry: cargo fmt --all --check
