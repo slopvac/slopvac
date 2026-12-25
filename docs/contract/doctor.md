@@ -107,6 +107,8 @@ Doctor reads the trust file like every other project file: without blocking, onl
 - `refused`: a check refuses the route with a code that no other status names, such as `trust-env-invalid` for a malformed `SLOPVAC_TRUST`. `code` is the code a run reports for the refusal.
 - `ready`: every check passes, and the plugin may start.
 
+A run checks the limit on live plugin hosts (policies.md, section 1.9) before any route, so a config whose routes reach more code plugins than the limit allows stops every `lint` run with `config-budget-exceeded`. Doctor then reports each route that `lint` calls as `refused` with that code. A reporter route keeps its own status, because its host starts only when a run selects it.
+
 `code` is null for every status except `refused`. A route that is `ready`, `untrusted` or `offline-refused` needs no repair. Every other status makes `ok` false. The set of statuses can grow.
 
 `ok` is false when any of these holds:
@@ -120,7 +122,13 @@ Doctor reads the trust file like every other project file: without blocking, onl
 
 ### 2.5 Directories
 
-`directories` has `cache`, `data` and `state`. Each entry gives the `path`, the `source` of the choice (an environment variable name, `default` or `unresolved`), whether it exists, and the total size of the regular files below it. The size walk stops after 10000 entries. It then sets `truncated`, so `bytes` is a lower bound. Links are not followed. The working directory itself shows as `.`, and a directory below it shows relative to it. Any other directory shows its location as its source spells it, with no absolute path: `$SLOPVAC_CACHE_DIR`, `$XDG_CACHE_HOME/slopvac` (and the same for the other two variables), or the home default with `~`, such as `~/.local/state/slopvac`. A directory shows `<unresolved>` when the environment has no home to derive it from.
+`directories` has `cache`, `data` and `state`. Each entry gives the `path`, the `source` of the choice (an environment variable name, `default` or `unresolved`), whether it exists, and the total size of the regular files below it. The size walk stops after 10000 entries. It then sets `truncated`, so `bytes` is a lower bound. Links are not followed.
+
+The `path` holds no absolute path:
+
+- The working directory itself shows as `.`, and a directory below it shows relative to it.
+- Any other directory shows its location as its source spells it: `$SLOPVAC_CACHE_DIR`, `$XDG_CACHE_HOME/slopvac` (and the same for the other two variables), or the home default with `~`, such as `~/.local/state/slopvac`.
+- A directory shows `<unresolved>` when the environment has no home to derive it from.
 
 The cache directory is `SLOPVAC_CACHE_DIR` when set and not empty. Otherwise each location follows the XDG base directory specification. An `XDG_*` variable counts only when it holds an absolute path:
 
