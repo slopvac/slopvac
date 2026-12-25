@@ -1,8 +1,12 @@
 args: lint --format pretty zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
 exit: Some(2)
 --- stdout
-zz/zz.md  0 findings: PASS, score 100.0
-ok.md  6 findings: FAIL, score 30.0
+FAIL  7 documents: 2 errors, 7 warnings, 0 suggestions, 8 notices, 33 words
+score 68.2, -
+PASS  zz/zz.md: 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words
+score 100.0, -
+FAIL  ok.md: 1 error, 5 warnings, 0 suggestions, 0 notices, 11 words
+score 30.0, -
 1:1 warning first-person plural: We  -- the reader cannot tell whether the tool or a person acts. Name the artifact. core:prose-craft.first-person-plural
 1:4 warning future tense: will  -- a future verb can read as a promise. Describe what it does now. core:prose-craft.future-tense
 1:9 warning wordy: utilize -- the short word carries the same meaning. Use "use". core:prose-craft.wordiness
@@ -11,16 +15,21 @@ ok.md  6 findings: FAIL, score 30.0
 1:45 error slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it core:prose-inflation.slop-lexicon
 ok.md: 1 error(s), limit 0
 ok.md: score 30.0, minimum 70.0
-good.docx  0 findings: PASS, score 100.0
-dir/a.md  3 findings: FAIL, score 60.0
+PASS  good.docx: 0 errors, 0 warnings, 0 suggestions, 0 notices, 4 words
+score 100.0, -
+FAIL  dir/a.md: 1 error, 2 warnings, 0 suggestions, 0 notices, 7 words
+score 60.0, -
 1:13 warning compound preposition: use "to" for "in order to" -- the extra words add length and no meaning core:orwell.compound-preposition
 1:13 warning wordy: in order to -- the short word carries the same meaning. Use "to". core:prose-craft.wordiness
 1:25 error slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it core:prose-inflation.slop-lexicon
 dir/a.md: 1 error(s), limit 0
 dir/a.md: score 60.0, minimum 70.0
-dir/b.md  0 findings: PASS, score 100.0
-walk/w.md  0 findings: PASS, score 100.0
-aa/aa.md  0 findings: PASS, score 100.0
+PASS  dir/b.md: 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words
+score 100.0, -
+PASS  walk/w.md: 0 errors, 0 warnings, 0 suggestions, 0 notices, 2 words
+score 100.0, -
+PASS  aa/aa.md: 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words
+score 100.0, -
 notice[config-unknown-rule]: project slopvac.toml:3:1: unknown rule "no-such-rule-aa"; use a rule id from `slopvac rules`
 notice[config-unknown-rule]: project slopvac.toml:3:1: unknown rule "no-such-rule-zz"; use a rule id from `slopvac rules`
 notice[input-unsupported]: n.xyz: not a file kind this run lints
@@ -29,7 +38,6 @@ notice[input-unreadable]: missing: not found
 notice[input-unreadable]: locked.md: cannot read
 notice[input-unreadable]: missing.md: not found
 notice[config-invalid-value]: u.md:4:3: `genre` names no registered genre
-7 documents, 9 findings (2 errors, 7 warnings, 0 suggestions), score 68.2: FAIL
 --- stderr
 error[input-unsupported]: n.xyz: not a file kind this run lints
 error[input-unreadable]: locked.docx: cannot read

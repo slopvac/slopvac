@@ -128,8 +128,8 @@ fn text_default_output_has_no_table() {
 fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case] format: &str) {
     let (code, out) = lint(&["--format", format, "--verbose"]);
     assert_eq!(code, Some(1));
-    let bad = out.find("bad.md  9 findings").expect("bad header");
-    let ok = out.find("ok.md  0 findings").expect("ok header");
+    let bad = out.find("FAIL  bad.md: ").expect("bad header");
+    let ok = out.find("PASS  ok.md: ").expect("ok header");
     assert!(bad < ok, "{out}");
     let (first, second) = out.split_at(ok);
     let count = |part: &str| part.lines().filter(|l| is_row(l)).count();
@@ -210,10 +210,10 @@ fn findings_and_unchecked_notices_precede_their_documents_first_table_row(#[case
         if format == "text" {
             0
         } else {
-            let header = format!("{path}  ");
+            let header = format!("  {path}: ");
             lines
                 .iter()
-                .position(|l| l.starts_with(&header) && l.contains(" findings: "))
+                .position(|l| (l.starts_with("FAIL") || l.starts_with("PASS")) && l.contains(&header))
                 .expect("the document header")
         }
     };

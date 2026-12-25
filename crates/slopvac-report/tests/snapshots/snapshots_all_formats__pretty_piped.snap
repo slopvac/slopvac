@@ -2,16 +2,21 @@
 source: crates/slopvac-report/tests/snapshots_all_formats.rs
 expression: "pretty(false, false, 80)"
 ---
-docs/guide.md  3 findings: FAIL, score 88.5
+FAIL  3 documents: 1 error, 2 warnings, 1 suggestion, 2 notices, 742 words
+score 93.0, 0.54 per 100 words
+FAIL  docs/guide.md: 1 error, 1 warning, 1 suggestion, 0 notices, 412 words
+score 88.5, 0.73 per 100 words
 9:1 error Remove the chat reply that leaked into the document. core:ai-residue.chat-leakage
 4:12 warning Replace 'delve' with a plain verb. core:prose-inflation.slop-lexicon
 12:40 suggestion Say 'unclear' without the 'not un' double negative. core:orwell.not-un
 docs/guide.md: ai-residue: 0.243 errors and warnings per 100 words exceeds the budget of 0
-README.md  0 findings: PASS, score 100.0
-src/app.py  1 finding: PASS, score 94.0
+PASS  README.md: 0 errors, 0 warnings, 0 suggestions, 0 notices, 250 words
+score 100.0, 0.00 per 100 words
+PASS  src/app.py: 0 errors, 1 warning, 0 suggestions, 1 notice, 80 words
+score 94.0, 1.25 per 100 words
 1:1 warning The comment block runs 80 words; keep it under 60. core:docs-discipline.document-length
 src/app.py: UNCHECKED [vale-not-found] Vale is not installed, so the Vale-backed rules did not run.
-dossiers/ça & <é>.md  1 finding: PASS, score 88.5
+PASS  dossiers/ça & <é>.md: 1 error, 1 warning, 1 suggestion, 0 notices, 412 words
+score 88.5, 0.73 per 100 words
 2:7 warning Replace "wörld" <b>& `x` | y\u{1} core:prose-inflation.slop-lexicon
 notice[directory-entries-skipped]: Skipped 4 files under node_modules.
-3 documents, 4 findings (1 error, 2 warnings, 1 suggestion), score 93.0: FAIL

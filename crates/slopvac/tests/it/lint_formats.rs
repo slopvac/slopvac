@@ -93,7 +93,7 @@ fn text(out: &str) {
 
 /// Standard output is a pipe and colour is off, so the rows are single-space cells.
 fn pretty(out: &str) {
-    assert!(out.starts_with(&format!("{PATH}  ")), "{out}");
+    assert!(out.contains(&format!("  {PATH}: ")), "{out}");
     assert!(
         out.lines()
             .any(|l| l.starts_with("2:7 error ") && l.ends_with(&format!(" {RULE}"))),
