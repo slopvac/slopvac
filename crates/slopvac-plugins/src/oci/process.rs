@@ -71,8 +71,9 @@ impl Contained {
         // reader. Job objects close this gap.
         #[cfg(not(unix))]
         if self.status.is_none() {
-            // Bounded: a writer that holds the fork fence cannot delay the
-            // direct kill below past the deadline.
+            // Bounded, and outside the fork fence: a writer that holds the
+            // fence can neither skip the tree kill nor delay the direct kill
+            // below past the deadline.
             let _ = crate::process::taskkill(self.child.id());
         }
         let _ = self.child.kill();

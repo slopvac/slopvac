@@ -168,6 +168,26 @@ pub fn spawn_by(cmd: &mut Command, deadline: Instant) -> io::Result<Child> {
     cmd.spawn()
 }
 
+/// Spawn `cmd` without the fence, for the Windows `taskkill` that ends a process tree.
+///
+/// A cleanup that waits on the fence can give up while a writer holds it and leave a tree
+/// running, whose descendants keep a reader of the tree's output blocked. The fence keeps the
+/// Unix `ETXTBSY` race apart from executable writes; Windows has no `fork` and its child
+/// inherits only handles marked inheritable, which the standard library's files are not, so
+/// this spawn copies no write of an executable. Unix builds have it only with `test-support`,
+/// for the test that runs a cleanup through it while a writer holds the fence.
+///
+/// # Errors
+/// The error of [`Command::spawn`].
+#[cfg(any(not(unix), feature = "test-support"))]
+pub fn spawn_cleanup(cmd: &mut Command) -> io::Result<Child> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a tree cleanup must not wait on a writer; see the doc comment"
+    )]
+    cmd.spawn()
+}
+
 /// Run `cmd` to its end, as [`Command::status`] does: the child inherits the standard streams
 /// that `cmd` does not set. The fence is held for the spawn only, not while the child runs.
 ///
