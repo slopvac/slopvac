@@ -1,7 +1,8 @@
 """The bundled STE preset must match the 2.x normal profile it replaces.
 
-The 2.x results are recorded data from the `slopvac-2x-oracle-final` tag: the frozen engine results and
-the rule YAML under `tests/fixtures/rules-2x/`.
+The 2.x results are recorded data from the `slopvac-2x-oracle-final` tag: the STE category
+dials and rule levels in `tests/fixtures/ste_normal_2x.json`, and the rule YAML under
+`tests/fixtures/rules-2x/`. Neither comes from a 3.x preset or style.
 """
 
 from __future__ import annotations
@@ -10,43 +11,24 @@ import json
 import tomllib
 from pathlib import Path
 
-# The 2.x profile results and rule definitions are recorded data, from the `slopvac-2x-oracle-final` tag:
-# the frozen engine results of `migrate --preserve-behavior` and the 2.x rule catalogue.
 ROOT = Path(__file__).resolve().parents[1]
-FROZEN = json.loads(
-    (ROOT / "tests/contract/fixtures/profile_mapping_2x.json").read_text("utf-8")
-)
+STE_2X = json.loads((ROOT / "tests/fixtures/ste_normal_2x.json").read_text("utf-8"))
 RULES_DIR = ROOT / "tests" / "fixtures" / "rules-2x"
 
 REMOVED_RULES = frozenset(
     entry["id"]
     for entry in tomllib.loads(
-        (
-            Path(__file__).resolve().parents[1]
-            / "docs/contract/compat/removed-rules.toml"
-        ).read_text()
+        (ROOT / "docs/contract/compat/removed-rules.toml").read_text()
     )["rules"]
 )
 
-PRESET = (
-    Path(__file__).resolve().parents[1]
-    / "crates"
-    / "slopvac-styles"
-    / "presets"
-    / "ste.toml"
-)
+PRESET = ROOT / "crates" / "slopvac-styles" / "presets" / "ste.toml"
 
 
 def test_ste_preset_reproduces_normal_profile_ste_categories() -> None:
     preset = tomllib.loads(PRESET.read_text())["categories"]
-    expected = {
-        k: v
-        for k, v in FROZEN["profiles"]["normal"]["categories"].items()
-        if k.startswith("ste-")
-    }
-    # The frozen results leave out the 2.x categories that no rule belongs to.
-    assert set(preset) - set(expected) <= {"ste-vocabulary"}
-    assert set(expected) <= set(preset)
+    expected = STE_2X["categories"]
+    assert set(preset) == set(expected)
     for name, settings in expected.items():
         got = preset[name]
         if isinstance(got, str):
@@ -62,35 +44,16 @@ def test_ste_preset_reproduces_normal_profile_ste_categories() -> None:
 
 
 def _engine_effective_ste_rules() -> dict[str, str]:
-    """The level of each checked STE rule at the 2.x normal profile, from the frozen data.
-
-    A vocabulary rule is off in the frozen results, which ran without a word blocklist. Its
-    level with one is in the companion style `legacy-normal-vocabulary`.
-    """
-    vocabulary = tomllib.loads(
-        (
-            ROOT / "docs/contract/compat/profiles/legacy-normal-vocabulary.toml"
-        ).read_text()
-    )["rules"]
-    levels = {}
-    for qid, level in FROZEN["profiles"]["normal"]["rules"].items():
-        if (
-            not qid.startswith("ste-")
-            or qid not in RULES_2X
-            or RULES_2X[qid].get("kind") == "judgement"
-            or qid in REMOVED_RULES
-        ):
-            continue
-        levels[qid] = (
-            vocabulary[qid] if RULES_2X[qid].get("kind") == "vocabulary" else level
-        )
-    return levels
+    """The level of each checked STE rule at the 2.x normal profile, as recorded."""
+    return {
+        qid: level for qid, level in STE_2X["rules"].items() if qid not in REMOVED_RULES
+    }
 
 
 def test_ste_preset_reproduces_effective_state_of_every_ste_rule() -> None:
     """Active state and level per rule, as the 2.x engine resolves them at normal.
 
-    The rules 3.0 removed (`docs/contract/compat/removed-rules.toml`) are left out.
+    The rules 3.0 removed () are left out.
 
     A category entry sets every rule in the category, and a rule entry beats it.
     """

@@ -1,0 +1,99 @@
+{
+ "_about": "The 2.x normal profile's STE category dials (slopvac.profiles._NORMAL) and the level of every checked STE rule as the 2.x Engine resolves it for README.md at normal, with and without a vocabulary blocklist (the two are equal). Recorded at the slopvac-2x-oracle-final tag (commit af28bb8735a57e119015caf877326eb151eeecf6).",
+ "categories": {
+  "ste-descriptive": {
+   "max_per_100_words": 1.0,
+   "severity": "warning",
+   "weight": 0.8
+  },
+  "ste-nouns": {
+   "max_per_100_words": 1.0,
+   "severity": "warning",
+   "weight": 0.8
+  },
+  "ste-practices": {
+   "max_per_100_words": 1.5,
+   "severity": "suggestion",
+   "weight": 0.5
+  },
+  "ste-procedural": {
+   "max_per_100_words": 1.0,
+   "severity": "warning",
+   "weight": 0.8
+  },
+  "ste-punctuation": {
+   "max_per_100_words": 1.5,
+   "severity": "suggestion",
+   "weight": 0.5
+  },
+  "ste-safety": {
+   "max_per_100_words": 0.0,
+   "severity": "error",
+   "weight": 1.2
+  },
+  "ste-sentences": {
+   "max_per_100_words": 1.5,
+   "severity": "warning",
+   "weight": 1.0
+  },
+  "ste-verbs": {
+   "max_per_100_words": 1.0,
+   "severity": "warning",
+   "weight": 0.8
+  },
+  "ste-vocabulary": {
+   "max_per_100_words": null,
+   "severity": "off",
+   "weight": null
+  },
+  "ste-words": {
+   "max_per_100_words": 1.5,
+   "severity": "warning",
+   "weight": 0.8
+  }
+ },
+ "rules": {
+  "ste-descriptive.paragraph-too-many-sentences": "warning",
+  "ste-descriptive.sentence-too-long-descriptive": "warning",
+  "ste-nouns.multiword-noun-too-long": "suggestion",
+  "ste-practices.false-friend-term": "suggestion",
+  "ste-practices.gendered-or-exclusionary-language": "off",
+  "ste-practices.inconsistent-wording-for-same-step": "suggestion",
+  "ste-practices.latin-abbreviation": "off",
+  "ste-practices.omitted-conjunction-that": "suggestion",
+  "ste-practices.phrasal-verb": "suggestion",
+  "ste-practices.possessive-form-unclear": "suggestion",
+  "ste-practices.unclear-demonstrative-this": "off",
+  "ste-practices.unclear-pronoun": "off",
+  "ste-procedural.condition-after-command": "suggestion",
+  "ste-procedural.instruction-not-imperative": "warning",
+  "ste-procedural.multiple-instructions-per-sentence": "warning",
+  "ste-procedural.note-gives-instruction": "warning",
+  "ste-procedural.sentence-too-long-procedural": "warning",
+  "ste-punctuation.colon-terminates-sentence-for-count": "suggestion",
+  "ste-punctuation.hyphen-group-too-long": "suggestion",
+  "ste-punctuation.hyphen-missing-in-compound-modifier": "suggestion",
+  "ste-punctuation.semicolon-used": "suggestion",
+  "ste-safety.safety-block-does-not-start-with-command": "error",
+  "ste-safety.safety-block-missing-consequence": "error",
+  "ste-sentences.complex-text-not-in-vertical-list": "warning",
+  "ste-sentences.missing-article-or-determiner": "suggestion",
+  "ste-sentences.omitted-subject": "suggestion",
+  "ste-sentences.vertical-list-item-punctuation": "suggestion",
+  "ste-sentences.vertical-list-lead-in-missing-colon": "warning",
+  "ste-verbs.auxiliary-stacking": "suggestion",
+  "ste-verbs.complex-tense": "suggestion",
+  "ste-verbs.nominalized-action": "suggestion",
+  "ste-verbs.passive-voice": "suggestion",
+  "ste-verbs.verb-form-not-listed": "suggestion",
+  "ste-words.approved-word-substitution": "warning",
+  "ste-words.inconsistent-term-for-same-thing": "warning",
+  "ste-words.noun-used-as-verb": "warning",
+  "ste-words.obligation-word-substitution": "suggestion",
+  "ste-words.slang-or-jargon-term": "warning",
+  "ste-words.verb-or-adjective-form-not-permitted": "suggestion",
+  "ste-words.verb-used-as-noun": "warning",
+  "ste-words.word-outside-controlled-vocabulary": "suggestion",
+  "ste-words.word-used-in-wrong-part-of-speech": "suggestion"
+ }
+}
