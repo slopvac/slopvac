@@ -62,7 +62,7 @@ An unknown rule id is a warning notice and does not change the exit code. An unk
 
 ## Choose which files are read
 
-`exclude` is a list of gitignore patterns, matched against the path from the directory of the config. Slopvac checks the file path first and then each parent directory, and the last matching pattern at the first match wins. The example lists the default patterns and adds `drafts/**`.
+`exclude` is a list of gitignore patterns, matched against the path from the directory of the config. Slopvac checks the file path first and then each parent directory, and the last matching pattern at the first match wins. The example lists all seven default patterns and adds `drafts/**`, so `build/**` and the other default directories stay excluded.
 
 A list replaces the lower list. The default `exclude` covers `node_modules`, `apm_modules`, `.venv`, `dist`, `build`, `CHANGELOG.md` and `.git`, so a project that wants the defaults plus one pattern restates the defaults, as the example does. The generated `slopvac.toml` lists them in a comment.
 

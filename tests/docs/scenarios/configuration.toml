@@ -9,7 +9,16 @@ hooks = ["built-in core rules"]
 schema_version = 3
 profile = "strict"
 locale = "en-GB"
-exclude = ["**/node_modules/**", "**/.git/**", "**/CHANGELOG.md", "drafts/**"]
+exclude = [
+  "**/node_modules/**",
+  "**/apm_modules/**",
+  "**/.venv/**",
+  "**/dist/**",
+  "**/build/**",
+  "**/CHANGELOG.md",
+  "**/.git/**",
+  "drafts/**",
+]
 
 [thresholds]
 min_score = 80
@@ -31,6 +40,7 @@ extends = ["../../slopvac.toml"]
 profile = "relaxed"
 """
 "docs/nested/page.md" = "We leverage a robust parser that reads every file.\n"
+"docs/nested/build/generated.md" = "We leverage a robust parser that reads every file.\n"
 
 [[steps]]
 name = "Check the config"
@@ -63,3 +73,13 @@ parse = "json"
 "inputs.0.profile" = "relaxed"
 "inputs.0.config_sources.1.layer" = "extends"
 "inputs.0.config_sources.2.layer" = "project"
+
+[[steps]]
+name = "Name a file in a default-excluded directory"
+argv = ["lint", "docs/nested/build/generated.md", "--format", "json"]
+exit = 0
+parse = "json"
+notice_codes = ["input-excluded"]
+[steps.expect]
+"summary.documents" = 0
+"notices.0.path" = "docs/nested/build/generated.md"
