@@ -740,7 +740,10 @@ mod tests {
         let out = without_code_and_comments(markup).unwrap();
         assert_eq!(out.len(), markup.len());
         assert_eq!(out.find("**B**"), markup.find("**B**"));
-        assert_eq!(out, format!("{}\n| A | x **B** |", " ".repeat("<!-- 中é -->".len())));
+        assert_eq!(
+            out,
+            format!("{}\n| A | x **B** |", " ".repeat("<!-- 中é -->".len()))
+        );
     }
 
     #[test]
