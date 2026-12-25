@@ -5,6 +5,11 @@
 //! handle, so a directory swapped for a symlink between a check and its use
 //! cannot lead outside the project (CWE-59, CWE-367). Absolute symlinks and links
 //! that climb out of the root fail with [`AgentsError::UnsafeTarget`].
+//!
+//! One lookup is outside that confinement: `Project::retained_identity` compares a file that
+//! setup only leaves alone, such as a peer harness's steering file or a skill it keeps. It reads
+//! metadata only, follows every link (also absolute ones and ones that leave the project), and
+//! applies no target policy. On Unix it is a `stat` relative to the project directory handle.
 
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
