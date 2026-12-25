@@ -2941,11 +2941,13 @@ impl Run<'_> {
                 for hit in checker.check(&input) {
                     // A hit on a paragraph belongs to the paragraph, not to the diagram that
                     // found it, so the paragraphs shared by adjacent diagrams report once.
-                    // Decide that from the rule and the mapped span, before any finding with
-                    // the paragraph's text is built.
+                    // Decide that from the rule and the mapped paragraph (or span, for a hit
+                    // reported per span), before any finding with the paragraph's text is
+                    // built. The first diagram's hit is kept.
+                    let identity = hit.paragraph.as_ref().unwrap_or(&hit.span);
                     if hit.span.start > self.input.source.len()
                         && !reported
-                            .insert((hit.rule.to_string(), self.source_span(&hit.span, nearby)?))
+                            .insert((hit.rule.to_string(), self.source_span(identity, nearby)?))
                     {
                         continue;
                     }

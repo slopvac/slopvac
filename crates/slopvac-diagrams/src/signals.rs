@@ -100,6 +100,10 @@ pub struct SignalHit {
     /// The text the hit is about, when the span does not show it: a label decoded from a
     /// compressed page has a span over the payload.
     pub matched: Option<String>,
+    /// The paragraph the hit belongs to, when it is reported once per paragraph: the diagrams
+    /// that share the paragraph report it once, whatever part of it each one's span quotes.
+    /// `None` means the span alone identifies the hit.
+    pub paragraph: Option<Range<usize>>,
 }
 
 /// A paragraph of prose next to a diagram.
@@ -362,6 +366,7 @@ pub fn check_labels(source: &str, fragments: &[Fragment], format: Format) -> Vec
             span: f.span.clone(),
             message,
             matched: f.text.clone(),
+            paragraph: None,
         };
         match f.role {
             Role::Note => {
@@ -607,6 +612,7 @@ pub fn check_prose_analysed(
                 span: block.span.start + span.start..block.span.start + span.end,
                 matched: None,
                 message: DiagramMessage::MetaReference.to_string(),
+                paragraph: None,
             });
         }
     }
@@ -635,9 +641,12 @@ pub fn check_prose_analysed(
                 .flat_map(|tokens| tokens.iter())
                 .map(String::as_str)
                 .collect();
+            let (paragraph, span) = label_word_span(prose, &words)
+                .unwrap_or_else(|| (first.span.clone(), first.span.clone()));
             out.push(SignalHit {
                 signal: Signal::ProseRestatesLabels,
-                span: label_word_span(prose, &words).unwrap_or_else(|| first.span.clone()),
+                span,
+                paragraph: Some(paragraph),
                 matched: None,
                 message: DiagramMessage::ProseRestatesLabels {
                     mentioned: mentioned.len(),
@@ -650,16 +659,22 @@ pub fn check_prose_analysed(
     out
 }
 
-/// The source span from the first to the last word of a mentioned label, in the first paragraph
-/// that holds one: the overlap the restatement check measured. `None` when no paragraph holds
-/// a label word.
-fn label_word_span(prose: &[ProseBlock<'_>], words: &HashSet<&str>) -> Option<Range<usize>> {
+/// The first paragraph that holds a word of a mentioned label, and the source span from the
+/// first such word in it to the last: the overlap the restatement check measured. `None` when
+/// no paragraph holds a label word.
+fn label_word_span(
+    prose: &[ProseBlock<'_>],
+    words: &HashSet<&str>,
+) -> Option<(Range<usize>, Range<usize>)> {
     prose.iter().find_map(|block| {
         let found = spans(block.text);
         let mut hits = found.iter().filter(|(_, w)| words.contains(w.as_str()));
         let first = hits.next()?;
         let last = hits.next_back().unwrap_or(first);
-        Some(block.span.start + first.0.start..block.span.start + last.0.end)
+        Some((
+            block.span.clone(),
+            block.span.start + first.0.start..block.span.start + last.0.end,
+        ))
     })
 }
 
