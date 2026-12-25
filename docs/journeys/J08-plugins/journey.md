@@ -866,13 +866,15 @@ rc=0; "$DENY" "$SLOPVAC" lint sub/u.md other/u.md --format json > l.json 2> l.er
 - **Expect (negative):** the plugin of the nested config does not apply to a document outside that config, and no run reaches the network.
 - **Trace:** `docs/contract/config.md` section 1.3.5 (a data-plugin run: each input takes `[[plugins]]` from its own effective config and the lock under the root of its nearest config; inputs with one nearest config share one load). Behaviour of 3.0 after #1712 (per-file config slice 3).
 
-### S40 -- Let a nested config inherit the plugins of the root config {#S40}
+### S40 -- Let a nested config inherit the plugins of the root config (pending the cfg-defaults change) {#S40}
+
+- **Status:** pending. Do not run this step until the cfg-defaults change lands (the code and the contract change for the owner decision of 2026-12-25). On this head `docs/contract/config.md` section 1.3.5 and `crates/slopvac/src/engine/plugin_sets.rs` give each config its own plugin set, so the nested document gets 0 findings and the Expect below fails. S39 does not show the inheritance: it gives the nested document a plugin of its own. No replay of this step exists.
 
 - **Do:** put a data plugin in the root config, give a nested directory its own config that lists no plugin, trust the plugin, and lint a document under each config.
 
 ```sh
 . "$JLIB"
-J="$JROOT/work/j08"; cd "$J"; rm -rf pi; mkdir pi; cd pi; git init -q; printf 'schema_version = 3\n' > slopvac.toml
+J="$JROOT/work/j08"; cd "$J" && rm -rf pi && mkdir pi && cd pi && git init -q || exit 1; printf 'schema_version = 3\n' > slopvac.toml
 mkdir sub; printf 'Utilize the tool.\n' > u.md; cp u.md sub/u.md
 "$SLOPVAC" plugins new demo-data --dir plug/demo-data > /dev/null
 sv_run "add" o.txt "$DENY" "$SLOPVAC" plugins add demo-data --source plug/demo-data && sv_run "trust" o.txt "$DENY" "$SLOPVAC" plugins trust demo-data
@@ -895,7 +897,7 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md --format json > l.json 2> l.err || r
 - SC6: S26 refuses a changed plugin tree in 3 of 3 commands (`sync`, `status`, `lint`) and leaves the lock byte-identical.
 - SC9: S38 refuses the revoked, trusted plugin in 2 of 2 commands (`sync`, `lint`) with `plugin-revoked`, from the cache alone and with the network denied.
 - SC10: S39 applies a data plugin of a nested config to the documents under that config and to no other document, in 1 run over both and in 2 separate runs.
-- SC11: S40 applies the plugin of the root config to 2 of 2 documents, one of them under a nested config that lists no plugin.
+- SC11: Pending the cfg-defaults change, and not checked on this head: S40 applies the plugin of the root config to 2 of 2 documents, one of them under a nested config that lists no plugin.
 - SC8: S32 locks the plugin by id with a verified signature and 1 provenance floor, and S33 moves the lock from the old to the later version. S34 refuses the unsigned entry in 3 of 3 commands, and S35 moves 1 pin to the new key.
 - SC7: S29 gives 3 listings for the 2 extra indexes with both `acme/terms-plus` entries marked `conflicting`, `--index` limits the result to one index, and `--json` equals `--format json` byte for byte. S30 and S31 exit 2 with the documented code for every refusal, and push nothing.
 
@@ -918,7 +920,7 @@ rc=0; "$DENY" "$SLOPVAC" lint u.md sub/u.md --format json > l.json 2> l.err || r
 - G15: Resolved by S27, which adds a code plugin whose command has mode 0755 under `"$DENY"` (JV-0007).
 - G16: Resolved by S27, which adds and trusts a code plugin whose command has mode 0644 under `"$DENY"`.
 - G17: The retired step S12a read the help text of `plugins trust`. A help text is wording, so no step reads it. JV-0008 was fixed by #1277.
-- G18: No step covers the `plugin-hosts` limit: a config that routes the `lint` hooks of more than 8 code plugins stops the run with `config-budget-exceeded` and `data.budget = "plugin-hosts"` (`docs/contract/config.md` section 1.3.5, PR #1724). The refusal needs 9 code plugins installed. Unconfirmed.
+- G18: No step covers the `plugin-hosts` limit: a config that routes the `lint` hooks of more than 8 code plugins stops the run with `config-budget-exceeded` and `data.budget = "plugin-hosts"` (`docs/contract/config.md` section 1.3.5, PR #1724). The contract reads no lock, manifest or install for this check, so a journey needs only a config with 9 `[[plugins]]` routes that name code plugins, and no installed plugin. No step builds that fixture. The Rust test `the_plugin_hosts_limit_is_checked_before_any_plugin_is_read` (`crates/slopvac/tests/it/per_file_plugins.rs`) covers the refusal at 9 and the pass at 8, so the gap is in the journey only. Unconfirmed.
 
 ## Delta log
 
