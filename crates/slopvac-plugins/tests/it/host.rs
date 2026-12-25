@@ -2042,6 +2042,106 @@ fn a_live_plugin_gets_no_request_after_the_run_budget_breaks() {
     );
 }
 
+/// A breach of the whole-run budget by another plugin while this plugin's writer holds a frame
+/// it took from the queue, before its first write: the writer writes no byte of it and ends the
+/// plugin. The frame was queued before the breach, so only the writer's admission stops it.
+#[test]
+fn a_frame_held_before_its_first_write_sends_no_byte_after_a_breach() {
+    let mut c = budgeted(BudgetCaps {
+        stdout_bytes: 1 << 20,
+        ..BudgetCaps::default()
+    });
+    let armed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let written = Arc::new(AtomicU64::new(0));
+    let (held_tx, held_rx) = crossbeam_channel::bounded::<()>(0);
+    let (release_tx, release_rx) = crossbeam_channel::bounded::<()>(0);
+    let hold = Arc::clone(&armed);
+    c.write_hook = Some(ReadHook::new(move |_| {
+        if hold.swap(false, AtomicOrdering::SeqCst) {
+            held_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        }
+    }));
+    let count = Arc::clone(&written);
+    let counted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let after = Arc::clone(&counted);
+    c.written_hook = Some(ReadHook::new(move |n| {
+        if after.load(AtomicOrdering::SeqCst) {
+            count.fetch_add(n, AtomicOrdering::SeqCst);
+        }
+    }));
+    let live = Arc::new(Plugin::start(&spec("ok"), &c, &Allow).unwrap());
+    assert!(live.tag("main", &docs(1)).is_ok(), "within the budget");
+    armed.store(true, AtomicOrdering::SeqCst);
+    counted.store(true, AtomicOrdering::SeqCst);
+
+    let caller = {
+        let live = Arc::clone(&live);
+        std::thread::spawn(move || code(&live.tag("main", &docs(1))))
+    };
+    held_rx.recv().unwrap();
+    // Another plugin of the run reads past the cap while the frame is held.
+    assert!(c.budget.charge_stdout(2 << 20).is_err());
+    release_tx.send(()).unwrap();
+
+    assert_eq!(caller.join().unwrap(), "plugin-protocol-violation");
+    assert_eq!(written.load(AtomicOrdering::SeqCst), 0, "no byte written");
+    assert_eq!(
+        live.failure().map(|e| e.slopvac_code()),
+        Some("plugin-protocol-violation")
+    );
+}
+
+/// The rule for a frame that has started: a breach of the whole-run budget while the writer
+/// waits for room in a full pipe stops the frame there. The rest is never written, and the
+/// plugin is ended at once rather than at the request's deadline, so it never holds the whole
+/// request. The plugin reads nothing, so the 4 MiB frame cannot finish.
+#[test]
+fn a_started_frame_stops_at_a_breach_and_the_rest_is_never_written() {
+    let mut c = budgeted(BudgetCaps {
+        stdout_bytes: 1 << 20,
+        ..BudgetCaps::default()
+    });
+    // The writer reports the size of the frame it takes, then each write of it; only the
+    // writes of the big frame count.
+    let (frame, written) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicU64::new(0)));
+    let (started_tx, started_rx) = crossbeam_channel::bounded::<()>(1);
+    let taken = Arc::clone(&frame);
+    c.write_hook = Some(ReadHook::new(move |size| {
+        taken.store(size, AtomicOrdering::SeqCst);
+    }));
+    let (size, count) = (Arc::clone(&frame), Arc::clone(&written));
+    c.written_hook = Some(ReadHook::new(move |n| {
+        if size.load(AtomicOrdering::SeqCst) > 4 << 20 {
+            count.fetch_add(n, AtomicOrdering::SeqCst);
+            let _ = started_tx.try_send(());
+        }
+    }));
+    let o = json!({"limits": {"maxMessageBytes": 8 << 20}});
+    let live =
+        Arc::new(Plugin::start(&spec_with("no-read", &o, None, decl()), &c, &Allow).unwrap());
+    let mut big = docs(1);
+    big[0].text = "x".repeat(4 << 20);
+
+    let caller = {
+        let live = Arc::clone(&live);
+        std::thread::spawn(move || code(&live.tag("main", &big)))
+    };
+    started_rx.recv().unwrap();
+    assert!(c.budget.charge_stdout(2 << 20).is_err());
+
+    assert_eq!(caller.join().unwrap(), "plugin-protocol-violation");
+    let sent = written.load(AtomicOrdering::SeqCst);
+    assert!(
+        sent > 0 && sent < frame.load(AtomicOrdering::SeqCst),
+        "the frame stopped part way: {sent} bytes"
+    );
+    assert_eq!(
+        live.failure().map(|e| e.slopvac_code()),
+        Some("plugin-protocol-violation")
+    );
+}
+
 /// Four plugins send 1,001 unsolicited messages each. The per-plugin cap of
 /// 1,000 rejects each 1,001st, and that message still counts: 4 x 1,001 is
 /// 4,004, over the aggregate cap of 4,000.

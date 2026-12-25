@@ -22,7 +22,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{self, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
@@ -302,6 +302,17 @@ pub struct HostConfig {
     #[cfg(any(test, feature = "test-support"))]
     #[doc(hidden)]
     pub cancel_hook: Option<DrainHook>,
+    /// Test seam: called by the writer with the size of each frame it takes from the queue,
+    /// before its first write, so a test can hold a frame there. A production build has no
+    /// such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub write_hook: Option<ReadHook>,
+    /// Test seam: called by the writer with the number of bytes of each write that reached the
+    /// plugin's standard input. A production build has no such field.
+    #[cfg(any(test, feature = "test-support"))]
+    #[doc(hidden)]
+    pub written_hook: Option<ReadHook>,
 }
 
 impl Default for HostConfig {
@@ -340,6 +351,10 @@ impl Default for HostConfig {
             wait_hook: None,
             #[cfg(any(test, feature = "test-support"))]
             cancel_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            write_hook: None,
+            #[cfg(any(test, feature = "test-support"))]
+            written_hook: None,
         }
     }
 }
@@ -2303,6 +2318,88 @@ fn plugin_command(
     }
 }
 
+/// The most bytes that one write to a plugin's standard input hands over, so a write that the
+/// run budget admits is short.
+const WRITE_CHUNK: usize = 64 << 10;
+
+/// How long the writer waits for room in a full pipe before it asks the run budget again.
+#[cfg(target_os = "linux")]
+const WRITE_WAIT: Duration = Duration::from_millis(20);
+
+/// Why the writer stopped a frame.
+enum WriteStop {
+    /// The whole-run budget broke, before this write or while the writer waited.
+    Breach(String),
+    /// The pipe broke or the plugin closed it.
+    Failed,
+}
+
+/// Put the writer's end of the plugin's standard input in nonblocking mode.
+#[cfg(unix)]
+fn set_nonblocking(stdin: &ChildStdin) -> io::Result<()> {
+    use rustix::fs::{OFlags, fcntl_getfl, fcntl_setfl};
+    let flags = fcntl_getfl(stdin)?;
+    fcntl_setfl(stdin, flags | OFlags::NONBLOCK)?;
+    Ok(())
+}
+
+/// Write `bytes` to the plugin, in writes of at most [`WRITE_CHUNK`] bytes. The run budget
+/// admits each write under the lock that publishes a breach ([`RunBudget::admit`]), so a byte
+/// is written only while no plugin of the run has broken it. On Unix the pipe is nonblocking,
+/// so the lock is held for one short system call and never while the plugin does not read: a
+/// full pipe is waited on outside the lock, and the budget is asked again. On other systems the
+/// pipe blocks, so each write is admitted just before it, outside the lock. `written`, a test
+/// seam, hears the size of each write.
+fn write_admitted(
+    stdin: &mut ChildStdin,
+    bytes: &[u8],
+    budget: &RunBudget,
+    written: Option<&ReadHook>,
+) -> Result<(), WriteStop> {
+    let mut rest = bytes;
+    while !rest.is_empty() {
+        let chunk = &rest[..rest.len().min(WRITE_CHUNK)];
+        #[cfg(unix)]
+        let attempt = budget.admit(|| stdin.write(chunk));
+        #[cfg(not(unix))]
+        let attempt = budget.admit(|| ()).map(|()| stdin.write(chunk));
+        match attempt.map_err(WriteStop::Breach)? {
+            Ok(0) => return Err(WriteStop::Failed),
+            Ok(n) => {
+                if let Some(hook) = written {
+                    (hook.0)(n as u64);
+                }
+                rest = &rest[n..];
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            #[cfg(unix)]
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock => wait_writable(stdin),
+            Err(_) => return Err(WriteStop::Failed),
+        }
+    }
+    Ok(())
+}
+
+/// Wait up to [`WRITE_WAIT`] for room in the plugin's standard input.
+#[cfg(target_os = "linux")]
+fn wait_writable(stdin: &ChildStdin) {
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    let mut fds = [PollFd::new(stdin, PollFlags::OUT)];
+    let wait = Timespec {
+        tv_sec: 0,
+        tv_nsec: i64::from(WRITE_WAIT.subsec_nanos()),
+    };
+    // A failed poll only shortens the wait: the next write finds what changed.
+    let _ = poll(&mut fds, Some(&wait));
+}
+
+/// Wait before the next write to a full pipe. This build has no poll call, so the wait is a
+/// short sleep.
+#[cfg(all(unix, not(target_os = "linux")))]
+fn wait_writable(_stdin: &ChildStdin) {
+    thread::sleep(Duration::from_millis(1));
+}
+
 #[expect(
     clippy::too_many_lines,
     reason = "the catalog calls take more lines than the former literals; the body is unchanged"
@@ -2335,6 +2432,16 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
             teardown: group.teardown(),
         });
     };
+    // Each write to the plugin is admitted by the run budget under its lock, so the write must
+    // return at once rather than wait for the plugin to read.
+    #[cfg(unix)]
+    if let Err(e) = set_nonblocking(&stdin) {
+        group.finish(leader, || {});
+        return Err(StartError {
+            error: PluginError::SpawnFailed(messages::named(&spec.name, &e.to_string())),
+            teardown: group.teardown(),
+        });
+    }
     let (frames_tx, frames_rx) = bounded::<Outgoing>(2 * cfg.max_in_flight + 4);
     let (stderr_done_tx, stderr_done) = bounded::<()>(0);
     let (reader_done_tx, reader_done) = bounded::<()>(0);
@@ -2388,28 +2495,40 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         cfg.timeouts.stalled_frame,
     );
     let writer = Arc::clone(&shared);
+    #[cfg(any(test, feature = "test-support"))]
+    let hooks = (cfg.write_hook.clone(), cfg.written_hook.clone());
     thread::spawn(move || {
         let mut stdin = stdin;
         // Each frame goes once the writer writes it. A binary frame first gives its reservation
         // back and tells its caller.
         for frame in &frames_rx {
-            // A frame queued before a breach of the whole-run budget is not written after it.
-            if let Some(m) = writer.budget.breach() {
-                writer.fail(PluginError::ProtocolViolation(
-                    messages::named(&writer.name, &m).into(),
-                ));
-                break;
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(hook) = &hooks.0 {
+                (hook.0)((frame.header.len() + frame.body.len()) as u64);
             }
-            if stdin
-                .write_all(&frame.header)
-                .and_then(|()| stdin.write_all(&frame.body))
-                .and_then(|()| stdin.flush())
-                .is_err()
-            {
-                // The end is latched while the frame and its receipt still exist, so a caller
-                // that waits on the write finds that end, not a closed connection.
-                writer.on_write_failed();
-                break;
+            #[cfg(any(test, feature = "test-support"))]
+            let written = hooks.1.as_ref();
+            #[cfg(not(any(test, feature = "test-support")))]
+            let written = None;
+            let sent = write_admitted(&mut stdin, &frame.header, &writer.budget, written)
+                .and_then(|()| write_admitted(&mut stdin, &frame.body, &writer.budget, written));
+            match sent {
+                Ok(()) => {}
+                // A breach of the whole-run budget, by any plugin of the run, stops the frame
+                // at once: no byte goes after it, even of a frame that has started, and the
+                // plugin is ended, so it never holds a whole request sent after the breach.
+                Err(WriteStop::Breach(m)) => {
+                    writer.fail(PluginError::ProtocolViolation(
+                        messages::named(&writer.name, &m).into(),
+                    ));
+                    break;
+                }
+                Err(WriteStop::Failed) => {
+                    // The end is latched while the frame and its receipt still exist, so a
+                    // caller that waits on the write finds that end, not a closed connection.
+                    writer.on_write_failed();
+                    break;
+                }
             }
             if let Some(written) = frame.written {
                 written.finish();
