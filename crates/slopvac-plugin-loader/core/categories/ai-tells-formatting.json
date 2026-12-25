@@ -132,11 +132,11 @@
         },
         {
           "bad": "A **cache** holds **resolved** paths and **hashed** keys.",
-          "good": "A **cache** holds resolved paths and hashed keys."
+          "good": "A **cache** holds resolved paths and hashed keys. The loader fills it on the first run and reads it on every later run, so a second build skips the network. Delete the cache folder to force a fresh fetch, for example after you change the registry URL or the lockfile. The cache keeps no secrets, so users on one machine can share it."
         },
         {
           "bad": "**Warning:** this **deletes** all **data**.",
-          "good": "**Warning:** this deletes all data."
+          "good": "**Warning:** this deletes all data. The command removes the database, the uploaded files and the search index, and it does not ask again before it starts. Take a backup first and check that you can restore it on a second machine. Run the command only on a test system or on a system you plan to rebuild from scratch."
         }
       ]
     },

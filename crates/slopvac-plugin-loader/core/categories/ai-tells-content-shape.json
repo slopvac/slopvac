@@ -190,11 +190,11 @@
           "good": "The loader reads each nested config file."
         },
         {
-          "bad": "A fast, reliable, simple cache stores the recent, relevant results.",
+          "bad": "A fast, reliable, scalable cache server stores the recent, valuable results.",
           "good": "The cache stores the 50 most recent results."
         },
         {
-          "bad": "The new, improved dashboard shows useful, actionable, real-time insights.",
+          "bad": "The new, improved dashboard shows meaningful, actionable, real-time monitoring insights.",
           "good": "The dashboard shows error counts per minute."
         }
       ]

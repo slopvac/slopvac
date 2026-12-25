@@ -410,8 +410,12 @@
             "good": "After the backup finishes, run the job."
           },
           {
-            "bad": "You must not merge until you rerun the tests.",
-            "good": "Rerun the tests, then merge."
+            "bad": "The API cannot respond until you send a token.",
+            "good": "The API responds after you send a token."
+          },
+          {
+            "bad": "The loader cannot start unless the lockfile exists.",
+            "good": "The loader starts when the lockfile exists."
           }
         ]
       }
@@ -5613,16 +5617,16 @@
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": [
           {
-            "bad": "A 120-word paragraph that walks through five config keys, one per sentence.",
-            "good": "A table with one row per key."
+            "bad": "The loader reads five config keys. The cache_dir key sets where the loader writes the index, the lockfile and the hash table. The timeout key sets how long the loader waits for the network, the disk or the registry before it stops. The retries key sets how often the loader tries the registry, the mirror and the fallback host. The log_level key takes error, warning, info or debug, and the default is warning. The offline key, which most users leave off, turns off the registry, the mirror and the update check, so the loader reads only what the cache already holds on the disk and never opens a socket, a pipe or a remote file.",
+            "good": "| Key | Sets |\n|---|---|\n| cache_dir | Where the loader writes the index, the lockfile and the hash table |\n| timeout | How long the loader waits for the network, the disk or the registry |\n| retries | How often the loader tries the registry, the mirror and the fallback host |\n| log_level | One of error, warning, info or debug. The default is warning. |\n| offline | Turns off the registry, the mirror and the update check |"
           },
           {
-            "bad": "A 110-word paragraph that lists the nine steps of a release.",
-            "good": "A numbered list of the steps."
+            "bad": "A release takes nine steps. First you update the changelog, the version file and the lockfile on a release branch. Then you run the unit tests, the lint gate, the contract tests and the golden check on that branch. Once the tests pass, you build the Linux, macOS and Windows binaries and sign each of them with the release key that the maintainers hold. After that you upload the binaries, the checksums and the signatures to the draft release and check that the download links, the checksums and the install script work. Last you tag the commit, publish the release, update the Homebrew formula and post the notes to the forum, the chat and the mailing list.",
+            "good": "1. Update the changelog, the version file and the lockfile on a release branch.\n2. Run the unit tests and the lint gate.\n3. Run the contract tests.\n4. Run the golden check.\n5. Build and sign the Linux, macOS and Windows binaries.\n6. Upload the binaries, checksums and signatures to the draft release.\n7. Tag the commit.\n8. Publish the release and update the Homebrew formula.\n9. Post the notes to the forum, the chat and the mailing list."
           },
           {
-            "bad": "A 130-word paragraph that compares three storage engines on size, speed and cost.",
-            "good": "A table with one row per engine and one column per measure."
+            "bad": "We compared three storage engines on size, speed and cost. SQLite stores the test corpus in 40 MB, answers a lookup in 2 ms and costs nothing to run or host. Postgres stores the same corpus in 95 MB, answers in 4 ms, needs a server and costs about 30 dollars a month on the smallest plan. RocksDB stores it in 30 MB, answers in 1 ms, needs a native build and costs nothing, but it takes the most work to back up, restore and inspect. On size, speed and cost taken together across the whole test, RocksDB wins on the first two, while SQLite wins on cost and on the work it takes to run.",
+            "good": "| Engine | Size | Lookup | Cost per month |\n|---|---|---|---|\n| SQLite | 40 MB | 2 ms | none |\n| Postgres | 95 MB | 4 ms | about 30 dollars |\n| RocksDB | 30 MB | 1 ms | none |"
           }
         ]
       }
@@ -6027,11 +6031,11 @@
             "good": "The loader reads each nested config file."
           },
           {
-            "bad": "A fast, reliable, simple cache stores the recent, relevant results.",
+            "bad": "A fast, reliable, scalable cache server stores the recent, valuable results.",
             "good": "The cache stores the 50 most recent results."
           },
           {
-            "bad": "The new, improved dashboard shows useful, actionable, real-time insights.",
+            "bad": "The new, improved dashboard shows meaningful, actionable, real-time monitoring insights.",
             "good": "The dashboard shows error counts per minute."
           }
         ]
@@ -6434,11 +6438,11 @@
           },
           {
             "bad": "A **cache** holds **resolved** paths and **hashed** keys.",
-            "good": "A **cache** holds resolved paths and hashed keys."
+            "good": "A **cache** holds resolved paths and hashed keys. The loader fills it on the first run and reads it on every later run, so a second build skips the network. Delete the cache folder to force a fresh fetch, for example after you change the registry URL or the lockfile. The cache keeps no secrets, so users on one machine can share it."
           },
           {
             "bad": "**Warning:** this **deletes** all **data**.",
-            "good": "**Warning:** this deletes all data."
+            "good": "**Warning:** this deletes all data. The command removes the database, the uploaded files and the search index, and it does not ask again before it starts. Take a backup first and check that you can restore it on a second machine. Run the command only on a test system or on a system you plan to rebuild from scratch."
           }
         ]
       }

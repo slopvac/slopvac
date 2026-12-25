@@ -713,8 +713,12 @@
           "good": "After the backup finishes, run the job."
         },
         {
-          "bad": "You must not merge until you rerun the tests.",
-          "good": "Rerun the tests, then merge."
+          "bad": "The API cannot respond until you send a token.",
+          "good": "The API responds after you send a token."
+        },
+        {
+          "bad": "The loader cannot start unless the lockfile exists.",
+          "good": "The loader starts when the lockfile exists."
         }
       ],
       "fix": "Invert the sentence to state the requirement. A spec may state a constraint negatively on purpose.",

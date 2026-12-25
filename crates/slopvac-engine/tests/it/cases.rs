@@ -484,44 +484,11 @@ fn core_engine() -> Engine {
 /// Core rules whose cases or examples fail today, with the reason. Rule data belongs to the
 /// rule-accuracy epic (slopvac-8l4.6); this list is the work it has to clear. A rule that
 /// starts to pass must leave the list.
-const KNOWN_FAILURES: &[(&str, &str)] = &[
-    (
-        "core:ai-tells-content-shape.adjective-per-noun-spray",
-        "two of the owner's bad examples (rule 145) stay under the ratio",
-    ),
-    (
-        "core:ai-tells-formatting.bold-spray",
-        "two of the owner's rewrites (rule 157) keep one bold span, over the density in a short text",
-    ),
-    (
-        "core:prose-format.prose-block",
-        "the owner's examples (rule 130) describe a paragraph and do not quote one",
-    ),
-];
+const KNOWN_FAILURES: &[(&str, &str)] = &[];
 
 /// The checks of the known failures that fail, by rule and origin. Every other check of those
 /// rules must pass, so a new failure in a listed rule still fails the suite.
-const KNOWN_FAILING_CHECKS: &[(&str, Origin)] = &[
-    (
-        "core:ai-tells-content-shape.adjective-per-noun-spray",
-        Origin::ExampleBad(1),
-    ),
-    (
-        "core:ai-tells-content-shape.adjective-per-noun-spray",
-        Origin::ExampleBad(2),
-    ),
-    (
-        "core:ai-tells-formatting.bold-spray",
-        Origin::ExampleGood(2),
-    ),
-    (
-        "core:ai-tells-formatting.bold-spray",
-        Origin::ExampleGood(3),
-    ),
-    ("core:prose-format.prose-block", Origin::ExampleBad(0)),
-    ("core:prose-format.prose-block", Origin::ExampleBad(1)),
-    ("core:prose-format.prose-block", Origin::ExampleBad(2)),
-];
+const KNOWN_FAILING_CHECKS: &[(&str, Origin)] = &[];
 
 const VOCABULARY: &str = "vocabulary rule: no cases, and it needs a word blocklist to run";
 
