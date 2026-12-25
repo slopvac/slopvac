@@ -1366,6 +1366,7 @@
 "The Old Readme Described A Different Flag.",
 "The old README descrİbed a dİfferent flag.",
 "The 2.x docs saİd to pİn the versİon.",
+"- After each run of the workflow, they regenerate both files on every open release pull request that edits `plugins/terms`. They commit to its branch only the files that differ from the head or are missing from it.\n- A head that an earlier run on `main` already verified is skipped, so an unchanged release pull request is not rebuilt on every push.\n- A branch that moved after selection takes no commit, and the next run picks up the new head.\n- When a `trust-pin` job fails, read its log and run the workflow again with `gh workflow run release-please.yml`. A run retries only an open release pull request that the release app authored and that still edits `plugins/terms`.\n- If that run fails too, run `python3 scripts/generated.py --write --only terms-trust` on the release branch and push the two files.",
 "Probe: as mentioned earlier.",
 "Probe: as we will see.",
 "Probe: as noted earlier.",
