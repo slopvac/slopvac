@@ -69,7 +69,7 @@ fn tutorial_with_how_to_heading_fires_and_names_both_types() {
     assert_eq!(
         got.hints,
         vec![
-            "mixed content types: split the page so each page serves one reader need (tutorial, how-to)"
+            "mixed content types: the page mixes reader needs and serves none of them well. Split it so each page serves one need. (tutorial, how-to)"
         ]
     );
 }
