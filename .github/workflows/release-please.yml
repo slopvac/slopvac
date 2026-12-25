@@ -43,8 +43,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      # The release PR's branch, empty when this run opened or updated none.
-      pr-branch: ${{ fromJSON(steps.release.outputs.pr || '{}').headBranchName }}
+      # The release app's slug: its PRs are authored by `<slug>[bot]`.
+      app-slug: ${{ steps.app-token.outputs.app-slug }}
     steps:
       # No `if`: a missing variable or key fails the mint, and the job, instead of
       # degrading to GITHUB_TOKEN.
@@ -70,16 +70,132 @@ jobs:
           manifest-file: .release-please-manifest.json
 
   # A release bumps plugins/terms, which changes the trust pin the prose gate reads
-  # (.slopvac/ci-trust.txt, scripts/ci/terms_trust.py). Regenerate it on the release branch, so
-  # the release PR does not wait for a hand edit. The token reaches the checkout and the push
-  # only, never the build.
-  trust-pin:
+  # (.slopvac/ci-trust.txt, scripts/ci/terms_trust.py). Three jobs regenerate it on each release
+  # PR branch, so the release PR does not wait for a hand edit (scripts/ci/release_trust_pin.py):
+  #
+  # 1. trust-pin-select lists every open release PR of the app whose diff touches plugins/terms,
+  #    with its head SHA. It reads the live PR list, not the action's `pr` output, which names
+  #    only the first PR and is empty on a dispatch that changed nothing, so a later dispatch
+  #    repairs a PR whose earlier refresh failed.
+  # 2. trust-pin-build checks out each selected head SHA and regenerates both files. It runs the
+  #    branch's own scripts and cargo build, so it holds no environment, no secret and a
+  #    read-only token, and its only product is the two files, as an artifact.
+  # 3. trust-pin-publish runs trusted code from this workflow's commit in a fresh runner. It
+  #    validates the two files, refuses a PR whose head moved, and commits only those two files
+  #    through createCommitOnBranch with expectedHeadOid, so a branch that moved between the
+  #    check and the write takes nothing either.
+  trust-pin-select:
     needs: release-please
-    if: needs.release-please.outputs.pr-branch != ''
-    environment: release-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.select.outputs.prs }}
+    steps:
+      - name: Check out the workflow commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select the release PRs that edit plugins/terms
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BOT: ${{ needs.release-please.outputs.app-slug }}[bot]
+        run: |
+          prs="$(python3 scripts/ci/release_trust_pin.py select --repo "$REPO" --bot "$BOT")"
+          echo "prs=${prs}" >> "$GITHUB_OUTPUT"
+
+  trust-pin-build:
+    needs: trust-pin-select
+    if: needs.trust-pin-select.outputs.prs != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.trust-pin-select.outputs.prs) }}
     steps:
+      - name: Check out the selected head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.pr.sha }}
+          persist-credentials: false
+
+      - name: Verify the head SHA
+        env:
+          EXPECTED: ${{ matrix.pr.sha }}
+        run: |
+          head="$(git rev-parse HEAD)"
+          if [ "$head" != "$EXPECTED" ]; then
+            echo "::error::checked out ${head}, expected ${EXPECTED}"
+            exit 1
+          fi
+
+      - name: Install the Rust toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      - name: Fetch the crates
+        run: cargo fetch --locked
+
+      - name: Regenerate the trust pin
+        run: |
+          python3 scripts/ci/terms_trust.py
+          mkdir -p "$RUNNER_TEMP/trust-pin"
+          cp .slopvac/ci-trust.txt .slopvac/plugins.lock "$RUNNER_TEMP/trust-pin/"
+
+      - name: Upload the two pin files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trust-pin-${{ matrix.pr.number }}
+          path: ${{ runner.temp }}/trust-pin/
+          if-no-files-found: error
+          retention-days: 1
+
+  # Each leg publishes on its own: a failed build of one PR leaves no artifact for that leg
+  # alone, and its download fails.
+  trust-pin-publish:
+    needs: [release-please, trust-pin-select, trust-pin-build]
+    if: ${{ !cancelled() && needs.trust-pin-select.result == 'success' && needs.trust-pin-select.outputs.prs != '[]' }}
+    environment: release-app
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        pr: ${{ fromJSON(needs.trust-pin-select.outputs.prs) }}
+    steps:
+      - name: Check out the workflow commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the two pin files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trust-pin-${{ matrix.pr.number }}
+          path: ${{ runner.temp }}/trust-pin
+
+      - name: Validate the files and the live PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BOT: ${{ needs.release-please.outputs.app-slug }}[bot]
+          NUMBER: ${{ matrix.pr.number }}
+          BRANCH: ${{ matrix.pr.branch }}
+          SHA: ${{ matrix.pr.sha }}
+        run: |
+          python3 scripts/ci/release_trust_pin.py verify --repo "$REPO" --bot "$BOT" \
+            --number "$NUMBER" --branch "$BRANCH" --sha "$SHA" --dir "$RUNNER_TEMP/trust-pin"
+
       - name: Mint release-app token
         id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
@@ -89,36 +205,12 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
 
-      - name: Check out the release branch
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release-please.outputs.pr-branch }}
-          token: ${{ steps.app-token.outputs.token }}
-          persist-credentials: false
-
-      - name: Install the Rust toolchain
-        run: bash scripts/ci/install-rust-toolchain.sh
-
-      - name: Fetch the crates
-        run: cargo fetch --locked
-
-      - name: Regenerate the trust pin
-        run: python3 scripts/ci/terms_trust.py
-
       - name: Commit the pin when it changed
         env:
-          TOKEN: ${{ steps.app-token.outputs.token }}
-          BRANCH: ${{ needs.release-please.outputs.pr-branch }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           REPO: ${{ github.repository }}
+          BRANCH: ${{ matrix.pr.branch }}
+          SHA: ${{ matrix.pr.sha }}
         run: |
-          if git diff --quiet -- .slopvac/ci-trust.txt .slopvac/plugins.lock; then
-            echo "The trust pin is current."
-            exit 0
-          fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .slopvac/ci-trust.txt .slopvac/plugins.lock
-          git commit -m "chore: regenerate the terms trust pin"
-          auth="$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          git -c "http.extraheader=Authorization: basic ${auth}" \
-            push "https://github.com/${REPO}.git" "HEAD:refs/heads/${BRANCH}"
+          python3 scripts/ci/release_trust_pin.py publish --repo "$REPO" \
+            --branch "$BRANCH" --sha "$SHA" --dir "$RUNNER_TEMP/trust-pin"
