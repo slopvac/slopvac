@@ -204,3 +204,33 @@ Open the vault, then select Save (under Settings (advanced), then close it).
 <!-- fires: tp, an unclosed parenthetical is not read whole -->
 <!-- matches: Open the vault, then -->
 Open the vault, then select Save (under Settings.
+
+<!-- silent: fp, and inside the second command's object is not a command boundary -->
+Open the vault, then copy the token and key.
+
+<!-- silent: fp, verb-shaped modifiers in a noun list are not commands -->
+Check the build, install, deploy, and rollback reports.
+
+<!-- silent: fp, capitalised button names in a list are options of one command -->
+Open the dialog, then select Save, Close, or Cancel.
+
+<!-- silent: fp, inline code holding a comma and then is one masked unit -->
+Set `wait, then retry`, then run the tool.
+
+<!-- silent: fp, the 2.x pattern stops at a colon, so neither version reports this list -->
+Perform these steps: edit the file, then save it and close the editor.
+
+<!-- silent: fp, a declarative sentence is not a procedural step -->
+The loader reads the file, then validates it.
+
+<!-- fires: tp, a second then is a boundary -->
+<!-- matches: Open the vault, then -->
+Open the vault, then click Save, then type a name.
+
+<!-- fires: tp, a third command that ends the clause with no object -->
+<!-- matches: Open the vault, then -->
+Open the vault, then check ownership and leave.
+
+<!-- fires: tp, a third command that ends the clause with no object -->
+<!-- matches: Open the vault, then -->
+Open the vault, then copy the token and return.
