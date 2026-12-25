@@ -108,7 +108,14 @@ The full order of layers, from the lowest, is: core defaults, styles, the genre 
 ## Use plugins
 
 `slopvac plugins add <id>` appends a `[[plugins]]` entry to `slopvac.toml`, locks the version in `.slopvac/plugins.lock` and installs the plugin. Slopvac loads a plugin only after you trust its content hash, so the install is two commands: `slopvac plugins add terms`, then `slopvac plugins trust terms`.
-The [Plugins page](../plugins/bundled/index.md) lists the first-party plugins and their install lines. A config takes `[[plugins]]` from itself and the configs it extends. The lock lives in the directory of each `slopvac.toml` that lists or extends a list, so run `slopvac plugins sync` in each of those directories. In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`.
+The [Plugins page](../plugins/bundled/index.md) lists the first-party plugins and their install lines. A config takes `[[plugins]]` from itself and the configs it extends. The lock lives in the directory of each `slopvac.toml`.
+
+Two cases decide which plugins a file gets:
+
+- A run that uses only data plugins loads the plugins of each file's own nearest config, with the lock in that config's directory. Run `slopvac plugins sync` in the directory of each `slopvac.toml` that lists or extends a list.
+- A run that routes a `[hooks]` entry or a `[formats]` mapping to a plugin hook, or selects a plugin reporter with `--format`, gives every file the plugins, hooks and formats of the root config, which is the config of the working directory. That holds below a nested config that does not extend the root config too: the plugins of the nested config do not apply, and syncing its lock does not change the run. The [contract](../contract/config.md) states this under plugin sets.
+
+In CI, name the hash in `SLOPVAC_TRUST` instead of running `plugins trust`.
 
 ## Check the result
 
