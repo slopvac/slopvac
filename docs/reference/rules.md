@@ -840,7 +840,7 @@ Add what the diagram cannot show
 - **Ships as.** off (suggestion when enabled)
 - **Scope.** prose
 - **What.** Flags text that names most of the labels in the diagram next to it.
-- **Why.** Text that walks through the labels repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.
+- **Why.** Text that only walks through the labels repeats what the diagram already shows, and the reader gets no reasons, limits or numbers.
 - **Fix.** If the text only walks through the diagram, say what the diagram cannot show instead: reasons, limits, numbers and failure modes. Text that already says them can stay.
 - **AI register signal.** `none` (unmeasured)
 
@@ -2072,7 +2072,7 @@ Write one instruction per sentence
 - **Ships as.** off (warning when enabled)
 - **Scope.** sentence
 - **Applies to.** procedural text
-- **What.** Flags a step that gives two instructions in one sentence.
+- **What.** Flags a step that gives more than one instruction in one sentence. The one exception is exactly two commands joined by a comma plus "then", as in "Open the dialog, then select Save."
 - **Why.** A step with two instructions lets the reader do one and miss the other, or do them in the wrong order.
 - **Fix.** Give each instruction its own sentence or step.
 - **Suppressible with.** `quotation`, `code-span`, `simultaneous-actions`. Any other reason is reported, not honoured.
