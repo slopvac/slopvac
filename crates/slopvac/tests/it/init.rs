@@ -370,6 +370,28 @@ fn a_setup_error_under_the_run_root_names_the_path_relative_to_it() {
     );
 }
 
+#[test]
+fn a_refusal_by_a_later_harness_leaves_the_config_and_every_steering_file_unwritten() {
+    let work = tempfile::tempdir().unwrap();
+    let broken = "<!-- slopvac:begin -->\n";
+    fs::write(work.path().join("AGENTS.md"), broken).unwrap();
+    slopvac(work.path())
+        .args(["init", "--harness", "claude", "--harness", "agents"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::starts_with("error["));
+    let mut names: Vec<_> = fs::read_dir(work.path())
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    names.sort();
+    assert_eq!(names, ["AGENTS.md"]);
+    assert_eq!(
+        fs::read_to_string(work.path().join("AGENTS.md")).unwrap(),
+        broken
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_setup_error_under_a_symlinked_run_root_is_not_reported_as_external() {

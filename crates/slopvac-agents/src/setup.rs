@@ -629,7 +629,12 @@ enum Unrequested {
     Keep,
 }
 
-fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
+/// The managed files `install` writes besides the steering file.
+type Writes<'a> = (Option<&'a PathBuf>, Option<&'a PathBuf>);
+
+/// Check every target of `install` without writing, and return the skill and agent paths it
+/// writes. A refusal here leaves every file unchanged.
+fn preflight_install(p: &Plan, unrequested: Unrequested) -> Result<Writes<'_>, AgentsError> {
     let project = &p.project;
     // An unrequested skill goes only when no other harness that shares it still uses it.
     let (skill, retained) = skill_split(p, unrequested)?;
@@ -637,8 +642,6 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
         .agent
         .as_ref()
         .filter(|_| p.agent_text.is_some() || unrequested == Unrequested::Remove);
-    // Check every target before writing any, so a refusal leaves every file unchanged. A write that
-    // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
     let mut all = vec![p.steering.as_path()];
     all.extend(skill.into_iter().chain(agent).map(PathBuf::as_path));
     distinct_destinations(project, &all)?;
@@ -649,6 +652,14 @@ fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
     for path in skill.into_iter().chain(agent) {
         managed::preflight(project, path)?;
     }
+    Ok((skill, agent))
+}
+
+fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
+    let project = &p.project;
+    // Check every target before writing any, so a refusal leaves every file unchanged. A write that
+    // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
+    let (skill, agent) = preflight_install(p, unrequested)?;
     let preamble = if p.harness.name == "kiro" && !project.exists(&p.steering)? {
         "---\ninclusion: always\n---"
     } else {
@@ -772,4 +783,17 @@ pub fn install_keeping_unrequested(opts: &Options) -> Result<Outcome, AgentsErro
         return Err(usage(AgentsPhrase::InstallFlags.as_static()));
     }
     install(&plan(opts)?, Unrequested::Keep)
+}
+
+/// Run every check [`install_keeping_unrequested`] makes before its first write, and write
+/// nothing. `slopvac init` runs it for every harness before it publishes any file, so a
+/// later harness's refusal leaves nothing behind.
+///
+/// # Errors
+/// As [`install_keeping_unrequested`], for the refusals that precede a write.
+pub fn preflight_keeping_unrequested(opts: &Options) -> Result<(), AgentsError> {
+    if opts.list || opts.remove || opts.check {
+        return Err(usage(AgentsPhrase::InstallFlags.as_static()));
+    }
+    preflight_install(&plan(opts)?, Unrequested::Keep).map(drop)
 }
