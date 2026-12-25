@@ -791,6 +791,38 @@ FIX_OVERRIDES = {
         "Substitute the short word.",
         "Use the short word.",
     ),
+    "prose-scope.code-change-prose-scope": (
+        "Revert unrelated prose changes; retain directly related stale-comment corrections and explicitly requested prose edits.",
+        "Revert unrelated prose changes. Keep corrections of stale comments about the changed behavior, and prose edits the user asked for.",
+    ),
+    "prose-scope.rejected-alternative": (
+        "Cut to the behaviour; move the decision to an ADR, a spec, or the commit that made it.",
+        "Cut to the behavior. Move the decision to a decision record, a spec, or the commit that made it.",
+    ),
+    "prose-scope.unrequested-reassurance": (
+        "Keep the positive statement alone, or delete the sentence -- a step that needs no setup has no setup step.",
+        "Keep the positive statement alone, or delete the sentence. If the reader has nothing to configure, leave configuration out of the page.",
+    ),
+    "prose-scope.epigram": (
+        "Delete it; the paragraph or table above already carried the content.",
+        "Delete it. The paragraph or table above already carried the content.",
+    ),
+    "ai-tells-register.hedged-symmetry": (
+        "Delete the invented counter-claim and state the position the evidence supports.",
+        "Delete the invented counter-claim and state the position the evidence supports. A real trade-off with a named cost stays.",
+    ),
+    "ai-tells-register.figurative-verb-verdict-core": (
+        "State the judgement as a claim, with the observation that supports it.",
+        "State the judgment as a claim, with the observation that supports it.",
+    ),
+    "ai-tells-register.figurative-verb-verdict-remainder": (
+        "Replace the metaphor with the observation and the judgement it supports.",
+        "Replace the metaphor with the observation and the judgment it supports.",
+    ),
+    "ai-tells-register.false-agency-remainder": (
+        "Name the human. Where no specific person fits, use \"you\" and put the reader in the seat.",
+        "Name the human. Where no specific person fits, use `you` and put the reader in the seat. A component that acts, such as a parser, stays.",
+    ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note
