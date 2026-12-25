@@ -1082,7 +1082,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "(?:\\b(?:does|did)\\s+not\\s+pin\\b(?!,)|(?<!^)(?<!\\n)(?<!^[-*+>]\\s)(?<![.!?:;,]\\s)(?<![.!?:;,])(?<!please\\s)(?<!then\\s)(?<!and\\s)(?<!also\\s)(?<!always\\s)(?<!but\\s)\\bdo\\s+not\\s+pin\\b|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+pinned\\b|\\boutside\\s+(?:the\\s+)?(?:scope|tooling|coverage|repository|contract|matrix|current\\s+run)\\b|\\bexcluded\\s+from\\s+this\\s+(?:review|scope|run|release)\\b|(?:(?<=^)|(?<=^[-*+>]\\s)|(?<=^\\*\\*)|(?<=^[-*+]\\s\\*\\*)|(?<=\\|)|(?<=\\|\\s)|(?<=\\|\\s\\*\\*)|(?<=\\|\\*\\*))(?:excluded|not\\s+included|out\\s+of\\s+scope)\\b(?!\\s*:\\s*$)(?=\\s*(?:[:|*—-]|$)|(?:\\s+[\\w-]+){1,6}\\s*:)|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+included\\b|\\brecorded\\s+elsewhere\\b)(?![^\\n.!?]*(?:\\b(?:must|shall|should)\\b|\\b(?:is|are|be)\\s+required\\b|[:;,]\\s*(?:(?:please|then|and|also|always|but)\\s+)*(?:do\\s+not|don't|never)\\b))",
+        "pattern": "(?:\\b(?:does|did)\\s+not\\s+pin\\b(?!,\\s*(?!(?:and|but|or|nor|yet|so|then|because|since|while|although|though|however|instead|thus|also|neither|either|which|who|the|a|an|it|its|this|that|these|those|we|they|you|he|she|i|our|their|there|for|as|if|when|unless|nothing|no)\\b)[a-z]+\\b)|(?<!^)(?<!\\n)(?<!^[-*+>]\\s)(?<![.!?:;,]\\s)(?<![.!?:;,])(?<!please\\s)(?<!then\\s)(?<!and\\s)(?<!also\\s)(?<!always\\s)(?<!but\\s)\\bdo\\s+not\\s+pin\\b|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+pinned\\b|\\boutside\\s+(?:the\\s+)?(?:scope|tooling|coverage|repository|contract|matrix|current\\s+run)\\b|\\bexcluded\\s+from\\s+this\\s+(?:review|scope|run|release)\\b|(?:(?<=^)|(?<=^[-*+>]\\s)|(?<=^\\*\\*)|(?<=^[-*+]\\s\\*\\*)|(?<=\\|)|(?<=\\|\\s)|(?<=\\|\\s\\*\\*)|(?<=\\|\\*\\*))(?:excluded|not\\s+included|out\\s+of\\s+scope)\\b(?!\\s*:\\s*$)(?=\\s*(?:[:|*—-]|$)|(?:\\s+[\\w-]+){1,6}\\s*:)|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+included\\b|\\brecorded\\s+elsewhere\\b)(?![^\\n.!?]*(?:\\b(?:must|shall|should)\\b|\\b(?:is|are|be)\\s+required\\b|[:;,]\\s*(?:(?:please|then|and|also|always|but)\\s+)*(?:do\\s+not|don't|never)\\b))",
         "ignore_case": true
       },
       "exceptions": [
@@ -1111,6 +1111,10 @@
         {
           "bad": "The key does not pin the signer.",
           "good": "A key that the trust store does not pin, gives `signature-invalid`."
+        },
+        {
+          "bad": "The project does not pin, and neither does the template.",
+          "good": "Pin the project and the template to one commit."
         },
         {
           "bad": "Out of scope: browser checks and visual polish.",
