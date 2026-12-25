@@ -175,7 +175,10 @@ pub struct Resolved {
 
 /// The effective `exclude` of a layer that sets it: the built-in entries, then its list.
 fn extend_built_in(listed: Json) -> Json {
-    let mut list: Vec<Json> = DEFAULT_EXCLUDE.iter().map(|p| json!(p)).collect();
+    let mut list: Vec<Json> = DEFAULT_EXCLUDE
+        .iter()
+        .map(|p| Json::String((*p).to_owned()))
+        .collect();
     if let Json::Array(own) = listed {
         list.extend(own);
     }
