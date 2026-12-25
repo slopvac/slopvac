@@ -99,3 +99,23 @@ The image runs on macos-10.15 and later.
 
 <!-- silent: a lowercase id without a dotted child -->
 The record id is slopvac-8l4.
+
+<!-- silent: the commit that names a git object, not the history -->
+The commit that HEAD points to becomes the parent.
+
+<!-- fires: the commit that with a history verb -->
+<!-- matches: The commit that -->
+The commit that added the cache also set its size.
+
+<!-- silent: landed in a queue is not a release -->
+The first packet landed in the dead-letter queue.
+
+<!-- fires: landed in a branch -->
+<!-- matches: landed in -->
+The flag landed in main last week.
+
+<!-- silent: an architecture tag is not a tracker id -->
+Use the linux-x86.64 image.
+
+<!-- silent: an arm architecture tag is not a tracker id -->
+Use the linux-arm64.2 image.
