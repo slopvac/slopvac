@@ -87,5 +87,23 @@ The tables hold five reasons each.
 <!-- silent: fp, a count after a preposition or holds with no forecast after it -->
 Pair it with two steps of setup, then run it.
 
-<!-- silent: fp, a count after a preposition or holds with no forecast after it -->
+<!-- fires: known fp, a colon later in the same clause that opens no list -->
 Start with two steps and a config block for the CI job: done.
+
+<!-- fires: tp, a colon later in the same clause forecasts the list -->
+The guide opens with three steps to safely set up TLS: install, configure, verify.
+
+<!-- fires: tp, a colon later in the same clause forecasts the list -->
+The page holds two kinds of checks that every release needs: lint and test.
+
+<!-- fires: tp, below later in the same clause forecasts the list -->
+The tool ships with three types of output for each command below.
+
+<!-- silent: fp, a comma ends the clause before the colon -->
+Run it with two categories, then read the report: it is short.
+
+<!-- silent: fp, a sentence ends before the colon -->
+Start with two steps. Then: run it.
+
+<!-- silent: fp, a semicolon ends the clause before the colon -->
+The folder holds four types of fixture; each has a README: read it.

@@ -56,6 +56,24 @@ The notes cover the CLI and this release; the site covers the rest.
 <!-- silent: fp, this release or this version as a named object -->
 The tag names this release.
 
+<!-- silent: fp, this release or this version as the object of names -->
+The metadata names this version.
+
+<!-- silent: fp, this release or this version as the object of names -->
+The header names this version for the reader.
+
+<!-- silent: fp, this release or this version as the object of names -->
+It names this release, not the next one.
+
+<!-- fires: tp, names is a noun and this release is the subject of a clause -->
+The names this release uses are stable.
+
+<!-- fires: tp, names is a noun and this version is the subject of a clause -->
+Old names this version dropped still resolve.
+
+<!-- fires: tp, names is a noun and this release is the subject of a clause -->
+The field names this release adds are listed below.
+
 <!-- silent: fp, this release or this version as a named object -->
 Build the wheel and this version from the same commit.
 
