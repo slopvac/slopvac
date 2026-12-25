@@ -16698,7 +16698,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 23
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Open an SSH session and run -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16710,7 +16710,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 23
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Open an SSH session and run -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16722,7 +16722,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 25
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Show the user the target, then -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16734,7 +16734,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 25
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Show the user the target, then -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16746,7 +16746,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 1
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Open the client config, set the retry limit to five, set the backoff to two seconds, and then -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16758,7 +16758,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 5
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Delete the stale branch and then -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16770,7 +16770,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 9
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Edit the manifest and restart -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16782,7 +16782,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 1
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Open the client config, set the retry limit to five, set the backoff to two seconds, and then -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16794,7 +16794,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 5
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Delete the stale branch and then -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16806,7 +16806,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 9
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Edit the manifest and restart -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16818,7 +16818,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 43
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Delete the cache directory and start -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
@@ -16830,7 +16830,7 @@ kind = "changed"
 rule_id = "core:ste-procedural.multiple-instructions-per-sentence"
 line = 43
 column = 1
-reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix."
+reason = "Message text from the owner rule review 2026-12-24 (rule 54), by lead ruling 2026-12-24: the finding names what it matched, why that costs the reader, and the fix. The fix text offers the \", then\" join, by lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "owner rule review 2026-12-24 (rule 54)"
 modes = ["parity", "preserve"]
 set = { message = "step carries more than one instruction: Delete the cache directory and start -- the reader can miss one or swap the order. Give each instruction its own sentence, or join two in order with \", then\"." }
