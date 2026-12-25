@@ -96,3 +96,74 @@ fn a_plugin_cap_crossed_by_the_final_drain_makes_the_run_incomplete() {
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
     assert_eq!(run.report()["summary"]["passed"], false);
 }
+
+/// Holds the file descriptors that one client of the Unix socket `argv[1]` passes, until its
+/// standard input closes. It prints `ready` once it listens.
+const HOLDER: &str = r#"
+import socket, sys
+srv = socket.socket(socket.AF_UNIX)
+srv.bind(sys.argv[1])
+srv.listen(1)
+print("ready", flush=True)
+conn, _ = srv.accept()
+_, fds, _, _ = socket.recv_fds(conn, 16, 2)
+conn.send(b"k")
+sys.stdin.read()
+"#;
+
+/// A process apart from the plugin's group that holds the pipes the plugin passes it.
+struct Holder(std::process::Child);
+
+impl Holder {
+    fn listen(socket: &std::path::Path) -> Self {
+        use std::io::BufRead as _;
+        use std::process::{Command, Stdio};
+        let mut child = Command::new(hooks_s4::python())
+            .args(["-c", HOLDER])
+            .arg(socket)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(child.stdout.as_mut().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        assert_eq!(line.trim(), "ready");
+        Self(child)
+    }
+}
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The plugin passes its output pipes at `shutdown` to a process outside its group, as a
+/// helper it handed them to would hold them, so the host's final drain cannot read them to the
+/// end: output past that point goes uncounted, and the run is incomplete.
+#[cfg(unix)]
+#[test]
+fn output_that_the_final_drain_cannot_finish_counting_makes_the_run_incomplete() {
+    let world = fixers(&["p1"]);
+    let dir = tempfile::Builder::new()
+        .prefix("svh")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let socket = dir.path().join("s");
+    let _holder = Holder::listen(&socket);
+    world.shutdown_hand_off("p1", &socket);
+
+    let run = world.fix("a.md", &[]);
+
+    assert_eq!(run.code(), Some(2), "{}", run.stderr());
+    assert_eq!(run.report()["summary"]["passed"], false);
+    assert!(
+        run.stderr().contains("plugin-protocol-violation")
+            && run.stderr().contains("not all of it was counted"),
+        "{}",
+        run.stderr()
+    );
+}

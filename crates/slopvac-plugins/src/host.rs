@@ -2124,6 +2124,18 @@ impl Shutdown {
             && self.status.is_some_and(|s| s.success())
             && self.teardown.is_complete()
     }
+
+    /// What the shutdown of the plugin `plugin` adds to the verdict of a run that counts the
+    /// plugin's output: the protocol violation that ended it, such as output past a cap that
+    /// the final drain read, or, when a reader outlasted the drain wait, that some of the
+    /// output went uncounted. `None` when the run counted all of it within the caps.
+    #[must_use]
+    pub fn run_failure(&self, plugin: &str) -> Option<String> {
+        self.violation.clone().or_else(|| {
+            self.accounting_incomplete
+                .then(|| messages::named(plugin, HostPhrase::DrainIncomplete.as_static()))
+        })
+    }
 }
 
 struct Slot<'a>(&'a Receiver<()>);

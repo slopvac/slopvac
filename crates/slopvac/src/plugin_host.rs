@@ -798,8 +798,9 @@ pub(crate) trait Hosted: Send {
     /// The code of the failure, such as `plugin-timeout` or `plugin-output-invalid`.
     fn fix(&self, hook: &str, doc: FindingsDocument) -> Result<Vec<FixEdit>, &'static str>;
 
-    /// The run is over, or the plugin is no longer used. The protocol violation that ended
-    /// the plugin during its shutdown, such as output past a cap that its final drain read.
+    /// The run is over, or the plugin is no longer used. What its shutdown adds to the run's
+    /// verdict: the protocol violation that ended the plugin during its shutdown, such as output
+    /// past a cap that its final drain read, or output that the drain could not finish counting.
     fn shutdown(self: Box<Self>) -> Option<String>;
 }
 
@@ -861,7 +862,8 @@ impl Hosted for Plugin {
     }
 
     fn shutdown(self: Box<Self>) -> Option<String> {
-        (*self).shutdown().violation
+        let name = self.name().to_owned();
+        (*self).shutdown().run_failure(&name)
     }
 }
 

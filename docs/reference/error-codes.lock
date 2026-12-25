@@ -1526,6 +1526,7 @@ plugins-host-closed text
 plugins-host-complete-model-missing text
 plugins-host-cpu-limit text
 plugins-host-dropped text
+plugins-host-drain-incomplete text
 plugins-host-encode-message text
 plugins-host-feature-not-optional text
 plugins-host-feature-not-required text

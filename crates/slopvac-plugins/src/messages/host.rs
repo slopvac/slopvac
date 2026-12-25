@@ -881,6 +881,10 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-budget-exceeded")]
     #[text("whole-run budget exceeded")]
     BudgetExceeded,
+    /// A reader of the plugin's output was still running when the shutdown's drain wait ended.
+    #[code("plugins-host-drain-incomplete")]
+    #[text("its output was still being read when its shutdown ended, so not all of it was counted")]
+    DrainIncomplete,
     /// The standard output volume cap was reached.
     #[code("plugins-host-stdout-cap")]
     #[text("standard output volume cap reached")]

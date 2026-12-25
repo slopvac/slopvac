@@ -86,7 +86,7 @@ impl Plugin {
 }
 
 /// A Python 3 that runs with an empty environment, as a plugin child does.
-fn python() -> PathBuf {
+pub(crate) fn python() -> PathBuf {
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path)
         .map(|dir| dir.join("python3"))
@@ -358,6 +358,16 @@ impl World {
         fs::write(
             self.logs(plugin).join("script.json"),
             json!({ "hooks": {}, "shutdown_noise": n }).to_string(),
+        )
+        .unwrap();
+    }
+
+    /// Make the plugin pass its output pipes at `shutdown` to the process that listens on the
+    /// Unix socket `socket`, so the pipes outlast the plugin.
+    pub(crate) fn shutdown_hand_off(&self, plugin: &str, socket: &Path) {
+        fs::write(
+            self.logs(plugin).join("script.json"),
+            json!({ "hooks": {}, "shutdown_hand_off": socket }).to_string(),
         )
         .unwrap();
     }

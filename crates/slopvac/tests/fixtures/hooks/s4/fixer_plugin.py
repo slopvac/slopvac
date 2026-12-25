@@ -29,7 +29,9 @@ entry are:
 - "error": true answers every document with an error object and no edits.
 
 A top-level "shutdown_noise": n makes the plugin send n unsolicited notifications when it
-receives `shutdown`, before it answers, so the host's final drain reads them.
+receives `shutdown`, before it answers, so the host's final drain reads them. A top-level
+"shutdown_hand_off": path makes it pass its standard output and standard error, at `shutdown`,
+to the process that listens on the Unix socket at path, so the pipes stay open after it exits.
 """
 
 import json
@@ -200,6 +202,14 @@ while True:
     elif method == "shutdown":
         for _ in range(script().get("shutdown_noise", 0)):
             send({"jsonrpc": "2.0", "method": "noise", "params": {}})
+        hand_off = script().get("shutdown_hand_off")
+        if hand_off:
+            import socket
+
+            with socket.socket(socket.AF_UNIX) as s:
+                s.connect(hand_off)
+                socket.send_fds(s, [b"fds"], [1, 2])
+                s.recv(1)
         send({"jsonrpc": "2.0", "id": id_, "result": None})
     elif method == "exit":
         sys.exit(0)
