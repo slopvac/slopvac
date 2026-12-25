@@ -229,20 +229,20 @@ fn assert_base_label(app: &Path, want: &str) {
 
 /// A base in a repository nested below the root's repository is in another repository, so it
 /// is external, whether it is reached by a `..` path or by a link.
-#[test]
-fn a_base_in_a_nested_repository_is_external() {
-    let (_guard, app) = repository(true, false);
-    assert_base_label(&app, "<external>/base.toml");
-    let (_guard, app) = repository(true, true);
-    assert_base_label(&app, "<external>/link.toml");
+#[rstest::rstest]
+#[case::by_path(false, "<external>/base.toml")]
+#[case::by_link(true, "<external>/link.toml")]
+fn a_base_in_a_nested_repository_is_external(#[case] linked: bool, #[case] want: &str) {
+    let (_guard, app) = repository(true, linked);
+    assert_base_label(&app, want);
 }
 
 /// A base elsewhere in the root's repository shows relative to the root, in both reports,
 /// whether it is reached by a `..` path or by a link.
-#[test]
-fn a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root() {
-    let (_guard, app) = repository(false, false);
-    assert_base_label(&app, "../vendor/private/base.toml");
-    let (_guard, app) = repository(false, true);
+#[rstest::rstest]
+#[case::by_path(false)]
+#[case::by_link(true)]
+fn a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root(#[case] linked: bool) {
+    let (_guard, app) = repository(false, linked);
     assert_base_label(&app, "../vendor/private/base.toml");
 }
