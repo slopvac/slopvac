@@ -248,7 +248,7 @@ fn usage(message: impl Into<String>) -> AgentsError {
     AgentsError::usage(message)
 }
 
-struct Plan {
+pub(crate) struct Plan {
     project: Project,
     harness: Harness,
     steering: PathBuf,
@@ -261,7 +261,7 @@ struct Plan {
     reviewer_model_unset: bool,
 }
 
-type Paths = (PathBuf, Option<PathBuf>, Option<PathBuf>);
+pub(crate) type Paths = (PathBuf, Option<PathBuf>, Option<PathBuf>);
 
 fn paths(h: &Harness, project: &Project) -> Result<Paths, AgentsError> {
     Ok((h.steering_path(project)?, h.skill_path()?, h.agent_path()?))
@@ -317,6 +317,14 @@ fn list(project: &Project) -> Result<Outcome, AgentsError> {
 }
 
 fn plan(opts: &Options) -> Result<Plan, AgentsError> {
+    let harness = checked(opts)?;
+    let project = Project::open(&opts.root)?;
+    let paths = paths(&harness, &project)?;
+    Ok(plan_at(opts, harness, project, paths))
+}
+
+/// The harness `opts` names, after every option check that needs no file.
+pub(crate) fn checked(opts: &Options) -> Result<Harness, AgentsError> {
     let harness = chosen(opts)?;
     let name = harness.name;
     if opts.check && opts.remove {
@@ -345,14 +353,18 @@ fn plan(opts: &Options) -> Result<Plan, AgentsError> {
             })?;
         }
     }
+    Ok(harness)
+}
+
+/// The plan of `harness` (checked by [`checked`]) for `opts`, writing to `paths` in `project`.
+pub(crate) fn plan_at(opts: &Options, harness: Harness, project: Project, paths: Paths) -> Plan {
     // `inherit` leaves the choice to the harness, which is the same as no model.
     let model = opts
         .reviewer_model
         .as_deref()
         .filter(|m| *m != content::INHERIT);
-    let project = Project::open(&opts.root)?;
-    let (steering, skill, agent) = paths(&harness, &project)?;
-    Ok(Plan {
+    let (steering, skill, agent) = paths;
+    Plan {
         project,
         steering,
         skill,
@@ -365,7 +377,7 @@ fn plan(opts: &Options) -> Result<Plan, AgentsError> {
             .map(|fmt| content::reviewer_agent(fmt, model)),
         reviewer_model_unset: opts.agent && model.is_none(),
         harness,
-    })
+    }
 }
 
 /// The harness `opts` names, or the usage error for a missing or unknown one.
@@ -628,7 +640,7 @@ fn removal_row(project: &Project, path: &Path, changed: bool) -> (String, Builti
 
 /// Whether `install` removes managed files that this run did not ask for.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Unrequested {
+pub(crate) enum Unrequested {
     /// `setup` semantics: no skill or reviewer text means delete the managed file.
     Remove,
     /// `init` semantics: leave such files alone.
@@ -636,11 +648,11 @@ enum Unrequested {
 }
 
 /// The managed files `install` writes besides the steering file.
-type Writes<'a> = (Option<&'a PathBuf>, Option<&'a PathBuf>);
+pub(crate) type Writes<'a> = (Option<&'a PathBuf>, Option<&'a PathBuf>);
 
 /// Check every target of `install` without writing, and return the skill and agent paths it
 /// writes. A refusal here leaves every file unchanged.
-fn preflight_install(p: &Plan, unrequested: Unrequested) -> Result<Writes<'_>, AgentsError> {
+pub(crate) fn preflight_install(p: &Plan, unrequested: Unrequested) -> Result<Writes<'_>, AgentsError> {
     let project = &p.project;
     // An unrequested skill goes only when no other harness that shares it still uses it.
     let (skill, retained) = skill_split(p, unrequested)?;
@@ -661,7 +673,7 @@ fn preflight_install(p: &Plan, unrequested: Unrequested) -> Result<Writes<'_>, A
     Ok((skill, agent))
 }
 
-fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
+pub(crate) fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
     let project = &p.project;
     // Check every target before writing any, so a refusal leaves every file unchanged. A write that
     // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
@@ -789,36 +801,4 @@ pub fn install_keeping_unrequested(opts: &Options) -> Result<Outcome, AgentsErro
         return Err(usage(AgentsPhrase::InstallFlags.as_static()));
     }
     install(&plan(opts)?, Unrequested::Keep)
-}
-
-/// Run every check [`install_keeping_unrequested`] makes before its first write, and write
-/// nothing. Return the project-relative files the install writes or deletes, steering file
-/// first. `slopvac init` runs it for every harness and checks those files with its config
-/// path as one set before it publishes any file, so a refusal that the tree as it stands, or
-/// the layout of the planned files, predicts leaves nothing behind. A change by another
-/// writer after this check can still fail a later write, and the files written before it stay.
-///
-/// # Errors
-/// As [`install_keeping_unrequested`], for the refusals that precede a write.
-pub fn preflight_keeping_unrequested(opts: &Options) -> Result<Vec<PathBuf>, AgentsError> {
-    if opts.list || opts.remove || opts.check {
-        return Err(usage(AgentsPhrase::InstallFlags.as_static()));
-    }
-    if !opts.root.is_dir() {
-        // A project that does not exist yet holds nothing to refuse, and no override.
-        let h = chosen(opts)?;
-        let skill = h.skill_path()?.filter(|_| !opts.no_skill);
-        let agent = h.agent_path()?.filter(|_| opts.agent);
-        return Ok(std::iter::once(h.default_steering_path()?)
-            .chain(skill)
-            .chain(agent)
-            .collect());
-    }
-    let p = plan(opts)?;
-    let (skill, agent) = preflight_install(&p, Unrequested::Keep)?;
-    Ok(std::iter::once(&p.steering)
-        .chain(skill)
-        .chain(agent)
-        .cloned()
-        .collect())
 }

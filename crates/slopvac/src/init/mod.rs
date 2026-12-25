@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
-use slopvac_agents::{harness, setup};
+use slopvac_agents::{harness, init_plan, setup};
 
 use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
@@ -126,111 +126,70 @@ fn publish_with(
     }
 }
 
-/// Check every harness of `harnesses` before the config (`config`, spelled `path` by the
-/// user) or any steering file is written, and check the config with every file the
-/// harnesses write as one set, so a refusal that the tree or the layout of those files
-/// predicts
-/// leaves nothing behind. A project directory that does not exist yet holds nothing to
-/// refuse, and publishing creates it. What another writer changes after these checks can
-/// still fail a later write; the config and the files written before that failure stay, and
-/// nothing is rolled back.
-fn preflight(
+/// Plan every harness of `harnesses` next to the config (`config`, spelled `path` by the
+/// user) and check the config with every file the harnesses write as one set, resolved
+/// through links, before the config or any steering file is written. A refusal that the tree
+/// or the layout of those files predicts leaves nothing behind and is a usage error when the
+/// layout is at fault. A project directory that does not exist yet holds nothing to refuse,
+/// and publishing creates it. What another writer changes after these checks can still fail
+/// a later write; the config and the files written before that failure stay, and nothing is
+/// rolled back.
+fn planned(
     path: &Path,
-    config: &Path,
+    config: init_plan::Config<'_>,
     project: &Path,
     harnesses: &[setup::Options],
-) -> Result<(), CliError> {
-    let mut planned = Vec::new();
-    for opts in harnesses {
-        let files = setup::preflight_keeping_unrequested(opts)
-            .map_err(|err| crate::owners::agents_error(&err, project))?;
-        let name = opts.harness.as_deref().unwrap_or_default();
-        planned.extend(files.into_iter().map(|file| (name, file)));
-    }
-    let config = config.file_name().map_or_else(PathBuf::new, PathBuf::from);
-    let error = match layout_conflict(&config, &planned) {
-        None => return Ok(()),
-        Some(Conflict::Same { harness }) => InitText::ConfigIsHarnessFile {
-            path: shown(path),
-            harness: harness.to_owned(),
-        },
-        Some(Conflict::Under {
-            file,
-            harness,
-            inside,
-        }) => InitText::LayoutConflict {
-            path: if file == config {
-                shown(path)
-            } else {
-                shown(&project.join(file))
-            },
-            harness: harness.to_owned(),
-            target: shown(&project.join(inside)),
+) -> Result<init_plan::InitPlan, CliError> {
+    let shown_rel = |d: &init_plan::Destination| {
+        if d.role == init_plan::Role::Config {
+            return shown(path);
+        }
+        // Spelled next to the config as the user named it, without resolving a link on the
+        // way: the plan already did, and a dangling link has no physical path to show.
+        let rel = slopvac_sanitize::line(&d.path.display().to_string());
+        match path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            Some(parent) => format!("{}/{rel}", shown(parent)),
+            None => rel,
+        }
+    };
+    let error = match init_plan::plan(project, config, harnesses) {
+        Ok(plan) => return Ok(plan),
+        Err(init_plan::PlanError::Setup(err)) => {
+            return Err(crate::owners::agents_error(&err, project));
+        }
+        Err(init_plan::PlanError::Same { first, second }) => {
+            match (first.harness, second.harness) {
+                (None, Some(harness)) | (Some(harness), None) => InitText::ConfigIsHarnessFile {
+                    path: shown(path),
+                    harness: harness.to_owned(),
+                },
+                (first_harness, second_harness) => InitText::RoleConflict {
+                    path: shown_rel(&first),
+                    harness: first_harness.unwrap_or_default().to_owned(),
+                    role: role_word(first.role).to_owned(),
+                    other: shown_rel(&second),
+                    other_harness: second_harness.unwrap_or_default().to_owned(),
+                    other_role: role_word(second.role).to_owned(),
+                },
+            }
+        }
+        Err(init_plan::PlanError::Under { file, inside }) => InitText::LayoutConflict {
+            path: shown_rel(&file),
+            harness: inside.harness.unwrap_or_default().to_owned(),
+            target: shown_rel(&inside),
         },
     };
     Err(CliError::new("usage", text(&error)))
 }
 
-/// Two planned files that cannot both be written.
-#[derive(Debug, PartialEq, Eq)]
-enum Conflict<'a> {
-    /// The config is a file that `harness` writes.
-    Same { harness: &'a str },
-    /// `inside`, which `harness` writes, lies under `file`, which ends as a regular file.
-    Under {
-        file: &'a Path,
-        harness: &'a str,
-        inside: &'a Path,
-    },
-}
-
-/// The components of `path`, lowercased, so that the comparison holds on a filesystem that
-/// folds case too. On one that does not, two names that differ only in case are refused as
-/// well, which errs on the side of writing nothing.
-fn folded(path: &Path) -> Vec<String> {
-    path.components()
-        .map(|c| c.as_os_str().to_string_lossy().to_lowercase())
-        .collect()
-}
-
-/// The first conflict among the planned files: the config (`config`, relative to the
-/// project) and every harness file (`planned`). Every one of them ends as a regular file, so
-/// none can be a directory that another one needs, and the config cannot be a harness file.
-/// Two harnesses may share a file, such as `AGENTS.md` or a skill.
-fn layout_conflict<'a>(
-    config: &'a Path,
-    planned: &'a [(&'a str, PathBuf)],
-) -> Option<Conflict<'a>> {
-    let keys: Vec<_> = planned.iter().map(|(_, f)| folded(f)).collect();
-    let config_key = folded(config);
-    if !config_key.is_empty()
-        && let Some(i) = keys.iter().position(|k| *k == config_key)
-    {
-        return Some(Conflict::Same {
-            harness: planned[i].0,
-        });
+/// How a refusal names what a harness file is for.
+fn role_word(role: init_plan::Role) -> &'static str {
+    match role {
+        init_plan::Role::Config => "config",
+        init_plan::Role::Steering => "steering file",
+        init_plan::Role::Skill => "skill",
+        init_plan::Role::Agent => "agent file",
     }
-    let files = std::iter::once((config, config_key))
-        .chain(
-            planned
-                .iter()
-                .map(|(_, f)| f.as_path())
-                .zip(keys.iter().cloned()),
-        )
-        .filter(|(_, key)| !key.is_empty());
-    for (file, key) in files {
-        if let Some(i) = keys
-            .iter()
-            .position(|other| other.len() > key.len() && other.starts_with(&key))
-        {
-            return Some(Conflict::Under {
-                file,
-                harness: planned[i].0,
-                inside: &planned[i].1,
-            });
-        }
-    }
-    None
 }
 
 /// Write one output line.
@@ -326,11 +285,19 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         agent: false,
         reviewer_model: None,
     };
-    if !skip_agents {
-        let planned: Vec<_> = chosen.iter().map(|name| options(name)).collect();
-        preflight(&path, &target.path, &project, &planned)?;
-    }
-    match publish(&target.path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {
+    let force = m.get_flag("force");
+    let plan = if skip_agents {
+        None
+    } else {
+        let requested: Vec<_> = chosen.iter().map(|name| options(name)).collect();
+        let name = target.path.file_name().map_or_else(PathBuf::new, PathBuf::from);
+        let config = init_plan::Config {
+            name: &name,
+            written: force || !target.path.exists(),
+        };
+        Some(planned(&path, config, &project, &requested)?)
+    };
+    match publish(&target.path, TEMPLATE, force).map_err(|e| io_error(&path, &e))? {
         Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
         Published::Kept => say(out, &text(&InitText::Kept { path: shown(&path) }))?,
     }
@@ -350,7 +317,7 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         let notice = slopvac_report::render_notice(&skipped.notice(&label));
         say(out, &notice)?;
     }
-    if !skip_agents {
+    if let Some(plan) = &plan {
         say(
             out,
             &text(&InitText::Harnesses {
@@ -358,8 +325,9 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             }),
         )?;
         let root = project.clone();
-        for name in &chosen {
-            let outcome = setup::install_keeping_unrequested(&options(name))
+        // The checked plan, not a new lookup: publishing the config must not change a target.
+        for harness in &plan.harnesses {
+            let outcome = init_plan::install(harness)
                 .map_err(|err| crate::owners::agents_error(&err, &root))?;
             for line in outcome.lines {
                 say(
@@ -446,49 +414,6 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["slopvac.toml"]);
-    }
-
-    fn planned(files: &[(&'static str, &str)]) -> Vec<(&'static str, PathBuf)> {
-        files.iter().map(|(h, f)| (*h, PathBuf::from(f))).collect()
-    }
-
-    #[test]
-    fn two_harnesses_may_share_a_file() {
-        let files = planned(&[
-            ("agents", "AGENTS.md"),
-            ("codex", "AGENTS.md"),
-            ("agents", ".agents/skills/slopvac-prose/SKILL.md"),
-            ("codex", ".agents/skills/slopvac-prose/SKILL.md"),
-        ]);
-        assert_eq!(layout_conflict(Path::new("slopvac.toml"), &files), None);
-    }
-
-    #[test]
-    fn a_config_that_a_harness_needs_as_a_directory_conflicts_in_any_case() {
-        let files = planned(&[("agents", "AGENTS.md"), ("omp", ".omp/AGENTS.md")]);
-        for config in [".omp", ".OMP"] {
-            assert_eq!(
-                layout_conflict(Path::new(config), &files),
-                Some(Conflict::Under {
-                    file: Path::new(config),
-                    harness: "omp",
-                    inside: Path::new(".omp/AGENTS.md"),
-                }),
-                "{config}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_config_that_is_a_harness_file_conflicts_in_any_case() {
-        let files = planned(&[("claude", "CLAUDE.md"), ("agents", "AGENTS.md")]);
-        for config in ["AGENTS.md", "agents.md"] {
-            assert_eq!(
-                layout_conflict(Path::new(config), &files),
-                Some(Conflict::Same { harness: "agents" }),
-                "{config}"
-            );
-        }
     }
 
     /// Every entry under `dir`, with `/` after a directory, so an empty directory or a
