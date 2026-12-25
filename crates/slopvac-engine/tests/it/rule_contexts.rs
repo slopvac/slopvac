@@ -341,6 +341,107 @@ fn the_appositive_message_keeps_a_negation_only_as_a_limit() {
 
 const ONE_INSTRUCTION: &str = "multiple-instructions-per-sentence";
 
+const HISTORY_NARRATION: &str = "core:docs-discipline.history-narration";
+
+/// `At first,` before current behaviour. Each sentence is present tense, so the error-severity
+/// rule must stay silent; a regular -ed form after a noun and a noun phrase longer than one
+/// word are ambiguous and stay silent too, even where the sentence is past tense.
+const AT_FIRST_PRESENT: &[&str] = &[
+    "At first, the loader reads cached responses.",
+    "At first, the cache keeps stale entries.",
+    "At first, the parser accepted values are empty.",
+    "At first, the client receives a challenge.",
+    "At first, the server sends a signed nonce.",
+    "At first, the cached response is stale.",
+    "At first, the failed job is retried.",
+    "At first, the closed issue is hidden.",
+    "At first, the named file is the config.",
+    "At first, a signed nonce is required.",
+    "At first, our parsed config is empty.",
+    "At first, this cached value is empty.",
+    "At first, the file named config is read.",
+    "At first, the old cached index file is stale.",
+    "At first, the rows skipped by the loader are logged.",
+    "At first, the importer stores parsed rows.",
+    "At first, the tool uses cached tokens.",
+    "At first, the builds run in parallel.",
+    "At first, the tests seed the database.",
+    "At first, the checks need a token.",
+    "At first, the users see an empty list.",
+    "At first, the queue holds queued jobs.",
+    "At first, the index lists added files.",
+    "At first, every request carries a signed header.",
+    "At first, the logs show skipped rows.",
+    "At first, the daemon watches changed paths.",
+    "At first, the project used by most teams looks empty.",
+    "At first, the team required for launch is small.",
+    "At first, the code we wrote is kept.",
+    "At first, the files people wrote are kept.",
+    "At first, the dashboard is empty.",
+    "At first, each worker reads its own queue.",
+    "At first, the shared cache is cold.",
+    "At first, the wrapped error hides the cause.",
+    "At first, the builder has no inputs.",
+    "At first, the team reviews each change.",
+    "At first, the maintainers triage new issues.",
+    "At first, we read the config.",
+    "At first, the option set by the flag wins.",
+    "At first, the editor shows staged changes.",
+    "At first, the cached response was stale.",
+    "At first, the loader skipped blank lines.",
+];
+
+/// `At first,` before a subject and a past-tense verb the matcher can name: a pronoun, an agent
+/// noun such as `the team`, or one word after a determiner before an irregular past form.
+const AT_FIRST_PAST: &[&str] = &[
+    "At first, we kept every row.",
+    "At first, the team shipped a stub.",
+    "At first, they used a flat file.",
+    "At first, it was a shell script.",
+    "At first, I wrote the parser by hand.",
+    "At first, he tried a lock file.",
+    "At first, she built the index in memory.",
+    "At first, the response was stale.",
+    "At first, the loader took every file.",
+    "At first, this was a single binary.",
+    "At first, the maintainers made every flag global.",
+    "At first, you needed a token for each call.",
+    "At first, our importer ran once a day.",
+    "At first, the rows were unsorted.",
+    "At first, we did no caching.",
+    "At first, the developers switched to events.",
+];
+
+/// `At first,` reports only a past tense it can identify from the subject and the verb after it,
+/// never a verb it finds by scanning into the object: every present-tense sentence is silent and
+/// every listed narration reports `At first`.
+#[test]
+fn at_first_reports_only_an_identified_past_tense() {
+    let engine = core_engine();
+    let matched = |sentence: &str| -> Vec<String> {
+        engine
+            .lint(&Input::markdown("a.md", &format!("{sentence}\n")))
+            .unwrap()
+            .findings
+            .iter()
+            .filter(|f| f.rule_id().as_str() == HISTORY_NARRATION)
+            .map(|f| f.matched_text().to_owned())
+            .collect()
+    };
+    let wrong_silent: Vec<(&str, Vec<String>)> = AT_FIRST_PRESENT
+        .iter()
+        .map(|s| (*s, matched(s)))
+        .filter(|(_, m)| !m.is_empty())
+        .collect();
+    let wrong_fires: Vec<(&str, Vec<String>)> = AT_FIRST_PAST
+        .iter()
+        .map(|s| (*s, matched(s)))
+        .filter(|(_, m)| m != &["At first"])
+        .collect();
+    assert_eq!(wrong_silent, Vec::<(&str, Vec<String>)>::new());
+    assert_eq!(wrong_fires, Vec::<(&str, Vec<String>)>::new());
+}
+
 /// An engine that runs only the shipped rule `ste-procedural.<rule>`.
 fn procedural_rule_engine(rule: &str) -> Engine {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
