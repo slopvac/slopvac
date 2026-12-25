@@ -8,7 +8,7 @@
 //! case runs through the real reader and through the committed schema.
 
 use schemars::{JsonSchema, Schema};
-use serde_json::json;
+use serde_json::Value;
 use slopvac_model::{
     ApiVersion, ExternalPluginId, PackId, SchemaVersion, absent_not_null, x_extensions,
 };
@@ -86,7 +86,7 @@ fn index_source(schema: &mut Schema) {
     // optional rest with no white space. A git source ends in `@` and a full commit hash.
     schema.insert(
         "pattern".into(),
-        json!(with_classes(
+        Value::from(with_classes(
             r"^((oci|https)://[^{WS}/?#@]+([/?#][^{WS}]*)?|git\+https://[^{WS}/?#@]+([/?#][^{WS}]*)?@[0-9a-f]{40})(?![\s\S])"
         )),
     );
@@ -99,7 +99,7 @@ fn lock_source(schema: &mut Schema) {
     // segment.
     schema.insert(
         "pattern".into(),
-        json!(with_classes(
+        Value::from(with_classes(
             r"^((oci|https)://(?=[^{WS}{UNSAFE}@])[^{WS}{UNSAFE}/?#@]*([/?#][^{WS}{UNSAFE}]*)?|git\+https://(?=[^{WS}{UNSAFE}@])[^{WS}{UNSAFE}/?#@]*([/?#][^{WS}{UNSAFE}]*)?@[0-9a-f]{40}|(?=[^{WS}/\\:])(?!([^/]*/)*\.\.(/|(?![\s\S])))[^\\:{UNSAFE}]*)(?![\s\S])"
         )),
     );

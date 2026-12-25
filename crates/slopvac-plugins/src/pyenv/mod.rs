@@ -79,7 +79,6 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use slopvac_sanitize::{line as esc, terminal};
 
 use lock::MAX_LOCK_BYTES;
@@ -95,7 +94,7 @@ use crate::extract::{
 use crate::messages::pyenv::{self as messages, PyenvPhrase, PyenvText};
 use crate::oci::Digest;
 use crate::redacted::ExternalPath;
-use crate::sign::canonical_json;
+use crate::sign::canonical_json_of;
 use listing::{
     Entry, WalkBounds, compare, digest_input, make_read_only, mtime_of, scan, sha256_file,
 };
@@ -464,6 +463,38 @@ struct InterpFile {
     sha256: String,
 }
 
+/// The canonical input of the interpreter identity. Keys sort in the canonical form, and a file
+/// serialises as `[path, size, sha256]`.
+#[derive(Serialize)]
+struct IdentityDoc<'a> {
+    files: Vec<IdentityFile<'a>>,
+    version: &'a str,
+    hexversion: u64,
+    implementation: &'a str,
+    cache_tag: Option<&'a str>,
+    platform: &'a str,
+    machine: &'a str,
+}
+
+/// One interpreter file in the identity: path, size and sha256, never a time.
+#[derive(Serialize)]
+struct IdentityFile<'a>(&'a str, u64, &'a str);
+
+/// The canonical input of the environment digest.
+#[derive(Serialize)]
+struct EnvironmentDoc<'a> {
+    lock: &'a str,
+    python: &'a str,
+    listing: Vec<listing::DigestRow<'a>>,
+}
+
+/// The canonical input of the store key.
+#[derive(Serialize)]
+struct KeyDoc<'a> {
+    tree: &'a str,
+    python: &'a str,
+}
+
 /// What the probe reported, plus the executable files.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -616,32 +647,31 @@ impl ManagedEnv {
     #[expect(clippy::expect_used, reason = "canonical JSON is UTF-8")]
     pub fn interpreter_identity(&self) -> String {
         let i = &self.record.interpreter;
-        let files: Vec<_> = i
-            .files
-            .iter()
-            .map(|f| json!([f.path, f.size, f.sha256]))
-            .collect();
-        let doc = json!({
-            "files": files,
-            "version": i.version,
-            "hexversion": i.hexversion,
-            "implementation": i.implementation,
-            "cache_tag": i.cache_tag,
-            "platform": i.platform,
-            "machine": i.machine,
-        });
-        String::from_utf8(canonical_json(&doc)).expect("canonical JSON is UTF-8")
+        let doc = IdentityDoc {
+            files: i
+                .files
+                .iter()
+                .map(|f| IdentityFile(&f.path, f.size, &f.sha256))
+                .collect(),
+            version: &i.version,
+            hexversion: i.hexversion,
+            implementation: &i.implementation,
+            cache_tag: i.cache_tag.as_deref(),
+            platform: &i.platform,
+            machine: &i.machine,
+        };
+        String::from_utf8(canonical_json_of(&doc)).expect("canonical JSON is UTF-8")
     }
 
     /// The digest of the lock, the interpreter request and the content
     /// listing of the environment, for the trust hash.
     #[must_use]
     pub fn environment_digest(&self) -> Digest {
-        Digest::of(&canonical_json(&json!({
-            "lock": self.record.lock,
-            "python": self.record.python,
-            "listing": digest_input(&self.record.entries),
-        })))
+        Digest::of(&canonical_json_of(&EnvironmentDoc {
+            lock: &self.record.lock,
+            python: &self.record.python,
+            listing: digest_input(&self.record.entries),
+        }))
     }
 
     /// The Y5 spawn check: metadata only, no hashing.
@@ -828,9 +858,10 @@ impl EnvStore {
     /// The store key of the environment for `tree` and an interpreter request.
     #[must_use]
     pub fn key(tree: &TreeHash, python: &str) -> String {
-        Digest::of(&canonical_json(
-            &json!({"tree": tree.as_str(), "python": python}),
-        ))
+        Digest::of(&canonical_json_of(&KeyDoc {
+            tree: tree.as_str(),
+            python,
+        }))
         .hex()
         .to_owned()
     }

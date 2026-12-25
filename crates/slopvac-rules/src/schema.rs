@@ -6,8 +6,8 @@
 
 use schemars::generate::Contract;
 use schemars::transform::{RecursiveTransform, Transform};
-use schemars::{JsonSchema, Schema, SchemaGenerator};
-use serde_json::{Value, json};
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde_json::Value;
 use slopvac_model::{absent_not_null, schema_settings};
 
 use crate::model::{Category, Rule, RuleFile};
@@ -60,7 +60,10 @@ pub(crate) fn property_names(schema: &mut Schema) {
         && schema.get("properties").is_none()
     {
         schema.remove("patternProperties");
-        schema.insert("propertyNames".into(), json!({ "pattern": pattern }));
+        schema.insert(
+            "propertyNames".into(),
+            Value::from(json_schema!({ "pattern": pattern })),
+        );
         schema.insert("additionalProperties".into(), values);
     }
 }
@@ -80,12 +83,15 @@ pub(crate) struct Kind(pub(crate) &'static str);
 impl Transform for Kind {
     fn transform(&mut self, schema: &mut Schema) {
         if let Some(Value::Object(properties)) = schema.get_mut("properties") {
-            properties.insert("kind".into(), json!({ "const": self.0 }));
+            properties.insert(
+                "kind".into(),
+                Value::from(json_schema!({ "const": self.0 })),
+            );
         }
         match schema.get_mut("required") {
             Some(Value::Array(required)) => required.insert(0, "kind".into()),
             _ => {
-                schema.insert("required".into(), json!(["kind"]));
+                schema.insert("required".into(), Value::from(["kind"]));
             }
         }
     }

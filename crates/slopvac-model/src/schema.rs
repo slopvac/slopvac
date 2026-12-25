@@ -7,8 +7,9 @@
 
 use schemars::Schema;
 use schemars::generate::{Contract, SchemaSettings};
+use schemars::json_schema;
 use schemars::transform::RecursiveTransform;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 /// Where the v3 schemas are published; each file's `$id` is this base plus its file name.
 /// It is `schema_base` of `docs/site.toml`, which the build script reads.
@@ -76,7 +77,10 @@ pub(crate) fn one_line_descriptions(schema: &mut Schema) {
 /// `x-` are allowed and ignored.
 pub fn x_extensions(schema: &mut Schema) {
     schema.insert("additionalProperties".into(), Value::Bool(false));
-    schema.insert("patternProperties".into(), json!({"^x-": true}));
+    schema.insert(
+        "patternProperties".into(),
+        Value::from(json_schema!({"^x-": true})),
+    );
 }
 
 /// A regular-expression alternation, with no anchors and no group around it, that matches the
@@ -155,7 +159,7 @@ pub fn absent_not_null(schema: &mut Schema) {
 /// `{"if": .., "then": ..}`: a conditional for an `allOf` list.
 #[must_use]
 pub fn if_then(condition: &Value, then: &Value) -> Value {
-    json!({"if": condition, "then": then})
+    Value::from(json_schema!({"if": condition, "then": then}))
 }
 
 /// `dependentRequired`: each key names the members that must come with it.
@@ -164,7 +168,7 @@ pub(crate) fn dependent_required(pairs: &[(&str, &[&str])]) -> Value {
     Value::Object(
         pairs
             .iter()
-            .map(|(key, with)| ((*key).to_owned(), json!(with)))
+            .map(|(key, with)| ((*key).to_owned(), Value::from(*with)))
             .collect::<Map<_, _>>(),
     )
 }
@@ -238,6 +242,7 @@ fn strip_string_type(schema: &mut Schema) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     /// `schema_base` of `docs/site.toml`, read with a TOML parser.
     fn configured_schema_base() -> String {

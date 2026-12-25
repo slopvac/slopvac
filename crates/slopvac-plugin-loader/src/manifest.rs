@@ -8,9 +8,9 @@ use std::fmt;
 use std::io::Read;
 
 use crate::messages::PackMessage;
-use schemars::{JsonSchema, Schema};
+use schemars::{JsonSchema, Schema, json_schema};
 use semver::{Version, VersionReq};
-use serde_json::{Value as Json, json};
+use serde_json::Value as Json;
 use slopvac_model::{ApiVersion, PackId, absent_not_null, if_then, number_at_most, x_extensions};
 use slopvac_plugins::sign::RESERVED_ID;
 use toml::{Table, Value};
@@ -198,7 +198,7 @@ fn version_req_pattern(schema: &mut Schema) {
 /// Point `schema` at the shared definition `target` and drop the shape that Rust derived.
 fn point_at(schema: &mut Schema, target: &str) {
     schema.remove("type");
-    schema.insert("$ref".into(), json!(target));
+    schema.insert("$ref".into(), Json::from(target));
 }
 
 fn plugin_id(schema: &mut Schema) {
@@ -416,18 +416,18 @@ const NATIVE_COMMAND: &str = r"^(?:[^/.][^/]*|\.[^/]+)(?:/(?:[^/.][^/]*|\.[^/]+)
 /// pass for an option, and absent unless the runtime is Python.
 fn python_request(schema: &mut Schema) {
     absent_not_null(schema);
-    schema.insert("$ref".into(), json!("#/$defs/VersionReq"));
+    schema.insert("$ref".into(), Json::from("#/$defs/VersionReq"));
     schema.remove("type");
-    schema.insert("maxLength".into(), json!(64));
-    schema.insert("pattern".into(), json!(NO_WHITESPACE));
+    schema.insert("maxLength".into(), Json::from(64));
+    schema.insert("pattern".into(), Json::from(NO_WHITESPACE));
 }
 
 /// An environment variable name, listed once.
 fn env_names(schema: &mut Schema) {
-    schema.insert("uniqueItems".into(), json!(true));
+    schema.insert("uniqueItems".into(), Json::from(true));
     schema.insert(
         "items".into(),
-        json!({"type": "string", "pattern": r"^[A-Z_][A-Z0-9_]*(?![\s\S])"}),
+        Json::from(json_schema!({"type": "string", "pattern": r"^[A-Z_][A-Z0-9_]*(?![\s\S])"})),
     );
 }
 
@@ -447,7 +447,7 @@ fn plugin_schema(schema: &mut Schema) {
         }
         properties.insert(
             "hooks".into(),
-            json!({
+            Json::from(json_schema!({
                 "type": "array",
                 "items": {
                     "$ref": format!("{protocol}HookDecl"),
@@ -470,27 +470,31 @@ fn plugin_schema(schema: &mut Schema) {
                         }
                     ]
                 }
-            }),
+            })),
         );
         properties.insert(
             "features".into(),
-            json!({
+            Json::from(json_schema!({
                 "type": "object",
                 "properties": {"required": true, "optional": true},
                 "patternProperties": {"^x-": {}},
                 "additionalProperties": false
-            }),
+            })),
         );
     }
     // The reference to `PluginDeclaration` already makes the value an object.
     schema.remove("type");
     schema.insert(
         "allOf".into(),
-        json!([{"$ref": format!("{protocol}PluginDeclaration")}]),
+        Json::from([Json::from(
+            json_schema!({"$ref": format!("{protocol}PluginDeclaration")}),
+        )]),
     );
-    schema.insert("required".into(), json!(["command"]));
-    let python = json!({"properties": {"runtime": {"const": "python"}}, "required": ["runtime"]});
-    let then = json!({
+    schema.insert("required".into(), Json::from(["command"]));
+    let python = Json::from(
+        json_schema!({"properties": {"runtime": {"const": "python"}}, "required": ["runtime"]}),
+    );
+    let then = Json::from(json_schema!({
         "properties": {
             "command": {
                 "description": "With runtime python, a script inside the plugin that the interpreter runs.",
@@ -499,20 +503,23 @@ fn plugin_schema(schema: &mut Schema) {
             }
         },
         "required": ["python"]
-    });
+    }));
     let mut conditional = if_then(&python, &then);
     // Any other runtime, an absent one included, is native.
-    conditional["else"] = json!({
+    conditional["else"] = Json::from(json_schema!({
         "properties": {"command": {"pattern": NATIVE_COMMAND}},
         "not": {"required": ["python"]}
-    });
+    }));
     if let Json::Object(map) = conditional {
         for (key, value) in map {
             schema.insert(key, value);
         }
     }
-    schema.insert("patternProperties".into(), json!({"^x-": {}}));
-    schema.insert("unevaluatedProperties".into(), json!(false));
+    schema.insert(
+        "patternProperties".into(),
+        Json::from(json_schema!({"^x-": {}})),
+    );
+    schema.insert("unevaluatedProperties".into(), Json::from(false));
 }
 
 /// How to run the code plugin, plus its pre-spawn declaration. The declaration fields (network,
@@ -592,17 +599,17 @@ fn manifest_schema(schema: &mut Schema) {
     if let Some(Json::Object(properties)) = schema.get_mut("properties") {
         properties.insert(
             "schema_version".into(),
-            json!({"$ref": "common.schema.json#/$defs/SchemaVersion"}),
+            Json::from(json_schema!({"$ref": "common.schema.json#/$defs/SchemaVersion"})),
         );
     }
     schema.insert(
         "required".into(),
-        json!(["schema_version", "id", "version", "slopvac_api", "kind"]),
+        Json::from(["schema_version", "id", "version", "slopvac_api", "kind"]),
     );
-    let code = json!({"properties": {"kind": {"const": "code"}}});
-    let mut conditional = if_then(&code, &json!({"required": ["plugin"]}));
-    conditional["else"] = json!({"not": {"required": ["plugin"]}});
-    schema.insert("allOf".into(), json!([conditional]));
+    let code = Json::from(json_schema!({"properties": {"kind": {"const": "code"}}}));
+    let mut conditional = if_then(&code, &Json::from(json_schema!({"required": ["plugin"]})));
+    conditional["else"] = Json::from(json_schema!({"not": {"required": ["plugin"]}}));
+    schema.insert("allOf".into(), Json::from([conditional]));
 }
 
 /// A parsed `slopvac-plugin.toml`. The reader refuses a file over 262144 bytes (256 KiB). The

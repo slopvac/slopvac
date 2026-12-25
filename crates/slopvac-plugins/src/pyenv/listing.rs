@@ -308,14 +308,26 @@ pub(super) fn compare(recorded: &[Entry], now: &[Entry], full: bool) -> Result<(
     Ok(())
 }
 
+/// One listing entry as it goes into the trust hash: path, kind, size, executable bit, sha256
+/// and link target. It serialises as an array, and never carries a time.
+#[derive(Serialize)]
+pub(super) struct DigestRow<'a>(&'a str, Kind, u64, bool, Option<&'a str>, Option<&'a str>);
+
 /// The listing as it goes into the trust hash: content, never times.
-pub(super) fn digest_input(entries: &[Entry]) -> serde_json::Value {
-    serde_json::Value::Array(
-        entries
-            .iter()
-            .map(|e| serde_json::json!([e.path, e.kind, e.size, e.exec, e.sha256, e.target,]))
-            .collect(),
-    )
+pub(super) fn digest_input(entries: &[Entry]) -> Vec<DigestRow<'_>> {
+    entries
+        .iter()
+        .map(|e| {
+            DigestRow(
+                &e.path,
+                e.kind,
+                e.size,
+                e.exec,
+                e.sha256.as_deref(),
+                e.target.as_deref(),
+            )
+        })
+        .collect()
 }
 
 /// Make the listed entries below `root` read-only. `root` itself is left for

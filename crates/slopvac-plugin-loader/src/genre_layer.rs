@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 use slopvac_config::tree::{LineIndex, Node};
 use slopvac_config::{
     BUDGET_NONE, ConfigLayer, Setting, foreign_path_key, located_source, qualify_path,
@@ -129,7 +129,7 @@ fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setti
     if let Some(profile) = spec.profile {
         push(
             key(&["profile", "name"]),
-            json!(profile.as_str()),
+            Value::from(profile.as_str()),
             &["profile"],
         );
     }
@@ -138,34 +138,42 @@ fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setti
         let written = |dial: &'static str| ["categories", category.as_str(), dial];
         match dials {
             CategorySettings::Level(l) => {
-                push(at("severity"), json!(l.as_str()), &written("severity"));
+                push(
+                    at("severity"),
+                    Value::from(l.as_str()),
+                    &written("severity"),
+                );
             }
             CategorySettings::Table(t) => {
                 if let Some(l) = t.severity {
-                    push(at("severity"), json!(l.as_str()), &written("severity"));
+                    push(
+                        at("severity"),
+                        Value::from(l.as_str()),
+                        &written("severity"),
+                    );
                 }
                 if let Some(l) = t.minimum_severity {
                     push(
                         at("minimum_severity"),
-                        json!(l.as_str()),
+                        Value::from(l.as_str()),
                         &written("minimum_severity"),
                     );
                 }
                 match t.max_per_100_words {
                     Some(Budget::Limit(n)) => push(
                         at("max_per_100_words"),
-                        json!(n),
+                        Value::from(n),
                         &written("max_per_100_words"),
                     ),
                     Some(Budget::None(_)) => push(
                         at("max_per_100_words"),
-                        json!(BUDGET_NONE),
+                        Value::from(BUDGET_NONE),
                         &written("max_per_100_words"),
                     ),
                     None => {}
                 }
                 if let Some(w) = t.weight {
-                    push(at("weight"), json!(w), &written("weight"));
+                    push(at("weight"), Value::from(w), &written("weight"));
                 }
             }
         }
@@ -173,7 +181,7 @@ fn qualified_settings(pack: &PackId, file: &str, genre: &GenreFile) -> Vec<Setti
     for (rule, l) in &spec.rules {
         push(
             key(&["rules", rule]),
-            json!(l.as_str()),
+            Value::from(l.as_str()),
             &["rules", rule.as_str()],
         );
     }
@@ -204,7 +212,7 @@ mod tests {
             .iter()
             .find(|s| s.path.last().is_some_and(|k| k == "max_per_100_words"))
             .unwrap();
-        assert_eq!(budget.value, json!(BUDGET_NONE));
+        assert_eq!(budget.value, Value::from(BUDGET_NONE));
         assert!(matches!(
             serde_json::from_value::<Budget>(budget.value.clone()),
             Ok(Budget::None(_))

@@ -6,9 +6,9 @@
 
 use std::num::NonZeroUsize;
 
-use schemars::{JsonSchema, Schema};
+use schemars::{JsonSchema, Schema, json_schema};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::NoticeError;
 use crate::report::Count;
@@ -1284,8 +1284,8 @@ pub(crate) fn data_conditions() -> Value {
             .flat_map(|(codes, shape)| {
                 codes.iter().map(move |code| {
                     if_then(
-                        &json!({"properties": {"code": {"const": code}}, "required": ["code"]}),
-                        &json!({"properties": {"data": {"$ref": format!("#/$defs/{shape}")}}}),
+                        &Value::from(json_schema!({"properties": {"code": {"const": code}}, "required": ["code"]})),
+                        &Value::from(json_schema!({"properties": {"data": {"$ref": format!("#/$defs/{shape}")}}})),
                     )
                 })
             })

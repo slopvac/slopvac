@@ -5,12 +5,13 @@
 //! contract breach. The conditions only constrain the schema: the wire bytes do not change.
 
 use schemars::Schema;
-use serde_json::{Map, Value, json};
+use schemars::json_schema;
+use serde_json::{Map, Value};
 use slopvac_model::{ItemRole, if_then};
 
 /// `{"properties": {key: {"const": value}}, "required": [key]}`.
 fn is(key: &str, value: &Value) -> Value {
-    json!({"properties": {key: {"const": value}}, "required": [key]})
+    Value::from(json_schema!({"properties": {key: {"const": value}}, "required": [key]}))
 }
 
 /// One `not required` condition per member that must be absent. A `false` property schema says the
@@ -18,7 +19,7 @@ fn is(key: &str, value: &Value) -> Value {
 fn absent(keys: &[&str]) -> Value {
     Value::Array(
         keys.iter()
-            .map(|key| json!({"not": {"required": [key]}}))
+            .map(|key| Value::from(json_schema!({"not": {"required": [key]}})))
             .collect(),
     )
 }
@@ -41,22 +42,22 @@ pub(crate) fn claim(schema: &mut Schema) {
         schema,
         vec![
             if_then(
-                &is("change", &json!("changed")),
-                &json!({
+                &is("change", &Value::from("changed")),
+                &Value::from(json_schema!({
                     "required": ["original", "original_line"],
                     "properties": {"similarity": {"minimum": 0.35}},
-                }),
+                })),
             ),
             if_then(
-                &is("change", &json!("added")),
-                &json!({
+                &is("change", &Value::from("added")),
+                &Value::from(json_schema!({
                     "allOf": absent(&["original", "original_line"]),
                     "properties": {
                     "similarity": {"const": 0},
                     "literals_removed": {"maxItems": 0},
                     "negations_original": {"const": 0},
                     "negation_changed": {"const": false},
-                }}),
+                }})),
             ),
         ],
     );
@@ -65,16 +66,20 @@ pub(crate) fn claim(schema: &mut Schema) {
 /// A dropped sentence that loses a literal, or that the revision covers below 0.6, is a fact
 /// candidate. The other direction depends on rounding at the edge, so the schema leaves it open.
 pub(crate) fn dropped(schema: &mut Schema) {
-    let candidate = json!({"properties": {"fact_candidate": {"const": true}}});
+    let candidate = Value::from(json_schema!({"properties": {"fact_candidate": {"const": true}}}));
     all_of(
         schema,
         vec![
             if_then(
-                &json!({"properties": {"lost_literals": {"minItems": 1}}, "required": ["lost_literals"]}),
+                &Value::from(
+                    json_schema!({"properties": {"lost_literals": {"minItems": 1}}, "required": ["lost_literals"]}),
+                ),
                 &candidate,
             ),
             if_then(
-                &json!({"properties": {"token_coverage": {"exclusiveMaximum": 0.6}}, "required": ["token_coverage"]}),
+                &Value::from(
+                    json_schema!({"properties": {"token_coverage": {"exclusiveMaximum": 0.6}}, "required": ["token_coverage"]}),
+                ),
                 &candidate,
             ),
         ],
@@ -93,15 +98,15 @@ pub(crate) fn payload_item(schema: &mut Schema) {
         schema,
         vec![
             if_then(
-                &is("role", &json!(ItemRole::Changed.as_str())),
-                &json!({"required": ["original"]}),
+                &is("role", &Value::from(ItemRole::Changed.as_str())),
+                &Value::from(json_schema!({"required": ["original"]})),
             ),
             if_then(
-                &json!({
+                &Value::from(json_schema!({
                     "properties": {"role": {"enum": others}},
                     "required": ["role"],
-                }),
-                &json!({"not": {"required": ["original"]}}),
+                })),
+                &Value::from(json_schema!({"not": {"required": ["original"]}})),
             ),
         ],
     );
@@ -114,25 +119,25 @@ pub(crate) fn payload(schema: &mut Schema) {
         schema,
         vec![
             if_then(
-                &is("kind", &json!("none")),
-                &json!({"properties": {"items": {"maxItems": 0}}}),
+                &is("kind", &Value::from("none")),
+                &Value::from(json_schema!({"properties": {"items": {"maxItems": 0}}})),
             ),
             if_then(
-                &is("kind", &json!("passages")),
-                &json!({"properties": {"items": {"items": {
+                &is("kind", &Value::from("passages")),
+                &Value::from(json_schema!({"properties": {"items": {"items": {
                     "properties": {"role": {"enum": passages}},
-                }}}}),
+                }}}})),
             ),
             if_then(
-                &is("kind", &json!("document")),
-                &json!({"properties": {"items": {
+                &is("kind", &Value::from("document")),
+                &Value::from(json_schema!({"properties": {"items": {
                     "minItems": 2,
                     "maxItems": 2,
                     "prefixItems": [
                         {"properties": {"role": {"const": ItemRole::OriginalDocument.as_str()}}},
                         {"properties": {"role": {"const": ItemRole::RevisedDocument.as_str()}}},
                     ],
-                }}}),
+                }}})),
             ),
         ],
     );
@@ -146,34 +151,34 @@ pub(crate) fn plan(schema: &mut Schema) {
         schema,
         vec![
             if_then(
-                &is("review_type", &json!("mechanical")),
-                &json!({"properties": {
+                &is("review_type", &Value::from("mechanical")),
+                &Value::from(json_schema!({"properties": {
                     "payload": {"properties": {"kind": {"const": "none"}}, "required": ["kind"]},
                     "uses_provider": {"const": false},
                     "notices": {"maxItems": 0},
-                }, "allOf": absent(&["author_model", "reviewer_model", "report"])}),
+                }, "allOf": absent(&["author_model", "reviewer_model", "report"])})),
             ),
             if_then(
-                &is("review_type", &json!("update")),
-                &json!({"properties": {
+                &is("review_type", &Value::from("update")),
+                &Value::from(json_schema!({"properties": {
                     "payload": {"properties": {"kind": {"const": "passages"}}, "required": ["kind"]},
                     "uses_provider": {"const": true},
-                }}),
+                }})),
             ),
             if_then(
-                &is("review_type", &json!("rewrite")),
-                &json!({"properties": {
+                &is("review_type", &Value::from("rewrite")),
+                &Value::from(json_schema!({"properties": {
                     "payload": {"properties": {"kind": {"const": "document"}}, "required": ["kind"]},
                     "uses_provider": {"const": true},
-                }}),
+                }})),
             ),
             if_then(
-                &is("reviewer_model_checked", &json!(true)),
-                &json!({"required": ["author_model", "reviewer_model"]}),
+                &is("reviewer_model_checked", &Value::from(true)),
+                &Value::from(json_schema!({"required": ["author_model", "reviewer_model"]})),
             ),
             if_then(
-                &is("uses_provider", &json!(false)),
-                &json!({"allOf": absent(&["request"])}),
+                &is("uses_provider", &Value::from(false)),
+                &Value::from(json_schema!({"allOf": absent(&["request"])})),
             ),
         ],
     );

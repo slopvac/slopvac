@@ -44,7 +44,6 @@ use std::io::{self, Read};
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use thiserror::Error;
 
 use crate::error::scrub_io as scrubbed;
@@ -60,7 +59,7 @@ use crate::redacted::ExternalPath;
 use crate::revoke::{RevocationError, RevocationList, RevocationNotice, Revocations};
 use crate::run_copy::{Cause, CopyFailure, RUN_DIR, RunCopy, resolve_run_dir};
 use crate::sign::{
-    PinScope, PublicKey, RotationCause, RotationProof, SignError, canonical_json,
+    PinScope, PublicKey, RotationCause, RotationProof, SignError, canonical_json_of,
     is_reserved_namespace, verify_rotation,
 };
 
@@ -402,6 +401,33 @@ pub struct TrustInputs<'a> {
     pub environment: Option<&'a str>,
 }
 
+/// The canonical input of a code plugin's trust hash. The keys sort in the canonical form.
+#[derive(Serialize)]
+struct TrustDoc<'a> {
+    v: u8,
+    name: &'a str,
+    tree: &'a str,
+    location: &'a str,
+    declaration: &'a PluginDeclaration,
+    program: &'a str,
+    args: &'a [String],
+    env: Vec<[String; 2]>,
+    path: &'a str,
+    manifest: Option<&'a str>,
+    key: Option<&'a str>,
+    interpreter: Option<&'a str>,
+    environment: Option<&'a str>,
+}
+
+/// The canonical input of a data plugin's trust hash.
+#[derive(Serialize)]
+struct DataTrustDoc<'a> {
+    v: u8,
+    kind: &'a str,
+    name: &'a str,
+    tree: &'a str,
+}
+
 /// The trust hash of a plugin.
 ///
 /// The hash is the SHA-256 of the canonical JSON (keys sorted by byte, no white space) of one
@@ -439,22 +465,22 @@ pub fn trust_hash(i: &TrustInputs<'_>, key: &TrustKey) -> Digest {
         .map(|(k, v)| [k.clone(), key.commit_env(k, v)])
         .collect();
     env.sort_unstable();
-    let doc = json!({
-        "v": 3,
-        "name": i.name,
-        "tree": i.tree.as_str(),
-        "location": i.location,
-        "declaration": serde_json::to_value(i.declaration).expect("declaration serialises"),
-        "program": i.program,
-        "args": i.args,
-        "env": env,
-        "path": i.path_env,
-        "manifest": i.manifest_digest,
-        "key": i.key_fingerprint,
-        "interpreter": i.interpreter,
-        "environment": i.environment,
-    });
-    Digest::of(&canonical_json(&doc))
+    let doc = TrustDoc {
+        v: 3,
+        name: i.name,
+        tree: i.tree.as_str(),
+        location: i.location,
+        declaration: i.declaration,
+        program: i.program,
+        args: i.args,
+        env,
+        path: i.path_env,
+        manifest: i.manifest_digest,
+        key: i.key_fingerprint,
+        interpreter: i.interpreter,
+        environment: i.environment,
+    };
+    Digest::of(&canonical_json_of(&doc))
 }
 
 /// The trust hash of a data plugin: the SHA-256 of the canonical JSON of
@@ -463,13 +489,13 @@ pub fn trust_hash(i: &TrustInputs<'_>, key: &TrustKey) -> Digest {
 /// and the `kind` key keeps the hash apart from every code plugin's (plugins.md, section 5).
 #[must_use]
 pub fn data_trust_hash(name: &str, tree: &str) -> Digest {
-    let doc = json!({
-        "v": 3,
-        "kind": "data",
-        "name": name,
-        "tree": tree,
-    });
-    Digest::of(&canonical_json(&doc))
+    let doc = DataTrustDoc {
+        v: 3,
+        kind: "data",
+        name,
+        tree,
+    };
+    Digest::of(&canonical_json_of(&doc))
 }
 
 /// Where the data plugin `name` at the content hash `tree` stands: named in `env`

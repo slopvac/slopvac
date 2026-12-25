@@ -9,7 +9,7 @@
 
 use std::fmt::Write as _;
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const WIDTH: usize = 78;
 
@@ -175,11 +175,12 @@ fn string_example(key: &str, schema: &Value) -> String {
     let Some(pattern) = schema.get("pattern") else {
         return format!("\"<{key}>\"");
     };
-    let checker = jsonschema::validator_for(&json!({"pattern": pattern}))
-        .expect("the schema pattern compiles");
+    let checker =
+        jsonschema::validator_for(schemars::json_schema!({"pattern": pattern}).as_value())
+            .expect("the schema pattern compiles");
     let name = NAME_CANDIDATES
         .iter()
-        .find(|c| checker.is_valid(&json!(c)))
+        .find(|c| checker.is_valid(&Value::from(**c)))
         .unwrap_or_else(|| panic!("no example name fits the pattern of `{key}`"));
     format!("\"{name}\"")
 }

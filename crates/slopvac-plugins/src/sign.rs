@@ -506,6 +506,15 @@ pub fn canonical_json(v: &Value) -> Vec<u8> {
     out
 }
 
+/// Canonical JSON of a value that serialises: [`canonical_json`] of its [`Value`].
+///
+/// # Panics
+/// Never for a derived `Serialize` type without a map keyed by a non-string.
+#[must_use]
+pub fn canonical_json_of<T: Serialize + ?Sized>(v: &T) -> Vec<u8> {
+    canonical_json(&serde_json::to_value(v).expect("the value serialises"))
+}
+
 impl Statement {
     /// The canonical bytes that get signed.
     ///
