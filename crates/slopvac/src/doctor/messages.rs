@@ -322,17 +322,23 @@ pub(super) enum Doctor {
         /// The model, checked against the printable model pattern.
         model: String,
     },
-    /// A reviewer agent file whose model doctor does not print: none is set, or the value is not
-    /// a printable model name.
+    /// A reviewer agent file that sets no model.
     #[code("cli-doctor-line-reviewer-unset")]
-    #[text("reviewer {harness}: {path} ({state})")]
+    #[text("reviewer {harness}: {path} (no model)")]
     LineReviewerUnset {
         /// The harness name, a fixed value.
         harness: String,
         /// The file, already redacted by `path_for_log`.
         path: String,
-        /// `no model` or `model not shown`, fixed values.
-        state: String,
+    },
+    /// A reviewer agent file that sets a model whose value is not a printable model name.
+    #[code("cli-doctor-line-reviewer-hidden")]
+    #[text("reviewer {harness}: {path} (model not shown)")]
+    LineReviewerHidden {
+        /// The harness name, a fixed value.
+        harness: String,
+        /// The file, already redacted by `path_for_log`.
+        path: String,
     },
     /// A warning of the report.
     #[code("cli-doctor-line-warning")]

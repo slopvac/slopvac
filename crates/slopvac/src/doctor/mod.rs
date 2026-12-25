@@ -1450,11 +1450,8 @@ impl Report {
                     path,
                     model: model.clone(),
                 },
-                (None, set) => Doctor::LineReviewerUnset {
-                    harness,
-                    path,
-                    state: if set { "model not shown" } else { "no model" }.to_owned(),
-                },
+                (None, true) => Doctor::LineReviewerHidden { harness, path },
+                (None, false) => Doctor::LineReviewerUnset { harness, path },
             };
             push_line(out, &line);
         }
@@ -1885,6 +1882,79 @@ mod tests {
         assert_eq!(doc["revocations"]["status"], "invalid", "{doc}");
         assert_eq!(doc["directories"]["state"]["source"], "default", "{doc}");
         assert_eq!(doc["directories"]["state"]["exists"], true, "{doc}");
+    }
+
+    /// Reviewers with a printable model, a model doctor does not print and no model.
+    struct ThreeReviewers;
+
+    impl ReviewerProbe for ThreeReviewers {
+        fn reviewers(&self, _: &Path) -> Reviewers {
+            let line = |harness, model: Option<&str>| ReviewerLine {
+                harness,
+                path: PathBuf::from(format!(".{harness}/agents/slopvac-reviewer.md")),
+                model: model.map(str::to_owned),
+            };
+            Reviewers {
+                lines: vec![
+                    line("claude", Some("opus")),
+                    line("opencode", Some("bad model")),
+                    line("pi", None),
+                ],
+                unreadable: vec![],
+            }
+        }
+    }
+
+    /// Each reviewer state has its own registered line.
+    #[test]
+    fn each_reviewer_line_says_whether_its_model_is_shown_hidden_or_unset() {
+        let env = MapEnv::default();
+        let text = build(&Inputs {
+            env: &env,
+            cwd: Path::new("/nonexistent-cwd"),
+            offline_flag: false,
+            version: "3.0.0",
+            update: &Fixed(None),
+            config: &ConfigScan::default(),
+            dirs: &dirs::SharedDirs,
+            walk_limit: WALK_LIMIT,
+            plugin_load: &Loads,
+            routes: &NoRoutes,
+            reviewers: &ThreeReviewers,
+            revocation: &NoRevocations,
+        })
+        .to_text();
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|l| l.starts_with("reviewer "))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                "reviewer claude: .claude/agents/slopvac-reviewer.md (model opus)",
+                "reviewer opencode: .opencode/agents/slopvac-reviewer.md (model not shown)",
+                "reviewer pi: .pi/agents/slopvac-reviewer.md (no model)",
+            ]
+        );
+        // The state is in the registered template, not in a value passed to it.
+        let templates: Vec<(&str, &str)> = message_entries()
+            .iter()
+            .filter(|e| e.code.starts_with("cli-doctor-line-reviewer-"))
+            .map(|e| (e.code, e.template))
+            .collect();
+        assert_eq!(
+            templates,
+            [
+                (
+                    "cli-doctor-line-reviewer-unset",
+                    "reviewer {harness}: {path} (no model)"
+                ),
+                (
+                    "cli-doctor-line-reviewer-hidden",
+                    "reviewer {harness}: {path} (model not shown)"
+                ),
+            ]
+        );
     }
 
     /// A cache older than the build does not read as an up-to-date answer.

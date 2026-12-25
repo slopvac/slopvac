@@ -95,6 +95,7 @@ cli-doctor-line-plugins text
 cli-doctor-line-plugins-error text
 cli-doctor-line-problems text
 cli-doctor-line-reviewer text
+cli-doctor-line-reviewer-hidden text
 cli-doctor-line-reviewer-unset text
 cli-doctor-line-revocations text
 cli-doctor-line-revocations-error text
