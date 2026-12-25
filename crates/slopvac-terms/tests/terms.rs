@@ -402,10 +402,62 @@ fn whole_token_decides_path_and_handle_exclusion() {
 }
 
 #[test]
-fn hyphenated_prose_still_matches() {
-    let f = set().check_casing("a github-hosted repo", &[]);
-    assert_eq!(f.len(), 1);
-    assert_eq!(f[0].span, 2..8);
+fn a_term_inside_a_hyphenated_compound_is_not_a_whole_word() {
+    for text in [
+        "a github-hosted repo",
+        "run the upload-github step",
+        "a-github-b",
+    ] {
+        assert_eq!(found(text), [], "{text}");
+    }
+    // A hyphen that joins no word leaves the term a whole word.
+    let f = set().check_casing("see github - and github-", &[]);
+    assert_eq!(f.len(), 2);
+    assert_eq!(
+        found("Use github output."),
+        [("github".into(), "GitHub".into())]
+    );
+}
+
+/// A hyphen joins a compound only between two word characters. A term that ends or starts
+/// with punctuation, such as `C++` or `.NET`, stays a whole word next to a hyphen.
+#[test]
+fn a_hyphen_next_to_a_punctuation_edge_of_a_term_is_no_compound() {
+    let set = TermSet::new([term("C++"), term(".NET"), term("GitHub")]);
+    let found = |text: &str| -> Vec<(String, String)> {
+        set.check_casing(text, &[])
+            .into_iter()
+            .map(|f| (f.found, f.expected))
+            .collect()
+    };
+    assert_eq!(found("a c++-based tool"), [("c++".into(), "C++".into())]);
+    assert_eq!(found("an asp-.net app"), [(".net".into(), ".NET".into())]);
+    assert_eq!(found("a github-hosted repo"), []);
+    assert_eq!(
+        found("see github output"),
+        [("github".into(), "GitHub".into())]
+    );
+}
+
+/// A declared term that holds a hyphen is still one whole word: its wrong case with the same
+/// hyphen is flagged, and a compound that holds it is not. Lookup folds case only, so another
+/// separator, such as `Wi Fi`, is not the term.
+#[test]
+fn a_declared_hyphenated_term_is_a_whole_word() {
+    let set = TermSet::new([term("Wi-Fi")]);
+    let found = |text: &str| -> Vec<(String, String)> {
+        set.check_casing(text, &[])
+            .into_iter()
+            .map(|f| (f.found, f.expected))
+            .collect()
+    };
+    assert_eq!(
+        found("Turn on wi-fi now."),
+        [("wi-fi".into(), "Wi-Fi".into())]
+    );
+    assert_eq!(found("Turn on Wi-Fi now."), []);
+    assert_eq!(found("a wi-fi-only mode"), []);
+    assert_eq!(found("Turn on Wi Fi now."), []);
 }
 
 #[test]

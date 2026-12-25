@@ -1,0 +1,176 @@
+//! An `exclude` of an enclosing config reaches the files under a nested config, and the nested
+//! config cannot undo it (config.md, section 2, rule 8).
+
+use std::fs;
+use std::path::Path;
+
+use serde_json::Value;
+use snapbox::cmd::{Command, cargo_bin};
+
+/// The JSON report of `slopvac lint <target>` run in `dir`. The fixtures are clean, so the run
+/// must exit 0 with no warning or error notice: a failed config would otherwise leave a partial
+/// `documents` list that could still match.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn report(dir: &Path, target: &str) -> Value {
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir)
+        .args(["lint", target, "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let failures: Vec<&Value> = report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["level"] == "warning" || n["level"] == "error")
+        .collect();
+    assert!(failures.is_empty(), "{failures:?}");
+    report
+}
+
+/// The sorted paths of the documents that `report` linted.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn documents(report: &Value) -> Vec<String> {
+    let mut paths: Vec<String> = report["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["path"].as_str().unwrap().to_owned())
+        .collect();
+    paths.sort();
+    paths
+}
+
+/// The messages of the `input-excluded` notices of `report`.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn excluded_notices(report: &Value) -> Vec<String> {
+    report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["code"] == "input-excluded")
+        .map(|n| n["message"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn linted(dir: &Path) -> Vec<String> {
+    documents(&report(dir, "."))
+}
+
+/// A repository whose root config excludes `sub/**`, with `nested` as `sub/slopvac.toml`.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn project(nested: &str) -> tempfile::TempDir {
+    let guard = tempfile::tempdir().unwrap();
+    let root = guard.path();
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::create_dir(root.join("sub")).unwrap();
+    fs::write(
+        root.join("slopvac.toml"),
+        "schema_version = 3\nexclude = [\"sub/**\"]\n",
+    )
+    .unwrap();
+    fs::write(root.join("sub/slopvac.toml"), nested).unwrap();
+    fs::write(root.join("sub/e.md"), "# E\n\nText here.\n").unwrap();
+    fs::write(root.join("a.md"), "# A\n\nText here.\n").unwrap();
+    guard
+}
+
+/// Assert that `report`, of the named `shown`, linted nothing and names `sub/**` in its one
+/// `input-excluded` notice.
+fn assert_named_excluded(report: &Value, shown: &str) {
+    assert_eq!(documents(report), Vec::<String>::new());
+    let notices = excluded_notices(report);
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    assert!(notices[0].contains(shown), "{notices:?}");
+    assert!(notices[0].contains("`sub/**`"), "{notices:?}");
+}
+
+#[test]
+fn a_root_exclude_reaches_a_directory_with_its_own_config() {
+    let dir = project("schema_version = 3\n");
+    assert_eq!(linted(dir.path()), ["a.md"]);
+}
+
+#[test]
+fn a_nested_config_cannot_pull_back_what_the_root_excluded() {
+    let dir = project("schema_version = 3\nexclude = [\"!e.md\"]\n");
+    assert_eq!(linted(dir.path()), ["a.md"]);
+}
+
+/// A config between the root and a valid nested config that fails to load hides only its own
+/// `exclude`: the root's still reaches the nested config's files.
+#[test]
+fn a_root_exclude_reaches_past_a_malformed_config_between() {
+    let dir = project("schema_version = = 3\n");
+    let deep = dir.path().join("sub/deep");
+    fs::create_dir(&deep).unwrap();
+    fs::write(deep.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::write(deep.join("e.md"), "# E\n\nText here.\n").unwrap();
+    let named = report(dir.path(), "sub/deep/e.md");
+    assert_named_excluded(&named, "sub/deep/e.md");
+}
+
+/// A nested config linked from outside the repository has its root outside it, but its
+/// documents sit under the root config, whose `exclude` still drops them.
+#[cfg(unix)]
+#[test]
+fn a_root_exclude_reaches_a_nested_config_linked_from_outside() {
+    let dir = project("schema_version = 3\n");
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    let link = dir.path().join("sub/slopvac.toml");
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("slopvac.toml"), &link).unwrap();
+    assert_eq!(linted(dir.path()), ["a.md"]);
+    let named = report(dir.path(), "sub/e.md");
+    assert_named_excluded(&named, "sub/e.md");
+}
+
+/// `validate` skips the documents that lint excludes, through a nested config linked from
+/// outside the repository too: a front-matter error in an excluded document is not reported.
+#[cfg(unix)]
+#[test]
+fn validate_skips_a_root_excluded_document_under_a_linked_nested_config() {
+    let dir = project("schema_version = 3\n");
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    let link = dir.path().join("sub/slopvac.toml");
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("slopvac.toml"), &link).unwrap();
+    fs::write(
+        dir.path().join("sub/a.md"),
+        "---\nslopvac:\n  v: 3\n  genre: no-such-genre\n---\n# A\n",
+    )
+    .unwrap();
+    let out = Command::new(cargo_bin!("slopvac"))
+        .env("NO_COLOR", "1")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .current_dir(dir.path())
+        .args(["validate", "sub/a.md"])
+        .output()
+        .unwrap();
+    let errors: Vec<String> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .chain(String::from_utf8_lossy(&out.stderr).lines())
+        .filter(|l| l.starts_with("error["))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(errors, Vec::<String>::new());
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+}
+
+/// A named file whose nearest config fails to load, dropped by an exclusion above a valid
+/// config between, gets the same `input-excluded` notice as when its config loads.
+#[test]
+fn a_named_file_under_a_failed_config_gets_the_notice_of_the_root_exclude() {
+    let dir = project("schema_version = 3\n");
+    let deep = dir.path().join("sub/deep");
+    fs::create_dir(&deep).unwrap();
+    fs::write(deep.join("slopvac.toml"), "schema_version = = 3\n").unwrap();
+    fs::write(deep.join("e.md"), "# E\n\nText here.\n").unwrap();
+    let named = report(dir.path(), "sub/deep/e.md");
+    assert_named_excluded(&named, "sub/deep/e.md");
+}

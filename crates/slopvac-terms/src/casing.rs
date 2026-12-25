@@ -440,19 +440,36 @@ fn first_of_each<T, K: Eq + std::hash::Hash>(
         .collect()
 }
 
+/// Whether the text before `at` leaves the match a whole word. A hyphen between word
+/// characters is part of the word, so a match after `upload-` is inside a compound; a hyphen
+/// next to a match that starts with punctuation, as in `asp-.net`, joins nothing.
 fn left_ok(text: &str, at: usize) -> bool {
-    text[..at]
-        .chars()
-        .next_back()
-        .is_none_or(|c| !is_word(c) && !"/@.\\#$~".contains(c))
+    let mut before = text[..at].chars().rev();
+    match before.next() {
+        None => true,
+        Some('-') => {
+            !(before.next().is_some_and(is_word) && text[at..].chars().next().is_some_and(is_word))
+        }
+        Some(c) => !is_word(c) && !"/@.\\#$~".contains(c),
+    }
 }
 
+/// Whether the text after `at` leaves the match a whole word, as [`left_ok`] does for the
+/// text before it: a hyphen after a match that ends with punctuation, as in `c++-based`,
+/// joins nothing.
 fn right_ok(text: &str, at: usize) -> bool {
     let rest = strip_suffix_forms(text, at);
     let mut chars = rest.chars();
     match chars.next() {
         Some(c) if is_word(c) || "/@\\".contains(c) => false,
         Some('.') => !chars.next().is_some_and(is_word),
+        Some('-') => {
+            let joined_before = text[..text.len() - rest.len()]
+                .chars()
+                .next_back()
+                .is_some_and(is_word);
+            !(joined_before && chars.next().is_some_and(is_word))
+        }
         _ => true,
     }
 }
@@ -552,7 +569,8 @@ impl Token {
 
 /// The token facts of a text, read one token at a time. A match is rejected inside a path,
 /// URL, domain, e-mail or handle. The whole whitespace-delimited token decides, so
-/// `docs/my-github-repo` and `@my-github` are skipped while `github-hosted` still matches.
+/// `docs/my-github-repo` and `@my-github` are skipped, and so is `github-hosted`, where the
+/// hyphen joins the term to the word next to it.
 /// Leading opening punctuation and trailing closing punctuation are not part of the token.
 ///
 /// Nothing is read until a candidate asks. The starts come in order but the ends of one start's
@@ -1032,7 +1050,7 @@ mod tests {
     fn a_long_token_of_repeated_matches_is_checked_in_linear_work() {
         let set = TermSet::new([entry("GUID", false)]);
         let work = |n: usize| {
-            let text = vec!["GUID"; n].join("-");
+            let text = vec!["GUID"; n].join(",");
             super::TOKEN_WORK.with(|c| c.set(0));
             assert_eq!(set.exempt_spans(&text).len(), n);
             let exempt = super::TOKEN_WORK.with(Cell::get);

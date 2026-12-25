@@ -93,6 +93,8 @@ pub struct LoadedConfig {
     pub files: Vec<Arc<ConfigFile>>,
     dependencies: Vec<PathBuf>,
     exclude: Gitignore,
+    /// The `exclude` of each config that encloses this one, nearest first, with its root.
+    outer: Vec<(PathBuf, Gitignore)>,
 }
 
 impl LoadedConfig {
@@ -104,8 +106,10 @@ impl LoadedConfig {
         &self.dependencies
     }
     /// The label of each file, in the order of [`LoadedConfig::files`], as a report shows it:
-    /// relative to the root under it, else `<external>/<file name>` (policies.md, section
-    /// 1.7). Two files outside the root that share a name get `<external>/2/<file name>`,
+    /// relative to the root under it, with `..` for a file elsewhere in the same repository,
+    /// else `<external>/<file name>` (policies.md, section 1.7). The same repository is the
+    /// one whose nearest `.git` entry holds both the root and the file, so a nested repository
+    /// is external. Two external files that share a name get `<external>/2/<file name>`,
     /// `<external>/3/<file name>` and so on, so no two files share a label. The lint report
     /// and `--explain-config` both use these labels.
     #[must_use]
@@ -125,11 +129,20 @@ impl LoadedConfig {
                     return label.clone();
                 }
                 let lexical = self.root.join(&f.display);
-                // Classify the resolved path: a link inside the root to a file outside it is
-                // external.
+                // Classify the resolved path. A file in another repository is external, even
+                // below the root: a nested repository is another repository, however the
+                // config reaches it. A link inside the root to a file outside it is external
+                // unless that file is in the root's repository.
                 let shown = match &f.resolved {
-                    Some(real) if !real.starts_with(&self.root) => {
+                    Some(real) if repository_of(real) != self.repository_root() => {
                         slopvac_fs::display_external(&lexical)
+                    }
+                    Some(real) if !real.starts_with(&self.root) => {
+                        if self.repository_root().is_some() {
+                            relative_display(real, &self.root)
+                        } else {
+                            slopvac_fs::display_external(&lexical)
+                        }
                     }
                     _ => slopvac_fs::display_under_root(&lexical, &self.root),
                 };
@@ -146,6 +159,12 @@ impl LoadedConfig {
                 label
             })
             .collect()
+    }
+
+    /// The repository that holds the root: the nearest directory at or above it that has a
+    /// `.git` entry.
+    fn repository_root(&self) -> Option<&Path> {
+        repository_of(&self.root)
     }
 
     /// The label of the file whose `display` is given, from [`LoadedConfig::file_labels`].
@@ -215,20 +234,44 @@ impl LoadedConfig {
             files: Vec::new(),
             dependencies: Vec::new(),
             exclude: Gitignore::empty(),
+            outer: Vec::new(),
         }
     }
 
-    /// The `exclude` pattern, as the config states it, that puts `rel` outside the lint run, or
-    /// `None` when none does. A path outside the root is never excluded.
+    /// This config with the `exclude` of `enclosing` and of every config that encloses it, so
+    /// an exclusion of an outer config reaches the files under this one.
+    #[must_use]
+    pub fn with_enclosing(mut self, enclosing: &LoadedConfig) -> Self {
+        self.outer
+            .push((enclosing.root.clone(), enclosing.exclude.clone()));
+        self.outer.extend(enclosing.outer.iter().cloned());
+        self
+    }
+
+    /// The `exclude` pattern, as a config states it, that puts `rel` outside the lint run, or
+    /// `None` when none does. The config itself is asked first, then each enclosing config,
+    /// nearest first: an enclosing exclusion cannot be undone from below. This config never
+    /// excludes a path outside its root, but an enclosing config still matches it by its
+    /// absolute path: a nested config linked from outside the repository has its root there,
+    /// while its documents sit under the enclosing configs.
     #[must_use]
     pub fn excluded_by(&self, rel: &Path) -> Option<String> {
-        if !is_under_root(rel) {
-            return None;
-        }
-        match self.exclude.matched_path_or_any_parents(rel, false) {
-            ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
-            _ => None,
-        }
+        let hit = |matcher: &Gitignore, rel: &Path| {
+            if !is_under_root(rel) {
+                return None;
+            }
+            match matcher.matched_path_or_any_parents(rel, false) {
+                ignore::Match::Ignore(glob) => Some(glob.original().to_owned()),
+                _ => None,
+            }
+        };
+        hit(&self.exclude, rel).or_else(|| {
+            let absolute = self.root.join(rel);
+            self.outer.iter().find_map(|(root, matcher)| {
+                let inner = absolute.strip_prefix(root).ok()?;
+                hit(matcher, inner)
+            })
+        })
     }
 
     /// The directory of the project config, which its project files such as
@@ -239,15 +282,12 @@ impl LoadedConfig {
         (!self.files.is_empty()).then_some(self.root.as_path())
     }
 
-    /// Whether `rel`, a path relative to the project root, is outside the lint run. A path
-    /// outside the root is never excluded.
+    /// Whether `rel`, a path relative to the project root, is outside the lint run, by this
+    /// config's `exclude` or by that of an enclosing config, as [`LoadedConfig::excluded_by`]
+    /// decides it.
     #[must_use]
     pub fn is_excluded(&self, rel: &Path) -> bool {
-        is_under_root(rel)
-            && self
-                .exclude
-                .matched_path_or_any_parents(rel, false)
-                .is_ignore()
+        self.excluded_by(rel).is_some()
     }
 }
 
@@ -447,6 +487,7 @@ fn load_from(
             files,
             dependencies,
             exclude,
+            outer: Vec::new(),
         },
         reads,
     ))
@@ -500,6 +541,12 @@ fn same_component(a: Component<'_>, b: Component<'_>) -> bool {
         }
         (x, y) => x == y,
     }
+}
+
+/// The repository that holds `path`: the nearest directory at or above it that has a `.git`
+/// entry, as a directory or a file.
+fn repository_of(path: &Path) -> Option<&Path> {
+    path.ancestors().find(|d| d.join(".git").exists())
 }
 
 /// The path of `file` relative to `root`, with `..` for each directory it climbs out of.

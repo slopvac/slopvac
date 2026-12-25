@@ -152,8 +152,8 @@ matter and CLI flags, not only from config files.
 A directory that holds `.git` ends the walk up, so ordinarily a nested repository's documents use its
 own config or the core defaults, and the outer `exclude` does not reach them. The exceptions: a
 directory walk such as `slopvac lint .` still enters a nested repository, so choose targets whose
-walks do not reach it; `--config` skips discovery; and a nested config that fails to load can fall
-back to the enclosing `exclude`.
+walks do not reach it, and `--config` skips discovery. A config in a nested repository that fails
+to load gets no fallback from the outer `exclude`, so its failure is reported.
 
 Terms live in `.slopvac/terms.toml`. Each term needs only `term`. A term sets the spelling that the casing rule checks. A term with an uppercase letter or a space, such as `HPE Synergy`, also hides the lexical findings inside it. A product name then raises no jargon finding. A lowercase single word such as `seamless` hides no lexical finding, but `slopvac lint` stops flagging it under the spelling rule unless the term is `case_sensitive`.
 

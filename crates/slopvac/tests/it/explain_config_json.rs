@@ -554,6 +554,43 @@ fn explain_config_shows_an_extended_config_outside_the_root_as_external() {
     assert!(!text.contains("../"), "{doc}");
 }
 
+/// A config that `extends` a file elsewhere in the same repository shows it relative to the
+/// config root, with `..` (config.md, section 1.4.1).
+#[test]
+fn explain_config_shows_an_extended_config_in_the_same_repository_relative_to_the_root() {
+    let repo = tempfile::tempdir().expect("tempdir");
+    fs::create_dir(repo.path().join(".git")).expect("git dir");
+    let proj = repo.path().join("a").join("proj");
+    fs::create_dir_all(&proj).expect("proj");
+    fs::write(
+        repo.path().join("base.toml"),
+        "schema_version = 3\nlocale = \"en-GB\"\n",
+    )
+    .expect("write parent config");
+    fs::write(
+        proj.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"../../base.toml\"]\n",
+    )
+    .expect("write config");
+    fs::write(proj.join("a.md"), "# Title\n\nText.\n").expect("write document");
+    let doc = explained(&proj, &["a.md"]);
+    let input = only_input(&doc);
+    assert_eq!(
+        input["config_sources"],
+        json!([
+            {"layer": "core"},
+            {"layer": "extends", "file": "../../base.toml"},
+            {"layer": "project", "file": "slopvac.toml"},
+        ]),
+        "{doc}"
+    );
+    assert_eq!(
+        setting(input, "locale")["source"],
+        json!({"layer": "extends", "file": "../../base.toml", "line": 2, "column": 1}),
+        "{doc}"
+    );
+}
+
 /// A `slopvac.toml` above the working directory that cannot be read is found by the command
 /// preflight, which runs before any command. It stops `--explain-config` as it stops `lint`,
 /// and both print the lint report (config.md, section 2.2).

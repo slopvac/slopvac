@@ -527,6 +527,16 @@ not test(/^perf_budget::/) & not (
   (binary_id(slopvac::it) & test(=doctor::stored_trust_text_is_validated_before_it_is_printed)) |
   (binary_id(slopvac::it) & test(=explain_config_json::an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |
   (binary_id(slopvac::it) & (
+    test(=config_source_labels::a_base_in_a_nested_repository_is_external::case_1_by_path) |
+    test(=config_source_labels::a_base_in_a_nested_repository_is_external::case_2_by_link) |
+    test(=config_source_labels::a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root::case_1_by_path) |
+    test(=config_source_labels::a_base_elsewhere_in_the_same_repository_shows_relative_to_the_root::case_2_by_link) |
+    test(=config_source_labels::a_base_in_a_nested_repository_below_the_root_is_external::case_1_by_path) |
+    test(=config_source_labels::a_base_in_a_nested_repository_below_the_root_is_external::case_2_by_link) |
+    test(=enclosing_exclude::a_root_exclude_reaches_a_nested_config_linked_from_outside) |
+    test(=migrate_lint_sides::a_root_exclude_drops_a_document_under_a_nested_config_before_it_is_read)
+  )) |
+  (binary_id(slopvac::it) & (
     test(=format_shorthands::every_lint_shorthand_equals_its_format) |
     test(=format_shorthands::rules_explain_and_doctor_shorthands_equal_their_formats)
   )) |

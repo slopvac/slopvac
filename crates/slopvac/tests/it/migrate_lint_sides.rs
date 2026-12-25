@@ -100,6 +100,31 @@ fn an_excluded_document_is_linted_on_neither_side() -> Result<(), Box<dyn Error>
     Ok(())
 }
 
+/// An `exclude` of an enclosing config drops a document under a nested config on both sides
+/// before it is read, as lint drops it (config.md, section 2, rule 8): a front-matter error in
+/// it does not stop the comparison, and the 2.x config beside it still migrates and lints.
+#[test]
+fn a_root_exclude_drops_a_document_under_a_nested_config_before_it_is_read()
+-> Result<(), Box<dyn Error>> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    write(
+        root,
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"sub/**\"]\n",
+    )?;
+    write(root, "sub/slopvac.toml", "schema_version = 3\n")?;
+    write(
+        root,
+        "sub/a.md",
+        &format!("---\nslopvac:\n  v: 3\n  genre: no-such-genre\n---\n{HYPHEN}"),
+    )?;
+    write(root, "other/slopvac.toml", "profile = \"relaxed\"\n")?;
+    write(root, "other/doc.md", HYPHEN)?;
+    assert_eq!(sides(root, HYPHENS)?, (0, 1));
+    Ok(())
+}
+
 /// The findings of each of `rules` before and after the migration of `root`.
 fn count_both(root: &Path, rules: &[&str]) -> Result<Vec<(usize, usize)>, Box<dyn Error>> {
     let plan = plan(root, &RenameTable::bundled(), Options::default(), "")?;

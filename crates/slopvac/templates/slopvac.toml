@@ -27,9 +27,9 @@ schema_version = 3
 #   "**/.git/**",
 # ]
 
-# A built-in strictness tier, as a name or as a table that adds a severity
-# shift.
-profile = "normal"
+# The strictness tier of every file, as a name or as a table that adds a
+# severity shift; while it is unset, each file's genre selects its own tier.
+# profile = "normal"
 
 # Spelling target.
 # locale = "en-US"

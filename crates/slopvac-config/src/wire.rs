@@ -300,6 +300,8 @@ impl JsonSchema for RulesMap {
     reason = "schema only: the derive reads the fields and no code reads a value"
 )]
 pub(crate) struct Settings {
+    /// The strictness tier of every file, as a name or as a table that adds a severity shift;
+    /// while it is unset, each file's genre selects its own tier.
     profile: Option<Profile>,
     locale: Option<Locale>,
     thresholds: Option<Thresholds>,

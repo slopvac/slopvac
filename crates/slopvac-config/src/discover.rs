@@ -21,6 +21,8 @@ pub struct Discovery<'p> {
     presets: &'p dyn Presets,
     found: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
     loaded: Mutex<HashMap<PathBuf, Arc<LoadedConfig>>>,
+    /// The configs that discovery found, each with the `exclude` of its enclosing configs.
+    enclosed: Mutex<HashMap<PathBuf, Arc<LoadedConfig>>>,
     /// The loads that failed, by config path, so a rejected config and its `extends` chain are
     /// read once per run however many documents sit under it.
     failed: Mutex<HashMap<PathBuf, ConfigError>>,
@@ -40,6 +42,7 @@ impl<'p> Discovery<'p> {
             presets,
             found: Mutex::default(),
             loaded: Mutex::default(),
+            enclosed: Mutex::default(),
             failed: Mutex::default(),
             legacy: Mutex::default(),
             upgrade: UpgradeHelp::default(),
@@ -68,7 +71,62 @@ impl<'p> Discovery<'p> {
         let label = path
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        self.load_cached(path, &label).map(Some)
+        let config = self.load_cached(path.clone(), &label)?;
+        if let Some(wrapped) = lock(&self.enclosed).get(&path) {
+            return Ok(Some(Arc::clone(wrapped)));
+        }
+        // The `exclude` of every enclosing config reaches this config's files. An enclosing
+        // config that fails to load has no known `exclude`, so it adds none, and the configs
+        // above it still add theirs.
+        let outer = self.enclosing_chain(&path);
+        let wrapped = if outer.is_empty() {
+            config
+        } else {
+            let mut wrapped = config.as_ref().clone();
+            for enclosing in &outer {
+                wrapped = wrapped.with_enclosing(enclosing);
+            }
+            Arc::new(wrapped)
+        };
+        lock(&self.enclosed).insert(path, Arc::clone(&wrapped));
+        Ok(Some(wrapped))
+    }
+
+    /// The configs that enclose the config file at `nearest`, nearest first, each as loaded,
+    /// without the `exclude` of the configs above it. The walk goes up to the ceiling that the
+    /// walk to `nearest` ends at. A config that fails to load is left out and the walk goes on
+    /// above it; a 2.x config met on the way ends it.
+    fn enclosing_chain(&self, nearest: &Path) -> Vec<Arc<LoadedConfig>> {
+        let mut chain = Vec::new();
+        let mut current = nearest.to_path_buf();
+        while let Some(dir) = current.parent() {
+            if self.is_ceiling(dir) {
+                break;
+            }
+            let Some(Ok(Some(next))) = dir.parent().map(|outer| self.find(outer)) else {
+                break;
+            };
+            let label = next
+                .file_name()
+                .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            if let Ok(config) = self.load_cached(next.clone(), &label) {
+                chain.push(config);
+            }
+            current = next;
+        }
+        chain
+    }
+
+    /// The `exclude` pattern of a config that encloses the config file at `nearest` and covers
+    /// `document`, an absolute path, or `None` when none does. It decides the files of a
+    /// `nearest` that fails to load, whose own `exclude` is unknown: each config above it is
+    /// asked, nearest first, past any that fails to load too.
+    #[must_use]
+    pub fn enclosing_excluded_by(&self, nearest: &Path, document: &Path) -> Option<String> {
+        self.enclosing_chain(nearest).iter().find_map(|config| {
+            let rel = document.strip_prefix(&config.root).ok()?;
+            config.excluded_by(rel)
+        })
     }
 
     /// The path of the config that applies to files in `dir`, found as [`Discovery::nearest`]
@@ -77,19 +135,6 @@ impl<'p> Discovery<'p> {
         let dir = fs::canonicalize(dir)
             .map_err(|source| ConfigError::io(dir.display().to_string(), source))?;
         self.find(&dir)
-    }
-
-    /// The config that encloses the config file at `nearest`: the nearest config of the
-    /// directory above it, found by the walk that found `nearest`. `None` when the directory of
-    /// `nearest` is a ceiling, where that walk ends, so no lookup crosses it.
-    pub fn enclosing(&self, nearest: &Path) -> Result<Option<Arc<LoadedConfig>>, ConfigError> {
-        let Some(dir) = nearest.parent() else {
-            return Ok(None);
-        };
-        match dir.parent() {
-            Some(outer) if !self.is_ceiling(dir) => self.nearest(outer),
-            _ => Ok(None),
-        }
     }
 
     /// Whether the walk ends at `dir`, a canonical directory.

@@ -37,9 +37,9 @@ fn the_token_check_allocates_for_the_token_and_not_per_byte_of_text() {
     let set = TermSet::new([term("GUID")]);
     let with_none = "x".repeat(TEXT);
     let mut with_few = with_none.clone();
-    // Each match sits between hyphens, so it passes the boundary checks and `Token::scan`
+    // Each match sits between commas, so it passes the boundary checks and `Token::scan`
     // reads the long token. A match that touched a letter would never reach the token check.
-    let spots = [(0, "GUID-"), (TEXT / 2, "-GUID-"), (TEXT - 5, "-GUID")];
+    let spots = [(0, "GUID,"), (TEXT / 2, ",GUID,"), (TEXT - 5, ",GUID")];
     for (at, piece) in spots {
         with_few.replace_range(at..at + piece.len(), piece);
     }

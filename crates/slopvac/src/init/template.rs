@@ -32,7 +32,7 @@ const TABLES: [&str; 11] = [
 /// Arrays of tables.
 const ARRAYS: [&str; 3] = ["plugins", "genres", "overrides"];
 /// Keys the template sets for real.
-const ACTIVE: [(&str, &str); 2] = [("schema_version", "3"), ("profile", "\"normal\"")];
+const ACTIVE: [(&str, &str); 1] = [("schema_version", "3")];
 /// Names tried, in order, for a string with a `pattern`. The first one that matches wins.
 const NAME_CANDIDATES: [&str; 3] = ["example", "example-name", "plugin:hook"];
 
@@ -238,11 +238,11 @@ pub(super) fn generate(schema: &Value, common: &Value, live: bool) -> String {
     let _ = writeln!(out, "{} = {}", ACTIVE[0].0, ACTIVE[0].1);
     for key in SCALARS {
         out.push('\n');
-        if let Some((_, value)) = ACTIVE.iter().find(|(k, _)| *k == key) {
+        if key == "profile" {
             if let Some(text) = ctx.describe(lookup(key)) {
                 comment(&mut out, &text);
             }
-            let _ = writeln!(out, "{key} = {value}");
+            let _ = writeln!(out, "{}profile = \"normal\"", ctx.mark());
         } else {
             ctx.field(&mut out, key, lookup(key));
         }
@@ -335,6 +335,26 @@ mod tests {
             keys, known,
             "a schema key is missing from the template lists"
         );
+    }
+
+    /// The comment above `profile` is the schema's own description of the setting, with no
+    /// tier list of its own: the genres name their tiers, and `security` inherits `strict`
+    /// from `reference`, so a list here goes stale.
+    #[test]
+    fn the_profile_comment_is_the_schema_description() {
+        let schema = read("config.schema.json");
+        let text = schema["$defs"]["Settings"]["properties"]["profile"]["description"]
+            .as_str()
+            .expect("`Settings.profile` has its own description");
+        let mut want = String::new();
+        comment(&mut want, text);
+        want.push_str("# profile = \"normal\"\n");
+        let got = template(false);
+        let block = got
+            .split("\n\n")
+            .find(|b| b.contains("# profile = "))
+            .map(|b| format!("{b}\n"));
+        assert_eq!(block.as_deref(), Some(want.as_str()));
     }
 
     /// Uncommenting every example gives a config the schema accepts: each example meets

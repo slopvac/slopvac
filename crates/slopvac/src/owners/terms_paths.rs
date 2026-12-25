@@ -102,18 +102,17 @@ impl<'a> Walk<'a> {
             },
             Ok(None) => return false,
         };
-        let Ok(Some(config)) = self.discovery.enclosing(&nearest) else {
-            return false;
-        };
-        excludes(&config, absolute)
+        self.discovery
+            .enclosing_excluded_by(&nearest, absolute)
+            .is_some()
     }
 }
 
-/// Whether `config` excludes the file at `absolute`; a file outside its root is not excluded.
+/// Whether `config` excludes the file at `absolute`. A file outside its root is not excluded by
+/// its own `exclude`, only by that of an enclosing config, as `lint` decides it.
 fn excludes(config: &slopvac_config::LoadedConfig, absolute: &Path) -> bool {
-    absolute
-        .strip_prefix(&config.root)
-        .is_ok_and(|rel| config.is_excluded(rel))
+    let rel = absolute.strip_prefix(&config.root).unwrap_or(absolute);
+    config.is_excluded(rel)
 }
 
 /// The directory whose nearest config applies to `file`, as `lint` picks it.

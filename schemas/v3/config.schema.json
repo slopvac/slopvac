@@ -563,7 +563,8 @@
           "$ref": "#/$defs/Locale"
         },
         "profile": {
-          "$ref": "#/$defs/Profile"
+          "$ref": "#/$defs/Profile",
+          "description": "The strictness tier of every file, as a name or as a table that adds a severity shift; while it is unset, each file's genre selects its own tier."
         },
         "rules": {
           "additionalProperties": {

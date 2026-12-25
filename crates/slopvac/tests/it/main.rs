@@ -71,6 +71,7 @@ mod core_casing_id;
 mod doctor;
 mod doctor_corpus;
 mod doctor_text;
+mod enclosing_exclude;
 mod engine_diagram_unchecked;
 mod engine_owners_messages;
 mod error_codes_page;
