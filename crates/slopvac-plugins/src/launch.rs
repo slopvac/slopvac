@@ -59,8 +59,6 @@ use crate::messages::host::{self as messages, HostPhrase, HostText};
 
 /// The first argument that selects launcher mode.
 pub const FLAG: &str = "--slopvac-plugin-launcher";
-/// The argument before `--` that turns on the launcher's debug notes.
-const DEBUG: &str = "debug";
 /// Prefix of the variables that carry the plugin's environment.
 #[cfg(unix)]
 const ENV_PREFIX: &str = "SLOPVAC_PLUGIN_ENV_";
@@ -136,8 +134,6 @@ struct Plan {
     sweep: Duration,
     /// The name the program starts under, when it is not its file name.
     arg0: Option<OsString>,
-    /// Whether to note each busy try on standard error, which the host logs at debug level.
-    debug: bool,
     program: PathBuf,
     args: Vec<OsString>,
 }
@@ -147,18 +143,12 @@ struct Plan {
 /// On Linux the launcher gets `sweep` to clear what the plugin leaves behind.
 /// With `name` the launcher starts `program` under that name, so a tool that
 /// picks its behaviour from its name (a version-manager shim) sees its own.
-/// With `debug` it notes on standard error each try that finds the program busy.
 #[cfg(unix)]
-#[expect(
-    clippy::too_many_arguments,
-    reason = "each argument is one field of the launcher invocation"
-)]
 pub(crate) fn command<'a>(
     launcher: &Path,
     limits: Limits,
     sweep: Duration,
     name: Option<&str>,
-    debug: bool,
     program: &Path,
     args: &[String],
     env: impl IntoIterator<Item = (&'a str, &'a str)>,
@@ -172,9 +162,6 @@ pub(crate) fn command<'a>(
         .arg(format!("sweep={}", sweep.as_millis()));
     if let Some(name) = name {
         cmd.arg(format!("arg0={name}"));
-    }
-    if debug {
-        cmd.arg(DEBUG);
     }
     cmd.arg("--").arg(program).args(args).env_clear();
     for (k, v) in env {
@@ -247,7 +234,7 @@ fn fail(msg: &str) -> ! {
     std::process::exit(127)
 }
 
-/// Parse `cpu=N nofile=N fsize=N data=N sweep=MS [arg0=NAME] [debug] -- PROGRAM
+/// Parse `cpu=N nofile=N fsize=N data=N sweep=MS [arg0=NAME] -- PROGRAM
 /// ARGS...`, all or nothing.
 fn parse(args: &[OsString]) -> Result<Plan, String> {
     let [cpu, nofile, fsize, data, sweep, tail @ ..] = args else {
@@ -268,10 +255,6 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
             (Some(OsString::from(name)), rest)
         }
         _ => (None, tail),
-    };
-    let (debug, tail) = match tail {
-        [first, rest @ ..] if first == DEBUG => (true, rest),
-        _ => (false, tail),
     };
     let [sep, program, rest @ ..] = tail else {
         return Err(HostPhrase::MalformedArgs.as_static().into());
@@ -308,7 +291,6 @@ fn parse(args: &[OsString]) -> Result<Plan, String> {
         limits,
         sweep,
         arg0: alias,
-        debug,
         program,
         args: rest.to_vec(),
     })
@@ -338,7 +320,7 @@ fn run(plan: &Plan) -> ! {
             cmd.env(name, v);
         }
     }
-    start(cmd, plan.sweep, busy_wait(plan.debug))
+    start(cmd, plan.sweep, busy_wait)
 }
 
 /// Threat model P12: the plugin gets only descriptors 0 to 2. Mark every
@@ -505,24 +487,14 @@ fn retry_busy<T>(
     start()
 }
 
-/// The wait of [`retry_busy`] in the launcher: sleep, and with `debug` note the busy try on
-/// standard error first. The host passes `debug` only while it logs that stream, so the note
-/// reaches the debug log and nothing else.
+/// The wait of [`retry_busy`] in the launcher: sleep, and note nothing. The launcher's only
+/// way to the host's log is the plugin's standard error, which the host charges to the
+/// plugin's budget and shows in a failed start's error, so a note there would change the
+/// failure that the same busy file gives with and without debug logging. Another channel
+/// would need a descriptor or a file that the host passes in.
 #[cfg(unix)]
-fn busy_wait(debug: bool) -> impl FnMut(u32, Duration) {
-    move |attempt, wait| {
-        if debug {
-            eprintln!(
-                "{}",
-                HostText::StartBusy {
-                    attempt: attempt.into(),
-                    attempts: BUSY_ATTEMPTS.into(),
-                    wait_ms: u64::try_from(wait.as_millis()).unwrap_or(u64::MAX),
-                }
-            );
-        }
-        std::thread::sleep(wait);
-    }
+fn busy_wait(_attempt: u32, wait: Duration) {
+    std::thread::sleep(wait);
 }
 
 /// Start the plugin as a child, reap until it exits, clear what is left
@@ -900,17 +872,5 @@ mod parse_tests {
         }
         // Two arg0 elements: the second is not the separator.
         assert!(parse(&line(&["arg0=a", "arg0=b"])).is_err());
-    }
-
-    #[test]
-    fn debug_is_optional_after_arg0_and_carried_into_the_plan() {
-        assert!(!parse(&line(&[])).unwrap().debug);
-        assert!(parse(&line(&["debug"])).unwrap().debug);
-        let plan = parse(&line(&["arg0=git", "debug"])).unwrap();
-        assert!(plan.debug);
-        assert_eq!(plan.arg0, Some(OsString::from("git")));
-        // Before arg0, or twice, it is not the separator.
-        assert!(parse(&line(&["debug", "arg0=git"])).is_err());
-        assert!(parse(&line(&["debug", "debug"])).is_err());
     }
 }
