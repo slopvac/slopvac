@@ -12,8 +12,12 @@ use slopvac_context::{
 };
 
 fn resolve(path: &str, src: &str) -> slopvac_context::GenreResult {
-    builtin_genres()
-        .unwrap()
+    resolve_in(&builtin_genres().unwrap(), path, src)
+}
+
+/// The genre `registry` resolves for the Markdown `src` at `path`.
+fn resolve_in(registry: &GenreRegistry, path: &str, src: &str) -> slopvac_context::GenreResult {
+    registry
         .resolve(
             &PlainDocument::from_markdown(path, src),
             &ResolveOptions::default(),
@@ -127,12 +131,13 @@ fn a_log4brains_document_is_a_decision_record() {
     );
 }
 
-/// The decision-record score of a guide with only `headings`, one level-2 heading each.
-fn heading_score(headings: &[&str]) -> (String, f64) {
+/// The genre and decision-record score that `registry` gives a guide with only `headings`,
+/// one level-2 heading each.
+fn heading_score(registry: &GenreRegistry, headings: &[&str]) -> (String, f64) {
     let src: String = std::iter::once("# T\n\n".to_string())
         .chain(headings.iter().map(|h| format!("## {h}\n\nA.\n\n")))
         .collect();
-    let r = resolve("docs/guide.md", &src);
+    let r = resolve_in(registry, "docs/guide.md", &src);
     (r.id.clone(), score(&r, "decision-record"))
 }
 
@@ -148,19 +153,21 @@ fn one_madr_heading_or_two_of_the_others_make_a_decision_record() {
         "Positive Consequences",
         "Negative Consequences",
     ];
+    // One registry serves every case: building it parses each built-in genre file.
+    let registry = builtin_genres().unwrap();
     assert_eq!(
-        heading_score(&["Context and Problem Statement"]),
+        heading_score(&registry, &["Context and Problem Statement"]),
         ("decision-record".to_string(), 3.0)
     );
     for one in others {
-        let (id, got) = heading_score(&[one]);
+        let (id, got) = heading_score(&registry, &[one]);
         assert_ne!(id, "decision-record", "{one}");
         assert!((got - 1.5).abs() < f64::EPSILON, "{one}: {got}");
     }
     for (i, a) in others.iter().enumerate() {
         for b in &others[i + 1..] {
             assert_eq!(
-                heading_score(&[a, b]),
+                heading_score(&registry, &[a, b]),
                 ("decision-record".to_string(), 3.0),
                 "{a} + {b}"
             );
@@ -170,6 +177,7 @@ fn one_madr_heading_or_two_of_the_others_make_a_decision_record() {
 
 #[test]
 fn a_lone_similar_heading_is_not_a_decision_record() {
+    let registry = builtin_genres().unwrap();
     for headings in [
         &["Context", "Decision"][..],
         &["Status"],
@@ -177,7 +185,7 @@ fn a_lone_similar_heading_is_not_a_decision_record() {
         &["Context", "Decision", "Status", "Consequences"],
         &["Consequences of the change"],
     ] {
-        let (id, got) = heading_score(headings);
+        let (id, got) = heading_score(&registry, headings);
         assert_ne!(id, "decision-record", "{headings:?}");
         assert!(got.abs() < f64::EPSILON, "{headings:?}: {got}");
     }
