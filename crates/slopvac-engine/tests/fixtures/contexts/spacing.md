@@ -9,6 +9,9 @@ SDK_PY names its version.  This block installs it.
 <!-- fires: tp, two spaces after a comment are one more than the comment's own gap -->
 Run the job. <!-- note -->  Then check the log.
 
+<!-- fires: tp, a space entity after a comment's own gap is a second space -->
+Run the job. <!-- note --> &#32;Then check the log.
+
 <!-- silent: fp, one space on each side of the comment -->
 Run the job. <!-- note --> Then check the log.
 

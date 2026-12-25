@@ -242,6 +242,8 @@ fn a_document_metric_reports_on_the_first_line() {
     "1.00"
 )]
 #[case::prose_after_an_item_label("- **Note:** a beautiful migration.\n", "1.00")]
+#[case::prose_after_a_colon_outside_the_label("- **Note**: a beautiful migration.\n", "1.00")]
+#[case::prose_after_a_colon_inside_the_label("**Build: careful:** a beautiful migration.\n", "1.00")]
 #[case::prose_after_a_paragraph_label(
     "**Expect:** beautiful migration, careful validation.\n",
     "1.00"
@@ -272,6 +274,9 @@ fn decoration_in_running_prose_is_counted(#[case] text: &str, #[case] value: &st
 #[case::numbered_labels("1. **Careful:** the migration.\n2. **Powerful:** the validation.\n")]
 #[case::colon_after_the_bold("- **Beautiful**: the migration.\n")]
 #[case::underscore_label("- __Beautiful:__ the migration.\n")]
+#[case::colon_inside_the_label(
+    "**Build: Beautiful migration, beautiful validation, beautiful connection:** The migration runs.\n"
+)]
 #[case::plain_nouns("The migration and the validation.\n")]
 #[case::every_label_kind(
     "# Careful\n\n| Powerful |\n|---|\n| x |\n\n- **Beautiful:** the migration.\n"

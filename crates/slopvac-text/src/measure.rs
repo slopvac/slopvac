@@ -545,9 +545,14 @@ pub fn without_code_and_comments(markup: &str) -> Result<String, TextError> {
     Ok(blanked)
 }
 
-/// Whether markup opens with a bold label and its colon, as `**Expect:** text` does.
-pub fn opens_with_bold_label(markup: &str) -> Result<bool, TextError> {
-    matches_start(&BOLD_LABEL, markup)
+/// Where the bold label and its colon that open markup end, as `**Expect:**` ends before
+/// ` text` in `**Expect:** text`. A colon inside the label, as in `**Build: a, b:**`, is
+/// part of the label. `None` when the markup opens with no label.
+pub fn bold_label_end(markup: &str) -> Result<Option<usize>, TextError> {
+    Ok(find_all(&BOLD_LABEL, markup)?
+        .first()
+        .filter(|&&(start, _)| start == 0)
+        .map(|&(_, end)| end))
 }
 
 /// Whether a raw line is a bullet that opens with a bold run and a colon.
@@ -660,17 +665,32 @@ mod tests {
 
     #[test]
     fn a_bold_label_opens_with_bold_text_and_a_colon() {
-        for (markup, want) in [
-            ("**Expect:** text", true),
-            ("- **Expect (negative):** text", true),
-            ("__Note__: text", true),
-            ("1. **Step**: text", true),
-            ("**bold** text: more", false),
-            ("Text **Expect:** more", false),
-            ("Expect: text", false),
-        ] {
-            assert_eq!(opens_with_bold_label(markup).unwrap(), want, "{markup}");
-        }
+        let got: Vec<(&str, Option<usize>)> = [
+            "**Expect:** text",
+            "- **Expect (negative):** text",
+            "__Note__: text",
+            "1. **Step**: text",
+            "**Build: a, b:** text",
+            "**bold** text: more",
+            "Text **Expect:** more",
+            "Expect: text",
+        ]
+        .into_iter()
+        .map(|markup| (markup, bold_label_end(markup).unwrap()))
+        .collect();
+        assert_eq!(
+            got,
+            [
+                ("**Expect:** text", Some(11)),
+                ("- **Expect (negative):** text", Some(24)),
+                ("__Note__: text", Some(9)),
+                ("1. **Step**: text", Some(12)),
+                ("**Build: a, b:** text", Some(16)),
+                ("**bold** text: more", None),
+                ("Text **Expect:** more", None),
+                ("Expect: text", None),
+            ]
+        );
     }
 
     #[test]

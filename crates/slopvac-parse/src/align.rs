@@ -14,6 +14,10 @@ use crate::{Projection, TokenKind};
 #[derive(Debug, Default)]
 pub(crate) struct ProseBuilder {
     tokens: Vec<(TokenKind, String, Span)>,
+    /// The token count when the space after a comment was last taken as the comment's gap.
+    /// A text event that is only that space adds no token, so this keeps a second event,
+    /// such as a decoded `&#32;`, from being taken as the same gap.
+    gap_taken_at: Option<usize>,
 }
 
 impl ProseBuilder {
@@ -44,11 +48,18 @@ impl ProseBuilder {
             .push((TokenKind::Wrap, " ".to_owned(), Span::empty(at)));
     }
 
-    /// Whether the last token is a masked comment and the text before it ends in whitespace.
-    /// The space after the comment is then a second space of the same gap.
-    pub(crate) fn after_comment_gap(&self) -> bool {
-        matches!(self.tokens.last(), Some((TokenKind::Masked, text, _)) if text.is_empty())
+    /// Take the space after a comment as the comment's own gap, once: when the last token is
+    /// a masked comment, the text before it ends in whitespace and no space after this
+    /// comment was taken yet. The space after the comment is then a second space of the
+    /// same gap.
+    pub(crate) fn take_comment_gap(&mut self) -> bool {
+        let gap = matches!(self.tokens.last(), Some((TokenKind::Masked, text, _)) if text.is_empty())
             && self.ends_in_space()
+            && self.gap_taken_at != Some(self.tokens.len());
+        if gap {
+            self.gap_taken_at = Some(self.tokens.len());
+        }
+        gap
     }
 
     /// Whether the last projected text ends in whitespace.

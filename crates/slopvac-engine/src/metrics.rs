@@ -9,11 +9,11 @@ use std::cell::OnceCell;
 use std::ops::Range;
 
 use slopvac_model::Span;
-use slopvac_parse::{BlockKind, Document as Parsed};
+use slopvac_parse::{BlockKind, Document as Parsed, TokenKind};
 use slopvac_rules::{Comparison, MetricMatch};
 use slopvac_text::{
-    TextError, TextType, bold_spans, clause_boundaries, coordinated_items, count_words,
-    dashes_as_aside, is_bold_colon_bullet, longest_noun_stack, opens_with_bold_label, plain_words,
+    TextError, TextType, bold_label_end, bold_spans, clause_boundaries, coordinated_items,
+    count_words, dashes_as_aside, is_bold_colon_bullet, longest_noun_stack, plain_words,
     suffix_counts, without_code_and_comments,
 };
 
@@ -163,11 +163,32 @@ impl<'a> Subject<'a> {
                 continue;
             }
             let text = b.projection.text();
-            let labelled = matches!(b.kind, BlockKind::Paragraph)
-                && opens_with_bold_label(&source[b.span().start()..])?;
-            texts.push(match text.split_once(':') {
-                Some((_, rest)) if labelled => rest,
-                _ => text,
+            let label_end = if matches!(b.kind, BlockKind::Paragraph) {
+                bold_label_end(&source[b.span().start()..b.span().end()])?
+            } else {
+                None
+            };
+            texts.push(match label_end {
+                // The prose starts at the label's source end. A token that straddles it,
+                // as `: text` after `**Note**` does, is cut inside.
+                Some(end) => {
+                    let end = b.span().start() + end;
+                    let mut cut = 0;
+                    for t in b.projection.tokens() {
+                        if t.src.end() <= end {
+                            cut += t.text.len();
+                            continue;
+                        }
+                        if t.src.start() < end && t.kind == TokenKind::Identity {
+                            cut += end - t.src.start();
+                        } else if t.src.start() < end {
+                            cut += t.text.len();
+                        }
+                        break;
+                    }
+                    text.get(cut..).unwrap_or_default()
+                }
+                None => text,
             });
         }
         Ok(texts.join("\n"))

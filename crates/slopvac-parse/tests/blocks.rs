@@ -637,22 +637,16 @@ fn html_comments_in_prose_are_masked() {
     );
 }
 
-#[test]
-fn a_comment_between_two_sentences_leaves_one_space() {
-    let source = "It names a version. <!-- note --> This block installs it.";
-    let projection = md(source).blocks[0].projection.clone().unwrap();
-    assert_eq!(
-        projection.text(),
-        "It names a version. This block installs it."
-    );
-}
-
 /// A comment takes out one separator, never a space the source has in surplus, and a break
 /// after a space adds none. Each case gives the source and the projected text.
 #[test]
 fn a_comment_or_a_break_keeps_every_surplus_space_and_adds_none() {
     let one_space = [
         ("A. <!-- c --> B.", "A. B."),
+        (
+            "It names a version. <!-- note --> This block installs it.",
+            "It names a version. This block installs it.",
+        ),
         ("A.<!-- c --> B.", "A. B."),
         ("A. <!-- c -->B.", "A. B."),
         ("A. <!-- c --> <!-- d --> B.", "A. B."),
@@ -675,6 +669,10 @@ fn a_comment_or_a_break_keeps_every_surplus_space_and_adds_none() {
         ("A.  <!-- c -->  \nB.", "A.  B."),
         (
             "Run the job. <!-- note -->  Then check the log.",
+            "Run the job.  Then check the log.",
+        ),
+        (
+            "Run the job. <!-- note --> &#32;Then check the log.",
             "Run the job.  Then check the log.",
         ),
         ("A.\t<!-- c --> B.", "A.\tB."),

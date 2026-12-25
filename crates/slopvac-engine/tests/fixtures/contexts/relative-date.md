@@ -44,6 +44,12 @@ Read the notes and this version will make sense.
 <!-- silent: fp, this release or this version as a named object -->
 Install the CLI and this version of the plugin.
 
+<!-- silent: known gap, "and this release of" reads as a named object, so a subject with an of-phrase is missed (lead ruling in PR #1750 round 3: precision over recall) -->
+The trial expires and this release of the SDK removes the fallback.
+
+<!-- silent: known gap, a comma after "and this release" reads as a list, so a subject with an aside is missed (lead ruling in PR #1750 round 3: precision over recall) -->
+The trial expires and this release, unlike the last, removes the fallback.
+
 <!-- silent: fp, this release or this version as a named object -->
 Test the old build and this release.
 

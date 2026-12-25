@@ -243,8 +243,10 @@ impl<'a> Collector<'a> {
         // A comment between two sentences leaves the space before it and the space after
         // it. Those two are one separator, so the space after goes; any further space is
         // surplus in the source and stays.
+        // A text event that is only that space adds no token, so the gap is taken once and
+        // a decoded `&#32;` after it stays.
         let (start, text) = match text.strip_prefix(' ') {
-            Some(kept) if self.prose().prose.after_comment_gap() => (start + 1, kept),
+            Some(kept) if self.prose().prose.take_comment_gap() => (start + 1, kept),
             _ => (start, text),
         };
         self.inline_range(&(start..range.end));
