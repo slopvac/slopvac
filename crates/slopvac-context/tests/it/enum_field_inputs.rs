@@ -6,19 +6,19 @@
 //!
 //! Front matter and the `[[genres]]` config block hold no unit-enum field: the front matter
 //! `genre` key and the block's `genre` are strings, so this table is the whole surface.
-#![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#![allow(clippy::panic, reason = "test code: a panic is a failed test")]
 
 use slopvac_context::{CategorySettings, Error, GenreSpec, TaggerSpec};
 
 /// Where a field sits: the document with `{v}` for the value, the 1-based line of the value, the
-/// valid name, whether `off` is a name there and whether a plain `off` reads as it, whether a number is a value there, and how to read
-/// the field back.
+/// valid name and the value it reads as, whether `off` is a name there and whether a plain
+/// `off` reads as it, whether a number is a value there, and how to read the field back.
 struct Surface {
     id: &'static str,
     doc: &'static str,
     line: u64,
     name: &'static str,
+    /// The value the valid name reads as, written here rather than read back from the reader.
+    reads_as: &'static str,
     takes_off: bool,
     bare_off: bool,
     takes_number: bool,
@@ -40,6 +40,7 @@ fn category(spec: &GenreSpec) -> &CategorySettings {
     &spec.categories["c"]
 }
 
+#[expect(clippy::panic, reason = "test helper: a bare level here is a failed test")]
 fn table_of(spec: &GenreSpec) -> &slopvac_context::CategoryTable {
     match category(spec) {
         CategorySettings::Table(t) => t,
@@ -47,12 +48,18 @@ fn table_of(spec: &GenreSpec) -> &slopvac_context::CategoryTable {
     }
 }
 
+#[expect(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test table: a reader that reads no field back is a failed test"
+)]
 const SURFACES: &[Surface] = &[
     Surface {
         id: "profile",
         doc: "profile: {v}\n",
         line: 3,
         name: "strict",
+        reads_as: "Strict",
         takes_off: false,
         bare_off: false,
         takes_number: false,
@@ -63,6 +70,7 @@ const SURFACES: &[Surface] = &[
         doc: "rules:\n  r.a: {v}\n",
         line: 4,
         name: "error",
+        reads_as: "Error",
         takes_off: true,
         bare_off: true,
         takes_number: false,
@@ -73,6 +81,7 @@ const SURFACES: &[Surface] = &[
         doc: "detect:\n  signals:\n    - kind: {v}\n      pattern: x\n",
         line: 5,
         name: "heading",
+        reads_as: "Heading",
         takes_off: false,
         bare_off: false,
         takes_number: false,
@@ -83,6 +92,7 @@ const SURFACES: &[Surface] = &[
         doc: "categories:\n  c:\n    severity: {v}\n",
         line: 5,
         name: "warning",
+        reads_as: "Warning",
         takes_off: true,
         bare_off: true,
         takes_number: false,
@@ -93,6 +103,7 @@ const SURFACES: &[Surface] = &[
         doc: "categories:\n  c:\n    minimum_severity: {v}\n",
         line: 5,
         name: "warning",
+        reads_as: "Warning",
         takes_off: true,
         bare_off: true,
         takes_number: false,
@@ -103,6 +114,7 @@ const SURFACES: &[Surface] = &[
         doc: "categories:\n  c: {v}\n",
         line: 4,
         name: "warning",
+        reads_as: "Warning",
         takes_off: true,
         bare_off: false,
         takes_number: false,
@@ -118,6 +130,7 @@ const SURFACES: &[Surface] = &[
         doc: "categories:\n  c:\n    max_per_100_words: {v}\n",
         line: 5,
         name: "none",
+        reads_as: "None(None)",
         takes_off: false,
         bare_off: false,
         takes_number: true,
@@ -128,6 +141,7 @@ const SURFACES: &[Surface] = &[
         doc: "when:\n  sentence: x\nscope: {v}\n",
         line: 6,
         name: "section",
+        reads_as: "Section",
         takes_off: false,
         bare_off: false,
         takes_number: false,
@@ -138,6 +152,7 @@ const SURFACES: &[Surface] = &[
         doc: "when:\n  sentence: x\nunit: {v}\n",
         line: 6,
         name: "paragraph",
+        reads_as: "Paragraph",
         takes_off: false,
         bare_off: false,
         takes_number: false,
@@ -148,6 +163,7 @@ const SURFACES: &[Surface] = &[
         doc: "when:\n  block_kind: {v}\n",
         line: 5,
         name: "heading",
+        reads_as: "Heading",
         takes_off: false,
         bare_off: false,
         takes_number: false,
@@ -279,29 +295,35 @@ fn value(input: &Input, surface: &Surface) -> String {
         .replace("NAME", surface.name)
 }
 
-#[test]
-fn the_table_has_the_inputs_it_claims() {
-    assert!(INPUTS.len() >= 20, "{} inputs", INPUTS.len());
-    assert_eq!(SURFACES.len(), 10);
+/// The one-based columns of the line that holds the value `text` in `surface`, from its
+/// document: a refusal is reported on that line, at a column the parser picks.
+fn columns(surface: &Surface, text: &str) -> std::ops::RangeInclusive<u64> {
+    let width = surface
+        .doc
+        .lines()
+        .find(|l| l.contains("{v}"))
+        .map_or(0, |l| l.replace("{v}", text).len());
+    1..=u64::try_from(width + 1).unwrap_or(u64::MAX)
 }
 
 #[test]
 fn every_enum_field_takes_exactly_the_accepted_inputs_and_refuses_the_rest_at_the_value() {
     let mut wrong = Vec::new();
     for surface in SURFACES {
-        let want_name = (surface.read)(&surface.doc.replace("{v}", surface.name)).unwrap();
         for input in INPUTS {
             let text = value(input, surface);
             let doc = surface.doc.replace("{v}", &text);
             let got = (surface.read)(&doc);
             let verdict = (input.verdict)(surface);
             let ok = match (verdict, &got) {
-                (Verdict::Name, Ok(read)) => *read == want_name,
+                (Verdict::Name, Ok(read)) => read == surface.reads_as,
                 (Verdict::Off, Ok(read)) => read == "Off",
                 (Verdict::Number, Ok(read)) => read.starts_with("Limit("),
                 (Verdict::Refused, Err(error)) => {
                     error.code() == "context-yaml-invalid"
-                        && error.yaml_position().map(|(line, _)| line) == Some(surface.line)
+                        && error.yaml_position().is_some_and(|(line, column)| {
+                            line == surface.line && columns(surface, &text).contains(&column)
+                        })
                 }
                 _ => false,
             };

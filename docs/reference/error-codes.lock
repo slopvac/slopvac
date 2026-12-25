@@ -176,6 +176,7 @@ cli-init-wrote text
 cli-input-changed text
 cli-input-no-parser text
 cli-input-not-utf8 text
+cli-input-text-only text
 cli-inspect-category-unknown text
 cli-inspect-explain-configured text
 cli-inspect-explain-examples text
