@@ -4,7 +4,7 @@
 //! Each test takes the built examples and runs `python -m slopvac_plugin.conformance`
 //! from `packages/slopvac-plugin/src` against each, with the example's declaration and inputs
 //! from `tests/conformance/`. It reads the suite's JSON report. The suite needs Python 3.11 and
-//! `jsonschema`: it uses a `python3` that has it, else `uv run --with jsonschema`. Outside CI a
+//! `jsonschema`: it uses a `python3` that meets both, else `uv run --with jsonschema`. Outside CI a
 //! machine with neither skips with a note; in CI that fails.
 //!
 //! The binary builds code in the run (`BUILD_TREE_TESTS` in `.github/workflows/test.yml`): in
@@ -117,12 +117,21 @@ mod referee {
         built
     }
 
-    /// The command prefix that runs a Python with `jsonschema`, or `None` when there is none.
+    /// The check a candidate Python must pass: the version and the imports of the referee's
+    /// `Schemas` (`conformance/schemas.py`). `import jsonschema` alone is not enough: a system
+    /// Python can carry a jsonschema older than 4.18, which has no `referencing`, and the
+    /// suite then reports no result at all.
+    const PROBE: &str = "import sys\n\
+        assert sys.version_info >= (3, 11)\n\
+        from jsonschema import Draft202012Validator, validators\n\
+        from referencing import Registry, Resource";
+
+    /// The command prefix that runs a Python the suite can use, or `None` when there is none.
     pub(super) fn python() -> Option<Vec<String>> {
         let has = |args: &[&str]| {
             Command::new(args[0])
                 .args(&args[1..])
-                .args(["-c", "import jsonschema"])
+                .args(["-c", PROBE])
                 .output()
                 .is_ok_and(|o| o.status.success())
         };
