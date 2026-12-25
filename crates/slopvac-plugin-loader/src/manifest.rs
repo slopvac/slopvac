@@ -167,13 +167,16 @@ struct PathList;
 struct VersionRequest;
 
 /// The `homepage` member: absent or a URI with a scheme and no user-info in its authority, the
-/// part of `check_uri` that a pattern can state. White space and control characters, which the
-/// reader also refuses, stay out of the schema.
+/// part of `check_uri` that a pattern can state. The rest of the value holds no white space
+/// (Unicode `White_Space`, as `char::is_whitespace`) and no control character, which the reader
+/// also refuses. The engines read `\s` differently, so the set is spelled out.
 fn homepage(schema: &mut Schema) {
     absent_not_null(schema);
     schema.insert(
         "pattern".into(),
-        Json::from(r"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\n])*//[^/?#]*@)"),
+        Json::from(
+            r"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\n])*//[^/?#]*@)[^\x00-\x20\x7F-\xA0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*(?![\s\S])",
+        ),
     );
 }
 

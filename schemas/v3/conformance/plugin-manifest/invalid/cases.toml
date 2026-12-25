@@ -55,3 +55,7 @@
 "requires-33-comparators.toml" = "/requires/0/version"
 "homepage-user-info.toml" = "/homepage"
 "homepage-no-scheme.toml" = "/homepage"
+"homepage-space.toml" = "/homepage"
+"homepage-tab.toml" = "/homepage"
+"homepage-nbsp.toml" = "/homepage"
+"homepage-del.toml" = "/homepage"
