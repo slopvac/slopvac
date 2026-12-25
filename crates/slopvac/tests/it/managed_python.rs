@@ -294,21 +294,54 @@ impl World {
         self.dir.path().join("home/data")
     }
 
-    /// Copies `uv` into `bin` of the world, a directory only the current user can write, and puts
-    /// it first on the world's `PATH`. slopvac takes uv only from a trusted `PATH` directory
-    /// (threat model section 6.6), and where uv is installed need not be one: `setup-uv` on a
-    /// GitHub-hosted runner installs it below `/opt/hostedtoolcache`, which is world-writable and
-    /// not sticky, so slopvac rightly refuses it there. A link would not do: the lookup follows
-    /// it back to the refused directory.
-    fn stage_uv(&mut self, uv: &Path) {
+    /// Makes `uv` the uv that the world's runs find. slopvac takes uv only from a trusted `PATH`
+    /// directory (threat model section 6.6), judged by [`slopvac_fs::find_trusted`], the lookup
+    /// that the product runs. When that lookup accepts `uv` where it is, `PATH` stays as it is,
+    /// so a launcher that needs the files beside it still finds them. Otherwise uv is copied
+    /// into `bin` of the world, a directory only the current user can write, first on `PATH`:
+    /// `setup-uv` on a GitHub-hosted runner installs a standalone uv below
+    /// `/opt/hostedtoolcache`, which is world-writable and not sticky, so slopvac rightly refuses
+    /// it there. A link would not do: the lookup follows it back to the refused directory.
+    fn use_uv(&mut self, uv: &Path) {
+        let dir = uv.parent().unwrap().as_os_str();
+        let real = fs::canonicalize(uv).unwrap();
+        if slopvac_fs::find_trusted("uv", Some(dir), &self.project()) == Some(real) {
+            return;
+        }
         let bin = self.dir.path().join("bin");
         fs::create_dir(&bin).unwrap();
         fs::set_permissions(&bin, fs::Permissions::from_mode(0o700)).unwrap();
         let staged = bin.join("uv");
         fs::copy(uv, &staged).unwrap();
         fs::set_permissions(&staged, fs::Permissions::from_mode(0o700)).unwrap();
+        self.prepend_path(bin);
+    }
+
+    /// A `uv` shell wrapper that runs `uv-real` from its own directory, both in `wrapped` of the
+    /// world, a directory only the current user can write, first on the world's `PATH`.
+    /// `uv-real` runs `uv` by its path, so it works for a launcher such as a mise shim, which
+    /// reads its own name, as for uv itself. The wrapper's path.
+    fn wrap_uv(&mut self, uv: &Path) -> PathBuf {
+        let dir = self.dir.path().join("wrapped");
+        fs::create_dir(&dir).unwrap();
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+        let uv = uv.to_str().unwrap();
+        assert!(!uv.contains('\''), "uv's path has a quote: {uv}");
+        for (name, script) in [
+            ("uv-real", format!("#!/bin/sh\nexec '{uv}' \"$@\"\n")),
+            ("uv", "#!/bin/sh\nexec \"${0%/*}/uv-real\" \"$@\"\n".to_owned()),
+        ] {
+            fs::write(dir.join(name), script).unwrap();
+            fs::set_permissions(dir.join(name), fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        self.prepend_path(dir.clone());
+        dir.join("uv")
+    }
+
+    /// Puts `dir` first on the world's `PATH`.
+    fn prepend_path(&mut self, dir: PathBuf) {
         let path =
-            std::env::join_paths(std::iter::once(bin).chain(std::env::split_paths(&self.path)))
+            std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&self.path)))
                 .unwrap();
         self.path = path.into_string().unwrap();
     }
@@ -382,23 +415,23 @@ fn failure(out: &Output) -> (String, String) {
 /// interpreters.
 fn live() -> Option<World> {
     let uv = live_uv()?;
-    let sdk = installed_sdk(&uv)?;
-    let pythons = managed_pythons(&uv);
-    let path = std::env::var("PATH").unwrap();
-    let mut world = World::new(&sdk_wheel(&sdk), path, Some(pythons));
-    world.stage_uv(&uv);
+    let mut world = live_without_uv(&uv)?;
+    world.use_uv(&uv);
     Some(world)
 }
 
-/// `add`, `sync`, `trust` and `lint`, offline: sync builds the environment from the lock and the
-/// wheel, trust verifies it, and lint loads the plugin's rules and runs its reporter with the
-/// environment's interpreter, in isolated mode.
-#[test]
-fn live_add_sync_trust_and_lint_run_the_sdk_plugin_in_its_managed_environment() {
-    let Some(world) = live() else {
-        return;
-    };
+/// The live world with the caller's `PATH` as it is: `uv` builds the SDK's wheel and installs
+/// the managed interpreter, and the caller decides which uv the runs find.
+fn live_without_uv(uv: &Path) -> Option<World> {
+    let sdk = installed_sdk(uv)?;
+    let pythons = managed_pythons(uv);
+    let path = std::env::var("PATH").unwrap();
+    Some(World::new(&sdk_wheel(&sdk), path, Some(pythons)))
+}
 
+/// `add`, `sync`, `trust` and `lint` in `world`, each of which must succeed, and the reporter
+/// must run with the interpreter of the environment below the world's data directory.
+fn assert_the_plugin_runs_in_its_managed_environment(world: &World) {
     let added = world.add();
     assert_eq!(added.status.code(), Some(0), "{}", stderr(&added));
     assert_eq!(json(&added)["command"], "add");
@@ -424,6 +457,41 @@ fn live_add_sync_trust_and_lint_run_the_sdk_plugin_in_its_managed_environment() 
         "the plugin ran outside the managed environment: {}",
         prefix.display()
     );
+}
+
+/// `add`, `sync`, `trust` and `lint`, offline: sync builds the environment from the lock and the
+/// wheel, trust verifies it, and lint loads the plugin's rules and runs its reporter with the
+/// environment's interpreter, in isolated mode.
+#[test]
+fn live_add_sync_trust_and_lint_run_the_sdk_plugin_in_its_managed_environment() {
+    let Some(world) = live() else {
+        return;
+    };
+
+    assert_the_plugin_runs_in_its_managed_environment(&world);
+}
+
+/// A uv that slopvac already trusts runs from where it is installed, so a launcher that needs
+/// the files beside it keeps working: here a `uv` wrapper that runs `uv-real` from its own
+/// directory, first on `PATH` in a directory only the current user can write.
+#[test]
+fn live_a_trusted_uv_wrapper_runs_from_its_own_directory() {
+    let Some(uv) = live_uv() else {
+        return;
+    };
+    let Some(mut world) = live_without_uv(&uv) else {
+        return;
+    };
+    let wrapper = world.wrap_uv(&uv);
+    assert_eq!(
+        slopvac_fs::find_trusted("uv", Some(world.path.as_ref()), &world.project()),
+        Some(fs::canonicalize(&wrapper).unwrap()),
+        "the wrapper is not the uv that slopvac picks"
+    );
+
+    world.use_uv(&wrapper);
+
+    assert_the_plugin_runs_in_its_managed_environment(&world);
 }
 
 /// A wheel that installs one empty module, for the cases that need no SDK.
