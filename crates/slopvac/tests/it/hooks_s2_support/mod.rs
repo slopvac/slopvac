@@ -293,7 +293,7 @@ impl World {
             .slopvac()
             .current_dir(self.project().join(dir))
             .args(args)
-            .output()
+            .output_fenced()
             .expect("run");
         assert!(
             out.status.success(),
