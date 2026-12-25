@@ -11,6 +11,9 @@ use slopvac_plugins::sign::utc_seconds;
 
 use super::{RevocationFacts, RevocationProbe};
 
+/// The cache cap of the plugins library, which keeps the signed list and its signature.
+const MAX_CACHE_PROBE_BYTES: u64 = 3 << 20;
+
 /// Reads the revocation list cache of the per-user state directory at the time `now`.
 #[derive(Debug, Clone)]
 pub struct CachedRevocations {
@@ -32,12 +35,13 @@ impl CachedRevocations {
         let Ok(revocations) = Revocations::with_compiled_root(state_dir, source, &self.now) else {
             return RevocationFacts::invalid();
         };
-        // The cache reader opens the file as it stands, so a FIFO there would block it. Doctor
-        // checks that the path is a regular file first.
-        match std::fs::metadata(revocations.cache_file()) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return RevocationFacts::absent(),
-            Ok(meta) if meta.is_file() => {}
-            _ => return RevocationFacts::invalid(),
+        // The cache reader of the plugins library opens the file as it stands, so a FIFO there
+        // would block it. Doctor's bounded reader opens it without blocking first and stops
+        // at anything but a regular file.
+        match super::read::read_bounded(&revocations.cache_file(), MAX_CACHE_PROBE_BYTES) {
+            Ok(None) => return RevocationFacts::absent(),
+            Ok(Some(_)) => {}
+            Err(_) => return RevocationFacts::invalid(),
         }
         let Ok(current) = revocations.cached() else {
             return RevocationFacts::invalid();
@@ -49,12 +53,12 @@ impl CachedRevocations {
             .notices
             .iter()
             .any(|n| matches!(n, RevocationNotice::Stale { .. }));
-        let expires = current.list.expires().map(str::to_owned);
-        let days_left = expires.as_deref().and_then(|end| days_until(end, &self.now));
+        let ends = current.list.expires().map(str::to_owned);
+        let days_left = ends.as_deref().and_then(|end| days_until(end, &self.now));
         RevocationFacts {
             status: if expired { "expired" } else { "ok" },
             issued: current.list.issued().map(str::to_owned),
-            expires,
+            expires: ends,
             fetched_at: current.fetched_at,
             days_left,
         }

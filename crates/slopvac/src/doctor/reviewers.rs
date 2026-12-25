@@ -13,8 +13,9 @@ impl ReviewerProbe for InstalledReviewers {
     /// A project root the agents library refuses, or a file it cannot read, gives no reviewers:
     /// doctor reports what it can read and changes nothing.
     fn reviewers(&self, project_root: &Path) -> Vec<ReviewerLine> {
-        slopvac_agents::reviewers::reviewer_agents(project_root)
-            .map(|found| {
+        slopvac_agents::reviewers::reviewer_agents(project_root).map_or_else(
+            |_| Vec::new(),
+            |found| {
                 found
                     .into_iter()
                     .map(|agent| ReviewerLine {
@@ -23,7 +24,7 @@ impl ReviewerProbe for InstalledReviewers {
                         model: agent.model,
                     })
                     .collect()
-            })
-            .unwrap_or_default()
+            },
+        )
     }
 }
