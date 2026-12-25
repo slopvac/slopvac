@@ -1,7 +1,7 @@
 ---
 id: J04
 title: Inspect rules, genres and config without linting
-version: 2
+version: 3
 status: draft
 last_reviewed: 2026-12-13
 actors: [cli-user]
@@ -190,14 +190,15 @@ done
 
 ### S9 -- List rules for every shipped genre {#S9}
 
-- **Do:** list the rules for each of the 12 shipped genres. `security` has no detection signals, so `genre` never scores it, but it is a valid `--genre` value.
+- **Do:** read the shipped genres from `plugins list`, then list the rules for each of the 13. `security` has no detection signals, so `genre` never scores it, but it is a valid `--genre` value.
 
 ```sh
 cd "$JROOT/work/j04"
-for g in consumer reference change-comms internal informal ui-copy agent-instructions tutorial how-to reference-page explanation security; do rc=0; "$SLOPVAC" rules --genre "$g" --json > g.json || rc=$?; echo "$g exit=$rc $("$VENV/bin/python" -c 'import json; print(len(json.load(open("g.json"))["rules"]))')"; done
+"$SLOPVAC" plugins list --format json > p.json
+for g in $("$VENV/bin/python" -c 'import json; print(" ".join(p.rsplit("/", 1)[-1].removesuffix(".yaml") for p in json.load(open("p.json"))["result"]["core"]["provides"]["genres"]))'); do rc=0; "$SLOPVAC" rules --genre "$g" --json > g.json || rc=$?; echo "$g exit=$rc $("$VENV/bin/python" -c 'import json; print(len(json.load(open("g.json"))["rules"]))')"; done
 ```
 
-- **Expect:** each of the 12 lines reads `<genre> exit=0 <N>`. `N` is above 0 for every genre except `ui-copy`, where it is `0`, because `ui-copy` extends no genre and no shipped category names it. `how-to`, `tutorial`, `explanation`, `reference-page` and `agent-instructions` inherit recommendations from `consumer` or `reference`, and `security` from `reference`.
+- **Expect:** each of the 13 lines reads `<genre> exit=0 <N>`, one for each genre file of the core, `decision-record` included. `N` is above 0 for every genre except `ui-copy`, where it is `0`, because `ui-copy` extends no genre and no shipped category names it. `how-to`, `tutorial`, `explanation`, `reference-page` and `agent-instructions` inherit recommendations from `consumer` or `reference`, `security` from `reference`, and `decision-record` from `internal`.
 - **Expect (negative):** no genre exits 2.
 - **Trace:** `docs/reference/cli.md` (`--genre`: only rules in categories recommended for this genre or a genre it extends), `docs/contract/rules.md` (a genre inherits the recommendations of the genres it extends).
 
@@ -363,7 +364,7 @@ cd "$JROOT/work/j04"
 
 - SC1: Steps S1 to S3 give the fields kind, severity, scope, fix and exceptions for `core:prose-inflation.slop-lexicon` in text, JSON and Markdown, and the effective level follows the config (`warning` or `error`).
 - SC2: Steps S5 to S8 give a total of 243 rules in 29 categories, a kind sum of 243, and category sets that match `recommended_for` for 3 genres.
-- SC3: Step S9 gives exit 0 for all 12 genres, and a rule count of 0 for `ui-copy` only.
+- SC3: Step S9 gives exit 0 for all 13 shipped genres that `plugins list` names, and a rule count of 0 for `ui-copy` only.
 - SC4: Steps S11 and S12 give the genre sources `detected`, `default` and `explicit` (twice), the same genre as `lint` for 4 files, and no step changes a file.
 - SC5: Steps S13 to S17 report each of the 4 invalid documents and the invalid config with a code and a non-zero exit code, and the valid inputs with exit 0 and no code.
 - SC6: Step S18 gives 2 schema ids and 243 rule pages on `slopvac.dev`.
@@ -388,3 +389,7 @@ cd "$JROOT/work/j04"
 - **Δ2** 2026-12-22 · +S18 · behavior-change
   The JSON Schemas carry `$id` values under `https://slopvac.dev/schemas/v3/`, rule pages moved to `https://slopvac.dev/v3/rules/`, and the config schema gained the `[hooks]` table.
   Evidence: PR #1624 (`6a919a0b`), PR #1608 (`f721a090`), `docs/contract/config.md` section 1.3.4 · by: journey author (intent-gated)
+
+- **Δ3** 2026-12-25 · S9 · behavior-change
+  The core ships the `decision-record` genre, 13 genres in all, and S9 reads the genre list from `plugins list` instead of a fixed list.
+  Evidence: PR #1739, bead slopvac-sc49.17 · by: journey author (intent-gated)
