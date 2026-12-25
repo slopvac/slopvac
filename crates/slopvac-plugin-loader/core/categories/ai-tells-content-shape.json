@@ -167,7 +167,7 @@
       "id": "adjective-per-noun-spray",
       "name": "Cut decorative modifiers",
       "message": "adjective spray: {match} adjectives per noun -- the adjectives that change what the reader does are lost among the decoration. Keep the ones that carry load.",
-      "what": "Flags a document where nearly every noun carries an adjective.",
+      "what": "Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted.",
       "why": "When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration.",
       "severity": "warning",
       "scope": "document",
