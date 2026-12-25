@@ -113,66 +113,88 @@ fn an_adr_path_outranks_internal_with_one_of_its_headings() {
     assert!((score(&r, "decision-record") - 5.0).abs() < f64::EPSILON);
 }
 
+/// A MADR document needs a record path or a numbered file name: headings alone never decide.
 #[test]
-fn a_madr_document_is_a_decision_record_wherever_it_lives() {
+fn a_madr_document_needs_a_record_path_or_a_numbered_file_name() {
+    for path in ["docs/decisions/use-postgres.md", "0007-use-postgres.md"] {
+        let r = resolve(path, MADR);
+        assert_eq!(
+            (r.id.as_str(), r.source),
+            ("decision-record", GenreSource::Detected),
+            "{path}"
+        );
+    }
     let r = resolve("notes-on-db.md", MADR);
-    assert_eq!(
-        (r.id.as_str(), r.source),
-        ("decision-record", GenreSource::Detected)
-    );
+    assert_ne!(r.id, "decision-record");
+    assert!((score(&r, "decision-record") - 1.5).abs() < f64::EPSILON);
 }
 
 #[test]
 fn a_log4brains_document_is_a_decision_record() {
-    assert_eq!(resolve("choice.md", LOG4BRAINS).id, "decision-record");
+    assert_eq!(resolve("20201010-choice.md", LOG4BRAINS).id, "decision-record");
     assert_eq!(
         resolve("docs/adr/20201010-choice.md", LOG4BRAINS).id,
         "decision-record"
     );
+    assert_ne!(resolve("choice.md", LOG4BRAINS).id, "decision-record");
 }
 
-/// The genre and decision-record score that `registry` gives a guide with only `headings`,
-/// one level-2 heading each.
-fn heading_score(registry: &GenreRegistry, headings: &[&str]) -> (String, f64) {
+/// A breaking-change PR write-up with every MADR heading but `Context and Problem Statement`
+/// stays a change communication, which keeps `internal-refs`.
+#[test]
+fn madr_headings_do_not_displace_a_change_communication() {
+    let pr = "# Drop the v1 API\n\n## Summary\n\nSee specs/004 for it.\n\n## Breaking Changes\n\nA.\n\n## Considered Options\n\nB.\n\n## Decision Drivers\n\nC.\n\n## Decision Outcome\n\nD.\n\n## Negative Consequences\n\nE.\n\n## Test Plan\n\nF.\n";
+    let r = resolve("pr/604.md", pr);
+    assert_eq!(
+        (r.id.as_str(), r.source),
+        ("change-comms", GenreSource::Detected)
+    );
+    assert!((score(&r, "change-comms") - 4.5).abs() < f64::EPSILON);
+    assert!((score(&r, "decision-record") - 1.5).abs() < f64::EPSILON);
+}
+
+/// The genre and decision-record score that `registry` gives the file at `path` with only
+/// `headings`, one level-2 heading each.
+fn heading_score(registry: &GenreRegistry, path: &str, headings: &[&str]) -> (String, f64) {
     let src: String = std::iter::once("# T\n\n".to_string())
         .chain(headings.iter().map(|h| format!("## {h}\n\nA.\n\n")))
         .collect();
-    let r = resolve_in(registry, "docs/guide.md", &src);
+    let r = resolve_in(registry, path, &src);
     (r.id.clone(), score(&r, "decision-record"))
 }
 
-/// `Context and Problem Statement` is the one heading that decides alone. Every other listed
-/// heading weighs half the threshold, so any two of them decide.
+const MADR_HEADINGS: [&str; 7] = [
+    "Context and Problem Statement",
+    "Decision Outcome",
+    "Decision Drivers",
+    "Considered Options",
+    "Pros and Cons of the Options",
+    "Positive Consequences",
+    "Negative Consequences",
+];
+
+/// The MADR headings are one signal at half the threshold: any of them decides with a
+/// numbered file name, and none of them, or all of them together, decides alone.
 #[test]
-fn one_madr_heading_or_two_of_the_others_make_a_decision_record() {
-    let others = [
-        "Decision Outcome",
-        "Decision Drivers",
-        "Considered Options",
-        "Pros and Cons of the Options",
-        "Positive Consequences",
-        "Negative Consequences",
-    ];
+fn a_madr_heading_decides_only_with_a_numbered_file_name() {
     // One registry serves every case: building it parses each built-in genre file.
     let registry = builtin_genres().unwrap();
-    assert_eq!(
-        heading_score(&registry, &["Context and Problem Statement"]),
-        ("decision-record".to_string(), 3.0)
-    );
-    for one in others {
-        let (id, got) = heading_score(&registry, &[one]);
+    for one in MADR_HEADINGS {
+        assert_eq!(
+            heading_score(&registry, "docs/0001-choice.md", &[one]),
+            ("decision-record".to_string(), 3.0),
+            "{one}"
+        );
+        let (id, got) = heading_score(&registry, "docs/guide.md", &[one]);
         assert_ne!(id, "decision-record", "{one}");
         assert!((got - 1.5).abs() < f64::EPSILON, "{one}: {got}");
     }
-    for (i, a) in others.iter().enumerate() {
-        for b in &others[i + 1..] {
-            assert_eq!(
-                heading_score(&registry, &[a, b]),
-                ("decision-record".to_string(), 3.0),
-                "{a} + {b}"
-            );
-        }
-    }
+    let (id, got) = heading_score(&registry, "docs/guide.md", &MADR_HEADINGS);
+    assert_ne!(id, "decision-record");
+    assert!((got - 1.5).abs() < f64::EPSILON, "all headings: {got}");
+    let (id, got) = heading_score(&registry, "docs/0001-choice.md", &[]);
+    assert_ne!(id, "decision-record");
+    assert!((got - 1.5).abs() < f64::EPSILON, "file name alone: {got}");
 }
 
 #[test]
@@ -185,7 +207,7 @@ fn a_lone_similar_heading_is_not_a_decision_record() {
         &["Context", "Decision", "Status", "Consequences"],
         &["Consequences of the change"],
     ] {
-        let (id, got) = heading_score(&registry, headings);
+        let (id, got) = heading_score(&registry, "docs/guide.md", headings);
         assert_ne!(id, "decision-record", "{headings:?}");
         assert!(got.abs() < f64::EPSILON, "{headings:?}: {got}");
     }
