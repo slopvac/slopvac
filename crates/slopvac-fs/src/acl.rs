@@ -352,10 +352,7 @@ fn bounded(
             .stderr(Stdio::piped()),
         start + deadline,
     )
-    .map_err(|e| match e.kind() {
-        io::ErrorKind::TimedOut => Refusal::Deadline,
-        _ => Refusal::Io(e),
-    })?;
+    .map_err(spawn_refusal)?;
     let out_over = Arc::new(AtomicBool::new(false));
     let err_over = Arc::new(AtomicBool::new(false));
     let readers = (
@@ -406,6 +403,16 @@ fn bounded(
         return Err(Refusal::Exit);
     }
     Ok(stdout)
+}
+
+/// The refusal of a spawn that failed: the deadline when the fence was not free by then.
+#[cfg(all(unix, any(target_os = "macos", test)))]
+fn spawn_refusal(e: io::Error) -> Refusal {
+    if e.kind() == io::ErrorKind::TimedOut {
+        Refusal::Deadline
+    } else {
+        Refusal::Io(e)
+    }
 }
 
 /// [`bounded`] with every refusal folded into [`Unreadable`]; a spawn or read error keeps its

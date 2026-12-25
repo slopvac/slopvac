@@ -351,6 +351,16 @@ struct Answer {
     overflow: bool,
 }
 
+/// Start `gh` as the leader of its own group, or `None` when the fence was not free by
+/// `deadline`.
+fn start(command: &mut Command, deadline: Instant) -> Result<Option<std::process::Child>, GhError> {
+    match slopvac_fs::fork_fence::spawn_by(lead(command), deadline) {
+        Ok(child) => Ok(Some(child)),
+        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Ok(None),
+        Err(_) => Err(GhError::Missing),
+    }
+}
+
 /// The answer of a run that passed its deadline: no exit code and no output.
 fn timed_out() -> Answer {
     Answer {
@@ -400,10 +410,8 @@ fn run(
     // The fence wait spends the run's budget too: a writer that holds the fence past it ends
     // the run as a timeout, before `gh` starts.
     let deadline = Instant::now() + timeout;
-    let mut child = match slopvac_fs::fork_fence::spawn_by(lead(&mut command), deadline) {
-        Ok(child) => child,
-        Err(e) if e.kind() == std::io::ErrorKind::TimedOut => return Ok(timed_out()),
-        Err(_) => return Err(GhError::Missing),
+    let Some(mut child) = start(&mut command, deadline)? else {
+        return Ok(timed_out());
     };
     let Some(stdout) = child.stdout.take() else {
         kill_group(&child);
