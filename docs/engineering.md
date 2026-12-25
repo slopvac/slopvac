@@ -738,18 +738,18 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `cap-std` handle-relative link resolution and confined reads in `slopvac-agents`
 - Standard: `slopvac-fs` filesystem primitives
 - Reason:
-    - The steering files follow symlinks that stay inside the project and apply the `.md` and no-`.git` policy, which `slopvac-fs` does not do: its writer refuses a symlinked ancestor.
-    - So `fsx.rs` resolves each link through a `cap-std` directory handle opened once, and then hands the resolved path to `slopvac_fs::write_atomic_if`.
-    - The write itself, the random temporary name, the permission copy and the refusal of a symlink, FIFO or socket destination come from `slopvac-fs`.
-    - The compare-and-swap check stays in agents as the commit guard.
-    - It runs after the temporary file is synced and before the rename, so a change another writer makes while the file is staged is kept.
-    - The resolved path is checked once and opened later.
-    - Neither the write nor the read follows a swapped ancestor, because the shared helpers open each ancestor without following links (`io.rs`, `open_parent`).
-    - The only operation that can follow one is the delete, which opens the parent through the `cap-std` handle.
-    - A same-user process that rewrites links in the project between the check and the open can aim a component at `.git`.
-    - That process can write `.git` directly, so the check guards against mistakes and is not a sandbox.
-    - The delete (remove the file, then prune an empty parent) still calls `cap-std` directly, because `slopvac-fs` has no delete.
-    - Revisit when `slopvac-fs` gains link-following resolution under a policy hook.
+  - The steering files follow symlinks that stay inside the project and apply the `.md` and no-`.git` policy, which `slopvac-fs` does not do: its writer refuses a symlinked ancestor.
+  - So `fsx.rs` resolves each link through a `cap-std` directory handle opened once, and then hands the resolved path to `slopvac_fs::write_atomic_if`.
+  - The write itself, the random temporary name, the permission copy and the refusal of a symlink, FIFO or socket destination come from `slopvac-fs`.
+  - The compare-and-swap check stays in agents as the commit guard.
+  - It runs after the temporary file is synced and before the rename, so a change another writer makes while the file is staged is kept.
+  - The resolved path is checked once and opened later.
+  - Neither the write nor the read follows a swapped ancestor, because the shared helpers open each ancestor without following links (`io.rs`, `open_parent`).
+  - The only operation that can follow one is the delete, which opens the parent through the `cap-std` handle.
+  - A same-user process that rewrites links in the project between the check and the open can aim a component at `.git`.
+  - That process can write `.git` directly, so the check guards against mistakes and is not a sandbox.
+  - The delete (remove the file, then prune an empty parent) still calls `cap-std` directly, because `slopvac-fs` has no delete.
+  - Revisit when `slopvac-fs` gains link-following resolution under a policy hook.
 - Source: [`fsx.rs`](../crates/slopvac-agents/src/fsx.rs), [`io.rs`](../crates/slopvac-fs/src/io.rs)
 
 ### Hand-rolled config layer stack with provenance
@@ -792,22 +792,22 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-plugin-node` sets its own `[lints]` with `unsafe_code = "deny"` and allows `unsafe` in `src/ffi.rs`
 - Standard: Workspace `unsafe_code = "forbid"` and `lints.workspace = true`
 - Reason:
-    - The owner chose napi-rs over the Rust driver for the TypeScript SDK on 2026-12-22, with the same departure as PyO3.
-    - The `#[napi]` macros expand to `unsafe` Node-API calls.
-    - Every `#[napi]` item sits in `src/ffi.rs`.
-    - The module's one hand-written `unsafe` is a `safe fn` declaration of the C library's `_exit`.
-    - It is the process exit on both paths (`src/stdio.rs`): the JavaScript thread calls it on a protocol exit, and a native thread calls it for a handler that blocks that thread.
-    - It runs no `process.on("exit")` listener, so no JavaScript code can change the driver's status.
-    - `std::process::exit` on a native thread runs exit handlers that race the runtime's teardown.
-    - The addon depends on no crate that wraps `_exit` safely.
-    - The audit read the expansion of napi 3.18.0 and napi-derive 3.9.0 from `cargo rustc -- -Zunpretty=expanded`.
-    - The expansion holds 24 `unsafe` blocks.
-    - They wrap the `Call` class, check its type, read callback arguments and register the module.
-    - They also reborrow the wrapped `Call` as `&self` behind the borrow barrier of napi-rs.
-    - No `#[napi]` method takes `&mut self`.
-    - A new pin of either crate needs a new audit.
-    - The `tokio_rt` and `async` features stay off, so `cargo deny` finds no async runtime.
-    - Residual risk: the lint table can drift from the root, and a person reads the glue; no tool checks it.
+  - The owner chose napi-rs over the Rust driver for the TypeScript SDK on 2026-12-22, with the same departure as PyO3.
+  - The `#[napi]` macros expand to `unsafe` Node-API calls.
+  - Every `#[napi]` item sits in `src/ffi.rs`.
+  - The module's one hand-written `unsafe` is a `safe fn` declaration of the C library's `_exit`.
+  - It is the process exit on both paths (`src/stdio.rs`): the JavaScript thread calls it on a protocol exit, and a native thread calls it for a handler that blocks that thread.
+  - It runs no `process.on("exit")` listener, so no JavaScript code can change the driver's status.
+  - `std::process::exit` on a native thread runs exit handlers that race the runtime's teardown.
+  - The addon depends on no crate that wraps `_exit` safely.
+  - The audit read the expansion of napi 3.18.0 and napi-derive 3.9.0 from `cargo rustc -- -Zunpretty=expanded`.
+  - The expansion holds 24 `unsafe` blocks.
+  - They wrap the `Call` class, check its type, read callback arguments and register the module.
+  - They also reborrow the wrapped `Call` as `&self` behind the borrow barrier of napi-rs.
+  - No `#[napi]` method takes `&mut self`.
+  - A new pin of either crate needs a new audit.
+  - The `tokio_rt` and `async` features stay off, so `cargo deny` finds no async runtime.
+  - Residual risk: the lint table can drift from the root, and a person reads the glue; no tool checks it.
 - Source: [`slopvac-plugin-node/Cargo.toml`](../crates/slopvac-plugin-node/Cargo.toml), [`ffi.rs`](../crates/slopvac-plugin-node/src/ffi.rs)
 
 ### Generated unsafe in slopvac-plugin-py
@@ -815,14 +815,14 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-plugin-py`, the Python SDK binding, carries the `unsafe` that the PyO3 0.30.1 macros emit
 - Standard: Workspace `unsafe_code = "forbid"` and "no `unsafe` outside `src/ffi.rs` in `slopvac-pcre2`"
 - Reason:
-    - The owner chose PyO3 for the Python SDK (2026-12-22): every SDK wraps the one Rust driver, and Python loads it as an abi3 extension module.
-    - The crate's own source has no `unsafe` and keeps `lints.workspace = true`, so `forbid` holds for it; the lint does not see the expansion of an external proc macro.
-    - Audit of PyO3 =0.30.1 (`RUSTC_BOOTSTRAP=1 cargo rustc -p slopvac-plugin-py --lib -- -Zunpretty=expanded`, 2026-12-22): 23 `unsafe` sites, all generated. 2 `unsafe impl PyTypeInfo`, one per `#[pyclass]` (`Builder`, `Request`), return PyO3's lazily built type object. 8 `unsafe fn` trampolines, one per method, getter and constructor, take the `self`, argument and keyword pointers the interpreter passes. 10 `unsafe` blocks inside them call PyO3's `extract_arguments_fastcall`, `extract_pyclass_ref_trusted` and `tp_new_impl` on those pointers. 2 `unsafe extern "C" fn` and 1 `#[unsafe(export_name = "PyInit__core")]` are the module's init and exec slots.
-    - No site takes a pointer from this crate's code, and no `unsafe` reaches `slopvac-plugin`, which keeps `forbid`.
-    - Residual risk: a PyO3 soundness bug in that generated code.
-    - The pin is exact, and a bump repeats this audit.
-    - Scope: `crates/slopvac-plugin-py`.
-    - Revisit when a PyO3 release changes its macro output or the binding gains a class or method.
+  - The owner chose PyO3 for the Python SDK (2026-12-22): every SDK wraps the one Rust driver, and Python loads it as an abi3 extension module.
+  - The crate's own source has no `unsafe` and keeps `lints.workspace = true`, so `forbid` holds for it; the lint does not see the expansion of an external proc macro.
+  - Audit of PyO3 =0.30.1 (`RUSTC_BOOTSTRAP=1 cargo rustc -p slopvac-plugin-py --lib -- -Zunpretty=expanded`, 2026-12-22): 23 `unsafe` sites, all generated. 2 `unsafe impl PyTypeInfo`, one per `#[pyclass]` (`Builder`, `Request`), return PyO3's lazily built type object. 8 `unsafe fn` trampolines, one per method, getter and constructor, take the `self`, argument and keyword pointers the interpreter passes. 10 `unsafe` blocks inside them call PyO3's `extract_arguments_fastcall`, `extract_pyclass_ref_trusted` and `tp_new_impl` on those pointers. 2 `unsafe extern "C" fn` and 1 `#[unsafe(export_name = "PyInit__core")]` are the module's init and exec slots.
+  - No site takes a pointer from this crate's code, and no `unsafe` reaches `slopvac-plugin`, which keeps `forbid`.
+  - Residual risk: a PyO3 soundness bug in that generated code.
+  - The pin is exact, and a bump repeats this audit.
+  - Scope: `crates/slopvac-plugin-py`.
+  - Revisit when a PyO3 release changes its macro output or the binding gains a class or method.
 - Source: [`slopvac-plugin-py/src/lib.rs`](../crates/slopvac-plugin-py/src/lib.rs), [`Cargo.toml`](../Cargo.toml) (`pyo3`)
 
 ### No schema for the revocation cache and floor
@@ -872,23 +872,23 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-plugins` `TrustError::Io`, `PyEnvError::Io` and `SyncError::Source` keep an `io` source with only the kind and the raw OS code (`scrub_io` in `error.rs`)
 - Standard: "`map_err` keeps the source error"
 - Reason:
-    - Reason: the trust store and the Python environment store sit in per-user directories outside every project.
-    - A `tempfile` error names the directory it failed in.
-    - Policies section 1.7 forbids such a path in an error chain.
-    - The scrubbed source's `Display` names no path, and the error's own text names the operation and, when it includes a path, shows the file as `<external>/<file name>`.
-    - Some write and persist errors name only the operation.
-    - Writes to a temporary file go to the file itself (`write_temp` in `error.rs`).
-    - The `Write` impl of `tempfile`'s `NamedTempFile` wraps a failure in its own error, which carries the path and drops the raw OS code.
-    - A failure to create a temporary file keeps only its kind: `tempfile` 3 wraps it in the same way and does not expose the underlying `io` error.
-    - Alternatives considered: (1) keep the `io::Error` as it came, rejected because the chain could print the path.
-    - (2) Keep the kind only, as `TrustError::TreeUnresolved` does, rejected because these errors print their cause, and the OS code tells a full disk from a refused write.
-    - Residual risk: a caller loses any detail beyond the kind and the OS code, and a temporary file that cannot be created loses its OS code as well.
-    - Scope: `io_err`, the writes and the `persist` sites in `trust.rs` and `trust/key.rs`, and `PyEnvError::io` and `write_record` in `pyenv/mod.rs`, and every `SyncError::Source` built by `SyncError::source_io` in `sync/error.rs`.
-    - That covers each I/O failure on a path source.
-    - One is the in-place metadata read in `sync/verified.rs`.
-    - The others are in `sync/mod.rs`: the segment walk and root check in `confined_path`, the cache-hit hash in `acquire_path`, and the open and copy in `copy_path`.
-    - The same helper applies, so one redaction policy covers all three stores.
-    - Revisit if policies section 1.7 changes, when `tempfile` exposes the underlying error, or when both stores write through `slopvac-fs`.
+  - Reason: the trust store and the Python environment store sit in per-user directories outside every project.
+  - A `tempfile` error names the directory it failed in.
+  - Policies section 1.7 forbids such a path in an error chain.
+  - The scrubbed source's `Display` names no path, and the error's own text names the operation and, when it includes a path, shows the file as `<external>/<file name>`.
+  - Some write and persist errors name only the operation.
+  - Writes to a temporary file go to the file itself (`write_temp` in `error.rs`).
+  - The `Write` impl of `tempfile`'s `NamedTempFile` wraps a failure in its own error, which carries the path and drops the raw OS code.
+  - A failure to create a temporary file keeps only its kind: `tempfile` 3 wraps it in the same way and does not expose the underlying `io` error.
+  - Alternatives considered: (1) keep the `io::Error` as it came, rejected because the chain could print the path.
+  - (2) Keep the kind only, as `TrustError::TreeUnresolved` does, rejected because these errors print their cause, and the OS code tells a full disk from a refused write.
+  - Residual risk: a caller loses any detail beyond the kind and the OS code, and a temporary file that cannot be created loses its OS code as well.
+  - Scope: `io_err`, the writes and the `persist` sites in `trust.rs` and `trust/key.rs`, and `PyEnvError::io` and `write_record` in `pyenv/mod.rs`, and every `SyncError::Source` built by `SyncError::source_io` in `sync/error.rs`.
+  - That covers each I/O failure on a path source.
+  - One is the in-place metadata read in `sync/verified.rs`.
+  - The others are in `sync/mod.rs`: the segment walk and root check in `confined_path`, the cache-hit hash in `acquire_path`, and the open and copy in `copy_path`.
+  - The same helper applies, so one redaction policy covers all three stores.
+  - Revisit if policies section 1.7 changes, when `tempfile` exposes the underlying error, or when both stores write through `slopvac-fs`.
 - Source: [`error.rs`](../crates/slopvac-plugins/src/error.rs), [`trust.rs`](../crates/slopvac-plugins/src/trust.rs), [`pyenv/mod.rs`](../crates/slopvac-plugins/src/pyenv/mod.rs), [policies, logging](contract/policies.md#17-logging-and-redaction)
 
 ### TrustError::TreeUnresolved keeps only a kind
@@ -896,16 +896,16 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `TrustError::TreeUnresolved` keeps only the `io::ErrorKind` of a failed `canonicalize` and has no source
 - Standard: "`map_err` keeps the source error"
 - Reason:
-    - Reason: the trust hash binds the canonical path of the plugin tree in the plugin store, which can sit outside the project root.
-    - Policies section 1.7 forbids such a path in an error chain, and a `canonicalize` error can carry the path it failed on.
-    - The kind still tells the cause, and the message names no path.
-    - Alternatives considered: (1) keep the `io::Error` as the source, rejected because the chain could print the path.
-    - (2) A scrubbed `io::Error` with the kind and raw OS code, as `slopvac-fs` does, rejected because no caller needs the OS code.
-    - Such an error renders the operating system's own description and the code, for example `Permission denied (os error 13)`, where the kind alone renders `permission denied`.
-    - Neither form names a path.
-    - Residual risk: a caller loses the raw OS code and any detail beyond the kind.
-    - Scope: `TrustError::TreeUnresolved` in `trust.rs` only.
-    - Revisit if policies section 1.7 changes, or when the trust gate resolves the tree through `slopvac-fs`.
+  - Reason: the trust hash binds the canonical path of the plugin tree in the plugin store, which can sit outside the project root.
+  - Policies section 1.7 forbids such a path in an error chain, and a `canonicalize` error can carry the path it failed on.
+  - The kind still tells the cause, and the message names no path.
+  - Alternatives considered: (1) keep the `io::Error` as the source, rejected because the chain could print the path.
+  - (2) A scrubbed `io::Error` with the kind and raw OS code, as `slopvac-fs` does, rejected because no caller needs the OS code.
+  - Such an error renders the operating system's own description and the code, for example `Permission denied (os error 13)`, where the kind alone renders `permission denied`.
+  - Neither form names a path.
+  - Residual risk: a caller loses the raw OS code and any detail beyond the kind.
+  - Scope: `TrustError::TreeUnresolved` in `trust.rs` only.
+  - Revisit if policies section 1.7 changes, or when the trust gate resolves the tree through `slopvac-fs`.
 - Source: [`trust.rs`](../crates/slopvac-plugins/src/trust.rs), [policies, logging](contract/policies.md#17-logging-and-redaction)
 
 ### Key and rotation file refusals keep a kind-only cause
@@ -913,19 +913,19 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The `plugins pin` and `plugins rotate` refusals for a named file (`TrustError::KeyInvalid` and `TrustError::RotationFile`) keep a `FileCause` source, not the `slopvac_fs::Error` or the key parse error. The refusal of a rotation statement (`TrustError::RotationStatement`) keeps a `RotationCause` source, not the statement parser's `SignError`. A damaged trust store (`TrustError::Corrupt`) keeps a fixed reason, not the JSON or key parser's error
 - Standard: "`map_err` keeps the source error"
 - Reason:
-    - Reason: a `slopvac_fs::Error` keeps the path the user named, which can be outside the project, and the key parse error can quote the file.
-    - Policies section 1.7 forbids both in error chains.
-    - `FileCause` keeps the cause as a kind only: the `InputKind` of the confined read, the `io::ErrorKind` of another read failure, or "no minisign public key".
-    - The refusal's own text names the file under the project root or as `<external>/<file name>`.
-    - Alternatives considered: (1) keep the `slopvac_fs::Error` as the source, rejected because its path is reachable from the chain; (2) drop the source, rejected because callers lose the cause, as the review found.
-    - `RotationCause` keeps the kind of a statement that cannot be a rotation: too large, not canonical, not a version 1 rotation, or a `newKey` that is not a minisign key.
-    - The statement parser's text can quote the statement, so `rotation_new_key` in `sign.rs` maps each parse failure to its kind and drops the parser's error.
-    - The store reader drops the JSON parser's error and the key parser's error, because both can quote the store file, and the `Corrupt` text names the store as `<external>/trust.json`.
-    - Residual risk: a caller loses the raw OS code and the parser's wording.
-    - Scope: `read_named`, `pin_key_file` and `read_rotation_file` in `trust.rs`, `rotation_new_key` in `sign.rs`, and the store reader in `trust.rs` (`parse_store_file`, `update_held`, `rotate_held` and `pinned_map`).
-    - The confined read follows links in the directories above a named file but refuses a link at the file itself.
-    - The user therefore names the key or rotation file itself, not a link to it.
-    - Revisit if policies section 1.7 changes or `slopvac-fs` offers a path-free error.
+  - Reason: a `slopvac_fs::Error` keeps the path the user named, which can be outside the project, and the key parse error can quote the file.
+  - Policies section 1.7 forbids both in error chains.
+  - `FileCause` keeps the cause as a kind only: the `InputKind` of the confined read, the `io::ErrorKind` of another read failure, or "no minisign public key".
+  - The refusal's own text names the file under the project root or as `<external>/<file name>`.
+  - Alternatives considered: (1) keep the `slopvac_fs::Error` as the source, rejected because its path is reachable from the chain; (2) drop the source, rejected because callers lose the cause, as the review found.
+  - `RotationCause` keeps the kind of a statement that cannot be a rotation: too large, not canonical, not a version 1 rotation, or a `newKey` that is not a minisign key.
+  - The statement parser's text can quote the statement, so `rotation_new_key` in `sign.rs` maps each parse failure to its kind and drops the parser's error.
+  - The store reader drops the JSON parser's error and the key parser's error, because both can quote the store file, and the `Corrupt` text names the store as `<external>/trust.json`.
+  - Residual risk: a caller loses the raw OS code and the parser's wording.
+  - Scope: `read_named`, `pin_key_file` and `read_rotation_file` in `trust.rs`, `rotation_new_key` in `sign.rs`, and the store reader in `trust.rs` (`parse_store_file`, `update_held`, `rotate_held` and `pinned_map`).
+  - The confined read follows links in the directories above a named file but refuses a link at the file itself.
+  - The user therefore names the key or rotation file itself, not a link to it.
+  - Revisit if policies section 1.7 changes or `slopvac-fs` offers a path-free error.
 - Source: [`trust.rs`](../crates/slopvac-plugins/src/trust.rs), [policies, logging](contract/policies.md#17-logging-and-redaction)
 
 ### UTF-8-only per-user directories in slopvac-fs
@@ -933,11 +933,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-fs` per-user directory functions accept UTF-8 only and fail on a non-UTF-8 variable
 - Standard: Platform path handling (`OsString`), and the `etcetera` behaviour
 - Reason:
-    - Directory paths come from configuration and output that must be UTF-8, so a non-UTF-8 value has nowhere to go.
-    - The functions return a typed error that names the variable and never its value.
-    - They apply the XDG rules to an injected lookup and are not an `etcetera` equivalent.
-    - Residual risk: a user with a non-UTF-8 `HOME` or `XDG_*` value cannot run.
-    - Revisit if configuration or output stops requiring UTF-8.
+  - Directory paths come from configuration and output that must be UTF-8, so a non-UTF-8 value has nowhere to go.
+  - The functions return a typed error that names the variable and never its value.
+  - They apply the XDG rules to an injected lookup and are not an `etcetera` equivalent.
+  - Residual risk: a user with a non-UTF-8 `HOME` or `XDG_*` value cannot run.
+  - Revisit if configuration or output stops requiring UTF-8.
 - Source: [`slopvac-fs/src/dirs.rs`](../crates/slopvac-fs/src/dirs.rs)
 
 ### SyncError::ManifestNoKind drops the TOML error
@@ -945,18 +945,18 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `SyncError::ManifestNoKind` in `slopvac-plugins` drops the TOML error and keeps only its `NoKind` reason. A manifest that is not UTF-8 is `ManifestNotUtf8`, which keeps its `Utf8Error` as the source.
 - Standard: "`map_err` keeps the source error".
 - Reason:
-    - Reason: the `toml` error prints the offending source line.
-    - That line is manifest text.
-    - Policies section 1.7 forbids document text in error chains.
-    - The contract ruling for this refusal also says that its text carries no manifest content.
-    - Alternative one: keep the `toml::de::Error` as the source.
-    - Rejected: the chain would print the manifest text.
-    - Alternative two: keep only the line and column, as `TomlCause` does.
-    - Rejected: the user cannot act on the position.
-    - The next step is the same for every manifest that names no kind, and only the publisher can fix the published tree.
-    - Residual risk: a caller loses the wording and the position of the TOML failure.
-    - Scope: the TOML error in `ManifestHead::parse` in `manifest_head.rs` and `SyncError::ManifestNoKind` in `sync/error.rs` only.
-    - Revisit if `toml` stops printing the source line, or if policies section 1.7 changes.
+  - Reason: the `toml` error prints the offending source line.
+  - That line is manifest text.
+  - Policies section 1.7 forbids document text in error chains.
+  - The contract ruling for this refusal also says that its text carries no manifest content.
+  - Alternative one: keep the `toml::de::Error` as the source.
+  - Rejected: the chain would print the manifest text.
+  - Alternative two: keep only the line and column, as `TomlCause` does.
+  - Rejected: the user cannot act on the position.
+  - The next step is the same for every manifest that names no kind, and only the publisher can fix the published tree.
+  - Residual risk: a caller loses the wording and the position of the TOML failure.
+  - Scope: the TOML error in `ManifestHead::parse` in `manifest_head.rs` and `SyncError::ManifestNoKind` in `sync/error.rs` only.
+  - Revisit if `toml` stops printing the source line, or if policies section 1.7 changes.
 - Source: [`manifest_head.rs`](../crates/slopvac-plugins/src/manifest_head.rs), [`sync/error.rs`](../crates/slopvac-plugins/src/sync/error.rs), [policies, logging](contract/policies.md#17-logging-and-redaction)
 
 ### Fingerprint refusal for an unparsable OCI source
@@ -964,14 +964,14 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: For a signed entry whose OCI source does not parse, `fingerprint` in `plugin_loader.rs` returns `LoadRefusal::SourceUnparsed`, and the data plugin loader in `slopvac-plugin-loader` returns `SyncedError::SourceUnparsed`. Each keeps a `SourceCause` source with only the kind of the parse failure, not the `OciError`. `SourceCause` lives in `slopvac-plugin-loader`, and both loaders use it
 - Standard: "`map_err` keeps the source error"
 - Reason:
-    - Reason: the text of an `OciError` can name the registry and the source, and slopvac-8l4.9.114 tracks that leak.
-    - Policies section 1.7 forbids that text in error chains.
-    - `SourceCause` keeps the kind only: an invalid reference, or another failure.
-    - The refusal's own text and code are those of a plugin that is not installed, `plugin-not-installed`.
-    - Alternatives considered: (1) keep the `OciError` as the source, rejected because its text names the registry and the source; (2) drop the source, rejected because callers lose the kind.
-    - Residual risk: a caller loses the parser's wording, such as which part of the reference is malformed.
-    - Scope: `fingerprint` in `plugin_loader.rs`, and the signature check in `load_inner` in `slopvac-plugin-loader/src/synced.rs`.
-    - Revisit when slopvac-8l4.9.114 lands.
+  - Reason: the text of an `OciError` can name the registry and the source, and slopvac-8l4.9.114 tracks that leak.
+  - Policies section 1.7 forbids that text in error chains.
+  - `SourceCause` keeps the kind only: an invalid reference, or another failure.
+  - The refusal's own text and code are those of a plugin that is not installed, `plugin-not-installed`.
+  - Alternatives considered: (1) keep the `OciError` as the source, rejected because its text names the registry and the source; (2) drop the source, rejected because callers lose the kind.
+  - Residual risk: a caller loses the parser's wording, such as which part of the reference is malformed.
+  - Scope: `fingerprint` in `plugin_loader.rs`, and the signature check in `load_inner` in `slopvac-plugin-loader/src/synced.rs`.
+  - Revisit when slopvac-8l4.9.114 lands.
 - Source: [`plugin_loader.rs`](../crates/slopvac/src/plugin_loader.rs), [`synced.rs`](../crates/slopvac-plugin-loader/src/synced.rs), [`source_cause.rs`](../crates/slopvac-plugin-loader/src/source_cause.rs), [policies, logging](contract/policies.md#17-logging-and-redaction)
 
 ### BadSignature stays a unit variant
@@ -993,16 +993,16 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac_fs::acl` reads macOS access control lists by running `/bin/ls -lde` on the path of the open descriptor
 - Standard: A safe ACL API or a crate such as `exacl`
 - Reason:
-    - The ACL calls (`acl_get_fd`) are `unsafe` foreign functions, which the workspace forbids, `rustix` has no ACL API, and `exacl` would add a dependency.
-    - `ls` runs with a cleared environment, `LC_ALL=C` and no standard input.
-    - A path that holds a newline is refused.
-    - The run has a five-second deadline and a 16 KiB cap on each stream, and the child is killed and reaped past either.
-    - A reader thread that cannot start kills and reaps it too, and the reader threads hand their output over a `crossbeam-channel`.
-    - A first line that is not an `ls -l` entry line is refused.
-    - The path must name the held descriptor's device and inode before and after the run.
-    - A failed run or an output that does not parse fails closed.
-    - The runner stands in this crate on purpose: the bounded runners in `slopvac-plugins` (`sync/git.rs`, `oci/auth.rs`) cannot move down without a dependency cycle, and the engine's `commit.rs` runner is unbounded.
-    - The engine keeps its own copy of the ACL lookup until a later change moves it here.
+  - The ACL calls (`acl_get_fd`) are `unsafe` foreign functions, which the workspace forbids, `rustix` has no ACL API, and `exacl` would add a dependency.
+  - `ls` runs with a cleared environment, `LC_ALL=C` and no standard input.
+  - A path that holds a newline is refused.
+  - The run has a five-second deadline and a 16 KiB cap on each stream, and the child is killed and reaped past either.
+  - A reader thread that cannot start kills and reaps it too, and the reader threads hand their output over a `crossbeam-channel`.
+  - A first line that is not an `ls -l` entry line is refused.
+  - The path must name the held descriptor's device and inode before and after the run.
+  - A failed run or an output that does not parse fails closed.
+  - The runner stands in this crate on purpose: the bounded runners in `slopvac-plugins` (`sync/git.rs`, `oci/auth.rs`) cannot move down without a dependency cycle, and the engine's `commit.rs` runner is unbounded.
+  - The engine keeps its own copy of the ACL lookup until a later change moves it here.
 - Source: [`acl.rs`](../crates/slopvac-fs/src/acl.rs), [`key.rs`](../crates/slopvac-plugins/src/trust/key.rs), [`commit.rs`](../crates/slopvac-engine/src/commit.rs)
 
 ### ACL write-like rights beyond the rule text
@@ -1010,11 +1010,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac_fs::acl::grants_write` counts `write` and `append` as write-like rights, beyond the ACL rule that names the directory and attribute rights
 - Standard: The narrower write set of the ACL rule
 - Reason:
-    - The trust key path refuses every ACL entry and never calls `grants_write`.
-    - The run-directory ancestor check in `run_copy.rs` calls it, and must tell an entry that lets another principal change an ancestor from a harmless one.
-    - A principal that may write or append can change what the directory holds, so the stricter set refuses more entries and never fewer.
-    - Residual risk: a harmless `write` entry for another principal refuses an ancestor that is safe in practice.
-    - Revisit if a user reports a false refusal.
+  - The trust key path refuses every ACL entry and never calls `grants_write`.
+  - The run-directory ancestor check in `run_copy.rs` calls it, and must tell an entry that lets another principal change an ancestor from a harmless one.
+  - A principal that may write or append can change what the directory holds, so the stricter set refuses more entries and never fewer.
+  - Residual risk: a harmless `write` entry for another principal refuses an ancestor that is safe in practice.
+  - Revisit if a user reports a false refusal.
 - Source: [`acl.rs`](../crates/slopvac-fs/src/acl.rs), [`run_copy.rs`](../crates/slopvac-plugins/src/run_copy.rs)
 
 ### A failed ACL lookup reads as no ACL
@@ -1022,11 +1022,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: A failed ACL lookup in `slopvac_fs::acl` reads as no ACL, because Apple `ls` exits 0 when its own ACL lookup fails
 - Standard: A lookup that tells absence from failure
 - Reason:
-    - The `ls -lde` approach cannot see the failure: it prints no entry and no error.
-    - The path-and-descriptor identity check, the deadline and the output cap narrow the gap and do not close it.
-    - Residual risk: an ACL that the system cannot read passes as absent.
-    - Follow-up: descriptor-bound ACL lookup via `acl_get_fd_np`.
-    - Revisit when the workspace allows that call behind a safe wrapper.
+  - The `ls -lde` approach cannot see the failure: it prints no entry and no error.
+  - The path-and-descriptor identity check, the deadline and the output cap narrow the gap and do not close it.
+  - Residual risk: an ACL that the system cannot read passes as absent.
+  - Follow-up: descriptor-bound ACL lookup via `acl_get_fd_np`.
+  - Revisit when the workspace allows that call behind a safe wrapper.
 - Source: [`acl.rs`](../crates/slopvac-fs/src/acl.rs), [`key.rs`](../crates/slopvac-plugins/src/trust/key.rs)
 
 ### Ancestor ACL check by path
@@ -1034,11 +1034,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The run-directory ancestor ACL check reads each ancestor's ACL by path (`slopvac_fs::acl::entries` runs `ls -lde` on the path of the held directory handle)
 - Standard: A lookup bound to the descriptor
 - Reason:
-    - The handle stays open, but `ls` names the path.
-    - The identity check of the `acl` row (device and inode before and after) bounds the window to a rename of an ancestor during one `ls`, which needs write access to that ancestor's parent.
-    - The Apple exception in the row on failed lookups applies too: a failed ACL lookup reads as no ACL because `ls` exits 0.
-    - Residual risk: a rename in that window makes the check read another directory.
-    - Follow-up: descriptor-bound ACL lookup via `acl_get_fd_np`.
+  - The handle stays open, but `ls` names the path.
+  - The identity check of the `acl` row (device and inode before and after) bounds the window to a rename of an ancestor during one `ls`, which needs write access to that ancestor's parent.
+  - The Apple exception in the row on failed lookups applies too: a failed ACL lookup reads as no ACL because `ls` exits 0.
+  - Residual risk: a rename in that window makes the check read another directory.
+  - Follow-up: descriptor-bound ACL lookup via `acl_get_fd_np`.
 - Source: [`run_copy.rs`](../crates/slopvac-plugins/src/run_copy.rs), [`acl.rs`](../crates/slopvac-fs/src/acl.rs)
 
 ### Plain SLOPVAC_LOG subscriber without OpenTelemetry
@@ -1053,11 +1053,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: Workspace lint allows state their reason in a TOML comment, not in a `reason` key
 - Standard: "A workspace-level allow carries `reason = "..."`"
 - Reason:
-    - Cargo's `[workspace.lints]` table accepts only `level`, `priority` and `config`, so a `reason` key does not exist there.
-    - The comment above each allow gives the reason.
-    - Alternatives considered: no workspace allows (the three pedantic allows would then fire everywhere) and crate-level `#![allow(..., reason)]` in every crate (24 copies of one decision).
-    - Residual risk: a comment is not machine-checked, so it can drift from the allow.
-    - Revisit if Cargo adds a `reason` key to lint tables.
+  - Cargo's `[workspace.lints]` table accepts only `level`, `priority` and `config`, so a `reason` key does not exist there.
+  - The comment above each allow gives the reason.
+  - Alternatives considered: no workspace allows (the three pedantic allows would then fire everywhere) and crate-level `#![allow(..., reason)]` in every crate (24 copies of one decision).
+  - Residual risk: a comment is not machine-checked, so it can drift from the allow.
+  - Revisit if Cargo adds a `reason` key to lint tables.
 - Source: [`Cargo.toml`](../Cargo.toml)
 
 ### Short-lived crates.io token for the first publish
@@ -1065,14 +1065,14 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: A short-lived crates.io API token for the first publish of `slopvac-plugin`, held as the `CARGO_REGISTRY_TOKEN` secret of the `crates-io` environment and used only when `publish-crates.yml` runs with `bootstrap-token` on
 - Standard: Standing credentials for CI writes: the token rule in the [Supply chain](#supply-chain-and-documentation) section, and Trusted Publishing (OIDC) as the standing path
 - Reason:
-    - crates.io Trusted Publishing can be set up only for a crate that already exists, so the first upload needs a token.
-    - GitHub App tokens do not apply to crates.io.
-    - Alternatives considered: a manual `cargo publish` from a laptop (rejected: it skips the tag, ancestry and approval checks), and a standing token (rejected: it outlives the need).
-    - Conditions: the token is scoped to the crate name and `publish-new`, expires within one day, lives only in the protected environment, and the owner revokes it and deletes the secret after the first publish.
-    - After that the workflow authenticates with OIDC through the SHA-pinned `rust-lang/crates-io-auth-action`, and only the `publish` job holds `id-token: write`.
-    - Residual risk: until revoked, an approved run on a release tag can upload with the token.
-    - Scope: the `publish` job of `publish-crates.yml`.
-    - Revisit when crates.io accepts a trusted publisher before the crate exists; then drop the input.
+  - crates.io Trusted Publishing can be set up only for a crate that already exists, so the first upload needs a token.
+  - GitHub App tokens do not apply to crates.io.
+  - Alternatives considered: a manual `cargo publish` from a laptop (rejected: it skips the tag, ancestry and approval checks), and a standing token (rejected: it outlives the need).
+  - Conditions: the token is scoped to the crate name and `publish-new`, expires within one day, lives only in the protected environment, and the owner revokes it and deletes the secret after the first publish.
+  - After that the workflow authenticates with OIDC through the SHA-pinned `rust-lang/crates-io-auth-action`, and only the `publish` job holds `id-token: write`.
+  - Residual risk: until revoked, an approved run on a release tag can upload with the token.
+  - Scope: the `publish` job of `publish-crates.yml`.
+  - Revisit when crates.io accepts a trusted publisher before the crate exists; then drop the input.
 - Source: [`publish-crates.yml`](../.github/workflows/publish-crates.yml), [maintainer setup](release/maintainer-setup.md#the-crates-io-environment)
 
 ### GITHUB_TOKEN packages: write for GHCR pushes
@@ -1080,12 +1080,12 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `GITHUB_TOKEN` with job-scoped `packages: write` for GHCR pushes
 - Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
 - Reason:
-    - GHCR does not accept GitHub App installation tokens, per the GitHub Docs page [Working with the Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
-    - Scope: the push job in `revocations.yml` after signing, and the `push` and `index-push` jobs in `plugin-release.yml`, with no other secret in those jobs.
-    - [`test_workflow_write_permissions.py`](../tests/test_workflow_write_permissions.py) allows these jobs for GHCR pushes.
-    - Residual risk: the token is scoped to the repository and the job.
-    - Clients verify the list's signature with the compiled-in first-party key, so a bad push can deny service but cannot forge a list (threat model R12).
-    - Revisit when GHCR supports GitHub App tokens.
+  - GHCR does not accept GitHub App installation tokens, per the GitHub Docs page [Working with the Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+  - Scope: the push job in `revocations.yml` after signing, and the `push` and `index-push` jobs in `plugin-release.yml`, with no other secret in those jobs.
+  - [`test_workflow_write_permissions.py`](../tests/test_workflow_write_permissions.py) allows these jobs for GHCR pushes.
+  - Residual risk: the token is scoped to the repository and the job.
+  - Clients verify the list's signature with the compiled-in first-party key, so a bad push can deny service but cannot forge a list (threat model R12).
+  - Revisit when GHCR supports GitHub App tokens.
 - Source: [`revocations.yml`](../.github/workflows/revocations.yml), [`plugin-release.yml`](../.github/workflows/plugin-release.yml), [threat model](contract/threat-model.md) (R12)
 
 ### GITHUB_TOKEN packages: write for the live OCI test
@@ -1093,30 +1093,30 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `GITHUB_TOKEN` with job-scoped `packages: write` for the live OCI client test and its cleanup
 - Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
 - Reason:
-    - GHCR does not accept GitHub App installation tokens, per the GitHub Docs page [Working with the Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
-    - The same token deletes old versions.
-    - GitHub documents that a workflow's `GITHUB_TOKEN` can delete packages with the REST API when the package grants the workflow's repository the admin role.
-    - A package that a workflow published has that role by default ([Deleting and restoring a package](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package)).
-    - Alternatives considered: a personal access token (rejected: the token rule bans it and it outlives the job), a minted App token (rejected: GHCR refuses it), and no cleanup (rejected: the package would grow without limit).
-    - Scope: the `live` and `cleanup` jobs in `oci-live.yml` only.
-    - Three triggers reach them: the weekly schedule, pushes to `main`, and `workflow_dispatch` with its `first_publication` input.
-    - Only the schedule starts `cleanup`.
-    - The workflow has no `pull_request` trigger, and each job runs only on `main` in `slopvac/slopvac`.
-    - The package `ghcr.io/slopvac/oci-client-ci` holds scratch test artifacts, serves no user, and nothing trusts it.
-    - Residual risk: the token is not limited to that package.
-    - It can push to any package on which this repository has the write or admin role.
-    - It can delete versions of any package on which it has the admin role, such as `slopvac-revocations` (threat model R12).
-    - It can do nothing else.
-    - General access: any step or action in a job can read the token through the `github.token` context, even when the workflow does not pass it.
-    - The GitHub Docs page [Use GITHUB_TOKEN for authentication in workflows](https://docs.github.com/en/actions/tutorials/authenticate-with-github_token) says so.
-    - So no list of actions is complete, and every action in these jobs is pinned by commit SHA.
-    - Explicit forwarding: only the `Run the live tests` step in `live` receives the token as the `GITHUB_TOKEN` environment variable, and only the cleanup step in `cleanup` receives it as `GH_TOKEN`.
-    - The build step gets none.
-    - `actions/checkout` has a `token` input that defaults to the same token, and `persist-credentials: false` keeps it out of the checkout.
-    - `taiki-e/install-action` at the pinned commit has no `token` input.
-    - Its `action.yml` maps `github.token` to `DEFAULT_GITHUB_TOKEN` for the `cargo-binstall` fallback ([`action.yml` at `ab49d3c`](https://github.com/taiki-e/install-action/blob/ab49d3c64680143e184118bed66a46419fc15519/action.yml), lines 57 and 93).
-    - GitHub marks package deletion from workflows as a public preview, so the call can change.
-    - Revisit when GHCR accepts GitHub App tokens, or when GitHub ends the preview of package deletion from workflows.
+  - GHCR does not accept GitHub App installation tokens, per the GitHub Docs page [Working with the Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry).
+  - The same token deletes old versions.
+  - GitHub documents that a workflow's `GITHUB_TOKEN` can delete packages with the REST API when the package grants the workflow's repository the admin role.
+  - A package that a workflow published has that role by default ([Deleting and restoring a package](https://docs.github.com/en/packages/learn-github-packages/deleting-and-restoring-a-package)).
+  - Alternatives considered: a personal access token (rejected: the token rule bans it and it outlives the job), a minted App token (rejected: GHCR refuses it), and no cleanup (rejected: the package would grow without limit).
+  - Scope: the `live` and `cleanup` jobs in `oci-live.yml` only.
+  - Three triggers reach them: the weekly schedule, pushes to `main`, and `workflow_dispatch` with its `first_publication` input.
+  - Only the schedule starts `cleanup`.
+  - The workflow has no `pull_request` trigger, and each job runs only on `main` in `slopvac/slopvac`.
+  - The package `ghcr.io/slopvac/oci-client-ci` holds scratch test artifacts, serves no user, and nothing trusts it.
+  - Residual risk: the token is not limited to that package.
+  - It can push to any package on which this repository has the write or admin role.
+  - It can delete versions of any package on which it has the admin role, such as `slopvac-revocations` (threat model R12).
+  - It can do nothing else.
+  - General access: any step or action in a job can read the token through the `github.token` context, even when the workflow does not pass it.
+  - The GitHub Docs page [Use GITHUB_TOKEN for authentication in workflows](https://docs.github.com/en/actions/tutorials/authenticate-with-github_token) says so.
+  - So no list of actions is complete, and every action in these jobs is pinned by commit SHA.
+  - Explicit forwarding: only the `Run the live tests` step in `live` receives the token as the `GITHUB_TOKEN` environment variable, and only the cleanup step in `cleanup` receives it as `GH_TOKEN`.
+  - The build step gets none.
+  - `actions/checkout` has a `token` input that defaults to the same token, and `persist-credentials: false` keeps it out of the checkout.
+  - `taiki-e/install-action` at the pinned commit has no `token` input.
+  - Its `action.yml` maps `github.token` to `DEFAULT_GITHUB_TOKEN` for the `cargo-binstall` fallback ([`action.yml` at `ab49d3c`](https://github.com/taiki-e/install-action/blob/ab49d3c64680143e184118bed66a46419fc15519/action.yml), lines 57 and 93).
+  - GitHub marks package deletion from workflows as a public preview, so the call can change.
+  - Revisit when GHCR accepts GitHub App tokens, or when GitHub ends the preview of package deletion from workflows.
 - Source: [`oci-live.yml`](../.github/workflows/oci-live.yml), [`oci_live_cleanup.py`](../scripts/ci/oci_live_cleanup.py)
 
 ### Interim CliFailure wrapper in slopvac-migrate
@@ -1124,11 +1124,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac migrate` sanitizes its own error text through an interim `CliFailure` wrapper in `slopvac-migrate`
 - Standard: "Escape output through `slopvac-sanitize`" at the binary output boundary, and libraries return plain errors
 - Reason:
-    - The fix shipped while `crates/slopvac/src` was under a merge hold.
-    - Escaping happens once, in the wrapper's `Display`, and the library `Error` types stay raw.
-    - Alternatives considered: sanitize inside `Error`'s `Display` (rejected: other crates render these errors and would double-escape), and sanitize in the binary (blocked by the merge hold).
-    - Residual risk: a second sanitize in the binary would double-escape, and a caller that prints the raw `source()` shows unescaped text.
-    - Revisit when `slopvac-8l4.12.42` lands, which moves escaping to the binary and removes the wrapper.
+  - The fix shipped while `crates/slopvac/src` was under a merge hold.
+  - Escaping happens once, in the wrapper's `Display`, and the library `Error` types stay raw.
+  - Alternatives considered: sanitize inside `Error`'s `Display` (rejected: other crates render these errors and would double-escape), and sanitize in the binary (blocked by the merge hold).
+  - Residual risk: a second sanitize in the binary would double-escape, and a caller that prints the raw `source()` shows unescaped text.
+  - Revisit when `slopvac-8l4.12.42` lands, which moves escaping to the binary and removes the wrapper.
 - Source: Bead `slopvac-8l4.12.42`, [`cli.rs`](../crates/slopvac-migrate/src/cli.rs)
 
 ### GITHUB_TOKEN security-events: write for SARIF uploads
@@ -1136,11 +1136,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `GITHUB_TOKEN` with job-scoped `security-events: write` for SARIF uploads
 - Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
 - Reason:
-    - CodeQL and `github/codeql-action/upload-sarif` authenticate with the workflow token, and the release app holds no code scanning permission.
-    - Alternatives: grant the release app Code scanning alerts: write and pass its token to each upload step, which adds a mint step to three jobs for the same scope.
-    - Scope: the `codeql` and `sarif-*` caller jobs in `nightly.yml` and the `codeql` caller job in `test.yml`, which cap what the called shared jobs may take.
-    - Residual risk: a compromised step in those jobs can write code scanning alerts for this repository, and nothing else.
-    - Revisit when the release app is granted Code scanning alerts: write, or when the upload actions accept a separate token.
+  - CodeQL and `github/codeql-action/upload-sarif` authenticate with the workflow token, and the release app holds no code scanning permission.
+  - Alternatives: grant the release app Code scanning alerts: write and pass its token to each upload step, which adds a mint step to three jobs for the same scope.
+  - Scope: the `codeql` and `sarif-*` caller jobs in `nightly.yml` and the `codeql` caller job in `test.yml`, which cap what the called shared jobs may take.
+  - Residual risk: a compromised step in those jobs can write code scanning alerts for this repository, and nothing else.
+  - Revisit when the release app is granted Code scanning alerts: write, or when the upload actions accept a separate token.
 - Source: [`nightly.yml`](../.github/workflows/nightly.yml), [`test.yml`](../.github/workflows/test.yml)
 
 ### GITHUB_TOKEN attestations: write for provenance
@@ -1148,11 +1148,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `GITHUB_TOKEN` with job-scoped `attestations: write` for build provenance
 - Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
 - Reason:
-    - The attestation actions store the signed statement with the workflow token's `attestations` scope, next to the job's OIDC identity, which is what binds the statement to the workflow run.
-    - Alternatives: none, because an App token carries no run identity and the scope exists only on the workflow token.
-    - Scope: the `prerelease` job in `publish-pypi.yml` and the `build-local-artifacts` job in `release.yml`.
-    - Residual risk: a compromised step in those jobs can attest an artifact as this workflow, which is why the jobs hold no other write.
-    - Revisit when GitHub lets an App installation token create attestations.
+  - The attestation actions store the signed statement with the workflow token's `attestations` scope, next to the job's OIDC identity, which is what binds the statement to the workflow run.
+  - Alternatives: none, because an App token carries no run identity and the scope exists only on the workflow token.
+  - Scope: the `prerelease` job in `publish-pypi.yml` and the `build-local-artifacts` job in `release.yml`.
+  - Residual risk: a compromised step in those jobs can attest an artifact as this workflow, which is why the jobs hold no other write.
+  - Revisit when GitHub lets an App installation token create attestations.
 - Source: [`publish-pypi.yml`](../.github/workflows/publish-pypi.yml), [`release.yml`](../.github/workflows/release.yml)
 
 ### GITHUB_TOKEN issues: write for the nightly tracking issue
@@ -1170,11 +1170,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `GITHUB_TOKEN` with job-scoped `pages: write` for the docs deploy
 - Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
 - Reason:
-    - `actions/deploy-pages` publishes through the Pages API with an OIDC token and the workflow token's `pages` scope.
-    - Alternatives: deploy from a branch with a minted contents token, which exposes a writable publishing branch and drops the deployment environment's protection.
-    - Scope: the `deploy` job in `docs-deploy.yml` only.
-    - Residual risk: a compromised step in that job can replace the published site, not the repository.
-    - Revisit when `actions/deploy-pages` accepts an App installation token.
+  - `actions/deploy-pages` publishes through the Pages API with an OIDC token and the workflow token's `pages` scope.
+  - Alternatives: deploy from a branch with a minted contents token, which exposes a writable publishing branch and drops the deployment environment's protection.
+  - Scope: the `deploy` job in `docs-deploy.yml` only.
+  - Residual risk: a compromised step in that job can replace the published site, not the repository.
+  - Revisit when `actions/deploy-pages` accepts an App installation token.
 - Source: [`docs-deploy.yml`](../.github/workflows/docs-deploy.yml)
 
 ### One required reviewer on plugins-signing
@@ -1182,10 +1182,10 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The `plugins-signing` environment has one required reviewer, the maintainer, with `prevent_self_review` off and admin bypass off. It deploys only for `plugin-*` tags.
 - Standard: Plugin distribution design (bead `slopvac-8l4.2.72`): an independent reviewer for the signing step, and two-person approval for code plugins
 - Reason:
-    - slopvac has one maintainer, so no second reviewer exists.
-    - Alternatives considered: none was workable, because no second trusted reviewer exists inside or outside the project.
-    - Residual risk: an account takeover can approve its own signing run, the same exposure as the release key.
-    - Revisit when a second maintainer joins: then turn on `prevent_self_review` and the two-approver rule for code plugins, through environment settings only.
+  - slopvac has one maintainer, so no second reviewer exists.
+  - Alternatives considered: none was workable, because no second trusted reviewer exists inside or outside the project.
+  - Residual risk: an account takeover can approve its own signing run, the same exposure as the release key.
+  - Revisit when a second maintainer joins: then turn on `prevent_self_review` and the two-approver rule for code plugins, through environment settings only.
 - Source: Maintainer decision of 2026-11-19, recorded in the design on bead `slopvac-8l4.2.72`. The plugins release workflow is not on main yet. It lands with the environment settings above.
 
 ### Escaping in scripts/action_v3.py
@@ -1193,13 +1193,13 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The Action's Python script `scripts/action_v3.py` escapes git's stderr, the changed-file names and every `::error`, `::warning` and `::notice` message it prints. The Markdown audit escapes every line that carries repository-derived text (`SUMMARY`, `UNCHECKED`, `FILE`, `CONFIGURED_FAILURE`, `SYMLINK_ALIASES`, `CONFIGURED_EXCLUSIONS`, `MISSING_FROM_FULL_AUDIT`, `UNEXPECTED_DOCUMENTS`, `LOCAL_LINK_AUDIT` and `REVIEW_CANDIDATES`). Both use `escape_workflow_data` from the shared module `scripts/workflow_escape.py`. The binary escapes its own stderr with `workflow_data` when `GITHUB_ACTIONS` is set (`crates/slopvac/src/workflow_stderr.rs`), and the Action passes that stderr through as it is. It does so only for a binary whose `--version` line is `slopvac X.Y.Z` or `slopvac X.Y.Z-rc.N` at 3.0.0-rc.3 or later. For any other binary, older or unreadable, it still relays the stderr through `escape_workflow_data`. The audit step sends the audit's stderr to a private file that nothing prints, and on a failure prints one fixed line with the exit code. The script's diagnostics are fixed text on stdout, with no linter output and no traceback. Each expected failure is a fixed message, and any other exception ends in one line that names only its type. The interpreter runs isolated (`-I`), so a file in the checkout cannot shadow an import. The guard covers untrusted data (file names, document text and report values) that passes through the audit's code. It does not cover code that a pull request adds, because that pull request could edit the workflow as well. The remaining prints are fixed text, counts, the audit commit hash and the three Markdown suffixes the file filter allows.
 - Standard: "Escape output through `slopvac-sanitize` only"
 - Reason:
-    - The Action runs the binary and cannot call `workflow_data`.
-    - The module sits next to `action_v3.py`, which `action.yml` runs from `$ACTION_PATH`, and `action_v3.py` imports it from its own directory, so the Action ships it.
-    - The escaper keeps the same rules (`%`, CR, LF, `::`, `##[`, backslash and the unsafe code point table), so PR-controlled text such as a file name cannot start a workflow command in the job log.
-    - Alternatives considered: a binary output mode that escapes (rejected: it needs a new CLI surface), and a second, weaker escaper for the changed-file names in the job log (rejected: the runner acts on `::` only when it starts the trimmed line and on `##[` anywhere in the line, and file names and messages can carry either, so they go through the same function that escapes both).
-    - Residual risk: the two escapers drift.
-    - Shared test vectors bound it: the Rust and Python tests both read one file, so a change to either side fails the other.
-    - Revisit when the Action stops accepting a binary older than 3.0.0-rc.3, so the relay for the binary's stderr can go.
+  - The Action runs the binary and cannot call `workflow_data`.
+  - The module sits next to `action_v3.py`, which `action.yml` runs from `$ACTION_PATH`, and `action_v3.py` imports it from its own directory, so the Action ships it.
+  - The escaper keeps the same rules (`%`, CR, LF, `::`, `##[`, backslash and the unsafe code point table), so PR-controlled text such as a file name cannot start a workflow command in the job log.
+  - Alternatives considered: a binary output mode that escapes (rejected: it needs a new CLI surface), and a second, weaker escaper for the changed-file names in the job log (rejected: the runner acts on `::` only when it starts the trimmed line and on `##[` anywhere in the line, and file names and messages can carry either, so they go through the same function that escapes both).
+  - Residual risk: the two escapers drift.
+  - Shared test vectors bound it: the Rust and Python tests both read one file, so a change to either side fails the other.
+  - Revisit when the Action stops accepting a binary older than 3.0.0-rc.3, so the relay for the binary's stderr can go.
 - Source: [`workflow_escape.py`](../scripts/workflow_escape.py), [`action_v3.py`](../scripts/action_v3.py), [`workflow-escape-vectors.json`](../tests/fixtures/workflow-escape-vectors.json), [threat model](contract/threat-model.md) (O4)
 
 ### EngineError::Internal holds a String
@@ -1207,11 +1207,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `EngineError::Internal` holds a `String`, not a typed source, including in `comments.rs`
 - Standard: `map_err` keeps the source error (Panics and lints section)
 - Reason:
-    - The variant has about 35 call sites in the engine, each with a different error type (`SpanError`, `TryFromIntError`, `Utf8Error`, `NonEmptyString` and name-parse errors).
-    - The enum derives `Clone`, `PartialEq` and `Eq`, which many of those types lack, and one typed source would force a boxed `dyn Error` or one variant per type across the public API.
-    - `EngineError::Comments` has one source type, so it holds it.
-    - Residual risk: callers keep the message but cannot inspect the original typed cause of an internal error.
-    - Revisit when `Internal` splits by cause.
+  - The variant has about 35 call sites in the engine, each with a different error type (`SpanError`, `TryFromIntError`, `Utf8Error`, `NonEmptyString` and name-parse errors).
+  - The enum derives `Clone`, `PartialEq` and `Eq`, which many of those types lack, and one typed source would force a boxed `dyn Error` or one variant per type across the public API.
+  - `EngineError::Comments` has one source type, so it holds it.
+  - Residual risk: callers keep the message but cannot inspect the original typed cause of an internal error.
+  - Revisit when `Internal` splits by cause.
 - Source: [`lint.rs`](../crates/slopvac-engine/src/lint.rs), [`comments.rs`](../crates/slopvac-engine/src/comments.rs)
 
 ### Conditional rename on cap-std handles in slopvac-migrate
@@ -1219,24 +1219,24 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-migrate` changes each target through its own conditional rename on `cap-std` handles, not `write_atomic`
 - Standard: Filesystem primitives come from `slopvac-fs`
 - Reason:
-    - A hostile checkout can put a link or an unrelated file at a target, and `write_atomic` cannot make the write depend on a check of the object it replaces.
-    - Each change creates an owner-only holding directory with a random name next to the target and keeps it open.
-    - The new bytes are staged there.
-    - The target moves in and is checked through the held handle by inode, link count and digest.
-    - Then the staged file takes the name, and the name must hold the staged file before the original is removed.
-    - Each rename refuses an existing name, so a rename never replaces an object.
-    - Alternative one: `write_atomic` with a check before it.
-    - It leaves the whole write as a race window.
-    - Alternative two: Linux `linkat` from a file handle.
-    - It needs extra privileges or `/proc`, and macOS has no such call.
-    - Alternative three: add the primitive to `slopvac-fs` now.
-    - That overlaps `slopvac-8l4.12.37`.
-    - Residual risk, accepted for 3.0: a process that runs as the same user and writes to the checkout during the run.
-    - It can swap an object between a check and the step after it, for example between an inode check and the removal by name in a holding directory.
-    - It can also move the directory that holds a target, so the write lands at the new place.
-    - Scope: `read_entry`, `Holding` and `mutate` in `backup.rs`, marked `TODO(8l4.12.37)`.
-    - The trusted record in the cache still goes through `write_atomic`.
-    - Revisit when `slopvac-8l4.12.37` lands.
+  - A hostile checkout can put a link or an unrelated file at a target, and `write_atomic` cannot make the write depend on a check of the object it replaces.
+  - Each change creates an owner-only holding directory with a random name next to the target and keeps it open.
+  - The new bytes are staged there.
+  - The target moves in and is checked through the held handle by inode, link count and digest.
+  - Then the staged file takes the name, and the name must hold the staged file before the original is removed.
+  - Each rename refuses an existing name, so a rename never replaces an object.
+  - Alternative one: `write_atomic` with a check before it.
+  - It leaves the whole write as a race window.
+  - Alternative two: Linux `linkat` from a file handle.
+  - It needs extra privileges or `/proc`, and macOS has no such call.
+  - Alternative three: add the primitive to `slopvac-fs` now.
+  - That overlaps `slopvac-8l4.12.37`.
+  - Residual risk, accepted for 3.0: a process that runs as the same user and writes to the checkout during the run.
+  - It can swap an object between a check and the step after it, for example between an inode check and the removal by name in a holding directory.
+  - It can also move the directory that holds a target, so the write lands at the new place.
+  - Scope: `read_entry`, `Holding` and `mutate` in `backup.rs`, marked `TODO(8l4.12.37)`.
+  - The trusted record in the cache still goes through `write_atomic`.
+  - Revisit when `slopvac-8l4.12.37` lands.
 - Source: [`backup.rs`](../crates/slopvac-migrate/src/backup.rs)
 
 ### Private run copies through cap-std in run_copy.rs
@@ -1244,12 +1244,12 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `run_copy.rs` in `slopvac-plugins` makes, locks and removes the private copies of plugin trees through `cap-std` handles
 - Standard: Filesystem primitives come from `slopvac-fs`
 - Reason:
-    - `slopvac-fs` has no handle-relative delete, no directory creation with a mode and no lock.
-    - The copied files go through `slopvac_fs::write_atomic`.
-    - Alternatives considered: add the three primitives to `slopvac-fs` now, which widens a leaf crate for one user; remove by path with `extract::evict`, rejected because a renamed ancestor would redirect the removal (threat model P11).
-    - Residual risk: the removal walk is a second walker next to `evict`, so a fix to one does not reach the other.
-    - Revisit when `slopvac-fs` gains a handle-relative delete.
-    - Scope: `run_copy.rs`.
+  - `slopvac-fs` has no handle-relative delete, no directory creation with a mode and no lock.
+  - The copied files go through `slopvac_fs::write_atomic`.
+  - Alternatives considered: add the three primitives to `slopvac-fs` now, which widens a leaf crate for one user; remove by path with `extract::evict`, rejected because a renamed ancestor would redirect the removal (threat model P11).
+  - Residual risk: the removal walk is a second walker next to `evict`, so a fix to one does not reach the other.
+  - Revisit when `slopvac-fs` gains a handle-relative delete.
+  - Scope: `run_copy.rs`.
 - Source: [`run_copy.rs`](../crates/slopvac-plugins/src/run_copy.rs)
 
 ### Tree hash walk through cap-std handles
@@ -1257,20 +1257,20 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The tree hash walk in `slopvac-plugins` (`extract.rs`) opens each directory and file through `cap-std` handles. `sync::confined` resolves an in-place directory source from a project root handle, one segment at a time without following a link
 - Standard: Filesystem primitives come from `slopvac-fs`
 - Reason:
-    - `slopvac-fs` has no handle-relative directory walk.
-    - A walk by path that starts from a checked path follows an ancestor that a same-user process swaps for a link after the check.
-    - Sync and the synced load could then hash a tree outside the project (threat model R6).
-    - The hash starts from the handle that the check opened, so the tree it covers is the one that was checked.
-    - The walk is depth first and holds the handles of one directory per level, so the 32-segment depth bound of the names bounds its open descriptors, however wide the tree.
-    - `sync::confined` opens the project root and each ancestor search-only where the platform allows it.
-    - `cap-std` uses `O_PATH` on Linux, Android and FreeBSD, and `extract::open_search_dir_at` uses `O_SEARCH` on macOS.
-    - On those platforms an ancestor needs only search permission, as a lookup by path does.
-    - Alternatives considered: add a handle-relative walk to `slopvac-fs` now, which widens a leaf crate for one user.
-    - Or keep the path walk and record the swap as residual risk, rejected because the walk would read files outside the project.
-    - `plugins status`, the trust gate's snapshot of a code plugin used in place (`trust.rs`) and the copy of an archive path source resolve the source through `sync::confined` too.
-    - Residual risk: on other platforms each ancestor is opened for reading, so it must also be listable.
-    - Revisit when `slopvac-fs` gains a handle-relative walk.
-    - Scope: `extract.rs`, `sync/mod.rs`, `sync/verified.rs`, `trust.rs`.
+  - `slopvac-fs` has no handle-relative directory walk.
+  - A walk by path that starts from a checked path follows an ancestor that a same-user process swaps for a link after the check.
+  - Sync and the synced load could then hash a tree outside the project (threat model R6).
+  - The hash starts from the handle that the check opened, so the tree it covers is the one that was checked.
+  - The walk is depth first and holds the handles of one directory per level, so the 32-segment depth bound of the names bounds its open descriptors, however wide the tree.
+  - `sync::confined` opens the project root and each ancestor search-only where the platform allows it.
+  - `cap-std` uses `O_PATH` on Linux, Android and FreeBSD, and `extract::open_search_dir_at` uses `O_SEARCH` on macOS.
+  - On those platforms an ancestor needs only search permission, as a lookup by path does.
+  - Alternatives considered: add a handle-relative walk to `slopvac-fs` now, which widens a leaf crate for one user.
+  - Or keep the path walk and record the swap as residual risk, rejected because the walk would read files outside the project.
+  - `plugins status`, the trust gate's snapshot of a code plugin used in place (`trust.rs`) and the copy of an archive path source resolve the source through `sync::confined` too.
+  - Residual risk: on other platforms each ancestor is opened for reading, so it must also be listable.
+  - Revisit when `slopvac-fs` gains a handle-relative walk.
+  - Scope: `extract.rs`, `sync/mod.rs`, `sync/verified.rs`, `trust.rs`.
 - Source: [`extract.rs`](../crates/slopvac-plugins/src/extract.rs), [`sync/mod.rs`](../crates/slopvac-plugins/src/sync/mod.rs)
 
 ### Plugin store file operations through cap-std
@@ -1278,30 +1278,30 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The plugin store in `slopvac-plugins` reads and writes blobs, writes refs, and makes, reopens and removes staged copies and download files, through `cap-std` handles on the locked root
 - Standard: Filesystem primitives come from `slopvac-fs`
 - Reason:
-    - Reason: a copy made by path follows a link put in place of `blobs/.tmp` after the store checked it, out of the store, and a removal by path can then miss the copy.
-    - `slopvac-fs` has no handle-relative create, reopen or delete.
-    - The store resolves its root once when it takes the store lock.
-    - It opens the lock file from that root handle.
-    - Once the lock is held, it opens `blobs`, `refs` and the staging area from the same handle, refusing a link at each, and checks that each opened directory is private to the user.
-    - A root replaced while the sync waits for the lock therefore cannot split the lock from the blobs, refs or staging area.
-    - The handles live in the `StoreLock` guard.
-    - Every blob read, blob commit, blob removal, ref write and copy of the holder goes through them, so a second sync that prepares the store cannot redirect them.
-    - A download is moved into `blobs` by name.
-    - Before the rename, the store therefore checks, without following a link, that the staging name still has the device and inode of the hashed file.
-    - It refuses the commit when it does not.
-    - Extraction still writes trees by path, so the guard also keeps the device and inode of `trees` in the locked root.
-    - Every tree extraction, install and removal first checks that the `trees` path is still that directory, and stops with an error when it is not.
-    - Each copy is created under a random name that must not exist, closed once written, and reopened at install without following a link and without blocking, so a FIFO in its place is refused.
-    - It is then hashed again.
-    - Alternatives considered: add the primitives to `slopvac-fs` now, which widens a leaf crate for one user.
-    - Or keep each copy open until install, rejected because a lock that names hundreds of plugins passes the default descriptor limit of 256 on macOS.
-    - Residual risk: the git scratch directory is still created in `blobs/.tmp` by path.
-    - Unlocked reads (status, trust and loads) and ref reads (`recorded`, also under the lock) still walk from the root path.
-    - A swap of the staging name between its check and the rename is not caught.
-    - Trees are written by path after the identity check, so a swap between the check and the write lands in the new root.
-    - A same-user writer can still change a copy between its check at install and the end of extraction (threat model R6).
-    - Scope: `StoreLock`, `Store::lock`, `StagedArchive`, `Download`, `open_private`, `locked_trees`, `new_copy`, `stage_from`, `open_blob`, `commit_blob`, `evict_blob` and `record` in `sync/cache.rs`.
-    - Revisit when `slopvac-fs` gains handle-relative create and delete, or extraction writes through a directory handle.
+  - Reason: a copy made by path follows a link put in place of `blobs/.tmp` after the store checked it, out of the store, and a removal by path can then miss the copy.
+  - `slopvac-fs` has no handle-relative create, reopen or delete.
+  - The store resolves its root once when it takes the store lock.
+  - It opens the lock file from that root handle.
+  - Once the lock is held, it opens `blobs`, `refs` and the staging area from the same handle, refusing a link at each, and checks that each opened directory is private to the user.
+  - A root replaced while the sync waits for the lock therefore cannot split the lock from the blobs, refs or staging area.
+  - The handles live in the `StoreLock` guard.
+  - Every blob read, blob commit, blob removal, ref write and copy of the holder goes through them, so a second sync that prepares the store cannot redirect them.
+  - A download is moved into `blobs` by name.
+  - Before the rename, the store therefore checks, without following a link, that the staging name still has the device and inode of the hashed file.
+  - It refuses the commit when it does not.
+  - Extraction still writes trees by path, so the guard also keeps the device and inode of `trees` in the locked root.
+  - Every tree extraction, install and removal first checks that the `trees` path is still that directory, and stops with an error when it is not.
+  - Each copy is created under a random name that must not exist, closed once written, and reopened at install without following a link and without blocking, so a FIFO in its place is refused.
+  - It is then hashed again.
+  - Alternatives considered: add the primitives to `slopvac-fs` now, which widens a leaf crate for one user.
+  - Or keep each copy open until install, rejected because a lock that names hundreds of plugins passes the default descriptor limit of 256 on macOS.
+  - Residual risk: the git scratch directory is still created in `blobs/.tmp` by path.
+  - Unlocked reads (status, trust and loads) and ref reads (`recorded`, also under the lock) still walk from the root path.
+  - A swap of the staging name between its check and the rename is not caught.
+  - Trees are written by path after the identity check, so a swap between the check and the write lands in the new root.
+  - A same-user writer can still change a copy between its check at install and the end of extraction (threat model R6).
+  - Scope: `StoreLock`, `Store::lock`, `StagedArchive`, `Download`, `open_private`, `locked_trees`, `new_copy`, `stage_from`, `open_blob`, `commit_blob`, `evict_blob` and `record` in `sync/cache.rs`.
+  - Revisit when `slopvac-fs` gains handle-relative create and delete, or extraction writes through a directory handle.
 - Source: [`sync/cache.rs`](../crates/slopvac-plugins/src/sync/cache.rs)
 
 ### Backup hashes with sha2 in slopvac-migrate
@@ -1309,16 +1309,16 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-migrate` hashes backups with `sha2` and raw 32-byte digests
 - Standard: One digest type in `slopvac-plugins`
 - Reason:
-    - The plugins digest is an OCI string newtype.
-    - Depending on `slopvac-plugins` would pull its registry and network stack into the migration.
-    - `sha2` is already a workspace dependency.
-    - Alternative one: depend on `slopvac-plugins` and parse its `sha256:` strings.
-    - Alternative two: move the digest type to a leaf crate now, which is the work of `slopvac-8l4.2.32`.
-    - Alternative three: use a different hash such as BLAKE3, which adds a dependency.
-    - Residual risk: two digest forms exist until `slopvac-8l4.2.32`, and a fix to one does not reach the other.
-    - The record format is versioned, so a later move needs no compatibility code.
-    - Scope: `backup.rs`.
-    - Revisit when `slopvac-8l4.2.32` picks the single digest home.
+  - The plugins digest is an OCI string newtype.
+  - Depending on `slopvac-plugins` would pull its registry and network stack into the migration.
+  - `sha2` is already a workspace dependency.
+  - Alternative one: depend on `slopvac-plugins` and parse its `sha256:` strings.
+  - Alternative two: move the digest type to a leaf crate now, which is the work of `slopvac-8l4.2.32`.
+  - Alternative three: use a different hash such as BLAKE3, which adds a dependency.
+  - Residual risk: two digest forms exist until `slopvac-8l4.2.32`, and a fix to one does not reach the other.
+  - The record format is versioned, so a later move needs no compatibility code.
+  - Scope: `backup.rs`.
+  - Revisit when `slopvac-8l4.2.32` picks the single digest home.
 - Source: [`backup.rs`](../crates/slopvac-migrate/src/backup.rs)
 
 ### Release-key fallback for the slopvac namespace
@@ -1326,13 +1326,13 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: Release-key fallback for the `slopvac` namespace: `KeyPolicy::compiled()` verifies first-party plugins with the release key until the plugins key is compiled in
 - Standard: The `slopvac` namespace verifies only against the compiled plugins key and fails closed without one ([plugins contract, section 10](contract/plugins.md), [threat model, section 5.2](contract/threat-model.md))
 - Reason:
-    - The plugins key needs the maintainer's key ceremony, and the change that compiles it in (`slopvac-8l4.9.64`) lands right after this one.
-    - Failing closed here would duplicate that change.
-    - No first-party plugin or index is signed yet, so the fallback verifies nothing in practice.
-    - Residual risk: low.
-    - A first-party artifact signed with the release key would verify, and revoking the plugins key would not stop it.
-    - Revisit: when `slopvac-8l4.9.64` lands, which removes this row and the known-gap note.
-    - Tracked by `slopvac-8l4.2.81`.
+  - The plugins key needs the maintainer's key ceremony, and the change that compiles it in (`slopvac-8l4.9.64`) lands right after this one.
+  - Failing closed here would duplicate that change.
+  - No first-party plugin or index is signed yet, so the fallback verifies nothing in practice.
+  - Residual risk: low.
+  - A first-party artifact signed with the release key would verify, and revoking the plugins key would not stop it.
+  - Revisit: when `slopvac-8l4.9.64` lands, which removes this row and the known-gap note.
+  - Tracked by `slopvac-8l4.2.81`.
 - Source: [`sign.rs`](../crates/slopvac-plugins/src/sign.rs), [maintainer setup](release/maintainer-setup.md)
 
 ### cargo-delta scoping of pull-request jobs
@@ -1340,19 +1340,19 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: Pull requests scope the Rust static checks, doctests, musl and macOS jobs with `cargo-delta` 0.5.0 and `-p` package lists. The Rust test shards take their own selection: a nextest `-E` filterset and the `-p` packages it can match
 - Standard: Full-workspace Rust checks on every run
 - Reason:
-    - Pull requests check only the changed crates and their dependents: fmt and clippy on the modified crates, and check and doctests on the affected ones.
-    - The test shards do not take the `cargo-delta` scope.
-    - `rust_test_filter.py` narrows what they run with `rdeps()` terms.
-    - Because `-E` filters execution and not the build, it also names the packages to build: the selected crates and every workspace crate that reaches them through any dependency kind in `cargo metadata`.
-    - A shard of a narrowed pull request builds only those, from the cache that `main` saved.
-    - Alternatives considered: a hand-written path-to-crate table (rejected: it drifts) and a `cargo metadata` script (the fallback if `cargo-delta` misbehaves).
-    - Residual risk: `cargo-delta` is a young tool with one maintainer, and a `-p` run can differ from a workspace run through feature unification.
-    - The macOS arm64 tests first run in the push run on main, after the change has merged, because the merge queue leaves that leg out.
-    - Bounds: the release is pinned by sha256, and every path it cannot map is a trip wire in `.github/cargo-delta.toml`.
-    - Any error or empty answer runs the whole workspace.
-    - The merge queue builds and tests the whole workspace on every platform leg except macOS arm64.
-    - A push to main builds the tests of the whole workspace on every leg and runs them only on macOS arm64.
-    - Revisit when the tool changes maintainers, or when the queue catches a failure that a pull request run missed.
+  - Pull requests check only the changed crates and their dependents: fmt and clippy on the modified crates, and check and doctests on the affected ones.
+  - The test shards do not take the `cargo-delta` scope.
+  - `rust_test_filter.py` narrows what they run with `rdeps()` terms.
+  - Because `-E` filters execution and not the build, it also names the packages to build: the selected crates and every workspace crate that reaches them through any dependency kind in `cargo metadata`.
+  - A shard of a narrowed pull request builds only those, from the cache that `main` saved.
+  - Alternatives considered: a hand-written path-to-crate table (rejected: it drifts) and a `cargo metadata` script (the fallback if `cargo-delta` misbehaves).
+  - Residual risk: `cargo-delta` is a young tool with one maintainer, and a `-p` run can differ from a workspace run through feature unification.
+  - The macOS arm64 tests first run in the push run on main, after the change has merged, because the merge queue leaves that leg out.
+  - Bounds: the release is pinned by sha256, and every path it cannot map is a trip wire in `.github/cargo-delta.toml`.
+  - Any error or empty answer runs the whole workspace.
+  - The merge queue builds and tests the whole workspace on every platform leg except macOS arm64.
+  - A push to main builds the tests of the whole workspace on every leg and runs them only on macOS arm64.
+  - Revisit when the tool changes maintainers, or when the queue catches a failure that a pull request run missed.
 - Source: [`rust_scope.py`](../scripts/ci/rust_scope.py), [`cargo-delta.toml`](../.github/cargo-delta.toml), [`install_cargo_delta.sh`](../scripts/install_cargo_delta.sh)
 
 ### Narrowed Rust test shards on pull requests
@@ -1360,18 +1360,18 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The Rust test shards of a pull request narrow only when every changed path is a crate's sources, and the skip set is the `rust` path class, unchanged
 - Standard: The owner's rule that an unknown path runs everything
 - Reason:
-    - No inspection can bound which tests read another crate's files.
-    - A test can build the path with `join`, `concat!` or a generated name, so a list of readers, or a scan that checks one, misses some.
-    - The selection therefore narrows only for `crates/<crate>/src/**`, to `rdeps()` of those crates.
-    - A crate's `Cargo.toml` runs every test: cargo unifies a dependency's features across the workspace build, so adding `preserve_order` to `serde_json` in `slopvac-schemas` reorders the JSON keys of `slopvac-plugins`, which `rdeps(=slopvac-schemas)` leaves out.
-    - Any other path runs every test too, including docs, schemas, a crate's tests and fixtures, root files and unknown paths.
-    - The decision to run the Rust tests at all stays with the `rust` class in `.github/ci-paths.yml`: a pull request it does not match runs none, as before.
-    - The class gained `mise.toml`, `mise.lock` and any file added at the repository root, so the owner's rule applies once the Rust gate is open.
-    - The plan and the shards both read the selection's one mode, and the plan fails when the mode disagrees with the class.
-    - Alternatives considered: a reviewed list of cross-crate readers with a regex guard (rejected: a split path passes the guard), and skipping documentation the class does not match (rejected: `slopvac-agents` tests read `docs/contract/lint-report.md`).
-    - Residual risk: a test that reads another crate's `src/` files by path is not selected when only that crate's sources change.
-    - None did at the time of the change.
-    - Revisit when such a reader appears, or when runner-minutes show that the narrowing saves too little to keep.
+  - No inspection can bound which tests read another crate's files.
+  - A test can build the path with `join`, `concat!` or a generated name, so a list of readers, or a scan that checks one, misses some.
+  - The selection therefore narrows only for `crates/<crate>/src/**`, to `rdeps()` of those crates.
+  - A crate's `Cargo.toml` runs every test: cargo unifies a dependency's features across the workspace build, so adding `preserve_order` to `serde_json` in `slopvac-schemas` reorders the JSON keys of `slopvac-plugins`, which `rdeps(=slopvac-schemas)` leaves out.
+  - Any other path runs every test too, including docs, schemas, a crate's tests and fixtures, root files and unknown paths.
+  - The decision to run the Rust tests at all stays with the `rust` class in `.github/ci-paths.yml`: a pull request it does not match runs none, as before.
+  - The class gained `mise.toml`, `mise.lock` and any file added at the repository root, so the owner's rule applies once the Rust gate is open.
+  - The plan and the shards both read the selection's one mode, and the plan fails when the mode disagrees with the class.
+  - Alternatives considered: a reviewed list of cross-crate readers with a regex guard (rejected: a split path passes the guard), and skipping documentation the class does not match (rejected: `slopvac-agents` tests read `docs/contract/lint-report.md`).
+  - Residual risk: a test that reads another crate's `src/` files by path is not selected when only that crate's sources change.
+  - None did at the time of the change.
+  - Revisit when such a reader appears, or when runner-minutes show that the narrowing saves too little to keep.
 - Source: [`rust_test_filter.py`](../scripts/ci/rust_test_filter.py), [`ci-paths.yml`](../.github/ci-paths.yml), [`ci_plan.py`](../scripts/ci/ci_plan.py)
 
 ### Hand-rolled URL component split for redaction
@@ -1379,13 +1379,13 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: Hand-rolled RFC 3986 component split for URL redaction in the explain output, `redact_url_value` in `slopvac`
 - Standard: Prefer a listed library: the `url` crate
 - Reason:
-    - The `url` crate is not in the lock, and it would pull in the IDNA tables.
-    - The function reads only the scheme, the authority, the query and the fragment of a whole config value, and drops the user-info, the query and the fragment.
-    - When the text between `//` and the first `/` holds an `@`, and the part before its last `@` holds a `?` or `#`, the value is ambiguous and prints as the bare `<scheme>://`.
-    - Alternative: reuse `strip_url_userinfo`, which scans prose and does not know a query from a fragment.
-    - Residual risk: no WHATWG normalisation, so a value that a browser reads differently from RFC 3986 may keep a part that should go.
-    - Revisit when `url` enters the workspace, or when a URL embedded in a longer string must be redacted.
-    - Scope: `redact_url_value` only.
+  - The `url` crate is not in the lock, and it would pull in the IDNA tables.
+  - The function reads only the scheme, the authority, the query and the fragment of a whole config value, and drops the user-info, the query and the fragment.
+  - When the text between `//` and the first `/` holds an `@`, and the part before its last `@` holds a `?` or `#`, the value is ambiguous and prints as the bare `<scheme>://`.
+  - Alternative: reuse `strip_url_userinfo`, which scans prose and does not know a query from a fragment.
+  - Residual risk: no WHATWG normalisation, so a value that a browser reads differently from RFC 3986 may keep a part that should go.
+  - Revisit when `url` enters the workspace, or when a URL embedded in a longer string must be redacted.
+  - Scope: `redact_url_value` only.
 - Source: [`redact.rs`](../crates/slopvac/src/redact.rs)
 
 ### Own date function for backup names in slopvac-migrate
@@ -1393,18 +1393,18 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-migrate` formats the UTC name of each backup directory with its own date function
 - Standard: Use a vetted library, such as a date and time crate like `jiff`, over own code (skill `quality-code-policy`)
 - Reason:
-    - The name needs one fixed format, `YYYYMMDDTHHMMSSZ`, from the system clock in UTC.
-    - No date and time crate is a workspace dependency, and a new one needs approval.
-    - The function is about 25 lines on a published days-to-date algorithm.
-    - Tests check it against values from `date -u`, with leap days and the year 2100 included.
-    - A property test compares it with a separate calendar that counts year by year and month by month on random seconds up to the year 9999.
-    - A clock before 1970 stops the run with an error.
-    - Alternative one: add a crate such as `jiff` for one format call.
-    - Alternative two: name the directory by the Unix time in seconds, which people cannot read.
-    - Residual risk: a date defect gives a wrong name.
-    - The name only has to sort and stay unique, and a taken name gets a numbered suffix, so a wrong name loses no backup.
-    - Scope: `timestamp` in `backup.rs`.
-    - Revisit when the workspace adopts a date and time crate.
+  - The name needs one fixed format, `YYYYMMDDTHHMMSSZ`, from the system clock in UTC.
+  - No date and time crate is a workspace dependency, and a new one needs approval.
+  - The function is about 25 lines on a published days-to-date algorithm.
+  - Tests check it against values from `date -u`, with leap days and the year 2100 included.
+  - A property test compares it with a separate calendar that counts year by year and month by month on random seconds up to the year 9999.
+  - A clock before 1970 stops the run with an error.
+  - Alternative one: add a crate such as `jiff` for one format call.
+  - Alternative two: name the directory by the Unix time in seconds, which people cannot read.
+  - Residual risk: a date defect gives a wrong name.
+  - The name only has to sort and stay unique, and a taken name gets a numbered suffix, so a wrong name loses no backup.
+  - Scope: `timestamp` in `backup.rs`.
+  - Revisit when the workspace adopts a date and time crate.
 - Source: [`backup.rs`](../crates/slopvac-migrate/src/backup.rs)
 
 ### HANG_GUARD timer in the OCI credential-helper tests
@@ -1412,15 +1412,15 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `HANG_GUARD` (3600 s) as the helper timer in the OCI credential-helper tests whose outcome is an event
 - Standard: Do not raise a timeout to win a race (skill `quality-testing`)
 - Reason:
-    - The guard cannot decide a result.
-    - Each such test asserts its own event: a reply, an exit, or output reaching the cap.
-    - A short timer made a loaded machine fail those tests without a fault in the code.
-    - Alternative considered: a readiness seam in production `oci/auth.rs`, so the deadline starts after the helper signals readiness.
-    - It adds a production path for the sake of tests, so it was not taken.
-    - Residual risk: a real hang fails slowly, bounded by the nextest termination (60 s period, five periods) in the default and CI profiles.
-    - Revisit when `oci/auth.rs` changes how it runs helpers.
-    - Scope: the event tests in `tests/oci.rs`.
-    - The deadline tests keep a short timer.
+  - The guard cannot decide a result.
+  - Each such test asserts its own event: a reply, an exit, or output reaching the cap.
+  - A short timer made a loaded machine fail those tests without a fault in the code.
+  - Alternative considered: a readiness seam in production `oci/auth.rs`, so the deadline starts after the helper signals readiness.
+  - It adds a production path for the sake of tests, so it was not taken.
+  - Residual risk: a real hang fails slowly, bounded by the nextest termination (60 s period, five periods) in the default and CI profiles.
+  - Revisit when `oci/auth.rs` changes how it runs helpers.
+  - Scope: the event tests in `tests/oci.rs`.
+  - The deadline tests keep a short timer.
 - Source: [`oci.rs`](../crates/slopvac-plugins/tests/it/oci.rs), [`nextest.toml`](../.config/nextest.toml)
 
 ### Own code at the start of plugin-name-ambiguous
@@ -1428,12 +1428,12 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The text of `plugin-name-ambiguous` begins with its own code, `plugin-name-ambiguous at <file>:<line>:<column>: ...`
 - Standard: Text output renders `error[<code>]: <message>`, so a message does not repeat its code
 - Reason:
-    - The step 2 tests pin this text, and the change that loads synced plugins may not edit an expected value to pass.
-    - The code is also in `RegistryError::code()`, so a caller can read it without parsing the text.
-    - Alternative: drop the prefix now and update the test that asserts it, which belongs with the CLI change that prints `error[<code>]`.
-    - Residual risk: once the CLI prints the code, the user sees it twice.
-    - Revisit when the CLI wires the plugin loader (step 4 of the plugin loader), which removes the prefix and updates the tests in the same change.
-    - Scope: `RegistryError::Ambiguous`.
+  - The step 2 tests pin this text, and the change that loads synced plugins may not edit an expected value to pass.
+  - The code is also in `RegistryError::code()`, so a caller can read it without parsing the text.
+  - Alternative: drop the prefix now and update the test that asserts it, which belongs with the CLI change that prints `error[<code>]`.
+  - Residual risk: once the CLI prints the code, the user sees it twice.
+  - Revisit when the CLI wires the plugin loader (step 4 of the plugin loader), which removes the prefix and updates the tests in the same change.
+  - Scope: `RegistryError::Ambiguous`.
 - Source: [`messages.rs`](../crates/slopvac-plugin-loader/src/messages.rs), [`registry.rs`](../crates/slopvac-plugin-loader/tests/registry.rs)
 
 ### Spawning ls to detect a macOS ACL in slopvac-engine
@@ -1441,20 +1441,20 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: Spawning `/bin/ls -lde` to detect a macOS ACL in `slopvac-engine`
 - Standard: A listed practice: read the ACL through `acl_get_fd` from libc
 - Reason:
-    - `acl_get_fd` is an `unsafe` foreign call, and the workspace forbids `unsafe` outside `slopvac-pcre2`.
-    - No safe crate in the lock reads a macOS ACL. macOS hides its ACL attribute from the extended attribute calls, so `rustix::fs::fgetxattr` cannot see it.
-    - The check takes the path of the open descriptor from `rustix::fs::getpath`, runs `/bin/ls -lde` on it and reads the entry lines under the file line.
-    - An ACL entry refuses the write.
-    - On a directory, only an entry with `file_inherit` refuses it.
-    - A failure of `ls` fails the write.
-    - Alternatives considered: (1) FFI to `acl_get_fd`, rejected because it needs `unsafe`.
-    - (2) The `xattr` crate, rejected because it is not in the lock and the attribute is hidden from it.
-    - (3) No check, rejected because `--fix` would replace an ACL-bearing file with one that has no ACL.
-    - Residual risk: the check goes by path, not by descriptor, so a rename between the path lookup and the `ls` call can make it read another file.
-    - The identity re-check before the rename narrows this.
-    - The window is open only to the directory owner or root.
-    - Scope: `has_acl` for macOS in `commit.rs`.
-    - Revisit when a safe ACL crate is vetted for the workspace, or when FFI like the `slopvac-pcre2` exception is approved for this crate.
+  - `acl_get_fd` is an `unsafe` foreign call, and the workspace forbids `unsafe` outside `slopvac-pcre2`.
+  - No safe crate in the lock reads a macOS ACL. macOS hides its ACL attribute from the extended attribute calls, so `rustix::fs::fgetxattr` cannot see it.
+  - The check takes the path of the open descriptor from `rustix::fs::getpath`, runs `/bin/ls -lde` on it and reads the entry lines under the file line.
+  - An ACL entry refuses the write.
+  - On a directory, only an entry with `file_inherit` refuses it.
+  - A failure of `ls` fails the write.
+  - Alternatives considered: (1) FFI to `acl_get_fd`, rejected because it needs `unsafe`.
+  - (2) The `xattr` crate, rejected because it is not in the lock and the attribute is hidden from it.
+  - (3) No check, rejected because `--fix` would replace an ACL-bearing file with one that has no ACL.
+  - Residual risk: the check goes by path, not by descriptor, so a rename between the path lookup and the `ls` call can make it read another file.
+  - The identity re-check before the rename narrows this.
+  - The window is open only to the directory owner or root.
+  - Scope: `has_acl` for macOS in `commit.rs`.
+  - Revisit when a safe ACL crate is vetted for the workspace, or when FFI like the `slopvac-pcre2` exception is approved for this crate.
 - Source: [`commit.rs`](../crates/slopvac-engine/src/commit.rs)
 
 ### Redacted failures in RunError::Failed and RunError::Store
@@ -1462,24 +1462,24 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `slopvac-plugins` `RunError::Failed` and `RunError::Store` keep a failure of a library operation as redacted text (`Reported`, `Redacted`), not as the `SyncError`, `UpdateError`, `RevocationError` or `TrustError`
 - Standard: "`map_err` keeps the source error"
 - Reason:
-    - These errors name absolute paths (the cache tree, the revocation cache file, the trust store file), and policies section 1.7 forbids paths outside the root in error chains.
-    - The text keeps the sentence of each variant whose fields are typed and path free, and shows a typed path under the project root, or as `<external>/<file name>` outside it (the tampered cache tree and the update guard file).
-    - A damaged revocation cache renders as its code alone.
-    - A damaged trust store renders as a fixed phrase for the kind of damage, and as the withheld sentence when its text fails to parse, because the parser text can quote the file.
-    - Any other variant, whose free text can name a path, renders as the same withheld sentence.
-    - The `plugins update` refusal line prints the code of the retained cause.
-    - The withheld sentence always carries the code of its failure: `cause::withheld` is the only renderer.
-    - A refused program or environment reports the spawn path's `plugin-usage`, and an unusable trust key reports `trust-key-missing`, `trust-key-mismatch` or `trust-key-unusable`.
-    - When `plugins trust` finds that the tree or the managed Python environment no longer matches, it reports `plugin-hash-mismatch`, as the spawn gate does.
-    - Only a failure of the trust store itself reports `plugins-store-failed`.
-    - Manifest, index and tag-list parse failures in the OCI client carry only a safe reason (not JSON, ends early, wrong shape), never the parser's text.
-    - Malformed token JSON gets one fixed reason.
-    - The `Reported` value carries the code of the failure, and it is a catalog of its own, so a lookup through `Catalog` (direct, generic or trait object) reports that code.
-    - Alternative: keep the typed error as the source, rejected because the chain would print the path.
-    - Alternative: scan the text for absolute paths, rejected because a scan misses what it does not match.
-    - Residual risk: a caller loses the typed cause and the detail of a withheld variant, and a new path-bearing variant must be added to `cause.rs` or it renders as withheld, which is safe.
-    - Scope: `cause.rs` and the `Failed` and `Store` variants.
-    - Revisit when the library errors redact their own paths.
+  - These errors name absolute paths (the cache tree, the revocation cache file, the trust store file), and policies section 1.7 forbids paths outside the root in error chains.
+  - The text keeps the sentence of each variant whose fields are typed and path free, and shows a typed path under the project root, or as `<external>/<file name>` outside it (the tampered cache tree and the update guard file).
+  - A damaged revocation cache renders as its code alone.
+  - A damaged trust store renders as a fixed phrase for the kind of damage, and as the withheld sentence when its text fails to parse, because the parser text can quote the file.
+  - Any other variant, whose free text can name a path, renders as the same withheld sentence.
+  - The `plugins update` refusal line prints the code of the retained cause.
+  - The withheld sentence always carries the code of its failure: `cause::withheld` is the only renderer.
+  - A refused program or environment reports the spawn path's `plugin-usage`, and an unusable trust key reports `trust-key-missing`, `trust-key-mismatch` or `trust-key-unusable`.
+  - When `plugins trust` finds that the tree or the managed Python environment no longer matches, it reports `plugin-hash-mismatch`, as the spawn gate does.
+  - Only a failure of the trust store itself reports `plugins-store-failed`.
+  - Manifest, index and tag-list parse failures in the OCI client carry only a safe reason (not JSON, ends early, wrong shape), never the parser's text.
+  - Malformed token JSON gets one fixed reason.
+  - The `Reported` value carries the code of the failure, and it is a catalog of its own, so a lookup through `Catalog` (direct, generic or trait object) reports that code.
+  - Alternative: keep the typed error as the source, rejected because the chain would print the path.
+  - Alternative: scan the text for absolute paths, rejected because a scan misses what it does not match.
+  - Residual risk: a caller loses the typed cause and the detail of a withheld variant, and a new path-bearing variant must be added to `cause.rs` or it renders as withheld, which is safe.
+  - Scope: `cause.rs` and the `Failed` and `Store` variants.
+  - Revisit when the library errors redact their own paths.
 - Source: [`cause.rs`](../crates/slopvac-plugins/src/cause.rs), [policies, logging](contract/policies.md#17-logging-and-redaction)
 
 ### Config, front-matter and style schemas from wire types
@@ -1487,14 +1487,14 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The config, front-matter and style schemas come from schema-only `slopvac-config::wire` types, and the readers validate with the `Shape` tree and, for a style preset, `Style::parse`
 - Standard: The epic rule that every JSON slopvac reads comes from a typed model with a generated schema
 - Reason:
-    - Deserializing into the model would drop the file, line and column of each value (architecture record, decision 6) and the coded diagnostics.
-    - Alternatives considered: serde-deserialize the model and drop `Shape`, which loses provenance and messages.
-    - Put the types in `slopvac-schemas`, where the genre schema could not share `RuleLevel` and `CategorySettings`.
-    - Build `Shape` from the schema, which cannot hold messages and scopes.
-    - Residual risk: drift on a check that JSON Schema cannot state, or on a predicate that no property test reaches.
-    - Bounds: shared constants, the name proptests, the corpus agreement test and its `SHAPE_ONLY` list.
-    - Revisit when the layer stack can deserialize with spans, or when `Shape` is retired.
-    - Scope: `slopvac.toml`, front matter and style presets only.
+  - Deserializing into the model would drop the file, line and column of each value (architecture record, decision 6) and the coded diagnostics.
+  - Alternatives considered: serde-deserialize the model and drop `Shape`, which loses provenance and messages.
+  - Put the types in `slopvac-schemas`, where the genre schema could not share `RuleLevel` and `CategorySettings`.
+  - Build `Shape` from the schema, which cannot hold messages and scopes.
+  - Residual risk: drift on a check that JSON Schema cannot state, or on a predicate that no property test reaches.
+  - Bounds: shared constants, the name proptests, the corpus agreement test and its `SHAPE_ONLY` list.
+  - Revisit when the layer stack can deserialize with spans, or when `Shape` is retired.
+  - Scope: `slopvac.toml`, front matter and style presets only.
 - Source: [`wire.rs`](../crates/slopvac-config/src/wire.rs), [`schema_agreement.rs`](../crates/slopvac-config/tests/schema_agreement.rs)
 
 ### Hand-written binary-extractor request types
@@ -1502,19 +1502,19 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The binary-extractor request types in `slopvac-plugins` are written by hand: `BinaryDocument` and `BinaryExtractParams` (requests, serialize only). The reply types (`WireSegment`, `WireSpan`, `WireUnsupported`, `WireOutcome` and `WireRead`, deserialize only) now live in the core's `binary/wire.rs`
 - Standard: The epic rule that every JSON slopvac reads or writes comes from a typed model with a generated schema
 - Reason:
-    - The schema comes from Rust: `slopvac-schemas` reads the schema-only twins `BinaryDocument` and `BinaryExtractParams` in `protocol/schema.rs`, so no generated Rust type exists to use.
-    - The request types borrow the base64 text and the hook id, so building the parameters adds no second copy of that text.
-    - The base64 `String` itself is already owned by the calling path, so the gain is one avoided copy, not a copy of the raw file.
-    - The reply types only decode the shape.
-    - Span bounds and caps belong to the shared validator of `slopvac-extract`, not to these types.
-    - Alternatives considered: derive the request types from the schema twins, which would need owned fields (one extra copy of the base64 text and the hook id for each request) or borrowed fields with lifetimes that the schema derive must also carry.
-    - What sharing would cost: that copy or those lifetimes, and schema attributes on types the request path serializes.
-    - What it would buy: one definition for each request, so the request and the published def cannot drift, and no hand-written twin or conformance test to keep.
-    - The row keeps the hand-written types until that buy outweighs the cost; generate Rust types from the published schema, which adds a code generator and a build step for two shapes.
-    - Residual risk: a field changed on one side only, such as a request that no longer matches the published `BinaryExtractParams` def.
-    - Bounds: `a_binary_request_satisfies_the_published_def_and_root` checks the request output against that def, and `a_first_party_reply_survives_the_wire_adapter` in `binary_extract.rs` runs the first-party extractors through the adapter.
-    - Revisit when the schema twins can serve as the request types.
-    - Scope: the types named here.
+  - The schema comes from Rust: `slopvac-schemas` reads the schema-only twins `BinaryDocument` and `BinaryExtractParams` in `protocol/schema.rs`, so no generated Rust type exists to use.
+  - The request types borrow the base64 text and the hook id, so building the parameters adds no second copy of that text.
+  - The base64 `String` itself is already owned by the calling path, so the gain is one avoided copy, not a copy of the raw file.
+  - The reply types only decode the shape.
+  - Span bounds and caps belong to the shared validator of `slopvac-extract`, not to these types.
+  - Alternatives considered: derive the request types from the schema twins, which would need owned fields (one extra copy of the base64 text and the hook id for each request) or borrowed fields with lifetimes that the schema derive must also carry.
+  - What sharing would cost: that copy or those lifetimes, and schema attributes on types the request path serializes.
+  - What it would buy: one definition for each request, so the request and the published def cannot drift, and no hand-written twin or conformance test to keep.
+  - The row keeps the hand-written types until that buy outweighs the cost; generate Rust types from the published schema, which adds a code generator and a build step for two shapes.
+  - Residual risk: a field changed on one side only, such as a request that no longer matches the published `BinaryExtractParams` def.
+  - Bounds: `a_binary_request_satisfies_the_published_def_and_root` checks the request output against that def, and `a_first_party_reply_survives_the_wire_adapter` in `binary_extract.rs` runs the first-party extractors through the adapter.
+  - Revisit when the schema twins can serve as the request types.
+  - Scope: the types named here.
 - Source: [`requests.rs`](../crates/slopvac-plugins/src/protocol/requests.rs), [`binary.rs`](../crates/slopvac-plugins/src/binary.rs), [`schema.rs`](../crates/slopvac-plugins/src/protocol/schema.rs)
 
 ### Terms and blocklist schemas from wire types
@@ -1522,14 +1522,14 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The terms and blocklist schemas come from schema-only `slopvac-terms::wire` types, and the readers keep their own checks
 - Standard: The epic rule that every JSON slopvac reads comes from a typed model with a generated schema
 - Reason:
-    - Deserializing into the wire types would drop the entry number and the coded reason of each error.
-    - Alternatives considered: serde-deserialize the wire types and drop the reader checks, which loses the messages and the entry numbers; build the readers from the schema, which cannot hold messages.
-    - Residual risk: drift on a check that JSON Schema cannot state, and two known gaps that the published schemas keep.
-    - The reader refuses a `term` that is only white space, where the schema asks for one character.
-    - A word or reason of only U+FEFF loads but fails the published `\S`, and one of only U+0085 fails the reader but passes the schema, because ECMA-262 and `char::is_whitespace` differ there.
-    - Bounds: shared constants, the property tests, the corpus agreement test, and the explicit U+FEFF and U+0085 cases that record each side.
-    - Revisit when the readers deserialize into the wire types, or when the patterns become portable.
-    - Scope: the terms file and the blocklist only.
+  - Deserializing into the wire types would drop the entry number and the coded reason of each error.
+  - Alternatives considered: serde-deserialize the wire types and drop the reader checks, which loses the messages and the entry numbers; build the readers from the schema, which cannot hold messages.
+  - Residual risk: drift on a check that JSON Schema cannot state, and two known gaps that the published schemas keep.
+  - The reader refuses a `term` that is only white space, where the schema asks for one character.
+  - A word or reason of only U+FEFF loads but fails the published `\S`, and one of only U+0085 fails the reader but passes the schema, because ECMA-262 and `char::is_whitespace` differ there.
+  - Bounds: shared constants, the property tests, the corpus agreement test, and the explicit U+FEFF and U+0085 cases that record each side.
+  - Revisit when the readers deserialize into the wire types, or when the patterns become portable.
+  - Scope: the terms file and the blocklist only.
 - Source: [`wire.rs`](../crates/slopvac-terms/src/wire.rs), [`schema_patterns.rs`](../crates/slopvac-terms/tests/schema_patterns.rs)
 
 ### serde_json raw_value as a dev-dependency only
@@ -1537,14 +1537,14 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `serde_json` with the `raw_value` feature on the `slopvac` crate's dev-dependency only
 - Standard: Declare every feature set once under `[workspace.dependencies]`, in [Workspace and manifests](#workspace-and-manifests)
 - Reason:
-    - One test, the TM-19 check in `review_provider.rs`, compares the JSON text of each request value as written.
-    - That needs `RawValue`.
-    - On the workspace entry, the feature would reach every crate that uses `serde_json`.
-    - Alternatives considered: the feature on the workspace entry, rejected because no other crate uses it.
-    - A whole-object check only, rejected because it cannot see how a value is written.
-    - Residual risk: Cargo unifies features, so a build of the `slopvac` tests turns the feature on for that build.
-    - It adds no crate to the lock.
-    - Revisit when a crate outside the tests needs `RawValue`.
+  - One test, the TM-19 check in `review_provider.rs`, compares the JSON text of each request value as written.
+  - That needs `RawValue`.
+  - On the workspace entry, the feature would reach every crate that uses `serde_json`.
+  - Alternatives considered: the feature on the workspace entry, rejected because no other crate uses it.
+  - A whole-object check only, rejected because it cannot see how a value is written.
+  - Residual risk: Cargo unifies features, so a build of the `slopvac` tests turns the feature on for that build.
+  - It adds no crate to the lock.
+  - Revisit when a crate outside the tests needs `RawValue`.
 - Source: [`crates/slopvac/Cargo.toml`](../crates/slopvac/Cargo.toml), [`review_provider.rs`](../crates/slopvac/tests/it/review_provider.rs)
 
 ### Genre schema from wire types
@@ -1552,14 +1552,14 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The genre schema comes from schema-only `slopvac-context::wire` types, and `GenreSpec` keeps its hand checks
 - Standard: The epic rule that every JSON slopvac reads comes from a typed model with a generated schema
 - Reason:
-    - `GenreSpec::validate` reports the genre and the failed check, and deserializing into the wire types would drop both.
-    - Alternatives considered: derive `JsonSchema` on `GenreSpec` and its parts, which puts the keyed maps, the per-kind signal conditions and the config definitions on the public domain types.
-    - Build the reader from the schema, which cannot hold messages.
-    - Copy the four config definitions into the wire types, which would hold one rule in two crates.
-    - Residual risk: drift on a check that JSON Schema cannot state.
-    - Bounds: shared constants and checks, the signal-rule table, the property tests, the corpus agreement test and the extra documents in it.
-    - Revisit when the readers deserialize into the wire types.
-    - Scope: the genre file only.
+  - `GenreSpec::validate` reports the genre and the failed check, and deserializing into the wire types would drop both.
+  - Alternatives considered: derive `JsonSchema` on `GenreSpec` and its parts, which puts the keyed maps, the per-kind signal conditions and the config definitions on the public domain types.
+  - Build the reader from the schema, which cannot hold messages.
+  - Copy the four config definitions into the wire types, which would hold one rule in two crates.
+  - Residual risk: drift on a check that JSON Schema cannot state.
+  - Bounds: shared constants and checks, the signal-rule table, the property tests, the corpus agreement test and the extra documents in it.
+  - Revisit when the readers deserialize into the wire types.
+  - Scope: the genre file only.
 - Source: [`wire.rs`](../crates/slopvac-context/src/wire.rs), [`patterns.rs`](../crates/slopvac-context/src/schema/patterns.rs)
 
 ### Plugin index and lockfile schemas from plugin_files types
@@ -1567,21 +1567,21 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The plugin index and lockfile schemas come from schema-only types in `slopvac-schemas::plugin_files`, and the readers in `slopvac-plugins` keep their own parsers
 - Standard: The epic rule that every JSON slopvac reads comes from a typed model with a generated schema
 - Reason:
-    - The index reader streams serde visitors into `IndexEntry` values, so it builds no tree, caps entries as it reads and reports each error at a JSON Pointer.
-    - The lock reader walks a TOML table and reports each error at a pointer too.
-    - Deserializing into schema-derived types would drop those pointers, the streaming caps and the checks that the validated `Index` and `Lockfile` types make.
-    - Alternatives considered: derive `JsonSchema` on `Index` and `Lockfile`, which would describe validated domain types and not the documents.
-    - Deserialize into the schema-only types and drop the parsers, which loses the pointers and the caps.
-    - Build the parsers from the schema, which cannot hold messages.
-    - The types live in `slopvac-schemas` and not in `slopvac-plugins`, so the generator keeps the character classes it takes from `slopvac-sanitize` and the plugin host gains no schema code.
-    - Residual risk: drift on a check that JSON Schema cannot state.
-    - The corpus records such checks for the index in `reader-only/` (sort order and the namespace and id pair) and `schema-only/` (U+FEFF and U+001C in `source`, which the reader accepts and the schema refuses).
-    - A second risk is drift on a bound that the schema states in characters and the reader in bytes (the lock `source` cap of 4096).
-    - Bounds: the `valid/` and `invalid/` corpus under `schemas/v3/conformance/plugin-index` and `plugins-lock`, run through the readers and through the committed schemas.
-    - The `unsafe_source.rs` test holds the lock reader and the `source` pattern to the same unsafe set.
-    - The pattern vector tests are the third bound.
-    - Revisit when the readers can deserialize with pointers and caps, or when the corpus finds a drift it cannot bound.
-    - Scope: the plugin index and the lockfile only.
+  - The index reader streams serde visitors into `IndexEntry` values, so it builds no tree, caps entries as it reads and reports each error at a JSON Pointer.
+  - The lock reader walks a TOML table and reports each error at a pointer too.
+  - Deserializing into schema-derived types would drop those pointers, the streaming caps and the checks that the validated `Index` and `Lockfile` types make.
+  - Alternatives considered: derive `JsonSchema` on `Index` and `Lockfile`, which would describe validated domain types and not the documents.
+  - Deserialize into the schema-only types and drop the parsers, which loses the pointers and the caps.
+  - Build the parsers from the schema, which cannot hold messages.
+  - The types live in `slopvac-schemas` and not in `slopvac-plugins`, so the generator keeps the character classes it takes from `slopvac-sanitize` and the plugin host gains no schema code.
+  - Residual risk: drift on a check that JSON Schema cannot state.
+  - The corpus records such checks for the index in `reader-only/` (sort order and the namespace and id pair) and `schema-only/` (U+FEFF and U+001C in `source`, which the reader accepts and the schema refuses).
+  - A second risk is drift on a bound that the schema states in characters and the reader in bytes (the lock `source` cap of 4096).
+  - Bounds: the `valid/` and `invalid/` corpus under `schemas/v3/conformance/plugin-index` and `plugins-lock`, run through the readers and through the committed schemas.
+  - The `unsafe_source.rs` test holds the lock reader and the `source` pattern to the same unsafe set.
+  - The pattern vector tests are the third bound.
+  - Revisit when the readers can deserialize with pointers and caps, or when the corpus finds a drift it cannot bound.
+  - Scope: the plugin index and the lockfile only.
 - Source: [`plugin_files.rs`](../crates/slopvac-schemas/src/plugin_files.rs), [`index.rs`](../crates/slopvac-plugins/tests/it/index.rs), [`lock_conformance.rs`](../crates/slopvac-plugins/tests/it/lock_conformance.rs), [`unsafe_source.rs`](../crates/slopvac-schemas/tests/unsafe_source.rs)
 
 ### Wilson interval alone as the accuracy-ratchet noise bound
@@ -1589,12 +1589,12 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: Wilson interval alone as the noise bound in the Rust accuracy ratchet (`crates/slopvac-engine/tests/accuracy`)
 - Standard: Port `evals/gate.py`, whose noise bound is the wider of the Wilson and document-cluster bootstrap intervals
 - Reason:
-    - The bootstrap needs a seeded random-number generator and the workspace has no RNG crate.
-    - Alternatives considered: add `rand` or `fastrand` (a new dependency for one test), and run `gate.py` from the test (needs Python, uv and Vale, which the `evals` job lacks).
-    - Residual risk: on rules measured on few documents the Wilson interval is narrower than the wider of the two, so noise can fail a rule.
-    - Cases under 10 are never gated, which limits it.
-    - Revisit when an RNG crate enters the workspace.
-    - Scope: the `accuracy::` tests only.
+  - The bootstrap needs a seeded random-number generator and the workspace has no RNG crate.
+  - Alternatives considered: add `rand` or `fastrand` (a new dependency for one test), and run `gate.py` from the test (needs Python, uv and Vale, which the `evals` job lacks).
+  - Residual risk: on rules measured on few documents the Wilson interval is narrower than the wider of the two, so noise can fail a rule.
+  - Cases under 10 are never gated, which limits it.
+  - Revisit when an RNG crate enters the workspace.
+  - Scope: the `accuracy::` tests only.
 - Source: [`stats.rs`](../crates/slopvac-engine/tests/it/accuracy/stats.rs), [`evals/gate.py`](../evals/gate.py)
 
 ### Release-candidate report tests call the library
@@ -1602,14 +1602,14 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The tests of the release-candidate path of `report --gh --unattended` call the library with `Channel::Candidate`, not the built binary
 - Standard: Test the CLI with snapbox against the built binary (Testing section)
 - Reason:
-    - The channel comes from `env!("CARGO_PKG_VERSION")`, fixed when the binary is compiled (`run.rs`), and every test build has the workspace version `0.0.0`, which is stable.
-    - A binary test can reach only the stable refusal.
-    - Alternative considered: a test build with a prerelease version, which needs a seam in production code such as a build-time or environment override.
-    - The channel rule allows no override, because one would let any environment file unattended on a stable build, so the seam was not taken.
-    - The stable refusal, an attended filing and the `--include-text` conflict still run through the binary.
-    - Residual risk: the wiring from the binary's version to `Channel::of` is tested only on the stable side.
-    - Revisit when a test build can set a prerelease version without a production seam, or when the version source changes.
-    - Scope: the rc-path tests in `report_unattended.rs`.
+  - The channel comes from `env!("CARGO_PKG_VERSION")`, fixed when the binary is compiled (`run.rs`), and every test build has the workspace version `0.0.0`, which is stable.
+  - A binary test can reach only the stable refusal.
+  - Alternative considered: a test build with a prerelease version, which needs a seam in production code such as a build-time or environment override.
+  - The channel rule allows no override, because one would let any environment file unattended on a stable build, so the seam was not taken.
+  - The stable refusal, an attended filing and the `--include-text` conflict still run through the binary.
+  - Residual risk: the wiring from the binary's version to `Channel::of` is tested only on the stable side.
+  - Revisit when a test build can set a prerelease version without a production seam, or when the version source changes.
+  - Scope: the rc-path tests in `report_unattended.rs`.
 - Source: [`unattended.rs`](../crates/slopvac/src/report/unattended.rs), [`run.rs`](../crates/slopvac/src/run.rs)
 
 ### Test-time cc for the TM-94 stand-in
@@ -1617,23 +1617,23 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: Test-time `cc` for the TM-94 program-name stand-in
 - Standard: The Rust tests need only the pinned tools ([CONTRIBUTING, Development setup](../CONTRIBUTING.md#development-setup))
 - Reason:
-    - The stand-in must be a native program.
-    - The kernel starts a script under the script's own path.
-    - A native stand-in from cargo needs a bin in a shipped crate.
-    - `CARGO_BIN_EXE_<name>` reaches only the bins of the package under test.
-    - Artifact dependencies are unstable.
-    - Alternatives considered: (1) a `[[bin]] slopvac-gh-stand-in` in `crates/slopvac` behind `required-features` with a dist `binaries` guard.
-    - It was rejected because it puts a test program in the shipped package.
-    - Two release settings would have to keep it out.
-    - (2) A `harness = false` test target found by a glob over `target/*/deps`.
-    - It was rejected because its hashed name is fragile.
-    - Nextest would also run it as a test.
-    - (3) Running the test binary again as the stand-in.
-    - It was rejected because libtest reads the `gh` arguments as its own.
-    - Residual risk: every runner of these tests on Linux and macOS needs `cc` on `PATH`.
-    - Without `cc` each test fails with a message that names `cc`, as the loader-hook test in `limits.rs` does.
-    - Scope: `Layout::trusted_link` in `gh_layout/mod.rs`.
-    - Revisit when Cargo artifact dependencies become stable.
+  - The stand-in must be a native program.
+  - The kernel starts a script under the script's own path.
+  - A native stand-in from cargo needs a bin in a shipped crate.
+  - `CARGO_BIN_EXE_<name>` reaches only the bins of the package under test.
+  - Artifact dependencies are unstable.
+  - Alternatives considered: (1) a `[[bin]] slopvac-gh-stand-in` in `crates/slopvac` behind `required-features` with a dist `binaries` guard.
+  - It was rejected because it puts a test program in the shipped package.
+  - Two release settings would have to keep it out.
+  - (2) A `harness = false` test target found by a glob over `target/*/deps`.
+  - It was rejected because its hashed name is fragile.
+  - Nextest would also run it as a test.
+  - (3) Running the test binary again as the stand-in.
+  - It was rejected because libtest reads the `gh` arguments as its own.
+  - Residual risk: every runner of these tests on Linux and macOS needs `cc` on `PATH`.
+  - Without `cc` each test fails with a message that names `cc`, as the loader-hook test in `limits.rs` does.
+  - Scope: `Layout::trusted_link` in `gh_layout/mod.rs`.
+  - Revisit when Cargo artifact dependencies become stable.
 - Source: [`gh_layout/mod.rs`](../crates/slopvac/tests/it/gh_layout/mod.rs), [`report_issue.rs`](../crates/slopvac/tests/it/report_issue.rs), [`report_unattended.rs`](../crates/slopvac/tests/it/report_unattended.rs), [`limits.rs`](../crates/slopvac-plugins/tests/it/limits.rs)
 
 ### EngineLinter in the LSP fuzz targets
@@ -1641,13 +1641,13 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The `lsp_wire` and `lsp_session` targets lint with `EngineLinter` over the embedded core rules, not the project linter that `slopvac lsp` builds
 - Standard: Fuzz the path that ships: the binary builds its linter from the project config and plugins (`crates/slopvac/src/lsp_project.rs`)
 - Reason:
-    - The project linter discovers config, plugins and a cache from the host, so a fuzz input could make a worker read host files and each input would depend on the machine.
-    - `Server::new` takes any `Linter`, and `EngineLinter` is the shipped one, so the protocol layer and the real rules are the code under test.
-    - Alternatives considered: (1) build the project linter from a scratch directory, rejected because it still reads `HOME` and XDG paths and needs a seam.
-    - (2) A stub linter, rejected because the lint worker thread would then run no real rules.
-    - Residual risk: config reload and plugin loading in the server are not fuzzed here, and the pipe check of the shipped binary covers its start-up only.
-    - Revisit when a project-linter constructor takes explicit paths and no environment.
-    - Scope: `core_linter` in `fuzz/src/lsp.rs`.
+  - The project linter discovers config, plugins and a cache from the host, so a fuzz input could make a worker read host files and each input would depend on the machine.
+  - `Server::new` takes any `Linter`, and `EngineLinter` is the shipped one, so the protocol layer and the real rules are the code under test.
+  - Alternatives considered: (1) build the project linter from a scratch directory, rejected because it still reads `HOME` and XDG paths and needs a seam.
+  - (2) A stub linter, rejected because the lint worker thread would then run no real rules.
+  - Residual risk: config reload and plugin loading in the server are not fuzzed here, and the pipe check of the shipped binary covers its start-up only.
+  - Revisit when a project-linter constructor takes explicit paths and no environment.
+  - Scope: `core_linter` in `fuzz/src/lsp.rs`.
 - Source: [`lsp.rs`](../fuzz/src/lsp.rs), [`lsp_project.rs`](../crates/slopvac/src/lsp_project.rs)
 
 ### [lib] test = true in fuzz/Cargo.toml
@@ -1655,12 +1655,12 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `[lib] test = true` in `fuzz/Cargo.toml`
 - Standard: The fuzz README, "Add a target": every entry sets `test = false`, `doc = false` and `bench = false`
 - Reason:
-    - The harness crate holds the oracle (`src/lsp.rs`, `src/lsp_wire.rs`, `src/lsp_script.rs`), and the oracle needs unit tests that feed it transcripts it must refuse.
-    - Targets stay `test = false`.
-    - Alternatives considered: a second crate for the oracle, rejected as one more manifest, lock file and deny run for code that only fuzz targets use.
-    - Residual risk: a test failure shows in `cargo test --manifest-path fuzz/Cargo.toml --lib` only, because the crate is outside the workspace.
-    - Revisit when the fuzz crate joins a workspace.
-    - Scope: the `[lib]` table.
+  - The harness crate holds the oracle (`src/lsp.rs`, `src/lsp_wire.rs`, `src/lsp_script.rs`), and the oracle needs unit tests that feed it transcripts it must refuse.
+  - Targets stay `test = false`.
+  - Alternatives considered: a second crate for the oracle, rejected as one more manifest, lock file and deny run for code that only fuzz targets use.
+  - Residual risk: a test failure shows in `cargo test --manifest-path fuzz/Cargo.toml --lib` only, because the crate is outside the workspace.
+  - Revisit when the fuzz crate joins a workspace.
+  - Scope: the `[lib]` table.
 - Source: [`fuzz/Cargo.toml`](../fuzz/Cargo.toml), [fuzz README](../fuzz/README.md)
 
 ### New fuzz lockfile entries for lsp-server and lsp-types
@@ -1668,12 +1668,12 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `fuzz/Cargo.lock` gains `lsp-server`, `lsp-types` and their dependencies `fluent-uri`, `bitflags` and `serde_repr`, and the path dependency `slopvac-lsp`
 - Standard: [Dependencies and crate layout](#dependencies-and-crate-layout): a new dependency needs a reason, and `cargo deny` checks the lock
 - Reason:
-    - The oracle names `Connection::memory`, `Message` and the LSP parameter types, and the harness must read the client messages without the code under test.
-    - The versions match the ones that `slopvac-lsp` takes.
-    - Alternatives considered: hand-written JSON for each message, rejected because a typo in the oracle then looks like a server bug.
-    - Residual risk: the fuzz lock can drift from the workspace lock, which `cargo deny --manifest-path fuzz/Cargo.toml --locked` checks for licences, bans and sources.
-    - Revisit when the fuzz crate shares the workspace lock.
-    - Scope: dev tooling only; nothing ships.
+  - The oracle names `Connection::memory`, `Message` and the LSP parameter types, and the harness must read the client messages without the code under test.
+  - The versions match the ones that `slopvac-lsp` takes.
+  - Alternatives considered: hand-written JSON for each message, rejected because a typo in the oracle then looks like a server bug.
+  - Residual risk: the fuzz lock can drift from the workspace lock, which `cargo deny --manifest-path fuzz/Cargo.toml --locked` checks for licences, bans and sources.
+  - Revisit when the fuzz crate shares the workspace lock.
+  - Scope: dev tooling only; nothing ships.
 - Source: [`fuzz/Cargo.toml`](../fuzz/Cargo.toml), [`fuzz/Cargo.lock`](../fuzz/Cargo.lock)
 
 ### Line-ending attributes for fuzz/seeds/lsp_wire
@@ -1681,12 +1681,12 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `.gitattributes` marks `fuzz/seeds/lsp_wire/*` as `-text whitespace=cr-at-eol`
 - Standard: The repository normalises text files, and `git diff --check` rejects trailing carriage returns
 - Reason:
-    - The seeds are raw wire bytes, and the header lines end in CRLF, which is the framing under test.
-    - Normalisation would turn them into LF and the seeds would no longer reach the frame reader as written.
-    - Alternatives considered: build the bytes in code, rejected because the seed files are the corpus that `cmin` and the pipe check start from.
-    - Residual risk: a tool that rewrites line ends corrupts a seed, and the seed test `every_seed_decodes_and_is_served` fails.
-    - Revisit when the corpus moves out of the repository.
-    - Scope: that one directory, as for the wire goldens above.
+  - The seeds are raw wire bytes, and the header lines end in CRLF, which is the framing under test.
+  - Normalisation would turn them into LF and the seeds would no longer reach the frame reader as written.
+  - Alternatives considered: build the bytes in code, rejected because the seed files are the corpus that `cmin` and the pipe check start from.
+  - Residual risk: a tool that rewrites line ends corrupts a seed, and the seed test `every_seed_decodes_and_is_served` fails.
+  - Revisit when the corpus moves out of the repository.
+  - Scope: that one directory, as for the wire goldens above.
 - Source: [`.gitattributes`](../.gitattributes), [`fuzz/seeds/lsp_wire`](../fuzz/seeds/lsp_wire)
 
 ### bwrap run in lsp_pipe_check.py
@@ -1694,13 +1694,13 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `scripts/ci/lsp_pipe_check.py` runs the shipped binary under `bwrap` with the host mounted read-only, and `--sandbox none` runs it with no sandbox
 - Standard: [Policies, data written to disk](contract/policies.md#18-data-written-to-disk) and the campaign sandbox in [0003, `cli_args`](design/0003-release-validation.md): a fuzz input reaches no host file
 - Reason:
-    - The corpus bytes must reach the binary unchanged, so the script cannot rewrite document URIs, and the binary canonicalises document paths and reads host config.
-    - `--ro-bind / /` keeps the dynamic loader and system libraries; `/tmp` and the real home directory are empty tmpfs, the case directory is the one writable path, and the network and pid space are private.
-    - Alternatives considered: rewrite URIs in the frames (rejected, it changes the input under test); no sandbox (rejected, a finding could read a secret).
-    - Residual risk: the host stays readable outside the home directory and `/tmp`, so a world-readable file such as `/etc/passwd` can be read, and `none` has no containment.
-    - If `bwrap` cannot build a sandbox the script exits 2 and never falls back.
-    - Revisit when the campaign sandbox changes.
-    - Scope: the script and its tests.
+  - The corpus bytes must reach the binary unchanged, so the script cannot rewrite document URIs, and the binary canonicalises document paths and reads host config.
+  - `--ro-bind / /` keeps the dynamic loader and system libraries; `/tmp` and the real home directory are empty tmpfs, the case directory is the one writable path, and the network and pid space are private.
+  - Alternatives considered: rewrite URIs in the frames (rejected, it changes the input under test); no sandbox (rejected, a finding could read a secret).
+  - Residual risk: the host stays readable outside the home directory and `/tmp`, so a world-readable file such as `/etc/passwd` can be read, and `none` has no containment.
+  - If `bwrap` cannot build a sandbox the script exits 2 and never falls back.
+  - Revisit when the campaign sandbox changes.
+  - Scope: the script and its tests.
 - Source: [`lsp_pipe_check.py`](../scripts/ci/lsp_pipe_check.py), [`test_lsp_pipe_check.py`](../tests/test_lsp_pipe_check.py)
 
 ### --ok-exit-codes in lsp_pipe_check.py
@@ -1708,12 +1708,12 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `--ok-exit-codes` in `scripts/ci/lsp_pipe_check.py`
 - Standard: [0003, Boundaries](design/0003-release-validation.md): the binary exits 0, 1 or 2
 - Reason:
-    - The default is the contract (0, 1 and 2, with a signal always a failure), so the option exists only to narrow it when a round wants to see which inputs exit 2, or to widen it for a stub.
-    - Alternatives considered: no option, rejected because the earlier contract text said 0 or 1 and the script had to follow a ruling without a code change.
-    - Residual risk: a caller can widen the list and hide a real exit-code bug.
-    - A signal and a panic marker still fail, and the option refuses 126 and up, so no override accepts a signal status or a failed launch.
-    - Revisit when 0003 stops changing.
-    - Scope: the script.
+  - The default is the contract (0, 1 and 2, with a signal always a failure), so the option exists only to narrow it when a round wants to see which inputs exit 2, or to widen it for a stub.
+  - Alternatives considered: no option, rejected because the earlier contract text said 0 or 1 and the script had to follow a ruling without a code change.
+  - Residual risk: a caller can widen the list and hide a real exit-code bug.
+  - A signal and a panic marker still fail, and the option refuses 126 and up, so no override accepts a signal status or a failed launch.
+  - Revisit when 0003 stops changing.
+  - Scope: the script.
 - Source: [`lsp_pipe_check.py`](../scripts/ci/lsp_pipe_check.py), [policies, error codes](contract/policies.md#35-error-codes)
 
 ### unsafe GlobalAlloc for LargestAlloc in the fuzz crate
@@ -1721,13 +1721,13 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `unsafe impl GlobalAlloc` for `LargestAlloc` in the fuzz crate
 - Standard: `unsafe` is forbidden ([Panics and lints](#panics-and-lints))
 - Reason:
-    - The `lsp_wire` target must measure the largest single allocation of a read, independent of how the reader is written, and only a global allocator sees that.
-    - The impl forwards each call to `std::alloc::System` and adds a write to two const thread-locals, with a `SAFETY` comment on each block.
-    - Alternatives considered: a counting reader proxy (rejected, it catches only a full-buffer read) and `-malloc_limit_mb=2048`, which fires 32 times above the cap.
-    - Residual risk: a mistake in the forwarding would corrupt the heap of the fuzz process only.
-    - The fuzz crate is outside the workspace, so `unsafe_code = "forbid"` does not reach it, and nothing ships from it.
-    - Revisit when a safe allocation hook exists in the standard library.
-    - Scope: `LargestAlloc` in `fuzz/src/lsp_wire.rs`.
+  - The `lsp_wire` target must measure the largest single allocation of a read, independent of how the reader is written, and only a global allocator sees that.
+  - The impl forwards each call to `std::alloc::System` and adds a write to two const thread-locals, with a `SAFETY` comment on each block.
+  - Alternatives considered: a counting reader proxy (rejected, it catches only a full-buffer read) and `-malloc_limit_mb=2048`, which fires 32 times above the cap.
+  - Residual risk: a mistake in the forwarding would corrupt the heap of the fuzz process only.
+  - The fuzz crate is outside the workspace, so `unsafe_code = "forbid"` does not reach it, and nothing ships from it.
+  - Revisit when a safe allocation hook exists in the standard library.
+  - Scope: `LargestAlloc` in `fuzz/src/lsp_wire.rs`.
 - Source: [`lsp_wire.rs`](../fuzz/src/lsp_wire.rs), [`lsp_wire` target](../fuzz/fuzz_targets/lsp_wire.rs)
 
 ### Hand-rolled LSP framing in slopvac-lsp
@@ -1735,16 +1735,16 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: Hand-rolled LSP framing in `slopvac-lsp` (`frame.rs`, `transport.rs`) instead of the reader of `lsp-server` 0.10
 - Standard: Use a vetted library over own code (skill `quality-code-policy`)
 - Reason:
-    - `lsp-server` reads each header with an unbounded `read_line`.
-    - It sizes the body buffer with `resize` to the claimed `Content-Length` before it reads a body byte, so a 28-byte frame can allocate gigabytes or panic.
-    - Alternatives: patch or vendor `lsp-server`, or wait for upstream; a vendored copy keeps the reader's other code to maintain, and no upstream fix is scheduled.
-    - Residual risk: the framer must keep the wire behaviour of real clients, so tests send `Content-Length` and `Content-Type` headers.
-    - The 64 MiB cap bounds the wire buffer.
-    - A separate structural limit of 1,048,576 counted separators and container openings outside strings bounds the values the decode builds, so the decode is not bounded in bytes.
-    - The binary tests in `lsp_framing.rs` drive `std::process` directly.
-    - `assert_cmd` and snapbox both join the stdin writer before they wait (`snapbox` 1.2.2 `cmd.rs:409`), so a child that stops reading holds the test past its deadline.
-    - Revisit when `lsp-server` ships a bounded reader.
-    - Scope: `frame.rs` and `transport.rs`; message types and the server loop still come from `lsp-server`.
+  - `lsp-server` reads each header with an unbounded `read_line`.
+  - It sizes the body buffer with `resize` to the claimed `Content-Length` before it reads a body byte, so a 28-byte frame can allocate gigabytes or panic.
+  - Alternatives: patch or vendor `lsp-server`, or wait for upstream; a vendored copy keeps the reader's other code to maintain, and no upstream fix is scheduled.
+  - Residual risk: the framer must keep the wire behaviour of real clients, so tests send `Content-Length` and `Content-Type` headers.
+  - The 64 MiB cap bounds the wire buffer.
+  - A separate structural limit of 1,048,576 counted separators and container openings outside strings bounds the values the decode builds, so the decode is not bounded in bytes.
+  - The binary tests in `lsp_framing.rs` drive `std::process` directly.
+  - `assert_cmd` and snapbox both join the stdin writer before they wait (`snapbox` 1.2.2 `cmd.rs:409`), so a child that stops reading holds the test past its deadline.
+  - Revisit when `lsp-server` ships a bounded reader.
+  - Scope: `frame.rs` and `transport.rs`; message types and the server loop still come from `lsp-server`.
 - Source: [`frame.rs`](../crates/slopvac-lsp/src/frame.rs), [`transport.rs`](../crates/slopvac-lsp/src/transport.rs)
 
 ### panic = unwind with catch_unwind around third-party calls
@@ -1752,42 +1752,42 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: `panic = "unwind"` in `[profile.release]`, and `std::panic::catch_unwind` around each call into a third-party parser in `slopvac-parse` (`markdown::to_mdast`, the `pulldown-cmark` event loop, the `html5gum` and `html5ever` tree build), around the front-matter parse in `frontmatter-spans` (`toml_edit`, `saphyr`), and around the TOML parse in `slopvac-config` (`toml_edit`, in `tree::parse_toml`, which `slopvac.toml` and the files it extends go through), mapped to a `ParseError`
 - Standard: "Keep panics out of library code" ([Errors](#errors))
 - Reason:
-    - `markdown` 1.0.0 `to_mdast` panics on small MDX inputs (`to_mdast.rs:193` and `to_mdast.rs:1277`), `toml_edit` panics on small front-matter and `slopvac.toml` inputs when it is built with `toml_parser` 1.1.7 (the shipped lock holds 1.1.5, which returns an error), and upstream has no fixed release.
-    - Under `abort`, one such file stops the whole run with signal 6 (exit 134) and no report, and in the language server it stops the process.
-    - A contained panic turns the file into a `lint-failed` notice, and the run exits 2.
-    - `slopvac-parse` maps it to `ParseError::Parser` (`parse-parser-failed`, "the parser failed on this input") for MDX, Markdown and HTML, and `frontmatter-spans` and `slopvac-config` map it to their `ParseError` with the same fixed message and no span, which `slopvac-config` reports as `config-parse` with exit 2.
-    - The panic text is dropped, because it can hold input text or a path.
-    - Alternatives considered: keep `abort` and patch `markdown` for each panic that fuzzing finds, or parse each file in a child process, which costs a spawn for each file.
-    - Limits: the catch covers only the entry points of `slopvac-parse`, `FrontMatter::parse_block_with` and `slopvac_config::tree::parse_toml`; the YAML parse (`saphyr`) in `slopvac-config` stays outside it.
-    - A contained TOML parse failure has no span and is told from malformed TOML by type (`ParseError::parser_failure`).
-    - It is reported as `config-parse` with exit 2 and names the file with no line or column.
-    - The diagnostic is `located: false`, and the CLI and the agents and doctor reports print no position.
-    - The language server shows it on the file with a zero-width range at line 0, character 0, the file start, because the protocol requires a range.
-    - A contained failure while discovery probes `pyproject.toml` for a legacy `[tool.slopvac]` table is reported as `config-parse`; malformed `pyproject.toml` is still ignored (`reject_legacy` in `crates/slopvac-config/src/discover.rs`).
-    - The TOML parse of a user file in migration (`nesting::check` and `provenance::key_lines` in `crates/slopvac-migrate`, through `slopvac_config::contained`) and in `plugins add` (`add.rs`) is contained the same way.
-    - A contained failure there quotes nothing.
-    - In migration it carries the registry's `migrate-parser-failed` text.
-    - A config gets `Error::Parse` with no line.
-    - A TOML blocklist drops its `entries` at line 1, the file start, because a dropped setting always has a line.
-    - In `plugins add` it is `AppendError::NotToml`, which the command reports as it reports malformed TOML, a config write failure with invalid data.
-    - Other TOML parses of user files outside these entry points stay outside the containment, and an uncontained panic in one of them that reaches the CLI main thread exits 101.
-    - Among them are the lockfile in `crates/slopvac-plugins/src/lock/parse.rs` and manifests in `manifest_head.rs`.
-    - The rules, the engine and the plugin host stay outside it, and an uncontained panic there exits 101 on the main thread.
-    - In the language server, a panic on the lint worker is joined and reported as `lsp-worker-panicked` with exit 2 (`crates/slopvac-lsp/src/server.rs`, [policies](contract/policies.md#35-error-codes)).
-    - A contained front-matter panic is not malformed front matter.
-    - `ParseError::is_parser_failure` is true for it, and the engine reports it as `ParseError::Parser` (the file is incomplete, `lint-failed`, exit 2, and `--fix` writes nothing).
-    - The config read of the `slopvac:` block reports a `config-parse` diagnostic for a candidate block (one that holds the word `slopvac` or a backslash) even when it has no `slopvac` key, because the block cannot be read.
-    - The engine also parses a block that the config reader recognises and `detect` does not (a fence with trailing Unicode whitespace).
-    - It does so for every kind the config reader reads front matter from: Markdown, MDX, reStructuredText, diagram and code-comment files, but not HTML.
-    - The run is incomplete for each of those kinds, and `--fix` writes nothing.
-    - Malformed front matter keeps its handling: the body is linted without the front matter.
-    - No library crate installs a panic hook, so the aborting hook of the fuzz harness still reports each parser panic that is not on the allow-list of the fuzz-crates row below.
-    - Each of the four crates (`slopvac-parse`, `frontmatter-spans`, `slopvac-config` and `slopvac-plugins`) keeps a thread-local depth and exposes `panic_is_contained()`.
-    - The binary always installs a hook that prints nothing while it is true and otherwise calls the hook that was installed before (the GitHub Actions escaping hook).
-    - Residual risk: the release binary grows by 12.5 % (3.1 MB on Linux x86_64, 24.9 MB to 28.0 MB), which leaves less room under the size budget, and peak RSS grows by 1.0 to 1.5 MiB in each scenario that reads a document.
-    - A panic in a callback that `slopvac-parse` passes to the parser unwinds through the parser and is caught too.
-    - Revisit when `markdown` and `toml_parser` ship releases without these panics.
-    - Scope: the release profile, the parser calls in `slopvac-parse`, the front-matter parse and the TOML parse in `slopvac-config`.
+  - `markdown` 1.0.0 `to_mdast` panics on small MDX inputs (`to_mdast.rs:193` and `to_mdast.rs:1277`), `toml_edit` panics on small front-matter and `slopvac.toml` inputs when it is built with `toml_parser` 1.1.7 (the shipped lock holds 1.1.5, which returns an error), and upstream has no fixed release.
+  - Under `abort`, one such file stops the whole run with signal 6 (exit 134) and no report, and in the language server it stops the process.
+  - A contained panic turns the file into a `lint-failed` notice, and the run exits 2.
+  - `slopvac-parse` maps it to `ParseError::Parser` (`parse-parser-failed`, "the parser failed on this input") for MDX, Markdown and HTML, and `frontmatter-spans` and `slopvac-config` map it to their `ParseError` with the same fixed message and no span, which `slopvac-config` reports as `config-parse` with exit 2.
+  - The panic text is dropped, because it can hold input text or a path.
+  - Alternatives considered: keep `abort` and patch `markdown` for each panic that fuzzing finds, or parse each file in a child process, which costs a spawn for each file.
+  - Limits: the catch covers only the entry points of `slopvac-parse`, `FrontMatter::parse_block_with` and `slopvac_config::tree::parse_toml`; the YAML parse (`saphyr`) in `slopvac-config` stays outside it.
+  - A contained TOML parse failure has no span and is told from malformed TOML by type (`ParseError::parser_failure`).
+  - It is reported as `config-parse` with exit 2 and names the file with no line or column.
+  - The diagnostic is `located: false`, and the CLI and the agents and doctor reports print no position.
+  - The language server shows it on the file with a zero-width range at line 0, character 0, the file start, because the protocol requires a range.
+  - A contained failure while discovery probes `pyproject.toml` for a legacy `[tool.slopvac]` table is reported as `config-parse`; malformed `pyproject.toml` is still ignored (`reject_legacy` in `crates/slopvac-config/src/discover.rs`).
+  - The TOML parse of a user file in migration (`nesting::check` and `provenance::key_lines` in `crates/slopvac-migrate`, through `slopvac_config::contained`) and in `plugins add` (`add.rs`) is contained the same way.
+  - A contained failure there quotes nothing.
+  - In migration it carries the registry's `migrate-parser-failed` text.
+  - A config gets `Error::Parse` with no line.
+  - A TOML blocklist drops its `entries` at line 1, the file start, because a dropped setting always has a line.
+  - In `plugins add` it is `AppendError::NotToml`, which the command reports as it reports malformed TOML, a config write failure with invalid data.
+  - Other TOML parses of user files outside these entry points stay outside the containment, and an uncontained panic in one of them that reaches the CLI main thread exits 101.
+  - Among them are the lockfile in `crates/slopvac-plugins/src/lock/parse.rs` and manifests in `manifest_head.rs`.
+  - The rules, the engine and the plugin host stay outside it, and an uncontained panic there exits 101 on the main thread.
+  - In the language server, a panic on the lint worker is joined and reported as `lsp-worker-panicked` with exit 2 (`crates/slopvac-lsp/src/server.rs`, [policies](contract/policies.md#35-error-codes)).
+  - A contained front-matter panic is not malformed front matter.
+  - `ParseError::is_parser_failure` is true for it, and the engine reports it as `ParseError::Parser` (the file is incomplete, `lint-failed`, exit 2, and `--fix` writes nothing).
+  - The config read of the `slopvac:` block reports a `config-parse` diagnostic for a candidate block (one that holds the word `slopvac` or a backslash) even when it has no `slopvac` key, because the block cannot be read.
+  - The engine also parses a block that the config reader recognises and `detect` does not (a fence with trailing Unicode whitespace).
+  - It does so for every kind the config reader reads front matter from: Markdown, MDX, reStructuredText, diagram and code-comment files, but not HTML.
+  - The run is incomplete for each of those kinds, and `--fix` writes nothing.
+  - Malformed front matter keeps its handling: the body is linted without the front matter.
+  - No library crate installs a panic hook, so the aborting hook of the fuzz harness still reports each parser panic that is not on the allow-list of the fuzz-crates row below.
+  - Each of the four crates (`slopvac-parse`, `frontmatter-spans`, `slopvac-config` and `slopvac-plugins`) keeps a thread-local depth and exposes `panic_is_contained()`.
+  - The binary always installs a hook that prints nothing while it is true and otherwise calls the hook that was installed before (the GitHub Actions escaping hook).
+  - Residual risk: the release binary grows by 12.5 % (3.1 MB on Linux x86_64, 24.9 MB to 28.0 MB), which leaves less room under the size budget, and peak RSS grows by 1.0 to 1.5 MiB in each scenario that reads a document.
+  - A panic in a callback that `slopvac-parse` passes to the parser unwinds through the parser and is caught too.
+  - Revisit when `markdown` and `toml_parser` ship releases without these panics.
+  - Scope: the release profile, the parser calls in `slopvac-parse`, the front-matter parse and the TOML parse in `slopvac-config`.
 - Source: [`mdx.rs`](../crates/slopvac-parse/src/mdx.rs), [`contain.rs`](../crates/slopvac-parse/src/contain.rs), [`contain.rs` of `slopvac-config`](../crates/slopvac-config/src/contain.rs), [`main.rs`](../crates/slopvac/src/main.rs), [policies, error codes](contract/policies.md#35-error-codes)
 
 ### Silent panic hook in the fuzz crates
@@ -1795,25 +1795,25 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: A panic hook in the fuzz crates that stays silent for known third-party panic locations while the panic is contained. The locations are any line of `markdown-1.0.0/src/to_mdast.rs`, `markdown-1.0.0/src/util/character_reference.rs` at line 196 and `toml_edit-0.25.21+spec-1.1.0/src/parser/document.rs` at lines 198 and 201
 - Standard: "Keep panics out of library code" ([Errors](#errors)), and the no-hook rule of the parser-containment row above: the fuzz harness is meant to see every panic
 - Reason:
-    - The parser-containment row catches these panics, but libFuzzer's hook aborts before any unwinding, so each target stopped at the first known panic and could not fuzz past it (dispatch 49296411428 failed at once on `to_mdast.rs:1277` and `document.rs:198`; dispatch 49997175041 failed on `character_reference.rs:196`, a reference with no `;` in an MDX JSX attribute value such as `<a b="&a">`, fixed upstream in markdown-rs#265, unreleased).
-    - `known_panics::install` chains over the hook that libFuzzer installed.
-    - It returns silently only when both conditions hold.
-    - First, the panic `Location` ends, by whole path components, in the crate directory with its version plus the source path of the list (and, for `character_reference.rs` and `toml_edit`, the line).
-    - Second, `slopvac_parse::panic_is_contained()`, `frontmatter_spans::panic_is_contained()` or `slopvac_config::panic_is_contained()` is true (the front-matter fuzz crate does not link `slopvac-config` and checks the first two).
-    - Every other panic calls the previous hook, which aborts.
-    - Alternatives considered: remove the seeds and accept the early stop (rejected, it blinds the target to every other bug), and `catch_unwind` in the harness (rejected, libFuzzer's hook has already aborted).
-    - The `markdown` entry is file-level because fuzzing found five sites in three round dispatches (lines 193, 1277, 160, 1819 and 1817).
-    - The file holds about 40 `unreachable!` and `debug_assert!` sites, and each one is contained and reported as `lint-failed` with exit 2.
-    - Residual risk: new contained `to_mdast.rs` sites are no longer visible to fuzzing.
-    - A new `toml_edit` panic at the same line of the same version is masked.
-    - In both cases this holds only while the panic is contained, where the library reports a parse error instead.
-    - Panics outside `contain`, in other `markdown` files (such as `tokenizer.rs` and `construct/*.rs`) or at other lines of `character_reference.rs` and in other versions still abort.
-    - Line 160 is a `debug_assert_eq!`, active only with debug assertions, as in fuzz builds and tests.
-    - The matcher sees only the `toml_edit` crate, file and line, not the `toml_parser` version, so a bump of the parser alone can leave the exception active.
-    - After the lock sync (#1234), no reachable input triggers the `toml_edit` entries in the committed fuzz locks; they stay for a bump of `toml_edit` together with `toml_parser` 1.1.7.
-    - A bump of `markdown` or `toml_edit` changes the directory name, so its entry stops matching and the panic aborts again.
-    - Revisit the entries on a bump of `toml_edit` or `toml_parser`, when `markdown` leaves 1.0.0 (the `character_reference.rs` entry goes with markdown-rs#265), and when `slopvac-8l4.23.75` (upstream fixes) lands; remove the entries on each bump.
-    - Scope: the fuzz crates only, `fuzz/src/known_panics.rs` and its copy in `crates/frontmatter-spans/fuzz`; no library crate installs a hook.
+  - The parser-containment row catches these panics, but libFuzzer's hook aborts before any unwinding, so each target stopped at the first known panic and could not fuzz past it (dispatch 49296411428 failed at once on `to_mdast.rs:1277` and `document.rs:198`; dispatch 49997175041 failed on `character_reference.rs:196`, a reference with no `;` in an MDX JSX attribute value such as `<a b="&a">`, fixed upstream in markdown-rs#265, unreleased).
+  - `known_panics::install` chains over the hook that libFuzzer installed.
+  - It returns silently only when both conditions hold.
+  - First, the panic `Location` ends, by whole path components, in the crate directory with its version plus the source path of the list (and, for `character_reference.rs` and `toml_edit`, the line).
+  - Second, `slopvac_parse::panic_is_contained()`, `frontmatter_spans::panic_is_contained()` or `slopvac_config::panic_is_contained()` is true (the front-matter fuzz crate does not link `slopvac-config` and checks the first two).
+  - Every other panic calls the previous hook, which aborts.
+  - Alternatives considered: remove the seeds and accept the early stop (rejected, it blinds the target to every other bug), and `catch_unwind` in the harness (rejected, libFuzzer's hook has already aborted).
+  - The `markdown` entry is file-level because fuzzing found five sites in three round dispatches (lines 193, 1277, 160, 1819 and 1817).
+  - The file holds about 40 `unreachable!` and `debug_assert!` sites, and each one is contained and reported as `lint-failed` with exit 2.
+  - Residual risk: new contained `to_mdast.rs` sites are no longer visible to fuzzing.
+  - A new `toml_edit` panic at the same line of the same version is masked.
+  - In both cases this holds only while the panic is contained, where the library reports a parse error instead.
+  - Panics outside `contain`, in other `markdown` files (such as `tokenizer.rs` and `construct/*.rs`) or at other lines of `character_reference.rs` and in other versions still abort.
+  - Line 160 is a `debug_assert_eq!`, active only with debug assertions, as in fuzz builds and tests.
+  - The matcher sees only the `toml_edit` crate, file and line, not the `toml_parser` version, so a bump of the parser alone can leave the exception active.
+  - After the lock sync (#1234), no reachable input triggers the `toml_edit` entries in the committed fuzz locks; they stay for a bump of `toml_edit` together with `toml_parser` 1.1.7.
+  - A bump of `markdown` or `toml_edit` changes the directory name, so its entry stops matching and the panic aborts again.
+  - Revisit the entries on a bump of `toml_edit` or `toml_parser`, when `markdown` leaves 1.0.0 (the `character_reference.rs` entry goes with markdown-rs#265), and when `slopvac-8l4.23.75` (upstream fixes) lands; remove the entries on each bump.
+  - Scope: the fuzz crates only, `fuzz/src/known_panics.rs` and its copy in `crates/frontmatter-spans/fuzz`; no library crate installs a hook.
 - Source: [`known_panics.rs`](../fuzz/src/known_panics.rs), [`known_panics.rs` of the front-matter fuzz crate](../crates/frontmatter-spans/fuzz/src/known_panics.rs)
 
 ### File-wide clippy allow in test code
@@ -1821,17 +1821,17 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: A file-wide `#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is a failed test")]` that already exists in an integration-test binary under `crates/*/tests/`, for example `crates/slopvac-context/tests/qualified_genres.rs` and `crates/slopvac-plugin-loader/tests/synced.rs`
 - Standard: "Use a module-level `#![allow(...)]` only in test-support modules" ([Panics and lints](#panics-and-lints)), and test exemptions through `clippy.toml` with a scoped `#[expect]` on helpers
 - Reason:
-    - `clippy.toml` sets `allow-unwrap-in-tests`, `allow-expect-in-tests` and `allow-panic-in-tests`, but clippy applies them only under `#[test]` or under a `#[cfg(test)]` ancestor, a helper function included.
-    - An integration-test file has no `#[cfg(test)]` item unless it adds one, and its helpers (builders, fixtures, registries) call `unwrap()` outside any `#[test]`.
-    - Removing the allow from `qualified_genres.rs` raises three `unwrap_used` errors, in the helpers `spec`, `registry` and `bare_core` (lines 7, 20 and 42).
-    - Alternatives considered: a scoped `#[expect]` on each helper in the existing files, rejected as a bulk migration across the existing test binaries with no safety gain.
-    - Moving every helper into a `#[cfg(test)]` module, rejected as the same churn.
-    - New files get no such allowance: a scoped `#[expect]` flags a suppression that is no longer needed, so they use it.
-    - Rule: only file-wide allows that exist at this head are covered.
-    - The allow names only the lints the binary needs and carries a `reason`.
-    - It appears in a test binary only, never in a library or binary source file, and is never marked temporary.
-    - Residual risk: a new helper can call `unwrap()` without a finding, and the allow hides an `unwrap` that belongs in production code if the file is later moved to `src/`.
-    - Revisit if clippy gains an exemption for a whole integration-test crate, or when a scheduled migration to scoped `#[expect]` is taken up.
+  - `clippy.toml` sets `allow-unwrap-in-tests`, `allow-expect-in-tests` and `allow-panic-in-tests`, but clippy applies them only under `#[test]` or under a `#[cfg(test)]` ancestor, a helper function included.
+  - An integration-test file has no `#[cfg(test)]` item unless it adds one, and its helpers (builders, fixtures, registries) call `unwrap()` outside any `#[test]`.
+  - Removing the allow from `qualified_genres.rs` raises three `unwrap_used` errors, in the helpers `spec`, `registry` and `bare_core` (lines 7, 20 and 42).
+  - Alternatives considered: a scoped `#[expect]` on each helper in the existing files, rejected as a bulk migration across the existing test binaries with no safety gain.
+  - Moving every helper into a `#[cfg(test)]` module, rejected as the same churn.
+  - New files get no such allowance: a scoped `#[expect]` flags a suppression that is no longer needed, so they use it.
+  - Rule: only file-wide allows that exist at this head are covered.
+  - The allow names only the lints the binary needs and carries a `reason`.
+  - It appears in a test binary only, never in a library or binary source file, and is never marked temporary.
+  - Residual risk: a new helper can call `unwrap()` without a finding, and the allow hides an `unwrap` that belongs in production code if the file is later moved to `src/`.
+  - Revisit if clippy gains an exemption for a whole integration-test crate, or when a scheduled migration to scoped `#[expect]` is taken up.
 - Source: [`clippy.toml`](../clippy.toml), [`qualified_genres.rs`](../crates/slopvac-context/tests/qualified_genres.rs), [`synced.rs`](../crates/slopvac-plugin-loader/tests/synced.rs), bead `slopvac-8l4.9.83`
 
 ### Refused plugins update line tested through the library
@@ -1839,11 +1839,11 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 - Departure: The refused `plugins update` line in `crates/slopvac-plugins/tests/it/update.rs` is tested through the library runner (`slopvac_plugins::run`), not the built binary
 - Standard: Test the CLI with snapbox against the built binary ([Testing](#testing))
 - Reason:
-    - No test target of the built binary serves a registry to `plugins update`: the tests that pin the refusal line need the OCI test server and a signed release from the test support of `slopvac-plugins`.
-    - The runner renders the line through the message registry and returns the exit status, so the tests pin the code, the text and the status.
-    - Alternatives considered: a new binary test target that serves a registry, rejected because it is a larger change than this fix needs.
-    - Residual risk: the stream and exit wiring of the binary for this line is untested here.
-    - Revisit when a test target of the built binary serves a registry to `plugins update`.
+  - No test target of the built binary serves a registry to `plugins update`: the tests that pin the refusal line need the OCI test server and a signed release from the test support of `slopvac-plugins`.
+  - The runner renders the line through the message registry and returns the exit status, so the tests pin the code, the text and the status.
+  - Alternatives considered: a new binary test target that serves a registry, rejected because it is a larger change than this fix needs.
+  - Residual risk: the stream and exit wiring of the binary for this line is untested here.
+  - Revisit when a test target of the built binary serves a registry to `plugins update`.
 - Source: [`update.rs`](../crates/slopvac-plugins/tests/it/update.rs), PR #1432
 
 ## How to request a departure
