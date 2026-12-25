@@ -10,6 +10,10 @@
 //! compared case-folded, so a filesystem that folds case is covered; on one that does not,
 //! two names that differ only in case are refused as well, which errs on writing nothing.
 //!
+//! Codex reads a non-empty `AGENTS.override.md` instead of `AGENTS.md`, and init's own writes
+//! can give that file text: publishing it as the config, or a harness file that resolves to
+//! it. So Codex is planned against the tree as init leaves it.
+//!
 //! The install then writes the destinations of the plan, not ones looked up again. Before a
 //! harness writes, each of its destinations must still resolve as planned; a change by another
 //! writer since the plan fails that harness, and the files written before it stay.
@@ -18,7 +22,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::AgentsError;
 use crate::fsx::Project;
-use crate::harness::Harness;
+use crate::harness::{self, Harness};
 use crate::setup::{self, Options, Outcome, Paths, Unrequested};
 
 /// What a destination of an init run is for.
@@ -147,15 +151,36 @@ fn conflict(all: &[Destination]) -> Option<PlanError> {
     None
 }
 
-/// The steering, skill and agent files of `harness` in `project`.
-fn chosen_paths(harness: &Harness, project: Option<&Project>) -> Result<Paths, AgentsError> {
-    let steering = match project {
-        Some(p) => harness.steering_path(p)?,
-        None => harness.steering_given(false)?,
-    };
-    let skill = harness.skill_path()?;
-    let agent = harness.agent_path()?;
-    Ok((steering, skill, agent))
+/// The steering, skill and agent files of `harness`, where `override_nonempty` says whether
+/// `AGENTS.override.md` holds text once init has written its files.
+fn chosen_paths(harness: &Harness, override_nonempty: bool) -> Result<Paths, AgentsError> {
+    let steering = harness.steering_given(override_nonempty)?;
+    Ok((steering, harness.skill_path()?, harness.agent_path()?))
+}
+
+/// Whether `AGENTS.override.md` holds text after init writes `planned` (the config first,
+/// then the files of every harness that does not read the override), so Codex is planned
+/// against the tree it reads afterwards, not the one before init. The override gets text
+/// when it is the config that publishing writes, or when a planned file resolves to it;
+/// otherwise it keeps what it holds now.
+fn override_nonempty_after(
+    project: Option<&Project>,
+    config: Config<'_>,
+    planned: &[Destination],
+) -> Result<bool, AgentsError> {
+    let over = harness::override_path()?;
+    let key = folded(&resolved(project, &over)?);
+    let written_by_init = planned
+        .iter()
+        .filter(|d| d.role != Role::Config || config.written)
+        .any(|d| folded(&d.resolved) == key);
+    if written_by_init {
+        return Ok(true);
+    }
+    Ok(match project {
+        Some(p) => p.read(&over)?.is_some_and(|b| !b.trim_ascii().is_empty()),
+        None => false,
+    })
 }
 
 /// The files a [`Unrequested::Keep`] install of `opts` writes: the steering file, the skill
@@ -196,7 +221,6 @@ pub fn plan(root: &Path, config: Config<'_>, harnesses: &[Options]) -> Result<In
         path: config.name.to_owned(),
         resolved: config.name.to_owned(),
     }];
-    let mut plans = Vec::new();
     for opts in harnesses {
         if opts.list || opts.remove || opts.check {
             return Err(AgentsError::usage(
@@ -204,26 +228,43 @@ pub fn plan(root: &Path, config: Config<'_>, harnesses: &[Options]) -> Result<In
             )
             .into());
         }
-        let harness = setup::checked(opts)?;
-        let paths = chosen_paths(&harness, project.as_ref())?;
-        let mut resolved_paths = Vec::new();
-        for (role, path) in written(opts, &paths) {
-            let to = resolved(project.as_ref(), &path)?;
-            all.push(Destination {
-                harness: Some(harness.name),
-                role,
-                path: path.clone(),
-                resolved: to.clone(),
-            });
-            resolved_paths.push((path, to));
-        }
-        plans.push(HarnessPlan {
-            opts: opts.clone(),
-            harness,
-            paths,
-            resolved: resolved_paths,
-        });
     }
+    // A harness that reads the override is planned after every other file is, since those
+    // writes decide what the override holds.
+    let mut plans: Vec<(usize, HarnessPlan)> = Vec::new();
+    for reads_override in [false, true] {
+        for (index, opts) in harnesses.iter().enumerate() {
+            let harness = setup::checked(opts)?;
+            if harness.reads_override() != reads_override {
+                continue;
+            }
+            let nonempty =
+                reads_override && override_nonempty_after(project.as_ref(), config, &all)?;
+            let paths = chosen_paths(&harness, nonempty)?;
+            let mut resolved_paths = Vec::new();
+            for (role, path) in written(opts, &paths) {
+                let to = resolved(project.as_ref(), &path)?;
+                all.push(Destination {
+                    harness: Some(harness.name),
+                    role,
+                    path: path.clone(),
+                    resolved: to.clone(),
+                });
+                resolved_paths.push((path, to));
+            }
+            plans.push((
+                index,
+                HarnessPlan {
+                    opts: opts.clone(),
+                    harness,
+                    paths,
+                    resolved: resolved_paths,
+                },
+            ));
+        }
+    }
+    plans.sort_by_key(|(index, _)| *index);
+    let plans: Vec<HarnessPlan> = plans.into_iter().map(|(_, plan)| plan).collect();
     if let Some(e) = conflict(&all) {
         return Err(e);
     }
