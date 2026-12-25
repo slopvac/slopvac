@@ -331,7 +331,7 @@ mod tests {
             "a condition names a kind the enum lacks, or the reverse"
         );
         for name in &listed {
-            let read = serde_json::from_value::<SignalKind>(json!(name));
+            let read = serde_json::from_str::<SignalKind>(&json!(name).to_string());
             assert!(
                 read.is_ok(),
                 "the reader refuses `{name}`, which the schema accepts"

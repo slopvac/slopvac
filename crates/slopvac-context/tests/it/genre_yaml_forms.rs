@@ -27,13 +27,39 @@ fn table(spec: &GenreSpec) -> &slopvac_context::CategoryTable {
     }
 }
 
-// The reader takes the one-entry map form `{<name>: ~}` of a unit enum, which the schema and the
-// config reader refuse. Bead slopvac-wrz4 makes the reader refuse it at enum fields, and then
-// this test flips to a refusal.
+// The one-entry map form `{<name>: ~}` of a unit enum is in no schema and not in the config
+// reader, so the reader refuses it at every enum field with an error that names the plain form.
+#[rstest]
+#[case::profile("profile: {strict: ~}\n", "Profile")]
+#[case::rule_level("rules:\n  r.a: {error: ~}\n", "RuleLevel")]
+#[case::signal_kind(
+    "detect:\n  signals:\n    - kind: {heading: ~}\n      pattern: x\n",
+    "SignalKind"
+)]
+#[case::category_severity("categories:\n  c:\n    severity: {warning: ~}\n", "RuleLevel")]
+#[case::category_minimum("categories:\n  c:\n    minimum_severity: {off: ~}\n", "RuleLevel")]
+#[case::budget_none("categories:\n  c:\n    max_per_100_words: {none: ~}\n", "NoBudget")]
+fn a_unit_enum_in_the_one_entry_map_form_is_refused(#[case] body: &str, #[case] what: &str) {
+    let error = refusal(body);
+    assert_eq!(error.code(), "context-yaml-invalid", "{error}");
+    assert!(error.yaml_position().is_some(), "{error}");
+    assert!(error.to_string().contains(what), "{error}");
+}
+
+#[rstest]
+#[case::scope("scope: {section: ~}\n", "Scope")]
+#[case::unit("unit: {paragraph: ~}\n", "Unit")]
+fn a_tagger_enum_in_the_one_entry_map_form_is_refused(#[case] body: &str, #[case] what: &str) {
+    let yaml = format!("schema_version: 3\nid: t\ntag: procedure\nwhen:\n  sentence: x\n{body}");
+    let error = TaggerSpec::from_yaml(&yaml).unwrap_err();
+    assert_eq!(error.code(), "context-yaml-invalid", "{error}");
+    assert!(error.to_string().contains(what), "{error}");
+}
+
 #[test]
-fn a_unit_enum_in_the_one_entry_map_form_is_still_accepted() {
+fn the_plain_names_of_every_unit_enum_still_read() {
     let spec = parse(
-        "profile: {strict: ~}\nrules:\n  r.a: {error: ~}\ndetect:\n  signals:\n    - kind: {heading: ~}\n      pattern: x\ncategories:\n  c:\n    severity: {warning: ~}\n    minimum_severity: {off: ~}\n    max_per_100_words: {none: ~}\n",
+        "profile: strict\nrules:\n  r.a: error\ndetect:\n    signals:\n    - kind: heading\n      pattern: x\ncategories:\n  c:\n    severity: warning\n    minimum_severity: off\n    max_per_100_words: none\n",
     );
     assert_eq!(spec.rules["r.a"], RuleLevel::Error);
     assert_eq!(
@@ -44,8 +70,7 @@ fn a_unit_enum_in_the_one_entry_map_form_is_still_accepted() {
     assert_eq!(t.severity, Some(RuleLevel::Warning));
     assert_eq!(t.minimum_severity, Some(RuleLevel::Off));
     assert_eq!(t.max_per_100_words, Some(Budget::None(NoBudget::None)));
-    let tagger =
-        "schema_version: 3\nid: t\ntag: procedure\nwhen:\n  sentence: x\nscope: {section: ~}\n";
+    let tagger = "schema_version: 3\nid: t\ntag: procedure\nwhen:\n  sentence: x\nscope: section\nunit: paragraph\n";
     assert!(TaggerSpec::from_yaml(tagger).is_ok());
 }
 
@@ -66,6 +91,7 @@ fn a_numeric_index_map_is_refused_with_a_position(#[case] body: &str) {
 #[case::base64("rules:\n  r: !!binary ZXJyb3I=\n")]
 #[case::literal("rules:\n  r: !!binary error\n")]
 #[case::profile("profile: !!binary c3RyaWN0\n")]
+#[case::bare_category_level("categories:\n  c: !!binary d2FybmluZw==\n")]
 fn a_binary_tag_is_refused_on_a_unit_enum_in_both_spellings(#[case] body: &str) {
     let error = refusal(body);
     assert_eq!(error.code(), "context-yaml-invalid", "{error}");
