@@ -213,7 +213,9 @@ fn findings_and_unchecked_notices_precede_their_documents_first_table_row(#[case
             let header = format!("  {path}: ");
             lines
                 .iter()
-                .position(|l| (l.starts_with("FAIL") || l.starts_with("PASS")) && l.contains(&header))
+                .position(|l| {
+                    (l.starts_with("FAIL") || l.starts_with("PASS")) && l.contains(&header)
+                })
                 .expect("the document header")
         }
     };

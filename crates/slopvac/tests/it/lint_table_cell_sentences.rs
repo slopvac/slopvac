@@ -96,6 +96,17 @@ fn a_row_of_short_one_sentence_cells_passes_both_rules_although_the_row_is_long(
 }
 
 #[test]
+fn standalone_html_cells_on_one_line_are_separate_sentences() {
+    // The same row as Markdown: five cells of ten words with no full stop, all on one line. The
+    // row is one 50-word sentence if the cells merge, so only the cell boundary keeps it clean.
+    let cell = "Alpha beta gamma delta epsilon zeta eta theta iota kappa";
+    let cells = format!("<td>{cell}</td>").repeat(5);
+    let source = format!("<h1>Title</h1>\n<table><tr>{cells}</tr></table>\n");
+    let found = findings_of(&[("doc.html", &source)], "schema_version = 3\n").remove(0);
+    assert_eq!(rule_ids(&found), Vec::<&str>::new(), "{found:?}");
+}
+
+#[test]
 fn a_cell_of_several_short_sentences_is_several_sentences() {
     // Five sentences of eight words: 40 words in the cell, over the limit of 34 if the cell
     // were one sentence.

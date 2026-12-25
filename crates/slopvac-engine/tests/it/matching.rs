@@ -682,12 +682,10 @@ fn a_sentence_rule_matches_a_later_sentence_of_an_mdx_cell_at_its_exact_position
     assert_eq!(f.matched_text(), "Then wait");
 }
 
-/// Pins today's behaviour of standalone HTML, which the table-cell sentence promise leaves
-/// out (bead slopvac-8l4.24.68): `lint` joins the text of a source line into one paragraph, so
-/// a sentence runs across adjacent cells. Markdown and MDX cells are split apart; see the
-/// MDX case above. When the bead lands, this must flip to one finding at `Next one`.
+/// Each cell of a standalone HTML table is a sentence unit, as a Markdown or MDX cell is
+/// (bead slopvac-8l4.24.68): a sentence never runs across adjacent cells on one line.
 #[test]
-fn standalone_html_cells_on_one_line_still_share_a_sentence() {
+fn standalone_html_cells_on_one_line_are_separate_sentences() {
     let e = engine(&[rule(
         "second",
         &json!({"kind": "pattern", "pattern": r"^Next one"}),
@@ -695,7 +693,7 @@ fn standalone_html_cells_on_one_line_still_share_a_sentence() {
     )]);
     let source = "<table><tr><td>No period</td><td>Next one.</td></tr></table>\n";
     let doc = e.lint(&Input::html("a.html", source)).unwrap();
-    assert!(doc.findings.is_empty(), "{:?}", doc.findings);
+    assert_eq!(matched(&doc), ["Next one"]);
 }
 
 #[test]

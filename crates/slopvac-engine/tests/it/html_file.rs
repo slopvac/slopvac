@@ -34,9 +34,16 @@ fn spans(doc: &Document) -> Vec<(usize, usize)> {
 
 #[test]
 fn elements_on_one_line_join_into_one_paragraph_with_a_space_between() {
-    // 2.x reads the row as `Alpha beta.`: two words, one sentence, one paragraph.
-    let doc = lint("<table><tr><td>Alpha</td><td>beta.</td></tr></table>\n");
+    let doc = lint("<p>Alpha</p><p>beta.</p>\n");
     assert_eq!((doc.words, doc.sentences, doc.paragraphs), (2, 1, 1));
+}
+
+#[test]
+fn table_cells_on_one_line_are_separate_paragraphs_and_sentences() {
+    // 2.x read this row as `Alpha beta.`. A cell is its own sentence unit, as in Markdown
+    // (bead slopvac-8l4.24.68).
+    let doc = lint("<table><tr><td>Alpha</td><td>beta.</td></tr></table>\n");
+    assert_eq!((doc.words, doc.sentences, doc.paragraphs), (2, 2, 2));
 }
 
 #[test]
@@ -191,18 +198,17 @@ fn a_tag_adds_a_space_only_between_two_non_space_characters(
 }
 
 #[rstest]
-// `<table>` is 7 bytes, so `one` is 7..10, and `<tr><td>` puts `two` at 18..21.
-#[case::text_before_a_row("<table>one<tr><td>two</td></tr>three</table>\n", vec![(7, 21)])]
-// `<table><tr><td>` is 15 bytes, so `one` is 15..18, and `</td></tr>` puts `two` at 28..31.
-#[case::text_after_a_row("<table><tr><td>one</td></tr>two</table>\n", vec![(15, 31)])]
+// The cell is a paragraph of its own, so the text beside it does not join it.
+#[case::text_before_a_row("<table>one<tr><td>two</td></tr>three</table>\n", vec![])]
+#[case::text_after_a_row("<table><tr><td>one</td></tr>two</table>\n", vec![])]
 // The source reads `one cell two`, so the two words are not next to each other.
 #[case::text_around_a_row("<table>one<tr><td>cell</td></tr>two</table>\n", vec![])]
-fn text_moved_out_of_a_table_reads_in_source_order(
+fn text_moved_out_of_a_table_does_not_join_a_cell(
     #[case] html: &str,
     #[case] want: Vec<(usize, usize)>,
 ) {
-    // 2.x reads a line in source order. The tree builder moves text that sits in a table in
-    // front of it, so the line's text must go back to source order before rules match.
+    // The tree builder moves text that sits in a table in front of it. A cell stays a unit of
+    // its own wherever the builder puts the text around it.
     let engine = engine(&[rule(
         "pair",
         &json!({"kind": "pattern", "pattern": "one two"}),
@@ -314,4 +320,18 @@ proptest! {
             prop_assert_eq!(visible(&html[start..end]), f.matched_text().to_owned(), "{:?}", html);
         }
     }
+}
+
+#[test]
+fn text_on_both_sides_of_a_cell_keeps_every_word_and_its_source_place() {
+    // The tree builder moves `one` and `two` out of the table, ahead of it. Every word must
+    // still be matched at its own bytes, and `one two` must not join across the cell.
+    let html = "<table>one<tr><td>cell</td></tr>two</table>\n";
+    let engine = engine(&[rule(
+        "words",
+        &json!({"kind": "pattern", "pattern": r"\b(?:one|cell|two)\b"}),
+        &json!({}),
+    )]);
+    let doc = engine.lint(&Input::html("page.html", html)).unwrap();
+    assert_eq!(spans(&doc), vec![(7, 10), (18, 22), (32, 35)]);
 }
