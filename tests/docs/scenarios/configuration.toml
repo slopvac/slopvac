@@ -73,6 +73,21 @@ parse = "json"
 "inputs.0.profile" = "relaxed"
 "inputs.0.config_sources.1.layer" = "extends"
 "inputs.0.config_sources.2.layer" = "project"
+"inputs.0.settings.10.key" = "exclude"
+"inputs.0.settings.10.source.layer" = "extends"
+"inputs.0.settings.18.key" = "locale"
+"inputs.0.settings.18.value" = "en-GB"
+"inputs.0.settings.18.source.layer" = "extends"
+"inputs.0.settings.18.source.line" = 3
+"inputs.0.settings.22.key" = "profile.name"
+"inputs.0.settings.22.value" = "relaxed"
+"inputs.0.settings.22.source.layer" = "project"
+"inputs.0.settings.22.source.file" = "slopvac.toml"
+"inputs.0.settings.22.replaced.0.value" = "strict"
+"inputs.0.settings.22.replaced.0.source.layer" = "extends"
+"inputs.0.settings.30.key" = "thresholds.min_score"
+"inputs.0.settings.30.value" = 80
+"inputs.0.settings.30.source.layer" = "extends"
 
 [[steps]]
 name = "Name a file in a default-excluded directory"
