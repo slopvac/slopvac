@@ -456,7 +456,6 @@ def test_the_validation_plugins_smoke_runs_on_a_cli_dispatch_change():
         "evals/gate.py",
         "docs/contract/policies.md",
         "tests/test_style_presets.py",
-        "scripts/install_vale.py",
     ],
 )
 def test_docs_site_class_excludes_unrelated_paths(path):
@@ -687,7 +686,6 @@ def test_the_contracts_setup_chain_runs_after_the_sdk_lane_failed():
     for name in (
         "Install cargo-nextest",
         "Build the slopvac binary",
-        "Install Vale",
         "Run the contracts pytest lane",
         "Run the live diagram adapter test",
     ):
@@ -1899,7 +1897,7 @@ PUSH_JOBS = {
 }
 # The jobs whose steps hold a suite: the push jobs, the tooling lane, the archive shards and
 # the doctests job. The last two skip a push; rust-cache-warm only compiles there, and the
-# `pytest` job only builds the binary and downloads Vale.
+# `pytest` job only builds the binary.
 SUITE_JOBS = PUSH_JOBS | {"test-tools", "rust", "rust-doctests"}
 
 
@@ -2030,8 +2028,7 @@ REQUIRED_SUITES = {
 
 
 def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
-    # Only the `pytest` job's contracts build and Vale download run on a push, to warm the
-    # caches; its suite steps, the tooling lane, the Rust shards and the doctests job skip it.
+    # Only the `pytest` job's contracts build runs on a push, to warm its cache; its suite steps, the tooling lane, the Rust shards and the doctests job skip it.
     on_push = {
         suite
         for suite in REQUIRED_SUITES
@@ -2103,7 +2100,6 @@ def test_a_push_to_main_compiles_the_rust_tests_it_does_not_run():
     ("job", "step_name"),
     [
         ("pytest", "Build the slopvac binary"),
-        ("pytest", "Install Vale"),
         ("docs-site", "Build the site"),
     ],
 )
@@ -4405,3 +4401,29 @@ def test_the_fuzz_crate_step_fails_when_no_unit_test_runs(tmp_path, report, code
         check=False,
     )
     assert (done.returncode != 0) == bool(code)
+
+
+def _vale_mentions(node: object) -> list[str]:
+    """Every string under `node` that names Vale as a word (vale_parity does not count)."""
+    if isinstance(node, dict):
+        return [hit for key, value in node.items() for hit in _vale_mentions([key, value])]
+    if isinstance(node, list):
+        return [hit for item in node for hit in _vale_mentions(item)]
+    if isinstance(node, str) and re.search(r"(?<![\w-])vale(?![\w-])", node, re.IGNORECASE):
+        return [node]
+    return []
+
+
+@pytest.mark.parametrize(
+    "workflow", sorted(p.name for p in (ROOT / ".github" / "workflows").glob("*.yml"))
+)
+def test_no_workflow_installs_caches_or_waits_for_vale(workflow):
+    # The 2.x reference was the last consumer of the pinned Vale. A failed download must not
+    # block a release or keep the contract tests from running.
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / workflow).read_text())["jobs"]
+    found = {
+        f"{job_id}: {hit}"
+        for job_id, job in jobs.items()
+        for hit in _vale_mentions([job.get("needs"), job.get("env"), job.get("steps", [])])
+    }
+    assert not found

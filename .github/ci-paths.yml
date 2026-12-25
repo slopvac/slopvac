@@ -35,7 +35,6 @@ code:
   # tests/test_ci_tool_downloads.py reads these installers for curl retry flags.
   - 'scripts/*.sh'
   - 'scripts/**/*.py'
-  - 'scripts/install_vale.py'
   - 'mise.toml'
   # tests/test_rust_fuzz_workflow.py reads fuzz/budgets.toml, the fuzz manifests and the seeds.
   - 'fuzz/**'
@@ -142,7 +141,6 @@ py-contracts:
   - 'docs/reference/rules.md'
   - 'scripts/contract/**'
   - 'scripts/action_v3.py'
-  - 'scripts/install_vale.py'
   - 'scripts/release_gate.py'
   - 'scripts/perf/**/*.py'
   - 'scripts/ci/install-rust-toolchain.sh'
