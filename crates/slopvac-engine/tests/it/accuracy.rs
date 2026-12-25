@@ -392,10 +392,10 @@ mod accuracy {
                 let shown = rel.as_deref().unwrap_or(&id);
                 let declared = Blocks::read(&text, shown, true, &Policy::core()).declared_genre();
                 Doc {
-                    rel,
-                    declared,
                     id,
                     text,
+                    rel,
+                    declared,
                 }
             })
             .collect()
