@@ -30,6 +30,15 @@ pub(crate) enum InspectMessage {
         /// The value as the user wrote it, debug-quoted.
         genre: String,
     },
+    /// `--category` names no category of the catalogue.
+    #[code("cli-inspect-category-unknown")]
+    #[text("--category {category} names no category; the categories are {known}.")]
+    CategoryUnknown {
+        /// The value as the user wrote it, debug-quoted.
+        category: String,
+        /// Every category as `<plugin>:<id>`, comma-separated.
+        known: String,
+    },
     /// The output could not be written.
     #[code("cli-inspect-output-failed")]
     #[text("cannot write output: {kind}")]

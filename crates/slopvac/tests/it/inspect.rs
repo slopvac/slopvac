@@ -412,6 +412,20 @@ fn unknown_rule_is_an_incomplete_run() {
         ));
 }
 
+/// A `--category` that no plugin ships is a usage error, not an empty listing.
+#[test]
+fn an_unknown_category_is_a_usage_error_that_lists_the_categories() {
+    slopvac()
+        .args(["rules", "--category", "no-such-category"])
+        .assert()
+        .code(2)
+        .stdout(predicate::str::is_empty())
+        .stderr(
+            predicate::str::starts_with("error[usage]: ")
+                .and(predicate::str::contains("core:ai-residue")),
+        );
+}
+
 /// An example with no `good` text prints that it has none, and its note. The empty `good` text
 /// has a unit test in `inspect.rs`, because no core rule ships one.
 #[test]
