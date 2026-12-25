@@ -57,16 +57,16 @@ pub enum PlanError {
     /// `first` and `second` are one file but have different roles.
     Same {
         /// The destination planned first.
-        first: Destination,
+        first: Box<Destination>,
         /// The destination planned later.
-        second: Destination,
+        second: Box<Destination>,
     },
     /// `inside` lies under `file`, which ends as a regular file.
     Under {
         /// The destination that must stay a file.
-        file: Destination,
+        file: Box<Destination>,
         /// The destination that needs it as a directory.
-        inside: Destination,
+        inside: Box<Destination>,
     },
     /// A harness refused before any write, as `setup` refuses it.
     Setup(AgentsError),
@@ -130,7 +130,7 @@ fn conflict(all: &[Destination]) -> Option<PlanError> {
     let keys: Vec<_> = all.iter().map(|d| folded(&d.resolved)).collect();
     for (i, a) in keys.iter().enumerate() {
         for (j, b) in keys.iter().enumerate().skip(i + 1) {
-            let (first, second) = (all[i].clone(), all[j].clone());
+            let (first, second) = (Box::new(all[i].clone()), Box::new(all[j].clone()));
             if a == b {
                 if first.role != second.role || first.role == Role::Config {
                     return Some(PlanError::Same { first, second });
@@ -203,6 +203,35 @@ fn written(opts: &Options, paths: &Paths) -> Vec<(Role, PathBuf)> {
     out
 }
 
+/// The plan of `harness` for `opts`, with `override_nonempty` as
+/// [`override_nonempty_after`] gives it; each file it writes is added to `all`.
+fn harness_plan(
+    opts: &Options,
+    harness: Harness,
+    override_nonempty: bool,
+    project: Option<&Project>,
+    all: &mut Vec<Destination>,
+) -> Result<HarnessPlan, AgentsError> {
+    let paths = chosen_paths(&harness, override_nonempty)?;
+    let mut resolved_paths = Vec::new();
+    for (role, path) in written(opts, &paths) {
+        let to = resolved(project, &path)?;
+        all.push(Destination {
+            harness: Some(harness.name),
+            role,
+            path: path.clone(),
+            resolved: to.clone(),
+        });
+        resolved_paths.push((path, to));
+    }
+    Ok(HarnessPlan {
+        opts: opts.clone(),
+        harness,
+        paths,
+        resolved: resolved_paths,
+    })
+}
+
 /// Plan the harnesses of `harnesses` in the project `root`, next to `config`, and check every
 /// file of the run before any write. A refusal here writes nothing.
 ///
@@ -221,13 +250,10 @@ pub fn plan(root: &Path, config: Config<'_>, harnesses: &[Options]) -> Result<In
         path: config.name.to_owned(),
         resolved: config.name.to_owned(),
     }];
-    for opts in harnesses {
-        if opts.list || opts.remove || opts.check {
-            return Err(AgentsError::usage(
-                crate::messages::AgentsPhrase::InstallFlags.as_static(),
-            )
-            .into());
-        }
+    if harnesses.iter().any(|o| o.list || o.remove || o.check) {
+        return Err(
+            AgentsError::usage(crate::messages::AgentsPhrase::InstallFlags.as_static()).into(),
+        );
     }
     // A harness that reads the override is planned after every other file is, since those
     // writes decide what the override holds.
@@ -240,26 +266,9 @@ pub fn plan(root: &Path, config: Config<'_>, harnesses: &[Options]) -> Result<In
             }
             let nonempty =
                 reads_override && override_nonempty_after(project.as_ref(), config, &all)?;
-            let paths = chosen_paths(&harness, nonempty)?;
-            let mut resolved_paths = Vec::new();
-            for (role, path) in written(opts, &paths) {
-                let to = resolved(project.as_ref(), &path)?;
-                all.push(Destination {
-                    harness: Some(harness.name),
-                    role,
-                    path: path.clone(),
-                    resolved: to.clone(),
-                });
-                resolved_paths.push((path, to));
-            }
             plans.push((
                 index,
-                HarnessPlan {
-                    opts: opts.clone(),
-                    harness,
-                    paths,
-                    resolved: resolved_paths,
-                },
+                harness_plan(opts, harness, nonempty, project.as_ref(), &mut all)?,
             ));
         }
     }
@@ -315,8 +324,16 @@ mod tests {
             (None, Role::Config, "slopvac.toml"),
             (Some("agents"), Role::Steering, "AGENTS.md"),
             (Some("codex"), Role::Steering, "AGENTS.md"),
-            (Some("agents"), Role::Skill, ".agents/skills/slopvac-prose/SKILL.md"),
-            (Some("codex"), Role::Skill, ".agents/skills/slopvac-prose/SKILL.md"),
+            (
+                Some("agents"),
+                Role::Skill,
+                ".agents/skills/slopvac-prose/SKILL.md",
+            ),
+            (
+                Some("codex"),
+                Role::Skill,
+                ".agents/skills/slopvac-prose/SKILL.md",
+            ),
         ]);
         assert!(conflict(&all).is_none());
     }

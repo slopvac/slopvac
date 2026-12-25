@@ -464,7 +464,14 @@ fn a_harness_directory_linked_to_the_new_config_is_refused_before_any_write() {
     std::os::unix::fs::symlink("target.md", work.path().join(".omp")).unwrap();
     refused_before_any_write(
         work.path(),
-        &["--path", "target.md", "--harness", "agents", "--harness", "omp"],
+        &[
+            "--path",
+            "target.md",
+            "--harness",
+            "agents",
+            "--harness",
+            "omp",
+        ],
         "target.md cannot be a file: harness omp writes .omp/AGENTS.md under it.",
     );
 }
@@ -478,6 +485,22 @@ fn a_steering_file_linked_to_the_new_config_is_refused_before_any_write() {
         work.path(),
         &["--path", "config.md", "--harness", "agents"],
         "--path config.md is a file that harness agents writes.",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_steering_file_that_is_another_harness_skill_is_refused_before_any_write() {
+    let work = tempfile::tempdir().unwrap();
+    let skill = ".agents/skills/slopvac-prose/SKILL.md";
+    std::os::unix::fs::symlink(skill, work.path().join("CLAUDE.md")).unwrap();
+    refused_before_any_write(
+        work.path(),
+        &["--harness", "claude", "--harness", "agents"],
+        &format!(
+            "CLAUDE.md and {skill} are one file: harness claude writes it as its steering \
+             file and harness agents as its skill."
+        ),
     );
 }
 
@@ -914,7 +937,10 @@ fn a_cross_destination_layout_writes_all_or_nothing(#[case] layout: Layout) {
     }
     let config = root.join(layout.config.expect("a run that writes has a config"));
     let text = fs::read_to_string(&config).unwrap();
-    assert!(!text.contains("slopvac:begin"), "Markdown in the config: {text}");
+    assert!(
+        !text.contains("slopvac:begin"),
+        "Markdown in the config: {text}"
+    );
     let config_meta = fs::metadata(&config).unwrap();
     for steering in layout.steering {
         if let Ok(meta) = fs::metadata(root.join(steering)) {

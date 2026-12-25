@@ -290,7 +290,10 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         None
     } else {
         let requested: Vec<_> = chosen.iter().map(|name| options(name)).collect();
-        let name = target.path.file_name().map_or_else(PathBuf::new, PathBuf::from);
+        let name = target
+            .path
+            .file_name()
+            .map_or_else(PathBuf::new, PathBuf::from);
         let config = init_plan::Config {
             name: &name,
             written: force || !target.path.exists(),
