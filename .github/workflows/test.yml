@@ -2411,7 +2411,7 @@ jobs:
       # dispatch only and a release PR skips it. The title check is folded in: a title edit is
       # a real run (one affected-only run per retitle), and a body edit or an added label carries the
       # verdict through `ci-gate-carry`, which re-checks the title with the same inputs.
-      # The ruleset does not require pr-title.yml's `pr-title / check`; this gate enforces the title.
+      # This gate enforces the title.
       heavy-gate: true
       pr-title: true
       pr-title-scope-pattern: '[^()\s]+'

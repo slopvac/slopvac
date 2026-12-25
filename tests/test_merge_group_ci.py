@@ -635,15 +635,12 @@ REPORT_ONLY_WORKFLOWS = {"codspeed.yml", "mutation.yml"}
 # no gate, nothing needs it); the publish itself is a manual dispatch. Its types are the
 # default three, so it runs on a draft and never in the queue, like codspeed.yml.
 REPORT_ONLY_WORKFLOWS = REPORT_ONLY_WORKFLOWS | {"publish-crates.yml"}
-# pr-title.yml checks the title and nothing else, on a draft too, and passes at once in the
-# queue. It has its own test below.
-TITLE_WORKFLOWS = {"pr-title.yml"}
 
 
 def pull_request_workflows() -> dict[str, dict]:
     found = {}
     for path in sorted(WORKFLOWS.glob("*.yml")):
-        if path.name in REPORT_ONLY_WORKFLOWS | TITLE_WORKFLOWS:
+        if path.name in REPORT_ONLY_WORKFLOWS:
             continue
         workflow = load(path.name)
         triggers = workflow["on"]
@@ -709,30 +706,6 @@ def test_the_codspeed_workflow_reports_on_a_draft_and_never_runs_in_the_queue():
     for path in WORKFLOWS.glob("*.yml"):
         for job in load(path.name)["jobs"].values():
             assert "codspeed" not in str(job.get("needs", ""))
-
-
-def test_the_title_check_reruns_on_a_retitle_and_reports_in_the_queue():
-    workflow = load("pr-title.yml")
-    assert workflow["on"] == {
-        "pull_request": {"types": ["opened", "edited", "synchronize", "reopened"]},
-        "merge_group": {"types": ["checks_requested"]},
-    }
-    assert workflow["permissions"] == {}
-    # One job, `pr-title`, calls the shared block's `check` job: the context `pr-title / check`.
-    (name, job), = workflow["jobs"].items()
-    assert name == "pr-title"
-    assert job["uses"].startswith("sjors-agentic/ci-workflows/.github/workflows/pr-title.yml@")
-    assert job["permissions"] == {}
-    group = workflow["concurrency"]["group"]
-    edited = {**PULL_REQUEST, "event": {"action": "edited", "pull_request": {"number": 7}}}
-    assert render(group, flat(edited)) == render(group, flat(PULL_REQUEST)) == "title-pr-7"
-    entry = {**MERGE_GROUP, "sha": "c" * 40, "run_id": 11}
-    assert render(group, flat(entry)) == "title-" + "c" * 40 + "-11"
-    cancels = workflow["concurrency"]["cancel-in-progress"]
-    # `false` would serialize runs but admit a stale edit after a newer one, and its old verdict
-    # would land on the head; a cancelled check is rerun instead (bead slopvac-8l4.23.177.20).
-    assert evaluate(cancels, ctx(PULL_REQUEST)) == "true"
-    assert evaluate(cancels, ctx(MERGE_GROUP)) == "false"
 
 
 def test_the_heavy_verdict_is_folded_into_ci_gate():
