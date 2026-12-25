@@ -274,7 +274,7 @@ fn what_and_fix(rule: &str) -> (String, String) {
         .unwrap_or_else(|| panic!("no rule {rule}"));
     let spec = loaded.rule();
     (
-        spec.what.as_ref().map(ToString::to_string).unwrap_or_default(),
+        spec.what.as_ref().map_or_else(String::new, ToString::to_string),
         spec.fix.clone().unwrap_or_default(),
     )
 }

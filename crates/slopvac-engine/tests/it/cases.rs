@@ -663,12 +663,10 @@ fn the_vocabulary_examples_pass_under_a_blocklist_of_their_words() {
         ("rerunned", "verb"),
         ("usefuller", "adjective"),
     ];
-    let mut toml = String::from("schema_version = 3\n");
-    for (word, pos) in refused {
-        toml.push_str(&format!(
-            "[[entries]]\nword = \"{word}\"\npos = \"{pos}\"\nreason = \"r\"\n"
-        ));
-    }
+    let entries = refused.map(|(word, pos)| {
+        format!("[[entries]]\nword = \"{word}\"\npos = \"{pos}\"\nreason = \"r\"\n")
+    });
+    let toml = format!("schema_version = 3\n{}", entries.concat());
     let list = slopvac_terms::Blocklist::parse("b.toml", "toml", &toml).unwrap();
     let engine = core_engine().with_blocklist(&list).unwrap();
     let mut ran = Vec::new();
