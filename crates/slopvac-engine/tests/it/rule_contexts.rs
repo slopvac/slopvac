@@ -281,6 +281,31 @@ fn what_and_fix(rule: &str) -> (String, String) {
     )
 }
 
+/// The guidance asks for enforcement only where the text names none, and the what line is the
+/// owner's card. "SET handlers are always terminal" names no enforcement verb, so the rule
+/// still reports the second sentence (a known gap of the context fixture).
+#[test]
+fn the_negative_guarantee_guidance_does_not_ask_again_for_enforcement_already_stated() {
+    let (matched, message) = only_finding(
+        NEGATIVE_GUARANTEE,
+        "SET handlers are always terminal. They never cascade to more deletes.\n",
+    );
+    assert!(matched.contains("never cascade"), "{matched:?}");
+    assert!(
+        message.ends_with("that stops it, unless the text already names one."),
+        "{message}"
+    );
+    let (what, fix) = what_and_fix(NEGATIVE_GUARANTEE);
+    assert_eq!(
+        what,
+        "Flags a promise about what a component never does, with nothing named that enforces it."
+    );
+    assert!(
+        fix.contains("Where the limit matters and the text names nothing that enforces it"),
+        "{fix}"
+    );
+}
+
 /// The match can start in a clause after a positive one, so the guidance speaks of the clause.
 #[test]
 fn the_negative_guarantee_matches_the_clause_after_a_positive_one() {
