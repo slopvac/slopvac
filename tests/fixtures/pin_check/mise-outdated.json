@@ -1,0 +1,6 @@
+{
+  "python": {"name": "python", "requested": "3.14", "current": null, "bump": "3.15", "latest": "3.15.0"},
+  "uv": {"name": "uv", "requested": "0.11.2", "current": "0.11.2", "bump": "0.11.5", "latest": "0.11.5"},
+  "typos": {"name": "typos", "requested": "1.40.0", "current": null, "bump": "1.40.0", "latest": "1.40.0"},
+  "vale": {"name": "vale", "requested": "3.9.0", "current": null, "bump": null, "latest": "3.9.0"}
+}
