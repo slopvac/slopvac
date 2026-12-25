@@ -527,8 +527,16 @@ fn the_removed_spelling_rule_and_category_are_unknown_on_every_surface() {
         let code = stderr
             .strip_prefix("error[")
             .and_then(|rest| rest.split(']').next());
-        let want = if args[0] == "explain" { "unknown-rule" } else { "usage" };
-        assert_eq!((out.status.code(), code), (Some(2), Some(want)), "{args:?}: {stderr}");
+        let want = if args[0] == "explain" {
+            "unknown-rule"
+        } else {
+            "usage"
+        };
+        assert_eq!(
+            (out.status.code(), code),
+            (Some(2), Some(want)),
+            "{args:?}: {stderr}"
+        );
     }
 }
 
