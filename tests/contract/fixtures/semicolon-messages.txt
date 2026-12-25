@@ -35,9 +35,6 @@ core:docs-discipline.no-longer-change
 core:prose-craft.politeness
 core:prose-craft.self-reference
 core:prose-discipline.run-on
-core:prose-inflation.document-preamble
-core:prose-inflation.hedge-stack
-core:prose-inflation.uncomparables
 core:prose-scope.epigram
 core:prose-scope.implementation-leak
 core:prose-scope.rejected-alternative

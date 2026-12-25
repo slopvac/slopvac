@@ -443,6 +443,66 @@ FIX_OVERRIDES = {
         "Give the number it misses by, or name the set and the owner.",
         "Give the number it misses by, or name the set and its owner.",
     ),
+    "ai-tells-figurative.figurative-draws": (
+        "Cite the source, or state the two things and how they differ.",
+        "Cite the source, or state both things and how they differ.",
+    ),
+    "ai-tells-figurative.figurative-casts": (
+        "Name the observation, then the doubt it creates.",
+        "Name the observation and the claim it puts in doubt.",
+    ),
+    "ai-tells-figurative.figurative-strikes": (
+        "Name the effect, or the two things traded off and which one this takes.",
+        "Name the effect, or what is traded and which side this takes.",
+    ),
+    "ai-tells-figurative.figurative-rides": (
+        "State the dependency as a condition: X works only when Y holds.",
+        "State the dependency as a condition: what must hold for the thing to work.",
+    ),
+    "ai-tells-figurative.figurative-loud": (
+        "Say which channel it writes to and at what level.",
+        "Say which channel it writes to, at what level, and with what exit code.",
+    ),
+    "ai-tells-figurative.resonate-overuse": (
+        "State who agreed with what, or delete the sentence.",
+        "State who agreed with what and how you know, or delete the sentence.",
+    ),
+    "ai-tells-figurative.colloquial-assessment": (
+        "Name the criterion, then say which option meets it.",
+        "Name the criterion, then say which option meets it and by how much.",
+    ),
+    "prose-inflation.slop-lexicon": (
+        "Delete the adjective, or replace it with the number, benchmark, or feature list that backs it.",
+        "Delete the word, or replace it with the number, benchmark or feature list that backs it.",
+    ),
+    "prose-inflation.business-jargon": (
+        "Use the plain verb -- \"double down\" is \"commit\", \"circle back\" is \"return to\".",
+        "Use the plain verb: \"double down\" is \"commit\", and \"circle back\" is \"return to\".",
+    ),
+    "prose-inflation.additive-hedge": (
+        "Keep the half that carries the claim; delete the negation.",
+        "Keep the half that carries the claim and state it directly. If both halves matter, state both as plain facts.",
+    ),
+    "prose-inflation.hedge-stack": (
+        "Keep one hedge or none; commit to the claim or cut it.",
+        "Keep one hedge or none. Commit to the claim and show the evidence, or cut it.",
+    ),
+    "prose-inflation.uncomparables": (
+        "Delete the intensifier; the adjective already means the maximum.",
+        "Delete the intensifier. The adjective already means the maximum.",
+    ),
+    "prose-inflation.vague-quantifier": (
+        "Supply the count, or name the cases.",
+        "Give the count, or name the cases. Where the count is unknown, say so.",
+    ),
+    "prose-inflation.document-preamble": (
+        "Delete the sentence; the document starts on its first fact.",
+        "Delete the sentence. The document starts on its first fact.",
+    ),
+    "prose-inflation.apologizing": (
+        "Answer the question, or delete the passage that raises it.",
+        "Answer the question, say where the answer lives, or delete the passage that raises it.",
+    ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note

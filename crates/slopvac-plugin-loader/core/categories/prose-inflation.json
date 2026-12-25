@@ -13,7 +13,9 @@
     {
       "id": "slop-lexicon",
       "name": "Replace a marketing adjective with a measurable claim",
-      "message": "slop lexicon: {match} -- delete it or replace it with a measurable claim",
+      "message": "slop lexicon: {match} -- it claims quality the reader can't check. Delete it, or give the number or feature behind it",
+      "what": "Flags a word that claims quality without evidence.",
+      "why": "Words like \"robust\" and \"comprehensive\" claim quality the reader can't check. Generated text overuses them, and readers learn to skip them.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -35,9 +37,17 @@
         {
           "bad": "A robust, comprehensive linter.",
           "good": "A linter with 61 rules across 9 categories."
+        },
+        {
+          "bad": "The SDK offers seamless integration.",
+          "good": "The SDK needs two lines of config to connect."
+        },
+        {
+          "bad": "A cutting-edge scheduler.",
+          "good": "The scheduler places 10,000 pods a minute."
         }
       ],
-      "fix": "Delete the adjective, or replace it with the number, benchmark, or feature list that backs it.",
+      "fix": "Delete the word, or replace it with the number, benchmark or feature list that backs it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -49,7 +59,9 @@
     {
       "id": "business-jargon",
       "name": "Use the plain verb",
-      "message": "business jargon: {match} -- use the plain verb",
+      "message": "business jargon: {match} -- it hides the action and may need a lookup. Use the plain verb",
+      "what": "Flags meeting-room idioms.",
+      "why": "These idioms hide the plain action, and a reader who learned English elsewhere may have to look them up.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -66,14 +78,18 @@
       "examples": [
         {
           "bad": "We will circle back on the low-hanging fruit.",
-          "good": "The maintainers will return to the two open bugs."
+          "good": "The maintainers return to the two open bugs in the 4.2 cycle."
         },
         {
-          "bad": "The team architected the platform last year.",
-          "good": "The AWS Well-Architected Framework guides the review."
+          "bad": "Let us take this offline.",
+          "good": "Discuss this in the Thursday sync."
+        },
+        {
+          "bad": "The team will double down on reliability.",
+          "good": "The team spends sprint 14 on the three top outage causes."
         }
       ],
-      "fix": "Use the plain verb -- \"double down\" is \"commit\", \"circle back\" is \"return to\".",
+      "fix": "Use the plain verb: \"double down\" is \"commit\", and \"circle back\" is \"return to\".",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -85,7 +101,9 @@
     {
       "id": "vague-declarative",
       "name": "Name the specific thing",
-      "message": "vague declarative: {match} -- name the specific thing",
+      "message": "vague declarative: {match} -- it claims weight and names nothing. State the specific thing",
+      "what": "Flags a sentence that claims something matters without saying what it is.",
+      "why": "\"the tradeoffs are significant\" claims weight for something it never names. The reader learns that a fact exists, but not what it is.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -103,6 +121,14 @@
         {
           "bad": "The tradeoffs are significant.",
           "good": "The lockfile adds 40 KB and removes one network round trip."
+        },
+        {
+          "bad": "The implications are profound.",
+          "good": "Every client must upgrade before the old endpoint closes on 1 June."
+        },
+        {
+          "bad": "The benefits are clear.",
+          "good": "Builds take 3 minutes instead of 11."
         }
       ],
       "fix": "Replace the significance claim with the specific thing it refers to.",
@@ -117,7 +143,9 @@
     {
       "id": "additive-hedge",
       "name": "Keep the claim that carries load",
-      "message": "additive hedge: {match} -- keep the claim that carries load",
+      "message": "additive hedge: {match} -- the frame inflates two loose claims. Keep the claim that carries the point, stated plainly",
+      "what": "Flags the \"not only X but also Y\" frame.",
+      "why": "The frame claims both halves and uses the negation to inflate the second. The reader gets two loose claims where one specific claim would do.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -128,10 +156,18 @@
       "examples": [
         {
           "bad": "Not only fast but also safe.",
-          "good": "The parser validates every field."
+          "good": "The parser validates every field and reads 10,000 lines a second."
+        },
+        {
+          "bad": "The tool not only lints but also fixes.",
+          "good": "The tool fixes 40 of its 61 rules automatically."
+        },
+        {
+          "bad": "It is not just a cache but also a queue.",
+          "good": "The store holds cached reads and queued writes."
         }
       ],
-      "fix": "Keep the half that carries the claim; delete the negation.",
+      "fix": "Keep the half that carries the claim and state it directly. If both halves matter, state both as plain facts.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -143,7 +179,9 @@
     {
       "id": "hedge-stack",
       "name": "One hedge or none",
-      "message": "stacked hedge: {match} -- one hedge or none; commit to the claim or cut it",
+      "message": "stacked hedge: {match} -- the claim can no longer be wrong, so it says nothing. Keep one hedge or none",
+      "what": "Flags two hedges stacked on the same claim.",
+      "why": "One hedge can be accurate. Two on the same claim make it impossible to disprove, and the reader can't tell what the writer believes.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -155,9 +193,17 @@
         {
           "bad": "This can help to potentially reduce noise.",
           "good": "This drops 40 findings on the same corpus."
+        },
+        {
+          "bad": "It might possibly time out.",
+          "good": "It may time out under load above 500 requests a second."
+        },
+        {
+          "bad": "This could perhaps be useful.",
+          "good": "Use this when the input exceeds 1 GB."
         }
       ],
-      "fix": "Keep one hedge or none; commit to the claim or cut it.",
+      "fix": "Keep one hedge or none. Commit to the claim and show the evidence, or cut it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -169,7 +215,9 @@
     {
       "id": "intensifier",
       "name": "Delete the degree adverb",
-      "message": "intensifier: {match} -- delete it, or replace the adjective with a number",
+      "message": "intensifier: {match} -- degree with no measure. Delete it, or replace the adjective with a number",
+      "what": "Flags an intensifier adverb.",
+      "why": "\"very\" and \"extremely\" assert degree with no measure, so the reader gets emphasis where they need a size.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -181,6 +229,14 @@
         {
           "bad": "The loader is very fast.",
           "good": "The loader reads 488 files in 0.4 s."
+        },
+        {
+          "bad": "This step is extremely important.",
+          "good": "Skipping this step corrupts the index."
+        },
+        {
+          "bad": "The config is super simple.",
+          "good": "The config has three required keys."
         }
       ],
       "fix": "Delete the adverb, or replace the adjective with a measurement.",
@@ -195,7 +251,9 @@
     {
       "id": "uncomparables",
       "name": "Drop the intensifier from an absolute",
-      "message": "not comparable: {match} -- the adjective is already absolute; drop the intensifier",
+      "message": "not comparable: {match} -- the adjective is already absolute. Drop the intensifier",
+      "what": "Flags an intensifier in front of an adjective that has no degrees.",
+      "why": "An absolute adjective such as \"unique\" has no degrees, so an intensifier in front of it is noise.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -213,9 +271,25 @@
         {
           "bad": "A very unique approach.",
           "good": "A unique approach."
+        },
+        {
+          "bad": "The migration is absolutely impossible without a backup.",
+          "good": "The migration is impossible without a backup."
+        },
+        {
+          "bad": "The outage was quite inevitable.",
+          "good": "The outage was inevitable once the disk filled."
+        },
+        {
+          "bad": "The migration is absolutely impossible without a backup.",
+          "good": "The migration is impossible without a backup."
+        },
+        {
+          "bad": "The outage was quite inevitable.",
+          "good": "The outage was inevitable once the disk filled."
         }
       ],
-      "fix": "Delete the intensifier; the adjective already means the maximum.",
+      "fix": "Delete the intensifier. The adjective already means the maximum.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -227,7 +301,9 @@
     {
       "id": "vague-quantifier",
       "name": "Give the count",
-      "message": "vague quantifier: {match} -- give the count, or name the cases",
+      "message": "vague quantifier: {match} -- the reader can't judge scale. Give the count, or name the cases",
+      "what": "Flags a vague count or frequency.",
+      "why": "\"several\" and \"usually\" hide the count or the condition the reader needs to judge scale. Human writers use them often too, so this is a warning that prompts for the number.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -245,9 +321,17 @@
         {
           "bad": "Several files failed.",
           "good": "Three files failed."
+        },
+        {
+          "bad": "The job usually finishes in an hour.",
+          "good": "The job finishes in under an hour on 95% of runs."
+        },
+        {
+          "bad": "Numerous users reported the bug.",
+          "good": "Fourteen users reported the bug in the first week."
         }
       ],
-      "fix": "Supply the count, or name the cases.",
+      "fix": "Give the count, or name the cases. Where the count is unknown, say so.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -259,7 +343,9 @@
     {
       "id": "nominalized-verb",
       "name": "Use the verb, not the noun",
-      "message": "nominalisation: {match} -- use the verb ('validate', not 'perform validation')",
+      "message": "nominalisation: {match} -- it buries the action in a noun. Use the verb",
+      "what": "Flags an action buried in a noun after a light verb.",
+      "why": "\"perform validation\" buries the action in a noun and adds a word. The verb is shorter and puts the actor next to the action.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -281,6 +367,10 @@
         {
           "bad": "The loader provides support for globs.",
           "good": "The loader supports globs."
+        },
+        {
+          "bad": "The team conducted an investigation of the outage.",
+          "good": "The team investigated the outage."
         }
       ],
       "fix": "Move the action back into the verb slot.",
@@ -295,7 +385,9 @@
     {
       "id": "document-preamble",
       "name": "Start with the first fact",
-      "message": "preamble: {match} -- the title already says this; start with the first fact",
+      "message": "preamble: {match} -- the title already says this. Start with the first fact",
+      "what": "Flags a sentence that announces what the document is about.",
+      "why": "A sentence announcing what the document is about repeats the title and delays the first fact.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -307,9 +399,25 @@
         {
           "bad": "This document describes the loader.",
           "good": "The loader resolves every path in the manifest."
+        },
+        {
+          "bad": "The purpose of this document is to explain the retry policy.",
+          "good": "The client retries a failed request twice."
+        },
+        {
+          "bad": "This page explains how the cache works.",
+          "good": "The cache stores each response for one hour."
+        },
+        {
+          "bad": "The purpose of this document is to explain the retry policy.",
+          "good": "The client retries a failed request twice."
+        },
+        {
+          "bad": "This page explains how the cache works.",
+          "good": "The cache stores each response for one hour."
         }
       ],
-      "fix": "Delete the sentence; the document starts on its first fact.",
+      "fix": "Delete the sentence. The document starts on its first fact.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -321,7 +429,9 @@
     {
       "id": "apologizing",
       "name": "Answer the question or cut the passage",
-      "message": "deferred claim: {match} -- answer it, or cut the passage that raises it",
+      "message": "deferred claim: {match} -- the reader is left with the doubt. Answer it, say who answers it next, or cut the passage",
+      "what": "Flags a passage that raises a question and defers the answer.",
+      "why": "\"further work is needed\" raises a question and leaves it open, so the reader keeps the doubt with no answer and no next step.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -333,9 +443,17 @@
         {
           "bad": "Further benchmarking is needed.",
           "good": "The loader reads 488 files in 0.4 s on the reference machine."
+        },
+        {
+          "bad": "More research is required to confirm this.",
+          "good": "Issue 412 tracks the confirmation run."
+        },
+        {
+          "bad": "This is beyond the scope of this note.",
+          "note": "Delete the sentence, if the note never needed the topic."
         }
       ],
-      "fix": "Answer the question, or delete the passage that raises it.",
+      "fix": "Answer the question, say where the answer lives, or delete the passage that raises it.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

@@ -151,7 +151,9 @@
     {
       "id": "figurative-draws",
       "name": "Name the source or the comparison",
-      "message": "figurative \"draws\": {match} -- name the source, or state the comparison directly",
+      "message": "figurative \"draws\": {match} -- the reader can't check the source. Cite it, or state the comparison",
+      "what": "Flags \"draws\" used as a metaphor, such as \"draws on\" or \"draws a distinction\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"draws on\" hides the source a claim rests on, and \"draws a distinction\" hides the distinction itself.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -177,10 +179,14 @@
         },
         {
           "bad": "This draws a distinction between retries and backoff.",
-          "good": "A retry repeats the call; backoff sets the delay between retries."
+          "good": "A retry repeats the call. Backoff sets the delay between retries."
+        },
+        {
+          "bad": "The guide draws heavily on the upstream docs.",
+          "good": "The guide adapts the upstream install page (linked)."
         }
       ],
-      "fix": "Cite the source, or state the two things and how they differ.",
+      "fix": "Cite the source, or state both things and how they differ.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -191,7 +197,9 @@
     {
       "id": "figurative-casts",
       "name": "State the doubt or the effect",
-      "message": "figurative \"casts\": {match} -- state the doubt and what supports it",
+      "message": "figurative \"casts\": {match} -- the reader can't weigh it. State what was observed and what's now uncertain",
+      "what": "Flags \"casts\" used as a metaphor, such as \"casts doubt on\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"casts doubt\" names neither what was observed nor what is now uncertain, so the reader can't weigh it.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -214,9 +222,17 @@
         {
           "bad": "The benchmark casts doubt on the caching claim.",
           "good": "The benchmark shows no cache hits, so the caching claim is unverified."
+        },
+        {
+          "bad": "The outage casts a shadow over the release.",
+          "good": "The release waits until the outage review closes."
+        },
+        {
+          "bad": "The new data casts the estimate in a new light.",
+          "good": "With the new data, the estimate drops from 40 to 12 hours."
         }
       ],
-      "fix": "Name the observation, then the doubt it creates.",
+      "fix": "Name the observation and the claim it puts in doubt.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -227,7 +243,9 @@
     {
       "id": "figurative-strikes",
       "name": "State the effect or the tradeoff",
-      "message": "figurative \"strikes\": {match} -- state the effect or the tradeoff directly",
+      "message": "figurative \"strikes\": {match} -- no checkable effect. State the effect, or what is traded and which side wins",
+      "what": "Flags \"strikes\" used as a metaphor, such as \"strikes the right tone\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"strikes the right tone\" or \"strikes at the core\" names no effect the reader can check.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -249,14 +267,18 @@
       "examples": [
         {
           "bad": "The migration guide strikes the right tone.",
-          "good": "The migration guide gives a command for each of the four steps."
+          "good": "The migration guide gives a command for each step."
         },
         {
           "bad": "The bug strikes at the core of the retry design.",
           "good": "The bug makes every retry reuse the expired token."
+        },
+        {
+          "bad": "The warning strikes close to home.",
+          "good": "The warning describes the outage we had in March."
         }
       ],
-      "fix": "Name the effect, or the two things traded off and which one this takes.",
+      "fix": "Name the effect, or what is traded and which side this takes.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -267,7 +289,9 @@
     {
       "id": "figurative-wins",
       "name": "State the benefit or the outcome",
-      "message": "figurative \"wins\": {match} -- state the benefit and its size",
+      "message": "figurative \"wins\": {match} -- a benefit with no size. State what improves and by how much",
+      "what": "Flags \"wins\" used as a metaphor, such as \"an easy win\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"an easy win\" claims a benefit with no size, so the reader can't set it against the cost.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -289,7 +313,15 @@
       "examples": [
         {
           "bad": "Caching the manifest is an easy win.",
-          "good": "Caching the manifest removes 300 ms from every cold start."
+          "good": "Caching the manifest skips one network fetch on every cold start."
+        },
+        {
+          "bad": "The new index is a big win for search.",
+          "good": "With the new index, a search reads one shard instead of all twelve."
+        },
+        {
+          "bad": "Batching wins out over streaming.",
+          "good": "Batching uses a third of the CPU that streaming uses on this workload."
         }
       ],
       "fix": "Replace the win with the measurement that makes it one.",
@@ -303,7 +335,9 @@
     {
       "id": "figurative-lends",
       "name": "State what it adds or enables",
-      "message": "figurative \"lends\": {match} -- say what it adds, or what it makes possible",
+      "message": "figurative \"lends\": {match} -- the reader can't tell what changes. Name the property, or what it lets them do",
+      "what": "Flags \"lends\" used as a metaphor, such as \"lends itself to\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"lends itself to\" hides the property or the capability, so the reader can't tell what they can now do.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -326,6 +360,14 @@
         {
           "bad": "The schema lends itself to incremental validation.",
           "good": "The schema validates one field at a time."
+        },
+        {
+          "bad": "The benchmark lends weight to the caching claim.",
+          "good": "The benchmark shows 40% fewer fetches with the cache on."
+        },
+        {
+          "bad": "The examples lend clarity to the guide.",
+          "good": "Each step in the guide shows its command and its output."
         }
       ],
       "fix": "Name the property, or say what the reader can now do.",
@@ -339,7 +381,9 @@
     {
       "id": "figurative-rides",
       "name": "Name the dependency or the mechanism",
-      "message": "figurative \"rides\": {match} -- name what depends on what",
+      "message": "figurative \"rides\": {match} -- the dependency is hidden. State it as a condition",
+      "what": "Flags \"rides\" used as a metaphor, such as \"rides on\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"rides on\" hides a dependency. A stated condition tells the reader when the thing breaks.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -362,9 +406,17 @@
         {
           "bad": "Correctness rides on whether the clock is monotonic.",
           "good": "Correctness requires a monotonic clock."
+        },
+        {
+          "bad": "Everything rides on the vendor patch.",
+          "good": "The release ships only after the vendor patch lands."
+        },
+        {
+          "bad": "The fast path rides on the assumption of a warm cache.",
+          "good": "The fast path runs only on a cache hit."
         }
       ],
-      "fix": "State the dependency as a condition: X works only when Y holds.",
+      "fix": "State the dependency as a condition: what must hold for the thing to work.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -375,7 +427,9 @@
     {
       "id": "figurative-loud",
       "name": "Name the behaviour, not the volume",
-      "message": "figurative \"loud\": {match} -- name what it actually does",
+      "message": "figurative \"loud\": {match} -- nothing observable. Say which exit code, stream or log level",
+      "what": "Flags \"loud\" or \"loudly\" used as a metaphor, such as \"fails loudly\".",
+      "why": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"fails loudly\" is a design claim with nothing observable in it. The reader needs the exit code, the stream and the log level.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -398,9 +452,17 @@
         {
           "bad": "The parser fails loudly on a bad header.",
           "good": "The parser exits 2 and writes the offending line to stderr."
+        },
+        {
+          "bad": "The check complains loudly when the lockfile is stale.",
+          "good": "The check fails the build when the lockfile is older than the manifest."
+        },
+        {
+          "bad": "The service emits a loud warning on a stale lockfile.",
+          "good": "The service logs a warning at startup when the lockfile is stale."
         }
       ],
-      "fix": "Say which channel it writes to and at what level.",
+      "fix": "Say which channel it writes to, at what level, and with what exit code.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -411,7 +473,9 @@
     {
       "id": "resonate-overuse",
       "name": "Name what connects and why",
-      "message": "figurative \"resonate\": {match} -- name what connects, and with whom",
+      "message": "figurative \"resonate\": {match} -- agreement with no party named. Say who agreed with what",
+      "what": "Flags \"resonate\" and its forms.",
+      "why": "The metaphor stands where a fact belongs. \"Resonates\" claims agreement without naming who agreed or offering evidence, so the reader can't tell who agreed with what.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -431,9 +495,17 @@
         {
           "bad": "The argument resonates with maintainers.",
           "good": "Three maintainers said the argument matched their experience."
+        },
+        {
+          "bad": "The new naming resonates with users.",
+          "good": "In the survey, 40 of 52 users preferred the new names."
+        },
+        {
+          "bad": "The proposal resonates with the roadmap.",
+          "good": "The proposal delivers roadmap item 3."
         }
       ],
-      "fix": "State who agreed with what, or delete the sentence.",
+      "fix": "State who agreed with what and how you know, or delete the sentence.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -444,7 +516,9 @@
     {
       "id": "colloquial-assessment",
       "name": "State the assessment directly",
-      "message": "colloquial assessment: {match} -- state the judgement and the evidence for it",
+      "message": "colloquial assessment: {match} -- a verdict with no criterion. Name the criterion and what meets it",
+      "what": "Flags a casual verdict that names no criterion.",
+      "why": "\"is the move\" or \"what really matters\" states a judgement with no criterion, so the reader can't check it or apply it elsewhere.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -465,9 +539,13 @@
         {
           "bad": "What really matters is the retry budget.",
           "good": "The retry budget decides whether the job finishes inside the window."
+        },
+        {
+          "bad": "The point lands.",
+          "good": "The benchmark supports the claim: p99 latency drops by half."
         }
       ],
-      "fix": "Name the criterion, then say which option meets it.",
+      "fix": "Name the criterion, then say which option meets it and by how much.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {

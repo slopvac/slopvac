@@ -402,9 +402,40 @@
     }
   },
   "prose-inflation.vague-quantifier": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a quantifier inside a conditional or after a preposition.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a quantifier inside a conditional or after a preposition. The owner's rule review (2026-12-24, rule 77) sets the rule text.",
     "source_pattern_sha256": "f0f28e5546dae8c8a1734c99b88600d140a57e5ed91679cb3de9be46006fc811",
-    "pattern": "\\b(?=(?:several|various|numerous|myriad|countless|innumerable|plenty\\s+of|lots\\s+of|a\\s+(?:number|variety|handful|large|small|good|fair|lot))\\b)(?<!\\b(?:if|when|whenever|unless|once|while|whether|where)\\s(?:(?!\\b(?:and|but|or)\\s)[^.!?;:,\\n]){0,120})(?:(?<!\\bfor\\s)(?<!\\bacross\\s)(?<!\\bbetween\\s)(?<!\\bamong\\s)(?<!\\bwith\\s)(?<!\\bof\\s)(?<!\\bin\\s)(?<!\\bon\\s)(?<!\\bper\\s)(?<!\\bfrom\\s)(?<!\\bto\\s)(?<!\\bby\\s)(?<!\\bthan\\s)(?<!\\bover\\s)(?<!\\binto\\s)(?<!\\bthat\\s)(?<!\\bwhich\\s)(?<!\\bwho\\s)(?<!\\bif\\s)(?<!\\bwhen\\s)(?<!\\bwhere\\s)(?<!\\bwhenever\\s)(?<!\\bonce\\s)(?<!\\bunless\\s)(?<!\\bwhile\\s)(?<!\\bwhether\\s)(?:several|various)|numerous|myriad|a (?:number|variety|handful) of|a (?:large|small|good|fair) (?:number|amount) of|countless|innumerable|plenty of|lots of|a lot of)\\b|\\b(?:usually|typically|oftentimes|frequently|generally speaking|more often than not|in most cases|for the most part)\\b|\\b(?:huge|vast|tiny|massive|enormous)\\b"
+    "pattern": "\\b(?=(?:several|various|numerous|myriad|countless|innumerable|plenty\\s+of|lots\\s+of|a\\s+(?:number|variety|handful|large|small|good|fair|lot))\\b)(?<!\\b(?:if|when|whenever|unless|once|while|whether|where)\\s(?:(?!\\b(?:and|but|or)\\s)[^.!?;:,\\n]){0,120})(?:(?<!\\bfor\\s)(?<!\\bacross\\s)(?<!\\bbetween\\s)(?<!\\bamong\\s)(?<!\\bwith\\s)(?<!\\bof\\s)(?<!\\bin\\s)(?<!\\bon\\s)(?<!\\bper\\s)(?<!\\bfrom\\s)(?<!\\bto\\s)(?<!\\bby\\s)(?<!\\bthan\\s)(?<!\\bover\\s)(?<!\\binto\\s)(?<!\\bthat\\s)(?<!\\bwhich\\s)(?<!\\bwho\\s)(?<!\\bif\\s)(?<!\\bwhen\\s)(?<!\\bwhere\\s)(?<!\\bwhenever\\s)(?<!\\bonce\\s)(?<!\\bunless\\s)(?<!\\bwhile\\s)(?<!\\bwhether\\s)(?:several|various)|numerous|myriad|a (?:number|variety|handful) of|a (?:large|small|good|fair) (?:number|amount) of|countless|innumerable|plenty of|lots of|a lot of)\\b|\\b(?:usually|typically|oftentimes|frequently|generally speaking|more often than not|in most cases|for the most part)\\b|\\b(?:huge|vast|tiny|massive|enormous)\\b",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a vague count or frequency."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"several\" and \"usually\" hide the count or the condition the reader needs to judge scale. Human writers use them often too, so this is a warning that prompts for the number."
+      },
+      "message": {
+        "source_sha256": "ae67ceb0b972b97df2d24d0afab279fff2e0bbb71979531f3e45bbf17f7a4002",
+        "value": "vague quantifier: {match} -- the reader can't judge scale. Give the count, or name the cases"
+      },
+      "examples": {
+        "source_sha256": "c8700e1af7cc87eac01c2e360fbac96f5a58cec3b36e1be0a767cfa0110ce06c",
+        "value": [
+          {
+            "bad": "Several files failed.",
+            "good": "Three files failed."
+          },
+          {
+            "bad": "The job usually finishes in an hour.",
+            "good": "The job finishes in under an hour on 95% of runs."
+          },
+          {
+            "bad": "Numerous users reported the bug.",
+            "good": "Fourteen users reported the bug in the first week."
+          }
+        ]
+      }
+    }
   },
   "ste-descriptive.information-not-gradual": {
     "why": "3.x only: the owner's rule review (2026-12-24) gives the rule a what and a why, which 2.x has no field for. The owner's rule review (2026-12-24, rule 1) sets the rule text.",
@@ -2649,6 +2680,668 @@
           {
             "bad": "The rollout is falling behind.",
             "good": "The rollout is two days behind its plan."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.figurative-draws": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 61) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"draws\" used as a metaphor, such as \"draws on\" or \"draws a distinction\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"draws on\" hides the source a claim rests on, and \"draws a distinction\" hides the distinction itself."
+      },
+      "message": {
+        "source_sha256": "af4ba49db3192cad6f65686c57b601a1652084f6709cf0880a4e769534130459",
+        "value": "figurative \"draws\": {match} -- the reader can't check the source. Cite it, or state the comparison"
+      },
+      "examples": {
+        "source_sha256": "0e66b17c10a14b58af1c923a38530987e16fd28e40f6e891dc6f6835669cf648",
+        "value": [
+          {
+            "bad": "The design draws on years of operational experience.",
+            "good": "The design follows the 2024 incident review."
+          },
+          {
+            "bad": "This draws a distinction between retries and backoff.",
+            "good": "A retry repeats the call. Backoff sets the delay between retries."
+          },
+          {
+            "bad": "The guide draws heavily on the upstream docs.",
+            "good": "The guide adapts the upstream install page (linked)."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.figurative-casts": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 62) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"casts\" used as a metaphor, such as \"casts doubt on\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"casts doubt\" names neither what was observed nor what is now uncertain, so the reader can't weigh it."
+      },
+      "message": {
+        "source_sha256": "3eef6023f9e951c98d5ef1dd64d97871c65afc11382b7fb0421aa040349323b2",
+        "value": "figurative \"casts\": {match} -- the reader can't weigh it. State what was observed and what's now uncertain"
+      },
+      "examples": {
+        "source_sha256": "cefe4fca51735f5a57b519ddb52cc99070d98fae560b2465a48185ee7b17d544",
+        "value": [
+          {
+            "bad": "The benchmark casts doubt on the caching claim.",
+            "good": "The benchmark shows no cache hits, so the caching claim is unverified."
+          },
+          {
+            "bad": "The outage casts a shadow over the release.",
+            "good": "The release waits until the outage review closes."
+          },
+          {
+            "bad": "The new data casts the estimate in a new light.",
+            "good": "With the new data, the estimate drops from 40 to 12 hours."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.figurative-strikes": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 63) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"strikes\" used as a metaphor, such as \"strikes the right tone\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"strikes the right tone\" or \"strikes at the core\" names no effect the reader can check."
+      },
+      "message": {
+        "source_sha256": "6a856819eed151b4529083171e307e6021aa9f8b6bcd8aeb853b003e50a3b25d",
+        "value": "figurative \"strikes\": {match} -- no checkable effect. State the effect, or what is traded and which side wins"
+      },
+      "examples": {
+        "source_sha256": "8740cee108dd91845135711fb3a990907fbfa3f566cfe82998e4cddd90cc3bdc",
+        "value": [
+          {
+            "bad": "The migration guide strikes the right tone.",
+            "good": "The migration guide gives a command for each step."
+          },
+          {
+            "bad": "The bug strikes at the core of the retry design.",
+            "good": "The bug makes every retry reuse the expired token."
+          },
+          {
+            "bad": "The warning strikes close to home.",
+            "good": "The warning describes the outage we had in March."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.figurative-wins": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 64) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"wins\" used as a metaphor, such as \"an easy win\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"an easy win\" claims a benefit with no size, so the reader can't set it against the cost."
+      },
+      "message": {
+        "source_sha256": "f96a7f41763c355ca7166fab8bc9add5105ec615d5b67901af44571cd25c92e8",
+        "value": "figurative \"wins\": {match} -- a benefit with no size. State what improves and by how much"
+      },
+      "examples": {
+        "source_sha256": "ff6ec3d813793b9b367ae6d42c883df0ae09ff49be58238138bb3145798f6bce",
+        "value": [
+          {
+            "bad": "Caching the manifest is an easy win.",
+            "good": "Caching the manifest skips one network fetch on every cold start."
+          },
+          {
+            "bad": "The new index is a big win for search.",
+            "good": "With the new index, a search reads one shard instead of all twelve."
+          },
+          {
+            "bad": "Batching wins out over streaming.",
+            "good": "Batching uses a third of the CPU that streaming uses on this workload."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.figurative-lends": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 65) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"lends\" used as a metaphor, such as \"lends itself to\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"lends itself to\" hides the property or the capability, so the reader can't tell what they can now do."
+      },
+      "message": {
+        "source_sha256": "c3fa6558b3f907eccebde7f52978f92e4ce66846dc9989ee4eb8c5988094e342",
+        "value": "figurative \"lends\": {match} -- the reader can't tell what changes. Name the property, or what it lets them do"
+      },
+      "examples": {
+        "source_sha256": "2f5ccbfe49b47c8d64f82b89c89bed7c380a455902b5bc7d47402e61494f70f2",
+        "value": [
+          {
+            "bad": "The schema lends itself to incremental validation.",
+            "good": "The schema validates one field at a time."
+          },
+          {
+            "bad": "The benchmark lends weight to the caching claim.",
+            "good": "The benchmark shows 40% fewer fetches with the cache on."
+          },
+          {
+            "bad": "The examples lend clarity to the guide.",
+            "good": "Each step in the guide shows its command and its output."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.figurative-rides": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 66) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"rides\" used as a metaphor, such as \"rides on\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"rides on\" hides a dependency. A stated condition tells the reader when the thing breaks."
+      },
+      "message": {
+        "source_sha256": "bef411f911feabfd52b97720bd3c86f72e8967a691621ff22377f0b726d553e2",
+        "value": "figurative \"rides\": {match} -- the dependency is hidden. State it as a condition"
+      },
+      "examples": {
+        "source_sha256": "4c3a30169a2298307742dd49ae8ac5eff45599b579057feb1caa0baee4bccacb",
+        "value": [
+          {
+            "bad": "Correctness rides on whether the clock is monotonic.",
+            "good": "Correctness requires a monotonic clock."
+          },
+          {
+            "bad": "Everything rides on the vendor patch.",
+            "good": "The release ships only after the vendor patch lands."
+          },
+          {
+            "bad": "The fast path rides on the assumption of a warm cache.",
+            "good": "The fast path runs only on a cache hit."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.figurative-loud": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 67) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"loud\" or \"loudly\" used as a metaphor, such as \"fails loudly\"."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs, so the reader has to guess the fact. \"fails loudly\" is a design claim with nothing observable in it. The reader needs the exit code, the stream and the log level."
+      },
+      "message": {
+        "source_sha256": "5a13bf6f4811deeeba0363f2761350f96e53d35a92e07fc40cd28b0114809a31",
+        "value": "figurative \"loud\": {match} -- nothing observable. Say which exit code, stream or log level"
+      },
+      "examples": {
+        "source_sha256": "b756fe310594966988399f219129eaaff96f15757a1c9cb961da4aaa1281e508",
+        "value": [
+          {
+            "bad": "The parser fails loudly on a bad header.",
+            "good": "The parser exits 2 and writes the offending line to stderr."
+          },
+          {
+            "bad": "The check complains loudly when the lockfile is stale.",
+            "good": "The check fails the build when the lockfile is older than the manifest."
+          },
+          {
+            "bad": "The service emits a loud warning on a stale lockfile.",
+            "good": "The service logs a warning at startup when the lockfile is stale."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.resonate-overuse": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 68) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags \"resonate\" and its forms."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The metaphor stands where a fact belongs. \"Resonates\" claims agreement without naming who agreed or offering evidence, so the reader can't tell who agreed with what."
+      },
+      "message": {
+        "source_sha256": "768623ba277502d3f61131702db63eca90aa435cc3112d7dd902d607f11e046f",
+        "value": "figurative \"resonate\": {match} -- agreement with no party named. Say who agreed with what"
+      },
+      "examples": {
+        "source_sha256": "64d2d37d5bcc830f2ac3f878541214e17e1ec8b55566fbd6e1cd947aa04fb1b7",
+        "value": [
+          {
+            "bad": "The argument resonates with maintainers.",
+            "good": "Three maintainers said the argument matched their experience."
+          },
+          {
+            "bad": "The new naming resonates with users.",
+            "good": "In the survey, 40 of 52 users preferred the new names."
+          },
+          {
+            "bad": "The proposal resonates with the roadmap.",
+            "good": "The proposal delivers roadmap item 3."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-figurative.colloquial-assessment": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 69) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a casual verdict that names no criterion."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"is the move\" or \"what really matters\" states a judgement with no criterion, so the reader can't check it or apply it elsewhere."
+      },
+      "message": {
+        "source_sha256": "58456b429480d98a712763336b988757f7054d8915e1e9ef2afeac11844dd656",
+        "value": "colloquial assessment: {match} -- a verdict with no criterion. Name the criterion and what meets it"
+      },
+      "examples": {
+        "source_sha256": "7e446c018d8de52ba7d7af052b6e3c41019800966d56ebbb87647b8df93c5a6e",
+        "value": [
+          {
+            "bad": "Batching the writes is the move here.",
+            "good": "Batching the writes cuts the transaction count from 400 to 4."
+          },
+          {
+            "bad": "What really matters is the retry budget.",
+            "good": "The retry budget decides whether the job finishes inside the window."
+          },
+          {
+            "bad": "The point lands.",
+            "good": "The benchmark supports the claim: p99 latency drops by half."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.slop-lexicon": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 70) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a word that claims quality without evidence."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Words like \"robust\" and \"comprehensive\" claim quality the reader can't check. Generated text overuses them, and readers learn to skip them."
+      },
+      "message": {
+        "source_sha256": "0c8aa999ba7172ec8e44ce862a5df44750ade36dd5d2b2575cc7fc1cb86e4e2d",
+        "value": "slop lexicon: {match} -- it claims quality the reader can't check. Delete it, or give the number or feature behind it"
+      },
+      "examples": {
+        "source_sha256": "ddfb8eea2f66532168578858ce724114ac8cdb6816876b0edbf498c0a066475e",
+        "value": [
+          {
+            "bad": "A robust, comprehensive linter.",
+            "good": "A linter with 61 rules across 9 categories."
+          },
+          {
+            "bad": "The SDK offers seamless integration.",
+            "good": "The SDK needs two lines of config to connect."
+          },
+          {
+            "bad": "A cutting-edge scheduler.",
+            "good": "The scheduler places 10,000 pods a minute."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.business-jargon": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 71) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags meeting-room idioms."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "These idioms hide the plain action, and a reader who learned English elsewhere may have to look them up."
+      },
+      "message": {
+        "source_sha256": "b94f6e7102cfa88f2aa6fce1c46ee392f5c7373cb4ec86c79f2a63d1fe86cd6d",
+        "value": "business jargon: {match} -- it hides the action and may need a lookup. Use the plain verb"
+      },
+      "examples": {
+        "source_sha256": "4fa91faf155807b703edc8764b1336f87ef736e2bc0bef2b497bae1f82caa102",
+        "value": [
+          {
+            "bad": "We will circle back on the low-hanging fruit.",
+            "good": "The maintainers return to the two open bugs in the 4.2 cycle."
+          },
+          {
+            "bad": "Let us take this offline.",
+            "good": "Discuss this in the Thursday sync."
+          },
+          {
+            "bad": "The team will double down on reliability.",
+            "good": "The team spends sprint 14 on the three top outage causes."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.vague-declarative": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 72) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence that claims something matters without saying what it is."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"the tradeoffs are significant\" claims weight for something it never names. The reader learns that a fact exists, but not what it is."
+      },
+      "message": {
+        "source_sha256": "43ed810dc44b7576a4c21b0aa5e7d7233fbfef0b0781fbb1652b42843e808cfc",
+        "value": "vague declarative: {match} -- it claims weight and names nothing. State the specific thing"
+      },
+      "examples": {
+        "source_sha256": "2df237ff8cc8f688ba53ab2cad710b43c257316471b06e77556d3a2c7efee0f0",
+        "value": [
+          {
+            "bad": "The tradeoffs are significant.",
+            "good": "The lockfile adds 40 KB and removes one network round trip."
+          },
+          {
+            "bad": "The implications are profound.",
+            "good": "Every client must upgrade before the old endpoint closes on 1 June."
+          },
+          {
+            "bad": "The benefits are clear.",
+            "good": "Builds take 3 minutes instead of 11."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.additive-hedge": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 73) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags the \"not only X but also Y\" frame."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The frame claims both halves and uses the negation to inflate the second. The reader gets two loose claims where one specific claim would do."
+      },
+      "message": {
+        "source_sha256": "486a586ea0503ae48a32dced3c9ef20f45238bff4d549839522b02df57c1fe1d",
+        "value": "additive hedge: {match} -- the frame inflates two loose claims. Keep the claim that carries the point, stated plainly"
+      },
+      "examples": {
+        "source_sha256": "ba5790f4deab32c4ac25857b67d2121185d61bb1c25af955eb2b78677ecc52d2",
+        "value": [
+          {
+            "bad": "Not only fast but also safe.",
+            "good": "The parser validates every field and reads 10,000 lines a second."
+          },
+          {
+            "bad": "The tool not only lints but also fixes.",
+            "good": "The tool fixes 40 of its 61 rules automatically."
+          },
+          {
+            "bad": "It is not just a cache but also a queue.",
+            "good": "The store holds cached reads and queued writes."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.hedge-stack": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 74) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags two hedges stacked on the same claim."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "One hedge can be accurate. Two on the same claim make it impossible to disprove, and the reader can't tell what the writer believes."
+      },
+      "message": {
+        "source_sha256": "7bd7e04098b80eef37c00ed890fc59b4a5e2df7e269792b295e2d3b58df6e388",
+        "value": "stacked hedge: {match} -- the claim can no longer be wrong, so it says nothing. Keep one hedge or none"
+      },
+      "examples": {
+        "source_sha256": "65c51e966beb664c023311b2e27593da399d6200faab58e1f103727417fb3f5e",
+        "value": [
+          {
+            "bad": "This can help to potentially reduce noise.",
+            "good": "This drops 40 findings on the same corpus."
+          },
+          {
+            "bad": "It might possibly time out.",
+            "good": "It may time out under load above 500 requests a second."
+          },
+          {
+            "bad": "This could perhaps be useful.",
+            "good": "Use this when the input exceeds 1 GB."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.intensifier": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 75) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an intensifier adverb."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"very\" and \"extremely\" assert degree with no measure, so the reader gets emphasis where they need a size."
+      },
+      "message": {
+        "source_sha256": "5d36c6f989c14f4061a1f31e92748a893bc579d30f75076ec25ad2f5d0d86a9b",
+        "value": "intensifier: {match} -- degree with no measure. Delete it, or replace the adjective with a number"
+      },
+      "examples": {
+        "source_sha256": "b49190ccfdace167e9efc498862d5f944de7637d02e3a87ef9ea2e9197315279",
+        "value": [
+          {
+            "bad": "The loader is very fast.",
+            "good": "The loader reads 488 files in 0.4 s."
+          },
+          {
+            "bad": "This step is extremely important.",
+            "good": "Skipping this step corrupts the index."
+          },
+          {
+            "bad": "The config is super simple.",
+            "good": "The config has three required keys."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.uncomparables": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 76) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an intensifier in front of an adjective that has no degrees."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "An absolute adjective such as \"unique\" has no degrees, so an intensifier in front of it is noise."
+      },
+      "message": {
+        "source_sha256": "6da50af2e9738994ba743c19e300b6409abcea445e41a93135db1f5d771333f5",
+        "value": "not comparable: {match} -- the adjective is already absolute. Drop the intensifier"
+      },
+      "examples": {
+        "source_sha256": "739adc043c891844a269b5bb4c0b56c5e785a866f04137c2df004d991fb38dff",
+        "value": [
+          {
+            "bad": "A very unique approach.",
+            "good": "A unique approach."
+          },
+          {
+            "bad": "The migration is absolutely impossible without a backup.",
+            "good": "The migration is impossible without a backup."
+          },
+          {
+            "bad": "The outage was quite inevitable.",
+            "good": "The outage was inevitable once the disk filled."
+          },
+          {
+            "bad": "The migration is absolutely impossible without a backup.",
+            "good": "The migration is impossible without a backup."
+          },
+          {
+            "bad": "The outage was quite inevitable.",
+            "good": "The outage was inevitable once the disk filled."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.nominalized-verb": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 78) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an action buried in a noun after a light verb."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"perform validation\" buries the action in a noun and adds a word. The verb is shorter and puts the actor next to the action."
+      },
+      "message": {
+        "source_sha256": "dcb385a968bb8c8dbcefec0012c9a77246104614f8dd25d8b0c71a3c7f44ea02",
+        "value": "nominalisation: {match} -- it buries the action in a noun. Use the verb"
+      },
+      "examples": {
+        "source_sha256": "73c613d52918fb56ea6e3e801457cdee2e92c81e2b47c9caf2250bb441f92cbd",
+        "value": [
+          {
+            "bad": "The gate performs validation of each field.",
+            "good": "The gate validates each field."
+          },
+          {
+            "bad": "The loader provides support for globs.",
+            "good": "The loader supports globs."
+          },
+          {
+            "bad": "The team conducted an investigation of the outage.",
+            "good": "The team investigated the outage."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.document-preamble": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 79) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence that announces what the document is about."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A sentence announcing what the document is about repeats the title and delays the first fact."
+      },
+      "message": {
+        "source_sha256": "1b9e12fcd0654ab254a51474ade87f0e82d1c061bcf3ec6abccc0b6db4d6425f",
+        "value": "preamble: {match} -- the title already says this. Start with the first fact"
+      },
+      "examples": {
+        "source_sha256": "91c987fe1c71272290c4bb9cc8676bd3aaa85487aa360c094584005a1d83a95f",
+        "value": [
+          {
+            "bad": "This document describes the loader.",
+            "good": "The loader resolves every path in the manifest."
+          },
+          {
+            "bad": "The purpose of this document is to explain the retry policy.",
+            "good": "The client retries a failed request twice."
+          },
+          {
+            "bad": "This page explains how the cache works.",
+            "good": "The cache stores each response for one hour."
+          },
+          {
+            "bad": "The purpose of this document is to explain the retry policy.",
+            "good": "The client retries a failed request twice."
+          },
+          {
+            "bad": "This page explains how the cache works.",
+            "good": "The cache stores each response for one hour."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.apologizing": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 80) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a passage that raises a question and defers the answer."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"further work is needed\" raises a question and leaves it open, so the reader keeps the doubt with no answer and no next step."
+      },
+      "message": {
+        "source_sha256": "fe26ed4d65aca9ec8a08fe217cc7d6c34e0f7262b989eadaf841cd30ce4275c3",
+        "value": "deferred claim: {match} -- the reader is left with the doubt. Answer it, say who answers it next, or cut the passage"
+      },
+      "examples": {
+        "source_sha256": "1dbfa678e3cd3bff8384fff068ecadf354bf507e24995ea920cb0b4960e371b4",
+        "value": [
+          {
+            "bad": "Further benchmarking is needed.",
+            "good": "The loader reads 488 files in 0.4 s on the reference machine."
+          },
+          {
+            "bad": "More research is required to confirm this.",
+            "good": "Issue 412 tracks the confirmation run."
+          },
+          {
+            "bad": "This is beyond the scope of this note.",
+            "note": "Delete the sentence, if the note never needed the topic."
           }
         ]
       }
