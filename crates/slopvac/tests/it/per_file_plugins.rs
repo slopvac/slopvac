@@ -805,8 +805,9 @@ fn the_plugin_hosts_limit_is_checked_before_any_plugin_is_read(
     }
 }
 
-/// What does not count toward the limit: a plugin that several routes reach counts once, and a
-/// plugin that only the selected reporter reaches starts at delivery.
+/// What does not count toward the limit: a plugin that several routes reach counts once, a
+/// plugin that only the selected reporter reaches starts at delivery, and a run that calls no
+/// hook, such as `--explain-config`, starts none.
 #[rstest::rstest]
 #[case::one_plugin_two_routes(
     8,
@@ -817,6 +818,11 @@ fn the_plugin_hosts_limit_is_checked_before_any_plugin_is_read(
     9,
     format!("{}reporters = [\"p8:html\"]\n", tagger_routes(8)),
     &["lint", "--format", "plugin:p8:html", "a.md"][..]
+)]
+#[case::explain_config(
+    9,
+    tagger_routes(9),
+    &["lint", "--explain-config", "--format", "json", "a.md"][..]
 )]
 fn routes_that_start_no_extra_host_pass_the_plugin_hosts_limit(
     #[case] plugins: usize,

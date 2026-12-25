@@ -185,13 +185,18 @@ impl RunPlugins {
         Ok((synced, Some(lock)))
     }
 
-    /// The limit on the code plugins whose hooks a config routes, checked from the config
-    /// alone, before any lock, manifest or install is read.
+    /// The limit on the code plugins whose hooks a config routes for a run that calls hooks,
+    /// [`Purpose::Match`], checked from the config alone, before any lock, manifest or install
+    /// is read. A run that calls no hook, such as `lint --explain-config` or `rules`, starts no
+    /// host, so it is not limited.
     ///
     /// # Errors
     /// `config-budget-exceeded` with `data.budget = "plugin-hosts"` past
     /// [`MAX_LIVE_HOSTS`](crate::engine::plugin_sets::MAX_LIVE_HOSTS).
-    pub(crate) fn check_hosts(&self, _purpose: Purpose) -> Result<(), CliError> {
+    pub(crate) fn check_hosts(&self, purpose: Purpose) -> Result<(), CliError> {
+        if purpose != Purpose::Match {
+            return Ok(());
+        }
         crate::engine::plugin_sets::check_live_hosts(
             self.formats.config(),
             self.formats.lint_hosts(),
