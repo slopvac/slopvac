@@ -9,8 +9,8 @@ pub mod dirs;
 pub mod load;
 mod messages;
 pub mod read;
-pub mod revocation;
 pub mod reviewers;
+pub mod revocation;
 mod schema;
 pub mod update;
 
@@ -349,6 +349,7 @@ pub struct Report {
     trust: Trust,
     /// The cached revocation list, read without a fetch.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "RevocationSection")]
     revocations: Option<RevocationSection>,
     directories: Directories,
     /// Facts worth acting on that do not make `ok` false, such as a reviewer agent that sets no
@@ -406,7 +407,9 @@ fn revocations_report(facts: RevocationFacts) -> (RevocationSection, Vec<Warning
         }
         _ => {}
     }
-    if let Some(days) = facts.days_left.filter(|d| (0..REVOCATIONS_WARN_DAYS).contains(d))
+    if let Some(days) = facts
+        .days_left
+        .filter(|d| (0..REVOCATIONS_WARN_DAYS).contains(d))
         && facts.status == "ok"
     {
         warnings.push(Warning::of(&Doctor::RevocationsExpiring {
@@ -466,7 +469,10 @@ impl Warning {
 /// and the punctuation of model ids, so a hand-edited file cannot put other text in the report.
 fn printable_model(model: &str) -> bool {
     model.len() <= 128
-        && model.chars().next().is_some_and(|c| c.is_ascii_alphanumeric())
+        && model
+            .chars()
+            .next()
+            .is_some_and(|c| c.is_ascii_alphanumeric())
         && model
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || "._:/@+#-".contains(c))
@@ -780,9 +786,12 @@ fn directory(located: &Located, cwd: &Path, walk_limit: usize) -> Directory {
     };
     // A per-user directory is nearly always outside the working directory, and `<external>`
     // would print the same for all three, so its location is spelled from its source.
+    // Where the directory is, not how the variable spells it: a relative value is relative to
+    // the working directory, and `..` is resolved first.
+    let at = slopvac_fs::lexical_normalize(&cwd.join(path));
     let shown = match &located.shown {
-        Some(label) if !path.starts_with(cwd) => label.clone(),
-        _ => path_for_log(path, cwd),
+        Some(label) if !at.starts_with(cwd) => label.clone(),
+        _ => path_for_log(&at, cwd),
     };
     Directory {
         // The working directory itself is the empty relative path; the schema wants a name.
@@ -981,22 +990,90 @@ fn report_ok(config: &Config, plugins: &Packs, trust: &Trust) -> bool {
         && trust.status != "unreadable"
 }
 
+/// The offline section: every source that turned offline mode on, in the order flag, env,
+/// config.
+fn offline_section(i: &Inputs<'_>) -> Offline {
+    let mut sources = Vec::new();
+    if i.offline_flag {
+        sources.push("flag");
+    }
+    if crate::offline::env_requests_offline(i.env) {
+        sources.push("env");
+    }
+    if i.config.offline {
+        sources.push("config");
+    }
+    Offline {
+        effective: !sources.is_empty(),
+        sources,
+    }
+}
+
+/// Whether release `a` is newer than release `b` by semantic version precedence, which
+/// ignores build metadata.
+fn newer_release(a: &semver::Version, b: &semver::Version) -> bool {
+    a.cmp_precedence(b) == std::cmp::Ordering::Greater
+}
+
+/// The update section from the cached answer, compared with the running `version`.
+fn update_section(facts: &UpdateFacts, version: &str) -> Update {
+    // A cached answer that is not a semantic version cannot be compared, so it counts as no
+    // answer, and the text is not echoed.
+    let cached = facts.cached_latest.as_ref().and_then(|(latest, at)| {
+        semver::Version::parse(latest)
+            .ok()
+            .map(|v| (latest.clone(), v, *at))
+    });
+    let (state, latest, checked_at) = match cached {
+        Some((latest, parsed, at)) => {
+            let newer = semver::Version::parse(version)
+                .is_ok_and(|current| newer_release(&parsed, &current));
+            (
+                if newer { "available" } else { "current" },
+                Some(latest),
+                Some(at),
+            )
+        }
+        None => ("unknown", None, None),
+    };
+    Update {
+        checks: if facts.disabled_by.is_some() {
+            "disabled"
+        } else {
+            "enabled"
+        },
+        disabled_by: facts.disabled_by,
+        state,
+        latest,
+        checked_at,
+    }
+}
+
+/// The config section, with each source path redacted against `cwd`.
+fn config_section(scan: &ConfigScan, cwd: &Path) -> Config {
+    Config {
+        ok: scan.sources.iter().all(|s| s.status == SourceStatus::Ok),
+        sources: scan
+            .sources
+            .iter()
+            .map(|s| DoctorConfigFile {
+                layer: s.layer,
+                file: path_for_log(&s.path, cwd),
+                status: s.status,
+                error: s.error.clone(),
+                code: s.code,
+            })
+            .collect(),
+    }
+}
+
 /// Build the report.
 #[must_use]
 pub fn build(i: &Inputs<'_>) -> Report {
     let scan = i.config;
 
-    let mut offline_sources = Vec::new();
-    if i.offline_flag {
-        offline_sources.push("flag");
-    }
-    if crate::offline::env_requests_offline(i.env) {
-        offline_sources.push("env");
-    }
-    if scan.offline {
-        offline_sources.push("config");
-    }
-    let offline_on = !offline_sources.is_empty();
+    let offline = offline_section(i);
+    let offline_on = offline.effective;
 
     // While the configuration does not resolve, no update check starts (config.md, section
     // 2.2), and the reason doctor names is `config`.
@@ -1012,24 +1089,7 @@ pub fn build(i: &Inputs<'_>) -> Report {
     let facts = i
         .update
         .facts(i.env, offline_on, update_check, cache.path.as_deref());
-    // A cached answer that is not a semantic version cannot be compared, so it counts as no
-    // answer, and the text is not echoed.
-    let cached = facts.cached_latest.as_ref().and_then(|(latest, at)| {
-        semver::Version::parse(latest)
-            .ok()
-            .map(|v| (latest.clone(), v, *at))
-    });
-    let (update_state, latest, checked_at) = match cached {
-        Some((latest, parsed, at)) => {
-            let newer = semver::Version::parse(i.version).is_ok_and(|current| parsed > current);
-            (
-                if newer { "available" } else { "current" },
-                Some(latest),
-                Some(at),
-            )
-        }
-        None => ("unknown", None, None),
-    };
+    let update = update_section(&facts, i.version);
 
     let project_root = scan
         .sources
@@ -1040,31 +1100,15 @@ pub fn build(i: &Inputs<'_>) -> Report {
     let plugins = packs_report(&project_root, i.cwd, data.path.as_deref(), i.plugin_load);
     let trust = trust_report(state.path.as_deref());
 
-    let config = Config {
-        ok: scan.sources.iter().all(|s| s.status == SourceStatus::Ok),
-        sources: scan
-            .sources
-            .iter()
-            .map(|s| DoctorConfigFile {
-                layer: s.layer,
-                file: path_for_log(&s.path, i.cwd),
-                status: s.status,
-                error: s.error.clone(),
-                code: s.code,
-            })
-            .collect(),
-    };
+    let config = config_section(scan, i.cwd);
 
     let (routes, routes_ok) = routes_report(i.routes);
     let (reviewers, mut warnings) = reviewers_report(i.reviewers, &project_root, i.cwd);
-    let revocations = i
-        .revocation
-        .facts(state.path.as_deref())
-        .map(|facts| {
-            let (section, more) = revocations_report(facts);
-            warnings.extend(more);
-            section
-        });
+    let revocations = i.revocation.facts(state.path.as_deref()).map(|facts| {
+        let (section, more) = revocations_report(facts);
+        warnings.extend(more);
+        section
+    });
     let revocations_ok = revocations.as_ref().is_none_or(|r| r.status != "invalid");
     let ok = report_ok(&config, &plugins, &trust) && routes_ok && revocations_ok;
 
@@ -1080,21 +1124,8 @@ pub fn build(i: &Inputs<'_>) -> Report {
             os: std::env::consts::OS,
             arch: std::env::consts::ARCH,
         },
-        update: Update {
-            checks: if facts.disabled_by.is_some() {
-                "disabled"
-            } else {
-                "enabled"
-            },
-            disabled_by: facts.disabled_by,
-            state: update_state,
-            latest,
-            checked_at,
-        },
-        offline: Offline {
-            effective: offline_on,
-            sources: offline_sources,
-        },
+        update,
+        offline,
         config,
         plugins,
         routes,
@@ -1209,14 +1240,25 @@ impl Report {
     /// Whether the cached latest release is older than the running version.
     fn cache_predates_build(&self) -> bool {
         let parse = |v: &str| semver::Version::parse(v).ok();
-        match (self.update.latest.as_deref().and_then(parse), parse(&self.slopvac.version)) {
-            (Some(latest), Some(current)) => latest < current,
+        match (
+            self.update.latest.as_deref().and_then(parse),
+            parse(&self.slopvac.version),
+        ) {
+            (Some(latest), Some(current)) => newer_release(&current, &latest),
             _ => false,
         }
     }
 
     /// The update, update check and offline lines.
     fn text_update(&self, out: &mut String) {
+        for line in self.update_lines() {
+            push_line(out, &line);
+        }
+    }
+
+    /// The update, update check and offline lines, as messages.
+    fn update_lines(&self) -> Vec<Doctor> {
+        let mut lines = Vec::new();
         let update = match (&self.update.latest, self.update.state) {
             (Some(latest), "available") => {
                 let latest = latest.clone();
@@ -1239,25 +1281,22 @@ impl Report {
             },
             (None, _) => Doctor::LineUpdateNone,
         };
-        push_line(out, &update);
+        lines.push(update);
         // `config` covers a config that turns the check off and one that does not resolve
         // (doctor.md, section 2.1). Only the first is a choice, so the line tells them apart.
         match self.update.disabled_by {
-            Some("config") if !self.config.ok => push_line(out, &Doctor::LineUpdateOffUnresolved),
-            Some(why) => push_line(
-                out,
-                &Doctor::LineUpdateOff {
-                    reason: why.to_owned(),
-                },
-            ),
+            Some("config") if !self.config.ok => lines.push(Doctor::LineUpdateOffUnresolved),
+            Some(why) => lines.push(Doctor::LineUpdateOff {
+                reason: why.to_owned(),
+            }),
             None => {}
         }
         if self.offline.effective {
-            let offline = Doctor::LineOffline {
+            lines.push(Doctor::LineOffline {
                 sources: self.offline.sources.join(", "),
-            };
-            push_line(out, &offline);
+            });
         }
+        lines
     }
 
     /// One line for each config source, or the line that says there is none.
@@ -1519,7 +1558,11 @@ mod tests {
             (listed("ok", 6), true, &["doctor-revocations-expiring"][..]),
             (listed("ok", 0), true, &["doctor-revocations-expiring"][..]),
             (listed("expired", -3), true, &["revocation-list-stale"][..]),
-            (RevocationFacts::absent(), true, &["revocation-list-missing"][..]),
+            (
+                RevocationFacts::absent(),
+                true,
+                &["revocation-list-missing"][..],
+            ),
             (RevocationFacts::invalid(), false, &[][..]),
         ] {
             let status = facts.status;
@@ -1639,6 +1682,9 @@ mod tests {
             ("3.0.0", "3.0.0", "current"),
             ("3.0.0-rc.1", "3.0.0", "available"),
             ("3.0.0", "garbage", "unknown"),
+            // Build metadata has no precedence.
+            ("3.0.0+local", "3.0.0", "current"),
+            ("3.0.0", "3.0.0+other", "current"),
         ] {
             let r = report(current, Some(cached));
             assert_eq!(r.update.state, state, "{current} vs {cached}");
@@ -1708,36 +1754,65 @@ mod tests {
         );
     }
 
+    /// A directory is placed by where it is, not by how its variable spells it: a relative
+    /// value inside the working directory prints relative, and `..` that leaves it prints the
+    /// label of its source.
+    #[test]
+    fn a_directory_label_follows_where_the_directory_is() {
+        let cwd = Path::new("/nonexistent-cwd/project");
+        let shown = |path: &str| {
+            let located = Located::at(PathBuf::from(path), "SLOPVAC_CACHE_DIR")
+                .shown_as("$SLOPVAC_CACHE_DIR".to_owned());
+            directory(&located, cwd, WALK_LIMIT).path
+        };
+        assert_eq!(shown("cache"), "cache");
+        assert_eq!(shown("/nonexistent-cwd/project/cache"), "cache");
+        assert_eq!(
+            shown("/nonexistent-cwd/project/../outside"),
+            "$SLOPVAC_CACHE_DIR"
+        );
+        assert_eq!(shown("/elsewhere/slopvac"), "$SLOPVAC_CACHE_DIR");
+    }
+
     /// A cache older than the build does not read as an up-to-date answer.
     #[test]
-    fn the_text_summary_says_when_the_cached_release_is_older_than_the_build() {
+    fn the_update_line_says_when_the_cached_release_is_older_than_the_build() {
         let r = report("3.0.0-rc.12", Some("2.18.1"));
         assert_eq!(r.update.state, "current");
-        let text = r.to_text();
-        assert!(
-            text.contains("update: this build is newer than the latest known release (2.18.1)\n"),
-            "{text}"
+        assert_eq!(
+            r.update_lines()[0],
+            Doctor::LineUpdateOlder {
+                latest: "2.18.1".into()
+            }
         );
-        assert!(!text.contains("up to date"), "{text}");
+    }
+
+    /// A build that differs from the cached release only in build metadata is the same release.
+    #[test]
+    fn build_metadata_does_not_make_the_build_newer_than_the_cache() {
+        let r = report("3.0.0+local", Some("3.0.0"));
+        assert_eq!(
+            r.update_lines()[0],
+            Doctor::LineUpdateCurrent {
+                latest: "3.0.0".into()
+            }
+        );
     }
 
     /// `config` turns checks off for a config that says so and for one that does not resolve;
     /// the line tells them apart.
     #[test]
-    fn the_text_summary_says_why_a_config_turned_update_checks_off() {
+    fn the_update_off_line_names_a_config_that_does_not_resolve() {
         let mut r = report("3.0.0", None);
         r.update.disabled_by = Some("config");
-        assert!(
-            r.to_text().contains("update checks: off (config)\n"),
-            "{}",
-            r.to_text()
+        assert_eq!(
+            r.update_lines()[1],
+            Doctor::LineUpdateOff {
+                reason: "config".into()
+            }
         );
         r.config.ok = false;
-        let text = r.to_text();
-        assert!(
-            text.contains("update checks: off (the configuration does not resolve)\n"),
-            "{text}"
-        );
+        assert_eq!(r.update_lines()[1], Doctor::LineUpdateOffUnresolved);
     }
 
     #[test]

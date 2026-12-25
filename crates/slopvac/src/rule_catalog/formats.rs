@@ -662,7 +662,9 @@ impl crate::doctor::RouteProbe for ConfigRoutes {
             .iter()
             .map(|route| {
                 let status = match over_budget {
-                    Some(code) if route.kind.lint_calls() => plugin_host::RouteStatus::Refused(code),
+                    Some(code) if route.kind.lint_calls() => {
+                        plugin_host::RouteStatus::Refused(code)
+                    }
                     _ => plugin_host::route_status(route, Some(config), self.offline),
                 };
                 crate::doctor::RouteLine {
@@ -713,13 +715,17 @@ mod tests {
         FormatMap::of(Some(&config)).with_reporter(PluginFormat::parse(selector))
     }
 
-/// The doctor routes of a config that lists the code plugins `p0` to `p{n-1}` and routes a
+    /// The doctor routes of a config that lists the code plugins `p0` to `p{n-1}` and routes a
     /// tagger of each, none of them locked.
     fn doctor_routes(dir: &Path, n: usize) -> Vec<crate::doctor::RouteLine> {
         use std::fmt::Write as _;
         let mut text = String::from("schema_version = 3\n");
         for i in 0..n {
-            write!(text, "[[plugins]]\nid = \"p{i}\"\nsource = \"plugins/p{i}\"\n").unwrap();
+            write!(
+                text,
+                "[[plugins]]\nid = \"p{i}\"\nsource = \"plugins/p{i}\"\n"
+            )
+            .unwrap();
         }
         let taggers: Vec<String> = (0..n).map(|i| format!("\"p{i}:t\"")).collect();
         write!(text, "[hooks]\ntaggers = [{}]\n", taggers.join(", ")).unwrap();

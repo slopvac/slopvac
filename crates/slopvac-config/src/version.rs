@@ -176,6 +176,7 @@ mod tests {
             file: "slopvac.toml".to_owned(),
             path: None,
             reads: Vec::new(),
+            unloaded: None,
             text: text.to_owned(),
             diagnostics: vec![d],
         }))

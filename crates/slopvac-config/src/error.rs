@@ -20,6 +20,11 @@ pub struct Rejected {
     /// Every file the load reached before it stopped, the refused one and an extended file
     /// that does not exist included. See [`ConfigError::dependencies`].
     pub reads: Vec<PathBuf>,
+    /// The extended file that the refused `extends` entry names, when the load recorded it in
+    /// `reads` and refused the entry before it loaded the file: a budget, a read failure or a
+    /// missing file. `None` for every other refusal, a refused reuse of a file that already
+    /// loaded included.
+    pub unloaded: Option<PathBuf>,
     /// The full text the diagnostic spans index into.
     pub text: String,
     /// What is wrong, in document order.

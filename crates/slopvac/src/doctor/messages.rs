@@ -354,7 +354,9 @@ pub(super) enum Doctor {
     },
     /// The revocation list cache does not verify or is not a regular file.
     #[code("cli-doctor-revocations-invalid")]
-    #[text("the cached revocation list does not verify: run `slopvac plugins sync` online to replace it")]
+    #[text(
+        "the cached revocation list does not verify: run `slopvac plugins sync` online to replace it"
+    )]
     RevocationsInvalid,
     /// The revocation line with no list.
     #[code("cli-doctor-line-revocations")]
@@ -387,7 +389,9 @@ pub(super) enum Doctor {
     },
     /// The cached revocation list expires within a week.
     #[code("doctor-revocations-expiring")]
-    #[text("the cached revocation list expires in {days} days: run `slopvac plugins sync` online to refresh it")]
+    #[text(
+        "the cached revocation list expires in {days} days: run `slopvac plugins sync` online to refresh it"
+    )]
     RevocationsExpiring {
         /// Whole days until the signed `expires` time.
         #[count]

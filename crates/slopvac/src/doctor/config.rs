@@ -6,7 +6,7 @@
 //! keeps its place, so the files its earlier `extends` entries loaded follow it. The loader's own
 //! diagnostics can quote keys and values, so each failure class maps to a fixed text here.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use slopvac_config::{Code, ConfigBudget, ConfigError, Diagnostic, LoadedConfig, Rejected};
@@ -153,14 +153,14 @@ fn source(
     path: &Path,
     status: SourceStatus,
     error: &SourceError,
-    code: Code,
+    code: &'static str,
 ) -> RawSource {
     RawSource {
         layer,
         path: path.to_owned(),
         status,
         error: Some(error.to_string()),
-        code: Some(code.as_str()),
+        code: Some(code),
     }
 }
 
@@ -194,7 +194,15 @@ fn failed(
                 std::io::ErrorKind::InvalidData => (SourceStatus::Unreadable, SourceError::NotUtf8),
                 _ => (SourceStatus::Unreadable, SourceError::Unreadable),
             };
-            vec![source(layer(0), &path, status, &error, Code::Io)]
+            // A run refuses a `--config` path that is not a regular file before it reads it,
+            // with its own code, so doctor names that code.
+            let code = match explicit {
+                Some(given) if !cwd.join(given).is_file() => {
+                    crate::engine::config_not_found(given, cwd).code
+                }
+                _ => Code::Io.as_str(),
+            };
+            vec![source(layer(0), &path, status, &error, code)]
         }
         ConfigError::TooLarge { .. } => top().map_or_else(Vec::new, |path| {
             vec![source(
@@ -202,7 +210,7 @@ fn failed(
                 &path,
                 SourceStatus::Unreadable,
                 &too_large(),
-                Code::TooLarge,
+                Code::TooLarge.as_str(),
             )]
         }),
         ConfigError::Rejected(rejected) => refused(rejected, layer),
@@ -215,9 +223,16 @@ fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<Ra
     let Some(first) = rejected.diagnostics.first() else {
         return Vec::new();
     };
-    // An extended file that could not be read takes the failure. The loader records it last,
-    // before it reads it, and the file that names it stays `ok`.
-    if let Some(target) = unread_target(rejected, first) {
+    // The file that the refused `extends` entry names, which the loader recorded last and did
+    // not load. When reading it failed, it takes the failure and the file that names it stays
+    // `ok`. When a budget refused the entry, it is not listed.
+    let unloaded = rejected
+        .unloaded
+        .as_ref()
+        .filter(|target| reads.last() == Some(*target));
+    if let Some(target) = unloaded
+        && matches!(first.code, Code::TooLarge | Code::ExtendsMissing | Code::Io)
+    {
         let mut sources: Vec<RawSource> = reads[..reads.len() - 1]
             .iter()
             .enumerate()
@@ -235,7 +250,7 @@ fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<Ra
             target,
             status,
             &error,
-            first.code,
+            first.code.as_str(),
         ));
         return sources;
     }
@@ -244,15 +259,13 @@ fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<Ra
     };
     // Every file the load read keeps its place in the read order. The files after the failing
     // one are the files its earlier `extends` entries loaded before a later entry was refused,
-    // so they are `ok`. The file that the refused entry names was recorded but not loaded, so it
-    // is not listed. A failing file the load never recorded as read goes last.
-    let skipped = refused_entry_target(rejected, first, path);
+    // so they are `ok`. A failing file the load never recorded as read goes last.
     let (status, error) = classify(rejected, first);
     let mut sources: Vec<RawSource> = Vec::with_capacity(reads.len());
-    for p in reads.iter().filter(|p| Some(*p) != skipped) {
+    for p in reads.iter().filter(|p| Some(*p) != unloaded) {
         let i = sources.len();
         sources.push(if p == path {
-            source(layer(i), p, status, &error, first.code)
+            source(layer(i), p, status, &error, first.code.as_str())
         } else {
             ok(layer(i), p)
         });
@@ -263,55 +276,10 @@ fn refused(rejected: &Rejected, layer: &dyn Fn(usize) -> &'static str) -> Vec<Ra
             path,
             status,
             &error,
-            first.code,
+            first.code.as_str(),
         ));
     }
     sources
-}
-
-/// The file name of the `extends` entry that the first diagnostic points at, when the entry
-/// names a file and not a plugin config.
-fn extends_entry(rejected: &Rejected, first: &Diagnostic) -> Option<String> {
-    if first.path != ["extends"] {
-        return None;
-    }
-    let entry = rejected.text.get(first.span.clone())?;
-    let name = toml::from_str::<toml::Table>(&format!("v = {entry}"))
-        .ok()?
-        .get("v")?
-        .as_str()?
-        .to_owned();
-    // The loader's rule for a plugin config: `<plugin>:<name>`, never an absolute path.
-    if name.contains(':') && !Path::new(&name).is_absolute() {
-        return None;
-    }
-    Some(name)
-}
-
-/// The extended file whose read failed, when that is the refusal: the last file the load
-/// reached, named by a path entry and not by a plugin config.
-fn unread_target<'a>(rejected: &'a Rejected, first: &Diagnostic) -> Option<&'a PathBuf> {
-    if !matches!(first.code, Code::TooLarge | Code::ExtendsMissing | Code::Io) {
-        return None;
-    }
-    extends_entry(rejected, first)?;
-    let target = rejected.reads.last()?;
-    (rejected.path.as_ref() != Some(target)).then_some(target)
-}
-
-/// The file that the refused `extends` entry of `holder` names, when the load recorded it last
-/// and did not load it, as it does when the entry passes a budget.
-fn refused_entry_target<'a>(
-    rejected: &'a Rejected,
-    first: &Diagnostic,
-    holder: &Path,
-) -> Option<&'a PathBuf> {
-    let name = extends_entry(rejected, first)?;
-    let target = slopvac_fs::lexical_normalize(&holder.parent()?.join(name));
-    rejected
-        .reads
-        .last()
-        .filter(|last| **last == target && last.as_path() != holder)
 }
 
 /// The status and text of the file that holds the first problem.
@@ -353,8 +321,8 @@ mod tests {
             .expect_err("malformed TOML is refused");
         if let ConfigError::Rejected(rejected) = &mut err {
             rejected.diagnostics[0].located = false;
-            rejected.path = Some(PathBuf::from("slopvac.toml"));
-            rejected.reads = vec![PathBuf::from("slopvac.toml")];
+            rejected.path = Some(std::path::PathBuf::from("slopvac.toml"));
+            rejected.reads = vec![std::path::PathBuf::from("slopvac.toml")];
         }
         err
     }

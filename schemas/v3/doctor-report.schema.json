@@ -736,14 +736,7 @@
       "type": "array"
     },
     "revocations": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/RevocationSection"
-        },
-        {
-          "type": "null"
-        }
-      ],
+      "$ref": "#/$defs/RevocationSection",
       "description": "The cached revocation list, read without a fetch."
     },
     "routes": {

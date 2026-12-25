@@ -258,6 +258,41 @@ fn a_missing_config_file_fails_the_check() {
     assert_eq!(doc["config"]["sources"][0]["status"], "missing");
 }
 
+/// The code of the first notice of `lint --format json` in the project with `args`.
+fn lint_code(w: &World, args: &[&str]) -> Value {
+    let mut cmd = Command::cargo_bin("slopvac").expect("binary builds");
+    cmd.env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("HOME", w.home())
+        .env("SLOPVAC_CACHE_DIR", w.cache())
+        .current_dir(w.project())
+        .arg("lint")
+        .args(args)
+        .args(["--format", "json", "a.md"]);
+    let out = cmd.output().unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap_or_else(|e| {
+        panic!("{e}: {}", String::from_utf8_lossy(&out.stdout));
+    });
+    report["notices"][0]["code"].clone()
+}
+
+/// The code of a failing source is the code a lint run reports for the same config.
+#[rstest::rstest]
+#[case::missing_explicit(&["--config", "nope.toml"][..])]
+#[case::directory_explicit(&["--config", "ci"][..])]
+#[case::bad_value(&[][..])]
+#[case::not_utf8_explicit(&["--config", "bad.toml"][..])]
+fn a_failing_source_has_the_code_lint_reports(#[case] args: &[&str]) {
+    let w = World::new();
+    fs::create_dir(w.project().join("ci")).unwrap();
+    w.write("a.md", "# A\n");
+    w.write("slopvac.toml", "schema_version = 3\n[rules]\nfoo = 3\n");
+    fs::write(w.project().join("bad.toml"), [0xff, 0xfe]).unwrap();
+    let (_, doc) = w.json(args, |_| {});
+    let sources = doc["config"]["sources"].as_array().unwrap();
+    let failing = sources.iter().find(|s| s["status"] != "ok").unwrap();
+    assert_eq!(failing["code"], lint_code(&w, args), "{doc}");
+}
+
 #[test]
 fn broken_config_files_get_a_status_and_never_echo_their_content() {
     let w = World::new();
@@ -344,11 +379,10 @@ fn a_config_option_that_names_a_directory_is_unreadable() {
     assert_eq!(code, 2);
     assert_eq!(
         doc["config"]["sources"],
-        json!([{"layer": "explicit", "file": "ci", "status": "unreadable", "error": "cannot read the file", "code": "config-io"}])
+        json!([{"layer": "explicit", "file": "ci", "status": "unreadable", "error": "cannot read the file", "code": "config-not-found"}])
     );
 }
 
-/// One `config.sources` entry.
 /// A config source entry. A failing one gives its fixed message and the code a run reports.
 fn source(layer: &str, file: &str, status: &str, error: Option<(&str, &str)>) -> Value {
     match error {
@@ -501,8 +535,18 @@ fn an_extended_file_that_cannot_be_read_gets_the_status_and_ends_the_list(
 }
 
 #[rstest::rstest]
-#[case::missing("gone/child.toml", "missing", "file not found", "config-extends-missing")]
-#[case::file_ancestor("base/child.toml", "missing", "file not found", "config-extends-missing")]
+#[case::missing(
+    "gone/child.toml",
+    "missing",
+    "file not found",
+    "config-extends-missing"
+)]
+#[case::file_ancestor(
+    "base/child.toml",
+    "missing",
+    "file not found",
+    "config-extends-missing"
+)]
 #[case::directory("dir.toml", "unreadable", "cannot read the file", "config-io")]
 fn an_extends_target_is_classified_from_the_diagnostic_code(
     #[case] target: &str,
@@ -1614,7 +1658,11 @@ fn the_revocation_list_cache_is_reported_without_a_fetch() {
     assert_eq!(doc["warnings"][0]["code"], "revocation-list-missing");
 
     fs::create_dir_all(w.state_root()).unwrap();
-    fs::write(w.state_root().join("revocations.json"), "{\"schema_version\":1}").unwrap();
+    fs::write(
+        w.state_root().join("revocations.json"),
+        "{\"schema_version\":1}",
+    )
+    .unwrap();
     let (code, doc) = w.json(&[], |c| w.place_dirs(c));
     assert_eq!(code, 2);
     assert_eq!(doc["ok"], false);
@@ -1635,4 +1683,26 @@ fn a_fifo_revocation_cache_does_not_hang_doctor() {
     });
     assert_eq!(code, 2);
     assert_eq!(doc["revocations"]["status"], "invalid");
+}
+
+/// A budget that refuses a repeat of a file that already loaded keeps that file listed as
+/// `ok`: only a target the load never reached is left out.
+#[test]
+fn a_refused_repeat_of_a_loaded_file_keeps_that_file_listed() {
+    let w = World::new();
+    let entries = vec!["\"base.toml\""; slopvac_config::MAX_EXTENDS_FILES + 1].join(", ");
+    w.write(
+        "slopvac.toml",
+        &format!("schema_version = 3\nextends = [{entries}]\n"),
+    );
+    w.write("base.toml", "schema_version = 3\n");
+    let (code, doc) = w.json(&[], |_| {});
+    assert_eq!(code, 2);
+    let sources = doc["config"]["sources"].as_array().unwrap();
+    let shown: Vec<(&str, &str)> = sources
+        .iter()
+        .map(|s| (s["file"].as_str().unwrap(), s["status"].as_str().unwrap()))
+        .collect();
+    assert_eq!(shown, [("slopvac.toml", "invalid"), ("base.toml", "ok")]);
+    assert_eq!(sources[0]["code"], "config-budget-exceeded");
 }
