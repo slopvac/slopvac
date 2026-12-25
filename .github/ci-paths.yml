@@ -334,6 +334,15 @@ generated:
   - 'pyproject.toml'
   - 'uv.lock'
   - 'scripts/sync_release_please_crates.py'
+  # scripts/contract/compat_matrix.py writes matrix.json and matrix.md from these, the crates
+  # above and the compat tags of the tests.
+  - 'scripts/contract/compat_matrix.py'
+  - 'scripts/contract/rust_markers.py'
+  - 'scripts/release_gate.py'
+  - 'docs/contract/compat/**'
+  - 'action.yml'
+  - '.pre-commit-hooks.yaml'
+  - 'tests/**/*.py'
   # The lock of the repository's own plugin and the trust pin that CI derives from it.
   - 'scripts/ci/terms_trust.py'
   - '.slopvac/**'

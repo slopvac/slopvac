@@ -235,8 +235,8 @@ ENTRIES: tuple[Entry, ...] = (
         outputs=("crates/slopvac-engine/tests/fixtures/rst",),
     ),
     # The 2.x generators that imported the `slopvac` package are gone with it. Their output is
-    # recorded data that Rust tests read; to record it again, check out the `slopvac-2x-oracle-final` tag
-    # (see tests/golden/v3/README.md).
+    # recorded data that Rust tests read; to record it again, check out the
+    # `slopvac-2x-oracle-final` tag (see tests/golden/v3/README.md).
     *(
         Entry(
             name,
@@ -258,13 +258,28 @@ ENTRIES: tuple[Entry, ...] = (
                 (),
                 ("crates/slopvac-text/tests/fixtures/word_class_differential.json",),
             ),
-            (
-                "compat-matrix",
-                "scripts/contract/compat_matrix.py",
-                (),
-                ("docs/contract/compat/matrix.json", "docs/contract/compat/matrix.md"),
-            ),
         )
+    ),
+    # The matrix reads the 2.x sources and dispositions under docs/contract/compat, the compat
+    # tags of the Rust tests and of the pytest testpaths, the Action and hook manifests, and the
+    # release gate's pending-list reader.
+    Entry(
+        "compat-matrix",
+        (*UV_DEV, "scripts/contract/compat_matrix.py"),
+        inputs=(
+            "scripts/contract/compat_matrix.py",
+            "scripts/contract/rust_markers.py",
+            "scripts/release_gate.py",
+            "docs/contract/compat",
+            "action.yml",
+            ".pre-commit-hooks.yaml",
+            "pyproject.toml",
+            "crates",
+            "tests",
+            "uv.lock",
+        ),
+        outputs=("docs/contract/compat/matrix.json", "docs/contract/compat/matrix.md"),
+        check_flag="--check",
     ),
 )
 

@@ -4427,3 +4427,48 @@ def test_no_workflow_installs_caches_or_waits_for_vale(workflow):
         for hit in _vale_mentions([job.get("needs"), job.get("env"), job.get("steps", [])])
     }
     assert not found
+
+
+def _generated_entry(name: str):
+    spec = importlib.util.spec_from_file_location(
+        "generated_for_routing", ROOT / "scripts" / "generated.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses resolve their module by name
+    spec.loader.exec_module(module)
+    return next(e for e in module.ENTRIES if e.name == name)
+
+
+# What scripts/contract/compat_matrix.py reads and writes: a change to any of them can make
+# matrix.json or matrix.md drift.
+COMPAT_MATRIX_PATHS = (
+    "docs/contract/compat/sources/click-2x.json",
+    "docs/contract/compat/sources/action-2x.yml",
+    "docs/contract/compat/dispositions.toml",
+    "docs/contract/compat/pending.toml",
+    "docs/contract/compat/matrix.json",
+    "docs/contract/compat/matrix.md",
+    "scripts/contract/compat_matrix.py",
+    "scripts/contract/rust_markers.py",
+    "scripts/release_gate.py",
+    "action.yml",
+    ".pre-commit-hooks.yaml",
+    "pyproject.toml",
+    "crates/slopvac/tests/it/cli_run_bytes.rs",
+    "tests/contract/test_compat_matrix.py",
+)
+
+
+@pytest.mark.parametrize("path", COMPAT_MATRIX_PATHS)
+def test_a_compat_matrix_input_or_output_runs_the_generated_drift_check(path):
+    assert in_class("generated", path)
+
+
+@pytest.mark.parametrize("path", COMPAT_MATRIX_PATHS)
+def test_a_compat_matrix_input_or_output_wakes_the_pre_push_filter(path):
+    entry = _generated_entry("compat-matrix")
+    assert any(
+        path == p or path.startswith(p.rstrip("/") + "/")
+        for p in (*entry.inputs, *entry.outputs)
+    )
