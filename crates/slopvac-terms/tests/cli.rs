@@ -712,20 +712,21 @@ fn the_kind_help_names_every_accepted_kind() {
     assert_eq!(listed(&help, "Kind of term: "), accepted_kinds());
 }
 
-/// A terms file with `text` and the path of it.
-fn terms_file(name: &str, text: &str) -> (PathBuf, PathBuf) {
-    let dir = scratch(name);
-    std::fs::create_dir_all(dir.join(".slopvac")).unwrap();
-    let path = dir.join(".slopvac/terms.toml");
+/// A project in a fresh temporary directory whose terms file holds `text`, and the path of
+/// that file. Hold the guard until the test ends: dropping it deletes the project.
+fn terms_file(text: &str) -> (tempfile::TempDir, PathBuf) {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join(".slopvac")).unwrap();
+    let path = tmp.path().join(".slopvac/terms.toml");
     std::fs::write(&path, text).unwrap();
-    (dir, path)
+    (tmp, path)
 }
 
 const V: &str = "schema_version = 3\n";
 
 /// A terms file of `schema_version = 3` and then `text`.
-fn versioned(name: &str, text: &str) -> (PathBuf, PathBuf) {
-    terms_file(name, &format!("{V}{text}"))
+fn versioned(text: &str) -> (tempfile::TempDir, PathBuf) {
+    terms_file(&format!("{V}{text}"))
 }
 
 /// The terms file after its `schema_version = 3` line.
@@ -739,33 +740,33 @@ const HEAD: &str = "# Project terms.\nschema_version = 3\n\n# Add new terms belo
 /// straight after the add.
 #[test]
 fn each_add_to_an_empty_inline_array_puts_the_entry_on_its_own_line() {
-    let (dir, _) = terms_file("add-own-line", &format!("{HEAD}terms = []\n"));
-    terms(&dir, &["add", "Acme", "--kind", "product"]);
+    let (tmp, _) = terms_file(&format!("{HEAD}terms = []\n"));
+    let dir = tmp.path();
+    terms(dir, &["add", "Acme", "--kind", "product"]);
     assert_eq!(
-        file(&dir),
+        file(dir),
         format!("{HEAD}terms = [\n  {{ term = \"Acme\", kind = \"product\" }},\n]\n")
     );
-    terms(&dir, &["add", "dbt"]);
+    terms(dir, &["add", "dbt"]);
     assert_eq!(
-        file(&dir),
+        file(dir),
         format!(
             "{HEAD}terms = [\n  {{ term = \"Acme\", kind = \"product\" }},\n  \
              {{ term = \"dbt\", ignore_case = true }},\n]\n"
         )
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A one-line array is laid out one entry per line by an add.
 #[test]
 fn an_add_to_a_one_line_array_puts_each_entry_on_its_own_line() {
-    let (dir, _) = versioned("add-one-line", "terms = [{ term = \"Acme\" }]\n");
-    terms(&dir, &["add", "Widget"]);
+    let (tmp, _) = versioned("terms = [{ term = \"Acme\" }]\n");
+    let dir = tmp.path();
+    terms(dir, &["add", "Widget"]);
     assert_eq!(
-        body(&dir),
+        body(dir),
         "terms = [\n  { term = \"Acme\" },\n  { term = \"Widget\" },\n]\n"
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// An array that is already one entry per line keeps its own indent, comments and trailing
@@ -774,65 +775,63 @@ fn an_add_to_a_one_line_array_puts_each_entry_on_its_own_line() {
 fn edits_to_a_multiline_array_leave_the_other_lines_alone() {
     let text = "terms = [\n    # Products.\n    { term = \"Acme\" },   \n    \
                 { term = \"Beta\" },\n    { term = \"Gamma\" }\n]\n";
-    let (dir, _) = versioned("multiline", text);
-    terms(&dir, &["remove", "Beta"]);
+    let (tmp, _) = versioned(text);
+    let dir = tmp.path();
+    terms(dir, &["remove", "Beta"]);
     assert_eq!(
-        body(&dir),
+        body(dir),
         "terms = [\n    # Products.\n    { term = \"Acme\" },   \n    { term = \"Gamma\" }\n]\n"
     );
-    terms(&dir, &["add", "Widget"]);
+    terms(dir, &["add", "Widget"]);
     assert_eq!(
-        body(&dir),
+        body(dir),
         "terms = [\n    # Products.\n    { term = \"Acme\" },   \n    { term = \"Gamma\" },\n    \
          { term = \"Widget\" }\n]\n"
     );
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Removing every entry leaves `terms = []`.
 #[test]
 fn removing_every_entry_leaves_an_empty_array() {
     let text = format!("{HEAD}terms = [\n  {{ term = \"Acme\" }},\n  {{ term = \"Beta\" }},\n]\n");
-    let (dir, _) = terms_file("remove-all", &text);
-    terms(&dir, &["remove", "Acme"]);
+    let (tmp, _) = terms_file(&text);
+    let dir = tmp.path();
+    terms(dir, &["remove", "Acme"]);
     assert_eq!(
-        file(&dir),
+        file(dir),
         format!("{HEAD}terms = [\n  {{ term = \"Beta\" }},\n]\n")
     );
-    terms(&dir, &["remove", "Beta"]);
-    assert_eq!(file(&dir), format!("{HEAD}terms = []\n"));
-    std::fs::remove_dir_all(&dir).unwrap();
+    terms(dir, &["remove", "Beta"]);
+    assert_eq!(file(dir), format!("{HEAD}terms = []\n"));
 }
 
 /// A comment after the last entry outlives that entry: it moves after the empty array.
 #[test]
 fn removing_the_last_entry_keeps_the_array_comment() {
-    let (dir, _) = versioned(
-        "remove-keeps-note",
-        "terms = [{ term = \"Acme\" }, # keep this note\n]\n",
-    );
-    terms(&dir, &["remove", "Acme"]);
-    assert_eq!(body(&dir), "terms = [] # keep this note\n");
-    let parsed: toml::Value = toml::from_str(&body(&dir)).unwrap();
+    let (tmp, _) = versioned("terms = [{ term = \"Acme\" }, # keep this note\n]\n");
+    let dir = tmp.path();
+    terms(dir, &["remove", "Acme"]);
+    assert_eq!(body(dir), "terms = [] # keep this note\n");
+    let parsed: toml::Value = toml::from_str(&body(dir)).unwrap();
     assert_eq!(parsed["terms"].as_array().map(Vec::len), Some(0));
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A file with no final newline ends with one after an add: the array is no longer the last
 /// thing on its line.
 #[test]
 fn an_add_to_a_file_with_no_final_newline_ends_it_with_one() {
-    let (dir, _) = versioned("no-final-newline", "terms = []");
-    terms(&dir, &["add", "Acme"]);
-    assert_eq!(body(&dir), "terms = [\n  { term = \"Acme\" },\n]\n");
-    std::fs::remove_dir_all(&dir).unwrap();
+    let (tmp, _) = versioned("terms = []");
+    let dir = tmp.path();
+    terms(dir, &["add", "Acme"]);
+    assert_eq!(body(dir), "terms = [\n  { term = \"Acme\" },\n]\n");
 }
 
 /// A duplicate add to an inline array is refused and changes nothing, in memory or on disk.
 #[test]
 fn a_duplicate_add_to_an_inline_array_changes_nothing() {
     let text = "terms = [\n  { term = \"Acme\" },\n]\n";
-    let (dir, path) = versioned("dup-inline", text);
+    let (tmp, path) = versioned(text);
+    let dir = tmp.path();
     let mut doc = slopvac_terms::TermsDoc::open(&path).unwrap();
     let entry = slopvac_terms::TermEntry {
         term: "Acme".to_owned(),
@@ -846,9 +845,8 @@ fn a_duplicate_add_to_an_inline_array_changes_nothing() {
     let m = command()
         .try_get_matches_from(["terms", "add", "Acme"])
         .unwrap();
-    assert!(run(&m, &dir, &mut Vec::new()).is_err());
-    assert_eq!(body(&dir), text);
-    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(run(&m, dir, &mut Vec::new()).is_err());
+    assert_eq!(body(dir), text);
 }
 
 /// `terms suggest` with `budget` bytes for its inputs, the files named as given.
@@ -871,35 +869,35 @@ fn suggest_within(
 /// read, and one byte more stops the run with a typed error before any term is written.
 #[test]
 fn suggest_reads_up_to_its_input_budget_and_refuses_one_byte_more() {
-    let dir = scratch("suggest-budget");
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
     let a = "Ask Zephyrix about Zephyrix.\n";
     let b = "Zephyrix and Quuxlabs. Quuxlabs.\n";
     std::fs::write(dir.join("a.md"), a).unwrap();
     std::fs::write(dir.join("b.md"), b).unwrap();
     let total = (a.len() + b.len()) as u64;
-    let out = suggest_within(&dir, total, &["a.md", "b.md"]).unwrap();
+    let out = suggest_within(dir, total, &["a.md", "b.md"]).unwrap();
     let terms: Vec<&str> = out.lines().filter_map(|l| l.split('\t').next()).collect();
     assert_eq!(terms, ["Zephyrix", "Quuxlabs"]);
     let args = ["a.md", "b.md", "--accept", "Zephyrix"];
-    let err = suggest_within(&dir, total - 1, &args).unwrap_err();
+    let err = suggest_within(dir, total - 1, &args).unwrap_err();
     let slopvac_terms::TermsError::TooLarge { code, cap, .. } = err else {
         panic!("expected the budget error: {err:?}");
     };
     assert_eq!(code, slopvac_terms::inputs_too_large_code());
     assert_eq!(cap, total - 1);
     assert!(!dir.join(".slopvac/terms.toml").exists());
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// One file alone over the budget is the budget error too, not the document cap.
 #[test]
 fn suggest_refuses_one_file_over_its_input_budget() {
-    let dir = scratch("suggest-budget-one");
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
     std::fs::write(dir.join("a.md"), "Zephyrix and Zephyrix.\n").unwrap();
-    let err = suggest_within(&dir, 4, &["a.md"]).unwrap_err();
+    let err = suggest_within(dir, 4, &["a.md"]).unwrap_err();
     let slopvac_terms::TermsError::TooLarge { code, .. } = err else {
         panic!("expected the budget error: {err:?}");
     };
     assert_eq!(code, slopvac_terms::inputs_too_large_code());
-    std::fs::remove_dir_all(&dir).unwrap();
 }
