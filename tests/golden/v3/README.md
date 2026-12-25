@@ -80,6 +80,15 @@ uv sync --locked --extra dev
 uv run --no-sync python scripts/contract/golden.py record
 ```
 
+`golden.py record` writes `parity/` and `runs/` only. The preserve fixture `tests/contract/fixtures/profile_mapping_2x.json` has its own recorder at the same commit, which also needs the full sync:
+
+```sh
+uv sync --locked --all-extras --all-packages
+uv run --no-sync python tests/contract/profile_mapping_2x.py
+```
+
+It rewrites the fixture in the oracle worktree. Checked at the pin: this recorder reproduces the committed `profiles` and `scenarios` and the `python_src_sha256` of the header exactly. Only the `recorded` date differs, and the `reference` and `regenerate` texts of the committed header are hand-written for this tree, so copy the data keys and keep that header.
+
 Copy only the recorded data back, and say in the pull request why the data moved. Use the commit: it resolves in any clone with full history, with or without the tag. `tests/test_oracle_pin.py` fails when the commit is not an ancestor of the checkout, lacks either recording tool, or when the tag exists and names another commit. The `changes` job of `test.yml` has full history and runs the same check with `scripts/ci/oracle_pin.py`. A 2.x security fix, if one is ever needed, branches from the `v2.18.1` tag.
 
 ## Approved changes

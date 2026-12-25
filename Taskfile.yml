@@ -239,16 +239,26 @@ tasks:
           shellQuote}} --fail-on-regression
 
   eval-ratchet:
-    desc: Run the slopvac engine on the committed and derived corpus, then compare with the recorded 2.x baseline (MODE).
+    desc: Run this checkout's slopvac (ENGINE or target/debug) on the corpus; compare with the 2.x baseline (MODE).
     cmds:
       - |
-        bash -euo pipefail -s -- {{.MODE | default "report" | shellQuote}} <<'EOF'
+        bash -euo pipefail -s -- {{.MODE | default "report" | shellQuote}} {{.ENGINE | default "" | shellQuote}} <<'EOF'
+        mode="$1"
+        engine="$2"
+        if [ -z "$engine" ]; then
+          cargo build --locked -p slopvac
+          engine="${CARGO_TARGET_DIR:-target}/debug/slopvac"
+        fi
+        want="slopvac $(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)"
+        [ -x "$engine" ] || { echo "eval-ratchet: $engine is not executable; pass ENGINE=<path>" >&2; exit 1; }
+        got="$("$engine" --version)"
+        [ "$got" = "$want" ] || { echo "eval-ratchet: $engine reports '$got', this checkout is '$want'" >&2; exit 1; }
         cache="${SLOPVAC_EVALS_CACHE:-evals/.cache}"
         out="$(mktemp -d)"
         trap 'rm -rf "$out"' EXIT
         uv run python -m evals.build_derived --materialise --cache "$cache"
-        uv run python -m evals run --engine slopvac --available --cache "$cache" --out "$out/results.json"
-        uv run python -m evals gate "$out/results.json" --baseline evals/baselines/python.json --mode "$1"
+        uv run python -m evals run --engine "$engine" --available --cache "$cache" --out "$out/results.json"
+        uv run python -m evals gate "$out/results.json" --baseline evals/baselines/python.json --mode "$mode"
         EOF
 
   docs-site:

@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import os
 import shlex
+import stat
+import tomllib
+from pathlib import Path
 
 import pytest
 import yaml
@@ -84,12 +89,88 @@ def _engines(calls):
     return [argv[argv.index("--engine") + 1] if "--engine" in argv else None for argv in runs]
 
 
-@pytest.mark.parametrize("name", ["eval-run", "eval-ratchet"])
-def test_a_live_eval_task_names_the_3x_engine_by_default(task_bin, tmp_path, name):
-    """The Python 2.x engine is retired, so a task that starts an engine names slopvac."""
-    done, calls = run_task(task_bin, tmp_path, [name], tools=("uv",))
+def test_eval_run_names_the_3x_engine_by_default(task_bin, tmp_path):
+    """The Python 2.x engine is retired, so `eval-run` names slopvac unless told otherwise."""
+    done, calls = run_task(task_bin, tmp_path, ["eval-run"], tools=("uv",))
     assert done.returncode == 0, done.stderr
     assert _engines(calls) == ["slopvac"]
+
+
+def _workspace_version() -> str:
+    cargo = tomllib.loads((ROOT / "Cargo.toml").read_text("utf-8"))
+    return cargo["workspace"]["package"]["version"]
+
+
+def _candidate(path: Path, banner: str) -> Path:
+    """An executable that records its argv as JSON lines next to itself and prints `banner`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    log = path.parent / f"{path.name}.calls"
+    path.write_text(
+        "#!/usr/bin/env python3\nimport json, sys\n"
+        f"open({str(log)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        f"print({banner!r})\n"
+    )
+    path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    return path
+
+
+def _calls_of(candidate: Path) -> list[list[str]]:
+    log = candidate.parent / f"{candidate.name}.calls"
+    return [json.loads(x) for x in log.read_text().splitlines()] if log.exists() else []
+
+
+def _ratchet(task_bin, tmp_path, *, built: str, extra=()):
+    """Run `eval-ratchet` with an older `slopvac` first on PATH; return what each binary saw."""
+    target = tmp_path / "target"
+    checkout = _candidate(target / "debug" / "slopvac", built)
+    stale = _candidate(tmp_path / "stale" / "slopvac", "slopvac 2.9.9")
+    path = os.pathsep.join([str(tmp_path / "bin"), str(stale.parent), os.environ["PATH"]])
+    done, calls = run_task(
+        task_bin, tmp_path, ["eval-ratchet", *extra], tools=("uv", "cargo"),
+        env={"CARGO_TARGET_DIR": str(target), "PATH": path},
+    )  # fmt: skip
+    return done, calls, checkout, stale
+
+
+def test_the_ratchet_runs_the_checkout_binary_not_the_one_on_path(task_bin, tmp_path):
+    version = _workspace_version()
+    done, calls, checkout, stale = _ratchet(task_bin, tmp_path, built=f"slopvac {version}")
+    assert done.returncode == 0, done.stderr
+    assert _engines(calls) == [str(checkout)]
+    assert [c["argv"] for c in calls if c["tool"] == "cargo"] == [
+        ["build", "--locked", "-p", "slopvac"]
+    ]
+    assert _calls_of(checkout) == [["--version"]]
+    assert _calls_of(stale) == []
+
+
+def test_the_ratchet_takes_an_explicit_engine_and_checks_its_version(task_bin, tmp_path):
+    version = _workspace_version()
+    other = _candidate(tmp_path / "chosen" / "slopvac", f"slopvac {version}")
+    done, calls, _, stale = _ratchet(
+        task_bin, tmp_path, built="slopvac 0.0.0", extra=[f"ENGINE={other}"]
+    )
+    assert done.returncode == 0, done.stderr
+    assert _engines(calls) == [str(other)]
+    assert _calls_of(other) == [["--version"]]
+    assert _calls_of(stale) == []
+
+
+def test_the_ratchet_refuses_a_binary_of_another_version(task_bin, tmp_path):
+    done, calls, checkout, _ = _ratchet(task_bin, tmp_path, built="slopvac 2.9.9")
+    assert done.returncode != 0
+    assert _engines(calls) == []
+    assert _calls_of(checkout) == [["--version"]]
+    assert "slopvac 2.9.9" in done.stderr.decode()
+
+
+def test_the_ratchet_refuses_a_missing_binary(task_bin, tmp_path):
+    done, calls = run_task(
+        task_bin, tmp_path, ["eval-ratchet"], tools=("uv", "cargo"),
+        env={"CARGO_TARGET_DIR": str(tmp_path / "empty")},
+    )  # fmt: skip
+    assert done.returncode != 0
+    assert _engines(calls) == []
 
 
 def test_no_task_writes_the_recorded_2x_baseline():
@@ -117,7 +198,6 @@ def test_no_task_writes_the_recorded_2x_baseline():
         ["eval-run"],
         ["eval-score", "RESULTS=r.json"],
         ["eval-ab", "A=a.json", "B=b.json"],
-        ["eval-ratchet"],
     ],
 )
 def test_tasks_with_optional_values_run_without_them(task_bin, tmp_path, args):

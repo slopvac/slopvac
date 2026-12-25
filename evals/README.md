@@ -371,7 +371,8 @@ A rule needs 20 adjudicated true positives before the precision gate trusts it. 
 The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted. The file lists the 1,417 document ids it scored in `documents`. It is recorded data: no task in this tree rewrites it, because this tree cannot run the 2.x engine. To record it again after a corpus change, check out the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6` in a worktree (the `slopvac-2x-oracle-final` tag is an alias for it, created when the 2.x package was retired). There, run `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. Copy only the baseline back.
 
 ```sh
-task eval-ratchet            # run the slopvac engine, compare with the 2.x baseline, report only
+task eval-ratchet            # build this checkout's slopvac, compare with the 2.x baseline, report only
+task eval-ratchet ENGINE=target/release/slopvac    # use another binary of this checkout's version
 task -x eval-ratchet MODE=enforce    # exit 1 on a regression (plain `task` reports 201)
 ```
 
@@ -385,7 +386,7 @@ The interval is the wider of the Wilson interval and the root-parent bootstrap i
 
 Tuning and holdout are compared separately against their own baselines. Tune rules against `tuning`. Use `holdout` to check that a gain generalises.
 
-The 2.x ratchet runs by hand only: no CI job scores it. Run it locally with `task eval-ratchet`, which builds the derived cache and then runs the commands below, or by hand:
+The 2.x ratchet runs by hand only: no CI job scores it. Run it locally with `task eval-ratchet`, which builds `target/debug/slopvac` (or takes `ENGINE=<path>`), refuses a binary whose `--version` is not this checkout's, builds the derived cache and then runs the commands below, or by hand:
 
 ```sh
 uv run python -m evals.build_derived --materialise --cache evals/.cache

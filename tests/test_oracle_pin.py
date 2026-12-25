@@ -105,6 +105,21 @@ def test_a_tag_that_names_another_commit_is_refused(history):
     ]
 
 
+def test_a_tag_that_peels_to_no_commit_is_refused(history):
+    repo, shas = history
+    tree = oracle_pin.git(repo, "rev-parse", f"{shas['pin']}^{{tree}}").stdout.strip()
+    subprocess.run(["git", "-C", str(repo), "tag", TAG, tree], check=True)
+    assert oracle_pin.pin_problems(_recipe(shas["pin"]), repo) == [
+        f"tag {TAG} does not peel to a commit, so `git worktree add` cannot use it"
+    ]
+
+
+def test_a_missing_tag_is_accepted(history):
+    repo, shas = history
+    assert oracle_pin.git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{TAG}").returncode != 0
+    assert oracle_pin.pin_problems(_recipe(shas["pin"]), repo) == []
+
+
 def test_a_commit_without_the_recording_tools_is_refused(history):
     repo, shas = history
     sha = shas["bare"]

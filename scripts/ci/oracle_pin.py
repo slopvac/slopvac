@@ -52,9 +52,12 @@ def pin_problems(text: str, repo: Path = ROOT) -> list[str]:
         for tool in TOOLS
         if git(repo, "cat-file", "-e", f"{sha}:{tool}").returncode != 0
     ]
-    tagged = git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{TAG}^{{commit}}")
-    if tagged.returncode == 0 and tagged.stdout.strip() != sha:
-        problems.append(f"tag {TAG} names {tagged.stdout.strip()}, not {sha}")
+    if git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{TAG}").returncode == 0:
+        tagged = git(repo, "rev-parse", "-q", "--verify", f"refs/tags/{TAG}^{{commit}}")
+        if tagged.returncode != 0:
+            problems.append(f"tag {TAG} does not peel to a commit, so `git worktree add` cannot use it")
+        elif tagged.stdout.strip() != sha:
+            problems.append(f"tag {TAG} names {tagged.stdout.strip()}, not {sha}")
     return problems
 
 
