@@ -507,7 +507,11 @@ impl Layout {
                 id: id.clone(),
                 field: "version",
             })?;
-        ManifestHead::parse(&id, manifest.as_deref())?.check_verified(&id, &version, kind)?;
+        let head = ManifestHead::parse(&id, manifest.as_deref())?;
+        if let Some(api) = head.api_above_cap() {
+            return Err(SyncError::ApiUnsupportedPublish { id, version, api });
+        }
+        head.check_verified(&id, &version, kind)?;
         let list = revocations.cached()?.list;
         let key_id = verified.key().key_id();
         if list.revokes_key(&key_id) {
