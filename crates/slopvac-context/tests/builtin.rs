@@ -289,7 +289,10 @@ fn admonition_and_quote_blocks() {
     assert_eq!(idx.kinds_at(&(100..110)), vec!["safety"]);
     assert!(idx.kinds_at(&(200..210)).is_empty());
     assert_eq!(idx.kinds_at(&(300..310)), vec!["quote"]);
-    assert_eq!(idx.kinds_at(&(400..410)), vec!["change-note"]);
+    assert_eq!(
+        idx.kinds_at(&(400..410)),
+        vec!["change-note", "structural-change-note"]
+    );
 }
 
 #[test]
@@ -500,4 +503,61 @@ fn reach_beyond_one_sentence(
 ) {
     let kinds = kinds_for("a.md", src, needle);
     assert_eq!(has(&kinds, kind), want, "{kinds:?}");
+}
+
+/// Each `structural-change-note-*` tagger keeps the conditions of its `change-note-*` twin,
+/// so the structural tag covers the same headings and admonitions as `change-note` does.
+#[test]
+fn each_structural_change_note_tagger_keeps_the_conditions_of_its_twin() {
+    let files = slopvac_context::TAGGER_FILES;
+    let body = |name: &str| -> Vec<&str> {
+        let (_, text) = files
+            .iter()
+            .find(|(n, _)| *n == name)
+            .unwrap_or_else(|| panic!("no tagger {name}"));
+        text.lines()
+            .filter(|l| !l.starts_with('#') && !l.starts_with("id:") && !l.starts_with("tag:"))
+            .collect()
+    };
+    let twins: Vec<&str> = files
+        .iter()
+        .filter_map(|(n, _)| n.strip_prefix("taggers/structural-"))
+        .collect();
+    assert_eq!(
+        twins,
+        [
+            "change-note-heading.yaml",
+            "change-note-changelog-heading.yaml",
+            "change-note-version-heading.yaml",
+            "change-note-admonition.yaml"
+        ]
+    );
+    for twin in twins {
+        assert_eq!(
+            body(&format!("taggers/structural-{twin}")),
+            body(&format!("taggers/{twin}")),
+            "{twin}"
+        );
+    }
+}
+
+/// The structural tag marks a change-note heading or admonition and not a sentence that only
+/// names a version, which `change-note` also tags. `admonition_and_quote_blocks` covers the
+/// admonition.
+#[rstest]
+#[case::upgrade_heading("# Upgrading\n\nThe old docs.\n", "The old docs", true)]
+#[case::version_heading("# 2.0\n\nThe old docs.\n", "The old docs", true)]
+#[case::version_sentence("# Flags\n\nThe v2 docs.\n", "The v2 docs", false)]
+fn the_structural_change_note_tag_skips_a_version_sentence(
+    #[case] src: &str,
+    #[case] needle: &str,
+    #[case] want: bool,
+) {
+    let kinds = kinds_for("a.md", src, needle);
+    assert_eq!(
+        has(&kinds, "structural-change-note"),
+        want,
+        "{src:?}: {kinds:?}"
+    );
+    assert!(has(&kinds, "change-note"), "{src:?}: {kinds:?}");
 }

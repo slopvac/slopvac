@@ -53,3 +53,38 @@ An earlier version of the tool is still on the mirror.
 
 <!-- silent: an old file that is not a document -->
 The old config file stays in place.
+
+<!-- silent: inside a versioned callout -->
+# Flags
+
+:::info[Changed in v2.0]
+
+The old README described a different flag.
+
+:::
+
+<!-- fires: outside a versioned callout -->
+<!-- matches: The old README -->
+# Flags
+
+:::info[Changed in v2.0]
+
+Pass the flag by name.
+
+:::
+
+The old README described a different flag.
+
+<!-- silent: under a version heading -->
+# 2.0
+
+The old README described a different flag.
+
+<!-- silent: under an upgrade heading -->
+# Upgrading from 1.x
+
+The old README described a different flag.
+
+<!-- fires: a v-prefixed version in the sentence is not a change note -->
+<!-- matches: The v2 docs -->
+The v2 docs said to pin the version.

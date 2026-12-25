@@ -923,6 +923,7 @@ Keep pointers to superseded documents out of a doc body
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **Contexts.** skip `structural-change-note`
 - **What.** Flags a pointer to an old, previous, archived or past-release version of a document, such as the old README or the 2.x docs.
 - **Why.** The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.
 - **Fix.** State what is true now, and delete the pointer. A changelog or a migration guide carries the difference.
