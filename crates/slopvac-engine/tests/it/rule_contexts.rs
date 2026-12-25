@@ -275,28 +275,6 @@ fn the_negative_guarantee_message_describes_the_matched_clause_after_a_positive_
     assert!(!message.contains("leads"), "{message}");
 }
 
-/// For "A, not B" the message asks for the exclusion in A, never for an A that implies B.
-#[test]
-fn the_appositive_message_asks_for_the_exclusion_in_a() {
-    let message = finding_message(
-        "core:ai-tells-structure.contrastive-appositive",
-        "The parser reads JSON; it does not read YAML.\n",
-    );
-    assert!(
-        message.contains("make the exclusion clear in A"),
-        "{message}"
-    );
-    assert!(!message.contains("imply"), "{message}");
-    assert!(
-        message.contains("reads JSON and rejects YAML input"),
-        "{message}"
-    );
-    assert!(
-        message.contains("only if nothing else is accepted"),
-        "{message}"
-    );
-}
-
 #[test]
 #[should_panic(expected = "a second `matches` directive")]
 fn a_second_matches_directive_is_rejected() {

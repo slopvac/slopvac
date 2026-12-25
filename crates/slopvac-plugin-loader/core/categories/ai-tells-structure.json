@@ -14,7 +14,9 @@
     {
       "id": "contrastive-inversion-frames",
       "name": "Cut the strawman half of a contrastive frame",
-      "message": "contrastive inversion: {match} -- state what the thing is; cut the strawman",
+      "message": "contrastive inversion: {match} -- state what the thing is. Cut the strawman",
+      "what": "Flags a sentence that denies a claim nobody made in order to state its real one.",
+      "why": "The negated half answers a claim nobody made, so the reader reads a strawman before the fact.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -30,6 +32,14 @@
         {
           "bad": "It's less about speed and more about determinism.",
           "good": "The gate produces the same findings on every run."
+        },
+        {
+          "bad": "It's not a rewrite, it's a port.",
+          "good": "The port keeps the public API and replaces the internals."
+        },
+        {
+          "bad": "It's not a rewrite, it's a port.",
+          "good": "The port keeps the public API and replaces the internals."
         }
       ],
       "fix": "Delete the negated half and state what the thing is.",
@@ -44,7 +54,9 @@
     {
       "id": "contrastive-appositive",
       "name": "Check the negated half of an appositive contrast",
-      "message": "appositive contrast: {match} -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A where that states the boundary accurately (\"reads JSON and rejects YAML input\"; \"accepts only JSON\" only if nothing else is accepted), or fold the limit into A as a scope or condition",
+      "message": "appositive contrast: {match} -- a negation nobody needed costs attention. Keep it only if it limits what the reader can do",
+      "what": "Flags a statement followed by a negation of an alternative.",
+      "why": "The negated half is often a real scope limit, and then it helps. When it names something nobody would assume, it spends the reader's attention on an alternative that never existed.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -66,22 +78,19 @@
       "examples": [
         {
           "bad": "The Harness Measures, It Does Not Judge",
-          "good": "The Harness Measures."
+          "good": "The harness measures."
         },
         {
-          "bad": "The parser reads JSON; it does not read YAML.",
-          "good": "The parser reads JSON."
+          "bad": "The parser reads JSON, it does not read YAML.",
+          "good": "The parser reads JSON. It doesn't read YAML files.",
+          "note": "Keep the limit as its own sentence only if readers would expect YAML support."
         },
         {
-          "bad": "The client supports HTTP; it does not support FTP.",
+          "bad": "The client supports HTTP, it does not support FTP.",
           "good": "The client supports HTTP."
-        },
-        {
-          "bad": "The control acknowledges the run; it does not confirm that it started.",
-          "good": "The control acknowledges the run."
         }
       ],
-      "fix": "Rewrite the sentence the way that fits it; these show the range, so don't copy one shape. Make the exclusion clear in A where that states the boundary accurately (\"The parser accepts only JSON.\"). Fold the limit into A as a scope (\"reads only the frontmatter\") or a hand-off (\"reads the frontmatter and leaves the body to the extractor\"). Name the mechanism that holds the boundary (\"the schema rejects YAML input\"). When the negated half adds nothing the reader needs, delete it.",
+      "fix": "If a reader would assume the negated thing, state the limit as its own sentence. Otherwise, delete it.",
       "ai_signal": "weak",
       "ai_signal_source": "measured",
       "citation": {
@@ -92,7 +101,9 @@
     {
       "id": "contrastive-inversion-remainder",
       "name": "Judge whether a contrast names a real alternative",
-      "message": "contrastive inversion: state what the thing is; cut the strawman",
+      "message": "contrastive inversion: {match} -- the reader holds a strawman before the fact. State what the thing is, and keep a negation only for a real alternative",
+      "what": "Checks for a contrast against an alternative nobody proposed.",
+      "why": "A contrast with an alternative nobody proposed delays the statement of what the thing is, and it asks the reader to hold a position they never had.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -110,11 +121,12 @@
         },
         {
           "bad": "The parser reads JSON, not YAML.",
-          "note": "preserve: factual correction naming the actual boundary"
+          "good": "The parser reads JSON. It doesn't read YAML files.",
+          "note": "When readers expect YAML support."
         },
         {
           "bad": "Choose SHA-256, not MD5.",
-          "note": "preserve: instruction naming a real alternative"
+          "good": "Choose SHA-256. MD5 is broken for signatures."
         }
       ],
       "ai_signal": "strong",
@@ -123,12 +135,15 @@
         "source": "AI tells catalog — structure.md (\"Contrastive inversion\", \"Strawman antithesis\")",
         "url": "https://gc.ai/blog/ai-writing-pattern-to-know-contrastive-negation",
         "note": "Judgement remainder of ai-tells-structure.contrastive-inversion-frames. The remainder needs a reader who knows whether the alternative exists, which no pattern can supply. Also absorbs the catalog's \"Strawman antithesis\" row, whose \"While other gates struggle, X ...\" shape is the same defect."
-      }
+      },
+      "fix": "Decide whether a reader would assume the alternative. If so, state it as its own sentence, a limit with its reason. If not, delete it and state what the thing is or does."
     },
     {
       "id": "definitional-negation-pair",
       "name": "Cut a cross-sentence definitional contrast",
-      "message": "definitional contrast across sentences: {match} -- state what the thing is once; cut the invented alternative",
+      "message": "definitional contrast across sentences: {match} -- state what the thing is once. Cut the invented alternative.",
+      "what": "Flags a definition split into an \"is\" sentence and an \"is not\" sentence.",
+      "why": "The sentence that says what the thing isn't invents an opposing view, and the reader must discard it to keep the real fact.",
       "severity": "warning",
       "scope": "paragraph",
       "match": {
@@ -152,7 +167,7 @@
         },
         {
           "bad": "The monorepo is a coordination boundary. It is not a requirement to combine services into one deployment.",
-          "good": "The monorepo holds the four services; each still deploys on its own."
+          "good": "The monorepo holds the four services. Each still deploys on its own."
         },
         {
           "bad": "This isn't about speed. It's about correctness.",
@@ -160,7 +175,7 @@
         },
         {
           "bad": "The question is not whether the cache is sophisticated. It is whether freshness justifies the cost.",
-          "good": "Freshness decides the design; the cache is invalidated on every catalog event."
+          "good": "Freshness decides the design. The cache is invalidated on every catalog event."
         },
         {
           "bad": "The plugin is not loaded at all; it is replaced, not merged.",
@@ -183,7 +198,7 @@
           "bad": "Security is not a checkbox. It is a process."
         }
       ],
-      "fix": "Keep the sentence that says what the thing is; delete the one that says what it is not, unless the negated half states an independent fact a reader would otherwise assume.",
+      "fix": "Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states an independent fact a reader would otherwise assume.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -195,7 +210,9 @@
     {
       "id": "staccato-negative-parallel-frames",
       "name": "Replace a staccato negative run with one sentence",
-      "message": "staccato negative parallel: {match} -- one plain sentence naming the thing",
+      "message": "staccato negative parallel: {match} -- the reader must assemble the fact from fragments. State it in one plain sentence",
+      "what": "Flags a run of short \"Not X.\" or \"No X.\" fragments.",
+      "why": "A run of negated fragments is a cadence generated prose reaches for, and the reader has to assemble one fact from the pieces.",
       "severity": "warning",
       "scope": "paragraph",
       "match": {
@@ -207,9 +224,17 @@
         {
           "bad": "Not a bug. Not a feature. A design flaw.",
           "good": "The loader drops the last row, which is a design flaw."
+        },
+        {
+          "bad": "No config. No setup. No waiting.",
+          "good": "The tool runs with its defaults on first launch."
+        },
+        {
+          "bad": "Not slow. Not fast. Predictable.",
+          "good": "Each run takes 40 to 45 seconds."
         }
       ],
-      "fix": "Write one declarative sentence naming what the thing is.",
+      "fix": "Write the fact the fragments point at as one complete sentence.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -221,7 +246,9 @@
     {
       "id": "staccato-negative-parallel-remainder",
       "name": "Judge whether a fragment run carries content",
-      "message": "fragment cadence: rejoin the fragments and let the fact carry the weight",
+      "message": "fragment cadence: {match} -- adjectives in place of facts. Rejoin the fragments around the fact that backs them",
+      "what": "Checks for a run of short fragments that builds rhythm instead of stating facts.",
+      "why": "Short fragments in a row read as a slogan and give the reader adjectives in place of facts.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -232,9 +259,17 @@
         {
           "bad": "Fast. Deterministic. Auditable.",
           "good": "The gate is deterministic and writes an audit line per finding."
+        },
+        {
+          "bad": "Simple. Powerful. Yours.",
+          "good": "The CLI has four commands and runs offline."
+        },
+        {
+          "bad": "One binary. Zero dependencies.",
+          "good": "The release is a single static binary."
         }
       ],
-      "fix": "Rejoin the fragments into one or two sentences.",
+      "fix": "Rejoin the fragments, and replace each adjective with the fact that supports it. Drop any fragment with no fact behind it.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -246,7 +281,9 @@
     {
       "id": "tricolon-abuse-core",
       "name": "Cut a three-item list to the items that carry load",
-      "message": "tricolon: {match} -- cut to the one or two that carry load; break the symmetry",
+      "message": "tricolon: {match} -- three adjectives chosen for rhythm, none backed. Keep the one that matters and show it",
+      "what": "Flags three evaluative adjectives in a row.",
+      "why": "Three adjectives in a row are chosen for rhythm. The reader can't tell which claim carries weight, and none comes with evidence.",
       "severity": "warning",
       "scope": "sentence",
       "match": {
@@ -256,21 +293,19 @@
       },
       "examples": [
         {
-          "bad": "fast, reliable, and secure",
+          "bad": "The system is fast, reliable, and battle-tested.",
           "good": "The gate reports every finding with a line number."
         },
         {
-          "bad": "The system is fast, reliable, and battle-tested.",
-          "good": "The gate reports every finding with a line number.",
-          "note": "The last item may be hyphenated or multiword so a rhetorical \"battle-tested\" or \"easy to follow\" still fires."
+          "bad": "The guide is clear, concise, and easy to follow.",
+          "good": "The guide has one page per task."
         },
         {
-          "bad": "The guide is clear, concise, and easy to follow.",
-          "good": "The release covers planning, implementation, and testing.",
-          "note": "A three-item enumeration of nouns or verbs (\"create, update, and delete\"; \"dates, times, and timezones\") names distinct things and does not fire. Only a triad that opens with two evaluative adjectives does."
+          "bad": "A secure, scalable, and modern API.",
+          "good": "The API requires mutual TLS and serves 2,000 requests a second per node."
         }
       ],
-      "fix": "Keep the one or two items that carry load and break the symmetry.",
+      "fix": "Keep the claim that carries the load, and give its evidence. Two items or four are as fine as one, if each has substance. Write it the way that fits. Don't copy one shape.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -282,7 +317,9 @@
     {
       "id": "tricolon-abuse-remainder",
       "name": "Judge whether parallel bullets carry distinct substance",
-      "message": "parallel symmetry: keep only the items with distinct substance",
+      "message": "parallel symmetry: {match} -- the items repeat one point. Keep the items with distinct substance, or merge them into prose",
+      "what": "Checks for parallel items or bullets that repeat one point.",
+      "why": "Bullets chosen for symmetry each carry next to nothing. The reader scans a list and finds one point said once per item.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -292,10 +329,18 @@
       "examples": [
         {
           "bad": "- **Speed:** it is fast.\n- **Safety:** it is safe.\n- **Scale:** it scales.",
-          "good": "The gate reads 488 files in 0.4 s and refuses an unresolvable style."
+          "good": "The gate reads 488 files in 0.4 s and refuses a style it can't resolve."
+        },
+        {
+          "bad": "- Setup is quick.\n- Setup takes minutes.\n- Setup is fast.",
+          "good": "Setup is one command."
+        },
+        {
+          "bad": "Benefits: clarity, consistency, quality.",
+          "good": "Every finding names the rule and the line."
         }
       ],
-      "fix": "Merge into prose, or keep only the items with distinct substance.",
+      "fix": "Keep only the items that say something different. If one or two remain, prose may serve better than a list.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -307,7 +352,9 @@
     {
       "id": "false-suspense-frames",
       "name": "Delete the drumroll",
-      "message": "false suspense: {match} -- delete the drumroll; state the point",
+      "message": "false suspense: {match} -- the drumroll delays the point. Delete it and state the point",
+      "what": "Flags a drumroll phrase before a point.",
+      "why": "A drumroll such as \"Here's the thing:\" delays the point and adds nothing to it. The phrases change with each model generation, but the move stays a tell.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -329,9 +376,17 @@
         {
           "bad": "Here's the thing: the loader reads the lockfile.",
           "good": "The loader reads the lockfile."
+        },
+        {
+          "bad": "Here's the catch: it only works offline.",
+          "good": "It works only offline."
+        },
+        {
+          "bad": "And here's why: the cache is cold.",
+          "good": "The cache is cold."
         }
       ],
-      "fix": "Delete the phrase and state the point.",
+      "fix": "Delete the phrase and open on the point.",
       "ai_signal": "weak",
       "ai_signal_source": "measured",
       "citation": {
@@ -343,7 +398,9 @@
     {
       "id": "false-suspense-remainder",
       "name": "Judge whether a transition withholds the point",
-      "message": "false suspense: delete the drumroll; state the point",
+      "message": "false suspense: {match} -- the reader waits for a point you already have. Open on the point",
+      "what": "Checks for a transition that announces a point without giving any of it.",
+      "why": "A transition that announces a coming revelation makes the reader wait for a point the writer already has.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -354,6 +411,14 @@
         {
           "bad": "What follows is the part that changes how you read the rest of this page.",
           "good": "The gate exits 1 when the score falls below 80."
+        },
+        {
+          "bad": "Now for the part that surprised us.",
+          "good": "The cache miss rate doubled after the upgrade."
+        },
+        {
+          "bad": "This is where things get tricky.",
+          "good": "Two workers can claim the same job when the lease expires mid-run."
         }
       ],
       "fix": "Delete the transition and open on the point.",
@@ -368,7 +433,9 @@
     {
       "id": "fragment-question-pivot",
       "name": "Replace a question-answer fragment pair with a declarative",
-      "message": "fragment-question pivot: {match} -- one declarative sentence",
+      "message": "fragment-question pivot: {match} -- drama in place of the result. State the result",
+      "what": "Flags a one-line question answered by a fragment.",
+      "why": "A question fragment followed by a one-word answer performs drama, and gives a verdict where the reader needs the result.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -380,9 +447,17 @@
         {
           "bad": "The result? Devastating.",
           "good": "The migration dropped two rows."
+        },
+        {
+          "bad": "The fix? One line.",
+          "good": "A one-line change to the timeout fixes it."
+        },
+        {
+          "bad": "Why? Speed.",
+          "good": "The cache avoids a network round trip."
         }
       ],
-      "fix": "Write one declarative sentence.",
+      "fix": "Write the result as a statement. A question a reader would really ask, in an FAQ, stays.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -394,7 +469,9 @@
     {
       "id": "rhetorical-question-transition",
       "name": "Answer directly instead of asking",
-      "message": "rhetorical question: {match} -- answer directly; delete the question",
+      "message": "rhetorical question: {match} -- the reader waits for an answer you have. State it",
+      "what": "Flags a rhetorical question used as a transition.",
+      "why": "A rhetorical question on its own line makes the reader wait for an answer the writer already has.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -406,9 +483,18 @@
         {
           "bad": "So why does this matter?",
           "good": "A false status claim ships a document that lies."
+        },
+        {
+          "bad": "What does this mean for you?",
+          "good": "Upgrade the client before 1 June."
+        },
+        {
+          "bad": "How does it work?",
+          "good": "The scheduler reads the queue every second.",
+          "note": "As a transition in running text."
         }
       ],
-      "fix": "Delete the question and state the answer.",
+      "fix": "Delete the question and state the answer. A heading that is a real reader question can stay in an FAQ.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -420,7 +506,9 @@
     {
       "id": "meta-narration-frames",
       "name": "Delete the navigation announcement",
-      "message": "meta-narration: {match} -- delete it; navigation is the TOC's job",
+      "message": "meta-narration: {match} -- delete it. Navigation is the table of contents' job",
+      "what": "Flags a sentence that narrates the document's own route.",
+      "why": "A sentence about the document's route spends the reader's attention on navigation that the table of contents already gives.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -443,9 +531,49 @@
         {
           "bad": "In this guide, we'll explore the loader.",
           "good": "The loader resolves every path in the manifest."
+        },
+        {
+          "bad": "Let's dive into the config file.",
+          "good": "The config file has three sections: lint, terms and plugins."
+        },
+        {
+          "bad": "Let's unpack what the score means.",
+          "good": "The score is the share of words with no finding, from 0 to 100."
+        },
+        {
+          "bad": "Let's take a look at the exit codes.",
+          "good": "Exit 0 means pass, 1 means findings over the threshold, and 2 means the run was incomplete."
+        },
+        {
+          "bad": "Buckle up: the migration has six steps.",
+          "good": "The migration has six steps and takes about ten minutes."
+        },
+        {
+          "bad": "We'll walk through each flag below.",
+          "note": "Delete the sentence. The flag table follows."
+        },
+        {
+          "bad": "Let's dive into the config file.",
+          "good": "The config file has three sections: lint, terms and plugins."
+        },
+        {
+          "bad": "Let's unpack what the score means.",
+          "good": "The score is the share of words with no finding, from 0 to 100."
+        },
+        {
+          "bad": "Let's take a look at the exit codes.",
+          "good": "Exit 0 means pass, 1 means findings over the threshold, and 2 means the run was incomplete."
+        },
+        {
+          "bad": "Buckle up: the migration has six steps.",
+          "good": "The migration has six steps and takes about ten minutes."
+        },
+        {
+          "bad": "We'll walk through each flag below.",
+          "note": "Delete the sentence. The flag table follows."
         }
       ],
-      "fix": "Delete the sentence; the table of contents carries navigation.",
+      "fix": "Delete the sentence. The table of contents carries navigation.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -457,7 +585,9 @@
     {
       "id": "meta-narration-remainder",
       "name": "Judge whether a sentence spends itself on navigation",
-      "message": "meta-narration: delete it; navigation is the TOC's job",
+      "message": "meta-narration: delete it. Navigation is the table of contents' job",
+      "what": "Checks for navigation sentences that the list of ai-tells-structure.meta-narration-frames misses.",
+      "why": "The same as ai-tells-structure.meta-narration-frames. Navigation in the body repeats what the table of contents gives.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -478,7 +608,7 @@
           "bad": "We will explore the implementation journey in a later section."
         }
       ],
-      "fix": "Delete the navigation sentence; retain the fact, constraint, or purpose it was masking.",
+      "fix": "Delete the navigation sentence. Retain the fact, constraint, or purpose it was masking.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -489,7 +619,9 @@
     {
       "id": "heading-echo",
       "name": "Start with the first new fact after a heading",
-      "message": "heading echo: start with the first new fact",
+      "message": "heading echo: {match} -- the first line repeats the heading. Open on the first new fact",
+      "what": "Checks for a first sentence that restates its heading.",
+      "why": "A first sentence that restates the heading spends the reader's first line on something they just read.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -498,16 +630,16 @@
       },
       "examples": [
         {
-          "bad": "## Install the plugin\n\nThis section covers installing the plugin.",
-          "good": "## Install the plugin\n\nRun apm install slopvac."
+          "bad": "## Install the plugin\" then \"This section covers installing the plugin.",
+          "good": "## Install the plugin\" then \"Run `slopvac plugins add` with the plugin's name."
         },
         {
-          "bad": "## Authentication\n\nAuthentication covers access control.",
-          "good": "## Authentication\n\nEvery request sends a bearer token."
+          "bad": "## Authentication\" then \"Authentication covers access control.",
+          "good": "## Authentication\" then \"Every request sends a bearer token."
         },
         {
-          "bad": "Deployment\n\nDeployment is the act of releasing software.",
-          "good": "Deployment\n\nThe pipeline signs the image before publishing it."
+          "bad": "## Limits\" then \"There are limits on usage.",
+          "good": "## Limits\" then \"Each tenant can make 100 requests a minute."
         }
       ],
       "fix": "Delete the restatement and open on the first new fact.",

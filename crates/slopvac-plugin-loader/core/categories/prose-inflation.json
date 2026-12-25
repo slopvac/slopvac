@@ -465,7 +465,9 @@
     {
       "id": "borderline-hype",
       "name": "Back the claim with a number or example",
-      "message": "borderline hype: {match} -- keep it only if a number or example backs it",
+      "message": "borderline hype: {match} -- it states a feeling and no fact. Keep it only if a number or example backs it",
+      "what": "Flags a word that tells the reader how easy or obvious something is.",
+      "why": "\"obviously\" and \"easy\" tell the reader how to feel and give no fact. A reader who found it hard is told that they're the problem.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -483,6 +485,14 @@
         {
           "bad": "Obviously, the flag is easy to use.",
           "good": "The flag takes one argument, a glob."
+        },
+        {
+          "bad": "Setup is straightforward.",
+          "good": "Setup is one command."
+        },
+        {
+          "bad": "Clearly, the cache helps.",
+          "good": "The cache halves the median response time."
         }
       ],
       "fix": "Delete the word, or add the number or example that justifies it.",

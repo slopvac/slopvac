@@ -225,7 +225,7 @@ CATEGORY_DESCRIPTION_OVERRIDES = {
 FIX_OVERRIDES = {
     "ai-tells-structure.contrastive-appositive": (
         "Delete the negated half unless it records a limit the reader needs.",
-        "Rewrite the sentence the way that fits it; these show the range, so don't copy one shape. Make the exclusion clear in A where that states the boundary accurately (\"The parser accepts only JSON.\"). Fold the limit into A as a scope (\"reads only the frontmatter\") or a hand-off (\"reads the frontmatter and leaves the body to the extractor\"). Name the mechanism that holds the boundary (\"the schema rejects YAML input\"). When the negated half adds nothing the reader needs, delete it.",
+        "If a reader would assume the negated thing, state the limit as its own sentence. Otherwise, delete it.",
     ),
     "ai-tells-structure.negative-guarantee-core": (
         "State what the component does. Where the limit matters, name what enforces it (a hook, test, gate, lock, or permission); otherwise delete the sentence. In agent guidance, write the limit as a directive. Review modal and passive guarantees with prose-discipline.negative-guarantee-remainder.",
@@ -502,6 +502,58 @@ FIX_OVERRIDES = {
     "prose-inflation.apologizing": (
         "Answer the question, or delete the passage that raises it.",
         "Answer the question, say where the answer lives, or delete the passage that raises it.",
+    ),
+    "prose-promotion.strategy-buzzwords": (
+        "Name the loop or the barrier, and what makes it hold.",
+        "Name the loop or the barrier and what makes it hold.",
+    ),
+    "prose-promotion.promotional-verbs": (
+        "Use the plain verb: \"showcase\" is \"show\", \"harness\" is \"use\", \"embark on\" is \"start\", \"foster\" is \"encourage\" or \"cause\".",
+        "Use the plain verb: \"showcase\" is \"show\", \"embark on\" is \"start\", \"foster\" is \"encourage\" or \"cause\", and \"spearhead\" is \"lead\".",
+    ),
+    "ai-tells-structure.contrastive-inversion-remainder": (
+        None,
+        "Decide whether a reader would assume the alternative. If so, state it as its own sentence, a limit with its reason. If not, delete it and state what the thing is or does.",
+    ),
+    "ai-tells-structure.definitional-negation-pair": (
+        "Keep the sentence that says what the thing is; delete the one that says what it is not, unless the negated half states an independent fact a reader would otherwise assume.",
+        "Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states an independent fact a reader would otherwise assume.",
+    ),
+    "ai-tells-structure.staccato-negative-parallel-frames": (
+        "Write one declarative sentence naming what the thing is.",
+        "Write the fact the fragments point at as one complete sentence.",
+    ),
+    "ai-tells-structure.staccato-negative-parallel-remainder": (
+        "Rejoin the fragments into one or two sentences.",
+        "Rejoin the fragments, and replace each adjective with the fact that supports it. Drop any fragment with no fact behind it.",
+    ),
+    "ai-tells-structure.tricolon-abuse-core": (
+        "Keep the one or two items that carry load and break the symmetry.",
+        "Keep the claim that carries the load, and give its evidence. Two items or four are as fine as one, if each has substance. Write it the way that fits. Don't copy one shape.",
+    ),
+    "ai-tells-structure.tricolon-abuse-remainder": (
+        "Merge into prose, or keep only the items with distinct substance.",
+        "Keep only the items that say something different. If one or two remain, prose may serve better than a list.",
+    ),
+    "ai-tells-structure.false-suspense-frames": (
+        "Delete the phrase and state the point.",
+        "Delete the phrase and open on the point.",
+    ),
+    "ai-tells-structure.fragment-question-pivot": (
+        "Write one declarative sentence.",
+        "Write the result as a statement. A question a reader would really ask, in an FAQ, stays.",
+    ),
+    "ai-tells-structure.rhetorical-question-transition": (
+        "Delete the question and state the answer.",
+        "Delete the question and state the answer. A heading that is a real reader question can stay in an FAQ.",
+    ),
+    "ai-tells-structure.meta-narration-frames": (
+        "Delete the sentence; the table of contents carries navigation.",
+        "Delete the sentence. The table of contents carries navigation.",
+    ),
+    "ai-tells-structure.meta-narration-remainder": (
+        "Delete the navigation sentence; retain the fact, constraint, or purpose it was masking.",
+        "Delete the navigation sentence. Retain the fact, constraint, or purpose it was masking.",
     ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;

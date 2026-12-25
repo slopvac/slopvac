@@ -106,13 +106,39 @@
     }
   },
   "ai-tells-structure.contrastive-appositive": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x finding and citation say why the rule fired (owner 2026-12-24).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x finding and citation say why the rule fired (owner 2026-12-24). The owner's rule review (2026-12-24, rule 87) sets the rule text.",
     "source_note_sha256": "7ee6487df569fa6a2b382b6a982869c8df0a7126f3111b6620eec7fb954447af",
     "note": "The tell: the sentence defines its subject by what it is not (\"A, not B\"), which pads the claim and reads as generated prose. The rewrite varies with the sentence: an A that states the exclusion itself where that keeps the same boundary (\"reads JSON and rejects YAML input\"; \"accepts only JSON\" only if nothing else is accepted), a limit folded into A as a scope or condition, or the mechanism that enforces the boundary. Appositive half of the former contrastive-inversion-frames rule. On 92 public docs the former rule fired five times, all on this form, and none was slop: each stated a real scope or limit. The rule therefore reports a warning, and only at the strict tier. It skips a sentence that the requirement tagger tags, and a negation whose term one of the two sentences before already names (negated-antecedent). The pattern also skips a negated clause with a requirement word (need, needs, require, requires, required, must, should) or inline code that starts after at most 60 characters of the negated clause. The requirement words stay in the pattern because the requirement tagger does not tag need, needs or should, and because 2.x applies no context skips, so the pattern keeps both engines alike. A bounded lookbehind starts the match at the subject, because Vale accepts `\\K` but never fires it. The lookbehind allows 1 to 200 spaces or tabs after the sentence end; a subject after 201 or more finds no start, so the rule stays silent there. The detectors do not cover inline code either: the projection masks inline code, so the requirement tagger cannot see a backticked literal in Markdown, and code-span holds only when the whole match is inside the code span. On the committed eval corpus (351,455 human words, 24,680 stated-LLM words) the rule fires twice on human text (0.0006 per 100 words) and never on LLM text, with or without these skips, and both findings are false positives. At the human rate the LLM side would show 0.14 findings, so its zero cannot tell the two sides apart.",
     "fields": {
       "message": {
         "source_sha256": "1d5a51de8f5c99ff25f1248db966c9c704129fab3eabc6bf8f039df5fda35010",
-        "value": "appositive contrast: {match} -- defining a thing by what it is not (\"A, not B\") pads the claim and reads as generated prose; make the exclusion clear in A where that states the boundary accurately (\"reads JSON and rejects YAML input\"; \"accepts only JSON\" only if nothing else is accepted), or fold the limit into A as a scope or condition"
+        "value": "appositive contrast: {match} -- a negation nobody needed costs attention. Keep it only if it limits what the reader can do"
+      },
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a statement followed by a negation of an alternative."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The negated half is often a real scope limit, and then it helps. When it names something nobody would assume, it spends the reader's attention on an alternative that never existed."
+      },
+      "examples": {
+        "source_sha256": "ae34fd01bba3360544d44bce79caf070eab2df8e53808b775302bae119fd4ba3",
+        "value": [
+          {
+            "bad": "The Harness Measures, It Does Not Judge",
+            "good": "The harness measures."
+          },
+          {
+            "bad": "The parser reads JSON, it does not read YAML.",
+            "good": "The parser reads JSON. It doesn't read YAML files.",
+            "note": "Keep the limit as its own sentence only if readers would expect YAML support."
+          },
+          {
+            "bad": "The client supports HTTP, it does not support FTP.",
+            "good": "The client supports HTTP."
+          }
+        ]
       }
     }
   },
@@ -540,9 +566,44 @@
     }
   },
   "ai-tells-structure.contrastive-inversion-frames": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also catches a sentence that opens on the negation: \"Not A, but B\" (owner 2026-12-24, slopvac-sc49.4) when A is more than one word, and \"Not a A, a B\" or the two-fragment \"Not a A. A B.\" when both sides take the same determiner and the second is a noun phrase of one or two words. A bare word before the comma, the but or the period is left out, because it reads like a status and an instruction (\"Not found, retrying.\", \"Not found, but the cache has a copy.\", \"Not loaded. Retry.\"; PR #1720 review).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also catches a sentence that opens on the negation: \"Not A, but B\" (owner 2026-12-24, slopvac-sc49.4) when A is more than one word, and \"Not a A, a B\" or the two-fragment \"Not a A. A B.\" when both sides take the same determiner and the second is a noun phrase of one or two words. A bare word before the comma, the but or the period is left out, because it reads like a status and an instruction (\"Not found, retrying.\", \"Not found, but the cache has a copy.\", \"Not loaded. Retry.\"; PR #1720 review). The owner's rule review (2026-12-24, rule 86) sets the rule text.",
     "source_pattern_sha256": "75d1ca306a7f8803fd9222a797f9934e1f7f71641355c0c2b48d4967b5d37a7c",
-    "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:(?![\\w'-]+,)[^,;.!?\\n]{1,60},\\s+but\\b|(?:a|an)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+(?:a|an)|\\.\\s+(?-i:A|An))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?])|the\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+the|\\.\\s+(?-i:The))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?]))"
+    "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:(?![\\w'-]+,)[^,;.!?\\n]{1,60},\\s+but\\b|(?:a|an)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+(?:a|an)|\\.\\s+(?-i:A|An))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?])|the\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+the|\\.\\s+(?-i:The))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?]))",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence that denies a claim nobody made in order to state its real one."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The negated half answers a claim nobody made, so the reader reads a strawman before the fact."
+      },
+      "message": {
+        "source_sha256": "1d1f327711e4ec2cc94c2276aa5e969ceae16aaf68cfc9ac944d15076cbfab10",
+        "value": "contrastive inversion: {match} -- state what the thing is. Cut the strawman"
+      },
+      "examples": {
+        "source_sha256": "d8d0cc383b313b6509a35ab3a019f5a725b7316fbb39204ad394f1984af03056",
+        "value": [
+          {
+            "bad": "It's not a linter, it's a review partner.",
+            "good": "The linter reports 61 rules and scores the document."
+          },
+          {
+            "bad": "It's less about speed and more about determinism.",
+            "good": "The gate produces the same findings on every run."
+          },
+          {
+            "bad": "It's not a rewrite, it's a port.",
+            "good": "The port keeps the public API and replaces the internals."
+          },
+          {
+            "bad": "It's not a rewrite, it's a port.",
+            "good": "The port keeps the public API and replaces the internals."
+          }
+        ]
+      }
+    }
   },
   "orwell.stale-figure": {
     "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
@@ -597,7 +658,7 @@
     }
   },
   "prose-promotion.promotional-verbs": {
-    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6).",
+    "why": "3.x only: the 2.x YAML is frozen; a token matches only the form it lists, so the 3.x list adds the inflected forms of its verb phrases and the plurals of its countable nouns (slopvac-sc49.6). The owner's rule review (2026-12-24, rule 85) sets the rule text.",
     "match_fields": {
       "tokens": {
         "source_sha256": "88509ade723e5c683ff0a22b766d20a6c1fb7f2c869688838336580d963029e0",
@@ -619,6 +680,20 @@
           "fostered",
           "spearheaded"
         ]
+      }
+    },
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a verb that dresses a plain action as marketing."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"showcase\", \"spearhead\" and \"embark on\" dress a plain action as an event. The page reads as marketing, and the action gets vaguer."
+      },
+      "message": {
+        "source_sha256": "44718b544ad117e6048d408c00dbb4d89660f15031838de291556482900fda8f",
+        "value": "promotional verb: {match} -- it dresses a plain action as marketing. Use the direct verb"
       }
     }
   },
@@ -3342,6 +3417,629 @@
           {
             "bad": "This is beyond the scope of this note.",
             "note": "Delete the sentence, if the note never needed the topic."
+          }
+        ]
+      }
+    }
+  },
+  "prose-inflation.borderline-hype": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 81) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a word that tells the reader how easy or obvious something is."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"obviously\" and \"easy\" tell the reader how to feel and give no fact. A reader who found it hard is told that they're the problem."
+      },
+      "message": {
+        "source_sha256": "06c52a5ae3ba527838a6efa0033dc2370cd3a740ae040b9609ab999e0f3b0999",
+        "value": "borderline hype: {match} -- it states a feeling and no fact. Keep it only if a number or example backs it"
+      },
+      "examples": {
+        "source_sha256": "16fd001e0de14c69ff8375cb2912943d695d8c38b6a624557b650f5c29b89031",
+        "value": [
+          {
+            "bad": "Obviously, the flag is easy to use.",
+            "good": "The flag takes one argument, a glob."
+          },
+          {
+            "bad": "Setup is straightforward.",
+            "good": "Setup is one command."
+          },
+          {
+            "bad": "Clearly, the cache helps.",
+            "good": "The cache halves the median response time."
+          }
+        ]
+      }
+    }
+  },
+  "prose-promotion.promotional-puffery": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 82) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags praise the reader can't check."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Phrases like \"emerged as a hub\" or \"lasting impact\" sell the subject. A documentation reader wants a fact they can check, and praise they can't check costs the page their trust."
+      },
+      "message": {
+        "source_sha256": "8454a6cb38a0795b846ea8fc4328717b5c8641985d444bd393e9b5027470556a",
+        "value": "puffery: {match} -- praise the reader can't check costs trust. Replace it with the fact that would justify it"
+      },
+      "examples": {
+        "source_sha256": "27535a5f86bae4bb0ec9ff68f40d766994ef6ab235cbe2643def055467df3685",
+        "value": [
+          {
+            "bad": "The library has emerged as a hub for astronomy tooling.",
+            "good": "Four astronomy tools depend on the library."
+          },
+          {
+            "bad": "The rewrite left a lasting impact on latency.",
+            "good": "The rewrite removed two of the three database calls on each request."
+          },
+          {
+            "bad": "The city is renowned for its harbour.",
+            "good": "The city has the country's largest harbour."
+          }
+        ]
+      }
+    }
+  },
+  "prose-promotion.strategy-buzzwords": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 83) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a strategy buzzword that names an advantage without its mechanism."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "\"moat\" and \"flywheel\" name a strategy without saying how it works, so the reader can't test whether the loop or the barrier holds."
+      },
+      "message": {
+        "source_sha256": "101e170d4280cf9ce7ea0f3dd9117afb3c110c9f8b0f5c439d668f83e1c360c7",
+        "value": "strategy buzzword: {match} -- it names a strategy with no mechanism. Describe the loop or the barrier, and what keeps it in place"
+      },
+      "examples": {
+        "source_sha256": "dd12abd17ebf3e969b5a0155bacc9dd3bf9b69a12ff4b21753f12b0d2078a586",
+        "value": [
+          {
+            "bad": "Caching builds a data moat.",
+            "good": "The cache holds 8 TB that no competitor can rebuild without the sensor feed."
+          },
+          {
+            "bad": "Adoption creates a growth flywheel.",
+            "good": "Each new user adds a review, which raises the search ranking, which brings more users."
+          },
+          {
+            "bad": "Partner integrations widen our moat.",
+            "good": "Each partner integration is a contract a rival must also sign."
+          }
+        ]
+      }
+    }
+  },
+  "prose-promotion.promotional-adjective-noun": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 84) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a promotional adjective before a noun."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "An adjective like \"intricate\" or \"pivotal\" claims a quality the reader can't measure."
+      },
+      "message": {
+        "source_sha256": "8ece6c73602a54bb77e66b3e73ceb40a1d65767dc269e8f5dca99684bd5be090",
+        "value": "promotional adjective: {match} -- a quality the reader can't measure. Delete it, or state the measurement"
+      },
+      "examples": {
+        "source_sha256": "39c6055875b393b6c075bba1d966e441816350d7f9de7703ed899938cb7153b2",
+        "value": [
+          {
+            "bad": "An intricate dependency graph.",
+            "good": "A dependency graph with 340 edges."
+          },
+          {
+            "bad": "This is a pivotal release.",
+            "good": "Release 3.2 removes the last Python 3.9 dependency."
+          },
+          {
+            "bad": "An innovative caching layer.",
+            "good": "A caching layer that serves reads from the edge node nearest the user."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.contrastive-inversion-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 88) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a contrast against an alternative nobody proposed."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A contrast with an alternative nobody proposed delays the statement of what the thing is, and it asks the reader to hold a position they never had."
+      },
+      "message": {
+        "source_sha256": "282fe0e77e21cb48067507be16c116ded2b3ad2ebbbf69a629852842b040b9ec",
+        "value": "contrastive inversion: {match} -- the reader holds a strawman before the fact. State what the thing is, and keep a negation only for a real alternative"
+      },
+      "examples": {
+        "source_sha256": "c09c77ca0673bddf244a1362c5a2a2ff683a933c05d34e2ed582fff2c4c6fef7",
+        "value": [
+          {
+            "bad": "Where other gates check words, this one reads the shape of the argument.",
+            "good": "The gate scores paragraph symmetry and passive density."
+          },
+          {
+            "bad": "It's less about speed and more about determinism.",
+            "good": "The gate is deterministic."
+          },
+          {
+            "bad": "The parser reads JSON, not YAML.",
+            "good": "The parser reads JSON. It doesn't read YAML files.",
+            "note": "When readers expect YAML support."
+          },
+          {
+            "bad": "Choose SHA-256, not MD5.",
+            "good": "Choose SHA-256. MD5 is broken for signatures."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.definitional-negation-pair": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 89) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a definition split into an \"is\" sentence and an \"is not\" sentence."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The sentence that says what the thing isn't invents an opposing view, and the reader must discard it to keep the real fact."
+      },
+      "message": {
+        "source_sha256": "5bb7215d7e32480f1ce501b2c8bff889035ef6ba2fda20808fbbde9c95ba0499",
+        "value": "definitional contrast across sentences: {match} -- state what the thing is once. Cut the invented alternative."
+      },
+      "examples": {
+        "source_sha256": "4fbcb8cdf46485dd79b54cd9a788a3da0e7d787d8a233aec2bf8d1dc23981afe",
+        "value": [
+          {
+            "bad": "Testing is not a phase. It is a habit.",
+            "good": "Run the tests on every push."
+          },
+          {
+            "bad": "The monorepo is a coordination boundary. It is not a requirement to combine services into one deployment.",
+            "good": "The monorepo holds the four services. Each still deploys on its own."
+          },
+          {
+            "bad": "This isn't about speed. It's about correctness.",
+            "good": "The gate rejects malformed input before it reaches the parser."
+          },
+          {
+            "bad": "The question is not whether the cache is sophisticated. It is whether freshness justifies the cost.",
+            "good": "Freshness decides the design. The cache is invalidated on every catalog event."
+          },
+          {
+            "bad": "The plugin is not loaded at all; it is replaced, not merged.",
+            "good": "The project plugin replaces the user plugin of the same name."
+          },
+          {
+            "bad": "Not because it is fast, but because it is deterministic.",
+            "good": "It is deterministic, so repeated runs produce the same result."
+          },
+          {
+            "bad": "Documentation is not an afterthought. It is a feature.",
+            "good": "The docs build runs in the same pipeline as the code."
+          },
+          {
+            "good": "The limit is 100 requests per minute. It is not configurable.",
+            "bad": "The limit is a ceiling. It is not a target to aim for."
+          },
+          {
+            "good": "The lock is a lease. It is not a mutex.",
+            "bad": "Security is not a checkbox. It is a process."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.staccato-negative-parallel-frames": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 90) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a run of short \"Not X.\" or \"No X.\" fragments."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A run of negated fragments is a cadence generated prose reaches for, and the reader has to assemble one fact from the pieces."
+      },
+      "message": {
+        "source_sha256": "10d1ca479c40283ac66dc24f190c6b8c60212d89ff842ffb7a4d470216749909",
+        "value": "staccato negative parallel: {match} -- the reader must assemble the fact from fragments. State it in one plain sentence"
+      },
+      "examples": {
+        "source_sha256": "17b70b1941264ae822c330065d637bc234369913e2dc3ef9bb698a5168752322",
+        "value": [
+          {
+            "bad": "Not a bug. Not a feature. A design flaw.",
+            "good": "The loader drops the last row, which is a design flaw."
+          },
+          {
+            "bad": "No config. No setup. No waiting.",
+            "good": "The tool runs with its defaults on first launch."
+          },
+          {
+            "bad": "Not slow. Not fast. Predictable.",
+            "good": "Each run takes 40 to 45 seconds."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.staccato-negative-parallel-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 91) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a run of short fragments that builds rhythm instead of stating facts."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Short fragments in a row read as a slogan and give the reader adjectives in place of facts."
+      },
+      "message": {
+        "source_sha256": "206a6503591ec701ec7326f61c608f87b560508a14a3b5f9e3d7e716a114aae9",
+        "value": "fragment cadence: {match} -- adjectives in place of facts. Rejoin the fragments around the fact that backs them"
+      },
+      "examples": {
+        "source_sha256": "8c44de05d51233d2e02d714beccdfdc25e0c676000f17a60e101718fddf86735",
+        "value": [
+          {
+            "bad": "Fast. Deterministic. Auditable.",
+            "good": "The gate is deterministic and writes an audit line per finding."
+          },
+          {
+            "bad": "Simple. Powerful. Yours.",
+            "good": "The CLI has four commands and runs offline."
+          },
+          {
+            "bad": "One binary. Zero dependencies.",
+            "good": "The release is a single static binary."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.tricolon-abuse-core": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 92) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags three evaluative adjectives in a row."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Three adjectives in a row are chosen for rhythm. The reader can't tell which claim carries weight, and none comes with evidence."
+      },
+      "message": {
+        "source_sha256": "e017eec76e968687dd31aa9a521b0b37d77d6881193b64f0016e5989fbbfed9b",
+        "value": "tricolon: {match} -- three adjectives chosen for rhythm, none backed. Keep the one that matters and show it"
+      },
+      "examples": {
+        "source_sha256": "6a98c604eb8a413c34af98f3003ec1b443b24182ae298983e596d96f9909fbda",
+        "value": [
+          {
+            "bad": "The system is fast, reliable, and battle-tested.",
+            "good": "The gate reports every finding with a line number."
+          },
+          {
+            "bad": "The guide is clear, concise, and easy to follow.",
+            "good": "The guide has one page per task."
+          },
+          {
+            "bad": "A secure, scalable, and modern API.",
+            "good": "The API requires mutual TLS and serves 2,000 requests a second per node."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.tricolon-abuse-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 93) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for parallel items or bullets that repeat one point."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Bullets chosen for symmetry each carry next to nothing. The reader scans a list and finds one point said once per item."
+      },
+      "message": {
+        "source_sha256": "f02060ed97e2230d01fca6415ac7b878bc175ad7a23f1cc2765665cb3a759010",
+        "value": "parallel symmetry: {match} -- the items repeat one point. Keep the items with distinct substance, or merge them into prose"
+      },
+      "examples": {
+        "source_sha256": "82b16282b3e69eb6aa38eb3f3b191079f5a59e961acb42b3750224168e9f1e49",
+        "value": [
+          {
+            "bad": "- **Speed:** it is fast.\n- **Safety:** it is safe.\n- **Scale:** it scales.",
+            "good": "The gate reads 488 files in 0.4 s and refuses a style it can't resolve."
+          },
+          {
+            "bad": "- Setup is quick.\n- Setup takes minutes.\n- Setup is fast.",
+            "good": "Setup is one command."
+          },
+          {
+            "bad": "Benefits: clarity, consistency, quality.",
+            "good": "Every finding names the rule and the line."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.false-suspense-frames": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 94) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a drumroll phrase before a point."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A drumroll such as \"Here's the thing:\" delays the point and adds nothing to it. The phrases change with each model generation, but the move stays a tell."
+      },
+      "message": {
+        "source_sha256": "f1253eeb9652ce70210c5f9c472562dd002bee0aefe1236983bb56acbf897fc8",
+        "value": "false suspense: {match} -- the drumroll delays the point. Delete it and state the point"
+      },
+      "examples": {
+        "source_sha256": "175ebbcc7ab299f9fa4bbfd03ccfbafde7c38766950f7e5d796b79ab6cb3afbf",
+        "value": [
+          {
+            "bad": "Here's the thing: the loader reads the lockfile.",
+            "good": "The loader reads the lockfile."
+          },
+          {
+            "bad": "Here's the catch: it only works offline.",
+            "good": "It works only offline."
+          },
+          {
+            "bad": "And here's why: the cache is cold.",
+            "good": "The cache is cold."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.false-suspense-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 95) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a transition that announces a point without giving any of it."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A transition that announces a coming revelation makes the reader wait for a point the writer already has."
+      },
+      "message": {
+        "source_sha256": "2b9cb9ce772d426e67deb72d4f0386d1ecc93976db18875b6f56954b3166d5a9",
+        "value": "false suspense: {match} -- the reader waits for a point you already have. Open on the point"
+      },
+      "examples": {
+        "source_sha256": "2bc5e04b887b47f1db2a3ebfe291348a4f576a17326394c90b6e8855149f73f1",
+        "value": [
+          {
+            "bad": "What follows is the part that changes how you read the rest of this page.",
+            "good": "The gate exits 1 when the score falls below 80."
+          },
+          {
+            "bad": "Now for the part that surprised us.",
+            "good": "The cache miss rate doubled after the upgrade."
+          },
+          {
+            "bad": "This is where things get tricky.",
+            "good": "Two workers can claim the same job when the lease expires mid-run."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.fragment-question-pivot": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 96) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a one-line question answered by a fragment."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A question fragment followed by a one-word answer performs drama, and gives a verdict where the reader needs the result."
+      },
+      "message": {
+        "source_sha256": "1be6689c5d95685add69680e423d561e5322699d7f3ba802253a91d4f9d46bcd",
+        "value": "fragment-question pivot: {match} -- drama in place of the result. State the result"
+      },
+      "examples": {
+        "source_sha256": "4d54c1ae6c05519957aef1f254a4db6a15f566ddc58639da8b0338e4040b4e19",
+        "value": [
+          {
+            "bad": "The result? Devastating.",
+            "good": "The migration dropped two rows."
+          },
+          {
+            "bad": "The fix? One line.",
+            "good": "A one-line change to the timeout fixes it."
+          },
+          {
+            "bad": "Why? Speed.",
+            "good": "The cache avoids a network round trip."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.rhetorical-question-transition": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 97) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a rhetorical question used as a transition."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A rhetorical question on its own line makes the reader wait for an answer the writer already has."
+      },
+      "message": {
+        "source_sha256": "482885453edca9d335beb2713be360c774af87450fad0f43787132e56f76344b",
+        "value": "rhetorical question: {match} -- the reader waits for an answer you have. State it"
+      },
+      "examples": {
+        "source_sha256": "32326f9c719c9b499ba9d57bdbeea2b52cc78c874b579d03d1b028e4e77066f8",
+        "value": [
+          {
+            "bad": "So why does this matter?",
+            "good": "A false status claim ships a document that lies."
+          },
+          {
+            "bad": "What does this mean for you?",
+            "good": "Upgrade the client before 1 June."
+          },
+          {
+            "bad": "How does it work?",
+            "good": "The scheduler reads the queue every second.",
+            "note": "As a transition in running text."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.meta-narration-frames": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 98) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a sentence that narrates the document's own route."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A sentence about the document's route spends the reader's attention on navigation that the table of contents already gives."
+      },
+      "message": {
+        "source_sha256": "04c9f2b67a4355f31cddda5eff65fd40b76bb8a633582736de6c72d820e12d56",
+        "value": "meta-narration: {match} -- delete it. Navigation is the table of contents' job"
+      },
+      "examples": {
+        "source_sha256": "ffc0d33c8df073d2e24c42e63cc3ca7814b07e01fb83a32d2ae3dbb95730ca46",
+        "value": [
+          {
+            "bad": "In this guide, we'll explore the loader.",
+            "good": "The loader resolves every path in the manifest."
+          },
+          {
+            "bad": "Let's dive into the config file.",
+            "good": "The config file has three sections: lint, terms and plugins."
+          },
+          {
+            "bad": "Let's unpack what the score means.",
+            "good": "The score is the share of words with no finding, from 0 to 100."
+          },
+          {
+            "bad": "Let's take a look at the exit codes.",
+            "good": "Exit 0 means pass, 1 means findings over the threshold, and 2 means the run was incomplete."
+          },
+          {
+            "bad": "Buckle up: the migration has six steps.",
+            "good": "The migration has six steps and takes about ten minutes."
+          },
+          {
+            "bad": "We'll walk through each flag below.",
+            "note": "Delete the sentence. The flag table follows."
+          },
+          {
+            "bad": "Let's dive into the config file.",
+            "good": "The config file has three sections: lint, terms and plugins."
+          },
+          {
+            "bad": "Let's unpack what the score means.",
+            "good": "The score is the share of words with no finding, from 0 to 100."
+          },
+          {
+            "bad": "Let's take a look at the exit codes.",
+            "good": "Exit 0 means pass, 1 means findings over the threshold, and 2 means the run was incomplete."
+          },
+          {
+            "bad": "Buckle up: the migration has six steps.",
+            "good": "The migration has six steps and takes about ten minutes."
+          },
+          {
+            "bad": "We'll walk through each flag below.",
+            "note": "Delete the sentence. The flag table follows."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-structure.meta-narration-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 99) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for navigation sentences that the list of ai-tells-structure.meta-narration-frames misses."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The same as ai-tells-structure.meta-narration-frames. Navigation in the body repeats what the table of contents gives."
+      },
+      "message": {
+        "source_sha256": "a49b6e355ecaf1d9ff11d448182204acaad69f34c94d2d8a3836d4edfda2e3b5",
+        "value": "meta-narration: delete it. Navigation is the table of contents' job"
+      }
+    }
+  },
+  "ai-tells-structure.heading-echo": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 100) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a first sentence that restates its heading."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A first sentence that restates the heading spends the reader's first line on something they just read."
+      },
+      "message": {
+        "source_sha256": "e9a4ae18fa042a6554c14b9e6b0985a06a9558e71f5f5e00857e1a25eeb9e346",
+        "value": "heading echo: {match} -- the first line repeats the heading. Open on the first new fact"
+      },
+      "examples": {
+        "source_sha256": "6359ebab57072d1df73ae1c0b88b37e804950cc1345d24130d04aecd051fa3a8",
+        "value": [
+          {
+            "bad": "## Install the plugin\" then \"This section covers installing the plugin.",
+            "good": "## Install the plugin\" then \"Run `slopvac plugins add` with the plugin's name."
+          },
+          {
+            "bad": "## Authentication\" then \"Authentication covers access control.",
+            "good": "## Authentication\" then \"Every request sends a bearer token."
+          },
+          {
+            "bad": "## Limits\" then \"There are limits on usage.",
+            "good": "## Limits\" then \"Each tenant can make 100 requests a minute."
           }
         ]
       }
