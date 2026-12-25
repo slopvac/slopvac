@@ -161,11 +161,12 @@ fn the_published_index_name_pattern_excludes_only_the_reserved_names_of_the_mode
     let pattern = schema["$defs"]["IndexName"]["pattern"].as_str().unwrap();
     let head = "^(?!(";
     let tail = ")(?![\\s\\S]))";
-    let excluded = pattern
+    let Some((excluded, _)) = pattern
         .strip_prefix(head)
         .and_then(|rest| rest.split_once(tail))
-        .map(|(names, _)| names)
-        .unwrap_or_else(|| panic!("the IndexName pattern changed shape: {pattern}"));
+    else {
+        panic!("the IndexName pattern changed shape: {pattern}");
+    };
     let mut got: Vec<&str> = excluded.split('|').collect();
     got.sort_unstable();
     let mut want = slopvac_model::RESERVED_NAMESPACES.to_vec();
