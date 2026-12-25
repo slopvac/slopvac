@@ -125,17 +125,16 @@ mod referee {
     /// and the extra's `jsonschema` floor. The test tries no system `python3`: an import probe
     /// proves neither, since jsonschema 4.10.3 with `referencing` installed beside it imports
     /// and then fails at `registry=`, and an `assert` on the version vanishes under
-    /// `PYTHONOPTIMIZE`. `name` is the environment's directory under `CARGO_TARGET_TMPDIR`,
-    /// and `path` the `PATH` that finds uv and that uv runs with. `uv sync --locked` resolves
+    /// `PYTHONOPTIMIZE`. `env` is the environment's directory, below a test's [`Scratch`], and
+    /// `path` the `PATH` that finds uv and that uv runs with. `uv sync --locked` resolves
     /// nothing: it installs the locked versions and checks their hashes, so a warm uv cache
     /// needs no network, and it never touches the repository's `.venv`. Without uv the test
     /// fails, outside CI too, so it never passes without running the suite.
-    pub(super) fn python(name: &str, path: &OsStr) -> PathBuf {
-        let env = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    pub(super) fn python(env: &Path, path: &OsStr) -> PathBuf {
         let out = Command::new("uv")
             .args(["sync", "-q", "--locked", "--package", "slopvac-plugin"])
             .args(["--extra", "conformance", "--no-install-workspace"])
-            .env("UV_PROJECT_ENVIRONMENT", &env)
+            .env("UV_PROJECT_ENVIRONMENT", env)
             .env("PATH", path)
             .current_dir(ROOT)
             .output()
@@ -148,6 +147,39 @@ mod referee {
             String::from_utf8_lossy(&out.stderr)
         );
         env.join("bin/python")
+    }
+
+    /// A directory of one test's own, named after `name`, the process and a number free under
+    /// the temp directory, and removed when the guard drops, after a panic too. Each run of a
+    /// test, concurrent ones too, gets its own uv environments and trap, so no run removes or
+    /// reuses another's files (`docs/testing-rust.md`, "Temporary directories"). The crate has
+    /// no `tempfile`, so this is its guard.
+    pub(super) struct Scratch(PathBuf);
+
+    impl Scratch {
+        pub(super) fn new(name: &str) -> Self {
+            let pid = std::process::id();
+            for n in 0.. {
+                let dir =
+                    std::env::temp_dir().join(format!("slopvac-conformance-{name}-{pid}-{n}"));
+                match fs::create_dir(&dir) {
+                    Ok(()) => return Self(dir),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(e) => panic!("{}: {e}", dir.display()),
+                }
+            }
+            unreachable!("no free scratch directory")
+        }
+
+        pub(super) fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
     }
 
     /// The test process's `PATH`.
@@ -186,19 +218,15 @@ mod referee {
     pub(super) const IMPORTS: &str = "from jsonschema import Draft202012Validator, validators\n\
         from referencing import Registry, Resource";
 
-    /// A `python3` that the suite cannot run on, in `name` under `CARGO_TARGET_TMPDIR`, and a
+    /// A `python3` that the suite cannot run on, in `dir`, below a test's [`Scratch`], and a
     /// `PATH` with it first. The script runs `base` with `stubs` first on `PYTHONPATH` and with
     /// the shell lines in `env`.
     pub(super) fn trap(
-        name: &str,
+        dir: &Path,
         base: &Path,
         stubs: &[(&str, &str)],
         env: &str,
     ) -> (PathBuf, OsString) {
-        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-        if dir.exists() {
-            fs::remove_dir_all(&dir).unwrap();
-        }
         for (file, text) in stubs {
             let stub = dir.join("stubs").join(file);
             fs::create_dir_all(stub.parent().unwrap()).unwrap();
@@ -231,8 +259,9 @@ mod referee {
     /// trap imports everything `Schemas` imports, which picked it before, and its own referee
     /// check fails with `fault`; the interpreter that [`python`] returns on that `PATH` runs it.
     pub(super) fn passes_over(name: &str, stubs: &[(&str, &str)], env: &str, fault: &str) {
-        let base = python(&format!("{name}-base"), &path());
-        let (python3, trapped) = trap(&format!("{name}-trap"), &base, stubs, env);
+        let scratch = Scratch::new(name);
+        let base = python(&scratch.path().join("base"), &path());
+        let (python3, trapped) = trap(&scratch.path().join("trap"), &base, stubs, env);
         let imported = Command::new(&python3)
             .args(["-c", IMPORTS])
             .output()
@@ -244,7 +273,8 @@ mod referee {
         );
         let refused = validate(&python3, &trapped).unwrap_err();
         assert!(refused.contains(fault), "{refused}");
-        assert_eq!(validate(&python(name, &trapped), &trapped), Ok(validated()));
+        let env = scratch.path().join("env");
+        assert_eq!(validate(&python(&env, &trapped), &trapped), Ok(validated()));
     }
 
     /// The API of jsonschema 4.10.3 that `Schemas` touches, with the `referencing` package
@@ -346,7 +376,8 @@ mod referee {
 /// binary cases P20 to P24; the other kinds run in `every_other_example_passes_the_referee`.
 #[test]
 fn the_binary_extractor_example_passes_the_referee() {
-    let python = referee::python("conformance-binary", &referee::path());
+    let scratch = referee::Scratch::new("binary");
+    let python = referee::python(&scratch.path().join("env"), &referee::path());
     let built = referee::examples(&["binary_extractor"]);
     referee::check(&python, "binary_extractor", &built["binary_extractor"]);
 }
@@ -354,7 +385,8 @@ fn the_binary_extractor_example_passes_the_referee() {
 /// The other examples, nightly (`.config/nextest.toml`).
 #[test]
 fn every_other_example_passes_the_referee() {
-    let python = referee::python("conformance-other", &referee::path());
+    let scratch = referee::Scratch::new("other");
+    let python = referee::python(&scratch.path().join("env"), &referee::path());
     for (name, exe) in referee::examples(&referee::OTHER_EXAMPLES) {
         referee::check(&python, &name, &exe);
     }
@@ -382,4 +414,25 @@ fn an_optimized_python3_without_tomllib_is_passed_over() {
         "export PYTHONOPTIMIZE=1\n",
         "No module named 'tomllib'",
     );
+}
+
+/// Two runs of one trap case, as concurrent runs against one target directory make, each get a
+/// directory of their own: the second trap leaves the first one's files in place, and each
+/// directory goes when its guard drops.
+#[test]
+fn two_runs_of_one_trap_case_keep_their_own_files() {
+    let first = referee::Scratch::new("trap-case");
+    let second = referee::Scratch::new("trap-case");
+    let stubs = [("stub.py", "")];
+    let (one, _) = referee::trap(first.path(), Path::new("/bin/false"), &stubs, "");
+    let (two, _) = referee::trap(second.path(), Path::new("/bin/false"), &stubs, "");
+
+    assert_ne!(one, two);
+    for file in [&one, &first.path().join("stubs/stub.py"), &two] {
+        assert!(file.is_file(), "{} is gone", file.display());
+    }
+    let kept = first.path().to_owned();
+    drop(first);
+    assert!(!kept.exists(), "{} outlived its guard", kept.display());
+    assert!(two.is_file(), "the first guard removed {}", two.display());
 }
