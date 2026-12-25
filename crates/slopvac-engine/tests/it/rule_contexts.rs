@@ -346,8 +346,9 @@ const HISTORY_NARRATION: &str = "core:docs-discipline.history-narration";
 /// `At first,` before anything but a pronoun subject and a closed past-tense verb. The rule is
 /// error severity, so it stays silent on every shape it cannot name for certain: present tense,
 /// participles and reduced relative clauses, adverbials such as `one by one` and `the week before`,
-/// names, plural nouns, `at first` inside a sentence, and a noun subject even where the sentence is
-/// past tense (`At first, the team shipped a stub.`).
+/// names, plural nouns, `at first` inside a sentence, a past form that is also a present verb
+/// (`found`), and a noun subject even where the sentence is past tense
+/// (`At first, the team shipped a stub.`).
 const AT_FIRST_PRESENT: &[&str] = &[
     "At first, the loader reads cached responses.",
     "At first, the cache keeps stale entries.",
@@ -434,6 +435,7 @@ const AT_FIRST_PRESENT: &[&str] = &[
     "At first, items that they archived are hidden.",
     "At first, the files we kept are listed.",
     "At first, Kubernetes schedules one pod.",
+    "At first, we found clubs for new members.",
     "The cache is empty at first, and the loader fills it.",
     "It is slow at first, but the cache warms up.",
     "Nothing is cached at first, so we read every file.",
