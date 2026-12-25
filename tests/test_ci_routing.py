@@ -1636,11 +1636,7 @@ def test_the_scans_leave_the_schedule_to_nightly_yml():
     assert JOBS["static-checks"]["uses"].startswith(SHARED)
     assert JOBS["static-checks"]["uses"].split("@")[0].endswith("/static-checks.yml")
     assert not {"supply-chain", "workflow-security"} & set(JOBS)
-    assert (
-        nightly["jobs"]["static-checks"]["uses"]
-        .split("@")[0]
-        .endswith("/static-checks.yml")
-    )
+    assert nightly["jobs"]["static-checks"]["uses"] == JOBS["static-checks"]["uses"]
     assert nightly["jobs"]["codeql"]["uses"].startswith(SHARED)
 
 
@@ -1651,7 +1647,11 @@ def test_the_nightly_scanners_are_one_static_checks_call():
     for part in ("supply-chain", "security", "secrets-scan"):
         upload = jobs[f"sarif-{part}"]
         assert upload["needs"] == "static-checks"
-        assert f"needs.static-checks.outputs.{part}-sarif" in upload["if"]
+        key = f"needs.static-checks.outputs.{part}-sarif"
+        # The upload runs only when the part reported a SARIF file.
+        assert evaluate_expr(upload["if"], {key: "true"}) is True
+        assert evaluate_expr(upload["if"], {key: "false"}) is False
+        assert evaluate_expr(upload["if"], {}) is False
 
 
 def test_the_secret_history_scan_is_a_part_of_static_checks_not_a_job_of_its_own():
@@ -3881,24 +3881,6 @@ def test_the_prose_gate_gets_its_pin_from_the_one_reader_and_not_from_the_workfl
 def test_a_root_config_change_runs_the_contracts_lane():
     # The contract tests read slopvac.toml for the audit routing and the trust pin.
     assert "py-contracts" in classes_of(["slopvac.toml"])
-
-
-HYGIENE_EXCLUDES = [
-    "packages/slopvac-lint/**",
-    "tests/golden/**",
-    "**/fixtures/**",
-    "packages/slopvac-plugin/src/slopvac_plugin/_models.py",
-    "packages/slopvac-plugin/src/slopvac_plugin/_values.py",
-    "packages/slopvac-plugin/src/slopvac_plugin/conformance/_unsafe_ranges.py",
-]
-
-
-def task_pinned_commit() -> str:
-    # The local task and the CI job run one shared helper, so they pin one release.
-    task = (ROOT / "Taskfile.yml").read_text("utf-8")
-    match = re.search(r"sjors-agentic/ci-workflows@([0-9a-f]{40})", task)
-    assert match, "Taskfile.yml pins no ci-workflows commit"
-    return match.group(1)
 
 
 # What the hygiene job does on each event: whether the plan selects it, whether the job's own

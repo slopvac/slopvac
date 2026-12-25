@@ -96,6 +96,13 @@ MINTED_WRITERS = [
         (("Run release-please", "with", "token"),),
     ),
     Writer(
+        "release-please.yml",
+        "trust-pin-publish",
+        "app-token",
+        ("contents",),
+        (("Commit the pin when it changed", "env", "GH_TOKEN"),),
+    ),
+    Writer(
         "pin-check.yml",
         "pin-check",
         "issue-token",

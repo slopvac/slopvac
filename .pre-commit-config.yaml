@@ -42,10 +42,25 @@ repos:
         name: ci-gate carry routing
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider
-          tests/test_ci_routing.py -k "carry or gate_jobs or metadata"
+          tests/test_ci_routing.py -k "carry or gate_jobs or metadata or scans_leave_the_schedule
+          or nightly_scanners_are_one"
         language: system
         pass_filenames: false
-        files: ^(\.github/workflows/test\.yml|tests/(test_ci_routing|workflow_expr)\.py)$
+        files: ^(\.github/workflows/(test|nightly)\.yml|tests/(test_ci_routing|workflow_expr)\.py)$
+      # The offline trust-pin refresh assertions of release-please.yml: the selection, the isolated
+      # build and the head-bound publish. They read parsed YAML and drive the script with a fake
+      # API, so no network or build runs.
+      - id: release-trust-pin
+        name: release trust-pin refresh
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 --with jsonschema==4.26.0 pytest
+          -p no:cacheprovider tests/test_release_trust_pin.py
+        language: system
+        pass_filenames: false
+        files: >-
+          (?x)^(\.github/workflows/release-please\.yml|schemas/v3/[^/]+\.schema\.json
+          |scripts/ci/(release_trust_pin\.py(\.lock)?|terms_trust\.py)
+          |tests/(test_release_trust_pin|workflow_expr)\.py)$
       # The offline snapshot-tier assertions: a heavy.yml or nextest.toml change that drops a
       # snapshot reader from `--unreferenced=reject`, or moves the tier off the docutils leg, is
       # caught before the push. They read parsed YAML and TOML only, so no build runs.
