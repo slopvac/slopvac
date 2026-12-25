@@ -71,6 +71,8 @@
 mod listing;
 mod lock;
 mod runtime;
+#[cfg(test)]
+mod serialization_golden;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read as _};
