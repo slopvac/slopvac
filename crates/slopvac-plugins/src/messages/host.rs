@@ -31,7 +31,7 @@ pub(crate) enum HostMessage {
     /// Trust records exist but the key they were made under is gone.
     #[code("trust-key-missing")]
     #[message(
-        "the trust key is missing while trust records exist, so plugin {plugin} cannot be checked; run `slopvac plugins trust {plugin}` to trust it again"
+        "the trust key is missing while trust records exist, so plugin {plugin} cannot be checked; run `slopvac plugins trust` for it to trust it again"
     )]
     TrustKeyMissing {
         /// Plugin name, escaped.
@@ -40,7 +40,7 @@ pub(crate) enum HostMessage {
     /// The trust records were made under another key than the store's.
     #[code("trust-key-mismatch")]
     #[message(
-        "the trust key changed after plugin {plugin} was trusted, so it cannot be checked; run `slopvac plugins trust {plugin}` to trust it again"
+        "the trust key changed after plugin {plugin} was trusted, so it cannot be checked; run `slopvac plugins trust` for it to trust it again"
     )]
     TrustKeyMismatch {
         /// Plugin name, escaped.
@@ -49,7 +49,7 @@ pub(crate) enum HostMessage {
     /// The trust key file is not private to the user or does not hold a key.
     #[code("trust-key-unusable")]
     #[message(
-        "the trust key cannot be used for plugin {plugin}; fix the file, or delete it and run `slopvac plugins trust <id>` for each plugin"
+        "the trust key cannot be used for plugin {plugin}; fix the file, or delete it and run `slopvac plugins trust` for each plugin"
     )]
     TrustKeyUnusable {
         /// Plugin name, escaped.
