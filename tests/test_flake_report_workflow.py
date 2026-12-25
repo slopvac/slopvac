@@ -5,15 +5,10 @@ from __future__ import annotations
 import fnmatch
 from pathlib import Path
 
-import yaml
+from tests.workflow_files import load
 
 WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
 SHARED = "sjors-agentic/ci-workflows/.github/workflows/"
-
-
-def load(name: str) -> dict:
-    # BaseLoader keeps `on` a string key and every scalar a string.
-    return yaml.load((WORKFLOWS / name).read_text(), Loader=yaml.BaseLoader)
 
 
 REPORT = load("flake-report.yml")

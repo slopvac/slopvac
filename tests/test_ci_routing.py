@@ -32,6 +32,7 @@ from tests.ci_plan_runner import run_plan, run_plan_outputs, unnarrowed_mode
 from tests.workflow_expr import evaluate as evaluate_expr
 from tests.workflow_expr import render, run_jobs
 from tests.workflow_expr import value as expression_value
+from tests.workflow_files import load
 
 pytest_plugins = ["real_binary"]  # the real-binary fixtures
 
@@ -46,10 +47,6 @@ GATE_NEEDS = JOBS["ci-gate"]["needs"]
 PLAN_KEYS = set(GATE_NEEDS) - {"changes"}
 # The shared workflows test.yml calls, pinned to one ci-workflows release.
 SHARED = "sjors-agentic/ci-workflows/.github/workflows/"
-
-
-def load(name: str) -> dict:
-    return yaml.load((WORKFLOWS / name).read_text(), Loader=yaml.BaseLoader)
 
 
 def test_every_path_class_is_a_changes_output_and_vice_versa():

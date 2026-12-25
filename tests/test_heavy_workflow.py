@@ -15,23 +15,14 @@ import tomllib
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests.workflow_expr import evaluate
 from tests.workflow_expr import value as expression_value
+from tests.workflow_files import load
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github" / "workflows"
 V3_10_1 = "e88509901a94a20ed66b45d4e8c72f76304d3209"
-
-
-def load(name: str) -> dict:
-    # BaseLoader builds no objects and keeps every scalar a string, so `on` stays a key.
-    loader = yaml.BaseLoader((WORKFLOWS / name).read_text())
-    try:
-        return loader.get_single_data()
-    finally:
-        loader.dispose()
 
 
 HEAVY = load("heavy.yml")
