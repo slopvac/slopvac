@@ -18,7 +18,7 @@ use slopvac_model::is_slug;
 
 use crate::schema::{
     DEFAULT_MIN_SCORE, DEFAULT_WEIGHT, EXCLUSIVE_MINIMUM, Extensions, GENRE_SCHEMA_VERSION,
-    MIN_SIGNALS, check_schema_version, present, unit_variant,
+    MIN_SIGNALS, check_schema_version, plain_name_enum, present, unit_variant,
 };
 use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_path};
 
@@ -26,14 +26,13 @@ use crate::{BlockKind, DocumentView, Error, Pattern, PatternBudget, normalize_pa
 /// level that `slopvac-config` declares, so the genre reader and the config and style readers
 /// share one list of names.
 ///
-/// It deserializes from the plain name: `severity: error`. The genre reader also takes the
-/// one-entry map form `{"error": null}` (YAML `{error: ~}`) for now, which was never documented
-/// and which the config reader and both schemas refuse. Bead `slopvac-wrz4` makes the reader
-/// refuse it at enum fields.
+/// It deserializes from the plain name: `severity: error`. The genre reader refuses the
+/// one-entry map form `{"error": null}` (YAML `{error: ~}`) with an error that names the plain
+/// form, as the config reader and both schemas do.
 pub use slopvac_config::Level as RuleLevel;
 
 /// Strictness profile that the genre selects when no other layer sets one.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 #[schemars(inline)]
 pub enum Profile {
@@ -44,6 +43,8 @@ pub enum Profile {
     /// Relaxed.
     Relaxed,
 }
+
+plain_name_enum!(Profile, "Profile", [Strict => "strict", Normal => "normal", Relaxed => "relaxed"]);
 
 impl Profile {
     /// The profile name as written in data files.
@@ -58,13 +59,59 @@ impl Profile {
 }
 
 /// A density budget: a number, or `none` to clear a budget from a lower layer.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
-#[serde(untagged)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Budget {
     /// Findings per 100 words, at least 0.
     Limit(f64),
     /// No budget.
     None(NoBudget),
+}
+
+impl<'de> Deserialize<'de> for Budget {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V;
+        impl<'de> serde::de::Visitor<'de> for V {
+            type Value = Budget;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "a number or `{BUDGET_NONE}`")
+            }
+
+            fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Budget, E> {
+                Ok(Budget::Limit(v))
+            }
+
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "a budget is a small count; serde reads a whole number as f64 the same way"
+            )]
+            fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Budget, E> {
+                Ok(Budget::Limit(v as f64))
+            }
+
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "a budget is a small count; serde reads a whole number as f64 the same way"
+            )]
+            fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Budget, E> {
+                Ok(Budget::Limit(v as f64))
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Budget, E> {
+                if v == BUDGET_NONE {
+                    Ok(Budget::None(NoBudget::None))
+                } else {
+                    Err(E::invalid_value(serde::de::Unexpected::Str(v), &self))
+                }
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Budget, A::Error> {
+                NoBudget::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+                    .map(Budget::None)
+            }
+        }
+        d.deserialize_any(V)
+    }
 }
 
 /// The string `none`, spelled as `slopvac_config::BUDGET_NONE`.
@@ -152,6 +199,11 @@ impl<'de> Deserialize<'de> for CategorySettings {
 
             fn visit_str<E: de::Error>(self, v: &str) -> Result<CategorySettings, E> {
                 level(de::value::StrDeserializer::new(v)).map(CategorySettings::Level)
+            }
+
+            /// A scalar that the parser built, such as a decoded `!!binary`, is no level.
+            fn visit_string<E: de::Error>(self, built: String) -> Result<CategorySettings, E> {
+                Err(E::invalid_value(de::Unexpected::Str(&built), &self))
             }
 
             fn visit_map<A: de::MapAccess<'de>>(

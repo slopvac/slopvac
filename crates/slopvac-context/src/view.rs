@@ -13,7 +13,7 @@ use slopvac_config::tree::Value;
 use crate::Error;
 
 /// The block has this kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, schemars::JsonSchema)]
 #[serde(rename_all = "kebab-case")]
 #[schemars(inline)]
 pub enum BlockKind {
@@ -30,6 +30,8 @@ pub enum BlockKind {
     /// A block quote.
     Quote,
 }
+
+crate::schema::plain_name_enum!(BlockKind, "BlockKind", [Heading => "heading", Paragraph => "paragraph", ListItem => "list-item", TableRow => "table-row", CodeBlock => "code-block", Quote => "quote"]);
 
 /// One block of prose with its structural context.
 #[derive(Debug, Clone)]

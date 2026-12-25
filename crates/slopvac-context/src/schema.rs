@@ -84,9 +84,16 @@ pub(crate) const MIN_SIGNALS: usize = 1;
 #[cfg(test)]
 mod patterns;
 
-/// Read the name of a unit variant the way a derived enum does: a plain string, or a map with
-/// one entry whose key is the name and whose value is null. `find` maps a name to its variant, so
-/// the spellings stay with the type that owns them.
+/// Read the name of a unit variant from a plain or quoted string. The one-entry map form
+/// `{<name>: null}` that a derived enum also takes is refused with an error that names the plain
+/// form, so the reader agrees with the schemas and with the config `Level`. The refusal sits at
+/// the enum field and reads through `deserialize_any`, so the parser keeps its default options: a
+/// plain string reaches `visit_str`, a map reaches `visit_map`, and a scalar that the
+/// parser built, such as a decoded `!!binary`, reaches `visit_string` and is refused. `find` maps
+/// a name to its variant, so the spellings stay with the type that owns them.
+///
+/// A deserializer that owns its strings, such as `serde_json::from_value`, hands every name over
+/// as an owned string and is refused too; read a document through `from_str`.
 pub(crate) fn unit_variant<'de, D, T>(
     d: D,
     what: &'static str,
@@ -97,6 +104,7 @@ where
     D: serde::Deserializer<'de>,
 {
     struct V<T> {
+        what: &'static str,
         names: &'static [&'static str],
         find: fn(&str) -> Option<T>,
     }
@@ -108,12 +116,49 @@ where
             write!(f, "one of {:?}", self.names)
         }
 
-        fn visit_enum<A: de::EnumAccess<'de>>(self, data: A) -> Result<T, A::Error> {
-            let (name, variant) = data.variant::<String>()?;
-            de::VariantAccess::unit_variant(variant)?;
-            (self.find)(&name).ok_or_else(|| de::Error::unknown_variant(&name, self.names))
+        fn visit_str<E: de::Error>(self, name: &str) -> Result<T, E> {
+            (self.find)(name).ok_or_else(|| de::Error::unknown_variant(name, self.names))
+        }
+
+        fn visit_string<E: de::Error>(self, built: String) -> Result<T, E> {
+            Err(de::Error::custom(format!(
+                "{}: write the name as a plain or quoted string, not a tagged one (got `{built}`)",
+                self.what
+            )))
+        }
+
+        /// The parser reads a plain `off` as the boolean `false` when it is asked for any
+        /// value, so a bare `false` reads as the name `off`. No other spelling reads as a
+        /// boolean in an enum field.
+        fn visit_bool<E: de::Error>(self, v: bool) -> Result<T, E> {
+            let name = if v { "true" } else { "off" };
+            (self.find)(name).ok_or_else(|| de::Error::unknown_variant(name, self.names))
+        }
+
+        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<T, A::Error> {
+            let key = map.next_key::<String>()?.unwrap_or_default();
+            Err(de::Error::custom(format!(
+                "{}: write the plain name `{key}`, not a map with that key",
+                self.what
+            )))
         }
     }
 
-    d.deserialize_enum(what, names, V { names, find })
+    d.deserialize_any(V { what, names, find })
 }
+
+/// Implement `Deserialize` for a unit enum through [`unit_variant`]: `Type, "Name", [Variant =>
+/// "spelling", ...]`.
+macro_rules! plain_name_enum {
+    ($ty:ident, $what:literal, [$($variant:ident => $name:literal),+ $(,)?]) => {
+        impl<'de> serde::Deserialize<'de> for $ty {
+            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                $crate::schema::unit_variant(d, $what, &[$($name),+], |name| match name {
+                    $($name => Some(Self::$variant),)+
+                    _ => None,
+                })
+            }
+        }
+    };
+}
+pub(crate) use plain_name_enum;

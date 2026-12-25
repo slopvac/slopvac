@@ -80,8 +80,10 @@ fn instance(path: &Path) -> Value {
 }
 
 /// What the reader says about a document: it parses and passes every check of `validate`.
+/// Read through `from_str`: the reader takes a name only as a borrowed string, which `from_value` never gives.
 fn reader_accepts(document: &Value) -> bool {
-    serde_json::from_value::<GenreSpec>(document.clone()).is_ok_and(|spec| spec.validate().is_ok())
+    serde_json::from_str::<GenreSpec>(&document.to_string())
+        .is_ok_and(|spec| spec.validate().is_ok())
 }
 
 /// Every corpus file on which the reader and the schema differ, or on which the reader differs
@@ -204,10 +206,8 @@ fn the_schema_gives_the_readers_verdict_on_a_document(#[case] extra: Value, #[ca
 }
 
 /// The one-entry map form of a unit enum, `{<name>: ~}`, as YAML text and as the JSON that a
-/// schema sees. This is the one known exception to agreement: the reader, which reads the text
-/// through `from_yaml` the way a genre file is read, accepts it, and both schemas refuse it.
-/// Bead `slopvac-wrz4` makes the reader refuse it at enum fields; then this test flips to
-/// "refused by all three".
+/// schema sees. The reader, which reads the text through `from_yaml` the way a genre file is
+/// read, and both schemas all refuse it.
 #[rstest]
 #[case::rule_level("rules:\n  r: {error: ~}\n", json!({"rules": {"r": {"error": null}}}))]
 #[case::category_level(
@@ -223,12 +223,8 @@ fn the_schema_gives_the_readers_verdict_on_a_document(#[case] extra: Value, #[ca
     json!({"detect": {"signals": [{"kind": {"text": null}, "pattern": "x"}]}})
 )]
 #[case::profile("profile: {strict: ~}\n", json!({"profile": {"strict": null}}))]
-fn the_map_form_is_the_known_exception_the_reader_accepts_and_both_schemas_refuse(
-    #[case] yaml: &str,
-    #[case] json: Value,
-) {
-    let spec = GenreSpec::from_yaml(&format!("schema_version: 3\nid: demo\n{yaml}")).unwrap();
-    assert!(spec.validate().is_ok());
+fn the_map_form_is_refused_by_the_reader_and_both_schemas(#[case] yaml: &str, #[case] json: Value) {
+    assert!(GenreSpec::from_yaml(&format!("schema_version: 3\nid: demo\n{yaml}")).is_err());
     let document = genre(&json);
     for (label, files) in [("generated", generated()), ("committed", committed())] {
         assert!(
