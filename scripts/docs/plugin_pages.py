@@ -923,8 +923,9 @@ def generate_packs(
             "One page per bundled plugin, generated from its manifest and the files it provides.",
             "",
             "The install line adds the plugin to the project config, locks its version and "
-            "installs it. Slopvac loads an installed plugin only after you run "
-            "`slopvac plugins trust <id>`.",
+            "installs it. Slopvac loads an installed plugin only after its content hash is "
+            "trusted: run `slopvac plugins trust <id>`, or in CI name the hash in "
+            "`SLOPVAC_TRUST`.",
             "",
             "| Plugin | Version | Kind | Description | Provides | Install |",
             "| --- | --- | --- | --- | --- | --- |",

@@ -419,6 +419,22 @@ def test_packs_index_says_what_each_pack_provides_and_how_to_install_it(
     assert rows["plug"] == ["No data files", "slopvac plugins add plug"]
 
 
+def test_the_packs_index_names_both_ways_to_authorize_a_plugin_hash(
+    sources: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(build_site, "INDEXED_DIR", sources["packs"])
+    assert _run(sources) == 0
+    codes = {
+        t.content
+        for token in MarkdownIt("commonmark")
+        .parse(_read(sources, "plugins/bundled/index.md"))
+        if token.type == "inline"
+        for t in token.children or []
+        if t.type == "code_inline"
+    }
+    assert {"slopvac plugins trust <id>", "SLOPVAC_TRUST"} <= codes
+
+
 def test_a_pack_outside_the_default_index_gets_no_install_line(sources: dict[str, Path]) -> None:
     assert _run(sources) == 0
     assert _index_rows(sources)["plug"][1] == "Not in the plugin index"
