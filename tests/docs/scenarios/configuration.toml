@@ -184,6 +184,42 @@ parse = "json"
 "summary.documents" = 1
 
 [[steps]]
+name = "A route in a reached child config switches the run to the root plugins"
+argv = ["lint", "routed/page.md", "--format", "json"]
+exit = 0
+parse = "json"
+[steps.write]
+"slopvac.toml" = "schema_version = 3\n"
+"routed/page.md" = "We use plain words.\n"
+"routed/slopvac.toml" = """
+schema_version = 3
+[[plugins]]
+id = "acme"
+source = "./plugins/acme"
+[hooks]
+extractors = { ".acme" = "acme:ex" }
+"""
+[steps.expect]
+"summary.documents" = 1
+
+[[steps]]
+name = "Without the route the nearest config supplies the unlocked plugin"
+argv = ["lint", "routed/page.md", "--format", "json"]
+exit = 2
+parse = "json"
+notice_codes = ["plugin-not-locked"]
+[steps.write]
+"routed/slopvac.toml" = """
+schema_version = 3
+[[plugins]]
+id = "acme"
+source = "./plugins/acme"
+"""
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "plugin-not-locked"
+
+[[steps]]
 name = "An x- key under categories"
 argv = ["lint", ".", "--format", "json"]
 exit = 2
