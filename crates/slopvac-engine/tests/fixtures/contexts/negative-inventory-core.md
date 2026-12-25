@@ -68,3 +68,60 @@ Out of scope:
 
 <!-- fires: tp, a label with the inventory on the same line -->
 Out of scope: browser checks and visual polish.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The project does not pin, and neither does the template.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The project does not pin, but the template does.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The tool does not pin, so versions drift.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+It does not pin, however, the lock file does.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The step does not pin, the template pins.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The image did not pin, which let the base drift.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The workflow does not pin, then fails on a new release.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The script does not pin, because the tag moves.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The action does not pin, it floats.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The installer does not pin, we noticed.
+
+<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+A version that the lock does not pin, resolves at install.
+
+<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+Any tag the workflow does not pin, moves on its own.
+
+<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+A file the cache does not pin, expires after a day.
+
+<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+Each action the job does not pin, runs at its latest tag.
+
+<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+The hash that the manifest does not pin, changes every build.
+
+<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+Every crate the lock did not pin, updated in the run.
+
+<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+A tool that CI does not pin, drifts.
+
+<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+A base image the build does not pin, gets the newest patch.
+
+<!-- silent: fp, a relative clause closes with a comma before its main verb -->
+The plugin that the config does not pin, loads from main.
