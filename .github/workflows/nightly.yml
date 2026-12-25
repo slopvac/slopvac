@@ -230,7 +230,7 @@ jobs:
       - sarif-security
       - sarif-secrets-scan
       - codeql
-    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    if: ${{ always() && github.event_name == 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

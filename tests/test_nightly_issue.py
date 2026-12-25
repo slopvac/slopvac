@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "ci" / "nightly_issue.py"
 SPEC = importlib.util.spec_from_file_location("nightly_issue", SCRIPT)
@@ -133,3 +134,11 @@ def test_a_label_error_other_than_already_exists_stops_the_script(monkeypatch):
     with pytest.raises(SystemExit) as stopped:
         _ = run_nightly(monkeypatch, refuse, "failure", 1)
     assert "HTTP 403" in str(stopped.value.code)
+
+
+def test_only_a_scheduled_run_opens_or_closes_the_issue():
+    # A manual dispatch, green or red, must not close the issue of a red scheduled nightly,
+    # which the release gate judges; schedules run on the default branch only.
+    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "nightly.yml"
+    job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["nightly-issue"]
+    assert job["if"] == "${{ always() && github.event_name == 'schedule' }}"
