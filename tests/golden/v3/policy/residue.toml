@@ -182,7 +182,7 @@ modes = ["parity", "preserve"]
 line = "strict: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'warnings']"
 fingerprint = "4f3949cfdafb9e16903a98ef5ecf82e172ad236b70a3c2478e5c75032fd051ca"
 class = ["vale", "block-position"]
-reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. Its counts also hold the two bare-ADR internal-refs findings of the decision-record inputs, which the slopvac-sc49.17 deltas add to the documents but not to the run (lead ruling 2026-12-25)."
 modes = ["parity", "preserve"]
 
 [[residue]]
@@ -203,7 +203,7 @@ modes = ["parity", "preserve"]
 line = "normal: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'warnings']"
 fingerprint = "669b54c08fb0cb5adc598492f4cf7f886fce367ba4437c8c04704de669dc8870"
 class = ["vale", "block-position"]
-reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. Its counts also hold the two bare-ADR internal-refs findings of the decision-record inputs, which the slopvac-sc49.17 deltas add to the documents but not to the run (lead ruling 2026-12-25)."
 modes = ["parity", "preserve"]
 
 [[residue]]
