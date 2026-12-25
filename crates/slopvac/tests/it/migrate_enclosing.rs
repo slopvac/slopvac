@@ -12,6 +12,7 @@ use rstest::rstest;
 use serde_json::Value;
 use slopvac_cli::MigrateConfigure;
 use slopvac_cli::rule_catalog;
+use slopvac_fs::fork_fence::FencedCommand as _;
 use slopvac_migrate::{EngineLinter, Limits, Linter, Options, Phase, RenameTable, plan_in_home};
 use snapbox::cmd::cargo_bin;
 
@@ -59,7 +60,7 @@ fn lint(doc: &Path, home: &Path) -> Result<(Option<i32>, bool)> {
     let out = slopvac(home)
         .args(["lint", "--format", "json"])
         .arg(doc)
-        .output()?;
+        .output_fenced()?;
     let slop = serde_json::from_slice::<Value>(&out.stdout)
         .ok()
         .and_then(|report| {
@@ -123,7 +124,7 @@ fn an_enclosing_config_that_fails_to_load_is_skipped_by_lint_and_migrate(
     // The real command, on a 2.x nearer config it migrates.
     fs::remove_file(root.join("slopvac.toml"))?;
     write(&repo, "pkg/.slopvac.toml", "profile = \"strict\"\n")?;
-    let out = slopvac(&home).arg("migrate").arg(&root).output()?;
+    let out = slopvac(&home).arg("migrate").arg(&root).output_fenced()?;
     assert_eq!(
         out.status.code(),
         Some(0),

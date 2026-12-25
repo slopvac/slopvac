@@ -13,6 +13,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
+
 use super::read;
 use crate::Error;
 use crate::config::Bounds;
@@ -95,7 +97,7 @@ fn a_config_above_swapped_for_a_fifo_is_refused_not_read() {
     let config = dir.path().join("slopvac.toml");
     let made = std::process::Command::new("mkfifo")
         .arg(&config)
-        .status()
+        .status_fenced()
         .unwrap();
     assert!(made.success());
     let (tx, rx) = mpsc::channel();
