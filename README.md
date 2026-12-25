@@ -169,9 +169,9 @@ ranks above the project config. `slopvac prime configure --level full` prints th
 
 The `decision-record` genre extends `internal`. Slopvac detects it from a path under `adr/`,
 `adrs/`, `decisions/` or `decision-records/`, or from MADR and log4brains headings:
-`Context and Problem Statement` or `Decision Outcome` alone, or two of `Decision Drivers`,
+`Context and Problem Statement` alone, or two of `Decision Outcome`, `Decision Drivers`,
 `Considered Options`, `Pros and Cons of the Options`, `Positive Consequences` and
-`Negative Consequences`. A record narrates the past and cites its sources on purpose, so the
+`Negative Consequences`. One of those six alone does not make a page a record. A record narrates the past and cites its sources on purpose, so the
 genre lowers `docs-discipline.history-narration`, `docs-discipline.history-internal-reference` and
 `prose-scope.implementation-leak` to `suggestion` and turns `docs-discipline.internal-refs` off.
 Set `genre: decision-record` in front matter, or list the file in a `[[genres]]` block, for a
