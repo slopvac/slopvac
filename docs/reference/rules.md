@@ -466,6 +466,7 @@ Say what was checked, not what the artifact claims
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **Contexts.** skip `expectation`
 - **What.** Flags an artifact that disclaims a claim.
 - **Why.** A sentence such as `this change makes no claim about endpoint health` reports what an artifact does not claim. The reader still does not know whether anyone checked.
 - **Fix.** Name the check and its result, such as `This branch does not test X`, or delete the sentence.
@@ -691,7 +692,7 @@ Cut low-value negative inventory
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Contexts.** skip `out-of-scope`
+- **Contexts.** skip `out-of-scope`, `expectation`
 - **What.** Flags a statement of what's missing, with no behaviour or action.
 - **Why.** A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step.
 - **Fix.** State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.

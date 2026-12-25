@@ -900,7 +900,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:recently|lately|nowadays|these days|of late|historically)\\b|\\b(?:last|this|next|past|coming|previous|upcoming)\\s+(?:week|month|quarter|year|release|version|sprint)\\b|\\b(?:a|one|two|three|several|few)\\s+(?:days?|weeks?|months?|years?)\\s+ago\\b|\\b(?:in|since|as of)\\s+(?:the\\s+)?(?:last|past|recent|coming)\\s+(?:few\\s+)?(?:days?|weeks?|months?|years?)\\b|\\b(?:yesterday|today|tomorrow)\\b|\\bthe other (?:day|week)\\b",
+        "pattern": "\\b(?:recently|lately|nowadays|these days|of late|historically)\\b|\\b(?:(?:last|next|past|coming|previous|upcoming)\\s+(?:week|month|quarter|year|release|version|sprint)|this\\s+(?:week|month|quarter|year|sprint)|(?<!\\band\\s)(?<!\\bnames\\s)this\\s+(?:release|version))\\b|\\b(?:a|one|two|three|several|few)\\s+(?:days?|weeks?|months?|years?)\\s+ago\\b|\\b(?:in|since|as of)\\s+(?:the\\s+)?(?:last|past|recent|coming)\\s+(?:few\\s+)?(?:days?|weeks?|months?|years?)\\b|\\b(?:yesterday|today|tomorrow)\\b|\\bthe other (?:day|week)\\b",
         "ignore_case": true
       },
       "examples": [
@@ -919,6 +919,10 @@
         {
           "bad": "Next sprint the loader gets retries.",
           "good": "The loader gets retries in sprint 42."
+        },
+        {
+          "bad": "This version fixes the crash.",
+          "good": "Each wheel's own metadata names slopvac and this version."
         }
       ],
       "fix": "Give the absolute date or the version number.",
@@ -928,7 +932,10 @@
         "source": "Retired Vale style — prose-craft/RelativeDate.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/RelativeDate.yml",
         "note": "A relative date is correct on the day it is written and wrong every day after; the document does not carry its own write date, so neither a reader nor a model reading it later can resolve the offset. Modelled on MediaWiki's RelativeDates, whose own regex matches any month name not followed by a digit; this one matches the relative expressions instead, which is the actual defect. `soon` and `shortly` are deliberately absent so a roadmap phrase reports once, under docs-discipline.status-language, rather than twice."
-      }
+      },
+      "exclude_blocks": [
+        "table"
+      ]
     },
     {
       "id": "self-reference",
