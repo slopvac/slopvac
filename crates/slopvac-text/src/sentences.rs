@@ -104,12 +104,14 @@ fn protected_ranges(text: &str) -> Result<Vec<(usize, usize)>, TextError> {
     }
     // Quotes are read on the stream the count reads them in, so a cut never falls inside a
     // quote the count sees as one, and a quote the count does not see is not protected.
-    let (stream, source) = quote_stream(text)?;
-    ranges.extend(
-        find_all(&QUOTED_SPAN, &stream)?
-            .into_iter()
-            .map(|(start, end)| (source[start], source[end])),
-    );
+    // A text with no quote delimiter has no quoted span, so the stream is never built.
+    if let Some(quotes) = quote_stream(text)? {
+        ranges.extend(
+            find_all(&QUOTED_SPAN, &quotes.stream)?
+                .into_iter()
+                .map(|(start, end)| (quotes.source(start), quotes.source(end))),
+        );
+    }
     ranges.sort_unstable();
     Ok(ranges)
 }

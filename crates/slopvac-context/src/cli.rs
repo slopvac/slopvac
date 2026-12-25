@@ -20,7 +20,11 @@ pub fn command() -> Command {
             Arg::new("files")
                 .num_args(1..)
                 .required(true)
-                .value_name("FILE"),
+                .value_name("FILE")
+                .help(
+                    "Plain-text files. A file that lint reads through an extractor, such as a \
+                     DOCX or a mapped suffix, is refused with input-unsupported",
+                ),
         )
         .arg(
             Arg::new("assign")

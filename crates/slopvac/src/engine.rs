@@ -185,6 +185,9 @@ struct Item {
     dir: Option<PathBuf>,
     /// The file, canonical. Not set for standard input. `--fix` writes here.
     path: Option<PathBuf>,
+    /// The path discovery found the file by, as built from the target and not canonical: for
+    /// a named link, the link. Not set for standard input.
+    operand: Option<PathBuf>,
     /// A binary container, which `Engine::lint_binary` reads. `text` is then empty: the
     /// container has no text of its own to read, fix or show.
     container: Option<Container>,
@@ -934,8 +937,11 @@ pub(crate) struct SelectedInput {
     pub(crate) kind: Kind,
     /// The file, canonical.
     pub(crate) path: Option<PathBuf>,
-    /// Whether the input is a binary container, which has no text of its own.
-    pub(crate) container: bool,
+    /// The path discovery found the file by, before it resolves: for a named link, the link.
+    pub(crate) operand: Option<PathBuf>,
+    /// Whether `lint` reads the input through a reader of its own: a binary container's
+    /// extractor, or the extractor hook of a mapped suffix. `text` is then not what it lints.
+    pub(crate) read_by_extractor: bool,
 }
 
 /// What `lint` selects for a request: the inputs it reads, the errors of the inputs it
@@ -960,7 +966,8 @@ pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, Cli
                 text: item.text,
                 kind: item.kind,
                 path: item.path,
-                container: item.container.is_some(),
+                operand: item.operand,
+                read_by_extractor: item.container.is_some() || item.extracted.is_some(),
             })
             .collect(),
         refused: run.incomplete,
@@ -1498,6 +1505,7 @@ fn collect_stdin(
                 config,
                 dir: None,
                 path: None,
+                operand: None,
                 container: None,
                 extracted: None,
             });
@@ -1800,6 +1808,7 @@ fn binary_item(
         config,
         dir: canonical.parent().map(Path::to_path_buf),
         path: Some(canonical),
+        operand: Some(file.path.clone()),
         container: Some(Container {
             name: file_name(&file.path),
             named: file.named,
@@ -1845,6 +1854,7 @@ fn text_item(
         config,
         dir: canonical.parent().map(Path::to_path_buf),
         path: Some(canonical),
+        operand: Some(file.path.clone()),
         container: None,
         extracted,
     })
@@ -4139,6 +4149,7 @@ mod fix_tests {
             config: None,
             dir: Some(root.clone()),
             path: Some(path),
+            operand: None,
             container: None,
             extracted: None,
         }];

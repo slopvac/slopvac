@@ -291,8 +291,10 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
         .map(slopvac_report::render_notice)
         .collect();
     for input in &selection.inputs {
-        if input.container {
-            failures.push(unsupported(&input.shown));
+        // `genre` classifies plain text only: an input that `lint` reads through an extractor
+        // is refused, not classified from text that `lint` does not lint.
+        if input.read_by_extractor {
+            failures.push(text_only(&input.shown));
             continue;
         }
         // A refused file has no result; the others are still reported, as `lint` does.
@@ -381,13 +383,14 @@ fn assigned_for(extra: &[Assigned], cli_path: &str) -> Vec<slopvac_context::Genr
         .collect()
 }
 
-/// The path of `input` that `--assign` patterns match: the shown path inside the working
-/// directory, and the file itself outside it, whose shown path hides its directories.
+/// The path of `input` that `--assign` patterns match: the path discovery found it by, as the
+/// command line gives it, so a named link matches by its own name and not by the file it
+/// resolves to. Standard input has none, and matches by its shown name.
 fn assigned_name(input: &engine::SelectedInput) -> String {
-    match &input.path {
-        Some(path) if input.shown.starts_with("<external>/") => path.to_string_lossy().into_owned(),
-        _ => input.shown.clone(),
-    }
+    input.operand.as_deref().map_or_else(
+        || input.shown.clone(),
+        |operand| operand.to_string_lossy().into_owned(),
+    )
 }
 
 /// The path that `--assign` patterns match, as the command line gives the file: relative to the
@@ -537,15 +540,17 @@ fn genre_failed(detail: &dyn std::fmt::Display) -> CliError {
     })
 }
 
-/// The refusal `lint` gives a container when a command reads text only: no parser reads it.
-fn unsupported(shown: &str) -> CliError {
+/// The `input-unsupported` refusal of an input that `lint` reads through an extractor, which
+/// `genre` does not run. The shown name may be hostile, so the message is escaped once, as
+/// `lint` escapes the inputs it skips.
+fn text_only(shown: &str) -> CliError {
     let message = engine::messages::EngineMessage::InputUnsupported {
         shown: shown.to_owned(),
-        reason: engine::messages::InputPhrase::NoParser
+        reason: engine::messages::InputPhrase::TextOnly
             .as_static()
             .to_owned(),
     };
-    CliError::new(message.code(), slopvac_messages::render(&message))
+    CliError::escaping(message.code(), &slopvac_messages::render(&message))
 }
 
 /// The error of a context failure, with each file argument as `lint` shows it.
@@ -805,7 +810,8 @@ mod tests {
             text: src.to_owned(),
             kind: slopvac_engine::Kind::Mdx,
             path: Some(std::fs::canonicalize(&file).unwrap()),
-            container: false,
+            operand: Some(file.clone()),
+            read_by_extractor: false,
         };
         let discovery = Discovery::new(crate::lint_settings::presets());
         let plugins = RunPlugins::of(None).unwrap();
