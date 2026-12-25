@@ -23,3 +23,18 @@ The schema has exactly four kinds of keys.
 
 <!-- silent: fp, a count after at least -->
 The installer runs at least five steps before it asks.
+
+<!-- silent: fp, a count that is the quantity under test, with no list after it (preposition) -->
+**Do:** run with one category, with one rule, and with two categories.
+
+<!-- silent: fp, a count under a preposition -->
+No rule is counted under two kinds, which the sum shows.
+
+<!-- silent: fp, a back reference to the types -->
+Read `slopvac prime review` (the three types) for the details.
+
+<!-- silent: fp, a count the page holds, with no list after it -->
+The quick-start scenario holds seven steps and a config block.
+
+<!-- fires: tp, a forecast of a list -->
+The page lists five reasons: speed, safety, cost, reach and tone.
