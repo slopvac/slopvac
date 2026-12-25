@@ -13,7 +13,9 @@
     {
       "id": "acronym-periods",
       "name": "Write an initialism unpunctuated",
-      "message": "initialism periods: {match} -- write it unpunctuated",
+      "message": "initialism periods: {match} -- the periods break sentence splitting and search. Write it unpunctuated.",
+      "what": "Flags an initialism written with periods.",
+      "why": "Periods inside an initialism (`A.P.I.`) break sentence splitting in every downstream tool, this linter included, and break search for the plain form.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -26,6 +28,18 @@
         {
           "bad": "The A.P.I. returns JSON.",
           "good": "The API returns JSON."
+        },
+        {
+          "bad": "Set the U.R.L. in the config.",
+          "good": "Set the URL in the config."
+        },
+        {
+          "bad": "Export as C.S.V. Then upload the file.",
+          "good": "Export as CSV. Then upload the file."
+        },
+        {
+          "bad": "Query the data with S.Q.L. or the CLI.",
+          "good": "Query the data with SQL or the CLI."
         }
       ],
       "fix": "Delete the periods.",
@@ -40,7 +54,9 @@
     {
       "id": "ambiguity",
       "name": "Pick the reading you meant",
-      "message": "ambiguous: {match} -- pick the reading you meant",
+      "message": "ambiguous: {match} -- it has more than one reading. Pick the reading you meant.",
+      "what": "Flags a word or time with two or more readings.",
+      "why": "`And/or` has three readings, and `bi-weekly` means twice a week or every two weeks. The reader cannot tell which one the writer meant.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -56,9 +72,17 @@
         {
           "bad": "Runs bi-weekly.",
           "good": "Runs every two weeks."
+        },
+        {
+          "bad": "The job runs at 12 am.",
+          "good": "The job runs at midnight."
+        },
+        {
+          "bad": "Upgrade to the next version.",
+          "good": "Upgrade to version 4.2."
         }
       ],
-      "fix": "State the reading you meant -- \"a and b\", \"a or b\", or \"a, b, or both\".",
+      "fix": "State the reading you meant: \"a and b\", \"a or b\", or \"a, b, or both\".",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -70,7 +94,9 @@
     {
       "id": "articles",
       "name": "Match the article to the initialism's pronunciation",
-      "message": "article: use '{replacement}' instead of '{match}' (the article follows pronunciation)",
+      "message": "article: use \"{replacement}\" for \"{match}\" -- the article follows how the initialism is spoken.",
+      "what": "Flags a wrong article before a listed initialism.",
+      "why": "The article follows how the initialism is spoken: `an HTML file`, `a URL`. The wrong article reads as text assembled without being read aloud.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -126,10 +152,14 @@
         },
         {
           "bad": "Open a SSH session.",
-          "good": "Open an SSH session and run a SQL query."
+          "good": "Open an SSH session."
+        },
+        {
+          "bad": "Generate an UUID for each request.",
+          "good": "Generate a UUID for each request."
         }
       ],
-      "fix": "Use the article the initialism's spoken form takes.",
+      "fix": "Use the article that the initialism's spoken form takes.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
@@ -141,7 +171,9 @@
     {
       "id": "command-prompt",
       "name": "Drop the shell prompt from a command",
-      "message": "shell prompt: {match} -- drop the prompt so the command can be copied",
+      "message": "shell prompt: {match} -- the prompt gets copied with the command and breaks it when pasted. Drop it.",
+      "what": "Flags a command shown with its prompt character.",
+      "why": "A prompt character in a command block gets copied with the command and breaks it when pasted.",
       "severity": "warning",
       "scope": "raw",
       "match": {
@@ -156,10 +188,18 @@
         },
         {
           "bad": "❯ git status",
-          "good": "> git status is what a quoted line looks like, not a prompt"
+          "good": "git status"
+        },
+        {
+          "bad": "PS C:\\Users\\me> Get-Process",
+          "good": "Get-Process"
+        },
+        {
+          "bad": "$ cargo build --release",
+          "good": "cargo build --release"
         }
       ],
-      "fix": "Show the command alone; name the shell in the fence's language tag if it matters.",
+      "fix": "Show the command alone. Name the shell in the fence's language tag if it matters.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {

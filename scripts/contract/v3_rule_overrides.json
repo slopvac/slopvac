@@ -74,7 +74,7 @@
     }
   },
   "ai-tells-formatting.title-case-heading": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule counts a declared term as a proper noun.",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x rule counts a declared term as a proper noun. The owner's rule review (2026-12-24, rule 156) sets the rule text.",
     "fields": {
       "exceptions": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -82,6 +82,39 @@
           {
             "name": "declared-term",
             "detector": "declared-term"
+          }
+        ]
+      },
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a heading written in title case."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Headings in mixed casing make the page look unedited. Sentence case also keeps proper nouns visible, because they are the only capitalized words."
+      },
+      "message": {
+        "source_sha256": "d2a432ffd61cc623209f8dcbe02c576a518b92e856f8ff1a8cb49028e7a14293",
+        "value": "title-case heading: {match} -- mixed casing looks unedited and hides proper nouns. Use sentence case unless house style says otherwise."
+      },
+      "examples": {
+        "source_sha256": "d9ba308b59e3b7b3ec6d243a9d57d927c743bb75aec1d674f1e0c2237fd77540",
+        "value": [
+          {
+            "bad": "## Install The Plugin From Source",
+            "good": "## Install the plugin from source"
+          },
+          {
+            "bad": "## Quick Start Guide",
+            "good": "## Quick start guide"
+          },
+          {
+            "bad": "## Configure The GitHub Integration",
+            "good": "## Configure the GitHub integration"
+          },
+          {
+            "bad": "## Check Replication Lag",
+            "good": "## Check replication lag"
           }
         ]
       }
@@ -1244,7 +1277,7 @@
     "pattern": "\\b(?!(?i:family|supply|early|only|daily|weekly|monthly|quarterly|yearly|hourly|nightly|friendly|holy|ugly|reply|apply|rely|ally|fly|assembly|anomaly|poly|july|italy|elderly|costly|deadly|lively|lonely|lovely|orderly|timely|curly|silly|jelly|belly|bully|rally|lily|homely|likely|unlikely|unruly|worldly)-)[^\\s-]+ly-\\w+\\b"
   },
   "ai-tells-formatting.emoji-list-markers": {
-    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also reads a numbered list marker of ASCII digits (\"1. 🚀 Install\", slopvac-sc49.8, rule 163); the rule skips code blocks, because a raw line in fenced or indented output is literal text, not a Markdown list (\"1. 🚀 Install\" in a `text` fence; PR #1720 review).",
+    "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern also reads a numbered list marker of ASCII digits (\"1. 🚀 Install\", slopvac-sc49.8, rule 163); the rule skips code blocks, because a raw line in fenced or indented output is literal text, not a Markdown list (\"1. 🚀 Install\" in a `text` fence; PR #1720 review). The owner's rule review (2026-12-24, rule 163) sets the rule text.",
     "source_pattern_sha256": "659746c575f93e8502d3e1252fb8b79c2f21693644caed0c4e5756e62b2fc858",
     "pattern": "(?m)^[ \\t]*(?:[-*+]|[0-9]{1,9}[.)])[ \\t]+[🌀-🫿☀-➿⬀-⯿]️?[ \\t]",
     "fields": {
@@ -1252,6 +1285,39 @@
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": [
           "code"
+        ]
+      },
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an emoji directly after a list marker."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "An emoji before a list item adds decoration, and a screen reader reads its name aloud."
+      },
+      "message": {
+        "source_sha256": "2799ccc8a5372284ceb8691ffd5ebcc875584d63a71a2a199e09b92a8b1dc485",
+        "value": "emoji list marker: {match} -- the list marker already carries the structure, and a screen reader reads the emoji name aloud. Delete the emoji."
+      },
+      "examples": {
+        "source_sha256": "8e7e455a99705becf833ae46c83933679eff262840ddde9506c10f036960b10f",
+        "value": [
+          {
+            "bad": "- 🚀 Install the plugin",
+            "good": "- Install the plugin"
+          },
+          {
+            "bad": "* 📦 Install the plugin",
+            "good": "* Install the plugin"
+          },
+          {
+            "bad": "+ ⚠️ Review the changes first",
+            "good": "+ Review the changes first"
+          },
+          {
+            "bad": "- ✅ The lockfile is current",
+            "good": "- The lockfile is current"
+          }
         ]
       }
     }
@@ -5577,6 +5643,674 @@
           {
             "bad": "Snapshot first. Snapshots are essential. Never skip the snapshot.",
             "good": "Snapshot the database before the upgrade."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.padded-symmetry": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 148) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a section padded to match its neighbors."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Sections padded to match their neighbors make the reader read filler to reach a short fact."
+      },
+      "message": {
+        "source_sha256": "2139c91777a974cf71af83dc8cdc95b847973d9d59639dc838a59e8c56dffca7",
+        "value": "padded symmetry: the section grows to match its neighbors and buries the short fact. Let it be as short as its content."
+      },
+      "examples": {
+        "source_sha256": "844fa3145b71944182a60fff2797979e38d52c09f3e459d0e818552203cc6a6d",
+        "value": [
+          {
+            "bad": "A Troubleshooting section with four paragraphs around one tip.",
+            "good": "A Failures section with one sentence: If the loader fails, check the logs."
+          },
+          {
+            "bad": "Each feature section has an intro, a body and a recap of the same fact.",
+            "good": "Each feature section states its fact once."
+          },
+          {
+            "bad": "A Limits section that says there are no major limits.",
+            "good": "Delete the section."
+          },
+          {
+            "bad": "An FAQ that answers three questions nobody asked, so it matches the Install section's length.",
+            "good": "The page ends after the two-sentence Install section."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.superficial-ing-analysis": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 149) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a trailing clause that claims significance and states no fact."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A trailing `-ing` clause such as `ensuring reliability` claims significance without stating a fact the reader can check."
+      },
+      "message": {
+        "source_sha256": "7fa2af69aabaa3d44c53372573629cd399933f5c387e70376ae167846c6aec52",
+        "value": "superficial -ing analysis: {match} -- it claims significance with no fact. State the fact, or delete the clause."
+      },
+      "examples": {
+        "source_sha256": "b50804b6ba8d05e1b4961a2a86d9834f51f3adbd0f935fa86f725faf402ae468",
+        "value": [
+          {
+            "bad": "The gate reads one config file, ensuring reliability.",
+            "good": "The gate reads one config file. It skips a second file."
+          },
+          {
+            "bad": "The release adds retries, highlighting our focus on stability.",
+            "good": "The release adds retries."
+          },
+          {
+            "bad": "The cache sits on shared storage, allowing for faster builds.",
+            "good": "The cache sits on shared storage, so a second build reuses the first build's objects."
+          },
+          {
+            "bad": "The retry limit is three, demonstrating how cautious the defaults are.",
+            "good": "The retry limit is three."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.durable-vocabulary-habits": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 150) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an indirect verb that stands in for a plain `is`, `has` or action verb."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`Serves as`, `is designed to` and `features` stand in for a plain `is`, `does` or `has`. They add length and blur the action."
+      },
+      "message": {
+        "source_sha256": "cd22f7fd703e3d30302cf7105364cf76aea8c067b05649f0ab08162d6bc2e5d3",
+        "value": "indirect verb: use \"{replacement}\" for \"{match}\" -- it blurs the plain action and adds length."
+      },
+      "examples": {
+        "source_sha256": "6f829fb191685fecd30404c42779bbf95be1282f248d074e8bb255c7060d9639",
+        "value": [
+          {
+            "bad": "The loader serves as the cache.",
+            "good": "The loader is the cache."
+          },
+          {
+            "bad": "The flag is designed to skip fences.",
+            "good": "The flag skips fences."
+          },
+          {
+            "bad": "The crate features a typed header struct.",
+            "good": "The crate has a typed header struct."
+          },
+          {
+            "bad": "The cache plays a key role in the build.",
+            "good": "The cache stores each compiled object."
+          },
+          {
+            "bad": "This underscores the importance of tests.",
+            "good": "Tests catch regressions before they reach users."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.textbook-connector-runs": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 151) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a run of sentences that open on a textbook connector."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Consecutive sentences that open on `moreover` and `furthermore` assert a relation without naming it, and the run is a cadence generated prose reaches for."
+      },
+      "message": {
+        "source_sha256": "567a101ced0df0b655fa78879c7a60db8a1963afe4f2bf925f3e48849cc54af7",
+        "value": "textbook connectors: the connector claims a relation it does not name. Name the relation, or delete it."
+      },
+      "examples": {
+        "source_sha256": "e48d058a7e08eb7b8c4bb6536e269405316ca3ed708a71ed6f290129d7309375",
+        "value": [
+          {
+            "bad": "Moreover, the cache is warm. Furthermore, the lockfile is present.",
+            "good": "The cache is warm and the lockfile is present."
+          },
+          {
+            "bad": "Additionally, it retries. Moreover, it logs.",
+            "good": "It retries, and it logs each retry."
+          },
+          {
+            "bad": "Consequently, the cache is stale. Additionally, the lockfile is old.",
+            "good": "The cache is stale because the lockfile is old."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.over-writing-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 152) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a paragraph of reasoning that buries the current behavior."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Reasoning appended to a finished section buries the behavior the reader came for, and it goes stale as the code changes. A decision record or commit keeps the reasoning at no cost to the page."
+      },
+      "message": {
+        "source_sha256": "072083ea8d87fc9850d758f00d3528065b23843531a921c05549455f9786a006",
+        "value": "over-writing: reasoning buries the behavior and goes stale. Cut to the behavior, and move the reasoning to a decision record, spec or commit."
+      },
+      "examples": {
+        "source_sha256": "f1c5fd232db62d6cac854c3cc34359eaae40607a09aba5d1aac3b43b0ffa0a7e",
+        "value": [
+          {
+            "bad": "A paragraph of loosely related reasoning appended to a section that had already finished.",
+            "good": "The loader reads the lockfile, then falls back to the manifest."
+          },
+          {
+            "bad": "We tried three cache layouts before settling on this one.",
+            "good": "The cache key is the manifest path and content hash."
+          },
+          {
+            "bad": "The old cache key was chosen after trying several alternatives.",
+            "good": "This migration note records why the old cache key must stay until version 2.4."
+          },
+          {
+            "bad": "After a long debugging session we found the retry loop was the cause, so the loader now retries once.",
+            "good": "The loader retries once."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.unasked-for-rationale": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 153) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a reason the reader did not ask for."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A reason the reader did not ask for delays the behavior and goes stale. The reader of a reference page needs what the thing does."
+      },
+      "message": {
+        "source_sha256": "bd479bc0cee52533e26956b61e629df770eb645c36425f8353c92f38895a5ecd",
+        "value": "unasked-for rationale: the reason delays the behavior and goes stale. Keep the behavior, and move the reason to the commit."
+      },
+      "examples": {
+        "source_sha256": "6ef8dfa649d08f9c852abc46de31aa8b295164446b3e62da087e2e105897e685",
+        "value": [
+          {
+            "bad": "This keeps the logic in one place.",
+            "good": "Both parsers share the helper."
+          },
+          {
+            "bad": "We chose this cache layout after trying several alternatives.",
+            "good": "The cache key is the manifest path and content hash."
+          },
+          {
+            "bad": "The old key was chosen because it felt simpler.",
+            "good": "The migration record explains why version 2 keeps the old key until all workers upgrade."
+          },
+          {
+            "bad": "We use a mutex here because mutexes are the standard approach.",
+            "good": "The mutex serializes writes to the state file."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-content-shape.epigram-closer-remainder": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 154) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a closing line that performs a conclusion."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A quotable closing line repeats what the paragraph already carried and adds no fact."
+      },
+      "message": {
+        "source_sha256": "086475521baec1604b38dd2c25d02d603da514eb629ba259a283adbe1b407b8b",
+        "value": "epigram closer: the paragraph or table above already carried the content. Delete the closer."
+      },
+      "examples": {
+        "source_sha256": "740045bd56d6e0039488e3c3a7ff79fe519faa2f16b12295ff0b7b6fafc712a8",
+        "value": [
+          {
+            "bad": "The linter is deterministic. The reviewer is not.",
+            "good": "The linter is deterministic."
+          },
+          {
+            "bad": "The gate checks each file. Simple tools are better tools.",
+            "good": "The gate checks each file."
+          },
+          {
+            "bad": "The table lists each error code and its exit status. Good errors teach.",
+            "good": "The table lists each error code and its exit status."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-formatting.em-dash-density": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 155) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a document with more than 6 dashes per 1,000 words."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Heavy dash use is a measured trait of generated prose, and each dash replaces a sentence boundary or a clause relation the reader needs. The count includes `--`, because swapping the glyph keeps the habit."
+      },
+      "message": {
+        "source_sha256": "33ffb6a10027c86f5983163fd753c7a42b8d40df53b7be7dfdfb325c3a6f3701",
+        "value": "dash density: {match} dashes per 1000 words -- each dash hides a boundary or a relation. Keep the real asides, and give the rest the punctuation they need."
+      },
+      "examples": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "bad": "The loader -- which is fast -- reads the lockfile.",
+            "good": "The fast loader reads the lockfile."
+          },
+          {
+            "bad": "One rule matters -- the cap.",
+            "good": "One rule matters: the cap."
+          },
+          {
+            "bad": "It retries -- then it fails -- then it logs.",
+            "good": "It retries, fails and logs the failure."
+          },
+          {
+            "bad": "The config needs one key -- timeout -- to start.",
+            "good": "The config needs one key to start (timeout)."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-formatting.bold-spray": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 157) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a document with more than 20 bold spans per 1,000 words."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "When many spans are bold, none stands out, and the reader loses the one definition or warning that mattered. Human prose measured 2.64 bold spans per 1,000 words against 6.32 in model prose."
+      },
+      "message": {
+        "source_sha256": "3df6a7f9d40c0e881ca3829890da264cd782be108550827c843a6618520a9e43",
+        "value": "bold spray: {match} bold spans per 1000 words -- when much is bold nothing stands out. Bold only the first definitional use."
+      },
+      "examples": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "bad": "**Important:** **always** run the **migration** first.",
+            "good": "Run the migration first."
+          },
+          {
+            "bad": "The **loader** reads the **lockfile**, then the **manifest**, then the **cache**.",
+            "good": "The loader reads the lockfile, then the manifest, then the cache."
+          },
+          {
+            "bad": "A **cache** holds **resolved** paths and **hashed** keys.",
+            "good": "A **cache** holds resolved paths and hashed keys."
+          },
+          {
+            "bad": "**Warning:** this **deletes** all **data**.",
+            "good": "**Warning:** this deletes all data."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-formatting.inline-header-list": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 158) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a run of four or more bold-colon bullets."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A run of bold-colon bullets gives prose the look of structure. The reader scans for columns that are absent and gets sentences in a list."
+      },
+      "message": {
+        "source_sha256": "27bb4f6d9a0c5bfddbed2af2722892632650a44dd196a80540bb0fe2a3a88a01",
+        "value": "inline-header list: {match} consecutive bold-colon bullets -- structure on the surface, sentences underneath. Write prose, or a table with real columns."
+      },
+      "examples": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "bad": "- **Speed:** fast. / - **Safety:** safe. / - **Scale:** scales. / - **Cost:** low.",
+            "good": "The service answers each request from the nearest region, tolerates one replica failure and costs $12 a month."
+          },
+          {
+            "bad": "- **us-east:** a.example.com / - **us-west:** b.example.com / - **eu-west:** c.example.com / - **ap-south:** d.example.com",
+            "good": "| Region | Endpoint | / |---|---| / | us-east | a.example.com | / | us-west | b.example.com | / | eu-west | c.example.com | / | ap-south | d.example.com |"
+          },
+          {
+            "bad": "- **Step 1:** install / - **Step 2:** configure / - **Step 3:** run / - **Step 4:** verify",
+            "good": "1. Install the package. / 2. Edit the config file. / 3. Run the loader. / 4. Check the exit code."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-formatting.heading-hierarchy": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 159) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a skipped heading level."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A skipped heading level breaks screen-reader navigation and table-of-contents generators."
+      },
+      "message": {
+        "source_sha256": "fd7dd12830d6602652852c3ff6bf5050a72242ab6a20339db7a04db2a4b55fcb",
+        "value": "heading hierarchy: {match} -- a skipped level breaks screen readers and the table of contents. Use the next level down."
+      },
+      "examples": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": [
+          {
+            "bad": "## Install / #### Options",
+            "good": "## Install / ### Options"
+          },
+          {
+            "bad": "# Title / ### First section",
+            "good": "# Title / ## First section"
+          },
+          {
+            "bad": "## Setup / ## Config / #### Keys",
+            "good": "## Setup / ## Config / ### Keys"
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-formatting.table-wrapping-one-sentence": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 160) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Checks for a table that holds one sentence."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A table that holds one sentence adds markup and no columns. The reader gets less than a plain sentence gives."
+      },
+      "message": {
+        "source_sha256": "39675e9bc6b5651e27e12edbf5d7a5df64f9e09f5c6385865a0fe224cd44b8e1",
+        "value": "table wrapping prose: the table adds markup and no columns. Unwrap it into the sentence it holds."
+      },
+      "examples": {
+        "source_sha256": "402cc3a4035269139cf430fa43e7f874361048e05c238d29c373830a53241a79",
+        "value": [
+          {
+            "bad": "| Note | / |---| / | The loader reads the lockfile. |",
+            "good": "The loader reads the lockfile."
+          },
+          {
+            "bad": "| Warning | / |---| / | The upgrade deletes the old index. |",
+            "good": "Warning: the upgrade deletes the old index."
+          },
+          {
+            "bad": "| Notes | / |---| / | The loader reads the lockfile first. | / | It then reads the manifest. |",
+            "good": "The loader reads the lockfile first. It then reads the manifest."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-formatting.italicised-copula": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 161) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an italic copula or helper verb used for stress."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Italic `is` or `are` stresses a contrast the text never states. The reader is told something matters and not why."
+      },
+      "message": {
+        "source_sha256": "c3b939b8a4ecb55a8e68639652cb39a2e74a0a485a186c76cb4774921a153ecd",
+        "value": "italicised copula: {match} -- the stress implies a contrast the text never states. Delete it, or state the contrast."
+      },
+      "examples": {
+        "source_sha256": "f1d639e562a95b71675ccba932dea0c372dc2203d3d207820c9a6cc306ef81ca",
+        "value": [
+          {
+            "bad": "The loader *is* the cache.",
+            "good": "The loader caches every resolved path."
+          },
+          {
+            "bad": "The cache *does* work offline.",
+            "good": "The cache works offline."
+          },
+          {
+            "bad": "Tokens *are* rotated.",
+            "good": "Tokens rotate every 24 hours."
+          },
+          {
+            "bad": "The loader does *not* write the cache.",
+            "good": "The loader reads the cache and never writes it."
+          }
+        ]
+      }
+    }
+  },
+  "ai-tells-formatting.cross-reference-signposting": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 162) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a phrase that points at other text in the document."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A document with a table of contents is not read in order, so `as mentioned above` points at text the reader may not have seen."
+      },
+      "message": {
+        "source_sha256": "56489af22e1011555f3f8242aff3be486dd4c0fc11f8cebe6e28d4ed142fac57",
+        "value": "cross-reference signposting: {match} -- a document with a table of contents is not read in order. Delete it, or link the named section."
+      },
+      "examples": {
+        "source_sha256": "c83f8ffe67db38a745207b0123578e3e67471e135347fa5e09cdb63ea5260aae",
+        "value": [
+          {
+            "bad": "As mentioned above, the loader caches.",
+            "good": "The loader caches every resolved path."
+          },
+          {
+            "bad": "Recall that the cache key includes the manifest hash.",
+            "good": "The cache key includes the manifest hash."
+          },
+          {
+            "bad": "As we'll see, the retry limit matters.",
+            "good": "[Retries](#retries) covers the retry limit."
+          },
+          {
+            "bad": "We saw earlier that the gate reads one file.",
+            "good": "The gate reads one file."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.acronym-periods": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 164) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags an initialism written with periods."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Periods inside an initialism (`A.P.I.`) break sentence splitting in every downstream tool, this linter included, and break search for the plain form."
+      },
+      "message": {
+        "source_sha256": "cf370e6face67464035fc9256a7b9492ec7d8c79038d3f6461e70c82776802d9",
+        "value": "initialism periods: {match} -- the periods break sentence splitting and search. Write it unpunctuated."
+      },
+      "examples": {
+        "source_sha256": "64debf1ff6415790d482601fc061acf515b5989ae2db63e561d292858d7a2d13",
+        "value": [
+          {
+            "bad": "The A.P.I. returns JSON.",
+            "good": "The API returns JSON."
+          },
+          {
+            "bad": "Set the U.R.L. in the config.",
+            "good": "Set the URL in the config."
+          },
+          {
+            "bad": "Export as C.S.V. Then upload the file.",
+            "good": "Export as CSV. Then upload the file."
+          },
+          {
+            "bad": "Query the data with S.Q.L. or the CLI.",
+            "good": "Query the data with SQL or the CLI."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.ambiguity": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 165) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a word or time with two or more readings."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "`And/or` has three readings, and `bi-weekly` means twice a week or every two weeks. The reader cannot tell which one the writer meant."
+      },
+      "message": {
+        "source_sha256": "b5d992775977590b03c13642affe86e2d27f55bb6723b0304827fd047bb87915",
+        "value": "ambiguous: {match} -- it has more than one reading. Pick the reading you meant."
+      },
+      "examples": {
+        "source_sha256": "8c13b7cbe71afdb3c816e9df38a35e4b8b0f6c0cb6aa71bab17b67427d4c0ca2",
+        "value": [
+          {
+            "bad": "Pass a path and/or a glob.",
+            "good": "Pass a path, a glob, or both."
+          },
+          {
+            "bad": "Runs bi-weekly.",
+            "good": "Runs every two weeks."
+          },
+          {
+            "bad": "The job runs at 12 am.",
+            "good": "The job runs at midnight."
+          },
+          {
+            "bad": "Upgrade to the next version.",
+            "good": "Upgrade to version 4.2."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.articles": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 166) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a wrong article before a listed initialism."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "The article follows how the initialism is spoken: `an HTML file`, `a URL`. The wrong article reads as text assembled without being read aloud."
+      },
+      "message": {
+        "source_sha256": "18376ffffdcc9ce7be6c17f3a126628b0cc12ec28b2eb2807eca4d16b5443861",
+        "value": "article: use \"{replacement}\" for \"{match}\" -- the article follows how the initialism is spoken."
+      },
+      "examples": {
+        "source_sha256": "53b580f0c9fe02f97562652fd8490b1488409200ca56e0561a4b0b1deb85f4ea",
+        "value": [
+          {
+            "bad": "a HTML file",
+            "good": "an HTML file"
+          },
+          {
+            "bad": "an URL",
+            "good": "a URL"
+          },
+          {
+            "bad": "Open a SSH session.",
+            "good": "Open an SSH session."
+          },
+          {
+            "bad": "Generate an UUID for each request.",
+            "good": "Generate a UUID for each request."
+          }
+        ]
+      }
+    }
+  },
+  "prose-craft.command-prompt": {
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 167) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "fields": {
+      "what": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "Flags a command shown with its prompt character."
+      },
+      "why": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": "A prompt character in a command block gets copied with the command and breaks it when pasted."
+      },
+      "message": {
+        "source_sha256": "b70aa36caa944b1c217487b758b3ffaaef874f3002781929ec4041c078911312",
+        "value": "shell prompt: {match} -- the prompt gets copied with the command and breaks it when pasted. Drop it."
+      },
+      "examples": {
+        "source_sha256": "48bbbacd7c3d9c090fef72b7f0bf5492fc5260c465e0db594c70a08dbe28fa61",
+        "value": [
+          {
+            "bad": "$ npm install",
+            "good": "npm install"
+          },
+          {
+            "bad": "❯ git status",
+            "good": "git status"
+          },
+          {
+            "bad": "PS C:\\Users\\me> Get-Process",
+            "good": "Get-Process"
+          },
+          {
+            "bad": "$ cargo build --release",
+            "good": "cargo build --release"
           }
         ]
       }

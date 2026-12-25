@@ -687,6 +687,62 @@ FIX_OVERRIDES = {
         "Delete each restatement after the first unless it carries a distinct required fact or purpose.",
         "Keep the clearest statement and delete each restatement after it, unless one carries a distinct required fact.",
     ),
+    "ai-tells-content-shape.padded-symmetry": (
+        "Delete the padding and let the section be short.",
+        "Delete the padding. A section of one or two sentences is fine.",
+    ),
+    "ai-tells-content-shape.superficial-ing-analysis": (
+        "State the claim as its own sentence, or delete the clause.",
+        "If the clause hides a fact, state the fact. If it does not, delete the clause.",
+    ),
+    "ai-tells-content-shape.durable-vocabulary-habits": (
+        "Replace with the concrete verb or noun.",
+        "Replace it with the concrete verb or noun.",
+    ),
+    "ai-tells-content-shape.textbook-connector-runs": (
+        "Delete the connectors; if the relation is real, rewrite so the sentences carry it.",
+        "Delete the connectors. If a real relation exists, name it with because, so, then or but.",
+    ),
+    "ai-tells-content-shape.over-writing-remainder": (
+        "Cut to the behavior; move decision history to an ADR, spec, commit, or change record.",
+        "Cut the passage to the behavior. Move decision history to a decision record, spec, commit or change note.",
+    ),
+    "ai-tells-content-shape.unasked-for-rationale": (
+        "Delete the rationale and keep the behavior, or move the reason to the appropriate decision or change record.",
+        "Delete the rationale and keep the behavior, or move the reason to the decision or change record.",
+    ),
+    "ai-tells-formatting.em-dash-density": (
+        "Convert each dash that is not marking a real aside into a comma, a colon, or two sentences. Every em or en dash is also flagged by `prose-format.no-unicode-dash`, on by default.",
+        "Keep a dash only where it marks a real aside. Give each other dash the punctuation it needs: a comma, a colon, parentheses or a full stop.",
+    ),
+    "ai-tells-formatting.inline-header-list": (
+        "Rewrite as prose, or as a table when there are real columns.",
+        "Rewrite as prose when the bullets are sentences. Use a table when the items share real columns, and a numbered list for steps.",
+    ),
+    "ai-tells-formatting.heading-hierarchy": (
+        "Use the next level down, and delete any horizontal rule immediately before a heading.",
+        "Use the next level down.",
+    ),
+    "ai-tells-formatting.italicised-copula": (
+        "Delete the emphasis; rewrite so word order carries the contrast if it is real.",
+        "Delete the emphasis. If the contrast is real, state it in words.",
+    ),
+    "ai-tells-formatting.emoji-list-markers": (
+        "Delete the emoji; use a plain list marker.",
+        "Delete the emoji and use a plain list marker.",
+    ),
+    "prose-craft.ambiguity": (
+        "State the reading you meant -- \"a and b\", \"a or b\", or \"a, b, or both\".",
+        "State the reading you meant: \"a and b\", \"a or b\", or \"a, b, or both\".",
+    ),
+    "prose-craft.articles": (
+        "Use the article the initialism's spoken form takes.",
+        "Use the article that the initialism's spoken form takes.",
+    ),
+    "prose-craft.command-prompt": (
+        "Show the command alone; name the shell in the fence's language tag if it matters.",
+        "Show the command alone. Name the shell in the fence's language tag if it matters.",
+    ),
 }
 # Citation notes that name a retired file or a stale fact. The 2.x source is not edited;
 # a note equal to the stale text below is replaced at conversion, and any other note

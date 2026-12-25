@@ -270,7 +270,9 @@
     {
       "id": "padded-symmetry",
       "name": "Let a section be two sentences",
-      "message": "padded symmetry: two sentences is a fine section",
+      "message": "padded symmetry: the section grows to match its neighbors and buries the short fact. Let it be as short as its content.",
+      "what": "Checks for a section padded to match its neighbors.",
+      "why": "Sections padded to match their neighbors make the reader read filler to reach a short fact.",
       "severity": "suggestion",
       "scope": "document",
       "match": {
@@ -279,12 +281,23 @@
       },
       "examples": [
         {
-          "bad": "## Troubleshooting\n\nIf the loader fails, check the logs.",
-          "good": "",
-          "note": "A troubleshooting section for problems that do not exist."
+          "bad": "A Troubleshooting section with four paragraphs around one tip.",
+          "good": "A Failures section with one sentence: If the loader fails, check the logs."
+        },
+        {
+          "bad": "Each feature section has an intro, a body and a recap of the same fact.",
+          "good": "Each feature section states its fact once."
+        },
+        {
+          "bad": "A Limits section that says there are no major limits.",
+          "good": "Delete the section."
+        },
+        {
+          "bad": "An FAQ that answers three questions nobody asked, so it matches the Install section's length.",
+          "good": "The page ends after the two-sentence Install section."
         }
       ],
-      "fix": "Delete the padding and let the section be short.",
+      "fix": "Delete the padding. A section of one or two sentences is fine.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -295,7 +308,9 @@
     {
       "id": "superficial-ing-analysis",
       "name": "State the analysis as a fact or delete it",
-      "message": "superficial -ing analysis: {match} -- state it as a fact, or delete it",
+      "message": "superficial -ing analysis: {match} -- it claims significance with no fact. State the fact, or delete the clause.",
+      "what": "Flags a trailing clause that claims significance and states no fact.",
+      "why": "A trailing `-ing` clause such as `ensuring reliability` claims significance without stating a fact the reader can check.",
       "severity": "error",
       "scope": "prose",
       "match": {
@@ -306,10 +321,22 @@
       "examples": [
         {
           "bad": "The gate reads one config file, ensuring reliability.",
-          "good": "The gate reads one config file. A second file is ignored."
+          "good": "The gate reads one config file. It skips a second file."
+        },
+        {
+          "bad": "The release adds retries, highlighting our focus on stability.",
+          "good": "The release adds retries."
+        },
+        {
+          "bad": "The cache sits on shared storage, allowing for faster builds.",
+          "good": "The cache sits on shared storage, so a second build reuses the first build's objects."
+        },
+        {
+          "bad": "The retry limit is three, demonstrating how cautious the defaults are.",
+          "good": "The retry limit is three."
         }
       ],
-      "fix": "State the claim as its own sentence, or delete the clause.",
+      "fix": "If the clause hides a fact, state the fact. If it does not, delete the clause.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -320,7 +347,9 @@
     {
       "id": "durable-vocabulary-habits",
       "name": "Use the concrete verb",
-      "message": "indirect verb: use '{replacement}' instead of '{match}'",
+      "message": "indirect verb: use \"{replacement}\" for \"{match}\" -- it blurs the plain action and adds length.",
+      "what": "Flags an indirect verb that stands in for a plain `is`, `has` or action verb.",
+      "why": "`Serves as`, `is designed to` and `features` stand in for a plain `is`, `does` or `has`. They add length and blur the action.",
       "severity": "warning",
       "scope": "prose",
       "match": {
@@ -359,24 +388,15 @@
           "good": "The crate has a typed header struct."
         },
         {
-          "good": "Supported features are listed below.",
-          "bad": "The CLI offers a dry-run mode."
+          "bad": "The cache plays a key role in the build.",
+          "good": "The cache stores each compiled object."
         },
         {
-          "bad": "This release represents a major shift in the scheduler.",
-          "good": "The enum represents either an IPv4 or an IPv6 address."
-        },
-        {
-          "bad": "The proxy acts as the cache.",
-          "good": "The lineup featured such acts as the house band."
-        },
-        {
-          "bad": "The monitor plays a key role in tracking memory.",
-          "good": "The new strategy offers a way to reuse code without indirection.",
-          "note": "The fix for a role phrase is the verb it hides (\"tracks memory\"). An abstract offer -- a way, path, or approach -- has no \"has\" rewrite and does not fire."
+          "bad": "This underscores the importance of tests.",
+          "good": "Tests catch regressions before they reach users."
         }
       ],
-      "fix": "Replace with the concrete verb or noun.",
+      "fix": "Replace it with the concrete verb or noun.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -387,7 +407,9 @@
     {
       "id": "textbook-connector-runs",
       "name": "Do not open consecutive sentences on a textbook connector",
-      "message": "textbook connectors: replace with the concrete relation, or delete",
+      "message": "textbook connectors: the connector claims a relation it does not name. Name the relation, or delete it.",
+      "what": "Checks for a run of sentences that open on a textbook connector.",
+      "why": "Consecutive sentences that open on `moreover` and `furthermore` assert a relation without naming it, and the run is a cadence generated prose reaches for.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -398,9 +420,17 @@
         {
           "bad": "Moreover, the cache is warm. Furthermore, the lockfile is present.",
           "good": "The cache is warm and the lockfile is present."
+        },
+        {
+          "bad": "Additionally, it retries. Moreover, it logs.",
+          "good": "It retries, and it logs each retry."
+        },
+        {
+          "bad": "Consequently, the cache is stale. Additionally, the lockfile is old.",
+          "good": "The cache is stale because the lockfile is old."
         }
       ],
-      "fix": "Delete the connectors; if the relation is real, rewrite so the sentences carry it.",
+      "fix": "Delete the connectors. If a real relation exists, name it with because, so, then or but.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -411,7 +441,9 @@
     {
       "id": "over-writing-remainder",
       "name": "Judge whether the reader acts differently for having read it",
-      "message": "over-writing: cut it to the behavior; move the decision to an ADR, spec, or commit",
+      "message": "over-writing: reasoning buries the behavior and goes stale. Cut to the behavior, and move the reasoning to a decision record, spec or commit.",
+      "what": "Checks for a paragraph of reasoning that buries the current behavior.",
+      "why": "Reasoning appended to a finished section buries the behavior the reader came for, and it goes stale as the code changes. A decision record or commit keeps the reasoning at no cost to the page.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -429,10 +461,14 @@
         },
         {
           "bad": "The old cache key was chosen after trying several alternatives.",
-          "good": "This migration note records why the old cache key must be retained until version 2.4."
+          "good": "This migration note records why the old cache key must stay until version 2.4."
+        },
+        {
+          "bad": "After a long debugging session we found the retry loop was the cause, so the loader now retries once.",
+          "good": "The loader retries once."
         }
       ],
-      "fix": "Cut to the behavior; move decision history to an ADR, spec, commit, or change record.",
+      "fix": "Cut the passage to the behavior. Move decision history to a decision record, spec, commit or change note.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -443,7 +479,9 @@
     {
       "id": "unasked-for-rationale",
       "name": "Delete the clause and keep the behavior",
-      "message": "unasked-for rationale: delete the clause and keep the behavior, or move the reason to the commit",
+      "message": "unasked-for rationale: the reason delays the behavior and goes stale. Keep the behavior, and move the reason to the commit.",
+      "what": "Checks for a reason the reader did not ask for.",
+      "why": "A reason the reader did not ask for delays the behavior and goes stale. The reader of a reference page needs what the thing does.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -453,19 +491,22 @@
       "examples": [
         {
           "bad": "This keeps the logic in one place.",
-          "good": "The helper is shared by both parsers."
+          "good": "Both parsers share the helper."
         },
         {
           "bad": "We chose this cache layout after trying several alternatives.",
           "good": "The cache key is the manifest path and content hash."
         },
         {
-          "good": "The migration record explains why version 2 retains the old key until all workers upgrade.",
           "bad": "The old key was chosen because it felt simpler.",
-          "note": "A measured number that decided a threshold is one of the three legitimate cases, so this example is a judgement call, not a defect by construction."
+          "good": "The migration record explains why version 2 keeps the old key until all workers upgrade."
+        },
+        {
+          "bad": "We use a mutex here because mutexes are the standard approach.",
+          "good": "The mutex serializes writes to the state file."
         }
       ],
-      "fix": "Delete the rationale and keep the behavior, or move the reason to the appropriate decision or change record.",
+      "fix": "Delete the rationale and keep the behavior, or move the reason to the decision or change record.",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {
@@ -476,7 +517,9 @@
     {
       "id": "epigram-closer-remainder",
       "name": "Judge whether a closing line adds a fact",
-      "message": "epigram closer: the paragraph or table above already carried the content",
+      "message": "epigram closer: the paragraph or table above already carried the content. Delete the closer.",
+      "what": "Checks for a closing line that performs a conclusion.",
+      "why": "A quotable closing line repeats what the paragraph already carried and adds no fact.",
       "severity": "suggestion",
       "scope": "paragraph",
       "match": {
@@ -486,7 +529,15 @@
       "examples": [
         {
           "bad": "The linter is deterministic. The reviewer is not.",
-          "good": ""
+          "good": "The linter is deterministic."
+        },
+        {
+          "bad": "The gate checks each file. Simple tools are better tools.",
+          "good": "The gate checks each file."
+        },
+        {
+          "bad": "The table lists each error code and its exit status. Good errors teach.",
+          "good": "The table lists each error code and its exit status."
         }
       ],
       "fix": "Delete it.",
