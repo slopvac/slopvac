@@ -1005,6 +1005,17 @@ mod tests {
         assert_eq!(words(&text, true), count_words(&text).unwrap());
     }
 
+    /// The count also collapses `no. 5` before quoted spans, so a quote of 202 characters in
+    /// the raw text is 200 to the count and is one quote to both: no cut falls after `"Stop.`.
+    #[test]
+    fn a_quote_the_count_shortens_at_an_abbreviated_number_is_not_cut() {
+        let text = format!("\"Stop. See no. 5 {}ab\" left.", "x ".repeat(92));
+        assert_eq!(texts(&text), std::slice::from_ref(&text));
+        let found = split_sentences_within(&text, 100).unwrap().unwrap();
+        assert_eq!(found.iter().map(|s| s.word_count).collect::<Vec<_>>(), [2]);
+        assert_eq!(words(&text, true), count_words(&text).unwrap());
+    }
+
     /// Quote shapes: each splits into the sentences listed, and the word total is the same
     /// summed over the sentences, with the code-span opener on or off, and over the whole text.
     #[rstest::rstest]
