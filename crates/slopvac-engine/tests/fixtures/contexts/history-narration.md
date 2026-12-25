@@ -142,3 +142,39 @@ At first, the server sends a signed nonce.
 <!-- fires: at first before a past-tense verb -->
 <!-- matches: At first -->
 At first, we kept every row.
+
+<!-- silent: at first before a participial adjective and a present-tense verb -->
+At first, the cached response is stale.
+
+<!-- silent: at first before a failed adjective and a present-tense verb -->
+At first, the failed job is retried.
+
+<!-- silent: at first before a closed adjective and a present-tense verb -->
+At first, the closed issue is hidden.
+
+<!-- silent: at first before a named adjective and a present-tense verb -->
+At first, the named file is the config.
+
+<!-- silent: at first before a signed adjective after an article -->
+At first, a signed nonce is required.
+
+<!-- silent: at first before a possessive and a participial adjective -->
+At first, our parsed config is empty.
+
+<!-- silent: at first before a determiner and a participial adjective -->
+At first, this cached value is empty.
+
+<!-- silent: at first before a reduced relative clause and a present-tense verb -->
+At first, the file named config is read.
+
+<!-- fires: at first before a participial adjective and a past-tense verb -->
+<!-- matches: At first -->
+At first, the cached response was stale.
+
+<!-- fires: at first before a noun and an -ed past-tense verb -->
+<!-- matches: At first -->
+At first, the loader skipped blank lines.
+
+<!-- fires: originally needs no verb, so a participial adjective after it changes nothing -->
+<!-- matches: Originally -->
+Originally, the cached file is stale.
