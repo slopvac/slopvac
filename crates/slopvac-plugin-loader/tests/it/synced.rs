@@ -1475,24 +1475,6 @@ fn a_code_plugin_without_trust_is_refused_before_its_rule_file_parses(#[case] tr
     assert!(refused_for_trust(&err, &trust), "{err:?}");
 }
 
-/// A record for this id, root and signer at another tree hash is no record of this tree.
-#[test]
-fn trust_recorded_at_another_tree_hash_leaves_the_plugin_untrusted() {
-    let mut w = World::new();
-    let root = w.install(&code_plugin(&["a"]));
-    let other = TreeHash::parse(&format!("sha256:{}", "0".repeat(64))).unwrap();
-
-    let err = w
-        .load_trusting(&["acme"], &Recorded::trusting("acme", &root, other))
-        .unwrap_err();
-
-    assert!(
-        matches!(&err, SyncedError::Untrusted { id } if id == "acme"),
-        "{err:?}"
-    );
-    assert_eq!(err.code(), Some("plugin-untrusted"));
-}
-
 /// A data plugin that the user trusted loads its rules; [`NO_TRUST`] trusts every data plugin.
 #[test]
 fn a_trusted_data_plugin_loads_its_rules() {

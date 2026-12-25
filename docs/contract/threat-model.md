@@ -196,7 +196,7 @@ Any change to any of these changes the trust hash and revokes trust (plugin-prot
 
 The document that the trust hash covers carries a version. The version is 3, and version 3 added the tree path. A change to what the document covers raises the version. A record or a `SLOPVAC_TRUST` hash made under another version matches no hash that slopvac computes, so an earlier approval grants nothing, and slopvac refuses the plugin with `plugin-untrusted`. A new approval uses the current hash: `slopvac plugins trust`, or in CI the `SLOPVAC_TRUST` exception of policies.md section 1.6. The trust gate compares hashes of the current version only.
 
-The tree path enters only the hashed document. Slopvac does not print it, log it or store it in a trust record (policies.md, section 1.7). A record holds no path, so slopvac cannot tell a moved tree from a new one: it refuses a moved tree with `plugin-untrusted`, never with `plugin-hash-mismatch`.
+The tree path enters only the hashed document. Slopvac does not print it, log it or store it in a trust record (policies.md, section 1.7). A record holds no path, so slopvac cannot tell a moved tree from a new one: it refuses a moved tree with `plugin-untrusted`, never with `plugin-hash-mismatch`. The same holds for a verified replacement tree without new trust. A tree edited in place that fails lock verification is `plugin-tampered`, and `plugin-hash-mismatch` arises only at spawn. TM-6 tests the spawn gate.
 
 Trust is stored per user, outside the project. A trust file inside a project is never read. Trust records the hash, the plugin id, the source, the key fingerprint, the declaration summary and the time. `SLOPVAC_TRUST` names hashes only, never a name or a tag.
 
