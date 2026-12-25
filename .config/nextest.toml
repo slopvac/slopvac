@@ -421,7 +421,9 @@ not (
     test(=lint_synced_plugins::doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_2_bare) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_1_qualified) |
-    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it)
+    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock)
   )) |
   (binary_id(slopvac::it) & test(=lsp_framing::a_child_that_never_reads_stdin_fails_by_timeout)) |
   (binary_id(slopvac::it) & (
@@ -1110,7 +1112,9 @@ not
     test(=lint_synced_plugins::doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_2_bare) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_1_qualified) |
-    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it)
+    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock)
   )) |
   (binary_id(slopvac::it) & test(=lsp_framing::a_child_that_never_reads_stdin_fails_by_timeout)) |
   (binary_id(slopvac::it) & (
@@ -1568,7 +1572,9 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
     test(=lint_synced_plugins::doctor_names_the_code_plugin_a_data_plugin_awaits_trust_for) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_2_bare) |
     test(=lint_synced_plugins::a_plugin_style_that_the_config_lists_applies::case_1_qualified) |
-    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it)
+    test(=lint_synced_plugins::a_plugin_style_that_allows_a_word_gives_the_notice_and_core_spelling_still_reports_it) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock) |
+    test(=lint_synced_plugins::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock)
   )) |
   (binary_id(slopvac::it) & test(=lsp_framing::a_child_that_never_reads_stdin_fails_by_timeout)) |
   (binary_id(slopvac::it) & (

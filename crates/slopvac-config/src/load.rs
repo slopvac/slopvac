@@ -93,10 +93,28 @@ pub struct LoadedConfig {
     pub files: Vec<Arc<ConfigFile>>,
     dependencies: Vec<PathBuf>,
     exclude: Gitignore,
+    /// The matcher of `listed_exclude` alone, without the built-in entries: what an enclosing
+    /// config adds to the configs below it, which apply the built-in list themselves.
+    listed_matcher: Gitignore,
     /// The list of the last layer that sets `exclude`, without the built-in entries.
     listed_exclude: Arc<Vec<String>>,
-    /// The `exclude` of each config that encloses this one, nearest first, with its root.
-    outer: Vec<(PathBuf, Gitignore)>,
+    /// The directory of the ancestor project config whose effective `plugins` list this config
+    /// takes through `extends`, when it takes one ([`LoadedConfig::plugins_root`]).
+    inherited_plugins_root: Option<PathBuf>,
+    /// Each config that encloses this one, nearest first.
+    outer: Vec<Enclosing>,
+}
+
+/// The `exclude` of a config that encloses another, as the enclosed config applies it.
+#[derive(Debug, Clone)]
+struct Enclosing {
+    root: PathBuf,
+    /// The effective list, built-in entries included. It decides the directory of the enclosed
+    /// config: the enclosing config governs the walk down to it.
+    exclude: Gitignore,
+    /// The list the config states, without the built-in entries. It decides the files below the
+    /// enclosed config, whose own built-in list applies there.
+    listed: Gitignore,
 }
 
 impl LoadedConfig {
@@ -201,20 +219,17 @@ impl LoadedConfig {
     }
 
     /// The project root that holds the lock of this config's `plugins` list. It is the root
-    /// of this config, except when the list comes from an extended file in a directory above
-    /// the root: a nested config that extends the config of its repository inherits that
-    /// config's plugins, and the lock of the plugins sits beside the file that lists them
-    /// (`docs/contract/config.md`, section 1.3.5).
+    /// of this config, except when the list comes through `extends` from the project config of
+    /// a directory above the root, unchanged: a nested config that extends the config of its
+    /// repository inherits that config's effective plugins, and the lock that pins them sits
+    /// beside that config (`docs/contract/config.md`, section 1.3.5). A list from any other
+    /// file above the root, such as a fragment beside the root config, takes this config's
+    /// own root: the root lock pins the list of the root config only.
     #[must_use]
     pub fn plugins_root(&self) -> PathBuf {
-        self.files
-            .iter()
-            .rfind(|f| f.settings.iter().any(|s| s.path == ["plugins"]))
-            .filter(|f| f.layer == ConfigLayer::Extends)
-            .and_then(|f| f.resolved.as_deref())
-            .and_then(Path::parent)
-            .filter(|dir| self.root.starts_with(dir) && *dir != self.root)
-            .map_or_else(|| self.root.clone(), Path::to_path_buf)
+        self.inherited_plugins_root
+            .clone()
+            .unwrap_or_else(|| self.root.clone())
     }
 
     /// The final value of a whole-run key, from core defaults up through the config files.
@@ -253,7 +268,9 @@ impl LoadedConfig {
             files: Vec::new(),
             dependencies: Vec::new(),
             exclude: Gitignore::empty(),
+            listed_matcher: Gitignore::empty(),
             listed_exclude: Arc::default(),
+            inherited_plugins_root: None,
             outer: Vec::new(),
         }
     }
@@ -266,18 +283,25 @@ impl LoadedConfig {
     }
 
     /// This config with the `exclude` of `enclosing` and of every config that encloses it, so
-    /// an exclusion of an outer config reaches the files under this one.
+    /// an exclusion that an outer config states reaches the files under this one. The built-in
+    /// list of an outer config reaches them only when it covers the directory of this config:
+    /// below it, this config applies the built-in list once, and a `!` pattern of its own can
+    /// re-include a built-in directory.
     #[must_use]
     pub fn with_enclosing(mut self, enclosing: &LoadedConfig) -> Self {
-        self.outer
-            .push((enclosing.root.clone(), enclosing.exclude.clone()));
+        self.outer.push(Enclosing {
+            root: enclosing.root.clone(),
+            exclude: enclosing.exclude.clone(),
+            listed: enclosing.listed_matcher.clone(),
+        });
         self.outer.extend(enclosing.outer.iter().cloned());
         self
     }
 
     /// The `exclude` pattern, as a config states it, that puts `rel` outside the lint run, or
     /// `None` when none does. The config itself is asked first, then each enclosing config,
-    /// nearest first: an enclosing exclusion cannot be undone from below. This config never
+    /// nearest first: an enclosing exclusion cannot be undone from below. An enclosing config's
+    /// built-in list counts only when it covers this config's directory. This config never
     /// excludes a path outside its root, but an enclosing config still matches it by its
     /// absolute path: a nested config linked from outside the repository has its root there,
     /// while its documents sit under the enclosing configs.
@@ -294,9 +318,23 @@ impl LoadedConfig {
         };
         hit(&self.exclude, rel).or_else(|| {
             let absolute = self.root.join(rel);
-            self.outer.iter().find_map(|(root, matcher)| {
-                let inner = absolute.strip_prefix(root).ok()?;
-                hit(matcher, inner)
+            self.outer.iter().find_map(|outer| {
+                let inner = absolute.strip_prefix(&outer.root).ok()?;
+                if !is_under_root(inner) {
+                    return None;
+                }
+                match outer.listed.matched_path_or_any_parents(inner, false) {
+                    ignore::Match::Ignore(glob) => return Some(shown_pattern(glob)),
+                    ignore::Match::Whitelist(_) => return None,
+                    ignore::Match::None => {}
+                }
+                // The built-in list of the enclosing config covers this config's directory
+                // only through a built-in entry that no pattern of its own list overrides.
+                let own_dir = self.root.strip_prefix(&outer.root).ok()?;
+                match outer.exclude.matched_path_or_any_parents(own_dir, true) {
+                    ignore::Match::Ignore(glob) if is_built_in(glob) => Some(shown_pattern(glob)),
+                    _ => None,
+                }
             })
         })
     }
@@ -505,7 +543,9 @@ fn load_from(
         return Err(error.with_reads(loader.attempted));
     }
     let listed_exclude = listed_exclude(&loader.files);
-    let exclude = build_exclude(&listed_exclude, &root);
+    let exclude = build_exclude(&listed_exclude, &root, true);
+    let listed_matcher = build_exclude(&listed_exclude, &root, false);
+    let inherited_plugins_root = inherited_plugins_root(&loader.files, &loader.expanded, &root);
     let reads = loader.reads;
     let dependencies = loader.attempted;
     let files = loader.files.into_iter().map(|a| a.file).collect();
@@ -515,7 +555,9 @@ fn load_from(
             files,
             dependencies,
             exclude,
+            listed_matcher,
             listed_exclude: Arc::new(listed_exclude),
+            inherited_plugins_root,
             outer: Vec::new(),
         },
         reads,
@@ -540,13 +582,61 @@ fn listed_exclude(files: &[Applied]) -> Vec<String> {
         .collect()
 }
 
-/// The matcher of the effective list: the built-in entries, then `listed`. A built-in
-/// `**/<name>/**` entry is compiled as the directory `**/<name>/`, so it matches the directory
-/// itself and a `!` pattern that names the directory brings its files back. A pattern of
-/// `listed` that restates the entry matches every file below it.
-fn build_exclude(listed: &[String], root: &Path) -> Gitignore {
+/// The effective `plugins` value of `files`, applied in order: the value of the last one that
+/// sets the key.
+fn plugins_value<'a>(files: impl DoubleEndedIterator<Item = &'a Applied>) -> Option<&'a Json> {
+    files.rev().find_map(|a| {
+        a.file
+            .settings
+            .iter()
+            .rfind(|s| s.path == ["plugins"])
+            .map(|s| &s.value)
+    })
+}
+
+/// The directory of the project config, above `root`, whose effective `plugins` list a config
+/// with the applications `files` takes through `extends`, or `None` when it takes none. The
+/// winning declaration must come from an extended file within what that project config
+/// expands to, and the two effective lists must be equal: a list from a fragment beside the
+/// project config, or one that a later file changes, keeps the lock of `root`. The nearest such
+/// directory wins.
+fn inherited_plugins_root(
+    files: &[Applied],
+    expanded: &HashMap<Key, Expansion>,
+    root: &Path,
+) -> Option<PathBuf> {
+    let last = files
+        .iter()
+        .rfind(|a| a.file.settings.iter().any(|s| s.path == ["plugins"]))?;
+    if last.file.layer != ConfigLayer::Extends {
+        return None;
+    }
+    let value = plugins_value(files.iter())?;
+    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    expanded
+        .values()
+        .filter_map(|expansion| {
+            let own = expansion.files.last()?.file.resolved.as_deref()?;
+            let dir = own.parent()?;
+            let is_project_config = own.file_name()? == crate::discover::FILE_NAME;
+            let above = root.starts_with(dir) && dir != root;
+            let through = expansion
+                .files
+                .iter()
+                .any(|a| Arc::ptr_eq(&a.file, &last.file));
+            let same = plugins_value(expansion.files.iter()) == Some(value);
+            (is_project_config && above && through && same).then(|| dir.to_path_buf())
+        })
+        .max_by_key(|dir| dir.components().count())
+}
+
+/// The matcher of the effective list: the built-in entries when `built_in` is set, then
+/// `listed`. A built-in `**/<name>/**` entry is compiled as the directory `**/<name>/`, so it
+/// matches the directory itself and a `!` pattern that names the directory brings its files
+/// back. A pattern of `listed` that restates the entry matches every file below it.
+fn build_exclude(listed: &[String], root: &Path, built_in: bool) -> Gitignore {
     let mut builder = GitignoreBuilder::new(root);
-    for entry in crate::schema::DEFAULT_EXCLUDE {
+    for entry in crate::schema::DEFAULT_EXCLUDE.iter().filter(|_| built_in) {
         let line = entry
             .strip_suffix("/**")
             .map_or_else(|| (*entry).to_owned(), |dir| format!("{dir}/"));
@@ -560,10 +650,15 @@ fn build_exclude(listed: &[String], root: &Path) -> Gitignore {
     builder.build().unwrap_or_else(|_| Gitignore::empty())
 }
 
+/// Whether `glob` is an entry of the built-in list.
+fn is_built_in(glob: &ignore::gitignore::Glob) -> bool {
+    glob.from().is_some_and(|f| f == Path::new(BUILT_IN))
+}
+
 /// The pattern of `glob` as the list that holds it writes it.
 fn shown_pattern(glob: &ignore::gitignore::Glob) -> String {
     let original = glob.original();
-    if glob.from().is_some_and(|f| f == Path::new(BUILT_IN)) && original.ends_with('/') {
+    if is_built_in(glob) && original.ends_with('/') {
         format!("{original}**")
     } else {
         original.to_owned()

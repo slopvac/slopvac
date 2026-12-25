@@ -45,7 +45,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use globset::GlobBuilder;
-use ignore::WalkBuilder;
+use ignore::{WalkBuilder, WalkState};
 use slopvac_config::WalkPruner;
 
 pub use exclude::{ExcludeError, Excludes};
@@ -375,14 +375,24 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         .follow_links(false);
     configure_gitignore(&mut builder, root, options.use_gitignore);
     let mut files: Vec<PathBuf> = Vec::new();
-    for entry in options.pruner().walk(builder) {
-        let entry = entry.map_err(|source| DiscoverError::Walk {
+    let mut failure = None;
+    options.pruner().walk(builder, |entry| match entry {
+        Ok(entry) => {
+            if entry.file_type().is_some_and(|t| t.is_file()) {
+                files.push(entry.into_path());
+            }
+            WalkState::Continue
+        }
+        Err(source) => {
+            failure = Some(source);
+            WalkState::Quit
+        }
+    });
+    if let Some(source) = failure {
+        return Err(DiscoverError::Walk {
             path: root.to_path_buf(),
             source,
-        })?;
-        if entry.file_type().is_some_and(|t| t.is_file()) {
-            files.push(entry.into_path());
-        }
+        });
     }
     // Files of a directory come before its sub-directories, as in the 2.x walk.
     files.sort_by_key(|path| walk_order(path));

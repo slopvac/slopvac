@@ -38,19 +38,21 @@ fn walked(root: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The directories of the built-in `exclude` list.
+const BUILT_IN: [&str; 9] = [
+    "node_modules",
+    "apm_modules",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    "vendor",
+    "target",
+    "__pycache__",
+];
+
 fn seed(root: &Path) {
-    for dir in [
-        "node_modules",
-        "apm_modules",
-        ".venv",
-        "venv",
-        "dist",
-        "build",
-        "vendor",
-        "target",
-        "__pycache__",
-        "docs",
-    ] {
+    for dir in BUILT_IN.iter().chain([&"docs"]) {
         write(root, &format!("{dir}/a.md"), "");
     }
 }
@@ -62,8 +64,42 @@ fn a_walk_without_a_config_leaves_out_every_built_in_directory() {
     assert_eq!(walked(dir.path()), ["docs/a.md"]);
 }
 
+/// The walk leaves a built-in directory out before it opens it: an inotify watch on each one
+/// sees no open, while the watch on `docs`, which the walk reads, sees one. The `ignore`
+/// crate's serial walker opens each directory before its filter can skip it, so a walk built on
+/// it fails this test.
+#[cfg(target_os = "linux")]
 #[test]
-fn a_negated_pattern_opens_the_built_in_directory_and_the_matcher_keeps_the_rest() {
+fn a_walk_never_opens_a_built_in_directory_that_it_leaves_out() {
+    use std::collections::BTreeSet;
+    use std::mem::MaybeUninit;
+
+    use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+
+    let dir = project();
+    seed(dir.path());
+    let fd = inotify::init(CreateFlags::NONBLOCK | CreateFlags::CLOEXEC).unwrap();
+    let mut names = std::collections::HashMap::new();
+    for name in BUILT_IN.iter().chain([&"docs"]) {
+        let wd = inotify::add_watch(&fd, dir.path().join(name), WatchFlags::OPEN).unwrap();
+        names.insert(wd, *name);
+    }
+
+    assert_eq!(walked(dir.path()), ["docs/a.md"]);
+
+    let mut buf = [MaybeUninit::<u8>::uninit(); 8192];
+    let mut reader = inotify::Reader::new(&fd, &mut buf);
+    let mut opened = BTreeSet::new();
+    while let Ok(event) = reader.next() {
+        if event.events().contains(ReadFlags::OPEN) && event.file_name().is_none() {
+            opened.insert(names[&event.wd()]);
+        }
+    }
+    assert_eq!(opened, BTreeSet::from(["docs"]));
+}
+
+#[test]
+fn a_negated_pattern_opens_the_built_in_directory() {
     let dir = project();
     seed(dir.path());
     write(
@@ -72,7 +108,8 @@ fn a_negated_pattern_opens_the_built_in_directory_and_the_matcher_keeps_the_rest
         "schema_version = 3\nexclude = [\"!vendor/\"]\n",
     );
     // `!vendor/` is unanchored, so the walk may match at any depth and opens every built-in
-    // directory; `exclude` then drops the files that the list still covers.
+    // directory. Which of their files lint keeps is the `exclude` matcher's business, which
+    // `default_exclude_walk.rs` in the CLI tests checks.
     let got = walked(dir.path());
     assert!(got.contains(&"vendor/a.md".to_owned()), "{got:?}");
     assert!(got.contains(&"docs/a.md".to_owned()), "{got:?}");

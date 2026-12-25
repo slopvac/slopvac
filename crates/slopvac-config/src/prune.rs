@@ -74,7 +74,11 @@ enum Governing {
 /// Decides, for a directory walk, which directories it opens.
 pub struct WalkPruner {
     explicit: Option<Arc<LoadedConfig>>,
+    /// What governs each parent directory the walk asked about.
     governing: Mutex<HashMap<PathBuf, Governing>>,
+    /// What each config file found for a parent loaded to, so a config that governs many
+    /// directories is loaded once per walk.
+    configs: Mutex<HashMap<PathBuf, Governing>>,
 }
 
 impl std::fmt::Debug for WalkPruner {
@@ -98,6 +102,7 @@ impl WalkPruner {
         Self {
             explicit: None,
             governing: Mutex::default(),
+            configs: Mutex::default(),
         }
     }
 
@@ -118,13 +123,23 @@ impl WalkPruner {
             return false;
         }
         let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
-        if entry.depth() == 0 || !is_dir || !is_built_in_dir(entry.file_name()) {
+        entry.depth() == 0 || !is_dir || self.opens(entry.path())
+    }
+
+    /// Whether a walk opens the directory `dir`, met below the walk's own root: not a
+    /// version-control directory, and, for a directory on the built-in list, one that the
+    /// config that governs its parent re-includes.
+    fn opens(&self, dir: &Path) -> bool {
+        let Some(name) = dir.file_name() else {
+            return true;
+        };
+        if VCS_DIRS.iter().any(|v| OsStr::new(v) == name) {
+            return false;
+        }
+        if !is_built_in_dir(name) {
             return true;
         }
-        entry
-            .path()
-            .parent()
-            .is_none_or(|parent| self.enters(parent, entry.file_name()))
+        dir.parent().is_none_or(|parent| self.enters(parent, name))
     }
 
     /// Whether the walk opens the built-in directory `name` below `parent`.
@@ -157,12 +172,7 @@ impl WalkPruner {
         {
             return hit.clone();
         }
-        let discovery = Discovery::new(&NoPresets);
-        let found = match discovery.nearest(&key) {
-            Ok(None) => Governing::BuiltIn,
-            Ok(Some(config)) => Governing::Config(config),
-            Err(_) => Governing::Failed,
-        };
+        let found = self.governing_config(&key);
         self.governing
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -170,29 +180,52 @@ impl WalkPruner {
         found
     }
 
-    /// Walk what `builder` describes and return its entries, opening no directory that this
-    /// pruner leaves out. The `ignore` crate's serial walker opens a directory before it asks
-    /// its filter, so this runs the walker on one worker thread, whose filter runs before the
-    /// directory is read. The order of the entries is not defined.
-    #[must_use]
-    pub fn walk(
-        self: &Arc<Self>,
-        mut builder: WalkBuilder,
-    ) -> Vec<Result<DirEntry, ignore::Error>> {
+    /// What governs a directory whose nearest config search starts at `dir`, a canonical path.
+    /// The search for the config file runs once per directory; the load runs once per file.
+    fn governing_config(&self, dir: &Path) -> Governing {
+        let discovery = Discovery::new(&NoPresets);
+        let path = match discovery.nearest_path(dir) {
+            Ok(None) => return Governing::BuiltIn,
+            Ok(Some(path)) => path,
+            Err(_) => return Governing::Failed,
+        };
+        if let Some(hit) = self
+            .configs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&path)
+        {
+            return hit.clone();
+        }
+        let found = match discovery.nearest(dir) {
+            Ok(Some(config)) => Governing::Config(config),
+            Ok(None) => Governing::BuiltIn,
+            Err(_) => Governing::Failed,
+        };
+        self.configs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(path, found.clone());
+        found
+    }
+
+    /// Walk what `builder` describes and hand each entry to `visit`, as the walk meets it,
+    /// opening no directory that this pruner leaves out. The walk stops when `visit` returns
+    /// [`WalkState::Quit`]. The `ignore` crate's serial walker opens a directory before it
+    /// asks its filter, so this runs the walker on one worker thread, whose filter runs before
+    /// the directory is read. The order of the entries is not defined.
+    pub fn walk<F>(self: &Arc<Self>, mut builder: WalkBuilder, visit: F)
+    where
+        F: FnMut(Result<DirEntry, ignore::Error>) -> WalkState + Send,
+    {
         let pruner = Arc::clone(self);
         builder.filter_entry(move |entry| pruner.admits(entry));
         builder.threads(1);
-        let out = Mutex::new(Vec::new());
+        let visit = Mutex::new(visit);
         builder.build_parallel().run(|| {
-            let out = &out;
-            Box::new(move |entry| {
-                out.lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(entry);
-                WalkState::Continue
-            })
+            let visit = &visit;
+            Box::new(move |entry| (visit.lock().unwrap_or_else(PoisonError::into_inner))(entry))
         });
-        out.into_inner().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -238,13 +271,24 @@ fn reaches(listed: &[String], dir: Option<&Path>) -> bool {
     })
 }
 
-/// Whether the pattern component `part` matches the directory name `actual`.
+/// Whether the pattern component `part` could match the directory name `actual`. The
+/// component is matched as the full matcher reads it, inside a pattern: a leading `#` or `!`
+/// is a literal there, so it is escaped here. A component that does not compile proves no
+/// mismatch, so it agrees.
 fn component_agrees(part: &str, actual: &str) -> bool {
+    let line = if part.starts_with(['#', '!']) {
+        format!("\\{part}")
+    } else {
+        part.to_owned()
+    };
     let mut builder = GitignoreBuilder::new("");
-    builder.add_line(None, part).is_ok()
-        && builder
-            .build()
-            .is_ok_and(|m| m.matched(actual, true).is_ignore())
+    if builder.add_line(None, &line).is_err() {
+        return true;
+    }
+    match builder.build() {
+        Ok(matcher) => matcher.matched(actual, true).is_ignore(),
+        Err(_) => true,
+    }
 }
 
 #[cfg(test)]
@@ -270,6 +314,8 @@ mod tests {
     #[case("!docs/*/**", "docs/vendor", true)]
     #[case("!docs/** ", "docs/vendor", true)]
     #[case("drafts/**", "vendor", false)]
+    #[case("!#docs/vendor/", "#docs/vendor", true)]
+    #[case("!docs/!vendor/", "docs/!vendor", true)]
     fn a_negated_pattern_reaches_a_directory_by_its_literal_prefix(
         #[case] pattern: &str,
         #[case] dir: &str,

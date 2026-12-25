@@ -505,9 +505,106 @@ fn a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock() {
         "{}",
         String::from_utf8_lossy(&sync.stderr)
     );
+    // The sync went through the entries of the root lock: the nested directory has none.
+    let stdout = String::from_utf8_lossy(&sync.stdout);
+    let entries: Vec<&str> = stdout
+        .lines()
+        .filter(|l| !l.starts_with("notice["))
+        .collect();
+    assert_eq!(entries, ["acme 1.0.0: unchanged"], "{stdout}");
     assert!(
         !nested.join(".slopvac").exists(),
         "the nested directory holds no lock or state"
+    );
+
+    // `plugins add` in the nested directory would edit the list of the root config, which the
+    // nested config only extends, so it is refused.
+    let add = sandbox
+        .slopvac()
+        .current_dir(&nested)
+        .args([
+            "--offline",
+            "plugins",
+            "add",
+            "beta",
+            "--source",
+            "dist/beta.tar.gz",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(add.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&add.stderr).contains("plugins-add-inherited"),
+        "{}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+
+    assert!(!nested.join(".slopvac").exists());
+}
+
+/// A nested config that takes its `plugins` list from a fragment beside the root config, and
+/// not from the root config, does not use the root lock: the root lock pins the list of the
+/// root config only (config.md, section 1.3.5). A plugin that the root lock still pins but the
+/// root config no longer lists stays unloaded, and `plugins sync` in the nested directory
+/// does not read or rewrite the root lock.
+#[test]
+fn a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock() {
+    let sandbox = Sandbox::new();
+    let files = [("categories/c.json", category())];
+    sandbox.install_data(&[
+        ("acme", "categories = [\"categories/c.json\"]", &files),
+        ("beta", "categories = [\"categories/c.json\"]", &files),
+    ]);
+    let project = sandbox.project();
+    fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::write(
+        project.join("fragment.toml"),
+        "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"dist/acme.tar.gz\"\n",
+    )
+    .unwrap();
+    let nested = project.join("pkg");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"../fragment.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("doc.md"),
+        format!("# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+    let root_lock = project.join(".slopvac/plugins.lock");
+    let before = fs::read(&root_lock).unwrap();
+
+    let out = sandbox
+        .slopvac()
+        .args(["lint", "--format", "json", "pkg/doc.md"])
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "the root lock loaded acme: {report}"
+    );
+
+    // `plugins sync` in the nested directory reads the lock of the nested list, not the root
+    // lock, and leaves the root lock as it was.
+    let sync = sandbox
+        .slopvac()
+        .current_dir(&nested)
+        .args(["--offline", "plugins", "sync"])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8_lossy(&sync.stdout);
+    assert!(
+        !stdout.contains("acme") && !stdout.contains("beta"),
+        "the nested sync went through the root lock: {stdout}"
+    );
+    assert_eq!(
+        fs::read(&root_lock).unwrap(),
+        before,
+        "the nested sync rewrote the root lock"
     );
 }
 
