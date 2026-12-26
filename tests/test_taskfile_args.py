@@ -31,8 +31,8 @@ def test_lint_hands_its_piped_bytes_to_cargo_and_keeps_exit_two(task_bin, tmp_pa
     )
     assert done.returncode == 2, done.stderr
     assert [(c["tool"], c["argv"]) for c in calls] == [
-        ("cargo", ["run", "--locked", "-q", "-p", "slopvac", "--", "lint",
-                   "--stdin", "--language", "markdown"])
+        ("cargo", ["run", "--locked", "-q", "-p", "slopvac", "--target-dir", "target/prose",
+                   "--", "lint", "--stdin", "--language", "markdown"])
     ]  # fmt: skip
     assert calls[0]["stdin"].encode("latin-1") == document
 
