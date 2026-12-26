@@ -1,5 +1,6 @@
 //! The language server's view of the project: the settings and the rules of each open
-//! document, and what a change to a config file, a plugin lock or the trust record drops.
+//! document, and what a change to a config file, a plugin lock or the per-user plugin state
+//! drops.
 //!
 //! A document gets the settings `slopvac lint` would give it: the nearest `slopvac.toml`
 //! of its directory, with the `[[overrides]]` and `[[genres]]` blocks that match its path
@@ -22,8 +23,10 @@
 //!
 //! A change to a watched file drops what was built from it: the catalogue of each config that
 //! read it (a config file, a file it extends, or the plugin lock it loaded through), with every
-//! engine and probe built from that catalogue. A change to the trust record drops every
-//! catalogue that loaded a plugin. Each reload also drops every catalogue that failed, so the
+//! engine and probe built from that catalogue. A change to the per-user files that every plugin
+//! load reads (the trust record, the revocation cache and the provenance floors) drops every
+//! catalogue that loaded a plugin, so a plugin revoked while the server runs is refused at the
+//! next lint. Each reload also drops every catalogue that failed, so the
 //! next lint tries it again, and it looks up the nearest config of each folder again. The
 //! other catalogues stay.
 //!
@@ -137,7 +140,7 @@ type ProbeKey = (ConfigKey, Option<SetKey>, Vec<PathBuf>);
 type Keyed = ((String, String), Notice);
 
 /// A warning that a catalogue gave and the server has not taken yet, with what drops it: the
-/// files whose change drops that catalogue, and whether a change of the trust record does. It
+/// files whose change drops that catalogue, and whether a change of the plugin state does. It
 /// outlives the catalogue when the cache evicts it, as the build that gave it finished.
 struct Pending {
     key: ConfigKey,
@@ -157,7 +160,7 @@ struct Built {
     /// The files whose change drops it: the config's own files, the files it extends, and the
     /// plugin lock its plugins load through, each under every name it has (see [`watch_all`]).
     watched: BTreeSet<PathBuf>,
-    /// Whether the config lists a plugin, so a change of the trust record drops it.
+    /// Whether the config lists a plugin, so a change of the plugin state drops it.
     plugins: bool,
 }
 
@@ -235,26 +238,27 @@ impl Ready {
     }
 
     /// Start a reload after the files `changed` changed: drop what they invalidate, every
-    /// catalogue that failed, and every directory's config. `trust` holds the names of the
-    /// trust record. With no file named, nothing built is kept but the core catalogue.
+    /// catalogue that failed, and every directory's config. `plugin_state` holds the names of the
+    /// per-user plugin state files. With no file named, nothing built is kept but the core
+    /// catalogue.
     ///
     /// A warning not handed to the server yet stays queued while no change touches the files
     /// of the catalogue that gave it, also after the cache evicted that catalogue. One whose
     /// files changed is dropped with its mark, so the catalogue built again warns again when
     /// the warning still holds, and never twice.
-    fn reset(&mut self, changed: &[PathBuf], trust: &BTreeSet<PathBuf>) {
+    fn reset(&mut self, changed: &[PathBuf], plugin_state: &BTreeSet<PathBuf>) {
         let mut names = BTreeSet::new();
         watch_all(&mut names, changed);
         let names: BTreeSet<PathBuf> = names
             .into_iter()
             .map(|name| slopvac_fs::lexical_normalize(&name))
             .collect();
-        let trust_changed = trust.iter().any(|n| names.contains(n));
+        let state_changed = plugin_state.iter().any(|n| names.contains(n));
         // Whether a change of `names` drops what was built from `watched`; with no file named,
         // everything goes.
         let touched = |watched: &BTreeSet<PathBuf>, plugins: bool| {
             changed.is_empty()
-                || (plugins && trust_changed)
+                || (plugins && state_changed)
                 || watched.iter().any(|file| names.contains(file))
         };
         let stale: BTreeSet<ConfigKey> = self
@@ -310,10 +314,12 @@ struct Loaded {
     /// Counts loads. Work that began under another value is stale.
     epoch: u64,
     /// Every config file the configs in use read or tried to read, the plugin lock under each
-    /// of their roots, and the trust record, absolute and normalised: the files to watch.
+    /// of their roots, and the per-user plugin state, absolute and normalised: the files to
+    /// watch.
     dependencies: BTreeSet<PathBuf>,
-    /// The names of the trust record that the files to watch hold, from the last load.
-    trust_names: BTreeSet<PathBuf>,
+    /// The names of the per-user plugin state files that the files to watch hold, from the
+    /// last load.
+    state_names: BTreeSet<PathBuf>,
     state: State,
 }
 
@@ -334,9 +340,10 @@ type Pause = Arc<dyn Fn(Stage) + Send + Sync>;
 
 struct Project {
     root: PathBuf,
-    /// The trust record, whose change drops every catalogue that loaded a plugin. `None`
-    /// when the per-user state directory cannot be resolved.
-    trust: Option<PathBuf>,
+    /// The per-user files that every plugin load reads: the trust record, the revocation cache
+    /// and the provenance floors. A change of one drops every catalogue that loaded a plugin.
+    /// Empty when the per-user state directory cannot be resolved.
+    plugin_state: Vec<PathBuf>,
     loaded: Mutex<Loaded>,
     #[cfg(test)]
     pause: Mutex<Option<Pause>>,
@@ -387,20 +394,25 @@ struct ProjectCheck {
 /// configs of `root` that fail to load. A document under a config that fails reads as not
 /// linted until a reload lets that config load.
 pub(crate) fn project_linter(root: &Path) -> ProjectServer {
-    let trust = crate::run::plugin_dirs(&crate::env::SystemEnv, root.to_path_buf())
-        .ok()
-        .map(|dirs| {
-            slopvac_fs::lexical_normalize(
-                &slopvac_plugins::trust::TrustStore::open(&dirs.state_dir).path(),
-            )
+    let plugin_state = crate::run::plugin_dirs(&crate::env::SystemEnv, root.to_path_buf())
+        .map_or_default(|dirs| {
+            let state = &dirs.state_dir;
+            [
+                slopvac_plugins::trust::TrustStore::open(state).path(),
+                state.join(slopvac_plugins::revoke::CACHE_FILE),
+                state.join(slopvac_plugins::provenance::FILE_NAME),
+            ]
+            .iter()
+            .map(|file| slopvac_fs::lexical_normalize(file))
+            .collect()
         });
     let project = Arc::new(Project {
         root: root.to_path_buf(),
-        trust,
+        plugin_state,
         loaded: Mutex::new(Loaded {
             epoch: 0,
             dependencies: BTreeSet::new(),
-            trust_names: BTreeSet::new(),
+            state_names: BTreeSet::new(),
             // Replaced by the load below.
             state: State::Failed(String::new()),
         }),
@@ -632,21 +644,21 @@ impl Project {
         let mut loaded = self.loaded();
         let loaded = &mut *loaded;
         loaded.epoch += 1;
-        // A client can name the trust record by the real path of a linked state directory, or
-        // of the file it links to.
-        let trust_names: BTreeSet<PathBuf> = self
-            .trust
+        // A client can name a state file by the real path of a linked state directory, or of
+        // the file it links to.
+        let state_names: BTreeSet<PathBuf> = self
+            .plugin_state
             .iter()
-            .flat_map(|trust| names_of(trust))
+            .flat_map(|file| names_of(file))
             .collect();
         let previous = std::mem::replace(&mut loaded.state, State::Failed(String::new()));
         loaded.state = match (previous, core) {
             (State::Ready(mut ready), _) => {
-                // The names watched until now count too: once the file the record links to is
-                // gone, its name resolves no more, and a change under it still concerns the
-                // record.
-                let mut aliases = std::mem::take(&mut loaded.trust_names);
-                aliases.extend(trust_names.iter().cloned());
+                // The names watched until now count too: once the file a state file links to
+                // is gone, its name resolves no more, and a change under it still concerns the
+                // state.
+                let mut aliases = std::mem::take(&mut loaded.state_names);
+                aliases.extend(state_names.iter().cloned());
                 ready.reset(changed, &aliases);
                 State::Ready(ready)
             }
@@ -656,8 +668,8 @@ impl Project {
             (State::Failed(_), Some(Err(error))) => State::Failed(error.message),
             (State::Failed(why), None) => State::Failed(why),
         };
-        let mut dependencies = trust_names.clone();
-        loaded.trust_names = trust_names;
+        let mut dependencies = state_names.clone();
+        loaded.state_names = state_names;
         if let State::Ready(ready) = &loaded.state {
             for (_, built) in ready.catalogs.iter() {
                 dependencies.extend(built.watched.iter().cloned());

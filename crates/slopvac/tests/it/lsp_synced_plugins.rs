@@ -436,6 +436,90 @@ fn a_config_that_starts_listing_a_plugin_brings_its_rule_to_the_open_document() 
     session.finish();
 }
 
+/// What a test writes into the per-user state directory while the server runs.
+#[derive(Clone, Copy, Debug)]
+enum StateChange {
+    /// A cached revocation list that no root key signed, which fails closed as a list that
+    /// revokes the plugin does. A list signed by the release root needs its secret key, which
+    /// no test holds; `synced_signature` checks a signed revocation in the load itself.
+    Revocations,
+    /// A provenance floor that a verified sync of `acme` from a signed OCI source recorded,
+    /// which the path source of the lock is below.
+    Floor,
+}
+
+/// The revocation cache and the provenance floors are part of each plugin load, as the trust
+/// record is: a change to one while the server runs, reported by the client, drops every
+/// catalogue that loads a plugin, so the next lint refuses the plugin, with the refusal on the
+/// config, and the open document reads as not linted, with no config saved.
+#[rstest::rstest]
+#[case::revocation_cache(StateChange::Revocations, "revocation-cache-invalid")]
+#[case::provenance_floor(StateChange::Floor, "lock-provenance-downgrade")]
+fn a_state_file_change_while_the_server_runs_refuses_the_plugin_on_the_next_lint(
+    #[case] change: StateChange,
+    #[case] code: &str,
+) {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme();
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let before = session.diagnostics(&doc);
+    assert!(codes(&before).contains(&"acme:c.hit"), "{before:?}");
+
+    let state = sandbox.home().join("state/slopvac");
+    fs::create_dir_all(&state).unwrap();
+    let (file, text) = match change {
+        StateChange::Revocations => (
+            state.join("revocations.json"),
+            r#"{"schema_version":1,"fetched_at":"2026-11-10T00:00:00Z","statement":"{}","minisig":"x"}"#
+                .to_owned(),
+        ),
+        StateChange::Floor => (
+            state.join("provenance.json"),
+            json!({
+                "schema_version": 1,
+                "floors": [{
+                    "project": sandbox.project().display().to_string(),
+                    "id": "acme",
+                    "source_kind": "oci",
+                    "registry": "registry.example",
+                    "namespace": "acme",
+                    "key_id": "RWQ0000000000000",
+                }],
+            })
+            .to_string(),
+        ),
+    };
+    fs::write(&file, text).unwrap();
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": format!("file://{}", file.display()), "type": 1}]}),
+    );
+    // A document opened after the change is linted after the reload, so every publication
+    // of the reload comes before its own.
+    let second = sandbox.uri("second.md");
+    session.open(&second, DOC);
+    let published = session.published_until(&second);
+
+    let on_doc: Vec<&Vec<Value>> = published
+        .iter()
+        .filter(|(uri, _)| *uri == doc)
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(
+        on_doc.iter().map(|d| codes(d)).collect::<Vec<_>>(),
+        [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    assert_eq!(
+        uris_with(&published, code),
+        [sandbox.uri("slopvac.toml")],
+        "{published:?}"
+    );
+    session.finish();
+}
+
 /// A config that lists a plugin the lock lacks leaves the open document unchecked. The server
 /// asks a client that offers dynamic registration to watch the lock. Once the lock gains the
 /// entry and the watch reports the lock change, the plugin loads and its rule reports.
