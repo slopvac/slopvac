@@ -103,11 +103,13 @@ pub struct Counts {
     pub cosine_ops: usize,
     /// Passes over the revision to search it for the literals of unaligned sentences.
     pub literal_passes: usize,
+    /// Passes that tokenize the whole revision, for the coverage of unaligned sentences.
+    pub revision_tokenizations: usize,
 }
 
 #[cfg(feature = "test-counters")]
 thread_local! {
-    static COUNTS: std::cell::Cell<Counts> = const { std::cell::Cell::new(Counts { pairs: 0, visits: 0, cosine_ops: 0, literal_passes: 0 }) };
+    static COUNTS: std::cell::Cell<Counts> = const { std::cell::Cell::new(Counts { pairs: 0, visits: 0, cosine_ops: 0, literal_passes: 0, revision_tokenizations: 0 }) };
 }
 
 /// The counts on this thread so far. Read the difference around a call.
@@ -128,6 +130,7 @@ impl Counts {
             visits: self.visits - before.visits,
             cosine_ops: self.cosine_ops - before.cosine_ops,
             literal_passes: self.literal_passes - before.literal_passes,
+            revision_tokenizations: self.revision_tokenizations - before.revision_tokenizations,
         }
     }
 }
@@ -155,6 +158,19 @@ pub(super) fn count_literal_pass() {
 
 #[cfg(not(feature = "test-counters"))]
 pub(super) fn count_literal_pass() {}
+
+/// Note a pass that tokenizes the whole revision.
+#[cfg(feature = "test-counters")]
+pub(super) fn count_revision_tokenization() {
+    COUNTS.with(|c| {
+        let mut n = c.get();
+        n.revision_tokenizations += 1;
+        c.set(n);
+    });
+}
+
+#[cfg(not(feature = "test-counters"))]
+pub(super) fn count_revision_tokenization() {}
 
 #[cfg(not(feature = "test-counters"))]
 fn count(_visits: usize, _pairs: usize, _cosine_ops: usize) {}

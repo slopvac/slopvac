@@ -634,3 +634,171 @@ fn fresh_init_lets_genres_pick_the_profile() {
     assert_eq!(profile_of("docs/reference/api.md"), "strict");
     assert_eq!(profile_of("AGENTS.md"), "strict");
 }
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+/// Every entry under `root` with its type and contents: a file's bytes, a link's target, and
+/// a directory as its own row, so a leftover temporary file or empty directory shows.
+fn tree(root: &Path) -> std::io::Result<Vec<(String, &'static str, Vec<u8>)>> {
+    fn walk(
+        dir: &Path,
+        root: &Path,
+        out: &mut Vec<(String, &'static str, Vec<u8>)>,
+    ) -> std::io::Result<()> {
+        let mut entries = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
+        entries.sort_by_key(fs::DirEntry::file_name);
+        for e in entries {
+            let path = e.path();
+            let rel = path
+                .strip_prefix(root)
+                .map_err(std::io::Error::other)?
+                .display()
+                .to_string();
+            let meta = fs::symlink_metadata(&path)?;
+            if meta.is_dir() {
+                out.push((rel, "dir", Vec::new()));
+                walk(&path, root, out)?;
+            } else if meta.is_symlink() {
+                let to = fs::read_link(&path)?.display().to_string();
+                out.push((rel, "link", to.into_bytes()));
+            } else {
+                out.push((rel, "file", fs::read(&path)?));
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(root, root, &mut out)?;
+    Ok(out)
+}
+
+/// Run `init` with `args` in `work` and require a refusal (exit 2, empty stdout) that leaves
+/// every entry under `watched` as it was: bytes, entry types, link targets and directories.
+fn refused_unchanged(work: &Path, watched: &Path, args: &[&str]) -> TestResult {
+    let before = tree(watched)?;
+    slopvac(work)
+        .arg("init")
+        .args(args)
+        .assert()
+        .code(2)
+        .stdout("");
+    assert_eq!(tree(watched)?, before, "{args:?}");
+    Ok(())
+}
+
+/// The single-harness refusal that `main` makes before that harness writes: the skill path is
+/// a directory, so the install refuses before it writes the steering file. The config is
+/// published before the harness runs (8l4.11.63), so it is the only new entry.
+#[test]
+fn a_harness_refusal_leaves_its_own_steering_file_unwritten() -> TestResult {
+    let work = tempfile::tempdir()?;
+    fs::create_dir_all(work.path().join(".agents/skills/slopvac-prose/SKILL.md"))?;
+    let before = tree(work.path())?;
+    slopvac(work.path())
+        .args(["init", "--harness", "agents"])
+        .assert()
+        .code(2)
+        .stdout("wrote slopvac.toml\nharnesses: agents\n");
+    let mut after = tree(work.path())?;
+    let config = after.iter().position(|(rel, _, _)| rel == "slopvac.toml");
+    let config = config.ok_or("init wrote no slopvac.toml")?;
+    assert_eq!(after.remove(config).1, "file");
+    assert_eq!(after, before);
+    Ok(())
+}
+
+/// Review round 2: `.omp` links to the config that `init` is about to create.
+#[cfg(unix)]
+#[test]
+#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
+fn a_harness_directory_linked_to_the_new_config_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    std::os::unix::fs::symlink("target.md", work.path().join(".omp"))?;
+    let args = [
+        "--path",
+        "target.md",
+        "--harness",
+        "agents",
+        "--harness",
+        "omp",
+    ];
+    refused_unchanged(work.path(), work.path(), &args)
+}
+
+/// Review round 2: the steering file links to the config that `init` is about to create.
+#[cfg(unix)]
+#[test]
+#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
+fn a_steering_file_linked_to_the_new_config_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    std::os::unix::fs::symlink("config.md", work.path().join("AGENTS.md"))?;
+    let args = ["--path", "config.md", "--harness", "agents"];
+    refused_unchanged(work.path(), work.path(), &args)
+}
+
+/// Review round 2: publishing the config gives `AGENTS.override.md` text, so Codex would
+/// pick the config as its steering file.
+#[test]
+#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
+fn a_config_that_becomes_the_codex_override_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    let args = ["--path", "AGENTS.override.md", "--harness", "codex"];
+    refused_unchanged(work.path(), work.path(), &args)
+}
+
+/// Review round 3: OMP's steering file and its kept skill both link to the missing
+/// `AGENTS.md` that the agents harness creates.
+#[cfg(unix)]
+#[test]
+#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
+fn kept_omp_files_linked_to_a_missing_agents_md_leave_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    let skill_dir = work.path().join(".omp/skills/slopvac-prose");
+    fs::create_dir_all(&skill_dir)?;
+    std::os::unix::fs::symlink("../AGENTS.md", work.path().join(".omp/AGENTS.md"))?;
+    std::os::unix::fs::symlink("../../../AGENTS.md", skill_dir.join("SKILL.md"))?;
+    let args = ["--no-skills", "--harness", "agents", "--harness", "omp"];
+    refused_unchanged(work.path(), work.path(), &args)
+}
+
+/// Review round 4: the kept skill links by an absolute path to the missing `AGENTS.md`.
+#[cfg(unix)]
+#[test]
+#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
+fn a_kept_skill_absolutely_linked_to_a_missing_agents_md_leaves_the_tree_unchanged() -> TestResult {
+    let work = tempfile::tempdir()?;
+    let skill_dir = work.path().join(".agents/skills/slopvac-prose");
+    fs::create_dir_all(&skill_dir)?;
+    std::os::unix::fs::symlink(work.path().join("AGENTS.md"), skill_dir.join("SKILL.md"))?;
+    let args = [
+        "--no-skills",
+        "--harness",
+        "agents",
+        "--harness",
+        "opencode",
+    ];
+    refused_unchanged(work.path(), work.path(), &args)
+}
+
+/// Review round 5: the kept skill directory links by an absolute path to a sibling
+/// directory outside the project, whose `SKILL.md` links back to the missing `AGENTS.md`.
+#[cfg(unix)]
+#[test]
+#[ignore = "8l4.11.63: partial install when two harness destinations alias through links"]
+fn a_two_link_chain_through_a_sibling_directory_leaves_both_trees_unchanged() -> TestResult {
+    let outer = tempfile::tempdir()?;
+    let project = outer.path().join("project");
+    let sibling = outer.path().join("sibling");
+    fs::create_dir_all(project.join(".agents/skills"))?;
+    fs::create_dir(&sibling)?;
+    std::os::unix::fs::symlink(project.join("AGENTS.md"), sibling.join("SKILL.md"))?;
+    std::os::unix::fs::symlink(&sibling, project.join(".agents/skills/slopvac-prose"))?;
+    let args = [
+        "--no-skills",
+        "--harness",
+        "agents",
+        "--harness",
+        "opencode",
+    ];
+    refused_unchanged(&project, outer.path(), &args)
+}

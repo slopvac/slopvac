@@ -693,7 +693,7 @@ pub(crate) enum AgentsPhrase {
     /// Help for the setup --remove flag.
     #[code("agents-help-setup-remove")]
     #[text(
-        "Remove the managed block, skill and reviewer agent; keeps a skill another harness still uses, and refuses before any write if another harness's steering lookup fails"
+        "Remove the managed block, skill and reviewer agent; keeps a skill another harness still uses, and refuses before any write if Codex's `AGENTS.override.md` cannot be looked up safely"
     )]
     SetupRemove,
     /// Help for the setup --check flag.

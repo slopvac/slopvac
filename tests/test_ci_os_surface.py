@@ -342,12 +342,16 @@ def test_each_leg_tests_exactly_its_expected_packages(name):
 def test_the_macos_surface_has_the_deep_project_setup_safety_test():
     # Asserted on MACOS itself, not through LEGS: macOS has its own path limit and symlink
     # resolution (crates/slopvac-agents/tests/setup_safety.rs, DEEP_TEST).
-    deep = "a_deep_project_with_a_short_root_still_removes_with_an_outside_peer"
     units = [u for u in SURFACE.MACOS if u.package == "slopvac-agents"]
     assert [u.targets for u in units] == [("setup_safety",)]
-    assert deep in units[0].tests
+    prefix = "a_deep_project_with_a_short_root_"
+    assert units[0].tests == f"test(/^shared_destinations::{prefix}/)"
     source = (ROOT / "crates/slopvac-agents/tests/setup_safety.rs").read_text()
-    assert f"fn {deep}(" in source
+    # The filter selects the outside-peer test and the looping-peer regression, and no other.
+    assert sorted(re.findall(rf"fn ({prefix}\w+)\(", source)) == [
+        "a_deep_project_with_a_short_root_removes_with_a_looping_peer",
+        "a_deep_project_with_a_short_root_still_removes_with_an_outside_peer",
+    ]
 
 
 def parse_selection(args: list[str]) -> tuple[list[str], list[str], str]:
@@ -387,7 +391,7 @@ def test_the_agents_unit_selects_only_the_deep_project_test_of_its_binary():
     )
     assert "setup_safety" in built
     assert (
-        "((binary_id(slopvac-agents::setup_safety)) & test(a_deep_project_with_a_short_root_still_removes_with_an_outside_peer))"
+        "((binary_id(slopvac-agents::setup_safety)) & test(/^shared_destinations::a_deep_project_with_a_short_root_/))"
         in filterset.split(" | ")
     )
 
