@@ -50,8 +50,8 @@ const CHECKS: &[(&str, fn())] = &[
     ),
     #[cfg(target_os = "linux")]
     (
-        "plugin_starts_after_the_binary_is_replaced_mid_run",
-        plugin_starts_after_the_binary_is_replaced_mid_run,
+        "plugin_starts_after_the_binary_is_unlinked_mid_run",
+        plugin_starts_after_the_binary_is_unlinked_mid_run,
     ),
     #[cfg(target_os = "linux")]
     (
@@ -115,7 +115,7 @@ fn a_selection_that_matches_no_check_fails() {
     assert_eq!(out.status.code(), Some(101));
 }
 
-/// The flag that only the replaced-binary check passes, to its scratch copy, with that copy's
+/// The flag that only the unlinked-binary check passes, to its scratch copy, with that copy's
 /// path: the copy confirms it is running from that path, unlinks it, then starts a plugin.
 #[cfg(target_os = "linux")]
 const UNLINK_SELF_AT: &str = "--unlink-self-at";
@@ -132,14 +132,14 @@ fn unlink_self_then_start_a_plugin(expected: &Path) {
     plugin_starts_through_the_current_executable();
 }
 
-/// A binary replaced mid-run (an upgrade, a rebuild) leaves `current_exe` naming a path that no
+/// A binary unlinked mid-run (an upgrade, a rebuild) leaves `current_exe` naming a path that no
 /// longer exists. Linux still opens the running image through `/proc/self/exe`, so the plugin
-/// starts. macOS and Windows have no such path: there the start fails with
-/// `plugin-spawn-failed`, which the launcher documents instead of testing.
+/// starts. Other Unix systems start from the pathname instead, which the launcher documents
+/// instead of testing.
 #[cfg(target_os = "linux")]
-fn plugin_starts_after_the_binary_is_replaced_mid_run() {
+fn plugin_starts_after_the_binary_is_unlinked_mid_run() {
     let dir = tempfile::tempdir().unwrap();
-    let copy = dir.path().join("replaced");
+    let copy = dir.path().join("unlinked");
     fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
     let out = Command::new(&copy)
         .arg(UNLINK_SELF_AT)
