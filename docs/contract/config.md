@@ -58,7 +58,14 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 
 `guidance`, `network`, `review`, `plugins`, `index`, `formats`, `hooks`, `styles`, `extends`, `frontmatter`, `mode` and `exclude` apply to the whole run or to file selection. They are not part of the `Settings` patch. An `[[overrides]]` or `[[genres]]` block that names one is an error, and so is a front matter field of that name. 2.x already rejected `guidance` in an override (`Override._reject_guidance`). 3.0 extends the rule to the other tables.
 
-`mode` is read once per run. The run takes it from its root config, the `--config` file or else the config nearest the working directory, with that config's `extends`. For standard input with `--stdin-filename`, the config nearest that path takes the place of the working directory's (section 2, rule 7), so the languages that `--stdin` accepts follow its `mode`. `--mode` on the command line wins over the key, and `prose` applies when neither is set. A run that sets the key behaves as the same run with the matching `--mode`: discovery, the files it reads, standard input and the rules that apply all follow that one mode. A `mode` in a nested config is ignored without a notice. A nested `plugins` list applies to the inputs under it (section 1.3.5). `--explain-config` shows the mode of the run, with the layer that set it, for every input, so a file under a nested config shows the root's mode, not its own.
+`mode` sets the input surface of the files under a config: `prose` reads prose documents and `code-comments` reads the comments of source files. Each input takes it from its own effective config: the nearest config with its `extends`, or the `--config` file. `--mode` on the command line wins over every config, and `prose` applies when neither is set. An input under the key behaves as the same input under the matching `--mode`:
+
+- Discovery, the files it reads and the rules that apply all follow the mode of the input. In one run, a nested config's `mode` applies to the files under it and the root config's `mode` to the rest.
+- A walk selects each file under the mode of the config of the file it resolves to. A directory under a `code-comments` config gives its source files and its TOML files, its own `slopvac.toml` included.
+- Two names of one file take the mode of that file's config, in either order. A named file that a `code-comments` config does not read fails its operand, as under `--mode code-comments`.
+- The `--out` check sees the inputs that the mode of each config selects.
+- Standard input takes the `mode` of its own config: with `--stdin-filename`, the config nearest that path, else the working directory's (section 2, rule 7). The languages that `--stdin` accepts follow that `mode`.
+- `--explain-config` shows the mode of each input with the layer that set it. With `--mode`, it shows the flag for every input.
 
 #### 1.3.1 Plugins
 
@@ -242,7 +249,7 @@ The JSON form is the document of `explain-config.schema.json`:
     - `--config <path>` skips discovery (rule 6), so no boundary applies and that one file governs every document.
     A config in the nested repository that cannot be loaded gets no fallback from the enclosing `exclude`: the lookup of rule 12 ends at the nested repository's `.git` too, so the failure is reported. `migrate` does not enter a nested repository (section 5).
 
-15. The nearest config and its `extends` chain supply every key for the input, `[[plugins]]`, `[hooks]`, `[formats]`, `[review]` and `[network]` included. For `review` the input is the `REVISED` file. A plugin list of a parent config stops applying below a child config that does not extend it. The working directory chooses a config only for standard input without `--stdin-filename` and for a command that takes no document. The one exception is `mode`. It is read once per run from the `--config` file or the config nearest the working directory (the `--stdin-filename` path for standard input), and it applies to every input, a named file under a different config included (section 1.3).
+15. The nearest config and its `extends` chain supply every key for the input, `[[plugins]]`, `[hooks]`, `[formats]`, `[review]` and `[network]` included. For `review` the input is the `REVISED` file. A plugin list of a parent config stops applying below a child config that does not extend it. The working directory chooses a config only for standard input without `--stdin-filename` and for a command that takes no document. The `mode` key follows the same rule: each input takes it from its own config (section 1.3).
 
 Resolution is cached per directory, so a run over many files reads each config once.
 

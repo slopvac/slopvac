@@ -60,7 +60,7 @@ pub enum Selection {
     Prose,
     /// Comments in source and TOML files only.
     CodeComments,
-    /// Both of the above, for callers that decide per file.
+    /// Every file that either of the above lists, for callers that decide per file.
     Both,
 }
 
@@ -150,6 +150,43 @@ impl Options {
     pub const fn with_extracted_any(mut self, any: bool) -> Self {
         self.extracted_any = any;
         self
+    }
+
+    /// The kind that a file named `name` takes under these options, or `None` when they do not
+    /// select it: `named` for a file that a target or a glob match names, else a walked one.
+    /// A caller that discovers under [`Selection::Both`] classifies each listing again under
+    /// the selection of the listing's own config, so it keeps a listing exactly when discovery
+    /// under that selection would list it. [`Options::check_named`] refuses a named file that
+    /// a code-comments selection does not read.
+    #[must_use]
+    pub fn kind_of(&self, name: &str, named: bool) -> Option<FileKind> {
+        if !named && self.selection == Selection::Prose && is_config_name(name) {
+            return None;
+        }
+        let binary = if named {
+            FileKind::named_binary(name)
+        } else {
+            FileKind::walked_binary(name)
+        };
+        select(name, self.selection)
+            .or_else(|| binary.filter(|_| self.selects_binary()))
+            .or_else(|| self.mapped(name))
+    }
+
+    /// Refuse the named file `path` when the selection is code comments and its name is no
+    /// source language that a code-comments run reads.
+    ///
+    /// # Errors
+    /// [`DiscoverError::UnsupportedSource`], which names the supported extensions.
+    pub fn check_named(&self, path: &Path) -> Result<(), DiscoverError> {
+        let name = file_name(path);
+        if self.selection == Selection::CodeComments && FileKind::comment(&name).is_none() {
+            return Err(DiscoverError::UnsupportedSource {
+                path: path.to_path_buf(),
+                message: unsupported_message(&name),
+            });
+        }
+        Ok(())
     }
 
     /// The mapped-suffix kind of `name`, unless the selection is code comments.
@@ -350,15 +387,15 @@ fn is_excluded(options: &Options, path: &Path) -> bool {
         .is_some_and(|e| e.is_excluded(path))
 }
 
+/// Whether `name` is the file name of a slopvac config, which a prose walk never lists.
+fn is_config_name(name: &str) -> bool {
+    let lower = name.to_lowercase();
+    lower == "slopvac.toml" || lower == ".slopvac.toml"
+}
+
 fn explicit(path: &Path, options: &Options, out: &mut Discovery) -> Result<(), DiscoverError> {
-    let selection = options.selection;
+    options.check_named(path)?;
     let name = file_name(path);
-    if selection == Selection::CodeComments && FileKind::comment(&name).is_none() {
-        return Err(DiscoverError::UnsupportedSource {
-            path: path.to_path_buf(),
-            message: unsupported_message(&name),
-        });
-    }
     if is_excluded(options, path) {
         out.skipped.push(Skipped {
             path: path.to_path_buf(),
@@ -366,10 +403,7 @@ fn explicit(path: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         });
         return Ok(());
     }
-    let kind = select(&name, selection)
-        .or_else(|| FileKind::named_binary(&name).filter(|_| options.selects_binary()))
-        .or_else(|| options.mapped(&name));
-    match kind {
+    match options.kind_of(&name, true) {
         Some(kind) => out.files.push(DiscoveredFile {
             path: path.to_path_buf(),
             kind,
@@ -429,18 +463,10 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
 
     for path in files {
         let name = file_name(&path);
-        let lower = name.to_lowercase();
-        if options.selection != Selection::CodeComments
-            && (lower == "slopvac.toml" || lower == ".slopvac.toml")
-        {
-            continue;
-        }
         if is_excluded(options, &path) {
             continue;
         }
-        let kind = select(&name, options.selection)
-            .or_else(|| FileKind::walked_binary(&name).filter(|_| options.selects_binary()))
-            .or_else(|| options.mapped(&name));
+        let kind = options.kind_of(&name, false);
         if let Some(kind) = kind {
             out.files.push(DiscoveredFile {
                 path,

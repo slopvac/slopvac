@@ -49,10 +49,6 @@ use plugin_sets::{ConfigKey, PluginSets, SetInfo, config_file};
 
 /// What the CLI asks the engine to lint.
 #[derive(Debug, Clone, Default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each flag is one command-line switch of the lint run"
-)]
 pub struct LintRequest {
     /// Project root. Paths outside it are redacted in messages.
     pub root: PathBuf,
@@ -68,8 +64,9 @@ pub struct LintRequest {
     pub stdin_identity: Option<crate::stdin::Identity>,
     /// `--config`: use this file instead of the nearest `slopvac.toml`.
     pub config: Option<PathBuf>,
-    /// `--mode code-comments`: lint the comments of source files.
-    pub code_comments: bool,
+    /// `--mode`: the mode of every input. `None` takes the mode of each input from the `mode`
+    /// key of its own config (config.md, section 1.3).
+    pub mode: Option<slopvac_engine::Mode>,
     /// Settings from the command line.
     pub overrides: Overrides,
     /// `--fix`: write the safe replacements back to each file before it is reported.
@@ -93,8 +90,8 @@ pub struct LintRequest {
     /// `--format plugin:<plugin>:<hook>`: the reporter that renders the report. The run checks
     /// it before it lints any document.
     pub reporter: Option<crate::output::PluginFormat>,
-    /// The `mode` entry of this run, resolved once by the CLI. `--explain-config` shows it for
-    /// every input instead of the `mode` of the config nearest to that input.
+    /// The `mode` entry of `--mode`, when given. `--explain-config` shows it for every input
+    /// instead of the `mode` of the input's own config.
     pub run_mode: Option<slopvac_config::Explained>,
 }
 
@@ -1315,20 +1312,18 @@ struct TargetFiles {
     skipped: Vec<(Skipped, Resolved)>,
 }
 
-/// For each target of `request`, in order: one discovery, and one resolution of each file. A
-/// file of a mapped suffix is kept when the config of its directory in `configs` maps that suffix
-/// (config.md, section 1.3.4), or does not load, so its failure is reported with it. The
-/// `--config` file of `configs`, when given, governs which built-in directories a walk opens.
+/// For each target of `request`, in order: one discovery, and one resolution of each file.
+/// Without `--mode`, each file is kept under the mode of the config of the file it resolves to
+/// (config.md, section 1.3). A file of a mapped suffix is kept when that config maps the suffix
+/// (section 1.3.4). A file whose config does not load is kept, so its failure is reported with
+/// it. The `--config` file of `configs`, when given, governs which built-in directories a walk
+/// opens.
 fn discover_targets(
     request: &LintRequest,
     configs: &Configs<'_>,
 ) -> Vec<Result<TargetFiles, DiscoverError>> {
-    let selection = if request.code_comments {
-        Selection::CodeComments
-    } else {
-        Selection::Prose
-    };
-    let mut suffixes_of = SuffixCache::default();
+    let selection = request.mode.map_or(Selection::Both, selection_of);
+    let mut suffixes_of = SuffixCache::new(request.mode);
     request
         .targets
         .iter()
@@ -1359,38 +1354,71 @@ fn discover_targets(
                     (skipped, resolved)
                 })
                 .collect();
-            let files = suffixes_of.select(files, &mut skipped, configs, &request.root);
+            let files = suffixes_of.select(files, &mut skipped, configs, &request.root)?;
             Ok(TargetFiles { files, skipped })
         })
         .collect()
 }
 
-/// The `[hooks.extractors]` suffixes of the config of each directory, read once for each
-/// directory: `None` for a directory whose config does not load, whose files are all kept.
-#[derive(Default)]
-struct SuffixCache(HashMap<PathBuf, Option<Vec<String>>>);
+/// The discovery selection of `mode`.
+const fn selection_of(mode: slopvac_engine::Mode) -> Selection {
+    match mode {
+        slopvac_engine::Mode::CodeComments => Selection::CodeComments,
+        slopvac_engine::Mode::Prose => Selection::Prose,
+    }
+}
+
+/// What the config of each directory selects, read once for each directory: its
+/// `[hooks.extractors]` suffixes and its `mode`.
+struct SuffixCache {
+    /// `--mode`, which discovery already applied to every file.
+    flag: Option<slopvac_engine::Mode>,
+    dirs: HashMap<PathBuf, DirSelection>,
+}
+
+/// What the config of one directory selects.
+struct DirSelection {
+    /// `None` when the config or its plugin list does not load: every file that discovery
+    /// took for an extractor is then kept, so the failure is reported with it.
+    suffixes: Option<Vec<String>>,
+    /// Prose when the config does not load, as for a run without the key, so a failed config
+    /// keeps the files that it kept before the key was read per file.
+    mode: slopvac_engine::Mode,
+}
 
 impl SuffixCache {
-    /// Keep each of `files` that discovery took for an extractor only when the config of the
-    /// file it resolves to maps the suffix of its own name. A walked file that it does not map
-    /// is dropped, and a named one goes to `skipped` as discovery skips a named file of no
-    /// selected kind, unless another name of the same file is kept. The kept names of one file
-    /// then merge into one listing ([`DiscoveredFile::merge`]), so the name that its config
-    /// maps is the one linted, whichever name came first.
+    fn new(flag: Option<slopvac_engine::Mode>) -> Self {
+        Self {
+            flag,
+            dirs: HashMap::new(),
+        }
+    }
+
+    /// Keep each of `files` that the config of the file it resolves to selects. Without
+    /// `--mode`, discovery listed every file of either mode ([`Selection::Both`]), and each
+    /// listing takes the kind that discovery under that config's mode gives its own name; a
+    /// listing of no kind there is not selected. A named file that a code-comments config does
+    /// not read fails the operand, as under `--mode code-comments`. A file that discovery took
+    /// for an extractor is kept only when the config maps the suffix of its own name. A walked
+    /// file that is not selected is dropped, and a named one goes to `skipped` as discovery
+    /// skips a named file of no selected kind, unless another name of the same file is kept.
+    /// The kept names of one file then merge into one listing ([`DiscoveredFile::merge`]), so
+    /// the name that its config selects is the one linted, whichever name came first.
+    ///
+    /// # Errors
+    /// The refusal of a named file that a code-comments config does not read.
     fn select(
         &mut self,
         files: Vec<(DiscoveredFile, Resolved)>,
         skipped: &mut Vec<(Skipped, Resolved)>,
         configs: &Configs<'_>,
         root: &Path,
-    ) -> Vec<(DiscoveredFile, Resolved)> {
+    ) -> Result<Vec<(DiscoveredFile, Resolved)>, DiscoverError> {
         let mut kept: Vec<(DiscoveredFile, Resolved)> = Vec::with_capacity(files.len());
         let mut first: HashMap<PathBuf, usize> = HashMap::new();
         let mut unmapped = Vec::new();
-        for (file, resolved) in files {
-            if file.kind != FileKind::Extracted
-                || self.maps(&file.path, &resolved.path, configs, root)
-            {
+        for (mut file, resolved) in files {
+            if self.selects(&mut file, &resolved.path, configs, root)? {
                 match first.entry(resolved.path.clone()) {
                     hash_map::Entry::Occupied(at) => {
                         kept[*at.get()].0.merge(file);
@@ -1414,24 +1442,78 @@ impl SuffixCache {
                 skipped.push((skip, resolved));
             }
         }
-        kept
+        Ok(kept)
+    }
+
+    /// Whether the config of `target` selects `file`, with the kind of its mode
+    /// ([`Self::of_mode`]): a file that discovery took for an extractor only when the config
+    /// maps its suffix.
+    fn selects(
+        &mut self,
+        file: &mut DiscoveredFile,
+        target: &Path,
+        configs: &Configs<'_>,
+        root: &Path,
+    ) -> Result<bool, DiscoverError> {
+        Ok(self.of_mode(file, target, configs, root)?
+            && (file.kind != FileKind::Extracted || self.maps(&file.path, target, configs, root)))
+    }
+
+    /// Give `file` the kind that the mode of the config of `target` selects, and say whether
+    /// it selects one. Under `--mode`, discovery already gave it.
+    fn of_mode(
+        &mut self,
+        file: &mut DiscoveredFile,
+        target: &Path,
+        configs: &Configs<'_>,
+        root: &Path,
+    ) -> Result<bool, DiscoverError> {
+        if self.flag.is_some() {
+            return Ok(true);
+        }
+        let mode = self.dir(target, configs, root).mode;
+        let options = Options::default()
+            .with_selection(selection_of(mode))
+            .with_binary(true)
+            .with_extracted_any(true);
+        if file.named {
+            options.check_named(&file.path)?;
+        }
+        match options.kind_of(&file_name(&file.path), file.named) {
+            Some(kind) => {
+                file.kind = kind;
+                Ok(true)
+            }
+            None => Ok(false),
+        }
+    }
+
+    /// What the config of the directory of `target` selects, read once for the directory.
+    fn dir(&mut self, target: &Path, configs: &Configs<'_>, root: &Path) -> &DirSelection {
+        self.dirs
+            .entry(config_dir(root, target))
+            .or_insert_with_key(|dir| match configs.of(dir) {
+                Ok(Some(config)) => DirSelection {
+                    suffixes: RunPlugins::of(Some(&config))
+                        .ok()
+                        .map(|plugins| plugins.extractor_suffixes()),
+                    mode: lint_settings::config_mode(&config),
+                },
+                Ok(None) => DirSelection {
+                    suffixes: Some(Vec::new()),
+                    mode: slopvac_engine::Mode::Prose,
+                },
+                Err(_) => DirSelection {
+                    suffixes: None,
+                    mode: slopvac_engine::Mode::Prose,
+                },
+            })
     }
 
     /// Whether the config of `target` maps a suffix that the name of `name` ends with, or does
     /// not load.
     fn maps(&mut self, name: &Path, target: &Path, configs: &Configs<'_>, root: &Path) -> bool {
-        let dir = config_dir(root, target);
-        let suffixes = self
-            .0
-            .entry(dir)
-            .or_insert_with_key(|dir| match configs.of(dir) {
-                Ok(Some(config)) => RunPlugins::of(Some(&config), None)
-                    .ok()
-                    .map(|plugins| plugins.extractor_suffixes()),
-                Ok(None) => Some(Vec::new()),
-                Err(_) => None,
-            });
-        let Some(suffixes) = suffixes else {
+        let Some(suffixes) = &self.dir(target, configs, root).suffixes else {
             return true;
         };
         let lower = file_name(name).to_ascii_lowercase();
@@ -4112,7 +4194,7 @@ mod read_tests {
             stdin_plan: None,
             stdin_identity: None,
             config: None,
-            code_comments: false,
+            mode: None,
             overrides: Overrides::default(),
             fix: false,
             dry_run: false,
@@ -4544,7 +4626,7 @@ mod fix_tests {
             stdin_plan: None,
             stdin_identity: None,
             config: None,
-            code_comments: false,
+            mode: None,
             overrides: crate::lint_settings::Overrides::default(),
             fix: true,
             dry_run: false,

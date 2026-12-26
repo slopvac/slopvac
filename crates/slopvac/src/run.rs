@@ -334,7 +334,8 @@ struct Resolved {
     diff_scope: Option<crate::diff_scope::Scope>,
     /// The help of a refusal for a file newer than this build.
     upgrade: UpgradeHelp,
-    /// The mode of the run: `--mode`, else the `mode` of the root config, else prose.
+    /// The mode of standard input: `--mode`, else the `mode` of the root config, else prose.
+    /// A named or walked input takes the `mode` of its own config instead.
     mode: lint_settings::RunMode,
     /// Where the run leaves the network policy of its participating configs.
     network: RunNetwork,
@@ -1576,10 +1577,11 @@ fn lint(
     )
 }
 
-/// The config whose `mode` key a `lint` run reads: the `--config` file, else the nearest config
-/// of `identity`, the resolved `--stdin-filename` path, else of the working directory. The
-/// preflight of `lint` reads no config, and a config that does not load here sets no mode: the
-/// run reports it for the inputs under it.
+/// The config whose `mode` key standard input takes: the `--config` file, else the nearest config
+/// of `identity`, the resolved `--stdin-filename` path, else of the working directory. A named or
+/// walked input takes the `mode` of its own config instead. The preflight of `lint` reads no
+/// config, and a config that does not load here sets no mode: the run reports it for the inputs
+/// under it.
 fn mode_config(
     m: &ArgMatches,
     preflight: &Preflight,
@@ -1598,8 +1600,8 @@ fn mode_config(
     }
 }
 
-/// The mode of a `lint` run: `--mode`, else the `mode` of the root config, else prose. Read once,
-/// so discovery, standard input and the rules all see the same mode.
+/// The mode of standard input in a `lint` run: `--mode`, else the `mode` of the root config, else
+/// prose.
 fn run_mode(m: &ArgMatches, root: Option<&slopvac_config::LoadedConfig>) -> lint_settings::RunMode {
     lint_settings::RunMode::new(flag_mode(m), root)
 }
@@ -1815,7 +1817,7 @@ fn lint_request(
         stdin,
         stdin_plan,
         config: m.get_one::<PathBuf>("config").cloned(),
-        code_comments: resolved.mode.mode == slopvac_engine::Mode::CodeComments,
+        mode: flag_mode(m),
         fix: m.get_flag("fix"),
         dry_run: m.get_flag("dry-run"),
         out: m.get_one::<PathBuf>("out").cloned(),
@@ -1830,14 +1832,15 @@ fn lint_request(
                 .get_many::<String>("disable")
                 .map_or_default(|v| v.cloned().collect()),
             locale: m.get_one::<String>("locale").cloned(),
-            mode: Some(resolved.mode.mode),
+            mode: flag_mode(m),
+            config_mode: true,
             selection_checked: false,
         },
         binary_clock: Some(console.env.clock()),
         diff_scope: resolved.diff_scope,
         upgrade: resolved.upgrade,
         reporter: output::plugin_format(m),
-        run_mode: Some(resolved.mode.entry().clone()),
+        run_mode: flag_mode(m).map(|_| resolved.mode.entry().clone()),
     }
 }
 

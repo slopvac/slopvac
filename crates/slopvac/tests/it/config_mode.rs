@@ -1,6 +1,7 @@
-//! The `mode` key of the root `slopvac.toml` sets the mode of the run, and `--mode` on the
-//! command line wins over it (`docs/contract/config.md`). A run with the key behaves as the
-//! same run with the matching `--mode`, so each test compares the two reports.
+//! The `mode` key of a `slopvac.toml` sets the mode of the inputs under it, and `--mode` on the
+//! command line wins over it (`docs/contract/config.md`, section 1.3). An input under the key
+//! behaves as the same input under the matching `--mode`, so each test compares the two
+//! reports.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -145,15 +146,78 @@ fn the_flag_overrides_the_config_mode(
     assert_eq!(got.report, expected.report);
 }
 
-#[test]
-fn a_nested_config_mode_is_ignored() {
+/// A prose project with a nested code-comments config over `sub/`, which holds a Rust file
+/// whose comment has findings and a Markdown file.
+fn nested_project() -> tempfile::TempDir {
     let dir = project(BARE);
     write(dir.path(), "sub/slopvac.toml", COMMENTS);
-    write(dir.path(), "sub/c.py", "# A comment.\nx = 1\n");
+    write(
+        dir.path(),
+        "sub/c.rs",
+        "// This game-changer will delve into the rich tapestry of our code.\nfn main() {}\n",
+    );
     write(dir.path(), "sub/d.md", "# Title\n\nA sentence.\n");
+    dir
+}
+
+/// The document of `path` in the report of `run`.
+fn document<'a>(run: &'a Run, path: &str) -> &'a Value {
+    run.report["documents"]
+        .as_array()
+        .expect("documents")
+        .iter()
+        .find(|d| d["path"] == path)
+        .unwrap_or_else(|| panic!("no document {path}: {:?}", run.paths()))
+}
+
+/// In one run, the nested config's code-comments mode reads the comments of its own files, its
+/// own config file included, and the root config's prose mode reads the rest. Each document of
+/// the nested config is the one that the run of its files under `--mode code-comments` reports.
+#[test]
+fn a_nested_config_mode_applies_to_its_own_files() {
+    let dir = nested_project();
     let got = run(dir.path(), &["."], None);
     got.assert_complete();
-    assert_eq!(got.paths(), ["b.md", "sub/d.md"]);
+    let mut paths = got.paths();
+    paths.sort();
+    assert_eq!(paths, ["b.md", "sub/c.rs", "sub/slopvac.toml"]);
+    let comments = run(
+        dir.path(),
+        &["--mode", "code-comments", "sub/c.rs", "sub/slopvac.toml"],
+        None,
+    );
+    let findings = document(&comments, "sub/c.rs")["findings"]
+        .as_array()
+        .expect("findings");
+    assert!(!findings.is_empty(), "{:?}", comments.report);
+    for path in ["sub/c.rs", "sub/slopvac.toml"] {
+        assert_eq!(document(&got, path), document(&comments, path), "{path}");
+    }
+}
+
+/// Two names of one file take the mode of the config of the file they resolve to, in either
+/// order: a link from the prose root to a file under the code-comments config, and a link from
+/// under that config to a prose file. The run matches the one with that config's `--mode`.
+/// Each case runs the binary twice, about 1 s on a debug build: it guards the per-file
+/// selection of discovery (config.md, section 1.3), which a pull request that changes discovery
+/// must not break.
+#[rstest]
+#[case::into_comments_link_first(["alias.rs", "sub/c.rs"], "code-comments")]
+#[case::into_comments_link_last(["sub/c.rs", "alias.rs"], "code-comments")]
+#[case::into_prose_link_first(["sub/alias.py", "b.md"], "prose")]
+fn names_of_one_file_take_the_mode_of_its_config(#[case] operands: [&str; 2], #[case] mode: &str) {
+    let dir = nested_project();
+    std::os::unix::fs::symlink("sub/c.rs", dir.path().join("alias.rs")).expect("symlink");
+    std::os::unix::fs::symlink("../b.md", dir.path().join("sub/alias.py")).expect("symlink");
+    let by_key = run(dir.path(), &operands, None);
+    let by_flag = run(
+        dir.path(),
+        &["--mode", mode, operands[0], operands[1]],
+        None,
+    );
+    assert_eq!(by_key.code, by_flag.code);
+    assert_eq!(by_key.report, by_flag.report);
+    assert_eq!(by_key.stderr, by_flag.stderr);
 }
 
 #[rstest]
@@ -318,6 +382,34 @@ fn the_out_guard_sees_the_inputs_of_the_mode_key(#[case] mode: &str, #[case] del
     }
 }
 
+/// The guard sees the inputs that each file's own config selects: a TOML file under the nested
+/// code-comments config is an input, so the guard refuses the run and leaves it as it was; the
+/// same file under the prose root is no input, and the report replaces it.
+#[rstest]
+#[case::under_the_comments_config("sub/report.toml", false)]
+#[case::under_the_prose_root("report.toml", true)]
+fn the_out_guard_sees_the_inputs_of_each_config(#[case] out: &str, #[case] delivered: bool) {
+    let dir = nested_project();
+    let sentinel = b"schema_version = 3\n# sentinel\n";
+    fs::write(dir.path().join(out), sentinel).expect("sentinel");
+    let got = run(dir.path(), &[".", "--out", out], None);
+    let after = fs::read(dir.path().join(out)).expect("read");
+    if delivered {
+        got.assert_complete();
+        assert_ne!(after, sentinel);
+    } else {
+        assert_eq!(got.code, Some(2), "{}", got.stderr);
+        let codes: Vec<&Value> = got.report["notices"]
+            .as_array()
+            .expect("notices")
+            .iter()
+            .map(|n| &n["code"])
+            .collect();
+        assert_eq!(codes, ["out-names-input"], "{}", got.report);
+        assert_eq!(after, sentinel);
+    }
+}
+
 /// With `--mode` the guard sees the same inputs as with the key.
 #[test]
 fn the_out_guard_sees_the_inputs_of_the_flag() {
@@ -337,9 +429,12 @@ fn the_out_guard_sees_the_inputs_of_the_flag() {
     );
 }
 
-/// The `mode` setting of every input of `lint --explain-config --format json .`, as
-/// `(path, value, source layer, source file)`.
-fn explained_modes(root: &Path) -> Vec<(String, String, String, Option<String>)> {
+/// The `mode` setting of one input: `(path, value, source layer, source file under the config
+/// root, config root)`.
+type ExplainedMode = (String, String, String, Option<String>, Option<String>);
+
+/// The `mode` setting of every input of `lint --explain-config --format json .`.
+fn explained_modes(root: &Path) -> Vec<ExplainedMode> {
     let out = slopvac()
         .current_dir(root)
         .args(["lint", "--explain-config", "--format", "json", "."])
@@ -368,38 +463,62 @@ fn explained_modes(root: &Path) -> Vec<(String, String, String, Option<String>)>
                 entry["value"].as_str().expect("value").to_owned(),
                 entry["source"]["layer"].as_str().expect("layer").to_owned(),
                 entry["source"]["file"].as_str().map(str::to_owned),
+                input["config_root"].as_str().map(str::to_owned),
             )
         })
         .collect()
 }
 
-/// `--explain-config` shows the mode the run uses and where it came from, for the files of a
-/// nested config too: that config's own `mode` does not apply.
+/// `--explain-config` shows the mode of each input and the config that set it: the nested
+/// config's own `mode` for its files, and the core default for the files of the prose root.
 #[test]
-fn explain_config_shows_the_run_mode_and_its_origin() {
-    let dir = project(COMMENTS);
-    write(dir.path(), "sub/slopvac.toml", BARE);
-    write(dir.path(), "sub/c.py", "# A comment.\nx = 1\n");
-    let modes = explained_modes(dir.path());
-    assert!(modes.iter().any(|m| m.0 == "sub/c.py"), "{modes:?}");
-    for (path, value, layer, file) in &modes {
-        assert_eq!(value, "code-comments", "{path}");
-        assert_eq!(layer, "project", "{path}");
-        assert_eq!(file.as_deref(), Some("slopvac.toml"), "{path}");
-    }
+fn explain_config_shows_the_mode_of_each_input_and_its_origin() {
+    let dir = nested_project();
+    let mut modes = explained_modes(dir.path());
+    modes.sort();
+    let comments = |path: &str| {
+        (
+            path.to_owned(),
+            "code-comments".to_owned(),
+            "project".to_owned(),
+            Some("slopvac.toml".to_owned()),
+            Some("sub".to_owned()),
+        )
+    };
+    let prose = (
+        "b.md".to_owned(),
+        "prose".to_owned(),
+        "core".to_owned(),
+        None,
+        Some(".".to_owned()),
+    );
+    let expected = vec![prose, comments("sub/c.rs"), comments("sub/slopvac.toml")];
+    assert_eq!(modes, expected);
 }
 
+/// Under `--mode` every input shows the flag, whatever its config sets.
 #[test]
-fn explain_config_ignores_the_mode_of_a_nested_config() {
-    let dir = project(BARE);
-    write(dir.path(), "sub/slopvac.toml", COMMENTS);
-    write(dir.path(), "sub/d.md", "# Title\n\nA sentence.\n");
-    let modes = explained_modes(dir.path());
-    assert!(modes.iter().any(|m| m.0 == "sub/d.md"), "{modes:?}");
-    for (path, value, layer, file) in &modes {
-        assert_eq!(value, "prose", "{path}");
-        assert_eq!(layer, "core", "{path}");
-        assert_eq!(*file, None, "{path}");
+fn explain_config_shows_the_flag_for_every_input() {
+    let dir = nested_project();
+    let out = slopvac()
+        .current_dir(dir.path())
+        .args(["lint", "--explain-config", "--format", "json"])
+        .args(["--mode", "prose", "."])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(0));
+    let doc: Value = serde_json::from_slice(&out.stdout).expect("json");
+    let inputs = doc["inputs"].as_array().expect("inputs");
+    assert!(inputs.iter().any(|i| i["path"] == "sub/d.md"), "{doc}");
+    for input in inputs {
+        let entry = input["settings"]
+            .as_array()
+            .expect("settings")
+            .iter()
+            .find(|s| s["key"] == "mode")
+            .expect("mode setting");
+        assert_eq!(entry["value"], "prose", "{input}");
+        assert_eq!(entry["source"]["layer"], "cli", "{input}");
     }
 }
 
