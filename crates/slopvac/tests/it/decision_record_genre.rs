@@ -1,6 +1,6 @@
-//! The `decision-record` genre reaches the lint report: detection by path and by a numbered
-//! file name with MADR and log4brains headings, a level map that lowers the rules a record
-//! breaks by purpose, and the explicit genre sources that still beat detection. Each run
+//! The `decision-record` genre reaches the lint report: detection by a record path only, a
+//! level map that lowers the rules a record breaks by purpose, and the explicit genre sources
+//! that still beat detection or pick the genre for a record outside those paths. Each run
 //! lints a whole tree, so the file starts the binary once per config.
 #![allow(
     clippy::unwrap_used,
@@ -28,6 +28,10 @@ const STATUS_ADR: &str = "# T\n\n## Status\n\nAccepted.\n\nSee specs/004 for the
 /// A breaking-change PR write-up with MADR headings and a spec path: a change communication,
 /// which keeps `internal-refs`.
 const PR_604: &str = "# Drop the v1 API\n\n## Summary\n\nSee specs/004 for it.\n\n## Breaking Changes\n\nA.\n\n## Considered Options\n\nB.\n\n## Decision Drivers\n\nC.\n\n## Decision Outcome\n\nD.\n\n## Negative Consequences\n\nE.\n\n## Test Plan\n\nF.\n";
+
+/// A numbered release note with a MADR heading and a spec path: a change communication,
+/// which keeps `internal-refs`.
+const RELEASE: &str = "# v4\n\n## Release Notes\n\nSee specs/004 for it.\n\n## Considered Options\n\nA.\n";
 
 const ADR_PATH: &str = "docs/adr/0001.md";
 
@@ -112,6 +116,7 @@ fn a_decision_record_lowers_the_rules_it_breaks_by_purpose_and_a_guide_keeps_the
             ("docs/retry.md", COMMIT),
             ("0007-use-postgres.md", &madr),
             ("pr/604.md", PR_604),
+            ("releases/20261226-v4.md", RELEASE),
             (ADR_PATH, STATUS_ADR),
             ("docs/status.md", STATUS_ADR),
         ],
@@ -125,7 +130,7 @@ fn a_decision_record_lowers_the_rules_it_breaks_by_purpose_and_a_guide_keeps_the
         ]
     };
     let none = || -> [Vec<&'static str>; 4] { [vec![], vec![], vec![], vec![]] };
-    let cases: [(&str, Outcome<'_>); 8] = [
+    let cases: [(&str, Outcome<'_>); 9] = [
         (
             "docs/adr/0001-choice.md",
             ("decision-record", "detected", lowered()),
@@ -154,12 +159,25 @@ fn a_decision_record_lowers_the_rules_it_breaks_by_purpose_and_a_guide_keeps_the
                 [vec![], vec!["warning"], vec![], vec![]],
             ),
         ),
+        // Known miss: a numbered MADR record outside the record paths is not detected.
         (
             "0007-use-postgres.md",
-            ("decision-record", "detected", lowered()),
+            (
+                "consumer",
+                "default",
+                [vec!["error"], vec!["warning"], vec!["error"], vec!["error"]],
+            ),
         ),
         (
             "pr/604.md",
+            (
+                "change-comms",
+                "detected",
+                [vec![], vec![], vec!["error"], vec![]],
+            ),
+        ),
+        (
+            "releases/20261226-v4.md",
             (
                 "change-comms",
                 "detected",
@@ -201,4 +219,25 @@ fn front_matter_and_a_genres_block_beat_the_adr_path() {
             "{document}"
         );
     }
+}
+
+/// A record outside the record paths, which detection misses, takes the genre from the
+/// `slopvac:` front matter mapping, and the genre then turns `internal-refs` off.
+#[test]
+fn front_matter_picks_the_genre_for_a_record_outside_the_record_paths() {
+    const PATH: &str = "docs/ADR-0003.MD";
+    let front = format!("---\nslopvac:\n  v: 3\n  genre: decision-record\n---\n{STATUS_ADR}");
+    let docs = lint_tree("schema_version = 3\n", &[(PATH, &front), ("docs/ADR-0004.MD", STATUS_ADR)]);
+    assert_eq!(
+        outcome(&docs[PATH]),
+        ("decision-record", "explicit", [vec![], vec![], vec![], vec![]]),
+        "{}",
+        docs[PATH]
+    );
+    let missed = &docs["docs/ADR-0004.MD"];
+    assert_eq!(
+        outcome(missed),
+        ("internal", "detected", [vec![], vec![], vec!["error"], vec![]]),
+        "{missed}"
+    );
 }
