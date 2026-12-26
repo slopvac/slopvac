@@ -15,13 +15,18 @@
 //! A symlink with a missing target on the way to any file a harness writes, keeps or reads
 //! is refused. It names no file now and the file one of init's own writes creates, so the
 //! plan could not tell which file each harness ends up with. A link whose target exists is
-//! followed like any other path.
+//! followed like any other path. A link out of the project, absolute or climbing, is
+//! followed outside it for this check only, as setup's check of a kept skill follows it, and
+//! is refused when its missing target lies in the project; writes stay confined to it.
 //!
 //! Codex reads a non-empty `AGENTS.override.md` instead of `AGENTS.md`, and init's own writes
 //! can give that file text: publishing it as the config, or a harness file that resolves to
 //! it. So Codex is planned against the tree as init leaves it, and whether a planned file is
 //! the override is decided by the files themselves: by identity when both exist, so a
-//! case-sensitive filesystem keeps `agents.override.md` apart.
+//! case-sensitive filesystem keeps `agents.override.md` apart. This departs from installing
+//! the harnesses one by one in the order given: with `CLAUDE.md` linked to an existing, empty
+//! override, `--harness codex --harness claude` puts both blocks in the override, which
+//! Claude fills, and leaves `AGENTS.md` as it was, where Codex alone wrote its block before.
 //!
 //! The install then writes the destinations of the plan, not ones looked up again. Before a
 //! harness writes, each of its destinations must still resolve as planned, and setup gets the
@@ -149,7 +154,10 @@ fn resolved(project: Option<&Project>, rel: &Path) -> Result<PathBuf, AgentsErro
     project.map_or_else(|| Ok(rel.to_owned()), |p| p.resolve(rel))
 }
 
-/// The first pair of `all` that cannot both be written, as [`PlanError`] describes.
+/// The first pair of `all` that cannot both be written, as [`PlanError`] describes. A kept
+/// skill that lies under another destination is no conflict: it is not written, so it does
+/// not need that destination as a directory, and when it exists the write to that
+/// destination fails on the directory as it does without the plan.
 fn conflict(all: &[Destination]) -> Option<PlanError> {
     let keys: Vec<_> = all.iter().map(|d| folded(&d.resolved)).collect();
     for (i, a) in keys.iter().enumerate() {
@@ -161,12 +169,12 @@ fn conflict(all: &[Destination]) -> Option<PlanError> {
                 {
                     return Some(PlanError::Same { first, second });
                 }
-            } else if b.starts_with(a) {
+            } else if b.starts_with(a) && second.written {
                 return Some(PlanError::Under {
                     file: first,
                     inside: second,
                 });
-            } else if a.starts_with(b) {
+            } else if a.starts_with(b) && first.written {
                 return Some(PlanError::Under {
                     file: second,
                     inside: first,

@@ -195,18 +195,25 @@ impl Project {
 
     /// The first symlink on the way to `rel`, the destination included, whose target is
     /// missing (or lies under a file that is no directory), as a path in the project with no
-    /// link before it. `None` when every link on the way names a file or directory, and when
-    /// the walk stops at a link that leaves the project, loops or climbs above the root:
-    /// those are not dangling, and the write checks refuse them where they matter.
+    /// link before it. A link out of the project, absolute or climbing, is followed outside
+    /// the project as setup's retained lookup follows it, and counts when its missing target
+    /// lies in the project, where one of init's writes can create it. `None` when every link
+    /// on the way names a file or directory, and when the walk stops at a link that loops or
+    /// leaves the project to a missing file there: those are not dangling, and the write
+    /// checks refuse them where they matter.
     ///
     /// # Errors
     /// An I/O failure while reading a component or a link.
     pub(crate) fn dangling_link(&self, rel: &Path) -> Result<Option<PathBuf>, AgentsError> {
         let mut found = None;
         let walked = self.walk(rel, &mut |link| {
-            let missing = self.dir.metadata(link).err().is_some_and(|e| {
-                matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
-            });
+            let missing = match self.dir.metadata(link) {
+                Ok(_) => false,
+                Err(e) => {
+                    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+                        || self.dangles_into_project(link)
+                }
+            };
             if missing && found.is_none() {
                 found = Some(link.to_owned());
             }
@@ -217,6 +224,38 @@ impl Project {
             Err(e) if under_a_file(&e) => Ok(found),
             Err(e) => Err(e),
         }
+    }
+
+    /// Whether the symlink `link` (a path with no link before it), followed outside the
+    /// project's confinement, ends at a missing file whose nearest existing ancestor lies in
+    /// the project. Only a lookup that cap-std refuses gets here: a link that leaves the
+    /// project, absolute or climbing. A target under a regular file, a loop, and any other
+    /// failure count as no such file, since no write of init can create it.
+    fn dangles_into_project(&self, link: &Path) -> bool {
+        let Ok(root) = std::fs::canonicalize(&self.root) else {
+            return false;
+        };
+        let mut at = self.root.join(link);
+        for _ in 0..=MAX_LINKS {
+            match std::fs::symlink_metadata(&at) {
+                Ok(m) if m.file_type().is_symlink() => {
+                    let Ok(to) = std::fs::read_link(&at) else {
+                        return false;
+                    };
+                    at = at.parent().map_or_else(|| to.clone(), |dir| dir.join(&to));
+                }
+                Ok(_) => return false,
+                Err(e) if e.kind() == ErrorKind::NotFound => {
+                    return at
+                        .ancestors()
+                        .skip(1)
+                        .find_map(|a| std::fs::canonicalize(a).ok())
+                        .is_some_and(|a| a.starts_with(&root));
+                }
+                Err(_) => return false,
+            }
+        }
+        false
     }
 
     /// Whether `candidate`, a path with no link before its last component, is a symlink.
