@@ -8,8 +8,8 @@ check as its ``latest-release`` item, and the nightly runs it as a job::
     python3 scripts/release/latest_release.py OWNER/NAME
 
 It reads ``gh api repos/OWNER/NAME/releases/latest``. Exit 0 when that release is a published
-``vX.Y.Z`` that is not a prerelease, 1 when it is anything else, and 2 when the reply cannot be
-read.
+``vX.Y.Z`` whose `draft` and `prerelease` flags are both boolean false, 1 when it is anything
+else, and 2 when the reply cannot be read, which includes a flag that is missing or not a boolean.
 """
 
 from __future__ import annotations
@@ -36,6 +36,9 @@ def problem(release: object) -> str | None:
     tag = release.get("tag_name")
     if not isinstance(tag, str):
         raise ValueError("the latest release has no string `tag_name`")
+    for flag in ("draft", "prerelease"):
+        if not isinstance(release.get(flag), bool):
+            raise ValueError(f"the latest release has no boolean `{flag}`")
     fix = (
         "Mark the newest vX.Y.Z release as latest (`gh release edit vX.Y.Z --latest`), and "
         "publish every plugin and SDK release with `--latest=false`."

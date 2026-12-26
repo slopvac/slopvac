@@ -1123,6 +1123,42 @@ def test_ts_sdk_addon_builds_one_target_on_a_pull_request_and_four_otherwise():
         assert len(rows) == 4
 
 
+TS_SDK_PLATFORM_DIRS = {
+    "aarch64-apple-darwin": "darwin-arm64",
+    "aarch64-unknown-linux-gnu": "linux-arm64-gnu",
+    "x86_64-unknown-linux-gnu": "linux-x64-gnu",
+    "x86_64-unknown-linux-musl": "linux-x64-musl",
+}
+
+
+def test_ts_sdk_contents_asserts_the_packed_set_before_the_checker():
+    workflow = load("ts-sdk.yml")["jobs"]
+    steps = workflow["contents"]["steps"]
+    ids = [step.get("id") for step in steps]
+    names = [step.get("name", "") for step in steps]
+    asserting = [i for i, step in enumerate(steps) if "assert-packs.mjs" in step.get("run", "")]
+    checker = [i for i, step in enumerate(steps) if "ciwf.package_contents" in str(step.get("run"))]
+    assert len(asserting) == 1 and len(checker) == 1, names
+    assert ids.index("pack") < asserting[0] < checker[0]
+    step = steps[asserting[0]]
+    assert shlex.split(step["run"]) == [
+        "node",
+        "scripts/assert-packs.mjs",
+        "--platforms",
+        "$PLATFORMS",
+        "--tarballs",
+        "$TARBALLS",
+    ]
+    assert step["env"]["TARBALLS"] == "${{ steps.pack.outputs.tarballs }}"
+    # The asserted platforms are those the addon job builds for the same event.
+    include = workflow["addon"]["strategy"]["matrix"]["include"]
+    for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
+        rows = cast("list[dict]", expression_value(include, {"github.event_name": event}))
+        built = {TS_SDK_PLATFORM_DIRS[row["target"]] for row in rows}
+        asserted = expression_value(step["env"]["PLATFORMS"], {"github.event_name": event})
+        assert set(cast("str", asserted).split(",")) == built, event
+
+
 def test_codspeed_checks_its_inputs_in_the_simulation_job_on_a_pull_request():
     jobs = load("codspeed.yml")["jobs"]
     assert str(jobs["exec"]["with"]["static-matrix"]).lower() == "true"

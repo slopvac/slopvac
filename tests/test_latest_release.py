@@ -44,5 +44,31 @@ def test_an_unreadable_reply_exits_2(body, code):
     assert latest.main(["o/r"], answer(body, code)) == 2
 
 
+@pytest.mark.parametrize(
+    "flags",
+    [
+        {"prerelease": False},
+        {"draft": False},
+        {"draft": None, "prerelease": False},
+        {"draft": False, "prerelease": None},
+        {"draft": "false", "prerelease": False},
+        {"draft": False, "prerelease": "false"},
+        {"draft": 0, "prerelease": False},
+    ],
+    ids=[
+        "missing-draft",
+        "missing-prerelease",
+        "null-draft",
+        "null-prerelease",
+        "string-draft",
+        "string-prerelease",
+        "integer-draft",
+    ],
+)
+def test_a_release_without_boolean_false_flags_is_an_incomplete_reply(flags):
+    body = json.dumps({"tag_name": "v9.0.0", **flags})
+    assert latest.main(["o/r"], answer(body)) == 2
+
+
 def test_a_missing_argument_exits_2():
     assert latest.main([], answer("{}")) == 2

@@ -65,7 +65,8 @@ fn server(latest: &str) -> Arc<Server> {
         files: HashMap::from([
             (
                 LATEST.to_owned(),
-                format!(r#"{{"tag_name":"v{latest}"}}"#).into_bytes(),
+                format!(r#"{{"tag_name":"v{latest}","draft":false,"prerelease":false}}"#)
+                    .into_bytes(),
             ),
             (format!("{url}.minisig"), b"sig".to_vec()),
             (url, archive(b"new binary")),
@@ -327,7 +328,10 @@ fn signed_server_bytes(archive_bytes: &[u8], signature: &str) -> Arc<Server> {
     let url = format!("{BASE}/v3.1.0/slopvac-{TARGET}.tar.gz");
     Arc::new(Server {
         files: HashMap::from([
-            (LATEST.to_owned(), br#"{"tag_name":"v3.1.0"}"#.to_vec()),
+            (
+                LATEST.to_owned(),
+                br#"{"tag_name":"v3.1.0","draft":false,"prerelease":false}"#.to_vec(),
+            ),
             (format!("{url}.minisig"), signature.as_bytes().to_vec()),
             (url, archive_bytes.to_vec()),
         ]),
@@ -740,7 +744,8 @@ fn signed_release(keys: &minisign::KeyPair, version: &str, binary: &[u8]) -> Ser
         files: HashMap::from([
             (
                 LATEST.to_owned(),
-                format!(r#"{{"tag_name":"v{version}"}}"#).into_bytes(),
+                format!(r#"{{"tag_name":"v{version}","draft":false,"prerelease":false}}"#)
+                    .into_bytes(),
             ),
             (format!("{url}.minisig"), sig.into_bytes()),
             (url, bytes),

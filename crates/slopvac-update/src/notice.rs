@@ -340,10 +340,11 @@ fn registry_json(
 }
 
 /// The version of a GitHub release whose tag is `vX.Y.Z` with no prerelease or build part, and
-/// that is not marked as a draft or a prerelease.
+/// whose `draft` and `prerelease` flags are both the boolean `false`. A missing, null or wrongly
+/// typed flag is no evidence that the release is published and stable.
 fn stable_app_release(release: &serde_json::Value) -> Option<Version> {
-    let marked = |key: &str| release.get(key).and_then(serde_json::Value::as_bool) == Some(true);
-    if marked("draft") || marked("prerelease") {
+    let unmarked = |key: &str| release.get(key).and_then(serde_json::Value::as_bool) == Some(false);
+    if !unmarked("draft") || !unmarked("prerelease") {
         return None;
     }
     let tag = release.get("tag_name")?.as_str()?;
@@ -454,7 +455,7 @@ mod tests {
         }
     }
 
-    const GH: &str = r#"{"tag_name":"v3.1.0"}"#;
+    const GH: &str = r#"{"tag_name":"v3.1.0","draft":false,"prerelease":false}"#;
     const NO_ENV: VarFn<'static> = &|_| None;
     const T0: u64 = 1_000_000;
 
@@ -791,6 +792,12 @@ mod tests {
     #[case::no_v(r#"{"tag_name":"9.0.0","draft":false,"prerelease":false}"#)]
     #[case::draft(r#"{"tag_name":"v9.0.0","draft":true,"prerelease":false}"#)]
     #[case::marked_prerelease(r#"{"tag_name":"v9.0.0","draft":false,"prerelease":true}"#)]
+    #[case::missing_draft(r#"{"tag_name":"v9.0.0","prerelease":false}"#)]
+    #[case::missing_prerelease(r#"{"tag_name":"v9.0.0","draft":false}"#)]
+    #[case::null_draft(r#"{"tag_name":"v9.0.0","draft":null,"prerelease":false}"#)]
+    #[case::null_prerelease(r#"{"tag_name":"v9.0.0","draft":false,"prerelease":null}"#)]
+    #[case::string_draft(r#"{"tag_name":"v9.0.0","draft":"false","prerelease":false}"#)]
+    #[case::string_prerelease(r#"{"tag_name":"v9.0.0","draft":false,"prerelease":"false"}"#)]
     fn the_fallback_skips_every_release_that_is_not_a_stable_app_release(
         #[case] other: &'static str,
     ) {
@@ -881,7 +888,7 @@ mod tests {
         if let Some(cached) = &cached {
             cache.write(cached).unwrap();
         }
-        let f = Canned::new(r#"{"tag_name":"v2.18.1"}"#);
+        let f = Canned::new(r#"{"tag_name":"v2.18.1","draft":false,"prerelease":false}"#);
         let mut c = ctx(Some("lint"), NO_ENV, T0);
         c.current = "0.0.0";
         assert_eq!(run(&c, &cache, &f), None);
