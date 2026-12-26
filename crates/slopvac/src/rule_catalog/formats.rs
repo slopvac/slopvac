@@ -220,6 +220,12 @@ impl FormatMap {
         self.config.as_deref()
     }
 
+    /// The config whose `[hooks.options]` tables the run checks against the routes: none for
+    /// a run that ignores `[hooks]`, as it keeps no route to check them against.
+    fn options_config(&self) -> Option<&LoadedConfig> {
+        self.config().filter(|_| !self.hooks_ignored)
+    }
+
     /// The code plugins that a route of this map reaches through `lint`, each once. A plugin
     /// that only the selected reporter reaches does not count: its host starts at delivery.
     pub(crate) fn lint_hosts(&self) -> usize {
@@ -378,9 +384,7 @@ impl Routing {
         if let Some(selected) = &map.reporter {
             plugin_host::check_selected(&map.hooks, selected)?;
         }
-        if let Some(config) = map.config()
-            && !map.hooks_ignored
-        {
+        if let Some(config) = map.options_config() {
             plugin_host::check_options(config, &map.hooks)?;
         }
         plugin_host::check_suffixes(&map.hooks)?;
