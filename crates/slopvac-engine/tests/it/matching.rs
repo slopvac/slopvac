@@ -991,6 +991,7 @@ fn the_spacing_rule_reads_a_comment_between_two_spaces_as_one(
 ) {
     let doc = lint(&common::legacy_engine("strict"), source);
     assert_eq!(spans_of(&doc, "core:prose-craft.spacing"), expected);
+}
 
 /// `max_unicode_dashes` counts the dashes in an extracted file, not the findings of the dash
 /// rule: no rule is loaded here, so there are no findings and the count is all that gates. Line
