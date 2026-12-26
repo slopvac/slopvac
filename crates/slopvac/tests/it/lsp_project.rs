@@ -306,6 +306,54 @@ fn a_config_that_names_hooks_loads_and_shows_that_hooks_are_cli_only() -> TestRe
     Ok(())
 }
 
+/// The language server does not check the `[hooks.options]` tables either, as it runs no
+/// hook: a nested config with a reporter route and its options lints its documents with the
+/// core rules, says once that hooks are command-line only, and shows no config failure
+/// (config.md, section 1.3.4). No plugin is installed, so a launch would fail the load.
+#[test]
+fn a_nested_config_with_reporter_options_lints_and_shows_one_hooks_notice() -> TestResult {
+    const REPORTER: &str = "schema_version = 3\n\n[hooks]\nreporters = [\"acme:report\"]\n\n\
+                            [hooks.options.\"acme:report\"]\nmode = \"strict\"\n";
+    let dir = project("schema_version = 3\n", &[("sub/slopvac.toml", REPORTER)])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    let config = uri_of(&root, "sub/slopvac.toml");
+    let doc = uri_of(&root, "sub/a.md");
+    let notices = std::cell::Cell::new(0_usize);
+    let on_config = std::cell::Cell::new(0_usize);
+    let published = session.wait_for(|m| {
+        if m["method"] == "window/showMessage"
+            && m["params"]["message"]
+                .as_str()
+                .is_some_and(|t| t.contains("only the command line runs"))
+        {
+            notices.set(notices.get() + 1);
+        }
+        if m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == config {
+            on_config.set(on_config.get() + 1);
+        }
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == doc
+    })?;
+    let codes = codes_of(&published["params"]["diagnostics"])?;
+    assert!(codes.iter().any(|c| c == LEXICON), "{codes:?}");
+    assert!(
+        !codes.iter().any(|c| c == "lsp-lint-incomplete"),
+        "{codes:?}"
+    );
+    assert_eq!(on_config.get(), 0, "no failure shows on the config");
+    // The notice of a config that linting found follows the document's diagnostics.
+    if notices.get() == 0 {
+        let shown = session.wait_for(|m| m["method"] == "window/showMessage")?;
+        let message = shown["params"]["message"].as_str().expect("message");
+        assert!(message.contains("only the command line runs"), "{message}");
+    } else {
+        assert_eq!(notices.get(), 1);
+    }
+    session.finish()?;
+    Ok(())
+}
+
 #[test]
 fn a_config_that_breaks_is_shown_on_the_file_and_a_fixed_one_restores_the_findings() -> TestResult {
     let dir = project(OVERRIDE_OFF, &[])?;

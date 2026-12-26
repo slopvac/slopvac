@@ -700,13 +700,10 @@ fn failure_diagnostic(failure: &ConfigFailure, encoding: PositionEncoding) -> Di
 /// Where the failure is in its file, in the unit the client negotiated. The file start when
 /// the failure has no position, or one the text cannot hold.
 fn failure_position(failure: &ConfigFailure, encoding: PositionEncoding) -> Position {
-    let Some((text, offset)) = &failure.position else {
-        return Position::new(0, 0);
-    };
-    SourceIndex::buffer(text)
-        .lsp_position(*offset, encoding)
-        .ok()
-        .and_then(|(line, character)| {
+    failure
+        .position
+        .and_then(|position| {
+            let (line, character) = position.lsp(encoding);
             Some(Position::new(
                 u32::try_from(line).ok()?,
                 u32::try_from(character).ok()?,

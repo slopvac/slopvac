@@ -93,6 +93,9 @@ struct Mapped {
 pub(crate) struct FormatMap {
     entries: Vec<Mapped>,
     hooks: Vec<Route>,
+    /// Whether the run ignores `[hooks]`, as the language server does, so it checks none of
+    /// the `[hooks.options]` tables either.
+    hooks_ignored: bool,
     config: Option<Arc<LoadedConfig>>,
     /// The run's `--offline` flag.
     offline: bool,
@@ -134,6 +137,7 @@ impl FormatMap {
         Self {
             entries,
             hooks,
+            hooks_ignored: false,
             config,
             offline: false,
             reporter: None,
@@ -177,10 +181,12 @@ impl FormatMap {
     }
 
     /// This table without its `[hooks]` routes, for the language server, which ignores
-    /// `[hooks]` (config.md, section 1.3.4).
+    /// `[hooks]` (config.md, section 1.3.4): with no route left, it checks no
+    /// `[hooks.options]` table against them. The `[formats]` mappings are checked as before.
     #[must_use]
     pub(crate) fn without_hooks(mut self) -> Self {
         self.hooks.clear();
+        self.hooks_ignored = true;
         self
     }
 
@@ -372,7 +378,9 @@ impl Routing {
         if let Some(selected) = &map.reporter {
             plugin_host::check_selected(&map.hooks, selected)?;
         }
-        if let Some(config) = map.config() {
+        if let Some(config) = map.config()
+            && !map.hooks_ignored
+        {
             plugin_host::check_options(config, &map.hooks)?;
         }
         plugin_host::check_suffixes(&map.hooks)?;

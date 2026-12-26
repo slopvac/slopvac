@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use frontmatter_spans::detect;
 use slopvac_engine::discover::FileKind;
 use slopvac_engine::{Engine, EngineError, Input, Kind, Preparsed, Settings};
-use slopvac_model::{BomMode, Finding, Notice, RuleId, Span};
+use slopvac_model::{BomMode, Finding, Notice, PositionEncoding, RuleId, SourceIndex, Span};
 use slopvac_parse::{BlockKind, parse_markdown};
 use slopvac_rules::RuleSet;
 
@@ -102,10 +102,49 @@ pub struct ConfigFailure {
     pub message: String,
     /// The config file that failed, as an absolute path. It is not always text.
     pub path: PathBuf,
-    /// The text of that file and the byte offset in it where the error is, when it has a
-    /// position. The server converts the offset to a line and column in the encoding the
-    /// client negotiated.
-    pub position: Option<(String, usize)>,
+    /// Where the error is in that file, when it has a position, in each encoding a client can
+    /// negotiate. It holds no text of the file, so a queued failure stays small.
+    pub position: Option<FailurePosition>,
+}
+
+/// A zero-based position in a config file, with its column counted in each encoding a client
+/// can negotiate, computed once from the text of the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FailurePosition {
+    line: usize,
+    utf8: usize,
+    utf16: usize,
+    utf32: usize,
+}
+
+impl FailurePosition {
+    /// The position of byte `offset` of `text`; `None` when the offset is not a character
+    /// boundary of the text.
+    #[must_use]
+    pub fn of(text: &str, offset: usize) -> Option<Self> {
+        let index = SourceIndex::buffer(text);
+        let at = |encoding| index.lsp_position(offset, encoding).ok();
+        let (line, utf8) = at(PositionEncoding::Utf8)?;
+        let (_, utf16) = at(PositionEncoding::Utf16)?;
+        let (_, utf32) = at(PositionEncoding::Utf32)?;
+        Some(Self {
+            line,
+            utf8,
+            utf16,
+            utf32,
+        })
+    }
+
+    /// The zero-based line and the column in `encoding`.
+    #[must_use]
+    pub const fn lsp(&self, encoding: PositionEncoding) -> (usize, usize) {
+        let column = match encoding {
+            PositionEncoding::Utf8 => self.utf8,
+            PositionEncoding::Utf16 => self.utf16,
+            PositionEncoding::Utf32 => self.utf32,
+        };
+        (self.line, column)
+    }
 }
 
 impl ConfigFailure {
@@ -124,10 +163,17 @@ impl ConfigFailure {
         }
     }
 
-    /// The same failure at byte `offset` of `text`, the text of the file.
+    /// The same failure at byte `offset` of `text`, the text of the file. Only the position
+    /// is kept, not the text.
     #[must_use]
-    pub fn at_offset(mut self, text: impl Into<String>, offset: usize) -> Self {
-        self.position = Some((text.into(), offset));
+    pub fn at_offset(self, text: &str, offset: usize) -> Self {
+        self.at(FailurePosition::of(text, offset))
+    }
+
+    /// The same failure at `position`.
+    #[must_use]
+    pub const fn at(mut self, position: Option<FailurePosition>) -> Self {
+        self.position = position;
         self
     }
 }

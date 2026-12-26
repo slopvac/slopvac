@@ -124,7 +124,8 @@ not (
   (binary_id(slopvac-engine::it) & test(/^budget_messages::/)) |
   (binary_id(slopvac::it) & test(/^lsp_document_cap::/)) |
   (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_trust_record_change_under_its_real_path_reloads)) |
-  (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_deleted_target_of_a_linked_trust_record_reloads)) |
+  (binary_id(slopvac::it) & test(/^lsp_synced_plugins::a_deleted_target_of_a_linked_trust_record_reloads::/)) |
+  (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-py::conformance) |
   (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
@@ -135,6 +136,7 @@ not (
   (binary_id(slopvac) & (
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
     test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
+    test(/^lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::/) |
     test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
@@ -826,7 +828,8 @@ not
   (binary_id(slopvac-engine::it) & test(/^budget_messages::/)) |
   (binary_id(slopvac::it) & test(/^lsp_document_cap::/)) |
   (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_trust_record_change_under_its_real_path_reloads)) |
-  (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_deleted_target_of_a_linked_trust_record_reloads)) |
+  (binary_id(slopvac::it) & test(/^lsp_synced_plugins::a_deleted_target_of_a_linked_trust_record_reloads::/)) |
+  (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-py::conformance) |
   (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
@@ -837,6 +840,7 @@ not
   (binary_id(slopvac) & (
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
     test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
+    test(/^lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::/) |
     test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
@@ -1297,7 +1301,8 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
   (binary_id(slopvac-engine::it) & test(/^budget_messages::/)) |
   (binary_id(slopvac::it) & test(/^lsp_document_cap::/)) |
   (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_trust_record_change_under_its_real_path_reloads)) |
-  (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_deleted_target_of_a_linked_trust_record_reloads)) |
+  (binary_id(slopvac::it) & test(/^lsp_synced_plugins::a_deleted_target_of_a_linked_trust_record_reloads::/)) |
+  (binary_id(slopvac::it) & test(=lsp_synced_plugins::a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again)) |
   (binary_id(slopvac-plugin::conformance) & test(=every_other_example_passes_the_referee)) |
   binary_id(slopvac-plugin-py::conformance) |
   (binary_id(slopvac-engine::it) & test(/^golden::golden::(stacklok_pages|corpus_documents)::/)) |
@@ -1308,6 +1313,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
   (binary_id(slopvac) & (
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
     test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
+    test(/^lsp_project::tests::nine_configs_that_name_hooks_each_show_the_notice_once::/) |
     test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |

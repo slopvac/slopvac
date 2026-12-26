@@ -472,6 +472,45 @@ fn a_lock_change_loads_the_plugins_again() {
     session.finish();
 }
 
+/// A nested config that extends the project config and keeps its `plugins` list loads them
+/// through the project's lock, as `slopvac lint` does, so a change of that lock, and of no
+/// other file, loads them again for the nested config's documents: with the lock emptied,
+/// the document reads as not linted and the plugin's finding is gone. The server runs outside
+/// the project and only the nested document is open, so no other catalogue reads that lock.
+#[test]
+fn a_change_of_the_inherited_lock_loads_the_plugins_of_a_nested_config_again() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme();
+    fs::create_dir_all(sandbox.project().join("sub")).unwrap();
+    sandbox.write(
+        "sub/slopvac.toml",
+        "schema_version = 3\nextends = [\"../slopvac.toml\"]\n",
+    );
+    let mut session = Session::start_in(&sandbox, &sandbox.base);
+    let doc = sandbox.uri("sub/doc.md");
+    session.open(&doc, DOC);
+    let before = session.diagnostics(&doc);
+    assert!(codes(&before).contains(&"acme:c.hit"), "{before:?}");
+
+    sandbox.write(".slopvac/plugins.lock", "schema_version = 3\n");
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": sandbox.uri(".slopvac/plugins.lock"), "type": 2}]}),
+    );
+    // A document opened after the change is linted after the reload, so every publication
+    // of the reload comes before its own.
+    let second = sandbox.uri("sub/second.md");
+    session.open(&second, DOC);
+    let published = session.published_until(&second);
+    let on_doc: Vec<Vec<&str>> = published
+        .iter()
+        .filter(|(uri, _)| *uri == doc)
+        .map(|(_, d)| codes(d))
+        .collect();
+    assert_eq!(on_doc, [["lsp-lint-incomplete"]], "{published:?}");
+    session.finish();
+}
+
 /// Pin `key` for namespace `acme` on [`SIGNED_REGISTRY`] through the binary.
 fn pin(sandbox: &Sandbox, key: &signed_fixture::Key) {
     let file = sandbox.base.join("acme.pub");
@@ -617,9 +656,16 @@ fn a_trust_record_change_under_its_real_path_reloads() {
 /// With the trust record itself a relative link out of a linked state directory, deleting the
 /// file it points to, reported under its real path, reloads: the server watched that name, and
 /// the open document reads as not linted, with no config saved. The link points from the
-/// directory it is in on disk, so `..` leaves the real state directory, not the link.
-#[test]
-fn a_deleted_target_of_a_linked_trust_record_reloads() {
+/// directory it is in on disk, so `..` leaves the real state directory, not the link. A link
+/// inside the target is followed before the `..` after it, as the kernel resolves it.
+#[rstest::rstest]
+#[case::parent_link("../pins.json", None, "real/pins.json")]
+#[case::link_in_target("dirlink/../pins.json", Some("elsewhere/sub"), "elsewhere/pins.json")]
+fn a_deleted_target_of_a_linked_trust_record_reloads(
+    #[case] link: &str,
+    #[case] dirlink: Option<&str>,
+    #[case] target: &str,
+) {
     let sandbox = Sandbox::new();
     install_rulepack(&sandbox);
     let state = sandbox.home().join("state/slopvac");
@@ -627,9 +673,13 @@ fn a_deleted_target_of_a_linked_trust_record_reloads() {
     fs::create_dir_all(real.parent().unwrap()).unwrap();
     fs::rename(&state, &real).unwrap();
     std::os::unix::fs::symlink(&real, &state).unwrap();
-    let target = sandbox.base.join("real/pins.json");
+    if let Some(dirlink) = dirlink {
+        fs::create_dir_all(sandbox.base.join(dirlink)).unwrap();
+        std::os::unix::fs::symlink(sandbox.base.join(dirlink), real.join("dirlink")).unwrap();
+    }
+    let target = sandbox.base.join(target);
     fs::rename(real.join("trust.json"), &target).unwrap();
-    std::os::unix::fs::symlink("../pins.json", real.join("trust.json")).unwrap();
+    std::os::unix::fs::symlink(link, real.join("trust.json")).unwrap();
     assert!(state.join("trust.json").is_file(), "the link resolves");
     let mut session = Session::start(&sandbox);
     let doc = sandbox.uri("doc.md");

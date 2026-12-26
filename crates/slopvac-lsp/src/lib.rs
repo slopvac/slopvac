@@ -39,8 +39,8 @@ use messages::LspMessage;
 pub use checks::FrontMatterCheck;
 pub use frame::{FrameError, read_message};
 pub use linter::{
-    Check, ConfigFailure, Drained, EngineLinter, LintError, Linted, Linter, Problem, Reloaded,
-    buffer_kind, exception_names,
+    Check, ConfigFailure, Drained, EngineLinter, FailurePosition, LintError, Linted, Linter,
+    Problem, Reloaded, buffer_kind, exception_names,
 };
 pub use messages::{RunError, ServerError, entries as message_entries};
 pub use server::{Exit, Server};
