@@ -558,8 +558,13 @@ pub(crate) fn check_api(manifest: &Manifest) -> Result<(), SyncedError> {
 /// Refuse `locked` when the cached revocation list names its artifact or signing key, or when
 /// the cached list cannot be used. The check reads the cache only and never fetches, so with
 /// no list cached the plugin loads (threat model R3).
-fn refuse_revoked(locked: &LockedPack, revocations: &Revocations) -> Result<(), SyncedError> {
-    slopvac_plugins::sync::refuse_revoked(locked, revocations).map_err(SyncedError::Revoked)
+fn refuse_revoked(
+    locked: &LockedPack,
+    in_place: bool,
+    revocations: &Revocations,
+) -> Result<(), SyncedError> {
+    slopvac_plugins::sync::refuse_revoked(locked, in_place, revocations)
+        .map_err(SyncedError::Revoked)
 }
 
 /// Check that each plugin the manifest requires is loaded already, at a satisfying version.
@@ -877,26 +882,25 @@ pub fn installed_provides(
     Ok(crate::expanded_provides(&source, origin)?)
 }
 
-/// Check the installed data plugin `locked` as a load checks it, short of the revocation,
-/// provenance, signature and trust checks that `plugins trust` makes itself: one pass reads the
-/// tree under [`PLUGIN_TREE_CAP`], the manifest is parsed and compared with the lock entry, and
-/// the pack's files are parsed and compiled from the bytes that pass kept. Nothing is run and
-/// no other plugin is loaded, so the requirements of the manifest on other plugins are not
-/// checked.
+/// Check the installed data plugin `locked`, read as `tree`, as a load checks it, short of the
+/// revocation, provenance, signature and trust checks that `plugins trust` makes itself: one
+/// pass reads the tree under [`PLUGIN_TREE_CAP`], the manifest is parsed and compared with the
+/// lock entry, and the pack's files are parsed and compiled from the bytes that pass kept.
+/// Nothing is run and no other plugin is loaded, so the requirements of the manifest on other
+/// plugins are not checked.
+///
+/// The caller resolves `tree` once ([`Store::installed_tree`]) and derives what it records from
+/// that same value. This check takes no path, so it opens no directory of its own: the tree it
+/// checks is the one the caller holds, and a directory read in place is read through its handle.
 ///
 /// # Errors
-/// The refusals of a load of the tree: [`SyncedError::NotInstalled`],
-/// [`SyncedError::Tampered`], [`SyncedError::TooLarge`], [`SyncedError::StoreUnreadable`],
-/// [`SyncedError::ManifestMismatch`] and [`SyncedError::Pack`].
-pub fn check_installed_data(
-    locked: &LockedPack,
-    project_root: &Path,
-    store: &Store,
-) -> Result<(), SyncedError> {
-    let tree = installed(locked, project_root, store)?;
+/// The refusals of a load of the tree: [`SyncedError::Tampered`], [`SyncedError::TooLarge`],
+/// [`SyncedError::StoreUnreadable`], [`SyncedError::ManifestMismatch`] and
+/// [`SyncedError::Pack`].
+pub fn check_installed_data(locked: &LockedPack, tree: &VerifiedTree) -> Result<(), SyncedError> {
     let (_, source) = hash_and_keep(
         locked,
-        &tree,
+        tree,
         #[cfg(feature = "test-support")]
         None,
     )?;
@@ -1048,8 +1052,9 @@ fn load_inner(
     for locked in dependency_order(requested, lock)? {
         // The cached list decides from the lock entry alone, so the check runs before any other
         // and reads no file of the plugin. A revoked plugin's trust records are inert, so it is
-        // refused whatever its trust.
-        refuse_revoked(&locked, revocations)?;
+        // refused whatever its trust. A path source's digest is matched below, once the tree
+        // shows whether a directory is read in place.
+        refuse_revoked(&locked, true, revocations)?;
         // The provenance floor decides from the lock entry and the record alone, so it runs
         // before the pin check: an entry that drops its signature is a downgrade, not an
         // unsigned entry.
@@ -1068,6 +1073,16 @@ fn load_inner(
         // the tree must hash to it before any file is read (threat model E8). A directory that
         // sync used in place pins no content: the one pass below gives its hash.
         let tree = installed(&locked, project_root, store)?;
+        // Only a directory opened in place is exempt: a path source that names no directory is
+        // read from the cached archive of its digest, which the list can name. The archive was
+        // only hashed to find its tree, and no file of the tree has been read.
+        if matches!(
+            locked.source.kind(),
+            slopvac_plugins::lock::SourceKind::Path(_)
+        ) && tree.opened.is_none()
+        {
+            refuse_revoked(&locked, false, revocations)?;
+        }
         let (tree_hash, source) = hash_and_keep(
             &locked,
             &tree,

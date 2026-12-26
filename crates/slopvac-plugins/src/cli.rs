@@ -158,19 +158,27 @@ pub trait PluginLoader {
     /// path outside the project, and the stable code of the refusal when it has one.
     fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError>;
 
-    /// Check the installed data plugin `locked` as a load checks it, short of its revocation,
-    /// provenance, signature and trust, which `plugins trust` checks itself: one pass reads the
-    /// tree under the load's cap, and the manifest is parsed and compared with the lock entry
-    /// and the pack's files are read as a load reads them. `plugins trust` runs it for a project
-    /// directory read in place, whose lock pins no content, before it records trust.
+    /// Check the installed data plugin `locked`, read as `tree`, as a load checks it, short of its
+    /// revocation, provenance, signature and trust, which `plugins trust` checks itself: one pass
+    /// reads the tree under the load's cap, and the manifest is parsed and compared with the lock
+    /// entry and the pack's files are read as a load reads them. `plugins trust` runs it for a
+    /// project directory read in place, whose lock pins no content, before it records trust.
+    ///
+    /// `tree` is the value that `plugins trust` resolved once and derives the recorded key from,
+    /// so the check and the record see the same directory handle: the check takes no path and
+    /// opens nothing of its own.
     ///
     /// The default refuses, so a loader that cannot check a data plugin records no trust for
     /// one.
     ///
     /// # Errors
     /// As [`PluginLoader::load`].
-    fn check_data(&self, locked: &LockedPack) -> Result<(), LoadError> {
-        let _ = locked;
+    fn check_data(
+        &self,
+        locked: &LockedPack,
+        tree: &crate::sync::VerifiedTree,
+    ) -> Result<(), LoadError> {
+        let _ = (locked, tree);
         Err(LoadError::Refused)
     }
 }
@@ -1602,10 +1610,10 @@ fn revocation_failed(e: &RevocationError) -> RunError {
     }
 }
 
-fn revoked(runner: &Runner<'_>, pack: &LockedPack, list: &crate::revoke::RevocationList) -> bool {
-    let _ = runner;
-    // The same rule as sync and the load: only an OCI, archive or git digest is matched.
-    pack.revocable_digest()
+/// Whether `list` names `pack`: its signing key, or its lock digest unless `in_place` says that
+/// its path source is a project directory read in place, the same rule as sync and the load.
+fn revoked(pack: &LockedPack, list: &crate::revoke::RevocationList, in_place: bool) -> bool {
+    pack.revocable_digest(in_place)
         .is_some_and(|digest| list.revokes_digest(digest.as_str()))
         || pack
             .signature
@@ -1708,7 +1716,11 @@ fn run_status(runner: &Runner<'_>, out: &mut dyn Write) -> Result<u8, RunError> 
             continue;
         };
         let mut parts = vec![state_part(s)];
-        let is_revoked = revoked(runner, pack, &current.list);
+        let is_revoked = revoked(
+            pack,
+            &current.list,
+            opened_in_place(&runner.dirs.project_root, pack),
+        );
         if is_revoked {
             parts.push(CliText::PartRevoked);
         }
@@ -2773,6 +2785,16 @@ fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunE
 /// Call `f` with the key of the data plugin `pack`'s trust hash: a project directory that its
 /// path source names, found by the walk from `root`, and the lock's digest for any other source.
 /// The lock's digest of a directory is never read (plugins.md, section 5).
+/// Whether the path source of `pack` names a project directory under `root` that a load reads
+/// in place. A path that names nothing, or something other than a directory, is read from an
+/// archive, and so is one that cannot be read, which then answers `false`.
+fn opened_in_place(root: &Path, pack: &LockedPack) -> bool {
+    match pack.source.kind() {
+        SourceKind::Path(rel) => matches!(crate::sync::in_place_dir(root, &pack.id, rel), Ok(Some(_))),
+        _ => false,
+    }
+}
+
 fn with_data_key<T>(
     root: &Path,
     pack: &LockedPack,
@@ -3218,7 +3240,12 @@ fn run_trust_code(
         .cached()
         .map_err(|e| revocation_failed(&e))?;
     notices(out, &current.notices)?;
-    if revoked(runner, pack, &current.list) {
+    // The load that follows checks the tree it resolves again.
+    if revoked(
+        pack,
+        &current.list,
+        opened_in_place(&runner.dirs.project_root, pack),
+    ) {
         return Err(RunError::Revoked { id: line(id) });
     }
     // The cache is not trusted (threat model E8), so the signature is checked again, from the
@@ -3324,13 +3351,18 @@ fn run_trust_data(
         .cached()
         .map_err(|e| revocation_failed(&e))?;
     notices(out, &current.notices)?;
-    if revoked(runner, &pack, &current.list) {
+    // A path source's digest is matched once the tree below shows whether it is read in place.
+    if revoked(&pack, &current.list, true) {
         return Err(RunError::Revoked { id: line(id) });
     }
     // Only this pack is checked, and against the lock: the tree a load reads must hash to what
     // the lock pins, from the cached archive or the project directory, never from a store
     // record (threat model E8). Trust that a load cannot verify is not recorded.
     let tree = verify_data_tree(runner, &pack)?;
+    // Only a directory opened in place is exempt; a path source read from an archive is not.
+    if revoked(&pack, &current.list, tree.opened.is_some()) {
+        return Err(RunError::Revoked { id: line(id) });
+    }
     // A project directory read in place pins no content, so what the store would record is a
     // location whatever the tree holds: the tree is checked as a load checks it first, so no
     // trust is recorded for a manifest the load refuses (cli.md, `plugins trust`).
@@ -3339,7 +3371,9 @@ fn run_trust_data(
             id: line(id),
             detail: render(&CliText::WhyNoLoader),
         })?;
-        loader.check_data(&pack).map_err(|e| load_refusal(id, e))?;
+        loader
+            .check_data(&pack, &tree)
+            .map_err(|e| load_refusal(id, e))?;
     }
     let (kind, source) = provenance(&runner.dirs.project_root, &pack);
     let record = runner

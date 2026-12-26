@@ -18,8 +18,8 @@ use slopvac_config::Presets;
 use slopvac_model::PackId;
 use slopvac_plugin_loader::{
     Budget, Limits, LoadedPack, PackError, Packs, Reference, RuleFault, Source, SourceError,
-    SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject, core_source,
-    load_synced, load_synced_within,
+    SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject, check_installed_data,
+    core_source, load_synced, load_synced_within,
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash_as};
 use slopvac_plugins::lock::Lockfile;
@@ -613,6 +613,58 @@ fn an_in_place_data_plugin_over_the_load_cap_is_too_large_and_its_big_file_is_no
         err.to_string(),
         "the installed tree of plugin `acme` is over the 33554432 byte limit for a load"
     );
+}
+
+/// The check that `plugins trust` runs before it records a directory plugin reads the tree it is
+/// given, through the handle that the walk from the project root opened, and never opens the path
+/// again: after the path is pointed at another directory, the tree that was opened still decides
+/// (bead slopvac-8l4.9.238). The check takes no path, so it has nothing to open.
+#[test]
+fn the_data_check_reads_the_opened_tree_and_never_the_path_again() {
+    let mut w = World::new();
+    let plugins = w.tmp.path().join("plugins");
+    let write = |dir: &Path, spec: &Spec| {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("slopvac-plugin.toml"), spec.manifest()).unwrap();
+    };
+    let valid = Spec::new("acme");
+    let other_version = Spec {
+        version: "9.9.9",
+        ..Spec::new("acme")
+    };
+    write(&plugins.join("acme"), &other_version);
+    w.entries.push(
+        "\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
+         source = \"plugins/acme\"\n"
+            .to_owned(),
+    );
+    let lock = w.lock();
+    let pack = &lock.packs()[0];
+    let opened = |w: &World| {
+        w.store()
+            .installed_tree(
+                w.tmp.path(),
+                pack,
+                slopvac_plugins::extract::Limits::default(),
+            )
+            .unwrap()
+            .unwrap()
+    };
+    let refused = opened(&w);
+    fs::rename(plugins.join("acme"), plugins.join("moved")).unwrap();
+    write(&plugins.join("acme"), &valid);
+    let accepted = opened(&w);
+
+    let err = check_installed_data(pack, &refused).unwrap_err();
+    let checked = check_installed_data(pack, &accepted);
+
+    assert_eq!(err.code(), Some("plugin-manifest-mismatch"), "{err}");
+    assert_eq!(checked.ok(), Some(()));
+    // The check takes the tree and nothing it could open a directory from.
+    let _: fn(
+        &slopvac_plugins::lock::LockedPack,
+        &slopvac_plugins::sync::VerifiedTree,
+    ) -> Result<(), SyncedError> = check_installed_data;
 }
 
 /// A tree over the cap is refused before any file is parsed, and the message names the tree.

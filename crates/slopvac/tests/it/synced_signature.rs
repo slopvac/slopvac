@@ -644,6 +644,103 @@ fn a_load_refuses_a_plugin_the_cached_revocation_list_names_or_a_damaged_list(
     }
 }
 
+/// What is at the path that a path entry names when the load runs.
+#[derive(Clone, Copy, Debug)]
+enum AtPath {
+    /// Nothing: the load reads the cached archive of the lock digest.
+    Nothing,
+    /// A project directory, which the load reads in place.
+    Directory,
+}
+
+/// A path entry whose lock digest names a cached archive that the revocation list names. With
+/// nothing at the path the load reads that archive, so the list refuses it with `plugin-revoked`,
+/// trusted or not. A project directory at the path is read in place, its lock digest is never
+/// read, and the same list does not stop it (plugins.md, section 5).
+#[rstest::rstest]
+#[case::archive_from_the_cache(AtPath::Nothing)]
+#[case::directory_read_in_place(AtPath::Directory)]
+fn a_path_entry_is_revocable_by_its_digest_unless_its_directory_is_read_in_place(
+    #[case] at_path: AtPath,
+) {
+    let dir = tempfile::tempdir().unwrap();
+    let archive = signed_fixture::targz(&FILES);
+    let digest = slopvac_plugins::oci::Digest::of(&archive);
+    let blobs = dir.path().join("store/blobs");
+    fs::create_dir_all(&blobs).unwrap();
+    fs::write(blobs.join(digest.hex()), &archive).unwrap();
+    let done = extract_targz(
+        &archive[..],
+        &dir.path().join("scratch"),
+        Limits::default(),
+    )
+    .unwrap();
+    fs::set_permissions(&done.root, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(dir.path().join("store/trees")).unwrap();
+    fs::rename(
+        &done.root,
+        dir.path()
+            .join("store/trees")
+            .join(format!("tree-{}", done.hash.hex())),
+    )
+    .unwrap();
+    let project = dir.path().join("project");
+    fs::create_dir_all(&project).unwrap();
+    if matches!(at_path, AtPath::Directory) {
+        for (name, bytes) in FILES {
+            let file = project.join("plugins/rulepack").join(name);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, bytes).unwrap();
+        }
+    }
+    let lock = Lockfile::parse(&format!(
+        "schema_version = 3\n[[plugins]]\nid = \"rulepack\"\nkind = \"data\"\n\
+         version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/rulepack\"\n\
+         digest = \"{digest}\"\n"
+    ))
+    .unwrap();
+    let revocations = Revocations::new(
+        dir.path().join("state"),
+        vec![list_root().public()],
+        slopvac_plugins::oci::Reference::parse(slopvac_plugins::revoke::DEFAULT_SOURCE).unwrap(),
+        NOW,
+    )
+    .unwrap();
+    signed_fixture::cache_revocations(
+        &revocations.cache_file(),
+        &list_root(),
+        &[],
+        &[digest.as_str()],
+    );
+
+    let result = load_synced(
+        &[PackId::new("rulepack").unwrap()],
+        &lock,
+        &project,
+        &Store::new(dir.path().join("store")),
+        &TrustAll,
+        &KeyPolicy::default(),
+        &revocations,
+        &slopvac_plugins::provenance::ProvenanceStore::open(dir.path().join("no-state")),
+    )
+    .map(|packs| {
+        packs
+            .iter()
+            .map(|p| p.manifest().id.to_string())
+            .collect::<Vec<_>>()
+    })
+    .map_err(|e| (e.code().map(str::to_owned), e.to_string()));
+
+    let expected = match at_path {
+        AtPath::Nothing => Err((
+            Some("plugin-revoked".to_owned()),
+            format!("plugin `rulepack`: artifact {digest} is on the revocation list"),
+        )),
+        AtPath::Directory => Ok(vec!["rulepack".to_owned()]),
+    };
+    assert_eq!(result, expected);
+}
+
 /// With no revocation list cached, as on a machine that never fetched one, a signed data
 /// plugin and a trusted code plugin load (threat model R3).
 #[rstest::rstest]
@@ -821,8 +918,12 @@ impl TrustQuery for RevokedThenDamaged<'_> {
     fn trust(&self, subject: &TrustSubject<'_>) -> Result<Trust, TrustQueryError> {
         let file = self.revocations.cache_file();
         signed_fixture::cache_revocations(&file, &list_root(), &[self.key_id], &[]);
-        let refusal = slopvac_plugins::sync::refuse_revoked(subject.locked, self.revocations)
-            .expect_err("the cached list names the publisher key");
+        let refusal = slopvac_plugins::sync::refuse_revoked(
+            subject.locked,
+            subject.in_place.is_some(),
+            self.revocations,
+        )
+        .expect_err("the cached list names the publisher key");
         fs::remove_file(&file).unwrap();
         fs::create_dir(&file).unwrap();
         Ok(Trust::Revoked(refusal))

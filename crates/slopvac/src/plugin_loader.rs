@@ -336,7 +336,11 @@ impl TrustQuery for RecordedTrust {
         // The read that finds a match gives the refusal, with the matched entry, and nothing
         // reads the cache again after it. A cache that does not verify gives its own code.
         if let Err(refusal) =
-            slopvac_plugins::sync::refuse_revoked(subject.locked, &self.revocations)
+            slopvac_plugins::sync::refuse_revoked(
+                subject.locked,
+                subject.in_place.is_some(),
+                &self.revocations,
+            )
         {
             return if slopvac_messages::Catalog::code(&refusal) == "plugin-revoked" {
                 Ok(Trust::Revoked(refusal))
@@ -409,7 +413,11 @@ impl RecordedTrust {
         trusted_env: &[slopvac_plugins::oci::Digest],
     ) -> Result<Trust, TrustQueryError> {
         if let Err(refusal) =
-            slopvac_plugins::sync::refuse_revoked(subject.locked, &self.revocations)
+            slopvac_plugins::sync::refuse_revoked(
+                subject.locked,
+                subject.in_place.is_some(),
+                &self.revocations,
+            )
         {
             return if slopvac_messages::Catalog::code(&refusal) == "plugin-revoked" {
                 Ok(Trust::Revoked(refusal))
@@ -479,8 +487,12 @@ impl PluginLoader for InstalledPlugins<'_> {
 
     /// The cause of a refusal is logged here, as a code and a plugin id only, as for
     /// [`PluginLoader::load`].
-    fn check_data(&self, locked: &LockedPack) -> Result<(), LoadError> {
-        slopvac_plugin_loader::check_installed_data(locked, &self.project_root, &self.store)
+    fn check_data(
+        &self,
+        locked: &LockedPack,
+        tree: &slopvac_plugins::sync::VerifiedTree,
+    ) -> Result<(), LoadError> {
+        slopvac_plugin_loader::check_installed_data(locked, tree)
             .map_err(|refusal| {
                 tracing::debug!(code = ?refusal.code(), plugin = %locked.id, "data plugin check refused");
                 match refusal {

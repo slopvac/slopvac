@@ -983,6 +983,42 @@ fn doctor_fails_the_check_for_a_plugin_the_load_refuses() {
         .stdout(predicates::str::ends_with("problems found\n"));
 }
 
+/// The lock pins the path of a project directory plugin, not its content, so doctor reports it
+/// `in-place` before and after an edit, and the load that follows the edit is reported apart, in
+/// `load`: an edited rule file that a run loads still loads, and one that a run refuses is
+/// refused with the code of the run (doctor.md, section 2.4). Doctor never reports `changed`.
+#[test]
+fn doctor_reports_an_edited_directory_plugin_in_place_with_the_load_of_its_new_files() {
+    let sandbox = Sandbox::new();
+    sandbox.install_dir(&[("categories/c.json", category())]);
+    let doctor = || {
+        let out = sandbox
+            .slopvac()
+            .args(["doctor", "--format", "json"])
+            .output()
+            .expect("run");
+        let doc: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+        let acme = doc["plugins"]["items"]
+            .as_array()
+            .and_then(|items| items.iter().find(|p| p["id"] == "acme"))
+            .cloned()
+            .unwrap_or_default();
+        (acme["state"].clone(), acme["load"].clone())
+    };
+    let before = doctor();
+    let category_file = sandbox.project().join("plugins/acme/categories/c.json");
+    fs::write(&category_file, category_with("c", "edited")).unwrap();
+    let edited = doctor();
+    fs::write(&category_file, "{").unwrap();
+    let broken = doctor();
+
+    let loaded = json!({ "status": "loaded", "code": null });
+    assert_eq!(before, (json!("in-place"), loaded.clone()));
+    assert_eq!(edited, (json!("in-place"), loaded));
+    assert_eq!(broken.0, json!("in-place"));
+    assert_eq!(broken.1["status"], "refused", "{}", broken.1);
+}
+
 impl Sandbox {
     /// Data plugin `acme`, listed in the config, that requires code plugin `base`. Both have a
     /// category file, so a load of `acme` needs `base`'s trust answer, and `base` has its

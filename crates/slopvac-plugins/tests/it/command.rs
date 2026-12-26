@@ -1119,12 +1119,13 @@ fn sync_installs_the_lock_and_tells_a_missing_revocation_list() {
     );
 }
 
-/// The revocation list matches the digest of an OCI, archive or git source only. A directory's
-/// lock digest is never read, so a list that names the digest an older lock still holds for it
-/// stops none of the three entry points: sync reaches its ignored-digest notice, `status` says
-/// nothing of a revocation, and the load's check passes (plugins.md, section 5).
+/// A directory's lock digest is never read, so a list that names the digest an older lock still
+/// holds for it stops neither sync, which reaches its ignored-digest notice, nor `status`, which
+/// says nothing of a revocation (plugins.md, section 5). The load's side is the directory case of
+/// `a_path_entry_is_revocable_by_its_digest_unless_its_directory_is_read_in_place` in the
+/// `slopvac` suite, which runs the real loader.
 #[test]
-fn a_revoked_legacy_digest_of_a_directory_plugin_stops_neither_sync_status_nor_load() {
+fn a_revoked_legacy_digest_of_a_directory_plugin_stops_neither_sync_nor_status() {
     let f = Fixture::new();
     let digest = in_place_project(&f);
     f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
@@ -1145,10 +1146,44 @@ fn a_revoked_legacy_digest_of_a_directory_plugin_stops_neither_sync_status_nor_l
         status.out,
         "style 1.0.0 (data): installed; not trusted; run `slopvac plugins trust style`\n"
     );
+}
 
-    let lock = slopvac_plugins::lock::read_project_lock(&f.project(), false).unwrap();
-    let loaded = slopvac_plugins::sync::refuse_revoked(&lock.packs()[0], &f.revocations());
-    assert!(loaded.is_ok(), "{loaded:?}");
+/// A path entry that names no directory is read from an archive: the project file at the path, or
+/// the cached archive of its digest once nothing is there. Only a directory opened in place is
+/// exempt from the revocation list, so a list that names that archive stops sync with the file
+/// present, and `status` reports the plugin revoked once the file is gone, also when its trust was
+/// recorded (plugins.md, section 5).
+#[test]
+fn a_revoked_archive_behind_a_path_entry_stops_sync_and_status_reports_it_revoked() {
+    let f = Fixture::new();
+    let manifest = common::plugin_manifest("style", "1.0.0", "data");
+    let archive = signed_fixture::targz(&[
+        ("slopvac-plugin.toml", manifest.as_bytes()),
+        ("rules.yml", b"a: b\n"),
+    ]);
+    fs::create_dir_all(f.project().join("dist")).unwrap();
+    fs::write(f.project().join("dist/style.tar.gz"), &archive).unwrap();
+    let digest = slopvac_plugins::oci::Digest::of(&archive).to_string();
+    f.write_lock(&[path_entry("style", "1.0.0", "dist/style.tar.gz", &digest)]);
+    assert_eq!(f.run(&["sync"], false, |s| s).result.unwrap(), 0);
+    assert_eq!(f.run(&["trust", "style"], false, |s| s).result.unwrap(), 0);
+    let trusted = f.run(&["status"], false, |s| s);
+    assert_eq!(trusted.out, "style 1.0.0 (data): installed; trusted\n");
+    f.revoke(&[&digest]);
+
+    let synced = f.run(&["sync"], false, |s| s).result.unwrap_err();
+    fs::remove_file(f.project().join("dist/style.tar.gz")).unwrap();
+    let status = f.run(&["status"], false, |s| s);
+
+    assert_eq!(synced.code(), "plugin-revoked");
+    assert_eq!(
+        synced.to_string(),
+        format!("plugin `style`: artifact {digest} is on the revocation list")
+    );
+    assert_eq!(
+        status.out,
+        "style 1.0.0 (data): installed; revoked; trust revoked\n"
+    );
 }
 
 #[test]
