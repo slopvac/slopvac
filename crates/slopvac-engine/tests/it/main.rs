@@ -68,4 +68,5 @@ mod unsafe_fix;
 mod vocabulary;
 mod vocabulary_cases;
 mod vocabulary_work;
+mod walk_prune;
 mod with_context;

@@ -415,7 +415,7 @@ impl std::fmt::Debug for Layers<'_> {
 pub(crate) enum AboveScope {
     /// The config, or `None` when it is not TOML or the loader refuses it, as
     /// [`load_scope`] says.
-    Loaded(Option<LoadedConfig>),
+    Loaded(Option<Box<LoadedConfig>>),
     /// Its own text nests deeper than `migrate` parses: the refusal for a document whose
     /// nearest config it is. Lint skips it when it encloses a nearer config, so it excludes
     /// nothing then.
@@ -440,7 +440,8 @@ pub(crate) fn load_scope_text(
 ) -> Result<AboveScope, Error> {
     let label = bounds.shown(path);
     match nesting::check(text) {
-        Ok(()) => load_scope(path, &label, text, bounds, budget).map(AboveScope::Loaded),
+        Ok(()) => load_scope(path, &label, text, bounds, budget)
+            .map(|config| AboveScope::Loaded(config.map(Box::new))),
         Err(Refusal::TooDeep(e)) => Ok(AboveScope::TooDeep(Error::Dropped(vec![
             e.dropped(&label, TABLES_KEY),
         ]))),

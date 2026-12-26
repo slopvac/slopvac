@@ -370,6 +370,42 @@ mod tests {
         refused(s.lookup(&at, Path::new("acme"), &bin), &s.marker);
     }
 
+    /// The project of a publish is the root of the config around the working directory, even
+    /// when that config takes its `plugins` list, and so its lock, from the config above it:
+    /// the lock root does not widen the directories that no helper runs from.
+    #[test]
+    fn publish_from_a_nested_config_that_inherits_the_root_plugins_keeps_its_own_project() {
+        let s = scratch();
+        let bin = s.plant("outer/bin");
+        std::fs::write(
+            s.base.join("outer/slopvac.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"dist/acme.tar.gz\"\n",
+        )
+        .unwrap();
+        let cwd = s.base.join("outer/pkg");
+        std::fs::create_dir_all(&cwd).unwrap();
+        std::fs::write(
+            cwd.join("slopvac.toml"),
+            "schema_version = 3\nextends = [\"../slopvac.toml\"]\n",
+        )
+        .unwrap();
+        let config = slopvac_config::Discovery::new(crate::lint_settings::presets())
+            .nearest(&cwd)
+            .unwrap()
+            .expect("no config found");
+        assert_eq!(
+            config.plugins_root(),
+            s.base.join("outer"),
+            "the nested config does not take the root lock"
+        );
+        let at = Place {
+            cwd: &cwd,
+            config: Some(&config),
+        };
+        assert!(s.lookup(&at, Path::new("acme"), &bin).unwrap());
+        assert!(s.marker.exists());
+    }
+
     fn refusal_of(e: PushError) -> CliError {
         push_refused(e, "oci://ghcr.io/acme/x".into(), "1.0.0".into())
     }

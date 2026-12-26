@@ -7,8 +7,9 @@
 //!
 //! Rules carried over from the 2.x reference (`_expand_paths` in `pipeline.py`):
 //!
-//! - Directory walks skip [`SKIP_DIRS`] below the target, hidden directories are
-//!   walked, and symlinks met during a walk are never followed or listed.
+//! - Directory walks skip the version-control directories and the directories of the default
+//!   `exclude` list below the target, without opening them, unless the config that governs
+//!   the parent re-includes one. Hidden directories are walked, and symlinks met during a walk are never followed or listed.
 //! - A symlink named *as a target* is accepted (2.x #253): only symlinks found by
 //!   walking are rejected.
 //! - Names match case-insensitively through the [`FileKind`] registry.
@@ -41,16 +42,15 @@ mod syntax;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use globset::GlobBuilder;
-use ignore::WalkBuilder;
+use ignore::{WalkBuilder, WalkState};
+use slopvac_config::WalkPruner;
 
 pub use exclude::{ExcludeError, Excludes};
 pub use kind::FileKind;
 pub use syntax::resolve_target;
-
-/// Directory names a walk never enters (below the target itself).
-pub use slopvac_fs::SKIP_DIRS;
 
 /// Which kinds of file a run selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -84,9 +84,26 @@ pub struct Options {
     /// the built-in kinds, which a mapped key never shares a suffix with. A code-comments
     /// selection ignores it.
     pub extracted: Vec<String>,
+    /// Decides which built-in directories a walk opens. `None` reads the nearest config of
+    /// each directory.
+    pruner: Option<Arc<WalkPruner>>,
 }
 
 impl Options {
+    /// The same options with `pruner` deciding which built-in directories a walk opens, as
+    /// `--config` makes one config govern every directory.
+    #[must_use]
+    pub fn with_pruner(mut self, pruner: WalkPruner) -> Self {
+        self.pruner = Some(Arc::new(pruner));
+        self
+    }
+
+    fn pruner(&self) -> Arc<WalkPruner> {
+        self.pruner
+            .clone()
+            .unwrap_or_else(|| Arc::new(WalkPruner::new()))
+    }
+
     /// The same options with another selection.
     #[must_use]
     pub fn with_selection(mut self, selection: Selection) -> Self {
@@ -357,18 +374,25 @@ fn walk_dir(root: &Path, options: &Options, out: &mut Discovery) -> Result<(), D
         .hidden(false)
         .follow_links(false);
     configure_gitignore(&mut builder, root, options.use_gitignore);
-    builder.filter_entry(|entry| {
-        slopvac_fs::walk_admits(entry.depth(), entry.file_type(), entry.file_name())
-    });
     let mut files: Vec<PathBuf> = Vec::new();
-    for entry in builder.build() {
-        let entry = entry.map_err(|source| DiscoverError::Walk {
+    let mut failure = None;
+    options.pruner().walk(builder, |entry| match entry {
+        Ok(entry) => {
+            if entry.file_type().is_some_and(|t| t.is_file()) {
+                files.push(entry.into_path());
+            }
+            WalkState::Continue
+        }
+        Err(source) => {
+            failure = Some(source);
+            WalkState::Quit
+        }
+    });
+    if let Some(source) = failure {
+        return Err(DiscoverError::Walk {
             path: root.to_path_buf(),
             source,
-        })?;
-        if entry.file_type().is_some_and(|t| t.is_file()) {
-            files.push(entry.into_path());
-        }
+        });
     }
     // Files of a directory come before its sub-directories, as in the 2.x walk.
     files.sort_by_key(|path| walk_order(path));

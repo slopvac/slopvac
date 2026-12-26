@@ -164,7 +164,23 @@ fn maps_merge_by_key_and_lists_replace() {
     let r = cfg.resolve(Path::new("docs/a.md"), &inputs(&NoPresets));
     assert_eq!(r.get(&["rules", "core:one"]), Some(&json!("off")));
     assert_eq!(r.get(&["rules", "core:two"]), Some(&json!("error")));
-    assert_eq!(r.get(&["exclude"]), Some(&json!(["a/**"])));
+    assert_eq!(
+        r.get(&["exclude"]),
+        Some(&json!([
+            "**/node_modules/**",
+            "**/apm_modules/**",
+            "**/.venv/**",
+            "**/venv/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
+            "**/CHANGELOG.md",
+            "**/.git/**",
+            "a/**",
+        ]))
+    );
     assert_eq!(
         r.to_json()["rules"],
         json!({
@@ -428,8 +444,12 @@ fn the_resolved_default_exclude_list_is_pinned_as_literals() {
             "**/node_modules/**",
             "**/apm_modules/**",
             "**/.venv/**",
+            "**/venv/**",
             "**/dist/**",
             "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
             "**/CHANGELOG.md",
             "**/.git/**",
         ]))
@@ -437,7 +457,7 @@ fn the_resolved_default_exclude_list_is_pinned_as_literals() {
 }
 
 #[test]
-fn exclude_replaces_the_default_list_and_uses_gitignore_semantics() {
+fn exclude_extends_the_default_list_and_uses_gitignore_semantics() {
     let fx = Fixture::new();
     fx.write("slopvac.toml", "schema_version = 3\n");
     let defaults = load_at(&fx, "slopvac.toml");
@@ -452,7 +472,7 @@ fn exclude_replaces_the_default_list_and_uses_gitignore_semantics() {
     let custom = load_at(&fx, "slopvac.toml");
     assert!(custom.is_excluded(Path::new("vendor/x.md")));
     assert!(!custom.is_excluded(Path::new("vendor/ours/x.md")));
-    assert!(!custom.is_excluded(Path::new("node_modules/x/readme.md")));
+    assert!(custom.is_excluded(Path::new("node_modules/x/readme.md")));
 }
 
 #[test]

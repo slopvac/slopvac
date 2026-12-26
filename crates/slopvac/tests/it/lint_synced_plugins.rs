@@ -458,6 +458,181 @@ fn a_synced_data_plugin_rule_reports_its_finding() {
     );
 }
 
+/// A nested config that extends the config of its repository inherits its `plugins`, and the
+/// lock that pins them sits beside the file that lists them (config.md, section 1.3.5).
+#[test]
+fn a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock() {
+    let sandbox = Sandbox::new();
+    sandbox.install(
+        "data",
+        "categories = [\"categories/c.json\"]",
+        &[("categories/c.json", category())],
+    );
+    let nested = sandbox.project().join("pkg");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"../slopvac.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("doc.md"),
+        format!("# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+
+    let out = sandbox
+        .slopvac()
+        .args(["lint", "--format", "json", "pkg/doc.md"])
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap_or(Value::Null);
+    assert!(
+        rule_ids(&report).iter().any(|id| id == "acme:c.hit"),
+        "no acme:c.hit finding: {report}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let sync = sandbox
+        .slopvac()
+        .current_dir(&nested)
+        .args(["--offline", "plugins", "sync"])
+        .output()
+        .expect("run");
+    assert_eq!(
+        sync.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&sync.stderr)
+    );
+    // The sync went through the entries of the root lock: the nested directory has none.
+    let stdout = String::from_utf8_lossy(&sync.stdout);
+    let entries: Vec<&str> = stdout
+        .lines()
+        .filter(|l| !l.starts_with("notice["))
+        .collect();
+    assert_eq!(entries, ["acme 1.0.0: unchanged"], "{stdout}");
+    assert!(
+        !nested.join(".slopvac").exists(),
+        "the nested directory holds no lock or state"
+    );
+
+    // `plugins add` in the nested directory would edit the list of the root config, which the
+    // nested config only extends, so it is refused.
+    let add = sandbox
+        .slopvac()
+        .current_dir(&nested)
+        .args([
+            "--offline",
+            "plugins",
+            "add",
+            "beta",
+            "--source",
+            "dist/beta.tar.gz",
+        ])
+        .output()
+        .expect("run");
+    assert_eq!(add.status.code(), Some(2));
+    assert!(
+        String::from_utf8_lossy(&add.stderr).contains("plugins-add-inherited"),
+        "{}",
+        String::from_utf8_lossy(&add.stderr)
+    );
+
+    assert!(!nested.join(".slopvac").exists());
+}
+
+/// A nested config that takes its `plugins` list from a fragment beside the root config, and
+/// not from the root config, does not use the root lock: the root lock pins the list of the
+/// root config only (config.md, section 1.3.5). A plugin that the root lock still pins but the
+/// root config no longer lists stays unloaded, and `plugins sync` in the nested directory
+/// does not read or rewrite the root lock.
+#[test]
+fn a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock() {
+    let sandbox = Sandbox::new();
+    let files = [("categories/c.json", category())];
+    sandbox.install_data(&[
+        ("acme", "categories = [\"categories/c.json\"]", &files),
+        ("beta", "categories = [\"categories/c.json\"]", &files),
+    ]);
+    let project = sandbox.project();
+    fs::write(project.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::write(
+        project.join("fragment.toml"),
+        "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"dist/acme.tar.gz\"\n",
+    )
+    .unwrap();
+    let nested = project.join("pkg");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(
+        nested.join("slopvac.toml"),
+        "schema_version = 3\nextends = [\"../fragment.toml\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        nested.join("doc.md"),
+        format!("# Title\n\nA {WORD} here.\n"),
+    )
+    .unwrap();
+    let root_lock = project.join(".slopvac/plugins.lock");
+    let before = fs::read(&root_lock).unwrap();
+
+    let out = sandbox
+        .slopvac()
+        .args(["lint", "--format", "json", "pkg/doc.md"])
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("lint JSON");
+    assert!(
+        !rule_ids(&report).iter().any(|id| id.starts_with("acme:")),
+        "the root lock loaded acme: {report}"
+    );
+    // The nested list names acme, which no lock of the nested directory pins, so the run
+    // stops before it lints a document.
+    assert_eq!(out.status.code(), Some(2), "{report}");
+    assert_eq!(report["documents"], json!([]), "{report}");
+    let notices: Vec<&str> = report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .map(|n| n["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(notices, ["plugin-not-locked"], "{report}");
+
+    // `plugins sync` in the nested directory reads the lock of the nested list, not the root
+    // lock: there is none, so it syncs no plugin, writes no lock there, and leaves the root
+    // lock as it was.
+    let sync = sandbox
+        .slopvac()
+        .current_dir(&nested)
+        .args(["--offline", "plugins", "sync", "--format", "json"])
+        .output()
+        .expect("run");
+    let stdout = String::from_utf8(sync.stdout).unwrap();
+    assert_eq!(
+        sync.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&sync.stderr)
+    );
+    let doc = crate::plugins_output::document(&stdout);
+    assert_eq!(doc["command"], "sync");
+    assert_eq!(doc["result"], json!({ "plugins": [] }), "{stdout}");
+    assert_eq!(
+        crate::plugins_output::notice_codes(&doc),
+        ["revocation-list-missing"]
+    );
+    assert!(
+        !nested.join(".slopvac/plugins.lock").exists(),
+        "the nested sync wrote a lock"
+    );
+    assert_eq!(
+        fs::read(&root_lock).unwrap(),
+        before,
+        "the nested sync rewrote the root lock"
+    );
+}
+
 /// A listed data plugin's `what` and `why` survive the installed-pack load: `explain` shows
 /// both, and the lint report carries `why` on the finding of the rule that states it and on
 /// no other finding.

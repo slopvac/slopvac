@@ -101,8 +101,12 @@ exit: Some(2)
             "**/node_modules/**",
             "**/apm_modules/**",
             "**/.venv/**",
+            "**/venv/**",
             "**/dist/**",
             "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
             "**/CHANGELOG.md",
             "**/.git/**"
           ],
@@ -689,6 +693,17 @@ exit: Some(2)
         {
           "key": "exclude",
           "value": [
+            "**/node_modules/**",
+            "**/apm_modules/**",
+            "**/.venv/**",
+            "**/venv/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
+            "**/CHANGELOG.md",
+            "**/.git/**",
             "walk/skip/**"
           ],
           "source": {
@@ -703,8 +718,12 @@ exit: Some(2)
                 "**/node_modules/**",
                 "**/apm_modules/**",
                 "**/.venv/**",
+                "**/venv/**",
                 "**/dist/**",
                 "**/build/**",
+                "**/vendor/**",
+                "**/target/**",
+                "**/__pycache__/**",
                 "**/CHANGELOG.md",
                 "**/.git/**"
               ],
@@ -1281,6 +1300,17 @@ exit: Some(2)
         {
           "key": "exclude",
           "value": [
+            "**/node_modules/**",
+            "**/apm_modules/**",
+            "**/.venv/**",
+            "**/venv/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
+            "**/CHANGELOG.md",
+            "**/.git/**",
             "walk/skip/**"
           ],
           "source": {
@@ -1295,8 +1325,12 @@ exit: Some(2)
                 "**/node_modules/**",
                 "**/apm_modules/**",
                 "**/.venv/**",
+                "**/venv/**",
                 "**/dist/**",
                 "**/build/**",
+                "**/vendor/**",
+                "**/target/**",
+                "**/__pycache__/**",
                 "**/CHANGELOG.md",
                 "**/.git/**"
               ],
@@ -1873,6 +1907,17 @@ exit: Some(2)
         {
           "key": "exclude",
           "value": [
+            "**/node_modules/**",
+            "**/apm_modules/**",
+            "**/.venv/**",
+            "**/venv/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
+            "**/CHANGELOG.md",
+            "**/.git/**",
             "walk/skip/**"
           ],
           "source": {
@@ -1887,8 +1932,12 @@ exit: Some(2)
                 "**/node_modules/**",
                 "**/apm_modules/**",
                 "**/.venv/**",
+                "**/venv/**",
                 "**/dist/**",
                 "**/build/**",
+                "**/vendor/**",
+                "**/target/**",
+                "**/__pycache__/**",
                 "**/CHANGELOG.md",
                 "**/.git/**"
               ],
@@ -2465,6 +2514,17 @@ exit: Some(2)
         {
           "key": "exclude",
           "value": [
+            "**/node_modules/**",
+            "**/apm_modules/**",
+            "**/.venv/**",
+            "**/venv/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
+            "**/CHANGELOG.md",
+            "**/.git/**",
             "walk/skip/**"
           ],
           "source": {
@@ -2479,8 +2539,12 @@ exit: Some(2)
                 "**/node_modules/**",
                 "**/apm_modules/**",
                 "**/.venv/**",
+                "**/venv/**",
                 "**/dist/**",
                 "**/build/**",
+                "**/vendor/**",
+                "**/target/**",
+                "**/__pycache__/**",
                 "**/CHANGELOG.md",
                 "**/.git/**"
               ],
@@ -3057,6 +3121,17 @@ exit: Some(2)
         {
           "key": "exclude",
           "value": [
+            "**/node_modules/**",
+            "**/apm_modules/**",
+            "**/.venv/**",
+            "**/venv/**",
+            "**/dist/**",
+            "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
+            "**/CHANGELOG.md",
+            "**/.git/**",
             "walk/skip/**"
           ],
           "source": {
@@ -3071,8 +3146,12 @@ exit: Some(2)
                 "**/node_modules/**",
                 "**/apm_modules/**",
                 "**/.venv/**",
+                "**/venv/**",
                 "**/dist/**",
                 "**/build/**",
+                "**/vendor/**",
+                "**/target/**",
+                "**/__pycache__/**",
                 "**/CHANGELOG.md",
                 "**/.git/**"
               ],
@@ -3652,8 +3731,12 @@ exit: Some(2)
             "**/node_modules/**",
             "**/apm_modules/**",
             "**/.venv/**",
+            "**/venv/**",
             "**/dist/**",
             "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
             "**/CHANGELOG.md",
             "**/.git/**"
           ],

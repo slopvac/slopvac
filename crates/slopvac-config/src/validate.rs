@@ -12,8 +12,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use ignore::WalkBuilder;
-use slopvac_fs::{ProseKind, walk_admits};
+use ignore::{WalkBuilder, WalkState};
+use slopvac_fs::ProseKind;
 use slopvac_messages::Catalog;
 
 use crate::diag::{Code, SourceFile, render};
@@ -24,6 +24,7 @@ use crate::frontmatter::{self, Policy};
 use crate::load::LoadedConfig;
 use crate::messages::{ConfigMessage, ConfigPhrase, ConfigText};
 use crate::presets::Presets;
+use crate::prune::WalkPruner;
 use crate::read::{MAX_DOCUMENT_BYTES, ReadFailure, read_text};
 use crate::version::UpgradeHelp;
 
@@ -210,7 +211,7 @@ pub fn validate(
         configs.dir_operands(paths, &discovery, &mut report);
     }
     let explicit = explicit.and(config.as_ref());
-    for file in collect(paths, cwd, &mut report) {
+    for file in collect(paths, cwd, explicit, &mut report) {
         let Ok(config) = file_config(explicit, &file, &discovery, &mut report) else {
             continue;
         };
@@ -358,8 +359,19 @@ fn config_problem(e: &ConfigError) -> Problem {
     }
 }
 
-fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
+/// The documents under `paths`. A directory walk leaves out the built-in directories that the
+/// governing config does not re-include: `explicit` when `--config` names it, else the nearest
+/// config of each directory, as for `lint`.
+fn collect(
+    paths: &[PathBuf],
+    cwd: &Path,
+    explicit: Option<&Arc<LoadedConfig>>,
+    report: &mut Report,
+) -> Vec<PathBuf> {
     let mut out = Vec::new();
+    let pruner = Arc::new(explicit.map_or_else(WalkPruner::new, |c| {
+        WalkPruner::new().with_config(Arc::clone(c))
+    }));
     for p in paths {
         let p = if p.is_absolute() {
             p.clone()
@@ -369,13 +381,12 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
         let shown = shown_path(&p, cwd);
         if p.is_dir() {
             let mut found = Vec::new();
-            for entry in WalkBuilder::new(&p)
-                .standard_filters(false)
+            let mut failures = Vec::new();
+            let mut walk = WalkBuilder::new(&p);
+            walk.standard_filters(false)
                 .hidden(false)
-                .follow_links(false)
-                .filter_entry(|e| walk_admits(e.depth(), e.file_type(), e.file_name()))
-                .build()
-            {
+                .follow_links(false);
+            pruner.walk(walk, |entry| {
                 match entry {
                     Ok(e) => {
                         let f = e.into_path();
@@ -383,21 +394,22 @@ fn collect(paths: &[PathBuf], cwd: &Path, report: &mut Report) -> Vec<PathBuf> {
                             found.push(f);
                         }
                     }
-                    Err(err) => {
-                        let reason = err.io_error().map_or(
-                            ConfigPhrase::ReasonDirectory.as_static(),
-                            crate::error::reason,
-                        );
-                        unreadable(
-                            report,
-                            &shown,
-                            &ConfigText::UnreadableInside {
-                                path: shown.clone(),
-                                reason: reason.to_owned(),
-                            },
-                        );
-                    }
+                    Err(err) => failures.push(err.io_error().map_or(
+                        ConfigPhrase::ReasonDirectory.as_static(),
+                        crate::error::reason,
+                    )),
                 }
+                WalkState::Continue
+            });
+            for reason in failures {
+                unreadable(
+                    report,
+                    &shown,
+                    &ConfigText::UnreadableInside {
+                        path: shown.clone(),
+                        reason: reason.to_owned(),
+                    },
+                );
             }
             found.sort();
             out.extend(found);

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use crate::lint_messages::{LintFixMessage, LintFixReason};
 use slopvac_comments::Language;
-use slopvac_config::{ConfigError, Discovery, LoadedConfig};
+use slopvac_config::{ConfigError, Discovery, LoadedConfig, WalkPruner};
 use slopvac_engine::discover::{
     DiscoverError, DiscoveredFile, FileKind, Options, Selection, Skipped, discover, resolve_target,
 };
@@ -993,12 +993,19 @@ fn plugin_sets(
         let sets = root_sets()?;
         let found = Discovered::of(
             request,
-            discover_targets(request, &sets.first().extractor_suffixes()),
+            discover_targets(
+                request,
+                configs.explicit.as_ref(),
+                &sets.first().extractor_suffixes(),
+            ),
         );
         return Ok((sets, found));
     }
     // Only a `[hooks]` route maps a suffix to an extractor, and the root config names none.
-    let found = Discovered::of(request, discover_targets(request, &[]));
+    let found = Discovered::of(
+        request,
+        discover_targets(request, configs.explicit.as_ref(), &[]),
+    );
     let reached = reached_configs(request, &found, configs);
     if reached.iter().any(|config| names_code_route(config)) {
         return Ok((root_sets()?, found));
@@ -1147,8 +1154,10 @@ struct TargetFiles {
 }
 
 /// For each target of `request`, in order: one discovery, and one resolution of each file.
+/// `explicit`, the `--config` file, governs which built-in directories a walk opens.
 fn discover_targets(
     request: &LintRequest,
+    explicit: Option<&Arc<LoadedConfig>>,
     mapped: &[String],
 ) -> Vec<Result<TargetFiles, DiscoverError>> {
     let selection = if request.code_comments {
@@ -1160,13 +1169,14 @@ fn discover_targets(
         .targets
         .iter()
         .map(|target| {
-            let found = discover(
-                &[target.to_string_lossy().into_owned()],
-                Options::default()
-                    .with_selection(selection)
-                    .with_binary(true)
-                    .with_extracted(mapped.to_vec()),
-            )?;
+            let mut options = Options::default()
+                .with_selection(selection)
+                .with_binary(true)
+                .with_extracted(mapped.to_vec());
+            if let Some(config) = explicit {
+                options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
+            }
+            let found = discover(&[target.to_string_lossy().into_owned()], options)?;
             Ok(TargetFiles {
                 files: found
                     .files

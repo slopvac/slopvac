@@ -277,6 +277,28 @@ fn nested_configs_each_migrate() {
     assert_eq!(p.changes.len(), 2);
 }
 
+/// The known gap of `docs/contract/config.md`, section 4: the migration walk does not open a
+/// built-in directory of the default `exclude` list, even when the config re-includes it, so a
+/// legacy directive there is left as it is (follow-up slopvac-kjzt.17). The control document
+/// outside it is read.
+#[test]
+fn a_re_included_built_in_directory_is_not_read_by_the_migration() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "slopvac.toml",
+        "schema_version = 3\nexclude = [\"!vendor/\"]\n",
+    );
+    let legacy =
+        "<!-- slopvac-allow: rule=prose-format.no-unicode-dash reason=quotation -->\nText\n";
+    write(dir.path(), "docs/a.md", legacy);
+    write(dir.path(), "vendor/a.md", legacy);
+    let p = plan_of(dir.path()).unwrap();
+    assert_eq!(p.documents, [Path::new("docs/a.md")]);
+    let changed: Vec<&Path> = p.changes.iter().map(|c| c.path.as_path()).collect();
+    assert_eq!(changed, [Path::new("docs/a.md")]);
+}
+
 #[test]
 fn documents_get_directive_ids_and_steering_rewritten() {
     let dir = tempfile::tempdir().unwrap();

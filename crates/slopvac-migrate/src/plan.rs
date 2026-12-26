@@ -332,7 +332,7 @@ fn scope_above(bounds: &Bounds, home: Option<&Path>, budget: &mut Budget) -> Res
             Err(_) => AboveScope::Loaded(None),
         };
         configs.push(match loaded {
-            AboveScope::Loaded(config) => config,
+            AboveScope::Loaded(config) => config.map(|boxed| *boxed),
             AboveScope::TooDeep(refusal) => {
                 if i == 0 {
                     too_deep = Some(refusal);

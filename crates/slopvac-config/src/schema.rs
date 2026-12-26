@@ -450,13 +450,19 @@ pub(crate) const LEVELS: &[&str] = crate::level::NAMES;
 pub(crate) const PROFILES: &[&str] = &["strict", "normal", "relaxed"];
 /// The profile when no layer sets `profile.name`. One of [`PROFILES`].
 pub(crate) const DEFAULT_PROFILE: &str = "normal";
-/// The paths no layer has to exclude by hand: the built-in `exclude` list.
+/// The paths no layer has to exclude by hand: the built-in `exclude` list. A `**/<name>/**`
+/// entry names a directory that a directory walk leaves out without opening it, unless the
+/// config that governs the walk re-includes it (`docs/contract/config.md`, section 4).
 pub(crate) const DEFAULT_EXCLUDE: &[&str] = &[
     "**/node_modules/**",
     "**/apm_modules/**",
     "**/.venv/**",
+    "**/venv/**",
     "**/dist/**",
     "**/build/**",
+    "**/vendor/**",
+    "**/target/**",
+    "**/__pycache__/**",
     "**/CHANGELOG.md",
     "**/.git/**",
 ];
