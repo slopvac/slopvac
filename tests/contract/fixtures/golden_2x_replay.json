@@ -1,5 +1,5 @@
 {
- "_about": "The 2.x reference's lint output for the format-mdx and format-html inputs in each profile, recorded with golden.py check --flavor 2x at the slopvac-2x-oracle-final tag (commit af28bb8735a57e119015caf877326eb151eeecf6). tests/contract/test_golden_v3.py replays it as a candidate.",
+ "_about": "The 2.x reference's lint output for the format-mdx and format-html inputs in each profile, recorded with golden.py check --flavor 2x at the slopvac-2x-oracle-final tag (commit f95e45165649e29dd876e60520425b60b53c73b4). tests/contract/test_golden_v3.py replays it as a candidate.",
  "runs": {
   "normal/format-html.html": {
    "exit": 1,

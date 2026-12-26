@@ -72,7 +72,7 @@ SOURCE_SUFFIX = {
 PYTHON_RETIRED = (
     "the Python 2.x reference engine is retired; its results are the recorded "
     "baselines in evals/baselines/python.json; the 2.x oracle commit "
-    "af28bb8735a57e119015caf877326eb151eeecf6 (tag alias slopvac-2x-oracle-final) runs it"
+    "f95e45165649e29dd876e60520425b60b53c73b4 (tag alias slopvac-2x-oracle-final) runs it"
 )
 
 

@@ -34,7 +34,7 @@ The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the
 - A call with a tag also passes `--release-repo`, which adds the `latest-release` item. GitHub's `releases/latest` must be a published stable app release, `vX.Y.Z`. A plugin, SDK or candidate release there fails the item, with the command that marks the newest `vX.Y.Z` as latest. An unreadable reply is incomplete, exit 2. The nightly runs the same check, `scripts/release/latest_release.py`, as its `latest-release` job. The pull request run passes no tag and skips the item.
 - Every 3.x job that signs, publishes, uploads, attests, hosts or announces waits for it, so an exit of 1 or 2 stops them. The 2.x job `publish-legacy-release` does not wait for it.
 
-The comparison with 2.x is a comparison with recorded data. The 2.x package is gone from the tree, so no run starts it: the golden, preserve and parity checks read the results recorded at the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6`. The `slopvac-2x-oracle-final` tag is an alias for that commit. To record a result again, check out the commit in a worktree (see `tests/golden/v3/README.md`).
+The comparison with 2.x is a comparison with recorded data. The 2.x package is gone from the tree, so no run starts it: the golden, preserve and parity checks read the results recorded at the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4`. The `slopvac-2x-oracle-final` tag is an alias for that commit. To record a result again, check out the commit in a worktree (see `tests/golden/v3/README.md`).
 
 - On a stable tag, each workflow's provenance job also waits for the other workflow's release gate job for the same push, so a gate that fails in either stops the publishing jobs of both.
 

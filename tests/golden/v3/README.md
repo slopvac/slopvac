@@ -1,6 +1,6 @@
 # Golden suite v3
 
-This suite fixes what a slopvac 3.0 binary must reproduce. The 2.x package is no longer in the tree: every 2.x expectation here is recorded data, from the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6`. Three modes share one set of inputs and one projection of the lint report.
+This suite fixes what a slopvac 3.0 binary must reproduce. The 2.x package is no longer in the tree: every 2.x expectation here is recorded data, from the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4`. Three modes share one set of inputs and one projection of the lint report.
 
 | Mode | Candidate configuration | Expectation |
 | --- | --- | --- |
@@ -68,13 +68,13 @@ Each run of a binary has a process exit status and a summary that the document g
 
 The expectations in `parity/`, `runs/` and `tests/contract/fixtures/profile_mapping_2x.json` came from the 2.x reference, a hybrid of the 2.x CLI that ran the metric and text-type rules in the native engine. They were recorded with `scripts/contract/golden.py record` and the hybrid launcher `scripts/contract/golden_reference.py` of the last tree that held the 2.x package. That tree is the oracle pin:
 
-- commit: `af28bb8735a57e119015caf877326eb151eeecf6`
+- commit: `f95e45165649e29dd876e60520425b60b53c73b4`
 - tag: `slopvac-2x-oracle-final`, a convenience alias for the commit, created when the 2.x package was retired
 
 The `v2.18.1` release tag holds neither `golden.py` nor the launcher, and its rule data differs, so it cannot record these files. Nothing in this tree runs the reference. To record a result again, check out the oracle commit in a worktree, with Vale 3.24.0 on `PATH`:
 
 ```sh
-git worktree add --detach ../slopvac-2x-oracle af28bb8735a57e119015caf877326eb151eeecf6
+git worktree add --detach ../slopvac-2x-oracle f95e45165649e29dd876e60520425b60b53c73b4
 cd ../slopvac-2x-oracle
 uv sync --locked --extra dev
 uv run --no-sync python scripts/contract/golden.py record

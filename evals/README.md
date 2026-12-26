@@ -241,7 +241,7 @@ The manifest digest does not cover these fields, so a schema 2 file passes the s
 python -m evals run --engine ./target/release/slopvac --config evals/eval.toml --out rust.json
 ```
 
-The Python reference is retired, and `evals run --engine python` exits 2 and runs nothing. Its results are the recorded baselines under `evals/baselines/`; the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6` runs it (tag alias `slopvac-2x-oracle-final`).
+The Python reference is retired, and `evals run --engine python` exits 2 and runs nothing. Its results are the recorded baselines under `evals/baselines/`; the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` runs it (tag alias `slopvac-2x-oracle-final`).
 
 ### Results
 
@@ -368,7 +368,7 @@ A rule needs 20 adjudicated true positives before the precision gate trusts it. 
 
 ## Ratchet
 
-The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted. The file lists the 1,417 document ids it scored in `documents`. It is recorded data: no task in this tree rewrites it, because this tree cannot run the 2.x engine. To record it again after a corpus change, check out the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6` in a worktree (the `slopvac-2x-oracle-final` tag is an alias for it, created when the 2.x package was retired). There, run `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. Copy only the baseline back.
+The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted. The file lists the 1,417 document ids it scored in `documents`. It is recorded data: no task in this tree rewrites it, because this tree cannot run the 2.x engine. To record it again after a corpus change, check out the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` in a worktree (the `slopvac-2x-oracle-final` tag is an alias for it, created when the 2.x package was retired). There, run `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. Copy only the baseline back.
 
 ```sh
 task eval-ratchet            # build this checkout's slopvac, compare with the 2.x baseline, report only

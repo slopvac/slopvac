@@ -1,5 +1,5 @@
 {
- "_about": "The 2.x normal profile's STE category dials (slopvac.profiles._NORMAL) and the level of every checked STE rule as the 2.x Engine resolves it for README.md at normal, with and without a vocabulary blocklist (the two are equal). Recorded at the slopvac-2x-oracle-final tag (commit af28bb8735a57e119015caf877326eb151eeecf6).",
+ "_about": "The 2.x normal profile's STE category dials (slopvac.profiles._NORMAL) and the level of every checked STE rule as the 2.x Engine resolves it for README.md at normal, with and without a vocabulary blocklist (the two are equal). Recorded at the slopvac-2x-oracle-final tag (commit f95e45165649e29dd876e60520425b60b53c73b4).",
  "categories": {
   "ste-descriptive": {
    "max_per_100_words": 1.0,
