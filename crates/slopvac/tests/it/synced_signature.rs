@@ -669,12 +669,7 @@ fn a_path_entry_is_revocable_by_its_digest_unless_its_directory_is_read_in_place
     let blobs = dir.path().join("store/blobs");
     fs::create_dir_all(&blobs).unwrap();
     fs::write(blobs.join(digest.hex()), &archive).unwrap();
-    let done = extract_targz(
-        &archive[..],
-        &dir.path().join("scratch"),
-        Limits::default(),
-    )
-    .unwrap();
+    let done = extract_targz(&archive[..], &dir.path().join("scratch"), Limits::default()).unwrap();
     fs::set_permissions(&done.root, fs::Permissions::from_mode(0o755)).unwrap();
     fs::create_dir_all(dir.path().join("store/trees")).unwrap();
     fs::rename(

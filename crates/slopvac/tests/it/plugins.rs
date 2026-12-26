@@ -467,10 +467,7 @@ mod conformance {
                 .args(args)
                 .output()
                 .unwrap();
-            (
-                out.status.code(),
-                String::from_utf8(out.stderr).unwrap(),
-            )
+            (out.status.code(), String::from_utf8(out.stderr).unwrap())
         };
         let config = |text: &str| fs::write(project.join("slopvac.toml"), text).unwrap();
         fs::create_dir_all(project.join("config")).unwrap();
@@ -481,7 +478,8 @@ mod conformance {
         .unwrap();
         config("schema_version = 3\nextends = [\"config/base.toml\"]\n");
 
-        let (inherited, stderr) = offline(&["plugins", "add", "style", "--source", "plugins/style"]);
+        let (inherited, stderr) =
+            offline(&["plugins", "add", "style", "--source", "plugins/style"]);
         assert_eq!(inherited, Some(2), "{stderr}");
         assert!(stderr.contains("plugins-add-inherited"), "{stderr}");
 
