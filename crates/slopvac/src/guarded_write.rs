@@ -213,7 +213,9 @@ fn write_resolved(
     };
     let dir = cap_std::fs::Dir::open_ambient_dir(&base, cap_std::ambient_authority())
         .map_err(|e| GuardedWriteError::new(e.kind().to_string()))?;
-    slopvac_fs::write_atomic(&dir, &rel, bytes, opts)
+    // Every guarded write is host output: the values granted to plugins are redacted.
+    let bytes = slopvac_plugins::granted::redact(bytes);
+    slopvac_fs::write_atomic(&dir, &rel, &bytes, opts)
         .map_err(|e| GuardedWriteError::new(e.to_string()))?;
     Ok(full)
 }

@@ -27,6 +27,7 @@ pub mod error;
 mod error_codes;
 pub mod extract;
 pub mod frame;
+pub mod granted;
 pub mod hooks;
 pub mod host;
 mod in_flight;

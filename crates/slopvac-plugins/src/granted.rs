@@ -1,0 +1,239 @@
+//! The values granted to code plugins in this process, and their redaction from host output
+//! (config.md, section 1.3.1; threat-model.md, P12 and TM-8a).
+//!
+//! Every launch registers the values it passes to the child ([`register`]) before the child
+//! starts, from the one function that builds a plugin command. The CLI writes every byte of
+//! its standard output, its standard error, its log and every report file through
+//! [`redact`] or a [`RedactingWriter`], so each exact occurrence of a registered value becomes
+//! `[redacted:<NAME>]`. The guarantee is exact substrings only: an encoded or transformed form
+//! of a value (base64, JSON or terminal escapes, a value split across fields) is not found,
+//! and a plugin's own channels (its files, its network) are outside the host's output.
+//!
+//! Only values of [`MIN_LEN`] bytes or more are registered. A shorter value is no credential
+//! (`CI=true`, `LANG=C`), and replacing it would corrupt ordinary output, so a short secret
+//! must not be granted. A registered value is redacted wherever host output holds it,
+//! including where the findings quote it as ordinary text.
+//!
+//! The registry is process-wide because one process is one run. A long-lived process keeps
+//! every value that any launch of it passed.
+
+use std::borrow::Cow;
+use std::io::{self, Write};
+use std::sync::{PoisonError, RwLock};
+
+use crate::EnvValue;
+
+/// One granted variable: its name and the exact bytes of its value.
+struct Granted {
+    name: String,
+    value: Vec<u8>,
+}
+
+/// The values every launch of this process passed, longest first.
+static GRANTED: RwLock<Vec<Granted>> = RwLock::new(Vec::new());
+
+/// The shortest value that is redacted, in bytes.
+pub const MIN_LEN: usize = 8;
+
+/// Record the variables `env` that a launch passes to its child. A value shorter than
+/// [`MIN_LEN`] is skipped: it is no credential, and it occurs in ordinary output.
+pub fn register(env: &[(String, EnvValue)]) {
+    if env.iter().all(|(_, v)| v.expose().len() < MIN_LEN) {
+        return;
+    }
+    let mut granted = GRANTED.write().unwrap_or_else(PoisonError::into_inner);
+    for (name, value) in env {
+        let value = value.expose().as_bytes();
+        if value.len() < MIN_LEN || granted.iter().any(|g| g.value == value) {
+            continue;
+        }
+        granted.push(Granted {
+            name: name.clone(),
+            value: value.to_vec(),
+        });
+    }
+    // Longest first, so a value that holds a shorter one is replaced whole.
+    granted.sort_by_key(|g| std::cmp::Reverse(g.value.len()));
+}
+
+/// The name of the first registered value that `text` holds, if any.
+#[must_use]
+pub fn name_in(text: &str) -> Option<String> {
+    let granted = GRANTED.read().unwrap_or_else(PoisonError::into_inner);
+    granted
+        .iter()
+        .find(|g| find(text.as_bytes(), &g.value).is_some())
+        .map(|g| g.name.clone())
+}
+
+/// `bytes` with each occurrence of a registered value replaced by `[redacted:<NAME>]`.
+#[must_use]
+pub fn redact(bytes: &[u8]) -> Cow<'_, [u8]> {
+    let granted = GRANTED.read().unwrap_or_else(PoisonError::into_inner);
+    redact_with(&granted, bytes)
+}
+
+/// [`redact`] over the values `granted`.
+fn redact_with<'a>(granted: &[Granted], bytes: &'a [u8]) -> Cow<'a, [u8]> {
+    let mut out = Cow::Borrowed(bytes);
+    for g in granted {
+        if find(&out, &g.value).is_none() {
+            continue;
+        }
+        let marker = format!("[redacted:{}]", g.name);
+        let mut next = Vec::with_capacity(out.len());
+        let mut rest: &[u8] = &out;
+        while let Some(at) = find(rest, &g.value) {
+            next.extend_from_slice(&rest[..at]);
+            next.extend_from_slice(marker.as_bytes());
+            rest = &rest[at + g.value.len()..];
+        }
+        next.extend_from_slice(rest);
+        out = Cow::Owned(next);
+    }
+    out
+}
+
+/// The offset of the first `needle` in `hay`.
+fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || needle.len() > hay.len() {
+        return None;
+    }
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// The length of the longest end of `bytes` that is a proper start of a registered value, so
+/// a value split across two writes is still found whole.
+fn partial_tail(granted: &[Granted], bytes: &[u8]) -> usize {
+    granted
+        .iter()
+        .filter_map(|g| {
+            (1..g.value.len().min(bytes.len() + 1))
+                .rev()
+                .find(|&n| bytes.ends_with(&g.value[..n]))
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// A writer that redacts every registered value from the bytes it passes on.
+///
+/// It holds back an end of the output that could start a value, until the next write shows
+/// whether it does. `flush` and drop pass on what it holds: a caller that flushes in the middle
+/// of a value splits it, and the halves are not found.
+pub struct RedactingWriter<W: Write> {
+    inner: W,
+    held: Vec<u8>,
+}
+
+impl<W: Write> RedactingWriter<W> {
+    /// Redact what is written to `inner`.
+    pub const fn new(inner: W) -> Self {
+        Self {
+            inner,
+            held: Vec::new(),
+        }
+    }
+
+    /// Pass on the redacted output, keeping back a possible start of a value unless `all`.
+    fn pass_on(&mut self, all: bool) -> io::Result<()> {
+        if self.held.is_empty() {
+            return Ok(());
+        }
+        let granted = GRANTED.read().unwrap_or_else(PoisonError::into_inner);
+        let redacted = redact_with(&granted, &self.held).into_owned();
+        let keep = if all {
+            0
+        } else {
+            partial_tail(&granted, &redacted)
+        };
+        drop(granted);
+        let (ready, rest) = redacted.split_at(redacted.len() - keep);
+        self.inner.write_all(ready)?;
+        self.held = rest.to_vec();
+        Ok(())
+    }
+}
+
+impl<W: Write> Write for RedactingWriter<W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.held.extend_from_slice(buf);
+        self.pass_on(false)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.pass_on(true)?;
+        self.inner.flush()
+    }
+}
+
+impl<W: Write> Drop for RedactingWriter<W> {
+    fn drop(&mut self) {
+        // Nothing reports a failed last write; the stream is gone.
+        let _ = self.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+
+    use super::*;
+
+    fn granted(pairs: &[(&str, &str)]) -> Vec<Granted> {
+        pairs
+            .iter()
+            .map(|(n, v)| Granted {
+                name: (*n).to_owned(),
+                value: v.as_bytes().to_vec(),
+            })
+            .collect()
+    }
+
+    /// Every occurrence is replaced, and text without a value is borrowed unchanged.
+    #[test]
+    fn each_occurrence_is_replaced_by_the_name() {
+        let g = granted(&[("TOKEN", "s3cret")]);
+        assert_eq!(
+            redact_with(&g, b"a s3cret, s3cret b").as_ref(),
+            b"a [redacted:TOKEN], [redacted:TOKEN] b"
+        );
+        assert!(matches!(redact_with(&g, b"plain"), Cow::Borrowed(_)));
+    }
+
+    /// A value written in two pieces is held back and found whole.
+    #[test]
+    fn a_value_split_across_writes_is_found() {
+        register(&[("SPLIT".to_owned(), EnvValue::from("abcdef0123".to_owned()))]);
+        let mut out = Vec::new();
+        {
+            let mut w = RedactingWriter::new(&mut out);
+            w.write_all(b"x abcde").unwrap();
+            w.write_all(b"f0123 y\n").unwrap();
+        }
+        assert_eq!(out, b"x [redacted:SPLIT] y\n");
+        assert_eq!(name_in("--abcdef0123--").as_deref(), Some("SPLIT"));
+        assert_eq!(name_in("abcdef012"), None);
+    }
+
+    /// An end that starts a value but never completes it is held, then written whole at drop.
+    #[test]
+    fn an_unmatched_held_prefix_is_written_at_the_end() {
+        register(&[("TAIL".to_owned(), EnvValue::from("tailvalue42".to_owned()))]);
+        let mut out = Vec::new();
+        {
+            let mut w = RedactingWriter::new(&mut out);
+            w.write_all(b"ends with tailval").unwrap();
+        }
+        assert_eq!(out, b"ends with tailval");
+    }
+
+    /// A value under 8 bytes is not registered, so it is never replaced.
+    #[test]
+    fn a_short_value_is_not_registered() {
+        register(&[("SHORTV".to_owned(), EnvValue::from("q7z!x".to_owned()))]);
+        assert_eq!(name_in("a q7z!x b"), None);
+        assert_eq!(redact(b"a q7z!x b").as_ref(), b"a q7z!x b");
+    }
+}

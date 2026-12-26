@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 use clap::ArgMatches;
 use slopvac_config::UpgradeHelp;
+use slopvac_plugins::granted::RedactingWriter;
 use slopvac_report::Format;
 
 use crate::cli;
@@ -108,13 +109,17 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString>,
 {
+    // The one choke point of the run's standard streams: every byte of both passes through a
+    // redactor of the values granted to plugins (config.md, section 1.3.1), before the escaper
+    // sees it. A command writes only to `out` and `err_out`.
+    let mut out = RedactingWriter::new(out);
     // Under GitHub Actions each stderr line is escaped for the job log (TM-13). The escaper
     // drops at the end of the run and writes a last line that has no newline.
     if workflow_stderr::enabled(env) {
-        let mut escaped = workflow_stderr::LineEscaper::new(err_out);
-        run_io(args, env, out, &mut escaped)
+        let mut escaped = RedactingWriter::new(workflow_stderr::LineEscaper::new(err_out));
+        run_io(args, env, &mut out, &mut escaped)
     } else {
-        run_io(args, env, out, err_out)
+        run_io(args, env, &mut out, &mut RedactingWriter::new(err_out))
     }
 }
 

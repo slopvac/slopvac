@@ -14,6 +14,7 @@ use std::fmt::Write as _;
 use std::io::{self, Write};
 use std::panic::Location;
 
+use slopvac_plugins::granted::RedactingWriter;
 use slopvac_sanitize::workflow_data;
 
 use crate::cli_messages::IoMessage;
@@ -94,16 +95,16 @@ impl<W: Write> Drop for LineEscaper<W> {
     }
 }
 
-/// The log writer for one event: stderr, escaped. The log layer writes each event whole,
+/// The log writer for one event: stderr, redacted and escaped. The log layer writes each event whole,
 /// so its lines end before the writer drops.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct EscapedStderr;
 
 impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for EscapedStderr {
-    type Writer = LineEscaper<io::Stderr>;
+    type Writer = RedactingWriter<LineEscaper<io::Stderr>>;
 
     fn make_writer(&'a self) -> Self::Writer {
-        LineEscaper::new(io::stderr())
+        RedactingWriter::new(LineEscaper::new(io::stderr()))
     }
 }
 
@@ -156,7 +157,7 @@ pub fn install_panic_hook() {
             info.payload_as_str().unwrap_or("Box<dyn Any>"),
             &Backtrace::capture(),
         );
-        let mut err = LineEscaper::new(io::stderr());
+        let mut err = RedactingWriter::new(LineEscaper::new(io::stderr()));
         let _ = err.write_all(report.as_bytes());
     }));
 }

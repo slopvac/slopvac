@@ -2463,6 +2463,8 @@ fn plugin_command(
             name,
         )));
     }
+    // Every value that reaches the child is redacted from the host's output from now on.
+    crate::granted::register(&spec.env);
     let granted = spec.env.iter().map(|(k, v)| (k.as_str(), v.expose()));
     #[cfg(unix)]
     {
