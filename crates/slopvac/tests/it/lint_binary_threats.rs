@@ -1295,3 +1295,133 @@ fn an_office_file_past_its_deadline_stops_between_parts_and_exits_2(
     // that read and starts no deadline of its own.
     assert_eq!(clock.reads.load(Ordering::Relaxed), still + 1);
 }
+
+/// A binary extractor that receives environment variables names each part it does not read,
+/// and a part name can quote a granted value (config.md, section 1.3.1).
+#[cfg(unix)]
+mod granted_extractor {
+    use crate::review_plugin::{World, stderr};
+    use serde_json::{Value, json};
+
+    /// The value of `TOKEN` that the granted extractor receives, a synthetic secret.
+    const SECRET: &str = "synthetic-granted-b1a7e5d3";
+
+    /// The config that lists the extractor, granted `TOKEN` when `granted`, for docx.
+    fn config(granted: bool) -> String {
+        let env = if granted { "env = [\"TOKEN\"]\n" } else { "" };
+        format!(
+            "schema_version = 3\n\n[[plugins]]\nid = \"provider\"\nsource = \"plugins/provider\"\n\
+             {env}\n[formats]\ndocx = \"provider:office\"\n"
+        )
+    }
+
+    /// A Word document whose one paragraph reads `text`.
+    fn docx(text: &str) -> Vec<u8> {
+        let main =
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml";
+        let rel =
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument";
+        let types = format!(
+            "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"{main}\"/></Types>"
+        );
+        let rels = format!(
+            "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"{rel}\" Target=\"word/document.xml\"/></Relationships>"
+        );
+        let body = format!(
+            "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:body></w:document>"
+        );
+        crate::binary_run::zip(&[
+            ("[Content_Types].xml", types.as_bytes()),
+            ("_rels/.rels", rels.as_bytes()),
+            ("word/document.xml", body.as_bytes()),
+        ])
+    }
+
+    /// TM-8a: the `extract-unsupported` notice of a granted extractor survives, and its text and
+    /// its typed data show the redaction marker in place of the value; the extraction result is
+    /// unchanged. The ungranted control, whose script writes the same value out, names the part.
+    #[test]
+    fn a_granted_extractor_part_is_redacted_from_the_unsupported_notice() {
+        const HOOKS: &str =
+            "[{ kind = \"binary-extractor\", id = \"office\", formats = [\"docx\"] }]";
+        for granted in [true, false] {
+            let env: &[&str] = if granted { &["TOKEN"] } else { &[] };
+            let world = World::with_hooks_env(("", ""), &config(granted), HOOKS, env);
+            for step in [
+                &["plugins", "sync"][..],
+                &["plugins", "trust", "provider"][..],
+            ] {
+                world
+                    .slopvac()
+                    .env("TOKEN", SECRET)
+                    .arg("--offline")
+                    .args(step)
+                    .assert()
+                    .success();
+            }
+            let part = if granted {
+                json!({"unsupported_part_env": "TOKEN"})
+            } else {
+                json!({"unsupported_part": SECRET})
+            };
+            let mut script = json!({
+                "offer_hooks": [{"kind": "binary-extractor", "id": "office", "formats": ["docx"]}],
+            });
+            script
+                .as_object_mut()
+                .expect("object")
+                .extend(part.as_object().expect("object").clone());
+            world.script(&script);
+            std::fs::write(
+                world.project().join("report.docx"),
+                docx("We leverage synergy."),
+            )
+            .expect("write");
+            let out = world
+                .slopvac()
+                .env("TOKEN", SECRET)
+                .args(["lint", "--format", "json", "report.docx"])
+                .output()
+                .expect("run");
+            let report: Value = serde_json::from_slice(&out.stdout)
+                .unwrap_or_else(|e| panic!("{e}: {}", stderr(&out)));
+            let notices: Vec<&Value> = report["notices"]
+                .as_array()
+                .expect("notices")
+                .iter()
+                .filter(|n| n["code"] == "extract-unsupported")
+                .collect();
+            let [notice] = notices[..] else {
+                panic!("one extract-unsupported notice: {report}");
+            };
+            let shown = if granted {
+                "word/[redacted:TOKEN].bin".to_owned()
+            } else {
+                format!("word/{SECRET}.bin")
+            };
+            assert_eq!(notice["data"]["kind"], shown.as_str(), "{notice}");
+            assert!(
+                notice["message"]
+                    .as_str()
+                    .is_some_and(|m| m.contains(&shown)),
+                "{notice}"
+            );
+            let [ref document] = report["documents"].as_array().expect("documents")[..] else {
+                panic!("one document: {report}");
+            };
+            assert!(
+                document["findings"]
+                    .as_array()
+                    .is_some_and(|f| !f.is_empty()),
+                "the extracted segment is still linted: {document}"
+            );
+            if granted {
+                assert!(
+                    !format!("{}{}", String::from_utf8_lossy(&out.stdout), stderr(&out))
+                        .contains(SECRET),
+                    "the granted value is shown: {report}"
+                );
+            }
+        }
+    }
+}

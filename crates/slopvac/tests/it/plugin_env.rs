@@ -313,3 +313,358 @@ fn a_secret_that_the_plugin_echoes_reaches_no_output() {
         "the debug log shows the line by its length: {stderr}"
     );
 }
+
+/// A synthetic 32-byte secret in hex, generated once, that only this test grants.
+const HEADLINE_SECRET: &str = "9f3c2a7d51e84b06c9a1f27e3d8b5c40a6e19d72f04b3c8e5a17d29b6f0c3e84";
+
+/// Every format `lint --format` takes.
+const FORMATS: [&str; 12] = [
+    "text",
+    "pretty",
+    "full",
+    "json",
+    "github",
+    "sarif",
+    "rdjsonl",
+    "codeclimate",
+    "junit",
+    "checkstyle",
+    "markdown",
+    "html",
+];
+
+/// The headline guarantee (config.md, section 1.3.1): a plugin granted `SLOPVAC_TEST_SECRET`
+/// echoes it into every field it answers with (the converted text of an extracted segment, the
+/// evidence of a tag, the message of a per-document error), and the exact value reaches neither
+/// standard output, standard error with the debug log on, nor a report file `--out` writes,
+/// in any format. The JSON report shows the redaction marker, so the value did reach the host.
+#[test]
+fn every_format_redacts_a_value_that_a_granted_plugin_echoes() {
+    use hooks_s2_support::{FREE, extractor};
+    let name = "SLOPVAC_TEST_SECRET";
+    let echo = format!("@@ENV:{name}@@");
+    let plugins = format!("{}env = [\"{name}\"]\n", entry("plugins/acme", None));
+    let routed = format!(
+        "schema_version = 3\n{plugins}\n[hooks]\ntaggers = [\"acme:domain\"]\n\n\
+         [hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n"
+    );
+    let world = World::with_plugin_lines(
+        &[
+            tagger("domain", &["acme-sentinel"]),
+            extractor("asciidoc", &[".adoc"]),
+        ],
+        &routed,
+        &[],
+        "",
+        &manifest_env(Some(&[name])),
+    )
+    .with_plain(&format!("schema_version = 3\n{plugins}"))
+    .with_parent_env(&[(name, HEADLINE_SECRET)]);
+    let guide = format!("= Title\n\nPara {FREE} here.\n");
+    world.write("guide.adoc", &guide);
+    world.write("tagged.md", format!("Tagme {FREE}.\n"));
+    world.write("failed.md", "Failme.\n");
+    let para = hooks_s2_support::span_of(&guide, &format!("Para {FREE} here."));
+    world.script(&json!({"hooks": {
+        "asciidoc": {"default": {"segments": [{
+            "span": {"start": para.0, "end": para.1},
+            "context": "prose",
+            "text": format!("{echo} {FREE} {echo}."),
+        }]}},
+        "domain": {"results": [
+            {"when": "Tagme", "result": {"tags": [{
+                "kind": "acme-sentinel", "span": {"start": 0, "end": 5},
+                "confidence": 1, "evidence": echo,
+            }]}},
+            {"when": "Failme", "result": {"error": {"code": -32603, "message": echo}}},
+        ]},
+    }}));
+    world.sync();
+    world.trust();
+    let files = ["guide.adoc", "tagged.md", "failed.md"];
+    for format in FORMATS {
+        for out in [None, Some(format!("report.{format}"))] {
+            let mut args = vec!["lint", "--format", format];
+            if let Some(path) = &out {
+                args.extend(["--out", path.as_str()]);
+            }
+            args.extend(files);
+            let run = world
+                .slopvac()
+                .env("SLOPVAC_LOG", "debug")
+                .args(&args)
+                .output_fenced()
+                .expect("run");
+            let written = out.as_ref().map(|p| {
+                std::fs::read(world.project().join(p)).expect("the report file is written")
+            });
+            for (stream, bytes) in [
+                ("stdout", &run.stdout),
+                ("stderr", &run.stderr),
+                ("file", written.as_ref().unwrap_or(&Vec::new())),
+            ] {
+                let text = String::from_utf8_lossy(bytes);
+                assert!(
+                    !text.contains(HEADLINE_SECRET),
+                    "{format} {out:?}: the value is in {stream}: {text}"
+                );
+            }
+            if format == "json" && out.is_none() {
+                let report: serde_json::Value = serde_json::from_slice(&run.stdout)
+                    .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&run.stdout)));
+                // Each echoed field reached the host: the segment was linted, the tag was
+                // taken, and the error failed its document.
+                let docs = report["documents"].as_array().expect("documents");
+                let by_path = |p: &str| docs.iter().find(|d| d["path"] == p).expect(p);
+                for path in ["guide.adoc", "tagged.md"] {
+                    assert_eq!(
+                        by_path(path)["findings"][0]["matched_text"],
+                        FREE,
+                        "{report}"
+                    );
+                }
+                assert_eq!(
+                    by_path("failed.md")["unchecked"][0]["code"],
+                    "plugin-output-invalid",
+                    "{report}"
+                );
+            }
+        }
+    }
+    assert_eq!(
+        world
+            .plugin_environ()
+            .unwrap()
+            .get(name)
+            .map(String::as_str),
+        Some(HEADLINE_SECRET),
+        "the plugin received the value"
+    );
+    a_granted_binary_part_is_redacted_in_every_format(name);
+    a_granted_recipe_path_is_shown_and_written_nowhere();
+}
+
+/// Every file below `dir` whose name or bytes hold `secret`.
+fn files_holding(dir: &std::path::Path, secret: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return found;
+    };
+    for e in read.flatten() {
+        let path = e.path();
+        if path.to_string_lossy().contains(secret) {
+            found.push(path.clone());
+        }
+        if path.is_dir() {
+            found.extend(files_holding(&path, secret));
+        } else if std::fs::read(&path).is_ok_and(|b| String::from_utf8_lossy(&b).contains(secret)) {
+            found.push(path);
+        }
+    }
+    found
+}
+
+/// The headline guarantee for a binary extractor: a granted extractor names a part it does not
+/// read with the value, and no format shows it on either stream or in its `--out` file.
+fn a_granted_binary_part_is_redacted_in_every_format(name: &str) {
+    use crate::review_plugin::World;
+    const HOOKS: &str = "[{ kind = \"binary-extractor\", id = \"office\", formats = [\"docx\"] }]";
+    let config = format!(
+        "schema_version = 3\n\n[[plugins]]\nid = \"provider\"\nsource = \"plugins/provider\"\n\
+         env = [\"{name}\"]\n\n[formats]\ndocx = \"provider:office\"\n"
+    );
+    let world = World::with_hooks_env(("", ""), &config, HOOKS, &[name]);
+    for step in [
+        &["plugins", "sync"][..],
+        &["plugins", "trust", "provider"][..],
+    ] {
+        world
+            .slopvac()
+            .env(name, HEADLINE_SECRET)
+            .arg("--offline")
+            .args(step)
+            .assert()
+            .success();
+    }
+    world.script(&json!({
+        "offer_hooks": [{"kind": "binary-extractor", "id": "office", "formats": ["docx"]}],
+        "unsupported_part_env": name,
+    }));
+    std::fs::write(
+        world.project().join("report.docx"),
+        crate::binary_run::zip(&[
+            ("[Content_Types].xml", DOCX_TYPES.as_bytes()),
+            ("_rels/.rels", DOCX_RELS.as_bytes()),
+            ("word/document.xml", DOCX_BODY.as_bytes()),
+        ]),
+    )
+    .unwrap();
+    for format in FORMATS {
+        let out_file = format!("binary.{format}");
+        let run = world
+            .slopvac()
+            .env(name, HEADLINE_SECRET)
+            .env("SLOPVAC_LOG", "debug")
+            .args([
+                "lint",
+                "--format",
+                format,
+                "--out",
+                &out_file,
+                "report.docx",
+            ])
+            .output()
+            .expect("run");
+        let plain = world
+            .slopvac()
+            .env(name, HEADLINE_SECRET)
+            .args(["lint", "--format", format, "report.docx"])
+            .output()
+            .expect("run");
+        for (stream, bytes) in [
+            ("stdout", &run.stdout),
+            ("stdout", &plain.stdout),
+            ("stderr", &run.stderr),
+            ("stderr", &plain.stderr),
+        ] {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(
+                !text.contains(HEADLINE_SECRET),
+                "binary {format}: the value is in {stream}: {text}"
+            );
+        }
+        assert!(
+            plain.stdout.windows(9).any(|w| w == b"[redacted"),
+            "binary {format}: the part reached the report, redacted: {}",
+            String::from_utf8_lossy(&plain.stdout)
+        );
+    }
+    assert_eq!(
+        files_holding(&world.project(), HEADLINE_SECRET),
+        Vec::<std::path::PathBuf>::new()
+    );
+}
+
+/// The headline guarantee for a recipe: a path that holds the granted value is shown by no
+/// setup mode and written nowhere, journal included.
+fn a_granted_recipe_path_is_shown_and_written_nowhere() {
+    use crate::hooks_s5::{World, write};
+    let world = World::granted(HEADLINE_SECRET);
+    world.plan(&[write("docs/{env:TOKEN}.md", "x\n")]);
+    for args in [
+        &[][..],
+        &["--format", "json"][..],
+        &["--diff"][..],
+        &["--apply"][..],
+        &["--apply", "--format", "json"][..],
+    ] {
+        let run = world.setup(args);
+        assert!(
+            !format!("{}{}", run.stdout, run.stderr).contains(HEADLINE_SECRET),
+            "recipe {args:?}: {}{}",
+            run.stdout,
+            run.stderr
+        );
+        assert_eq!(run.code, Some(2), "{args:?}: {}", run.stderr);
+    }
+    for dir in [world.project(), world.home(), world.outside()] {
+        assert_eq!(
+            files_holding(&dir, HEADLINE_SECRET),
+            Vec::<std::path::PathBuf>::new()
+        );
+    }
+    assert!(world.journal().is_empty(), "{:?}", world.journal());
+}
+
+/// The `[Content_Types].xml` of a one-paragraph Word document.
+const DOCX_TYPES: &str = "<?xml version=\"1.0\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
+/// Its `_rels/.rels`.
+const DOCX_RELS: &str = "<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
+/// Its `word/document.xml`, one paragraph.
+const DOCX_BODY: &str = "<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>We leverage synergy.</w:t></w:r></w:p></w:body></w:document>";
+
+/// The `matched_text` of every finding of `doc.md` in `run`, in order.
+fn matched_texts(run: &hooks_s2_support::Run) -> Vec<String> {
+    run.doc("doc.md")["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .map(|f| f["matched_text"].as_str().expect("matched_text").to_owned())
+        .collect()
+}
+
+/// Lint `file`, reading `text`, with the plugin granted `name` (set to `value`) when
+/// `granted`, and assert the plugin started: the run.
+fn lint_granting(
+    name: &str,
+    value: &str,
+    (file, text): (&str, &str),
+    granted: bool,
+) -> hooks_s2_support::Run {
+    let names = [name];
+    let grant = granted.then_some(&names[..]);
+    let world = world_with("", &entry("plugins/acme", grant), grant, &[(name, value)]);
+    world.write(file, text);
+    for step in [
+        &["--offline", "plugins", "sync"][..],
+        &["--offline", "plugins", "trust", "acme"][..],
+    ] {
+        let out = world.plugins_step(step);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let run = world.lint(&[file]);
+    assert_eq!(world.spawns(), 1, "the plugin started once: {}", run.stderr);
+    assert_eq!(
+        world
+            .plugin_environ()
+            .expect("the plugin recorded its environment")
+            .get(name)
+            .map(String::as_str),
+        granted.then_some(value),
+        "the plugin received the grant"
+    );
+    run
+}
+
+/// A granted value under 8 bytes is not redacted (config.md, section 1.3.1): `CI=true` leaves
+/// the report of `true.md`, whose path and text hold `true`, as the run without the grant
+/// shows it.
+#[test]
+fn a_short_granted_value_leaves_the_report_unchanged() {
+    let doc = ("true.md", "The CI=true flag is true; we leverage it.\n");
+    let [granted, plain] = [true, false].map(|g| lint_granting("CI", "true", doc, g));
+    assert_eq!(plain.doc("true.md")["path"], "true.md", "{}", plain.report);
+    assert_eq!(granted.report["documents"], plain.report["documents"]);
+    assert!(
+        !granted.report.to_string().contains("[redacted:"),
+        "{}",
+        granted.report
+    );
+}
+
+/// A granted value of 8 bytes or more is redacted wherever host output holds it, ordinary
+/// findings included, for that run only (config.md, section 1.3.1): a grant of
+/// `SHARED=leverage` shows `[redacted:SHARED]` as the text a finding matched and in its message,
+/// and the same input without the grant keeps the word.
+#[test]
+fn a_granted_value_in_ordinary_text_is_redacted_for_that_run_only() {
+    let doc = ("doc.md", "We leverage synergy.\n");
+    let [granted, plain] = [true, false].map(|g| lint_granting("SHARED", "leverage", doc, g));
+    let (shown, kept) = (matched_texts(&granted), matched_texts(&plain));
+    assert!(kept.contains(&"leverage".to_owned()), "{kept:?}");
+    assert_eq!(
+        shown,
+        kept.iter()
+            .map(|m| m.replace("leverage", "[redacted:SHARED]"))
+            .collect::<Vec<_>>()
+    );
+    assert!(
+        !granted.report.to_string().contains("leverage"),
+        "{}",
+        granted.report
+    );
+}

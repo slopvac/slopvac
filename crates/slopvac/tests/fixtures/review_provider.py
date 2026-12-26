@@ -48,6 +48,9 @@ synergy."). "extract": "exit" writes PLUGIN-SECRET-MESSAGE to standard error and
 "extract": "invalid" answers with a `segments` value that is not a list. "extract":
 "invalid_first" answers the first request that way and every later one as usual.
 "extract_locator" sets the segment's locator (default "w:p[1]").
+"unsupported_part_env": name adds one `unsupported` entry whose part is
+"word/<value>.bin", with the value of the environment variable `name`; "unsupported_part":
+value does the same with a literal value.
 """
 
 import json
@@ -254,7 +257,7 @@ while True:
             if how == "invalid" or (how == "invalid_first" and first):
                 results.append({"document": d["id"], "outcome": "extracted", "segments": "PLUGIN-SECRET-MESSAGE"})
                 continue
-            results.append({
+            result = {
                 "document": d["id"],
                 "outcome": "extracted",
                 "segments": [{
@@ -265,7 +268,11 @@ while True:
                     "context": "prose",
                     "role": "body",
                 }],
-            })
+            }
+            if "unsupported_part_env" in s or "unsupported_part" in s:
+                value = s.get("unsupported_part") or os.environ.get(s["unsupported_part_env"], "")
+                result["unsupported"] = [{"part": "word/" + value + ".bin"}]
+            results.append(result)
         send({"jsonrpc": "2.0", "id": id_, "result": {"results": results}})
     elif method == "shutdown":
         for _ in range(script().get("shutdown_noise", 0)):

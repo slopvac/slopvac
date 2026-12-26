@@ -352,7 +352,16 @@ not (
     test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
     test(=plugin_env::an_extended_config_grants_no_variable) |
     test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
-    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output)
+    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
+    test(=plugin_env::every_format_redacts_a_value_that_a_granted_plugin_echoes) |
+    test(=plugin_env::a_short_granted_value_leaves_the_report_unchanged) |
+    test(=plugin_env::a_granted_value_in_ordinary_text_is_redacted_for_that_run_only) |
+    test(=lint_binary_threats::granted_extractor::a_granted_extractor_part_is_redacted_from_the_unsupported_notice) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_1_plan) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_2_json) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_3_diff) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_4_apply) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_5_apply_json)
   )) |
   (binary_id(slopvac-plugins::it) & (
     test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |
@@ -1035,7 +1044,16 @@ not
     test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
     test(=plugin_env::an_extended_config_grants_no_variable) |
     test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
-    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output)
+    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
+    test(=plugin_env::every_format_redacts_a_value_that_a_granted_plugin_echoes) |
+    test(=plugin_env::a_short_granted_value_leaves_the_report_unchanged) |
+    test(=plugin_env::a_granted_value_in_ordinary_text_is_redacted_for_that_run_only) |
+    test(=lint_binary_threats::granted_extractor::a_granted_extractor_part_is_redacted_from_the_unsupported_notice) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_1_plan) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_2_json) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_3_diff) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_4_apply) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_5_apply_json)
   )) |
   (binary_id(slopvac-plugins::it) & (
     test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |
@@ -1510,7 +1528,16 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
     test(=plugin_env::an_extended_config_grants_no_variable) |
     test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
-    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output)
+    test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
+    test(=plugin_env::every_format_redacts_a_value_that_a_granted_plugin_echoes) |
+    test(=plugin_env::a_short_granted_value_leaves_the_report_unchanged) |
+    test(=plugin_env::a_granted_value_in_ordinary_text_is_redacted_for_that_run_only) |
+    test(=lint_binary_threats::granted_extractor::a_granted_extractor_part_is_redacted_from_the_unsupported_notice) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_1_plan) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_2_json) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_3_diff) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_4_apply) |
+    test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_5_apply_json)
   )) |
   (binary_id(slopvac-plugins::it) & (
     test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |

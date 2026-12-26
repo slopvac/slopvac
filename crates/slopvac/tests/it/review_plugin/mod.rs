@@ -98,6 +98,16 @@ impl World {
         Self::with_plugin(docs, config, PROVIDER_HOOK, false, env)
     }
 
+    /// As [`World::with_hooks`], with the manifest listing the variables `env`.
+    pub(crate) fn with_hooks_env(
+        docs: (&str, &str),
+        config: &str,
+        hooks: &str,
+        env: &[&str],
+    ) -> Self {
+        Self::with_plugin(docs, config, hooks, false, env)
+    }
+
     fn with_plugin(
         docs: (&str, &str),
         config: &str,

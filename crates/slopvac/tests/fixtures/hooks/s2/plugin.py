@@ -27,6 +27,7 @@ script.json:
   - "omit_when": a substring; a document whose text holds it gets no entry.
   - "duplicate": true repeats the first entry.
   - "repeat": {"kind", "n"}: a "tags" result of n minimal tags, for budget tests.
+  - "@@ENV:<NAME>@@" anywhere in a result is replaced by the value of the variable NAME.
 - "die_on": a method; the plugin exits on receiving it.
 - "die_on_call": {"method": m, "n": n}: the plugin exits on receiving the n-th request of
   method m since it started, so its earlier requests are answered.
@@ -39,6 +40,7 @@ script.json:
 
 import json
 import os
+import re
 import sys
 import threading
 
@@ -137,7 +139,7 @@ def answer(params, behavior):
     body = json.dumps({"results": results}, separators=(",", ":"))
     if raw is not None:
         body = body.replace('"@@RAW@@"', raw)
-    return body
+    return re.sub(r"@@ENV:(\w+)@@", lambda m: os.environ.get(m.group(1), ""), body)
 
 
 HOOK_METHODS = {

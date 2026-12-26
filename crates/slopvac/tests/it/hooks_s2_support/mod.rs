@@ -255,9 +255,6 @@ impl World {
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
             .env("NO_COLOR", "1");
-        for (k, v) in &self.parent_env {
-            cmd.env(k, v);
-        }
         for var in [
             "SLOPVAC_OFFLINE",
             "SLOPVAC_LOG",
@@ -268,6 +265,10 @@ impl World {
             "CLICOLOR_FORCE",
         ] {
             cmd.env_remove(var);
+        }
+        // A variable the test sets on purpose wins over the list above.
+        for (k, v) in &self.parent_env {
+            cmd.env(k, v);
         }
         cmd
     }
