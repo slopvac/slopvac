@@ -2382,9 +2382,9 @@ fn limit_hit(_status: ExitStatus, _caps: &RunCaps) -> Option<String> {
 /// directly elsewhere. The environment holds only the host's baseline and the variables of
 /// `spec.env`, which may not name a baseline variable (plugin-protocol.md, section 11.1).
 ///
-/// The baseline on Unix is `PATH`, the spec's `path_env` (slopvac sets `/usr/bin:/bin`), and
-/// `LANG=C.UTF-8`. On Windows it is the host's own `SystemRoot`, a system location, and `PATH`
-/// set to its `System32` directory, with no `LANG`.
+/// The baseline is `PATH`, the spec's `path_env`, which the trust gate checked and recorded
+/// ([`plugin_path_env`] on each platform), and on Unix `LANG=C.UTF-8`. On Windows it adds the
+/// host's own `SystemRoot`, a system location, with no `LANG`.
 #[cfg_attr(
     not(unix),
     expect(
@@ -2443,20 +2443,38 @@ fn plugin_command(
         let mut cmd = Command::new(launch.program());
         cmd.args(&spec.args)
             .env_clear()
-            .envs(windows_baseline(std::env::var_os("SystemRoot")))
+            .envs(std::env::var_os("SystemRoot").map(|root| ("SystemRoot", root)))
+            .env("PATH", &spec.path_env)
             .envs(granted);
         Ok(cmd)
     }
 }
 
-/// The Windows baseline for the host's `SystemRoot` value `root`: `SystemRoot` itself, which
-/// a child needs to load its system libraries, and `PATH` set to `<root>\System32`. Nothing
+/// The `PATH` that a code plugin starts with, which the trust gate checks and records: on Unix
+/// `/usr/bin:/bin`, on Windows `<SystemRoot>\System32` for the host's `SystemRoot`. The host
+/// never passes its own `PATH`. A Windows host without `SystemRoot` gets an empty value, which
+/// the trust gate refuses.
+#[must_use]
+pub fn plugin_path_env() -> String {
+    #[cfg(unix)]
+    {
+        "/usr/bin:/bin".to_owned()
+    }
+    #[cfg(not(unix))]
+    {
+        windows_path_env(std::env::var_os("SystemRoot"))
+    }
+}
+
+/// The Windows `PATH` for the host's `SystemRoot` value `root`: `<root>\System32`, or empty
 /// when the host has no `SystemRoot`.
 #[cfg(not(unix))]
-fn windows_baseline(root: Option<std::ffi::OsString>) -> Vec<(&'static str, std::ffi::OsString)> {
+fn windows_path_env(root: Option<std::ffi::OsString>) -> String {
     root.map(|root| {
-        let system32 = Path::new(&root).join("System32").into_os_string();
-        vec![("SystemRoot", root), ("PATH", system32)]
+        Path::new(&root)
+            .join("System32")
+            .to_string_lossy()
+            .into_owned()
     })
     .unwrap_or_default()
 }
@@ -2719,20 +2737,14 @@ mod tests {
 
     use super::*;
 
-    /// The Windows baseline is the host's `SystemRoot` and `PATH` set to its `System32`
-    /// directory, with no `LANG` (plugin-protocol.md, section 11.1).
+    /// The Windows `PATH` is the `System32` directory of the host's `SystemRoot`, and empty
+    /// without one (plugin-protocol.md, section 11.1).
     #[cfg(windows)]
     #[test]
-    fn the_windows_baseline_is_system_root_and_its_system32_directory() {
+    fn the_windows_path_is_the_system32_directory_of_system_root() {
         let root = std::ffi::OsString::from(r"C:\Windows");
-        assert_eq!(
-            windows_baseline(Some(root.clone())),
-            [
-                ("SystemRoot", root),
-                ("PATH", std::ffi::OsString::from(r"C:\Windows\System32")),
-            ]
-        );
-        assert!(windows_baseline(None).is_empty());
+        assert_eq!(windows_path_env(Some(root)), r"C:\Windows\System32");
+        assert_eq!(windows_path_env(None), "");
     }
 
     /// The host advertises the core's default `maxMessageBytes`, so changing the constant

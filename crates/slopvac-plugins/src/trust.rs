@@ -1571,13 +1571,16 @@ pub(crate) fn is_host_set_env_name(name: &str) -> bool {
     up == "PATH" || up == "LANG" || (cfg!(windows) && up == "SYSTEMROOT")
 }
 
-/// The most bytes of names and values that the variables passed to one plugin hold together.
+/// The most bytes that the variables passed to one plugin take together in the launcher's
+/// environment, each counted as [`crate::launch::encoded_env_len`] counts it.
 pub const MAX_PLUGIN_ENV_BYTES: usize = 256 << 10;
 
 /// Why the variables of `spec` may not reach the plugin, or `None` when they may: a bad,
-/// forbidden or repeated name, or more than [`MAX_PLUGIN_ENV_BYTES`] together. The trust gate
-/// and the spawn both ask it.
+/// forbidden or repeated name, one variable longer than one environment string holds, or more
+/// than [`MAX_PLUGIN_ENV_BYTES`] together. Each variable counts the bytes the launcher passes,
+/// prefix, `=` and terminator included. The trust gate and the spawn both ask it.
 pub(crate) fn env_refusal(spec: &PluginSpec) -> Option<String> {
+    use crate::launch::{MAX_ENV_STRING_BYTES, encoded_env_len};
     let mut seen = HashSet::new();
     let mut bytes = 0usize;
     for (k, v) in &spec.env {
@@ -1593,9 +1596,11 @@ pub(crate) fn env_refusal(spec: &PluginSpec) -> Option<String> {
         if !seen.insert(k.to_ascii_uppercase()) {
             return Some(messages::env_duplicate(k));
         }
-        bytes = bytes
-            .saturating_add(k.len())
-            .saturating_add(v.expose().len());
+        let len = encoded_env_len(k, v.expose());
+        if len > MAX_ENV_STRING_BYTES {
+            return Some(messages::env_entry_too_large(k, MAX_ENV_STRING_BYTES));
+        }
+        bytes = bytes.saturating_add(len);
     }
     (bytes > MAX_PLUGIN_ENV_BYTES).then(|| messages::env_too_large(MAX_PLUGIN_ENV_BYTES))
 }
@@ -2297,6 +2302,27 @@ mod launch_tests {
 
     /// A missing home directory, which the per-user cache directory needs, is reported as its own
     /// cause and names no path.
+    /// The `PATH` the host spawns a code plugin with on this platform passes the trust gate's
+    /// environment check, so the gate records the baseline the spawn uses
+    /// (plugin-protocol.md, section 11.1).
+    #[test]
+    fn the_platform_path_passes_the_environment_check() {
+        let spec = PluginSpec {
+            name: "fake".into(),
+            program: PathBuf::new(),
+            args: Vec::new(),
+            cwd: PathBuf::new(),
+            declaration: PluginDeclaration {
+                network: false,
+                hooks: Vec::new(),
+                features: FeatureSet::default(),
+            },
+            path_env: crate::host::plugin_path_env(),
+            env: Vec::new(),
+        };
+        assert!(check_environment(&spec).is_ok(), "{}", spec.path_env);
+    }
+
     #[test]
     fn a_missing_home_directory_is_reported_as_its_own_cause() {
         let tmp = tempfile::tempdir().unwrap();

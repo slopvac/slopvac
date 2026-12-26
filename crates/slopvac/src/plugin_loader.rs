@@ -28,10 +28,6 @@ use slopvac_plugins::trust::{
 };
 use slopvac_plugins::{EnvValue, LoadError, PluginLoader};
 
-/// The `PATH` of a plugin child. The host never passes its own, and the value enters the trust
-/// hash, so it is the same on every machine: the system directories only.
-const PLUGIN_PATH: &str = "/usr/bin:/bin";
-
 pub(crate) mod messages;
 use messages::PluginLoadMessage;
 
@@ -335,9 +331,10 @@ impl<'a> InstalledPlugins<'a> {
         if hash != expected {
             return Err(SyncedError::Tampered { id: name }.into());
         }
-        let mut context = CodePluginContext::new(expected, PLUGIN_PATH)
-            .with_exec(exec)
-            .with_allowed_env(self.allowed_env.for_plugin(&locked.id.to_string()));
+        let mut context =
+            CodePluginContext::new(expected, slopvac_plugins::host::plugin_path_env())
+                .with_exec(exec)
+                .with_allowed_env(self.allowed_env.for_plugin(&locked.id.to_string()));
         // A directory used in place is resolved again through handles when a spawn snapshots it.
         if let (Some(_), SourceKind::Path(rel)) = (opened, locked.source.kind()) {
             context = context.with_in_place(InPlace {
@@ -422,9 +419,12 @@ impl TrustQuery for RecordedTrust {
         if subject.locked.kind == slopvac_plugins::lock::PackKind::Data {
             return self.data_trust(subject, trusted_env);
         }
-        let mut context = CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH)
-            .with_exec(subject.exec)
-            .with_allowed_env(self.allowed_env.for_plugin(&subject.locked.id.to_string()));
+        let mut context = CodePluginContext::new(
+            subject.tree.clone(),
+            slopvac_plugins::host::plugin_path_env(),
+        )
+        .with_exec(subject.exec)
+        .with_allowed_env(self.allowed_env.for_plugin(&subject.locked.id.to_string()));
         // The key that the load's pin check verified, as `plugins trust` takes it.
         if let Some(key) = subject.signer {
             context = context.with_key_fingerprint(key.fingerprint());
@@ -735,8 +735,11 @@ mod tests {
         /// Record trust for `subject` through the gate, for the plugin and the launch that the
         /// load builds and the key that signed it, as `plugins trust` records it.
         fn record(&self, subject: &TrustSubject<'_>) {
-            let mut context =
-                CodePluginContext::new(subject.tree.clone(), PLUGIN_PATH).with_exec(subject.exec);
+            let mut context = CodePluginContext::new(
+                subject.tree.clone(),
+                slopvac_plugins::host::plugin_path_env(),
+            )
+            .with_exec(subject.exec);
             if let Some(key) = subject.signer {
                 context = context.with_key_fingerprint(key.fingerprint());
             }

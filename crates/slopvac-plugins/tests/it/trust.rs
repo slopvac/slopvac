@@ -958,22 +958,46 @@ fn tm6_loader_variables_are_refused_outright() {
     assert!(!is_forbidden_env_name("LC_ALL"));
 }
 
-/// The variables passed to a plugin hold at most 256 KiB of names and values together
-/// (`MAX_PLUGIN_ENV_BYTES`); a larger set is refused before the spawn.
+/// The bytes that `name=value` takes in the launcher's environment: the
+/// `SLOPVAC_PLUGIN_ENV_` prefix, the name, `=`, the value and the terminating NUL.
+fn encoded(name: &str, value_len: usize) -> usize {
+    "SLOPVAC_PLUGIN_ENV_".len() + name.len() + 1 + value_len + 1
+}
+
+/// A value whose variable `name` takes exactly `bytes` in the launcher's environment.
+fn value_taking(name: &str, bytes: usize) -> String {
+    "x".repeat(bytes - encoded(name, 0))
+}
+
+/// Each variable passed to a plugin takes at most 128 KiB in the launcher's environment, the
+/// Linux limit of one environment string on 4 KiB pages, and all of them at most 256 KiB
+/// (`MAX_PLUGIN_ENV_BYTES`), each counted with the launcher prefix, `=` and terminator. A
+/// larger set is refused before the spawn.
 #[rstest::rstest]
-#[case::at_the_bound(0, false)]
-#[case::one_byte_past_it(1, true)]
-fn an_environment_past_the_byte_bound_is_refused(#[case] over: usize, #[case] refused: bool) {
-    let s = Scratch::new(&format!("env-bound-{over}"));
+#[case::one_entry_at_the_string_bound(&[("BIG", 128 << 10)][..], false)]
+#[case::one_entry_one_byte_past_it(&[("BIG", (128 << 10) + 1)][..], true)]
+#[case::two_entries_at_the_total_bound(&[("A", 128 << 10), ("B", 128 << 10)][..], false)]
+#[case::three_entries_one_byte_past_it(
+    &[("A", 128 << 10), ("B", (128 << 10) - 1), ("C", encoded("C", 0) + 1)][..],
+    true
+)]
+fn an_environment_past_the_encoded_byte_bound_is_refused(
+    #[case] entries: &[(&str, usize)],
+    #[case] refused: bool,
+) {
+    let s = Scratch::new(&format!("env-bound-{}-{refused}", entries.len()));
     let vp = install(&s, "1.0.0", "");
     let g = gate(&s, &vp);
     let mut spec = spec_for(&vp, decl());
-    let len = (256 << 10) - "BIG".len() + over;
-    spec.env = vec![("BIG".into(), "x".repeat(len).into())];
+    spec.env = entries
+        .iter()
+        .map(|(name, bytes)| ((*name).into(), value_taking(name, *bytes).into()))
+        .collect();
     assert_eq!(
         matches!(g.state(&vp, &spec), Err(TrustError::Environment(_))),
         refused
     );
+    assert_eq!(g.record_trust(&vp, &spec, NOW).is_err(), refused);
 }
 
 #[test]

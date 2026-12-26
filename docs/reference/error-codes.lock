@@ -2219,6 +2219,7 @@ plugins-trust-diff-network text
 plugins-trust-diff-removed text
 plugins-trust-env-bad-name text
 plugins-trust-env-duplicate text
+plugins-trust-env-entry-too-large text
 plugins-trust-env-forbidden text
 plugins-trust-env-host-set text
 plugins-trust-env-path-relative text

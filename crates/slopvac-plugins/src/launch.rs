@@ -62,8 +62,22 @@ use crate::messages::host::{self as messages, HostPhrase, HostText};
 /// The first argument that selects launcher mode.
 pub const FLAG: &str = "--slopvac-plugin-launcher";
 /// Prefix of the variables that carry the plugin's environment.
-#[cfg(unix)]
 const ENV_PREFIX: &str = "SLOPVAC_PLUGIN_ENV_";
+
+/// The most bytes one environment string may take: Linux's `MAX_ARG_STRLEN` on 4 KiB pages,
+/// terminator included. A longer string makes the launcher's own `exec` fail with `E2BIG`.
+pub(crate) const MAX_ENV_STRING_BYTES: usize = 128 << 10;
+
+/// The bytes that the variable `name=value` takes in the launcher's environment: the
+/// launcher prefix, the name, `=`, the value and the terminating NUL. The same count stands
+/// on every platform, so a trust record that one host admits launches on every other.
+pub(crate) fn encoded_env_len(name: &str, value: &str) -> usize {
+    ENV_PREFIX
+        .len()
+        .saturating_add(name.len())
+        .saturating_add(value.len())
+        .saturating_add(2)
+}
 
 /// Whether [`intercept`] has run in this process.
 static INSTALLED: AtomicBool = AtomicBool::new(false);

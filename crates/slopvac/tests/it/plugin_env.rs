@@ -70,6 +70,16 @@ fn parent() -> Vec<(&'static str, String)> {
 /// A world whose root config and plain config hold `head` and the `[[plugins]]` text
 /// `plugins`, whose manifest lists `manifest`, with the parent environment.
 fn world(head: &str, plugins: &str, manifest: Option<&[&str]>) -> World {
+    world_with(head, plugins, manifest, &[])
+}
+
+/// Like [`world`], with the parent variables `extra` set as well.
+fn world_with(
+    head: &str,
+    plugins: &str,
+    manifest: Option<&[&str]>,
+    extra: &[(&str, &str)],
+) -> World {
     let world = World::with_plugin_lines(
         &[tagger("domain", &["acme-sentinel"])],
         &root_config(head, plugins, true),
@@ -79,7 +89,11 @@ fn world(head: &str, plugins: &str, manifest: Option<&[&str]>) -> World {
     )
     .with_plain(&root_config(head, plugins, false));
     let vars = parent();
-    let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let vars: Vec<(&str, &str)> = vars
+        .iter()
+        .map(|(k, v)| (*k, v.as_str()))
+        .chain(extra.iter().copied())
+        .collect();
     let world = world.with_parent_env(&vars);
     world.write("doc.md", "Some text.\n");
     world
@@ -156,6 +170,37 @@ fn a_plugin_receives_only_what_both_sides_grant(
             assert!(!stderr.contains("fr_FR"), "no value shown: {stderr}");
         }
         (got, want) => panic!("got {got:?}, want {want:?}"),
+    }
+}
+
+/// The launcher passes each granted variable as `SLOPVAC_PLUGIN_ENV_<name>=<value>`, and Linux
+/// refuses an environment string longer than 128 KiB with its terminator (`MAX_ARG_STRLEN` on
+/// 4 KiB pages). A grant whose encoded string is at that bound launches and the plugin sees the
+/// value; one byte more is refused by `plugins trust`, so no trusted plugin fails to start.
+#[rstest]
+#[case::at_the_launcher_bound(0)]
+#[case::one_byte_past_it(1)]
+fn a_grant_is_bounded_by_the_launcher_encoding(#[case] over: usize) {
+    let len = (128 << 10) - "SLOPVAC_PLUGIN_ENV_BIG=".len() - 1 + over;
+    let big = "x".repeat(len);
+    let world = world_with(
+        "",
+        &entry("plugins/acme", Some(&["BIG"])),
+        Some(&["BIG"]),
+        &[("BIG", &big)],
+    );
+    match (launch(&world), over) {
+        (Ok(got), 0) => assert_eq!(got, baseline_and(&[("BIG", &big)])),
+        (Err(stderr), 1) => assert!(
+            stderr
+                .lines()
+                .any(|l| l.starts_with("error[plugin-usage]: ")),
+            "{stderr}"
+        ),
+        (got, _) => panic!(
+            "over {over}: got {:?}",
+            got.map(|env| env.get("BIG").map(String::len))
+        ),
     }
 }
 

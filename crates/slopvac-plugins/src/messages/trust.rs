@@ -312,10 +312,14 @@ pub(crate) enum TrustText {
     #[code("plugins-trust-env-host-set")]
     #[text("`{name}` is set by the host and cannot be granted")]
     EnvHostSet { name: String },
-    /// The declared environment variables hold more bytes than the host passes.
+    /// The declared environment variables take more bytes than the host passes.
     #[code("plugins-trust-env-too-large")]
-    #[text("the allowed variables hold more than {limit} bytes of names and values")]
+    #[text("the allowed variables take more than {limit} bytes in the launcher's environment")]
     EnvTooLarge { limit: usize },
+    /// One declared environment variable takes more bytes than one environment string holds.
+    #[code("plugins-trust-env-entry-too-large")]
+    #[text("`{name}` takes more than {limit} bytes in the launcher's environment")]
+    EnvEntryTooLarge { name: String, limit: usize },
     /// A declared environment variable is set twice.
     #[code("plugins-trust-env-duplicate")]
     #[text("`{name}` is set twice")]
@@ -1224,6 +1228,14 @@ pub(crate) fn env_host_set(name: &str) -> String {
 
 pub(crate) fn env_too_large(limit: usize) -> String {
     TrustText::EnvTooLarge { limit }.to_string()
+}
+
+pub(crate) fn env_entry_too_large(name: &str, limit: usize) -> String {
+    TrustText::EnvEntryTooLarge {
+        name: name.to_owned(),
+        limit,
+    }
+    .to_string()
 }
 
 pub(crate) fn env_duplicate(name: &str) -> String {
