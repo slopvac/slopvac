@@ -377,8 +377,8 @@ fn roots<'w>(words: impl Iterator<Item = &'w Word>) -> Vec<String> {
         .collect()
 }
 
-/// The roots of the first clause of `words`: up to the first clause end or clause break.
-fn clause_head(words: &[Word]) -> Vec<String> {
+/// The first clause of `words`: up to the first clause end or clause break.
+fn clause_head_words(words: &[Word]) -> &[Word] {
     let mut end = words.len();
     for (i, w) in words.iter().enumerate() {
         if CLAUSE_BREAKS.contains(&w.raw.as_str()) {
@@ -390,16 +390,35 @@ fn clause_head(words: &[Word]) -> Vec<String> {
             break;
         }
     }
-    roots(words[..end].iter())
+    &words[..end]
 }
 
-/// The roots of the last clause of `words`: after the last clause end or clause break.
-fn clause_tail(words: &[Word]) -> Vec<String> {
+/// The roots of the first clause of `words`.
+fn clause_head(words: &[Word]) -> Vec<String> {
+    roots(clause_head_words(words).iter())
+}
+
+/// The last clause of `words`: after the last clause end or clause break.
+fn clause_tail_words(words: &[Word]) -> &[Word] {
     let start = words
         .iter()
         .rposition(|w| w.ends_clause || CLAUSE_BREAKS.contains(&w.raw.as_str()))
         .map_or(0, |i| i + 1);
-    roots(words[start..].iter())
+    &words[start..]
+}
+
+/// The roots of the last clause of `words`.
+fn clause_tail(words: &[Word]) -> Vec<String> {
+    roots(clause_tail_words(words).iter())
+}
+
+/// The roots of each phrase of `words` that `and` or `or` joins: `the lockfile and the
+/// cache` names two targets, `the staging manifest` one.
+fn conjuncts(words: &[Word]) -> Vec<Vec<String>> {
+    words
+        .split(|w| w.raw == "and" || w.raw == "or")
+        .map(|phrase| roots(phrase.iter()))
+        .collect()
 }
 
 /// What a negative guarantee promises: the action it rules out, who does not do it and what
@@ -605,9 +624,15 @@ impl EnforcedInvariantTagger {
     /// Whether the enforcement verb of `evidence`, the sentence before the guarantee, covers
     /// what `guarantee` promises. Its clause must name the guaranteed action (`rejects edits`,
     /// `prevents logging`, `every edit ... fails`), and the scope it gives that action must be
-    /// the guarantee's: no other noun, only words of the guarantee, or the guarantee's object.
+    /// the guarantee's: no other noun, or one target, of those `and` or `or` joins, whose
+    /// every word is a word of the guarantee. A shared noun under a conflicting qualifier
+    /// (`the staging manifest`, `the release manifest`) names another target.
     /// A pronoun in the sentence before cannot point ahead, so it names no object; a pronoun
     /// object in the guarantee refers back to the enforced one.
+    ///
+    /// The guarantee's roots are indexed once, so the check is linear in the two sentences.
+    /// Each root stored or looked up is charged to the membership work counter (test
+    /// instrumentation, a no-op without the `work-counters` feature).
     fn covers_guarantee(&self, guarantee: &str, evidence: &str) -> Result<bool, Error> {
         let Some(promise) = Promise::read(&clean(guarantee)) else {
             return Ok(false);
@@ -616,30 +641,50 @@ impl EnforcedInvariantTagger {
         let Some((start, end)) = self.enforcement_at(&cleaned)? else {
             return Ok(false);
         };
-        let enforcer = clause_tail(&words(&cleaned[..start]));
-        let target = clause_head(&words(&cleaned[end..]));
-        let scope = if target.contains(&promise.action) {
+        let before = words(&cleaned[..start]);
+        let after = words(&cleaned[end..]);
+        let enforcer = clause_tail_words(&before);
+        let target = clause_head_words(&after);
+        let names_action = |phrase: &[Word]| roots(phrase.iter()).contains(&promise.action);
+        let scope = if names_action(target) {
             target
-        } else if enforcer.contains(&promise.action) {
-            enforcer.clone()
+        } else if names_action(enforcer) {
+            enforcer
         } else {
             return Ok(false);
         };
         if promise.object_is_pronoun {
             return Ok(true);
         }
-        let named: Vec<&String> = scope.iter().filter(|w| **w != promise.action).collect();
-        if named.iter().any(|w| PRONOUNS.contains(&w.as_str())) {
+        let targets: Vec<Vec<String>> = conjuncts(scope)
+            .into_iter()
+            .map(|phrase| {
+                phrase
+                    .into_iter()
+                    .filter(|w| *w != promise.action)
+                    .collect()
+            })
+            .filter(|phrase: &Vec<String>| !phrase.is_empty())
+            .collect();
+        if targets
+            .iter()
+            .flatten()
+            .any(|w| PRONOUNS.contains(&w.as_str()))
+        {
             return Ok(false);
         }
-        let in_guarantee = |w: &String| promise.subject.contains(w) || promise.object.contains(w);
-        Ok(named.is_empty()
-            || named.iter().all(|w| in_guarantee(w))
-            || named
-                .iter()
-                .copied()
-                .chain(enforcer.iter())
-                .any(|w| promise.object.contains(w)))
+        let own: HashSet<&str> = promise
+            .subject
+            .iter()
+            .chain(promise.object.iter())
+            .map(String::as_str)
+            .collect();
+        crate::work::membership(own.len());
+        let in_guarantee = |w: &String| {
+            crate::work::membership(1);
+            own.contains(w.as_str())
+        };
+        Ok(targets.is_empty() || targets.iter().any(|phrase| phrase.iter().all(in_guarantee)))
     }
 
     /// Whether a match may tag, given the token right before it. Forms outside [`NOUN_FORMS`]
