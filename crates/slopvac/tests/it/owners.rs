@@ -215,6 +215,142 @@ fn terms_add_refuses_a_default_file_that_a_symlink_leads_outside_the_root() {
     }
 }
 
+/// The same link that the default file refuses is followed when `--files` names it: the
+/// target comes from the flag, not from how its path compares with the default file. A
+/// default file that leads outside the root is refused before it is read, so an external file
+/// that does not parse still reads `terms-write-unsafe`.
+#[cfg(unix)]
+#[test]
+fn terms_files_follows_a_link_that_the_default_file_refuses() {
+    let outside = tempfile::tempdir().unwrap();
+    let external = "schema_version = 3\n\n[[terms]]\nterm = \"Kept\"\n";
+    fs::write(outside.path().join("terms.toml"), external).unwrap();
+    fs::write(outside.path().join("broken.toml"), "not [ toml").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::create_dir(dir.path().join(".slopvac")).unwrap();
+    let link = dir.path().join(".slopvac/terms.toml");
+    std::os::unix::fs::symlink(outside.path().join("terms.toml"), &link).unwrap();
+
+    let implicit = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+    let unchanged = fs::read_to_string(outside.path().join("terms.toml")).unwrap();
+    let named = slopvac(dir.path())
+        .args(["terms", "add", "Foo", "--files", ".slopvac/terms.toml"])
+        .output()
+        .unwrap();
+    fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("broken.toml"), &link).unwrap();
+    let broken = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+
+    let err = String::from_utf8_lossy(&implicit.stderr);
+    assert_eq!(implicit.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[terms-write-unsafe]: "), "{err}");
+    assert_eq!(unchanged, external);
+    assert_eq!(named.status.code(), Some(0), "{named:?}");
+    let written = fs::read_to_string(outside.path().join("terms.toml")).unwrap();
+    assert!(written.contains("term = \"Kept\""), "{written}");
+    assert!(written.contains("term = \"Foo\""), "{written}");
+    assert!(link.is_symlink());
+    let err = String::from_utf8_lossy(&broken.stderr);
+    assert_eq!(broken.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[terms-write-unsafe]: "), "{err}");
+    assert_eq!(
+        fs::read_to_string(outside.path().join("broken.toml")).unwrap(),
+        "not [ toml"
+    );
+}
+
+/// `terms add` takes the lock of the file it changes before it reads the file: while another
+/// writer holds it, the command is refused with `terms-write-conflict` before the read, so even
+/// a file that does not parse reads as the conflict, and the file keeps its bytes. The test
+/// holds the lock as that other writer, so no timing takes part.
+#[test]
+fn terms_add_is_refused_before_its_read_while_another_writer_holds_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::create_dir(dir.path().join(".slopvac")).unwrap();
+    let file = dir.path().join(".slopvac/terms.toml");
+    fs::write(&file, "not [ toml").unwrap();
+    let lock = fs::File::create(dir.path().join(".slopvac/.terms.toml.lock")).unwrap();
+    lock.lock().unwrap();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+    let named = slopvac(dir.path())
+        .args(["terms", "add", "Foo", "--files", ".slopvac/terms.toml"])
+        .output()
+        .unwrap();
+    drop(lock);
+
+    for (what, out) in [("default", &out), ("named", &named)] {
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{what}: {err}");
+        assert!(
+            err.starts_with("error[terms-write-conflict]: "),
+            "{what}: {err}"
+        );
+    }
+    assert_eq!(fs::read_to_string(&file).unwrap(), "not [ toml");
+}
+
+/// The lock file that one `terms add` leaves beside the default file, once the process has
+/// exited, does not block the next one.
+#[test]
+fn terms_add_after_an_exited_writer_is_not_blocked_by_its_lock_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+
+    for term in ["Foo", "Bar"] {
+        slopvac(dir.path())
+            .args(["terms", "add", term])
+            .assert()
+            .code(0);
+    }
+
+    assert!(dir.path().join(".slopvac/.terms.toml.lock").is_file());
+    let written = fs::read_to_string(dir.path().join(".slopvac/terms.toml")).unwrap();
+    assert!(written.contains("term = \"Foo\""), "{written}");
+    assert!(written.contains("term = \"Bar\""), "{written}");
+}
+
+/// A URL listed in `terms.files` by mistake shows without its user-info, path or query in the
+/// refusal of a change and in the read error of a listing.
+#[test]
+fn terms_never_shows_the_secrets_of_a_url_listed_as_a_file() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("slopvac.toml"),
+        "schema_version = 3\n\n[terms]\nfiles = [\"https://USERSECRET:PASSSECRET@host/PATHSECRET?QUERYSECRET\"]\n",
+    )
+    .unwrap();
+
+    let added = slopvac(dir.path())
+        .args(["terms", "add", "Foo"])
+        .output()
+        .unwrap();
+    let listed = slopvac(dir.path())
+        .args(["terms", "list"])
+        .output()
+        .unwrap();
+
+    for (what, out) in [("add", &added), ("list", &listed)] {
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{what}: {err}");
+        assert!(err.contains("https://host/..."), "{what}: {err}");
+        for secret in ["USERSECRET", "PASSSECRET", "PATHSECRET", "QUERYSECRET"] {
+            assert!(!err.contains(secret), "{what}: {err}");
+        }
+    }
+}
+
 /// `terms suggest --accept` without `--files` at a root whose child directory has its own
 /// config refuses a term found in the child's files: the child reads its own dictionary, so the
 /// term would not reach its lint. Neither dictionary changes.
@@ -300,6 +436,36 @@ fn terms_check_requires_the_configured_terms_files() {
     assert!(err.starts_with("error[terms-io]: "), "{err}");
     assert!(err.contains("vocab.toml"), "{err}");
     assert_eq!(optional.status.code(), Some(0), "{optional:?}");
+}
+
+/// A `.slopvac` directory that denies access is not a missing default file: `terms check`
+/// fails with `terms-io`, as `lint` does, where a missing file passes.
+#[cfg(unix)]
+#[test]
+fn terms_check_fails_on_a_default_file_it_cannot_reach() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::write(dir.path().join("notes.md"), "Plain text.\n").unwrap();
+    let hidden = dir.path().join(".slopvac");
+    fs::create_dir(&hidden).unwrap();
+    fs::write(hidden.join("terms.toml"), "schema_version = 3\n").unwrap();
+    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o000)).unwrap();
+    // A user that bypasses permissions reaches the file, so the case does not apply.
+    let reachable = fs::metadata(hidden.join("terms.toml")).is_ok();
+
+    let out = slopvac(dir.path())
+        .args(["terms", "check", "notes.md"])
+        .output()
+        .unwrap();
+    fs::set_permissions(&hidden, fs::Permissions::from_mode(0o755)).unwrap();
+
+    if reachable {
+        return;
+    }
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{err}");
+    assert!(err.starts_with("error[terms-io]: "), "{err}");
 }
 
 /// `terms --config` takes the given config in place of the working directory's: `terms add`

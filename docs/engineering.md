@@ -744,7 +744,10 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - A terms file that `--files` names is the user's own choice of target, and a symlinked terms file was supported before the writer moved to `slopvac-fs`: the link survives and its target changes.
   - So `terms_write.rs` resolves the target's existing part first and confines the write to the directory that holds the resolved file.
   - The default file `.slopvac/terms.toml` resolves too, but must stay under the root of its config, so a symlinked file or `.slopvac` directory that leads outside is refused with `terms-write-unsafe`.
-  - The write itself, the random temporary name, the permission copy and the refusal of a symlink destination come from `slopvac_fs::write_atomic_if`, and its guard compares the file with the text the edit read, so a change made since is refused with `terms-write-conflict`.
+  - Whether a target is named or the default comes from the command's `--files` flag, carried in the write target, never from comparing its path with the default file's.
+  - The write itself, the random temporary name, the permission copy and the refusal of a symlink destination come from `slopvac_fs::write_atomic_if`. Its guard compares the file with the text the edit read, so a change made since is refused with `terms-write-conflict`.
+  - The read, the edit, the compare and the rename run under an exclusive `flock` on `.<name>.lock` beside the file, opened through `slopvac_fs::owned::open_lock_file`, as the recipe journal opens its lock. A second `slopvac terms` writer that finds it held is refused with `terms-write-conflict`, so two writers from one snapshot never both commit. The OS releases the lock when its holder exits, so a lock file left behind blocks nothing; a lock that cannot be opened or taken is `terms-io`, and the file is not written.
+  - An editor that rewrites the file without taking the lock is not ordered by it: the compare refuses a rewrite made before it, and a rewrite between the compare and the rename is lost.
   - The resolved path is checked once and opened later; a same-user process that retargets a link in that gap is residual risk R6.
 - Source: [`terms_write.rs`](../crates/slopvac/src/owners/terms_write.rs)
 

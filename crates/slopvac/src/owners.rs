@@ -60,8 +60,11 @@ fn exit_code(code: i32) -> u8 {
     u8::try_from(code).unwrap_or(exit::INCOMPLETE)
 }
 
+/// `path` as it shows: a URL redacted and kept out of the path form that would fold its `://`
+/// to `:/`, as `lint` shows it, and any other path relative to the working directory.
 fn shown(path: &str) -> String {
-    redact::shown_path(Path::new(path), &cwd())
+    crate::lint_terms::url_label(Path::new(path))
+        .unwrap_or_else(|| redact::shown_path(Path::new(path), &cwd()))
 }
 
 /// [`shown`], escaped once for the terminal, for a message that is not escaped after it is built.
@@ -245,12 +248,33 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
     {
         walk = walk.accepting_into(file.clone());
     }
-    let saver = terms_write::Confined::new(
-        target
-            .default
-            .as_ref()
-            .map(|(file, config_root)| (file.clone(), config_root.as_path())),
-    );
+    let named = m
+        .subcommand()
+        .is_some_and(|(_, sub)| sub.try_get_many::<String>("files").ok().flatten().is_some());
+    let saver = terms_write::Confined::new(match &target.default {
+        _ if named => terms_write::WriteTarget::Named,
+        Some((file, config_root)) => {
+            terms_write::WriteTarget::default_in(file.clone(), config_root)
+        }
+        None => terms_write::WriteTarget::None,
+    });
+    // The lock of the file the command changes is taken before the command reads it, and a
+    // default file that leads outside its root is refused before it is read, whatever it holds.
+    if let Some((name, sub)) = m.subcommand()
+        && slopvac_terms::cli::writes(name, sub)
+    {
+        let first = sub
+            .try_get_many::<String>("files")
+            .ok()
+            .flatten()
+            .and_then(|mut v| v.next())
+            .map(|given| root.join(given));
+        if let Some(file) = first.or_else(|| target.default.as_ref().map(|(f, _)| f.clone())) {
+            saver
+                .hold(&file, &slopvac_fs::display_under_root(&file, &root))
+                .map_err(|e| terms_error(&e, upgrade))?;
+        }
+    }
     let result = {
         let expand = |path: &str| walk.expand(path);
         let source = slopvac_terms::cli::SuggestSource::new(
@@ -338,7 +362,11 @@ fn terms_project(
     } else {
         IoMessage::usage(&IoMessage::TermsFilesListed {
             config: shown(&file),
-            files: read.iter().map(|p| shown(p)).collect::<Vec<_>>().join(", "),
+            files: read
+                .iter()
+                .map(|p| crate::lint_terms::url_label(p).unwrap_or_else(|| shown(p)))
+                .collect::<Vec<_>>()
+                .join(", "),
         })
     };
     let project = slopvac_terms::cli::Project::new(m, (read, true), Err(refusal))?;

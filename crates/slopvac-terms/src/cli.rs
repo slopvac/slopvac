@@ -220,8 +220,31 @@ impl Project {
 }
 
 /// The name of `path` in messages: relative to `cwd`, the project root, or `<external>/<name>`.
+/// A URL that a config named as a terms file shows as `<scheme>://<host>/...`, so no user-info,
+/// path, query or fragment of it reaches a message.
 fn label(cwd: &Path, path: &Path) -> String {
-    slopvac_fs::display_under_root(path, cwd)
+    url_label(path).unwrap_or_else(|| slopvac_fs::display_under_root(path, cwd))
+}
+
+/// `path` as `<scheme>://<host>/...` when it holds a `<scheme>://`, else `None`. The host is
+/// what follows the last `@` of the authority; an `@` after a `?` or `#` there leaves no host,
+/// since the user-info may hold them.
+fn url_label(path: &Path) -> Option<String> {
+    let raw = path.to_string_lossy();
+    let at = raw.find("://")?;
+    let start = raw[..at]
+        .rfind(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+        .map_or(0, |i| i + 1);
+    let scheme = &raw[start..at];
+    let rest = &raw[at + 3..];
+    let authority = &rest[..rest.find('/').unwrap_or(rest.len())];
+    let host = match authority.rsplit_once('@') {
+        Some((user, _)) if user.contains(['?', '#']) => "",
+        Some((_, host)) => host,
+        None => authority,
+    };
+    let host = &host[..host.find(['?', '#']).unwrap_or(host.len())];
+    Some(format!("{scheme}://{host}/..."))
 }
 
 /// Read a file named on the command line, labelled relative to `cwd` in errors.
@@ -238,7 +261,10 @@ fn load_project(
 ) -> Result<Vec<TermEntry>, TermsError> {
     let mut out = Vec::new();
     for p in paths {
-        if must_exist || p.exists() {
+        // Only a missing default file is skipped: a directory on the way that denies access
+        // fails the read, as it fails `lint`.
+        let missing = std::fs::metadata(p).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        if must_exist || !missing {
             out.extend(TermsFile::load_labeled(p, &label(cwd, p))?.terms);
         }
     }
@@ -734,5 +760,23 @@ pub fn run_in_project(
         "import" => cmd_import(m, cwd, &paths, saver, out),
         "suggest" => cmd_suggest(m, cwd, read, saver, out, source),
         _ => Ok(2),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::url_label;
+    use std::path::Path;
+
+    /// A URL named as a terms file keeps only its scheme and host, and a path keeps no label.
+    #[rstest::rstest]
+    #[case::plain("/p/https://host/SECRET?q=SECRET#SECRET", Some("https://host/..."))]
+    #[case::user_info("/p/https://SECRET:SECRET@host:8/x", Some("https://host:8/..."))]
+    #[case::query_at("/p/https://host?SECRET@x/y", Some("https:///..."))]
+    #[case::hash_in_user("/p/https://u:SE#CRET@host/y", Some("https:///..."))]
+    #[case::bare("https://host", Some("https://host/..."))]
+    #[case::path("/p/.slopvac/terms.toml", None)]
+    fn a_url_label_keeps_no_secret(#[case] given: &str, #[case] want: Option<&str>) {
+        assert_eq!(url_label(Path::new(given)).as_deref(), want);
     }
 }
