@@ -442,7 +442,7 @@ sv_run "after initialized" o.out LSP init initialized "raw=Content-Length: $CL\r
   Evidence: <PR/spec/commit refs> · by: <author>
 -->
 - **Δ2** 2026-12-22 · +S12, +S13 · behavior-change
-  The language server loads a listed data plugin only when it is trusted, and shows `plugin-untrusted` on the config and `lsp-lint-incomplete` on each open document otherwise. It runs no code hook, drops `[hooks]` routes and says so once per workspace with `hooks-not-in-lsp`.
+  The language server loads a listed data plugin only when it is trusted, and shows `plugin-untrusted` on the config and `lsp-lint-incomplete` on each open document otherwise. It runs no code hook, drops `[hooks]` routes and says so once for each config that names them with `hooks-not-in-lsp`.
   Evidence: PR #1608, `docs/contract/policies.md` (`hooks-not-in-lsp`), `docs/contract/plugins.md` section 8 · by: coder agent (intent-gated)
 - **Δ3** 2026-12-23 · S16, +S19 · behavior-change
   A document over the 64 MiB cap gets `document-too-large` and the session goes on, for `didOpen` and a full-text `didChange`. A `didChange` event with a `range` is refused with `lsp-change-ranged`.

@@ -277,6 +277,31 @@ fn a_config_that_names_hooks_loads_and_shows_that_hooks_are_cli_only() -> TestRe
         nested_codes.iter().any(|c| c == LEXICON),
         "{nested_codes:?}"
     );
+    // A reload builds the nested config again, and the notice is not shown a second time.
+    session.notify(
+        "textDocument/didSave",
+        &json!({"textDocument": {"uri": uri_of(&root, "sub/slopvac.toml")}}),
+    )?;
+    let again = std::cell::Cell::new(0_usize);
+    let relinted = std::cell::RefCell::new(std::collections::BTreeSet::new());
+    let docs = [uri_of(&root, "top.md"), uri_of(&root, "sub/a.md")];
+    session.wait_for(|m| {
+        if m["method"] == "window/showMessage" {
+            again.set(again.get() + 1);
+        }
+        if m["method"] == "textDocument/publishDiagnostics"
+            && let Some(uri) = m["params"]["uri"].as_str()
+            && docs.iter().any(|d| d == uri)
+        {
+            relinted.borrow_mut().insert(uri.to_owned());
+        }
+        relinted.borrow().len() == docs.len()
+    })?;
+    assert_eq!(
+        again.get(),
+        0,
+        "the hooks notice shows once for each config"
+    );
     session.finish()?;
     Ok(())
 }
@@ -578,6 +603,7 @@ fn a_nested_config_that_breaks_stops_only_its_documents_and_a_fix_restores_them(
     let fixed = after_reload(&session, &root, &files)?;
     assert!(fixed["sub/slopvac.toml"].is_empty(), "{fixed:?}");
     assert!(fixed["sub/a.md"].iter().any(|c| c == LEXICON), "{fixed:?}");
+    assert!(fixed["top.md"].iter().any(|c| c == LEXICON), "{fixed:?}");
     session.finish()?;
     Ok(())
 }

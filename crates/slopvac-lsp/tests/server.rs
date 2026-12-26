@@ -2486,6 +2486,75 @@ fn a_warning_found_while_linting_reaches_the_client_once() {
     client.finish().unwrap();
 }
 
+/// A linter whose config fails while a document is linted: the first drain of its failures
+/// takes the failure, reports that on `drained` and waits for `release` before it hands it
+/// over. A reload loads the config, repaired, with no failure.
+struct DrainsBeforeReload {
+    failure: Mutex<Option<ConfigFailure>>,
+    drained: crossbeam_channel::Sender<()>,
+    release: crossbeam_channel::Receiver<()>,
+}
+
+impl Linter for DrainsBeforeReload {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
+        Reloaded::default()
+    }
+
+    fn take_failures(&self) -> Vec<ConfigFailure> {
+        let Some(failure) = self.failure.lock().unwrap().take() else {
+            return Vec::new();
+        };
+        self.drained.send(()).unwrap();
+        self.release.recv_timeout(WAIT).unwrap();
+        vec![failure]
+    }
+}
+
+/// A config failure that the worker took before a reload repaired the config is not shown
+/// after that reload: the repaired config does not read as broken.
+#[test]
+fn a_config_failure_taken_before_a_good_reload_is_not_shown_after_it() {
+    let (drained_tx, drained) = crossbeam_channel::unbounded();
+    let (release, release_rx) = crossbeam_channel::unbounded();
+    let linter = DrainsBeforeReload {
+        failure: Mutex::new(Some(ConfigFailure::new(
+            "config-invalid",
+            "bad value for `profile`",
+            "/work/sub/slopvac.toml",
+        ))),
+        drained: drained_tx,
+        release: release_rx,
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open_at(URI, "Plain.\n");
+    assert_eq!(client.diagnostics()["uri"], URI);
+    // The worker holds the failure. The config is repaired and the reload finishes.
+    drained.recv_timeout(WAIT).unwrap();
+    save(&client, CONFIG_URI);
+    client.barrier();
+    release.send(()).unwrap();
+    // The reload lints the document again, after the worker handled the failure.
+    let mut uris = Vec::new();
+    loop {
+        let uri = client.diagnostics()["uri"].as_str().unwrap().to_owned();
+        let done = uri == URI;
+        uris.push(uri);
+        if done {
+            break;
+        }
+    }
+    assert_eq!(uris, [URI]);
+    client.finish().unwrap();
+}
+
 /// Counts the lints it is asked for, and reports the path of the last one.
 struct Counting {
     calls: AtomicUsize,

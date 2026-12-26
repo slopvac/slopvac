@@ -27,6 +27,10 @@ use support::lsp::Server;
 const WORD: &str = "zorbleflux";
 /// The document: [`WORD`] sits on line 3 (zero-based line 2), at columns 3 to 12.
 const DOC: &str = "# Title\n\nA zorbleflux here.\n";
+/// [`DOC`] with a sentence that a core rule, [`CORE_HIT`], reports under every config: a
+/// document that was linted has that finding, whatever plugins its config lists.
+const CORE_DOC: &str = "# Title\n\nA zorbleflux here.\n\nWe leverage a robust, seamless solution to delve into the data.\n";
+const CORE_HIT: &str = "core:prose-inflation.slop-lexicon";
 const WAIT: Duration = Duration::from_secs(30);
 const CONFIG: &str =
     "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"dist/acme.tar.gz\"\n";
@@ -562,6 +566,54 @@ fn removing_the_pin_while_the_server_runs_refuses_the_entry_on_the_next_reload()
     session.finish();
 }
 
+/// With the per-user state directory behind a link, a change that the client reports under the
+/// real path of the trust record reloads too: removing the pin refuses the entry, and the
+/// open document reads as not linted, with no config saved.
+#[test]
+fn a_trust_record_change_under_its_real_path_reloads() {
+    let sandbox = Sandbox::new();
+    let real = sandbox.base.join("real-state");
+    fs::create_dir_all(&real).unwrap();
+    fs::create_dir_all(sandbox.home()).unwrap();
+    std::os::unix::fs::symlink(&real, sandbox.home().join("state")).unwrap();
+    install_rulepack(&sandbox);
+    let mut session = Session::start(&sandbox);
+    let doc = sandbox.uri("doc.md");
+    session.open(&doc, DOC);
+    let before = session.diagnostics(&doc);
+    assert!(codes(&before).contains(&"rulepack:c.hit"), "{before:?}");
+
+    remove_pins(&sandbox);
+    let trust = real.join("slopvac/trust.json");
+    assert!(trust.is_file(), "the record is under the real path");
+    session.notify(
+        "workspace/didChangeWatchedFiles",
+        &json!({"changes": [{"uri": format!("file://{}", trust.display()), "type": 2}]}),
+    );
+    // A document opened after the change is linted after the reload, so every publication
+    // of the reload comes before its own.
+    let second = sandbox.uri("second.md");
+    session.open(&second, DOC);
+    let published = session.published_until(&second);
+
+    let on_doc: Vec<&Vec<Value>> = published
+        .iter()
+        .filter(|(uri, _)| *uri == doc)
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(
+        on_doc.iter().map(|d| codes(d)).collect::<Vec<_>>(),
+        [["lsp-lint-incomplete"]],
+        "{published:?}"
+    );
+    assert_eq!(
+        uris_with(&published, "signature-invalid"),
+        [sandbox.uri("slopvac.toml")],
+        "{published:?}"
+    );
+    session.finish();
+}
+
 /// Publish data plugin `rulepack`, signed with the primary key for namespace `acme`, into the
 /// sandbox's store, pin that key, sync, list the plugin in the config and write `doc.md`. Its
 /// rule `rulepack:c.hit` matches [`WORD`].
@@ -644,17 +696,18 @@ fn two_documents_under_two_configs_get_the_rules_of_each_config() {
     let other = sandbox.base.join("other");
     fs::create_dir_all(&other).unwrap();
     fs::write(other.join("slopvac.toml"), "schema_version = 3\n").unwrap();
-    fs::write(other.join("doc.md"), DOC).unwrap();
+    fs::write(other.join("doc.md"), CORE_DOC).unwrap();
 
     let mut session = Session::start_in(&sandbox, &sandbox.base);
     let doc = sandbox.uri("doc.md");
     let other_doc = format!("file://{}", other.join("doc.md").display());
-    session.open(&doc, DOC);
+    session.open(&doc, CORE_DOC);
     let listed = session.diagnostics(&doc);
-    session.open(&other_doc, DOC);
+    session.open(&other_doc, CORE_DOC);
     let unlisted = session.diagnostics(&other_doc);
     assert!(codes(&listed).contains(&"acme:c.hit"), "{listed:?}");
     assert!(!codes(&unlisted).contains(&"acme:c.hit"), "{unlisted:?}");
+    assert!(codes(&unlisted).contains(&CORE_HIT), "{unlisted:?}");
 
     sandbox.write("slopvac.toml", "schema_version = 3\n");
     session.notify(
@@ -664,6 +717,14 @@ fn two_documents_under_two_configs_get_the_rules_of_each_config() {
     let published = session.published_until(&doc);
     let (_, after) = published.last().unwrap();
     assert!(!codes(after).contains(&"acme:c.hit"), "{published:?}");
+    assert!(codes(after).contains(&CORE_HIT), "{published:?}");
+    // A save of the other config's sibling leaves the other document as it was: a reload
+    // lints it again, with the findings it had.
+    let sibling = published
+        .iter()
+        .find(|(uri, _)| *uri == other_doc)
+        .map_or_else(|| session.diagnostics(&other_doc), |(_, d)| d.clone());
+    assert_eq!(codes(&sibling), codes(&unlisted), "{sibling:?}");
     session.finish();
 }
 
@@ -676,7 +737,7 @@ fn a_nested_config_takes_its_own_plugin_set_not_the_project_config_one() {
     sandbox.install_acme();
     fs::create_dir_all(sandbox.project().join("sub")).unwrap();
     sandbox.write("sub/slopvac.toml", "schema_version = 3\n");
-    sandbox.write("sub/doc.md", DOC);
+    sandbox.write("sub/doc.md", CORE_DOC);
     let out = sandbox
         .command()
         .args(["lint", "--format", "json", "sub/doc.md"])
@@ -690,17 +751,19 @@ fn a_nested_config_takes_its_own_plugin_set_not_the_project_config_one() {
         .filter_map(|f| f["rule_id"].as_str())
         .collect();
     assert!(!lint_rules.contains(&"acme:c.hit"), "{report}");
+    assert!(lint_rules.contains(&CORE_HIT), "{report}");
 
     let mut session = Session::start(&sandbox);
     let top = sandbox.uri("doc.md");
     let nested = sandbox.uri("sub/doc.md");
     session.open(&top, DOC);
     let on_top = session.diagnostics(&top);
-    session.open(&nested, DOC);
+    session.open(&nested, CORE_DOC);
     let on_nested = session.diagnostics(&nested);
 
     assert!(codes(&on_top).contains(&"acme:c.hit"), "{on_top:?}");
     assert!(!codes(&on_nested).contains(&"acme:c.hit"), "{on_nested:?}");
+    assert!(codes(&on_nested).contains(&CORE_HIT), "{on_nested:?}");
     session.finish();
 }
 

@@ -10,7 +10,8 @@
 //! The rules of a document are the ones its nearest config gives it in a lint run (config.md,
 //! section 1.3.5): the core rules, the term-casing rules and the rules of the synced plugins
 //! that config lists, loaded through the lock under the config's root. The folder the server
-//! runs in chooses none of them. Each config has one catalogue, built when a document first
+//! runs in chooses none of them for a document, though the server loads the catalogue of its
+//! config at startup, so a config there that fails shows at once. Each config has one catalogue, built when a document first
 //! needs it and shared by every document under that config. Every catalogue shares the
 //! built-in rules of one core catalogue.
 //!
@@ -29,7 +30,9 @@
 //! Every reload counts an epoch. Work that began under an earlier epoch (a config read, a
 //! catalogue or an engine build) may finish after a reload, and its result must not enter the
 //! caches of the new one, so each insert names the epoch it began under and is dropped when
-//! that is no longer current.
+//! that is no longer current. An engine or a probe also names the catalogue it was built
+//! from, and is dropped when the cache no longer holds that very catalogue: one that was
+//! evicted while the engine was built must not leave the engine to its successor.
 //!
 //! The caches hold at most [`MAX_CATALOGS`] catalogues, [`MAX_CONFIGS`] directories and
 //! [`MAX_ENGINES`] engines. A full cache drops its least recently used entry before a new key
@@ -198,6 +201,18 @@ impl Ready {
         }
     }
 
+    /// Whether `scope` names the catalogue the cache holds now for its config, the very
+    /// instance: an engine or a probe built from a catalogue that was dropped while it was
+    /// built must not outlive it, or the next catalogue of that config would take it.
+    fn holds(&self, scope: &Scope) -> bool {
+        Arc::ptr_eq(&scope.catalog, &self.core)
+            || self
+                .catalogs
+                .get(&scope.key)
+                .and_then(|built| built.catalog.as_ref().ok())
+                .is_some_and(|catalog| Arc::ptr_eq(catalog, &scope.catalog))
+    }
+
     /// Drop the catalogue of each config in `keys`, with every engine and probe built from
     /// it.
     fn forget(&mut self, keys: &BTreeSet<ConfigKey>) {
@@ -210,8 +225,14 @@ impl Ready {
     /// catalogue that failed, and every directory's config. `trust` is the trust record.
     /// With no file named, nothing built is kept but the core catalogue.
     fn reset(&mut self, changed: &[PathBuf], trust: Option<&Path>) {
+        // The hooks notice shows once for each config in the whole session, so its history
+        // outlives the reload; every other warning shows again.
+        let hooks = hooks_notice_code();
+        let mut notified = std::mem::take(&mut self.notified);
+        notified.retain(|(code, _)| Some(code) == hooks.as_ref());
         if changed.is_empty() {
             *self = Self::new(Arc::clone(&self.core));
+            self.notified = notified;
             return;
         }
         let mut names = BTreeSet::new();
@@ -220,7 +241,8 @@ impl Ready {
             .into_iter()
             .map(|name| slopvac_fs::lexical_normalize(&name))
             .collect();
-        let trust_changed = trust.is_some_and(|trust| names.contains(trust));
+        let trust_changed =
+            trust.is_some_and(|trust| names_of(trust).iter().any(|n| names.contains(n)));
         let stale: BTreeSet<ConfigKey> = self
             .catalogs
             .iter()
@@ -233,7 +255,7 @@ impl Ready {
             .collect();
         self.forget(&stale);
         self.configs = Bounded::new(MAX_CONFIGS);
-        self.notified.clear();
+        self.notified = notified;
         self.pending.clear();
         self.failures.clear();
     }
@@ -264,6 +286,8 @@ enum Stage {
     ConfigRead,
     /// An engine was built and is not in the cache yet.
     EngineBuilt,
+    /// A probe engine was built and is not in the cache yet.
+    ProbeBuilt,
 }
 
 #[cfg(test)]
@@ -397,6 +421,22 @@ fn watch_all(watched: &mut BTreeSet<PathBuf>, files: &[PathBuf]) {
     }
 }
 
+/// The names of `file`: the one given, the file a link there points to, and the file of that
+/// name in the directory the parent's links lead to, so a record under a linked state
+/// directory is known by its real path too, also before it exists.
+fn names_of(file: &Path) -> BTreeSet<PathBuf> {
+    let mut names = BTreeSet::from([file.to_path_buf()]);
+    if let Ok(real) = std::fs::canonicalize(file) {
+        names.insert(real);
+    }
+    if let (Some(parent), Some(name)) = (file.parent(), file.file_name())
+        && let Ok(real) = std::fs::canonicalize(parent)
+    {
+        names.insert(real.join(name));
+    }
+    names
+}
+
 fn notice_key(notice: &Notice) -> (String, String) {
     (notice.code.to_string(), notice.message.as_str().to_owned())
 }
@@ -404,17 +444,30 @@ fn notice_key(notice: &Notice) -> (String, String) {
 /// The notice that `config` names `[hooks]`, which the language server does not run, keyed to
 /// show once for each config.
 fn hooks_notice(config: &LoadedConfig) -> Option<Keyed> {
-    let message = slopvac_model::NoticeMessage::try_from_catalog(
-        &crate::rule_catalog::messages::RuleCatalogNotice::HooksNotInLsp,
-    )
-    .ok()?;
-    let notice = Notice::from_catalog(slopvac_model::NoticeLevel::Info, message);
+    let notice = hooks_notice_text()?;
     let (code, message) = notice_key(&notice);
     let key = (
         code,
         format!("{message}\u{0}{}", config_file(config).display()),
     );
     Some((key, notice))
+}
+
+/// The code of the hooks notice, the part of its key that marks it.
+fn hooks_notice_code() -> Option<String> {
+    hooks_notice_text().map(|notice| notice_key(&notice).0)
+}
+
+/// The notice that a config names `[hooks]`.
+fn hooks_notice_text() -> Option<Notice> {
+    let message = slopvac_model::NoticeMessage::try_from_catalog(
+        &crate::rule_catalog::messages::RuleCatalogNotice::HooksNotInLsp,
+    )
+    .ok()?;
+    Some(Notice::from_catalog(
+        slopvac_model::NoticeLevel::Info,
+        message,
+    ))
 }
 
 impl Project {
@@ -491,8 +544,12 @@ impl Project {
         let mut loaded = self.loaded();
         match &mut loaded.state {
             State::Ready(ready) => {
-                // Every catalogue this load built reported its failure there.
-                failures.append(&mut ready.failures);
+                // A lint under this epoch may have built a catalogue that failed too.
+                for failure in ready.failures.drain(..) {
+                    if !failures.contains(&failure) {
+                        failures.push(failure);
+                    }
+                }
                 (std::mem::take(&mut ready.pending), failures)
             }
             State::Failed(_) => (Vec::new(), failures),
@@ -517,7 +574,12 @@ impl Project {
             (State::Failed(_), Some(Err(error))) => State::Failed(error.message),
             (State::Failed(why), None) => State::Failed(why),
         };
-        let mut dependencies: BTreeSet<PathBuf> = self.trust.iter().cloned().collect();
+        // A client can name the trust record by the real path of a linked state directory.
+        let mut dependencies: BTreeSet<PathBuf> = self
+            .trust
+            .iter()
+            .flat_map(|trust| names_of(trust))
+            .collect();
         if let State::Ready(ready) = &loaded.state {
             for (_, built) in ready.catalogs.iter() {
                 dependencies.extend(built.watched.iter().cloned());
@@ -540,9 +602,16 @@ impl Project {
             }
         };
         self.remember(epoch, dir, Ok(found.as_ref()));
-        // A catalogue that fails reports its failure through the state.
-        let _ = self.catalog(epoch, found.as_deref());
-        Ok(())
+        // The failure is returned here as well as queued for the server, so a drain of the
+        // queue while the reload runs cannot take it from the reload.
+        match self.catalog(epoch, found.as_deref()) {
+            Ok((_, built)) => match &built.catalog {
+                Ok(_) => Ok(()),
+                Err(failure) => Err(failure.shown()),
+            },
+            // The built-in rules did not load, which the state reports.
+            Err(_) => Ok(()),
+        }
     }
 
     /// Keep what reading the config of `dir` found, unless a reload ran since `epoch`: the
@@ -910,8 +979,12 @@ impl Project {
             crate::rule_catalog::engine(catalog.context(), catalog.shared_sets(), settings).ok()?;
         let built = self.rooted(built, roots.to_vec());
         let probe = Arc::new(EngineLinter::from_engine(built, HashMap::new()));
+        #[cfg(test)]
+        self.paused_at(Stage::ProbeBuilt);
         let mut loaded = self.current(epoch)?;
-        if let State::Ready(ready) = &mut loaded.state {
+        if let State::Ready(ready) = &mut loaded.state
+            && ready.holds(scope)
+        {
             ready.probes.insert(key, Arc::clone(&probe));
         }
         Some(probe)
@@ -1024,7 +1097,9 @@ impl Project {
         if let Some(existing) = ready.engines.get(&key) {
             return Ok(Arc::clone(existing));
         }
-        ready.engines.insert(key, Arc::clone(&engine));
+        if ready.holds(scope) {
+            ready.engines.insert(key, Arc::clone(&engine));
+        }
         Ok(engine)
     }
 }
@@ -1614,12 +1689,14 @@ mod tests {
             .expect("a catalogue");
     }
 
-    /// Documents under more configs than the bound leave [`MAX_CATALOGS`] catalogues. A new
+    /// Documents under more configs than the bound leave eight catalogues. A new
     /// config evicts the catalogue whose last use is the oldest, with its engines and probes:
     /// a catalogue used again survives configs that came after it.
     #[test]
     fn the_catalogue_cache_never_grows_past_its_bound() {
-        let dirs: Vec<String> = (0..MAX_CATALOGS + 2).map(|n| format!("d{n}")).collect();
+        // The bound the contract states (config.md, section 1.3.5), not the constant.
+        const BOUND: usize = 8;
+        let dirs: Vec<String> = (0..BOUND + 2).map(|n| format!("d{n}")).collect();
         let names: Vec<&str> = dirs.iter().map(String::as_str).collect();
         let (_dir, root, server) = configs_project(&names);
         let project = &server.linter.project;
@@ -1628,17 +1705,17 @@ mod tests {
         for name in &names[..2] {
             lexicon_found(&server.linter, &root.join(name).join("a.md"));
         }
-        for name in &names[2..MAX_CATALOGS] {
+        for name in &names[2..BOUND] {
             touch_catalogue(project, &root, name);
         }
-        assert_eq!(cached_configs(project).0.len(), MAX_CATALOGS);
+        assert_eq!(cached_configs(project).0.len(), BOUND);
         // `d0` is used again, so `d1` and then `d2` are the oldest when the last two arrive.
         touch_catalogue(project, &root, names[0]);
-        for name in &names[MAX_CATALOGS..] {
+        for name in &names[BOUND..] {
             touch_catalogue(project, &root, name);
         }
         let (catalogs, engines, probes) = cached_configs(project);
-        assert_eq!(catalogs.len(), MAX_CATALOGS);
+        assert_eq!(catalogs.len(), BOUND);
         let d0 = config_key(&root, "d0");
         assert!(catalogs.contains(&d0), "{catalogs:?}");
         assert!(engines.contains(&d0) && probes.contains(&d0), "{engines:?}");
@@ -1648,6 +1725,64 @@ mod tests {
                 "{catalogs:?}"
             );
         }
+        assert!(engines.is_subset(&catalogs), "{engines:?}");
+        assert!(probes.is_subset(&catalogs), "{probes:?}");
+    }
+
+    const HISTORY: &str = "core:docs-discipline.history-internal-reference";
+    const HISTORY_TEXT: &str = "The retry loop landed in commit 3f9a2c1 after the outage.\n";
+
+    /// A config whose `[[genres]]` block gives every file `genre`.
+    fn genre_config(genre: &str) -> String {
+        format!("schema_version = 3\n\n[[genres]]\nfiles = [\"**\"]\ngenre = \"{genre}\"\n")
+    }
+
+    /// A probe built while its catalogue was dropped does not outlive it: the next catalogue
+    /// of the config, after an edit of its genres that leaves the lock as it was, chooses the
+    /// genre from the edited config. The assigned `change-comms` turns the history rule off,
+    /// and the genre the buffer's signals choose keeps it on.
+    #[test]
+    fn a_probe_built_from_a_dropped_catalogue_is_not_reused_by_the_next_one() {
+        let others: Vec<String> = (0..8).map(|n| format!("d{n}")).collect();
+        let mut dirs: Vec<&str> = others.iter().map(String::as_str).collect();
+        dirs.push("a");
+        let (_dir, root, server) = configs_project(&dirs);
+        let config = root.join("a/slopvac.toml");
+        std::fs::write(&config, genre_config("change-comms")).expect("config");
+        let linter = &server.linter;
+        let project = Arc::clone(&linter.project);
+        let document = root.join("a/doc.md").display().to_string();
+        let history = |linted: Linted| {
+            linted
+                .findings
+                .iter()
+                .any(|f| f.rule_id().to_string() == HISTORY)
+        };
+        let (reached, proceed) = pause_at(&project, Stage::ProbeBuilt);
+        std::thread::scope(|scope| {
+            let early = scope.spawn(|| linter.lint(&document, HISTORY_TEXT).expect("linted"));
+            reached.recv_timeout(WAIT).unwrap();
+            // Eight other configs drop the catalogue of `a` while its probe is being built.
+            for other in &others {
+                touch_catalogue(&project, &root, other);
+            }
+            assert!(
+                !cached_configs(&project).0.contains(&config_key(&root, "a")),
+                "the catalogue of `a` is dropped"
+            );
+            proceed.send(()).unwrap();
+            assert!(!history(early.join().unwrap()), "`change-comms` holds");
+        });
+        *project.pause.lock().unwrap() = None;
+        // The edit takes the assignment out, so the genre comes from the buffer's signals.
+        std::fs::write(&config, "schema_version = 3\n").expect("config");
+        linter.reload(
+            std::slice::from_ref(&config),
+            std::slice::from_ref(&document),
+        );
+        let linted = linter.lint(&document, HISTORY_TEXT).expect("linted");
+        assert!(history(linted), "the edited genre applies");
+        let (catalogs, engines, probes) = cached_configs(&project);
         assert!(engines.is_subset(&catalogs), "{engines:?}");
         assert!(probes.is_subset(&catalogs), "{probes:?}");
     }

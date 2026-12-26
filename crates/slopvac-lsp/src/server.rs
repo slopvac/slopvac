@@ -198,7 +198,7 @@ impl Server {
         for notice in &self.startup {
             show_warning(&queue_tx, notice);
         }
-        show_config_failures(&shared, &self.startup_failures, true, &queue_tx);
+        show_config_failures(&shared, &self.startup_failures, Shown::Replace, &queue_tx);
         sync_watch(&shared, &queue_tx);
         let result = main_loop(&shared, connection, &jobs_tx, &queue_tx);
         drop(jobs_tx);
@@ -531,7 +531,7 @@ fn reload(shared: &Shared, changed: &[PathBuf], jobs: &Sender<String>, out: &Sen
     for notice in &reloaded.notices {
         show_warning(out, notice);
     }
-    show_config_failures(shared, &reloaded.failures, true, out);
+    show_config_failures(shared, &reloaded.failures, Shown::Replace, out);
     sync_watch(shared, out);
     for uri in open {
         let _ = jobs.send(uri);
@@ -559,19 +559,35 @@ fn show_warning(out: &Sender<Message>, notice: &Notice) {
     );
 }
 
-/// Publish each config failure on the file that failed, the first one for each file. With
-/// `replace`, the failures are all there are: a file that showed one before and has none now
-/// is cleared. Without it, they join the ones shown.
+/// How config failures relate to the ones shown.
+#[derive(Clone, Copy)]
+enum Shown {
+    /// They are all there are: a file that showed one before and has none now is cleared.
+    Replace,
+    /// They join the ones shown, if no reload began since the epoch they were taken under.
+    /// A reload replaces every failure, so one taken before it is stale.
+    Join(u64),
+}
+
+/// Publish each config failure on the file that failed, the first one for each file, as
+/// `how` says. The check of the epoch and the publication are one step under the lock of the
+/// failures shown, which a reload takes to replace them after its epoch began, so a stale
+/// failure never follows the reload's.
 fn show_config_failures(
     shared: &Shared,
     failures: &[ConfigFailure],
-    replace: bool,
+    how: Shown,
     out: &Sender<Message>,
 ) {
     let mut shown = shared
         .config_shown
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    if let Shown::Join(epoch) = how
+        && !shared.settled(epoch)
+    {
+        return;
+    }
     let mut now = BTreeSet::new();
     for failure in failures {
         let uri = file_uri(&failure.path);
@@ -593,7 +609,7 @@ fn show_config_failures(
             }],
         );
     }
-    if replace {
+    if matches!(how, Shown::Replace) {
         for old in shown.iter().filter(|old| !now.contains(*old)) {
             publish(out, old, None, Vec::new());
         }
@@ -679,9 +695,13 @@ fn show_found(shared: &Shared, out: &Sender<Message>) {
     for notice in shared.linter.take_notices() {
         show_warning(out, &notice);
     }
-    let failures = shared.linter.take_failures();
-    if !failures.is_empty() {
-        show_config_failures(shared, &failures, false, out);
+    // While a reload runs, its own result carries the failures, so none is taken here.
+    let epoch = shared.epoch();
+    if epoch.is_multiple_of(2) {
+        let failures = shared.linter.take_failures();
+        if !failures.is_empty() {
+            show_config_failures(shared, &failures, Shown::Join(epoch), out);
+        }
     }
     sync_watch(shared, out);
 }
