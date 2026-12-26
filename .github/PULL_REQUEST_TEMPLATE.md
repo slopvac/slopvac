@@ -20,7 +20,7 @@ Flag: none
 | `cargo test --doc --workspace` | |
 | `prek run --all-files` | |
 | Tests: `mise exec -- uv run pytest tests packages/slopvac-plugin/tests` | |
-| Prose gate: `cargo run -p slopvac -- lint <files>` (exit 1 fails, exit 2 is incomplete) | |
+| Prose gate: `cargo run -p slopvac --target-dir target/prose -- lint <files>` (exit 1 fails, exit 2 is incomplete) | |
 
 ## Notes for reviewers
 
