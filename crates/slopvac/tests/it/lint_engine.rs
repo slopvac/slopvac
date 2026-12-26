@@ -224,6 +224,54 @@ fn a_2x_config_lints_nothing_and_points_to_migrate() {
         .stderr(predicate::str::contains("slopvac migrate"));
 }
 
+/// A refused config is one report notice on one line: its `path` names the config, and its
+/// message holds no newline, so the text report does not print it with `\u{a}` escapes. The
+/// second diagnostic joins the first notice rather than adding one. Stderr keeps the
+/// diagnostic layout (lint-report.md).
+#[test]
+fn a_refused_config_is_one_notice_on_one_line_with_the_config_as_its_path() {
+    let (dir, _) = project(
+        "a.md",
+        CLEAN,
+        Some("schema_version = 3\nprofile = \"nope\"\nlocale = \"nope\"\n"),
+    );
+    let mut cmd = slopvac();
+    for var in stderr_mode::TERMINAL_STDERR {
+        cmd.env_remove(var);
+    }
+    let out = cmd
+        .current_dir(dir.path())
+        .args(["lint", "--format", "json", "a.md"])
+        .output()
+        .expect("run");
+    assert_eq!(out.status.code(), Some(2));
+    // Stderr keeps the diagnostic layout, each pointer and help on a line of its own.
+    assert_eq!(
+        String::from_utf8_lossy(&out.stderr),
+        "error[config-invalid-value]: `nope` is not an accepted value\n \
+         --> slopvac.toml:2:11\n\
+         help: use one of `strict`, `normal`, `relaxed`\n\
+         error[config-invalid-value]: `nope` is not an accepted value\n \
+         --> slopvac.toml:3:10\n\
+         help: use one of `en-US`, `en-GB`, `und`\n"
+    );
+    let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    let notices = report["notices"].as_array().expect("notices");
+    assert_eq!(notices.len(), 1, "{report}");
+    let notice = &notices[0];
+    assert_eq!(notice["code"], "config-invalid-value", "{report}");
+    assert_eq!(notice["path"], "slopvac.toml", "{report}");
+    let message = notice["message"].as_str().expect("a message");
+    assert_eq!(
+        message,
+        "`nope` is not an accepted value --> slopvac.toml:2:11; \
+         help: use one of `strict`, `normal`, `relaxed`; \
+         error[config-invalid-value]: `nope` is not an accepted value --> slopvac.toml:3:10; \
+         help: use one of `en-US`, `en-GB`, `und`",
+        "{report}"
+    );
+}
+
 /// One dead-opener warning (`It is important to note`) in a document long enough for the
 /// density gate to apply (60 words or more). By default it passes: score 90 or more, density
 /// under the budget.

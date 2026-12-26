@@ -344,6 +344,43 @@ fn a_bad_directive_stops_the_comparison_as_it_stops_a_lint() -> Result<(), Box<d
     Ok(())
 }
 
+/// A config that the comparison refuses keeps the layout of its stderr diagnostics in the
+/// migrate error, each pointer and help after a line break that migrate escapes once, and not
+/// the `; ` joins of a report notice.
+#[test]
+fn a_refused_nested_config_stops_the_comparison_with_its_diagnostics_on_their_own_lines()
+-> std::io::Result<()> {
+    let dir = project("schema_version = 2\nprofile = \"normal\"\n", "Plain.\n")?;
+    fs::create_dir(dir.path().join("sub"))?;
+    fs::write(
+        dir.path().join("sub/slopvac.toml"),
+        "schema_version = 3\nprofile = \"nope\"\nlocale = \"nope\"\n",
+    )?;
+    fs::write(dir.path().join("sub/doc.md"), "Plain.\n")?;
+    let home = TestHome::new().expect("create the private home");
+    let mut cmd = slopvac(&home);
+    for var in crate::stderr_mode::TERMINAL_STDERR {
+        cmd = cmd.env_remove(var);
+    }
+    let assert = cmd
+        .current_dir(dir.path())
+        .args(["migrate", "."])
+        .assert()
+        .code(2);
+    let stderr = String::from_utf8_lossy(&assert.get_output().stderr).into_owned();
+    let break_ = "\\u{a}";
+    assert_eq!(
+        stderr,
+        format!(
+            "error[migrate-lint-failed]: lint: `nope` is not an accepted value{break_} \
+             --> slopvac.toml:2:11{break_}help: use one of `strict`, `normal`, `relaxed`{break_}\
+             error[config-invalid-value]: `nope` is not an accepted value{break_} \
+             --> slopvac.toml:3:10{break_}help: use one of `en-US`, `en-GB`, `und`\n"
+        ),
+    );
+    Ok(())
+}
+
 /// The restore record of a write lands under the test's own cache, so no test shares the
 /// runner's `migrate-backups` directory.
 #[test]

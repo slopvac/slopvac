@@ -13,7 +13,7 @@ use slopvac_migrate::{
 };
 use slopvac_terms::{Blocklist, TermsFile};
 
-use crate::engine::{block_errors, config_error, file_settings, probe_settings, rel_text};
+use crate::engine::{block_errors, config_error_lines, file_settings, probe_settings, rel_text};
 use crate::errors::CliError;
 use crate::lint_settings::{self, DocumentBlocks, DocumentLayers, Overrides};
 use crate::lint_terms::{self, TermInputs};
@@ -78,7 +78,8 @@ impl MigrateConfigure {
         config: Option<&str>,
         layers: &mut Layers<'_>,
     ) -> Result<LoadedConfig, Error> {
-        Self::load_config(dir, config, layers)?.map_err(|e| lint_error(config_error(&e, dir)))
+        Self::load_config(dir, config, layers)?
+            .map_err(|e| Error::Lint(config_error_lines(&e, dir)))
     }
 
     /// As [`Self::loaded`], with the loader's failure left as the config crate reports it.

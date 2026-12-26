@@ -4,8 +4,8 @@ exit: Some(2)
 g1a.md: PASS score 100.0
 g2/b.md: PASS score 100.0
 g1c.md: PASS score 100.0
-notice[config-parse]: not valid TOML: unclosed table, expected `]`\u{a} --> empty/slopvac.toml:2:7
-notice[config-parse]: not valid TOML: unclosed table, expected `]`\u{a} --> s1/slopvac.toml:2:7
+notice[config-parse]: not valid TOML: unclosed table, expected `]` --> empty/slopvac.toml:2:7
+notice[config-parse]: not valid TOML: unclosed table, expected `]` --> s1/slopvac.toml:2:7
 notice[config-unknown-key]: g1a.md:4:3: /slopvac
 notice[config-unknown-key]: g1c.md:4:3: /slopvac
 notice[config-unknown-key]: g2/b.md:4:3: /slopvac

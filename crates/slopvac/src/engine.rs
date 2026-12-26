@@ -511,14 +511,17 @@ fn redact_quoted(text: &str, root: &Path) -> String {
 /// the user's own text, paths included.
 ///
 /// `esc` escapes the untrusted parts: the message and help quote the user's own values, and
-/// the pointer holds the file's name. The layout newlines and the `error[..]` prefixes are
-/// ours and stay.
+/// the pointer holds the file's name. The layout separators and the `error[..]` prefixes are
+/// ours and stay: `layout` puts each part on its own line for stderr, or on one line for a
+/// report notice.
 fn describe_rejected(
     rejected: &slopvac_config::Rejected,
     file: &str,
     root: &Path,
     esc: &dyn Fn(&str) -> String,
+    layout: Layout,
 ) -> String {
+    let (pointer, help, next) = layout.separators();
     rejected
         .diagnostics
         .iter()
@@ -543,22 +546,47 @@ fn describe_rejected(
                 None => SeverityMessage::LocationFile { file: esc(file) },
             };
             text.push_str(&esc(&redact_quoted(&d.message, root)));
-            text.push_str("\n ");
+            text.push_str(pointer);
             text.push_str(&slopvac_messages::render(&place));
-            if let Some(help) = &d.help {
-                text.push('\n');
+            if let Some(help_text) = &d.help {
+                text.push_str(help);
                 text.push_str(&slopvac_messages::render(&SeverityMessage::Help));
                 text.push(' ');
-                text.push_str(&esc(&redact_quoted(help, root)));
+                text.push_str(&esc(&redact_quoted(help_text, root)));
             }
             text
         })
         .collect::<Vec<_>>()
-        .join("\n")
+        .join(next)
+}
+
+/// Where the parts of a refused config's description go.
+#[derive(Clone, Copy)]
+enum Layout {
+    /// Each pointer and help on a line of its own, as stderr shows a diagnostic.
+    Lines,
+    /// Everything on one line, as a report notice carries it: the notice's `path` names the
+    /// file, and a text report prints the notice on one line (lint-report.md).
+    Flat,
+}
+
+impl Layout {
+    /// The separators before the pointer, before the help and between two diagnostics.
+    fn separators(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Layout::Lines => ("\n ", "\n", "\n"),
+            Layout::Flat => (" ", "; ", "; "),
+        }
+    }
 }
 
 /// The text of a refused config, with `esc` applied to every untrusted part.
-fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) -> String {
+fn config_message(
+    err: &ConfigError,
+    root: &Path,
+    esc: &dyn Fn(&str) -> String,
+    layout: Layout,
+) -> String {
     match err {
         ConfigError::Rejected(rejected) => {
             // The label inside the error is relative to the config's own directory, which
@@ -566,7 +594,7 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
             let file = err
                 .source_file()
                 .map_or_else(|| rejected.file.clone(), |f| redact::shown_path(f, root));
-            describe_rejected(rejected, &file, root, esc)
+            describe_rejected(rejected, &file, root, esc, layout)
         }
         ConfigError::Io { path, .. } | ConfigError::TooLarge { path, .. } => {
             // The path is the label the caller gave, which may be absolute. Discovery labels
@@ -585,9 +613,19 @@ fn config_message(err: &ConfigError, root: &Path, esc: &dyn Fn(&str) -> String) 
     }
 }
 
+/// The text of a refused config as stderr lays it out, each pointer and help on a line of its
+/// own, with nothing escaped and URL credentials stripped: what `migrate` reports, which
+/// escapes it once. A report notice carries the one-line form of [`config_error`].
+pub(crate) fn config_error_lines(err: &ConfigError, root: &Path) -> String {
+    redact::strip_url_userinfo(&config_message(err, root, &str::to_owned, Layout::Lines))
+}
+
 pub(crate) fn config_error(err: &ConfigError, root: &Path) -> CliError {
-    let message = config_message(err, root, &|text| line(text));
-    let raw = config_message(err, root, &str::to_owned);
+    let message = config_message(err, root, &|text| line(text), Layout::Lines);
+    // The notice is one line: a text report prints it as `notice[<code>]: <message>`, where
+    // a newline would show as an escape. `migrate` takes its text from
+    // [`config_error_lines`] instead.
+    let raw = config_message(err, root, &str::to_owned, Layout::Flat);
     let mut error = CliError::from_text(err.code().as_str(), message).with_report_message(&raw);
     // The notice names the config file as a user can find it: relative to the root, or
     // `<external>/<name>` outside it (config.md, section 1.4.1).
@@ -740,13 +778,15 @@ impl Linter for EngineLinter {
         };
         let mut text = String::new();
         let mut inputs = Vec::new();
-        for (index, item) in items.iter().enumerate() {
+        let labels = explain_labels(&items, &request.root);
+        for (index, (item, shown)) in items.iter().zip(&labels).enumerate() {
             if reads.unreadable(index) {
                 continue;
             }
             let detected = reads.detected[index].clone();
-            explainer.explain_input(item, detected, (&mut text, &mut inputs), &mut run);
+            explainer.explain_input((item, shown), detected, (&mut text, &mut inputs), &mut run);
         }
+        excluded_lines(&run.notices, &mut text);
         let content_not_applied = not_applied_once(&sets);
         content_lines(&content_not_applied, &mut text);
         // A mapped extractor that read an input shuts down before the exit code is settled: what
@@ -770,12 +810,38 @@ struct Explainer<'a> {
     none: LoadedConfig,
 }
 
+/// How the record of each of `items` names it. A file elsewhere in the repository shows
+/// relative to `root` with `..`, as its config files do (config.md, section 1.4.1), where a lint
+/// report shows `<external>`; a file in another repository, even one nested below `root`, shows
+/// as `<external>`. Each path is classified first and the labels are then made unique, so two
+/// external files that share a name keep apart as the report keeps them.
+fn explain_labels(items: &[Item], root: &Path) -> Vec<String> {
+    let external = |label: &str| label.starts_with(slopvac_fs::EXTERNAL);
+    let mut labels: Vec<String> = items
+        .iter()
+        .map(|item| match &item.path {
+            Some(path) => {
+                let classified = redact::shown_in_repository(path, root);
+                // A label in the repository keeps the name the user gave, a symlink's own.
+                if external(&classified) || external(&item.shown) {
+                    classified
+                } else {
+                    item.shown.clone()
+                }
+            }
+            None => item.shown.clone(),
+        })
+        .collect();
+    unique_labels(&mut labels);
+    labels
+}
+
 impl Explainer<'_> {
-    /// Append the text and the record of `item`, whose genre the probe detected as
-    /// `detected`, or record in `run` why the input has none.
+    /// Append the text and the record of `item`, shown as `shown`, whose genre the probe
+    /// detected as `detected`, or record in `run` why the input has none.
     fn explain_input(
         &self,
-        item: &Item,
+        (item, shown): (&Item, &str),
         detected: Option<slopvac_model::GenreResult>,
         (text, inputs): (&mut String, &mut Vec<crate::explain_config::ExplainInput>),
         run: &mut Run,
@@ -789,8 +855,14 @@ impl Explainer<'_> {
             None => (&self.none, PathBuf::from(&item.shown)),
         };
         // The same document inputs as the lint of the file takes, and the same errors in
-        // them: a block that a lint run refuses makes the explanation incomplete.
-        let mut blocks = read_block(item);
+        // them: a block that a lint run refuses makes the explanation incomplete. The block's
+        // origins name the input as the record's heading does.
+        let mut blocks = if item.extracted.is_some() {
+            read_block(item)
+        } else {
+            let under = item.config.as_ref().map(|(config, _)| &**config);
+            read_block_under(&item.text, shown, item.kind, under)
+        };
         for e in block_errors(&item.shown, &item.text, &blocks) {
             run.incomplete.push(CliError::from_text(e.code, e.escaped));
         }
@@ -813,11 +885,11 @@ impl Explainer<'_> {
             lint_settings::explain(&resolved, catalog, self.request.run_mode.as_ref()),
             config,
         );
-        let root = redact::shown_path(&config.root, &self.request.root);
+        let root = redact::shown_in_repository(&config.root, &self.request.root);
         if !text.is_empty() {
             text.push('\n');
         }
-        text.push_str(&slopvac_sanitize::line(&item.shown));
+        text.push_str(&slopvac_sanitize::line(shown));
         text.push('\n');
         text.push_str(&slopvac_config::render_explain(
             config,
@@ -834,13 +906,7 @@ impl Explainer<'_> {
         ) {
             Ok((settings, origins)) => inputs.push(
                 crate::explain_config::ExplainInput::new(
-                    &item.shown,
-                    &root,
-                    config,
-                    &settings,
-                    &explained,
-                    &origins,
-                    catalog,
+                    shown, &root, config, &settings, &explained, &origins, catalog,
                 )
                 .with_front_matter_resolved(front_matter_resolved(
                     item.config.as_ref().map(|(c, _)| &**c),
@@ -874,6 +940,23 @@ fn content_lines(
             text.push('\n');
         }
         text.push_str(&crate::rule_catalog::content_message(data));
+        text.push('\n');
+    }
+}
+
+/// A line of the text form for each named input that an `exclude` pattern covers, with the
+/// text of its `input-excluded` notice: the input and the pattern. The input has no record.
+fn excluded_lines(notices: &[Notice], text: &mut String) {
+    let code = EngineMessage::InputExcluded {
+        shown: String::new(),
+        pattern: String::new(),
+    }
+    .code();
+    for notice in notices.iter().filter(|n| n.code.as_str() == code) {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(&slopvac_sanitize::line(notice.message.as_str()));
         text.push('\n');
     }
 }
@@ -1380,13 +1463,22 @@ fn collect(
 /// map that column-aware formats read. Every name in use is reserved first, so a number added
 /// to one file's name never lands on another file's own name.
 fn unique_identities(items: &mut [Item]) {
-    let mut taken: HashSet<String> = items.iter().map(|i| i.shown.clone()).collect();
+    let mut labels: Vec<String> = items.iter().map(|i| i.shown.clone()).collect();
+    unique_labels(&mut labels);
+    for (item, label) in items.iter_mut().zip(labels) {
+        item.shown = label;
+    }
+}
+
+/// `labels` with each one after its first use renamed, as [`unique_identities`] renames them.
+fn unique_labels(labels: &mut [String]) {
+    let mut taken: HashSet<String> = labels.iter().cloned().collect();
     let mut first_seen: HashSet<String> = HashSet::new();
-    for item in items {
-        if first_seen.insert(item.shown.clone()) {
+    for label in labels {
+        if first_seen.insert(label.clone()) {
             continue;
         }
-        let original = item.shown.clone();
+        let original = label.clone();
         let mut n = 2;
         let renamed = loop {
             let candidate = match original.strip_prefix("<external>/") {
@@ -1399,7 +1491,7 @@ fn unique_identities(items: &mut [Item]) {
             n += 1;
         };
         taken.insert(renamed.clone());
-        item.shown = renamed;
+        *label = renamed;
     }
 }
 

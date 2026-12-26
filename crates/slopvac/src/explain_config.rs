@@ -77,11 +77,15 @@ impl Document {
 #[derive(Debug, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions, transform = optional_plugin_set)]
 pub struct ExplainInput {
-    /// The input as a report names it: relative to the working directory, `<external>/<file
-    /// name>` outside it, `<stdin>` for standard input.
+    /// The input as the record names it: relative to the working directory; with `..` for each
+    /// directory it climbs out of when it lies elsewhere in the working directory's repository;
+    /// `<external>/<file name>` in another repository, even one nested below the working
+    /// directory, or outside any repository; `<stdin>` for standard input. A second external
+    /// input with the same file name is `<external>/2/<file name>`, a third `<external>/3/...`.
     path: ShownPath,
-    /// The directory of the nearest config: `.`, a path relative to the working directory, or
-    /// `<external>/<name>`.
+    /// The directory of the nearest config: `.`, a path relative to the working directory, a
+    /// path with `..` for a directory elsewhere in the working directory's repository, above it
+    /// or beside it, or `<external>/<name>` for a directory in another repository.
     config_root: ShownPath,
     /// The built-in defaults, then each config file, lowest layer first, as the lint report
     /// lists them.
@@ -123,8 +127,9 @@ fn optional_plugin_set(schema: &mut Schema) {
 #[derive(Debug, Default, Serialize, JsonSchema)]
 #[schemars(transform = x_extensions)]
 pub struct ExplainPluginSet {
-    /// The config file whose `[[plugins]]` list the input takes, as the report shows a path;
-    /// `null` for the core set, which loads no plugin.
+    /// The config file whose `[[plugins]]` list the input takes, as a report shows a path:
+    /// relative to the working directory under it, else `<external>/<file name>`, even in the
+    /// working directory's repository; `null` for the core set, which loads no plugin.
     config: Option<ShownPath>,
     /// Each plugin of the list, in list order.
     plugins: Vec<ExplainPlugin>,
@@ -244,7 +249,7 @@ impl JsonSchema for ShownPath {
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "A path made safe to show: relative to the working directory (`.` for the directory itself), `<external>/<file name>` outside it, or `<stdin>`. Never absolute (policies.md, section 1.7).",
+            "description": "A path made safe to show, never absolute (policies.md, section 1.7). Each field says which form it takes: a report path is relative to the working directory under it and `<external>/<file name>` outside it; a record path of `--explain-config` also climbs out with `..` inside the working directory's repository (config.md, section 1.4.1). Standard input is `<stdin>`.",
             "type": "string",
             "minLength": 1,
             "pattern": "^(?!/)"

@@ -335,11 +335,108 @@ pub fn redact_absolute(text: &str, cwd: &Path) -> String {
     out
 }
 
+/// How `--explain-config` shows `path`: as [`shown_path`] does, except that a path outside
+/// `root` in the repository that holds `root` shows relative to `root`, with `..` for each
+/// directory it climbs out of (config.md, section 1.4.1). The repository of a path is the
+/// nearest directory at or above it, physically, that holds `.git`. A path in another
+/// repository shows as `<external>/<file name>`, even below the root: a repository nested below
+/// the root's is another one, as for a config file (`LoadedConfig::file_labels`).
+#[must_use]
+pub fn shown_in_repository(path: &Path, root: &Path) -> String {
+    let shown = shown_path(path, root);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let (Ok(real), Ok(real_root)) = (cwd.join(path).canonicalize(), cwd.join(root).canonicalize())
+    else {
+        return shown;
+    };
+    let repository = |p: &Path| {
+        p.ancestors()
+            .find(|d| d.join(".git").exists())
+            .map(Path::to_path_buf)
+    };
+    let repo = repository(&real_root);
+    let external = shown.starts_with(slopvac_fs::EXTERNAL);
+    if repository(&real) != repo {
+        return if external {
+            shown
+        } else {
+            slopvac_fs::display_external(path)
+        };
+    }
+    match repo {
+        Some(_) if external => climb_from(&real, &real_root).unwrap_or(shown),
+        _ => shown,
+    }
+}
+
+/// `path` relative to `root`, both canonical, with `..` for each directory it climbs out of and
+/// `/` separators; `None` when they share no component.
+fn climb_from(path: &Path, root: &Path) -> Option<String> {
+    let p: Vec<_> = path.components().collect();
+    let r: Vec<_> = root.components().collect();
+    let common = p.iter().zip(&r).take_while(|(a, b)| a == b).count();
+    if common == 0 {
+        return None;
+    }
+    let mut parts = vec!["..".to_owned(); r.len() - common];
+    parts.extend(
+        p[common..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
+    Some(if parts.is_empty() {
+        ".".to_owned()
+    } else {
+        parts.join("/")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use rstest::rstest;
     use std::path::PathBuf;
+
+    /// A path above the root shows with `..` in the root's repository, and as external when the
+    /// root sits in a repository nested below the path's or in none.
+    #[rstest]
+    #[case::same_repository(&[".git"], "../../a.md")]
+    #[case::nested_repository(&[".git", "docs/guides/.git"], "<external>/a.md")]
+    #[case::no_repository(&[], "<external>/a.md")]
+    fn shown_in_repository_climbs_only_inside_the_roots_repository(
+        #[case] git: &[&str],
+        #[case] want: &str,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        let root = top.join("docs/guides");
+        std::fs::create_dir_all(&root).unwrap();
+        for entry in git {
+            std::fs::create_dir_all(top.join(entry)).unwrap();
+        }
+        std::fs::write(top.join("a.md"), "x").unwrap();
+        assert_eq!(shown_in_repository(&top.join("a.md"), &root), want);
+    }
+
+    /// A path below the root, in a repository nested inside the root's, is in another
+    /// repository: it and its directory show as external, while a path beside that checkout
+    /// stays root-relative.
+    #[rstest]
+    #[case::nested_file("vendor/inner/a.md", "<external>/a.md")]
+    #[case::nested_directory("vendor/inner", "<external>/inner")]
+    #[case::beside_it("vendor/b.md", "vendor/b.md")]
+    fn shown_in_repository_shows_a_checkout_nested_below_the_root_as_external(
+        #[case] rel: &str,
+        #[case] want: &str,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap();
+        std::fs::create_dir_all(top.join(".git")).unwrap();
+        std::fs::create_dir_all(top.join("vendor/inner/.git")).unwrap();
+        std::fs::write(top.join("vendor/inner/a.md"), "x").unwrap();
+        std::fs::write(top.join("vendor/b.md"), "x").unwrap();
+        assert_eq!(shown_in_repository(&top.join(rel), &top), want);
+    }
 
     #[rstest]
     #[case::current_dir_prefix("./a.md", "a.md")]

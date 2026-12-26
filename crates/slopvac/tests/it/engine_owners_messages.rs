@@ -94,7 +94,7 @@ fn a_2x_config_is_refused_with_the_migrate_help_once() {
     assert_eq!(
         stdout,
         format!(
-            "notice[config-legacy-version]: this file has no `schema_version`, so it is a 2.x config\\u{{a}} --> slopvac.toml:1:1\\u{{a}}help: run `slopvac migrate` to convert it\n{SUMMARY}"
+            "notice[config-legacy-version]: this file has no `schema_version`, so it is a 2.x config --> slopvac.toml:1:1; help: run `slopvac migrate` to convert it\n{SUMMARY}"
         )
     );
     assert_eq!(

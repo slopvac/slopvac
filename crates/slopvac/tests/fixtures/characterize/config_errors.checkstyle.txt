@@ -10,10 +10,10 @@ exit: Some(2)
   <file name="g1c.md">
   </file>
   <file name="empty/slopvac.toml">
-    <error severity="warning" message="not valid TOML: unclosed table, expected `]`&#10; --&gt; empty/slopvac.toml:2:7" source="config-parse"/>
+    <error severity="warning" message="not valid TOML: unclosed table, expected `]` --&gt; empty/slopvac.toml:2:7" source="config-parse"/>
   </file>
   <file name="s1/slopvac.toml">
-    <error severity="warning" message="not valid TOML: unclosed table, expected `]`&#10; --&gt; s1/slopvac.toml:2:7" source="config-parse"/>
+    <error severity="warning" message="not valid TOML: unclosed table, expected `]` --&gt; s1/slopvac.toml:2:7" source="config-parse"/>
   </file>
   <file name="g1a.md">
     <error severity="warning" message="g1a.md:4:3: /slopvac" source="config-unknown-key"/>

@@ -1531,13 +1531,13 @@ exit: Some(2)
     {
       "code": "config-parse",
       "level": "warning",
-      "message": "not valid TOML: unclosed table, expected `]`\n --> empty/slopvac.toml:2:7",
+      "message": "not valid TOML: unclosed table, expected `]` --> empty/slopvac.toml:2:7",
       "path": "empty/slopvac.toml"
     },
     {
       "code": "config-parse",
       "level": "warning",
-      "message": "not valid TOML: unclosed table, expected `]`\n --> s1/slopvac.toml:2:7",
+      "message": "not valid TOML: unclosed table, expected `]` --> s1/slopvac.toml:2:7",
       "path": "s1/slopvac.toml"
     },
     {
