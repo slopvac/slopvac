@@ -358,19 +358,30 @@ pub fn plan(root: &Path, config: Config<'_>, harnesses: &[Options]) -> Result<In
     }
     plans.sort_by_key(|(index, _)| *index);
     let plans: Vec<HarnessPlan> = plans.into_iter().map(|(_, plan)| plan).collect();
-    if let Some(e) = conflict(&all) {
+    check(root, project.as_ref(), &all, &plans)?;
+    Ok(InitPlan { harnesses: plans })
+}
+
+/// Check the destinations `all` of `plans` in `project` (rooted at `root`) before any
+/// write: their layout, the links on their paths and every refusal of `setup`.
+fn check(
+    root: &Path,
+    project: Option<&Project>,
+    all: &[Destination],
+    plans: &[HarnessPlan],
+) -> Result<(), PlanError> {
+    if let Some(e) = conflict(all) {
         return Err(e);
     }
-    if let Some(p) = &project {
-        refuse_dangling(p, &plans)?;
+    let Some(project) = project else {
+        return Ok(());
+    };
+    refuse_dangling(project, plans)?;
+    for h in plans {
+        let p = setup::plan_at(&h.opts, h.harness, Project::open(root)?, h.paths.clone());
+        setup::preflight_install(&p, Unrequested::Keep)?;
     }
-    if project.is_some() {
-        for h in &plans {
-            let p = setup::plan_at(&h.opts, h.harness, Project::open(root)?, h.paths.clone());
-            setup::preflight_install(&p, Unrequested::Keep)?;
-        }
-    }
-    Ok(InitPlan { harnesses: plans })
+    Ok(())
 }
 
 /// Install `plan` as [`setup::install_keeping_unrequested`] would, to the files it planned.
