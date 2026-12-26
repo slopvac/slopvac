@@ -4,7 +4,6 @@ description: A sentence in a table cell that points above or below the table and
 tag: table-pointer
 scope: sentence
 confidence: 1.0
-evidence: A table cell points at the text before or after its table.
 when:
   block_kind: table-row
   # A side phrase (`to the right`, `right-hand`, `upper-left`) keeps the sentence untagged.

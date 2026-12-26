@@ -386,6 +386,40 @@ fn a_structural_tagger_without_evidence_names_itself_and_its_scope() {
     assert_eq!(idx.tags()[0].evidence.as_ref(), "t: sentence");
 }
 
+/// The built-in structural taggers carry no literal evidence, so their tags take the evidence
+/// text from the message registry.
+#[test]
+fn no_built_in_structural_tagger_declares_literal_evidence() {
+    let literal: Vec<&str> = slopvac_context::TAGGER_FILES
+        .iter()
+        .filter(|(_, text)| text.contains("\nwhen:") && text.contains("\nevidence:"))
+        .map(|(path, _)| *path)
+        .collect();
+    assert_eq!(literal, Vec::<&str>::new());
+}
+
+/// The built-in table-pointer tag names its tagger and scope, the registry's structural evidence.
+#[test]
+fn the_table_pointer_tag_takes_its_evidence_from_the_registry() {
+    let doc = PlainDocument {
+        path: "a.md".to_owned(),
+        source_len: 20,
+        blocks: vec![block(BlockKind::TableRow, 0..10, "See below.", None)],
+        ..PlainDocument::default()
+    };
+    let idx = slopvac_context::builtin_registry()
+        .unwrap()
+        .tag_document(&doc)
+        .unwrap();
+    let evidence: Vec<&str> = idx
+        .tags()
+        .iter()
+        .filter(|t| t.kind == "table-pointer")
+        .map(|t| t.evidence.as_ref())
+        .collect();
+    assert_eq!(evidence, ["table-pointer: sentence"]);
+}
+
 #[rstest::rstest]
 #[case::block_condition_only("heading_path: '^notes$'", &["Notes", "First one.", "Second one."])]
 #[case::sentence_condition("heading_path: '^notes$'\n  sentence: first", &["First one."])]
