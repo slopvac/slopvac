@@ -310,6 +310,10 @@ fn a_config_that_names_hooks_loads_and_shows_that_hooks_are_cli_only() -> TestRe
 /// hook: a nested config with a reporter route and its options lints its documents with the
 /// core rules, says once that hooks are command-line only, and shows no config failure
 /// (config.md, section 1.3.4). No plugin is installed, so a launch would fail the load.
+///
+/// The worker shows what a lint found about the configs after the batch that linted the
+/// document, so the frames are collected up to the publication of a document opened after
+/// it: the worker lints that one in a later batch, once it has shown everything of the first.
 #[test]
 fn a_nested_config_with_reporter_options_lints_and_shows_one_hooks_notice() -> TestResult {
     const REPORTER: &str = "schema_version = 3\n\n[hooks]\nreporters = [\"acme:report\"]\n\n\
@@ -320,9 +324,10 @@ fn a_nested_config_with_reporter_options_lints_and_shows_one_hooks_notice() -> T
     session.open(&root, "sub/a.md", SLOPPY)?;
     let config = uri_of(&root, "sub/slopvac.toml");
     let doc = uri_of(&root, "sub/a.md");
+    let marker = uri_of(&root, "marker.md");
     let notices = std::cell::Cell::new(0_usize);
     let on_config = std::cell::Cell::new(0_usize);
-    let published = session.wait_for(|m| {
+    let count = |m: &Value| {
         if m["method"] == "window/showMessage"
             && m["params"]["message"]
                 .as_str()
@@ -333,7 +338,15 @@ fn a_nested_config_with_reporter_options_lints_and_shows_one_hooks_notice() -> T
         if m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == config {
             on_config.set(on_config.get() + 1);
         }
+    };
+    let published = session.wait_for(|m| {
+        count(m);
         m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == doc
+    })?;
+    session.open(&root, "marker.md", HISTORY)?;
+    session.wait_for(|m| {
+        count(m);
+        m["method"] == "textDocument/publishDiagnostics" && m["params"]["uri"] == marker
     })?;
     let codes = codes_of(&published["params"]["diagnostics"])?;
     assert!(codes.iter().any(|c| c == LEXICON), "{codes:?}");
@@ -342,14 +355,7 @@ fn a_nested_config_with_reporter_options_lints_and_shows_one_hooks_notice() -> T
         "{codes:?}"
     );
     assert_eq!(on_config.get(), 0, "no failure shows on the config");
-    // The notice of a config that linting found follows the document's diagnostics.
-    if notices.get() == 0 {
-        let shown = session.wait_for(|m| m["method"] == "window/showMessage")?;
-        let message = shown["params"]["message"].as_str().expect("message");
-        assert!(message.contains("only the command line runs"), "{message}");
-    } else {
-        assert_eq!(notices.get(), 1);
-    }
+    assert_eq!(notices.get(), 1, "the hooks notice shows once");
     session.finish()?;
     Ok(())
 }
