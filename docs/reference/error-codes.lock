@@ -145,6 +145,7 @@ cli-help-lint-mode text
 cli-help-lint-open text
 cli-help-lint-out text
 cli-help-lint-stdin text
+cli-help-lint-stdin-filename text
 cli-help-lint-targets text
 cli-help-lint-verbose text
 cli-help-man-about text
@@ -344,6 +345,7 @@ cli-severity-location-file text
 cli-severity-shift-from text
 cli-severity-unknown-style text
 cli-stdin-document-too-large text
+cli-stdin-filename-parent text
 cli-stdin-fix-unsupported text
 cli-stdin-language-invalid text
 cli-stdin-language-required text

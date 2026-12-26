@@ -2,6 +2,7 @@
 //! (docs/contract/policies.md, 1.7; compat rows `behavior:stdin-*`).
 
 use std::io::Read;
+use std::path::{Component, Path, PathBuf};
 
 use clap::ArgMatches;
 
@@ -68,6 +69,9 @@ pub struct StdinPlan {
 /// A `usage` error for targets or file-only options, or for a language that does not fit.
 pub fn check(m: &ArgMatches) -> Result<(), CliError> {
     options(m)?;
+    if let Ok(cwd) = std::env::current_dir() {
+        identity(m, &cwd)?;
+    }
     if let Some(mode) = crate::run::flag_mode(m) {
         return plan(m, mode, ModeOrigin::Flag).map(drop);
     }
@@ -103,6 +107,59 @@ pub fn plan(
     options(m)?;
     let code_comments = mode == slopvac_engine::Mode::CodeComments;
     plan_for(m, code_comments, origin)
+}
+
+/// The path whose config standard input takes: `--stdin-filename` joined to `cwd`
+/// (config.md, section 2, rule 7). An existing path resolves to its canonical path, through
+/// symlinks. A path that does not exist resolves its deepest existing ancestor and keeps the
+/// rest. `None` without the flag. The identity picks the config only: the report still names
+/// `<stdin>`, and nothing is written to it.
+///
+/// # Errors
+/// A `usage` error when a `..` is left in the part of the path that does not exist.
+pub fn identity(m: &ArgMatches, cwd: &Path) -> Result<Option<PathBuf>, CliError> {
+    let Some(given) = m.try_get_one::<PathBuf>("stdin-filename").ok().flatten() else {
+        return Ok(None);
+    };
+    resolve_identity(&cwd.join(given)).map(Some).ok_or_else(|| {
+        IoMessage::usage(&IoMessage::StdinFilenameParent {
+            path: crate::redact::shown_path(given, cwd),
+        })
+    })
+}
+
+/// The directory where the config walk for `identity` starts: its parent, or the deepest
+/// ancestor of it that exists, since a directory that does not exist holds no config.
+#[must_use]
+pub fn walk_start(identity: &Path) -> PathBuf {
+    identity
+        .ancestors()
+        .skip(1)
+        .find(|dir| dir.is_dir())
+        .unwrap_or(identity)
+        .to_path_buf()
+}
+
+/// The canonical form of `path`, or of its deepest existing ancestor with the rest of `path`
+/// kept. `None` when the rest holds a `..`.
+fn resolve_identity(path: &Path) -> Option<PathBuf> {
+    let mut rest = Vec::new();
+    let mut at = path;
+    loop {
+        if let Ok(canonical) = at.canonicalize() {
+            let mut out = canonical;
+            for part in rest.iter().rev() {
+                match part {
+                    Component::Normal(name) => out.push(name),
+                    Component::CurDir => {}
+                    _ => return None,
+                }
+            }
+            return Some(out);
+        }
+        rest.push(at.components().next_back()?);
+        at = at.parent()?;
+    }
 }
 
 fn options(m: &ArgMatches) -> Result<(), CliError> {
@@ -192,8 +249,33 @@ pub fn read(source: &mut dyn Read) -> Result<Vec<u8>, CliError> {
 
 #[cfg(test)]
 mod tests {
-    use super::read;
+    use super::{read, resolve_identity};
     use crate::errors::Cause;
+
+    /// An existing symlink resolves to its target, an unsaved path keeps its missing part
+    /// after the canonical ancestor, and a `..` in the missing part resolves to nothing.
+    #[cfg(unix)]
+    #[test]
+    fn the_identity_resolves_the_existing_part_of_the_path() {
+        let guard = tempfile::tempdir().expect("tempdir");
+        let t = guard.path().canonicalize().expect("canonical");
+        std::fs::create_dir(t.join("real")).expect("mkdir");
+        std::fs::write(t.join("real/a.md"), "").expect("write");
+        std::os::unix::fs::symlink(t.join("real/a.md"), t.join("link.md")).expect("symlink");
+        assert_eq!(
+            resolve_identity(&t.join("link.md")),
+            Some(t.join("real/a.md"))
+        );
+        assert_eq!(
+            resolve_identity(&t.join("real/./new/b.md")),
+            Some(t.join("real/new/b.md"))
+        );
+        assert_eq!(
+            resolve_identity(&t.join("real/../real/c.md")),
+            Some(t.join("real/c.md"))
+        );
+        assert_eq!(resolve_identity(&t.join("missing/../a.md")), None);
+    }
 
     struct Broken;
 

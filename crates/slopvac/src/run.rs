@@ -1551,7 +1551,7 @@ fn lint(
 }
 
 /// The config whose `mode` key a `lint` run reads: the `--config` file, else the nearest config
-/// of the working directory. The preflight of `lint` reads no config, and a config that does
+/// of the `--stdin-filename` path, else of the working directory. The preflight of `lint` reads no config, and a config that does
 /// not load here sets no mode: the run reports it for the inputs under it.
 fn mode_config(
     m: &ArgMatches,
@@ -1562,8 +1562,17 @@ fn mode_config(
         .with_upgrade(preflight.upgrade().clone());
     match m.get_one::<PathBuf>("config") {
         Some(given) => discovery.explicit_in(&cwd, given).ok(),
-        None => discovery.nearest(&cwd).ok().flatten(),
+        None => discovery.nearest(&stdin_start(m, cwd)).ok().flatten(),
     }
+}
+
+/// The directory where the config walk of standard input starts: [`stdin::walk_start`] of its
+/// `--stdin-filename` identity, else `cwd` (config.md, section 2, rule 7).
+fn stdin_start(m: &ArgMatches, cwd: PathBuf) -> PathBuf {
+    stdin::identity(m, &cwd)
+        .ok()
+        .flatten()
+        .map_or(cwd, |identity| stdin::walk_start(&identity))
 }
 
 /// The mode of a `lint` run: `--mode`, else the `mode` of the root config, else prose. Read once,
@@ -1753,6 +1762,7 @@ fn lint_request(
     (stdin_plan, stdin): (Option<stdin::StdinPlan>, Option<Vec<u8>>),
 ) -> LintRequest {
     LintRequest {
+        stdin_identity: stdin::identity(m, &root).ok().flatten(),
         root,
         targets,
         stdin,

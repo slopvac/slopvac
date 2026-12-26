@@ -20,6 +20,7 @@ Lint prose and source comments. Bare paths run this command.
 | --- | --- |
 | `<TARGETS>` | Files or directories to lint. |
 | `--stdin` | Lint one document from standard input. |
+| `--stdin-filename` | Take the config of standard input from this path, which need not exist. Nothing is written to it. |
 | `--language` | Name the parser for standard input. |
 | `--mode` | Input surface. |
 | `--config` | Use this slopvac.toml instead of the nearest one. |

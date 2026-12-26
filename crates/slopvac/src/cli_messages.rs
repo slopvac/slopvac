@@ -149,6 +149,15 @@ pub(crate) enum IoMessage {
     #[code("cli-stdin-path-given")]
     #[text("PATH must be empty when --stdin is set.")]
     StdinPathGiven,
+    /// `--stdin-filename` keeps a `..` after its existing part is resolved.
+    #[code("cli-stdin-filename-parent")]
+    #[text(
+        "--stdin-filename {path} keeps a .. after the part of it that exists; name the path without it."
+    )]
+    StdinFilenameParent {
+        /// The path as given.
+        path: String,
+    },
     /// `--stdin` was given with an option that needs a file on disk.
     #[code("cli-stdin-option-unsupported")]
     #[text("--{option} is not supported with --stdin.")]
@@ -609,6 +618,12 @@ pub(crate) enum CliPhrase {
     #[code("cli-help-lint-stdin")]
     #[text("Lint one document from standard input.")]
     HelpLintStdin,
+    /// Help for `lint --stdin-filename`.
+    #[code("cli-help-lint-stdin-filename")]
+    #[text(
+        "Take the config of standard input from this path, which need not exist. Nothing is written to it."
+    )]
+    HelpLintStdinFilename,
     /// Help for the `lint` paths.
     #[code("cli-help-lint-targets")]
     #[text("Files or directories to lint.")]

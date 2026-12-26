@@ -229,6 +229,14 @@ fn lint(removed: Removed) -> Command {
                 .help(CliPhrase::HelpLintStdin.as_static()),
         )
         .arg(
+            Arg::new("stdin-filename")
+                .long("stdin-filename")
+                .value_name("PATH")
+                .requires("stdin")
+                .value_parser(value_parser!(std::path::PathBuf))
+                .help(CliPhrase::HelpLintStdinFilename.as_static()),
+        )
+        .arg(
             Arg::new("language")
                 .long("language")
                 .value_name("LANG")
