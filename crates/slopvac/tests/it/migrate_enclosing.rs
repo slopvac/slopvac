@@ -212,9 +212,9 @@ fn a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate(
 /// when a child directory's config covers every document, and a root config that fails to load
 /// stops the comparison, while the plan, which needs no root config, still selects the
 /// document. `slopvac lint` resolves the config of each input (config.md, section 2.2), so the
-/// same config stops only the inputs it governs: a document beside the config fails, and the
-/// document under the child config lints, whether lint runs from the root or from outside the
-/// repository.
+/// same config stops only the inputs it governs: a document beside the config fails when lint
+/// runs from the package directory, and the document under the child config lints from the
+/// package directory and from outside the repository.
 #[rstest]
 #[case::oversized(oversized(), "config-too-large", true)]
 #[case::malformed(MALFORMED.to_owned(), "config-parse", false)]
