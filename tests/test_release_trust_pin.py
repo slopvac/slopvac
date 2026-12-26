@@ -347,12 +347,10 @@ def test_a_damaged_artifact_publishes_nothing(artifact, damage):
     assert api.mutations == []
 
 
-def test_the_pin_validated_is_the_portable_pin_of_the_directory():
-    assert pin.terms_trust.portable_pin() == PORTABLE
-
-
 def test_a_digest_free_artifact_with_the_portable_pin_is_accepted(artifact):
-    assert pin.validated(artifact) == {".slopvac/ci-trust.txt": pin_file(),
+    # The pin validated is the literal portable pin, which the script derives from the path.
+    assert pin.terms_trust.portable_pin() == PORTABLE
+    assert pin.validated(artifact) == {".slopvac/ci-trust.txt": (PORTABLE + "\n").encode(),
                                        ".slopvac/plugins.lock": lock()}
 
 
