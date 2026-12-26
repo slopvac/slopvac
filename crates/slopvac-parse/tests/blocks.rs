@@ -702,7 +702,9 @@ fn a_comment_or_a_break_keeps_every_surplus_space_and_adds_none() {
 /// source space. The entity keeps its decoded text and its whole source range.
 #[test]
 fn a_space_entity_right_after_a_comment_stays_a_whole_entity() {
-    let got: Vec<(&str, String, Vec<(TokenKind, &str, &str)>)> = ["&#32;", "&#x20;", "&nbsp;"]
+    // The entity, the projected text, and each entity token's kind, text and source.
+    type Case<'a> = (&'a str, String, Vec<(TokenKind, &'a str, &'a str)>);
+    let got: Vec<Case<'_>> = ["&#32;", "&#x20;", "&nbsp;"]
         .into_iter()
         .map(|entity| {
             let source = format!("Run the job. <!-- note -->{entity}Then check the log.");
