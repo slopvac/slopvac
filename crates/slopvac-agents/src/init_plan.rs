@@ -209,20 +209,24 @@ fn override_nonempty_after(
     })
 }
 
-/// Whether the resolved paths `a` and `b` name one file on the filesystem as it is, not by
+/// Whether the resolved paths `first` and `second` name one file on the filesystem as it is, not by
 /// a conservative key: two existing files by their identity, so a case-insensitive
 /// filesystem matches two spellings and a case-sensitive one keeps them apart. Two missing
 /// files that differ only in case count as one, which the case check in [`conflict`] then
 /// refuses, and so does a project directory that does not exist yet.
-fn one_file(project: Option<&Project>, a: &Path, b: &Path) -> Result<bool, AgentsError> {
-    if folded(a) != folded(b) {
+fn one_file(project: Option<&Project>, first: &Path, second: &Path) -> Result<bool, AgentsError> {
+    if folded(first) != folded(second) {
         return Ok(false);
     }
-    let Some(p) = project else {
+    let Some(project) = project else {
         return Ok(true);
     };
-    Ok(match (p.retained_identity(a)?, p.retained_identity(b)?) {
-        (Some(x), Some(y)) => x == y,
+    let ids = (
+        project.retained_identity(first)?,
+        project.retained_identity(second)?,
+    );
+    Ok(match ids {
+        (Some(one), Some(other)) => one == other,
         (None, None) => true,
         _ => false,
     })
@@ -282,6 +286,8 @@ fn harness_plan(
                 written: false,
             }),
             Err(AgentsError::UnsafeTarget(_)) => {}
+            // Under a regular file the kept skill names no file, so no write can reach it.
+            Err(e) if crate::fsx::under_a_file(&e) => {}
             Err(e) => return Err(e),
         }
     }
