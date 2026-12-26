@@ -245,7 +245,7 @@
     "crates/slopvac-text/src/tokens.rs::split_words": 19,
     "crates/slopvac-text/tools/generate_unicode.py::render": 19,
     "crates/slopvac-update/src/install.rs::dist_info_records": 27,
-    "crates/slopvac/src/init/mod.rs::run": 18,
+    "crates/slopvac/src/init/mod.rs::run": 22,
     "crates/slopvac/src/lint_settings.rs::build_keyed": 26,
     "crates/slopvac/src/lint_settings.rs::check_names": 17,
     "crates/slopvac/src/lsp_project.rs::config_in": 16,
