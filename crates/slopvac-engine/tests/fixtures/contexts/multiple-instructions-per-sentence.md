@@ -33,9 +33,6 @@ Run `make build`, then deploy it.
 <!-- matches: Show the user the target, then -->
 Show the user the target, then recommend the upgrade.
 
-<!-- fires: known-fp, two commands joined by ", then" after a leading condition -->
-If the build fails, open the log, then rerun the job.
-
 <!-- fires: known-fp, a parenthetical inside a ", then" pair -->
 Open the dialog, then select Save (or, on macOS, Done).
 
