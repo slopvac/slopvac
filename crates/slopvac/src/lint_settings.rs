@@ -2473,6 +2473,44 @@ pub(crate) mod tests {
         assert_eq!(level(&s, "alpha:ste-practices.latin-abbreviation"), None);
     }
 
+    /// A bare key that names the removed core rule 134 (`ste-words.spelling` or
+    /// `spelling.locale-variant`) stays an unknown rule id when one or two plugins ship a rule
+    /// of that local id: the run goes on, the plugin rules keep their levels, and the
+    /// qualified id still sets one.
+    #[rstest]
+    #[case::the_2x_id_one_plugin("ste-words", "spelling", &["alpha"])]
+    #[case::the_2x_id_two_plugins("ste-words", "spelling", &["alpha", "beta"])]
+    #[case::the_3x_id_one_plugin("spelling", "locale-variant", &["alpha"])]
+    #[case::the_3x_id_two_plugins("spelling", "locale-variant", &["alpha", "beta"])]
+    fn a_bare_removed_core_id_names_no_plugin_rule(
+        #[case] category: &str,
+        #[case] rule: &str,
+        #[case] plugins: &[&str],
+    ) {
+        let triples: Vec<(&str, &str, &str)> =
+            plugins.iter().map(|p| (*p, category, rule)).collect();
+        let rules = catalog_with_rules(&triples);
+        let bare = format!("{category}.{rule}");
+        let config = format!("{HEAD}[rules]\n\"{bare}\" = \"off\"\n");
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("slopvac.toml");
+        std::fs::write(&path, &config).expect("write config");
+        let loaded = load(&path, &NoPresets).expect("the config loads");
+        let notices = validate(&loaded, &rules).expect("the config validates");
+        let codes: Vec<&str> = notices.iter().map(|n| n.code.as_str()).collect();
+        assert_eq!(codes, ["config-unknown-rule"]);
+        let untouched = settings_over(&rules, HEAD).expect("the defaults build");
+        let s = settings_over(&rules, &config).expect("the settings build");
+        for plugin in plugins {
+            let id = format!("{plugin}:{bare}");
+            assert_eq!(level(&s, &id), level(&untouched, &id), "{id}");
+            assert_ne!(level(&s, &id), Some(Level::Off), "{id}");
+        }
+        let qualified = format!("{HEAD}[rules]\n\"alpha:{bare}\" = \"off\"\n");
+        let s = settings_over(&rules, &qualified).expect("the settings build");
+        assert_eq!(level(&s, &format!("alpha:{bare}")), Some(Level::Off));
+    }
+
     /// `a.b` as an unknown rule at `slopvac.toml:4:1` in `layer`.
     fn unknown_in(layer: ConfigLayer) -> Vec<UnknownRule> {
         let mut setting = Setting::bare(layer, &["rules", "a.b"], Json::from("off"));

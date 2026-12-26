@@ -600,15 +600,26 @@ impl Catalog {
 
     /// The rules a config or command-line key names. A qualified key names one rule. A bare
     /// key names every rule with that local id, so two plugins that ship the same id make it
-    /// ambiguous.
+    /// ambiguous. A bare key that names a core rule 3.0 removed (`REMOVED_CORE_LOCAL_IDS`)
+    /// names no rule, as it did when the core rule shadowed it, so an old setting stays an
+    /// unknown rule id and never moves a plugin rule of that local id; the qualified
+    /// `<plugin>:<id>` still names the plugin rule.
     #[must_use]
     pub fn rules_named(&self, key: &str) -> Vec<&LoadedRule> {
         if key.contains(':') {
             return self.rules().filter(|r| r.id().as_str() == key).collect();
         }
+        if REMOVED_CORE_LOCAL_IDS.contains(&key) {
+            return Vec::new();
+        }
         self.rules().filter(|r| r.id().local() == key).collect()
     }
 }
+
+/// The bare local ids of the core rule 3.0 removed, rule 134: `spelling.locale-variant` and
+/// its 2.x id `ste-words.spelling` (docs/contract/config.md, section 4).
+pub(crate) const REMOVED_CORE_LOCAL_IDS: [&str; 2] =
+    ["spelling.locale-variant", "ste-words.spelling"];
 
 /// A catalogue with one category file for each `(plugin, category)` pair. Each category
 /// has one rule, `hit`.
