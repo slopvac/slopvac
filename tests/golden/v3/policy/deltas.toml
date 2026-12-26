@@ -32334,7 +32334,7 @@ document = { categories = { ai-residue = { clear = [
 input = "rule-examples-ste-descriptive"
 profile = "strict"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.errors`, `document.gate`, `document.per_100_words`, `document.prose`, `document.score`, `document.total_findings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:085eaeeb7bd8a55e"
 document = { categories = { ai-residue = { clear = [
@@ -32726,7 +32726,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "strict"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.docs-discipline`, `document.categories.prose-craft`, `document.categories.ste-descriptive`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.docs-discipline`, `document.categories.prose-craft`, `document.categories.ste-descriptive`, `document.categories.ste-practices`, `document.categories.ste-procedural`, `document.categories.ste-words`, `document.errors`, `document.gate`, `document.per_100_words`, `document.prose`, `document.score`, `document.total_findings`, `document.warnings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 baseline = "sha256:208176090bf84be5"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
@@ -32769,7 +32769,7 @@ document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, 
 input = "stacklok-after"
 profile = "strict"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.errors`, `document.gate`, `document.per_100_words`, `document.prose`, `document.score`, `document.total_findings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:ba5fcc4c113ad741"
 document = { categories = { ai-residue = { clear = [
@@ -33332,7 +33332,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
 profile = "strict"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.errors`, `document.gate`, `document.per_100_words`, `document.prose`, `document.total_findings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:dcafcbc577bc245e"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.352 } }, categories = { ai-residue = { clear = [
@@ -33377,7 +33377,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "strict"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.errors`, `document.gate`, `document.per_100_words`, `document.prose`, `document.total_findings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:2e9cb995bc846edc"
 document = { categories = { ai-residue = { clear = [
@@ -33422,7 +33422,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "strict"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.errors`, `document.gate`, `document.per_100_words`, `document.prose`, `document.score`, `document.total_findings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:11128701013e92d2"
 document = { categories = { ai-residue = { clear = [
@@ -34672,7 +34672,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "rule-examples-ste-descriptive"
 profile = "normal"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.gate`, `exit_code`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.gate`, `document.per_100_words`, `document.prose`, `document.score`, `document.total_findings`, `document.warnings`, `exit_code`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:f5045c8c8cc47337"
 document = { categories = { ai-residue = { clear = [
@@ -35052,7 +35052,7 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "normal"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.docs-discipline`, `document.categories.prose-craft`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.docs-discipline`, `document.categories.prose-craft`, `document.categories.ste-descriptive`, `document.categories.ste-practices`, `document.categories.ste-procedural`, `document.categories.ste-words`, `document.per_100_words`, `document.prose`, `document.score`, `document.suggestions`, `document.total_findings`, `document.warnings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
 baseline = "sha256:fe9dcaf996755723"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
@@ -35096,7 +35096,7 @@ exit_code = 1
 input = "stacklok-after"
 profile = "normal"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.per_100_words`, `document.prose`, `document.score`, `document.total_findings`, `document.warnings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:8e06c3b97ac46e7b"
 document = { categories = { ai-residue = { clear = [
@@ -35653,7 +35653,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-content-publisher.docs-adr-0008-restricted-deletion-md.fd76e7"
 profile = "normal"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.gate`, `document.per_100_words`, `document.prose`, `document.score`, `document.total_findings`, `document.warnings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:970e1b5092ac1fc4"
 document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, per_100_words = 0.0 }, weak = { findings = 1, errors = 0, warnings = 1, per_100_words = 0.352 } }, categories = { ai-residue = { clear = [
@@ -35698,7 +35698,7 @@ document = { ai_register = { strong = { findings = 0, errors = 0, warnings = 0, 
 input = "corpus-adrs.alphagov-govuk-infrastructure.docs-architecture-decisions-0010-use-dex-idp-for.b1d18e"
 profile = "normal"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.gate`, `document.per_100_words`, `document.prose`, `document.score`, `document.total_findings`, `document.warnings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:6744ff8d73a19c5e"
 document = { categories = { ai-residue = { clear = [
@@ -35743,7 +35743,7 @@ document = { categories = { ai-residue = { clear = [
 input = "corpus-adrs.ministryofjustice-cloud-platform.architecture-decision-record-004-use-kubernetes.248736"
 profile = "normal"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
+reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves `document.categories.spelling`, `document.categories.ste-words`, `document.per_100_words`, `document.prose`, `document.score`, `document.total_findings`, `document.warnings`. Every other value is as on origin/main, where the reason read: Derived by `golden.py derive` from the candidate: the spelling rule left the `ste-words` category for its own `spelling` category, so the category rows and the score of a document with a spelling finding move (lead ruling 2026-12-12)."
 approved_by = "lead"
 baseline = "sha256:266a49fa06cb7898"
 document = { categories = { ai-residue = { clear = [
@@ -37093,9 +37093,9 @@ document = { categories = { ai-residue = { clear = [
 input = "stacklok-before"
 profile = "relaxed"
 kind = "document"
-reason = "Reviewed after `golden.py derive`: removing the locale spelling rule (rule 134, owner rule review 2026-12-25, lead ruling 2026-12-25) moves the counts, scores, gates and exit status of this document or run."
+reason = "Derived by `golden.py derive` from the candidate: the spelling rule ships off in the 3.0 default styles, so the spelling findings of this document or run leave its counts, scores and gate (maintainer approval 2026-12-21, lead ruling 2026-12-21)."
 approved_by = "lead"
-baseline = "sha256:5d427d7c8be8d12b"
+baseline = "sha256:b061b40247a23c6c"
 document = { ai_register = { strong = { findings = 2, errors = 0, warnings = 2, per_100_words = 0.055 }, weak = { findings = 4, errors = 0, warnings = 4, per_100_words = 0.11 } }, categories = { ai-residue = { clear = [
   "budget",
 ] }, ai-tells-content-shape = { clear = [

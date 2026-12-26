@@ -1322,8 +1322,10 @@ def classify(
 
 def cmd_check(args: argparse.Namespace) -> int:
     residue = residue_for(args.mode, args.flavor)
+    # A derived delta's approval counts only for the transition it was reviewed for.
+    stale = stale_baselines(DELTAS_TOML.read_text(encoding="utf-8"))
     problems = differences(args.mode, args.candidate, flavor=args.flavor)
-    lines = classify(args.mode, problems, residue)
+    lines = stale + classify(args.mode, problems, residue)
     for line in lines:
         print(line, file=sys.stderr)
     listed = sum(line.startswith("residue ") for line in lines)
@@ -1350,6 +1352,21 @@ RULING_CITATION = "lead ruling"
 DERIVED_META_KEYS = frozenset({"input", "profile", "kind", "reason", "approved_by", "modes"})
 
 
+def unsigned_zero(value: object) -> object:
+    """``value`` with each ``-0.0`` read as ``0.0``, so a digest or identity sees one zero.
+
+    A score or rate can serialize as ``-0.0`` from one run and ``0.0`` from another; the two
+    compare equal, so a transition between them is the same transition.
+    """
+    if isinstance(value, float) and value == 0.0:
+        return 0.0
+    if isinstance(value, dict):
+        return {k: unsigned_zero(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [unsigned_zero(v) for v in value]
+    return value
+
+
 def _derived_key(input_id: str, profile: str, values: dict) -> str:
     """The identity of a derived delta: where it applies and the transition it makes.
 
@@ -1357,12 +1374,12 @@ def _derived_key(input_id: str, profile: str, values: dict) -> str:
     reviewed values it moves away from, so a ruling binds to both ends of the transition.
     """
     body = {k: v for k, v in values.items() if k not in DERIVED_META_KEYS}
-    return json.dumps([input_id, profile, body], sort_keys=True)
+    return json.dumps(unsigned_zero([input_id, profile, body]), sort_keys=True)
 
 
 def baseline_digest(values: object) -> str:
     """A short digest of the reviewed ``values`` a derived delta moves away from."""
-    text = json.dumps(values, sort_keys=True, ensure_ascii=False)
+    text = json.dumps(unsigned_zero(values), sort_keys=True, ensure_ascii=False)
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
@@ -1418,7 +1435,7 @@ def uncited_deltas(
 
     def shown(d: dict) -> str:
         kept = {k: v for k, v in d.items() if not (legacy and k == "baseline")}
-        return json.dumps(kept, sort_keys=True)
+        return json.dumps(unsigned_zero(kept), sort_keys=True)
 
     held = {shown(d) for d in base}
     return [
@@ -1435,6 +1452,13 @@ def with_baselines(text: str) -> list[dict]:
     For a file that predates the digest: the baseline is read from the reviewed deltas of
     ``text`` and the goldens under ``GOLDEN``, which must be the goldens of the same revision.
     """
+    reviewed, derived = baseline_values(text)
+    return reviewed + [d | {"baseline": baseline_digest(moved)} for d, moved in derived]
+
+
+def baseline_values(text: str) -> tuple[list[dict], list[tuple[dict, object]]]:
+    """The reviewed deltas of deltas.toml ``text``, and each derived one with the values it
+    moves away from, read from the reviewed deltas and the goldens under ``GOLDEN``."""
     head, _, tail = text.partition(f"\n{DERIVED_MARKER}\n")
     reviewed = tomllib.loads(head).get("delta", [])
     runs: dict[str, dict] = {}
@@ -1449,8 +1473,27 @@ def with_baselines(text: str) -> list[dict]:
         else:
             want = expected("policy", d["profile"], d["input"], reviewed=reviewed)
             moved = _moved_from(want, {k: d[k] for k in ("document", "exit_code") if k in d})
-        derived.append(d | {"baseline": baseline_digest(moved)})
-    return reviewed + derived
+        derived.append((d, moved))
+    return reviewed, derived
+
+
+def stale_baselines(text: str) -> list[str]:
+    """A line for each derived delta of ``text`` whose stored ``baseline`` is not the digest
+    of the reviewed values it moves away from, as the goldens under ``GOLDEN`` now hold them.
+
+    A ruling approves one transition. When a golden or a reviewed delta moves the values a
+    derived delta starts from, the stored digest no longer names them, and the delta must be
+    derived and reviewed again before its approval counts.
+    """
+    out = []
+    for d, moved in baseline_values(text)[1]:
+        stored, want = d.get("baseline"), baseline_digest(moved)
+        if stored != want:
+            where = d.get("run", {}).get("group", d["input"])
+            out.append(
+                f"stale baseline {d['profile']}/{where}: stored {stored}, the goldens give {want}"
+            )
+    return out
 
 
 # A ruling a reason cites, by its date.
@@ -1469,7 +1512,8 @@ def misattributed_rulings(base: list[dict], head: list[dict]) -> list[dict]:
     ignored = {"reason", "approved_by"} | ({"baseline"} if legacy else set())
 
     def payload(d: dict) -> str:
-        return json.dumps({k: v for k, v in d.items() if k not in ignored}, sort_keys=True)
+        kept = {k: v for k, v in d.items() if k not in ignored}
+        return json.dumps(unsigned_zero(kept), sort_keys=True)
 
     cited: dict[str, set[str]] = {}
     for d in base:
@@ -1529,10 +1573,12 @@ def derived_deltas(candidate: str, reviewed: list[dict]) -> list[tuple[str, str,
         for entry in inputs:
             want = expected("policy", profile, entry["id"], reviewed=reviewed)
             got = results[entry["id"]]
-            delta = {"document": changed_values(want["document"], got["document"])}
+            delta: dict = {"document": changed_values(want["document"], got["document"])}
             if want["exit_code"] != got["exit_code"]:
                 delta["exit_code"] = got["exit_code"]
-            if delta["document"] or "exit_code" in delta:
+            if not delta["document"]:
+                del delta["document"]
+            if delta:
                 delta["baseline"] = baseline_digest(_moved_from(want, delta))
             out.append((entry["id"], profile, delta))
         out += _run_group_deltas(

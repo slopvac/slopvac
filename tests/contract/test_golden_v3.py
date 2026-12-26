@@ -4,13 +4,9 @@ from __future__ import annotations
 
 import copy
 import importlib.util
-import io
 import json
 import shlex
-import subprocess
 import sys
-import tarfile
-import tempfile
 import tomllib
 from pathlib import Path
 
@@ -1905,62 +1901,78 @@ def test_a_new_or_changed_delta_without_the_citation_is_reported():
     assert golden.uncited_deltas([kept], [cited], "lead ruling 2026-12-13") == [cited]
 
 
-def _deltas_of_origin_main() -> list[dict] | None:
-    """The deltas of origin/main, or None when no such ref is present (a shallow clone).
+def test_the_stored_baseline_of_each_derived_delta_is_the_one_the_goldens_give():
+    # Needs no base revision: each stored digest is checked against this tree's goldens.
+    assert golden.stale_baselines(golden.DELTAS_TOML.read_text(encoding="utf-8")) == []
 
-    When origin/main predates the ``baseline`` digest, each derived delta gets the digest
-    read from origin/main's own goldens, so the checks compare transitions, not payloads.
-    """
-    path = golden.DELTAS_TOML.relative_to(ROOT).as_posix()
-    done = subprocess.run(
-        ["git", "show", f"origin/main:{path}"],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
+
+def _derived_text(baseline: str, values: str) -> str:
+    """A deltas.toml with one derived delta of input ``a`` under ``strict``."""
+    return (
+        f"\n{golden.DERIVED_MARKER}\n\n[[delta]]\n"
+        'input = "a"\nprofile = "strict"\nkind = "document"\nreason = "moved"\n'
+        f'approved_by = "lead"\nbaseline = "{baseline}"\n{values}\n'
     )
-    if done.returncode != 0:
-        return None
-    deltas = tomllib.loads(done.stdout)["delta"]
-    if any("baseline" in d for d in deltas):
-        return deltas
-    with tempfile.TemporaryDirectory() as tree:
-        archive = subprocess.run(
-            ["git", "archive", "origin/main", golden.GOLDEN.relative_to(ROOT).as_posix()],
-            cwd=ROOT,
-            capture_output=True,
-            check=True,
-        )
-        with tarfile.open(fileobj=io.BytesIO(archive.stdout)) as tar:
-            tar.extractall(tree, filter="data")
-        saved = golden.GOLDEN
-        golden.GOLDEN = Path(tree) / golden.GOLDEN.relative_to(ROOT)
-        try:
-            return golden.with_baselines(done.stdout)
-        finally:
-            golden.GOLDEN = saved
 
 
-def test_every_delta_that_a_branch_adds_or_changes_cites_a_lead_ruling():
-    base = _deltas_of_origin_main()
-    if base is None:
-        pytest.skip("origin/main is not present, so there is nothing to compare with")
-    head = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
-    missing = golden.uncited_deltas(base, head)
-    assert not missing, [(d["input"], d["profile"], d["kind"]) for d in missing]
+def test_a_baseline_only_golden_edit_makes_the_stored_digest_stale(monkeypatch, tmp_path, capsys):
+    # The reviewed score moves from 90 to 70 while the delta still moves it to 80 under
+    # the digest of 90: the approval names another transition, and check rejects it
+    # without a derive run.
+    reviewed = {"document": {"score": 90.0}, "exit_code": 0}
+    monkeypatch.setattr(golden, "expected", lambda *a, **k: json.loads(json.dumps(reviewed)))
+    digest = golden.baseline_digest({"document": {"score": 90.0}})
+    deltas = tmp_path / "deltas.toml"
+    deltas.write_text(_derived_text(digest, "document = { score = 80.0 }"), encoding="utf-8")
+    monkeypatch.setattr(golden, "DELTAS_TOML", deltas)
+    assert golden.stale_baselines(deltas.read_text(encoding="utf-8")) == []
+    reviewed["document"]["score"] = 70.0
+    moved = golden.baseline_digest({"document": {"score": 70.0}})
+    stale = [f"stale baseline strict/a: stored {digest}, the goldens give {moved}"]
+    assert golden.stale_baselines(deltas.read_text(encoding="utf-8")) == stale
+    monkeypatch.setattr(golden, "residue_for", lambda *a: {})
+    monkeypatch.setattr(golden, "differences", lambda *a, **k: [])
+    args = golden.argparse.Namespace(mode="policy", candidate="unused", flavor="3x")
+    assert golden.cmd_check(args) == 1
+    assert capsys.readouterr().err.splitlines()[0] == stale[0]
 
 
-def test_no_delta_that_a_branch_leaves_unchanged_acquires_a_ruling():
-    # A ruling is credited only to the deltas a change moves: a delta with the same input,
-    # profile, run group, payload and baseline as on origin/main keeps its reason's rulings.
-    base = _deltas_of_origin_main()
-    if base is None:
-        pytest.skip("origin/main is not present, so there is nothing to compare with")
-    head = tomllib.loads(golden.DELTAS_TOML.read_text(encoding="utf-8"))["delta"]
-    gained = golden.misattributed_rulings(base, head)
-    assert not gained, [
-        (d.get("input"), d["profile"], d.get("run", {}).get("group")) for d in gained
+def test_a_signed_zero_is_the_same_transition():
+    # A rate that serializes as -0.0 in one run and 0.0 in another moves nothing: the
+    # transition keeps its identity, and a ruling it acquires is reported.
+    zero, signed = {"document": {"gating_per_100_words": 0.0}}, {
+        "document": {"gating_per_100_words": -0.0}
+    }
+    assert golden.baseline_digest(signed) == golden.baseline_digest(zero)
+    archived = _reasoned_delta(
+        "old (lead ruling 2026-12-12)", baseline=golden.baseline_digest(zero), **zero
+    )
+    current = archived | {"baseline": golden.baseline_digest(signed)} | signed
+    assert golden._derived_key("a", "strict", current) == golden._derived_key(
+        "a", "strict", archived
+    )
+    plain = {"reason": "old"}
+    assert golden.uncited_deltas([archived | plain], [current | plain]) == []
+    assert golden.misattributed_rulings([archived], [current]) == []
+    cited = current | {"reason": f"{archived['reason']} (rule 134, lead ruling 2026-12-25)"}
+    assert golden.misattributed_rulings([archived], [cited]) == [cited]
+
+
+def test_an_exit_only_delta_keeps_its_digest_when_reloaded(monkeypatch):
+    # derive drops an empty `document`, so the digest it writes must not hash one.
+    want = {"document": {"score": 50.0}, "exit_code": 0}
+    monkeypatch.setattr(golden, "PROFILES", ("strict",))
+    monkeypatch.setattr(golden, "load_inputs", lambda: [{"id": "a"}])
+    monkeypatch.setattr(golden, "expected", lambda *a, **k: json.loads(json.dumps(want)))
+    monkeypatch.setattr(
+        golden, "run_binary", lambda *a, **k: ({"a": want | {"exit_code": 1}}, {})
+    )
+    monkeypatch.setattr(golden, "_run_group_deltas", lambda *a, **k: [])
+    digest = golden.baseline_digest({"exit_code": 0})
+    assert golden.derived_deltas("unused", []) == [
+        ("a", "strict", {"exit_code": 1, "baseline": digest})
     ]
+    assert golden.stale_baselines(_derived_text(digest, "exit_code = 1")) == []
 
 
 # The strict run of the JavaScript comment group, which held no spelling finding: the
