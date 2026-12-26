@@ -2,66 +2,67 @@
 # Upper bounds, checked by `binary_bench.py run --budgets FILE [--enforce]`.
 # The release gate's perf-installed-binary item enforces them.
 #
-# Reference: GitHub runner ubuntu-24.04, linux-x86_64, 4 CPUs. Release build
-# of aee8595828 (main), 20 runs after 3 warm-ups, rust-perf.yml runs
-# 47688060627 and 47688809584, 2026-12-06. Each base is the worse of the two
-# runs; each `# measured` comment gives that base.
-# Budget = max(floor, factor x base), rounded up:
+# No key reads a clock: `median_ms` and `p95_ms` are unknown keys, and the run
+# reports the times without budgeting them.
+#
+# peak_rss_kb and binary_size_bytes: GitHub runner ubuntu-24.04, linux-x86_64,
+# 4 CPUs. Release build of aee8595828 (main), 20 runs after 3 warm-ups,
+# rust-perf.yml runs 47688060627 and 47688809584, 2026-12-06. Each base is the
+# worse of the two runs.
+# output_bytes: release build of 590138d3a on Linux x86_64, 2026-12-26. The
+# bytes of stdout and stderr of one run, in the environment and the working
+# directory that the bench sets. The count was the same in two runs, and in a
+# third run from another directory with NO_COLOR, FORCE_COLOR, COLUMNS,
+# SLOPVAC_LOG and GITHUB_ACTIONS set. A release build of b27c45edd
+# (3.0.0-rc.12) gave the same counts from two directories with LD_DEBUG=libs,
+# SLOPVAC_LOG, FORCE_COLOR, COLUMNS, TERM, CI, GITHUB_ACTIONS, SLOPVAC_OFFLINE
+# and a German locale set.
+# Each `# measured` comment gives the base.
+# Budget = factor x base, rounded up:
 #   peak_rss_kb       = 1.25 x base, rounded up to 1024
 #   binary_size_bytes = 1.25 x base, rounded up to 1048576
-#   median_ms         = max(50, 1.5 x base), rounded up to 25
-#   p95_ms            = max(100, 2 x base), rounded up to 50
+#   output_bytes      = 1.25 x base, rounded up to 64
 # The rules are in "Installed binary budgets" in docs/release/readiness-gate.md.
 # Every scenario in binary-scenarios.toml needs an entry (tests enforce it).
 
 binary_size_bytes = 30408704 # measured 24053800
 
 [scenario."startup --version"]
-median_ms = 50      # measured 1.324
-p95_ms = 100        # measured 1.37
 peak_rss_kb = 12288 # measured 9708
+output_bytes = 64   # measured 20
 
 [scenario."startup rules json"]
-median_ms = 75      # measured 39.589
-p95_ms = 100        # measured 39.748
-peak_rss_kb = 27648 # measured 21916
+peak_rss_kb = 27648   # measured 21916
+output_bytes = 878144 # measured 702475
 
 [scenario."startup rules judgement json"]
-median_ms = 75      # measured 37.086
-p95_ms = 100        # measured 37.6
-peak_rss_kb = 25600 # measured 20080
+peak_rss_kb = 25600   # measured 20080
+output_bytes = 222912 # measured 178305
 
 [scenario."startup explain"]
-median_ms = 75      # measured 36.595
-p95_ms = 100        # measured 36.807
 peak_rss_kb = 24576 # measured 19360
+output_bytes = 2304 # measured 1802
 
 [scenario."lint fixture warm"]
-median_ms = 100     # measured 66.207
-p95_ms = 150        # measured 67.118
 peak_rss_kb = 31744 # measured 24776
+output_bytes = 192  # measured 130
 
 [scenario."lint fixture cold"]
-median_ms = 100     # measured 65.891
-p95_ms = 150        # measured 66.338
 peak_rss_kb = 31744 # measured 24684
+output_bytes = 192  # measured 130
 
 [scenario."lint README warm"]
-median_ms = 425     # measured 279.456
-p95_ms = 600        # measured 280.125
 peak_rss_kb = 31744 # measured 24816
+output_bytes = 1536 # measured 1185
 
 [scenario."lint README cold"]
-median_ms = 425     # measured 279.873
-p95_ms = 600        # measured 282.563
 peak_rss_kb = 31744 # measured 24828
+output_bytes = 1536 # measured 1185
 
 [scenario."lint comments source"]
-median_ms = 100     # measured 64.24
-p95_ms = 150        # measured 65.006
 peak_rss_kb = 31744 # measured 24616
+output_bytes = 896  # measured 675
 
 [scenario."startup review plugin"]
-median_ms = 100     # measured 50.668
-p95_ms = 150        # measured 51.423
 peak_rss_kb = 24576 # measured 18992
+output_bytes = 1856 # measured 1468
