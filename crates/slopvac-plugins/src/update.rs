@@ -860,7 +860,7 @@ impl<'a> Updater<'a> {
             signature: None,
             requires,
         };
-        refuse_listed_artifact(&entry, revoked)?;
+        refuse_listed_artifact(&entry, revoked, false)?;
         Ok(entry)
     }
 

@@ -2181,7 +2181,13 @@ mod conformance {
         slopvac(&["plugins", "sync"]);
         slopvac(&["plugins", "trust", "fmt"]);
         let trusted = status();
-        assert!(!trusted.1.contains("not trusted"), "{}", trusted.1);
+        assert_eq!(
+            trusted,
+            (
+                Some(0),
+                "fmt 1.0.0 (code): installed; trusted\n".to_owned()
+            )
+        );
 
         let manifest = sandbox.project().join("plugins/fmt/slopvac-plugin.toml");
         let original = fs::read_to_string(&manifest).unwrap();

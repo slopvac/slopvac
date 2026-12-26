@@ -274,16 +274,26 @@ pub fn verified_signer<'p>(
 /// It reads the cache only and never the network. A machine that never fetched the list has
 /// nothing cached, and every entry passes (threat model R3).
 ///
+/// `in_place` says that the load opened the path source of `pack` as a project directory that it
+/// reads in place, whose lock digest the list does not match ([`LockedPack::revocable_digest`]).
+/// A caller that has not resolved the tree yet passes `true` and calls this again with the
+/// answer once it has, so a path entry read from an archive is matched before the archive is
+/// used.
+///
 /// # Errors
 /// The refusal as [`Reported`] text with its own code: `plugin-revoked` when the list names the
 /// entry, and `revocation-cache-invalid` when the cached list does not verify or cannot be read,
 /// which stops the load. That failure renders as its code alone, because its detail names the
 /// state directory (policies section 1.7).
-pub fn refuse_revoked(pack: &LockedPack, revocations: &Revocations) -> Result<(), Reported> {
+pub fn refuse_revoked(
+    pack: &LockedPack,
+    in_place: bool,
+    revocations: &Revocations,
+) -> Result<(), Reported> {
     revocations
         .cached()
         .map_err(SyncError::from)
-        .and_then(|current| refuse_listed(pack, &current.list))
+        .and_then(|current| refuse_listed(pack, in_place, &current.list))
         .map_err(|e| crate::cause::load_revocation(&e))
 }
 
@@ -307,9 +317,13 @@ pub fn revocation_failure(error: &crate::revoke::RevocationError) -> Reported {
 }
 
 /// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack` or the key id its
-/// lock entry records.
-fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), SyncError> {
-    refuse_listed_artifact(pack, revoked)?;
+/// lock entry records. `in_place` is as for [`refuse_revoked`].
+fn refuse_listed(
+    pack: &LockedPack,
+    in_place: bool,
+    revoked: &RevocationList,
+) -> Result<(), SyncError> {
+    refuse_listed_artifact(pack, revoked, in_place)?;
     match pack.signature.as_ref() {
         Some(signature) if revoked.revokes_key(signature.key_id.as_str()) => {
             Err(SyncError::Revoked {
@@ -321,15 +335,17 @@ fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), Sync
     }
 }
 
-/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`. Only the digest of
-/// an OCI, archive or git source is matched ([`LockedPack::revocable_digest`]): a path source
-/// has no artifact the list can name.
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`. Every digest is
+/// matched but that of a path source opened as a project directory read in place, which
+/// `in_place` says ([`LockedPack::revocable_digest`]): such a directory has no artifact the list
+/// can name, and a path source read from an archive has.
 pub(crate) fn refuse_listed_artifact(
     pack: &LockedPack,
     revoked: &RevocationList,
+    in_place: bool,
 ) -> Result<(), SyncError> {
     if pack
-        .revocable_digest()
+        .revocable_digest(in_place)
         .is_some_and(|digest| revoked.revokes_digest(digest.as_str()))
     {
         return Err(SyncError::Revoked {
@@ -922,8 +938,10 @@ impl<'a> Syncer<'a> {
         };
         raised.clone_from(&current.notices);
         let revoked = &current.list;
+        // A path source is matched once acquire_path opens it: a directory read in place is
+        // exempt, and an archive is matched before it is read.
         for pack in lock.packs() {
-            refuse_listed_artifact(pack, revoked)?;
+            refuse_listed_artifact(pack, revoked, true)?;
         }
         let store_lock = self.store.lock()?;
         // A repair is reported by the run that made it. The marks are dropped under the store
@@ -1177,7 +1195,7 @@ impl<'a> Syncer<'a> {
         match pack.source.kind() {
             SourceKind::Oci(text) => self.acquire_oci(lock, pack, text, revoked),
             SourceKind::Archive(url) => self.acquire_archive(lock, pack, url),
-            SourceKind::Path(rel) => self.acquire_path(lock, pack, rel),
+            SourceKind::Path(rel) => self.acquire_path(lock, pack, rel, revoked),
             SourceKind::Git { url, commit } => self.acquire_git(lock, pack, url, commit, fetched),
         }
     }
@@ -1449,6 +1467,7 @@ impl<'a> Syncer<'a> {
         lock: &StoreLock,
         pack: &LockedPack,
         rel: &str,
+        revoked: &RevocationList,
     ) -> Result<Acquired, SyncError> {
         let id = &pack.id;
         let io_source =
@@ -1485,6 +1504,9 @@ impl<'a> Syncer<'a> {
                 (parent, name)
             }
         };
+        // No directory is read in place, so the tree comes from an archive, the project file or
+        // the cached one, and the list matches its digest before either is read.
+        refuse_listed_artifact(pack, revoked, false)?;
         let locked = Self::locked_digest(pack)?;
         if let Some(staged) =
             self.store

@@ -20,8 +20,10 @@ Usage: python3 scripts/ci/terms_trust.py [--check]
 
 `--print-validated` is the one reader of the pin. The binary parses `SLOPVAC_TRUST` as a list,
 so the file must hold exactly one `sha256:<64 lowercase hex>` line: a split, a comma-separated
-or a second digest fails here, before any lint runs. The gate step of test.yml, the composite
-Markdown audit and `scripts/docs/lint_guides.py` all read the pin through it.
+or a second digest fails here, before any lint runs. That line must also be the trust hash the
+binary computes for the directory plugin (`portable_pin`), so a stale pin fails here as well.
+The gate step of test.yml, the composite Markdown audit and `scripts/docs/lint_guides.py` all
+read the pin through it.
 """
 
 from __future__ import annotations
@@ -158,7 +160,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     if args.print_validated is not None:
-        print(read_pin(Path(args.print_validated)))
+        pin = read_pin(Path(args.print_validated))
+        if pin != portable_pin():
+            sys.exit(
+                f"{Path(args.print_validated).name} does not hold the trust hash the binary computes "
+                "for plugins/terms; run python3 scripts/ci/terms_trust.py"
+            )
+        print(pin)
         return 0
     binary = [os.environ.get("SLOPVAC_BIN") or build()]
     with tempfile.TemporaryDirectory() as scratch:

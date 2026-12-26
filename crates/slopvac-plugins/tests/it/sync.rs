@@ -2234,7 +2234,7 @@ fn a_load_refuses_an_entry_the_cached_list_names(#[case] kind: &str, #[case] cac
         .replace("kind = \"data\"", &format!("kind = \"{kind}\""));
     let lock = lock_text(&[entry]);
 
-    let result = refuse_revoked(&lock.packs()[0], &revocations);
+    let result = refuse_revoked(&lock.packs()[0], false, &revocations);
 
     let revoked = |what: String| format!("plugin `style`: {what} is on the revocation list");
     let expected = match cached {

@@ -482,18 +482,22 @@ impl LockedPack {
         matches!(self.source.kind(), SourceKind::Path(rel) if self.digest == Digest::of_path_source(rel))
     }
 
-    /// The digest that the revocation list can name for this entry: the content digest of an
-    /// OCI, archive or git source. A path source has none, so no revocation by digest applies to
-    /// it: a directory's lock digest is never read, and that includes a content digest that a
-    /// lock written before the path alone was recorded still holds (plugins.md, section 5). The
-    /// list can still name the key of a signature that the entry records.
+    /// The digest that the revocation list can name for this entry. `in_place` says that the
+    /// caller opened the path source as a project directory that is read in place; it is ignored
+    /// for every other source. Only such a directory has none: its lock digest is never read, and
+    /// that includes a content digest that a lock written before the path alone was recorded still
+    /// holds (plugins.md, section 5). Every tree read from an archive has its digest matched: an
+    /// OCI, archive or git source, and a path source that names a project archive or that names
+    /// nothing, whose tree is the cached archive of its digest. The list can still name the key
+    /// of a signature that the entry records.
     #[must_use]
-    pub fn revocable_digest(&self) -> Option<&Digest> {
+    pub fn revocable_digest(&self, in_place: bool) -> Option<&Digest> {
         match self.source.kind() {
-            SourceKind::Path(_) => None,
-            SourceKind::Oci(_) | SourceKind::Archive(_) | SourceKind::Git { .. } => {
-                Some(&self.digest)
-            }
+            SourceKind::Path(_) if in_place => None,
+            SourceKind::Path(_)
+            | SourceKind::Oci(_)
+            | SourceKind::Archive(_)
+            | SourceKind::Git { .. } => Some(&self.digest),
         }
     }
 }
