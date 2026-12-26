@@ -614,6 +614,57 @@ mod conformance {
     }
 
     #[test]
+    fn a_stored_help_url_does_not_survive_a_render_without_a_docs_base() {
+        let report: Report =
+            serde_json::from_value(read("conformance/lint-report/valid/finding-help-url.json"))
+                .unwrap();
+        let none = RenderOptions { docs_base: None };
+        let text = "x".repeat(60) + "\n";
+        let sources: HashMap<String, String> = report
+            .documents
+            .iter()
+            .map(|d| (d.path.to_string(), text.repeat(200)))
+            .collect();
+        let json: Value =
+            serde_json::from_str(&render_with(Format::Json, &report, &sources, &none).unwrap())
+                .unwrap();
+        let sarif: Value =
+            serde_json::from_str(&render_with(Format::Sarif, &report, &sources, &none).unwrap())
+                .unwrap();
+        // The fixture stores a help_url, so the keys absent below are the policy's doing.
+        assert!(
+            serde_json::to_string(&report).unwrap().contains("help_url"),
+            "the fixture has no stored help_url"
+        );
+        let findings = json["documents"][0]["findings"].as_array().unwrap();
+        assert!(findings.iter().all(|f| f.get("help_url").is_none()));
+        let rules = sarif["runs"][0]["tool"]["driver"]["rules"]
+            .as_array()
+            .unwrap();
+        assert!(rules.iter().all(|r| r.get("helpUri").is_none()));
+    }
+
+    #[test]
+    fn json_omits_help_url_for_a_plugin_finding_when_a_docs_base_is_set() {
+        let options = RenderOptions {
+            docs_base: Some("https://example.test/slopvac/".into()),
+        };
+        let report = report_with_a_plugin_finding();
+        let json: Value = serde_json::from_str(
+            &render_with(Format::Json, &report, &sources(), &options).unwrap(),
+        )
+        .unwrap();
+        let findings = &json["documents"][0]["findings"];
+        assert_eq!(findings[0]["rule_id"], "alpha:style.example");
+        assert!(findings[0].get("help_url").is_none(), "{}", findings[0]);
+        assert!(
+            findings[1]["help_url"].as_str().is_some(),
+            "{}",
+            findings[1]
+        );
+    }
+
+    #[test]
     fn default_docs_base_comes_from_docs_site_toml() {
         let path = format!("{}/../../docs/site.toml", env!("CARGO_MANIFEST_DIR"));
         let default = RenderOptions::default().docs_base;

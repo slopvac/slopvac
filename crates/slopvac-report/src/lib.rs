@@ -302,12 +302,10 @@ pub fn render_with(
 }
 
 /// `report` with the `help_url` of each finding of a rule that has a page, as SARIF's
-/// `helpUri` names it. Without a docs address the report is unchanged.
+/// `helpUri` names it. The shared link policy decides, even when it returns none: a stored
+/// `help_url` does not survive a render with no docs address or for a rule without a page.
 fn with_help_urls(report: &Report, options: &RenderOptions) -> Report {
     let mut report = report.clone();
-    if options.docs_base.is_none() {
-        return report;
-    }
     for document in &mut report.documents {
         document.findings = std::mem::take(&mut document.findings)
             .into_iter()

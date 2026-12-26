@@ -116,6 +116,21 @@ fn a_paragraph_rule_reads_the_text_inside_list_items(
 }
 
 #[test]
+fn a_match_of_only_white_space_keeps_its_text_in_the_message() {
+    let e = engine(&[rule(
+        "gap",
+        &json!({"kind": "pattern", "pattern": "  "}),
+        &json!({"message": "{match}"}),
+    )]);
+    let doc = lint(&e, "one  two\n");
+    assert_eq!(doc.findings.len(), 1);
+    let f = &doc.findings[0];
+    let span = f.extent().unwrap().span;
+    assert_eq!((span.start(), span.end()), (3, 5));
+    assert_eq!(f.message().as_str(), "  ");
+}
+
+#[test]
 fn a_sentence_rule_matches_inside_one_sentence() {
     // The pattern needs both words in one sentence. The words in two sentences do not match.
     let e = engine(&[rule(

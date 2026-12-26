@@ -13,7 +13,7 @@ warning[core:prose-craft.first-person-plural]: first-person plural: We -- the re
 1 | We will utilize the colour tool in order to leverage it.
   | ^^^
 
-warning[core:prose-craft.future-tense]: future tense: will  -- a future verb can read as a promise. Describe what it does now.
+warning[core:prose-craft.future-tense]: future tense: will -- a future verb can read as a promise. Describe what it does now.
  --> ok.md:1:4
   |
 1 | We will utilize the colour tool in order to leverage it.
