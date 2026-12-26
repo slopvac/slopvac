@@ -335,13 +335,11 @@ impl TrustQuery for RecordedTrust {
         };
         // The read that finds a match gives the refusal, with the matched entry, and nothing
         // reads the cache again after it. A cache that does not verify gives its own code.
-        if let Err(refusal) =
-            slopvac_plugins::sync::refuse_revoked(
-                subject.locked,
-                subject.in_place.is_some(),
-                &self.revocations,
-            )
-        {
+        if let Err(refusal) = slopvac_plugins::sync::refuse_revoked(
+            subject.locked,
+            subject.in_place.is_some(),
+            &self.revocations,
+        ) {
             return if slopvac_messages::Catalog::code(&refusal) == "plugin-revoked" {
                 Ok(Trust::Revoked(refusal))
             } else {
@@ -412,13 +410,11 @@ impl RecordedTrust {
         subject: &TrustSubject<'_>,
         trusted_env: &[slopvac_plugins::oci::Digest],
     ) -> Result<Trust, TrustQueryError> {
-        if let Err(refusal) =
-            slopvac_plugins::sync::refuse_revoked(
-                subject.locked,
-                subject.in_place.is_some(),
-                &self.revocations,
-            )
-        {
+        if let Err(refusal) = slopvac_plugins::sync::refuse_revoked(
+            subject.locked,
+            subject.in_place.is_some(),
+            &self.revocations,
+        ) {
             return if slopvac_messages::Catalog::code(&refusal) == "plugin-revoked" {
                 Ok(Trust::Revoked(refusal))
             } else {

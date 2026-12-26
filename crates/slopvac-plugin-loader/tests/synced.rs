@@ -18,8 +18,8 @@ use slopvac_config::Presets;
 use slopvac_model::PackId;
 use slopvac_plugin_loader::{
     Budget, Limits, LoadedPack, PackError, Packs, Reference, RuleFault, Source, SourceError,
-    SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject, check_installed_data,
-    core_source, load_synced, load_synced_within,
+    SyncedError, TooLargePart, Trust, TrustQuery, TrustQueryError, TrustSubject,
+    check_installed_data, core_source, load_synced, load_synced_within,
 };
 use slopvac_plugins::extract::{TreeHash, tree_hash_as};
 use slopvac_plugins::lock::Lockfile;

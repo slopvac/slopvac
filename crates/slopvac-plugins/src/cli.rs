@@ -2790,7 +2790,9 @@ fn say_sync(sink: &mut Sink<'_>, report: &SyncReport) -> Result<SyncResult, RunE
 /// archive, and so is one that cannot be read, which then answers `false`.
 fn opened_in_place(root: &Path, pack: &LockedPack) -> bool {
     match pack.source.kind() {
-        SourceKind::Path(rel) => matches!(crate::sync::in_place_dir(root, &pack.id, rel), Ok(Some(_))),
+        SourceKind::Path(rel) => {
+            matches!(crate::sync::in_place_dir(root, &pack.id, rel), Ok(Some(_)))
+        }
         _ => false,
     }
 }

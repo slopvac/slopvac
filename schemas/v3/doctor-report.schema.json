@@ -195,7 +195,7 @@
           "description": "Whether the plugin loads as a lint run whose config lists it would load it. Present when the state is `recorded` or `in-place`, and absent otherwise."
         },
         "state": {
-          "description": "`recorded`: installed and intact. `in-place`: a project directory that a load reads in place, whatever it holds. `changed`: historical, from reports of versions that compared a project directory with a lock digest; this version never reports it. `tampered`: installed but differs from its record. `not-installed`: absent from the store.",
+          "description": "`recorded`: installed and intact. `in-place`: a project directory that a load reads in place, whatever it holds. `changed`: historical, from reports of versions that compared a project directory with a lock digest; doctor now reports such a directory `in-place`. `tampered`: installed but differs from its record. `not-installed`: absent from the store.",
           "enum": [
             "recorded",
             "in-place",
