@@ -59,10 +59,17 @@ pub fn register(env: &[(String, EnvValue)]) {
 /// The name of the first registered value that `text` holds, if any.
 #[must_use]
 pub fn name_in(text: &str) -> Option<String> {
+    name_in_bytes(text.as_bytes())
+}
+
+/// The name of the first registered value that `bytes` hold, if any. The bytes need not be
+/// text, so a caller can check what it read before it parses it.
+#[must_use]
+pub fn name_in_bytes(bytes: &[u8]) -> Option<String> {
     let granted = GRANTED.read().unwrap_or_else(PoisonError::into_inner);
     granted
         .iter()
-        .find(|g| find(text.as_bytes(), &g.value).is_some())
+        .find(|g| find(bytes, &g.value).is_some())
         .map(|g| g.name.clone())
 }
 
@@ -137,9 +144,11 @@ fn partial_tail(granted: &[Granted], bytes: &[u8]) -> usize {
 
 /// A writer that redacts every registered value from the bytes it passes on.
 ///
-/// It holds back an end of the output that could start a value, until the next write shows
-/// whether it does. `flush` and drop pass on what it holds: a caller that flushes in the middle
-/// of a value splits it, and the halves are not found.
+/// It is a streaming matcher: it holds back an end of the output that could start a value,
+/// until a later write shows whether it does. `flush` passes on only what cannot start a
+/// value and keeps the rest, so a value split across writes with flushes between is still
+/// found whole. [`RedactingWriter::finish`], or drop, passes on what it holds at the end of
+/// the stream.
 pub struct RedactingWriter<W: Write> {
     inner: W,
     held: Vec<u8>,
@@ -172,6 +181,16 @@ impl<W: Write> RedactingWriter<W> {
         self.held = rest.to_vec();
         Ok(())
     }
+
+    /// End the stream: pass on what is held, redacted, and flush `inner`.
+    ///
+    /// # Errors
+    ///
+    /// The error of `inner`.
+    pub fn finish(&mut self) -> io::Result<()> {
+        self.pass_on(true)?;
+        self.inner.flush()
+    }
 }
 
 impl<W: Write> Write for RedactingWriter<W> {
@@ -181,8 +200,10 @@ impl<W: Write> Write for RedactingWriter<W> {
         Ok(buf.len())
     }
 
+    /// Flush what cannot start a value. A possible start of one stays held: a flush is not the
+    /// end of the stream.
     fn flush(&mut self) -> io::Result<()> {
-        self.pass_on(true)?;
+        self.pass_on(false)?;
         self.inner.flush()
     }
 }
@@ -190,7 +211,7 @@ impl<W: Write> Write for RedactingWriter<W> {
 impl<W: Write> Drop for RedactingWriter<W> {
     fn drop(&mut self) {
         // Nothing reports a failed last write; the stream is gone.
-        let _ = self.flush();
+        let _ = self.finish();
     }
 }
 
@@ -246,6 +267,43 @@ mod tests {
             w.write_all(b"ends with tailval").unwrap();
         }
         assert_eq!(out, b"ends with tailval");
+    }
+
+    /// A flush is not the end of the stream: a value written in pieces with a flush after
+    /// each is found whole, at every split point and one byte per write, and `finish` then
+    /// writes a held end that is not a value.
+    #[test]
+    fn a_value_split_across_flushed_writes_is_found() {
+        register(&[(
+            "FLUSHV".to_owned(),
+            EnvValue::from("patch-end\n".to_owned()),
+        )]);
+        let value: &[u8] = b"patch-end\n";
+        let run = |pieces: &[&[u8]]| {
+            let mut out = Vec::new();
+            {
+                let mut w = RedactingWriter::new(&mut out);
+                for piece in pieces {
+                    w.write_all(piece).unwrap();
+                    w.flush().unwrap();
+                }
+            }
+            out
+        };
+        for cut in 1..value.len() {
+            let (a, b) = value.split_at(cut);
+            let out = run(&[b"--- a\n", a, b, b"tail"]);
+            assert_eq!(out, b"--- a\n[redacted:FLUSHV]tail", "split at {cut}");
+        }
+        let bytes: Vec<&[u8]> = value.chunks(1).collect();
+        assert_eq!(run(&bytes), b"[redacted:FLUSHV]");
+        let mut out = Vec::new();
+        let mut w = RedactingWriter::new(&mut out);
+        w.write_all(b"patch-e").unwrap();
+        w.flush().unwrap();
+        w.finish().unwrap();
+        drop(w);
+        assert_eq!(out, b"patch-e");
     }
 
     /// A value of exactly [`MIN_LEN`] bytes is registered; 7 bytes and an empty value are not.

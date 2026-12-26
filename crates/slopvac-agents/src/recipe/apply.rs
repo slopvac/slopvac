@@ -216,7 +216,7 @@ enum Op {
 /// The refusal of `path` for `why`. A deny-list row and an `--allow-path` row without the flag
 /// have codes of their own, `recipe-path-denied` and `recipe-path-needs-allow`; every other rule
 /// is `recipe-path-refused` with the reason.
-fn refused(path: &str, why: Refusal) -> AgentsError {
+pub(super) fn refused(path: &str, why: Refusal) -> AgentsError {
     let path = slopvac_sanitize::line(path);
     let reason = why.reason().to_owned();
     AgentsError::coded(&match why {
@@ -224,6 +224,24 @@ fn refused(path: &str, why: Refusal) -> AgentsError {
         Refusal::NeedsAllow => AgentsMessage::RecipePathNeedsAllow { path, reason },
         _ => AgentsMessage::RecipePathRefused { path, reason },
     })
+}
+
+/// Refuse a write whose completed journal holds a value granted to a plugin of this process:
+/// `journal` with the entry at `at` removed for an unmerge, else `done` with no prior. A write
+/// checks it before the target changes, so a value that only that journal would hold is refused
+/// then, not at the last save after the rename (config.md, section 1.3.1).
+fn completes_ungranted(journal: &Journal, at: usize, kind: Kind) -> Result<(), AgentsError> {
+    let mut done = journal.clone();
+    if kind == Kind::Unmerge {
+        done.entries.remove(at);
+    } else {
+        done.entries[at].state = State::Done;
+        done.entries[at].prior = None;
+    }
+    if done.discloses_granted() {
+        return Err(refused(".", Refusal::Granted));
+    }
+    Ok(())
 }
 
 fn coded(message: impl FnOnce(String) -> AgentsMessage, path: &str) -> AgentsError {
@@ -762,7 +780,9 @@ impl Recipe {
             return Err(e);
         }
         self.point("pending", path);
-        if let Err(e) = self.guard(path, &parent, before.as_ref(), changed) {
+        if let Err(e) = completes_ungranted(journal, at, kind)
+            .and_then(|()| self.guard(path, &parent, before.as_ref(), changed))
+        {
             owned::discard(&parent, staged);
             undo(journal)?;
             return Err(e);

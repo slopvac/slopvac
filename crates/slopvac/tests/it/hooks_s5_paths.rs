@@ -694,3 +694,25 @@ fn a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown(#[case] 
     assert!(run.stdout.contains(&literal), "{}", run.stdout);
     assert_eq!(control.exists(&literal), args.contains(&"--apply"));
 }
+
+/// `--diff` shows a body, and writes its last newline apart from it with a flush between: a
+/// granted value that ends at that newline is still found whole and replaced, as the redactor
+/// keeps a possible start of a value across a flush (config.md, section 1.3.1).
+#[test]
+fn a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted() {
+    let world = World::granted("patch-end\n");
+    world.plan(&[write("docs/safe.md", "patch-end")]);
+    let run = world.setup(&["--diff"]);
+    run.assert_ok();
+    assert!(
+        run.stdout.contains("[redacted:TOKEN]"),
+        "the body reached stdout, redacted: {:?}",
+        run.stdout
+    );
+    assert!(
+        !run.stdout.contains("patch-end\n") && !run.stderr.contains("patch-end\n"),
+        "the granted bytes are shown: {:?}{:?}",
+        run.stdout,
+        run.stderr
+    );
+}

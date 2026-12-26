@@ -166,6 +166,26 @@ pub fn install_redacting_panic_hook(env: &dyn Env) {
     install_panic_hook(enabled(env));
 }
 
+/// The panic hooks of the binary, which `main` installs first, in every mode: the redacting
+/// hook of [`install_redacting_panic_hook`], and over it a hook that prints nothing for a panic
+/// that a parser entry point catches and reports as an error. The libraries install no hook,
+/// so the fuzz harness still sees every parser panic.
+pub fn install_binary_panic_hooks(env: &dyn Env) {
+    install_redacting_panic_hook(env);
+    let previous = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if slopvac_parse::panic_is_contained()
+            || frontmatter_spans::panic_is_contained()
+            || slopvac_config::panic_is_contained()
+            || slopvac_plugins::panic_is_contained()
+            || crate::explain_label::panic_is_contained()
+        {
+            return;
+        }
+        previous(info);
+    }));
+}
+
 /// Report each panic through a redactor of stderr, and through [`escaped`] when `escape`, with
 /// the diagnostics of the default hook.
 pub fn install_panic_hook(escape: bool) {

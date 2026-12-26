@@ -332,8 +332,9 @@ fn open_dir(state_dir: &Path, root: &RootId) -> Result<Dir, AgentsError> {
 
 /// Take the lock of the journal of `root` under `state_dir` and read the journal. The lock and
 /// the journal are opened through one handle of the journal directory, which [`open_dir`]
-/// checks. A second holder is `recipe-journal-busy`. A journal of another root is not read: the
-/// caller gets an empty one.
+/// checks. A second holder is `recipe-journal-busy`. A journal whose bytes hold a value granted
+/// to a plugin of this process is refused, `recipe-path-refused`, before it is parsed. A
+/// journal of another root is not read: the caller gets an empty one.
 pub(crate) fn open(state_dir: &Path, root: &RootId) -> Result<(Held, Journal), AgentsError> {
     let io = |e: std::io::Error| AgentsError::io(DIR, e);
     let dir = open_dir(state_dir, root)?;
@@ -361,6 +362,13 @@ pub(crate) fn open(state_dir: &Path, root: &RootId) -> Result<(Held, Journal), A
             return Err(invalid(&name, AgentsPhrase::RecipeJournalWhyNotPrivate));
         }
         Target::File { bytes, .. } => {
+            // The bytes read, before parsing drops a member it does not know or a journal of
+            // another root is replaced by an empty one: a journal that holds a value granted
+            // to a plugin of this process is refused before any change (config.md, section
+            // 1.3.1).
+            if slopvac_plugins::granted::name_in_bytes(&bytes).is_some() {
+                return Err(super::apply::refused(".", super::policy::Refusal::Granted));
+            }
             let read: Journal = serde_json::from_slice(&bytes)
                 .map_err(|_| invalid(&name, AgentsPhrase::RecipeJournalWhyMalformed))?;
             if read.schema_version != VERSION {

@@ -436,3 +436,87 @@ fn a_journal_that_would_hold_a_granted_value_is_refused_before_any_change() {
         "x\n"
     );
 }
+
+/// The bytes of the journal read are checked, not the journal parsed from them: parsing drops a
+/// member it does not know, so a granted value in one would pass a check of the parsed form.
+/// `--apply` of a new safe path is refused before any change, and the journal keeps its bytes.
+#[test]
+fn a_granted_value_in_an_unknown_journal_member_is_refused_before_any_change() {
+    const VALUE: &str = "synthetic-unknown-member-7d21";
+    let fx = Fixture::new();
+    let recipe = fx.recipe();
+    assert_eq!(
+        codes(&recipe.apply(&[write("AGENTS.md", "x\n")])),
+        Vec::<&str>::new()
+    );
+    let files = every_file(&fx.state);
+    let (path, bytes) = files
+        .iter()
+        .find(|(p, _)| p.extension().is_some_and(|x| x == "json"))
+        .expect("the journal is written");
+    let mut doc: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+    doc.as_object_mut()
+        .unwrap()
+        .insert("x-note".into(), VALUE.into());
+    let edited = serde_json::to_vec_pretty(&doc).unwrap();
+    std::fs::write(path, &edited).unwrap();
+    assert!(
+        fx.journal().find("AGENTS.md").is_some(),
+        "the edited journal still parses and is owned"
+    );
+    slopvac_plugins::granted::register(&[(
+        "UNKNOWNV".to_owned(),
+        slopvac_plugins::EnvValue::from(VALUE.to_owned()),
+    )]);
+    let report = recipe.apply(&[write("NEW.md", "y\n")]);
+    assert_eq!(
+        (report.exit, codes(&report)),
+        (2, vec!["recipe-path-refused"]),
+        "{report:?}"
+    );
+    assert!(!format!("{report:?}").contains(VALUE), "{report:?}");
+    assert!(!fx.root.join("NEW.md").exists(), "the target was written");
+    assert_eq!(std::fs::read(path).unwrap(), edited, "the journal changed");
+}
+
+/// A granted value that only the completed journal of a write would hold, its `done` entry, is
+/// refused before the target changes: the pending journal holds no value, so the check of the
+/// completed form, not the last save after the rename, refuses it, and the run reports 0 files
+/// written. The target stays absent and the journal records no entry for it.
+#[test]
+fn a_granted_value_that_only_the_done_entry_holds_is_refused_before_the_rename() {
+    const PATH: &str = "done-only-3f8a.md";
+    let plan = [write(PATH, "x\n")];
+    let witness = Fixture::new();
+    assert_eq!(codes(&witness.recipe().apply(&plan)), Vec::<&str>::new());
+    let text = every_file(&witness.state)
+        .into_iter()
+        .find(|(p, _)| p.extension().is_some_and(|x| x == "json"))
+        .map(|(_, b)| String::from_utf8(b).unwrap())
+        .expect("the journal is written");
+    let start = text.find(&format!("\"{PATH}\"")).expect("the entry");
+    let end = start + text[start..].find("\"done\"").expect("a done entry") + "\"done\"".len();
+    let value = text[start..end].to_owned();
+    assert!(!value.contains("pending"), "{value}");
+
+    let fx = Fixture::new();
+    slopvac_plugins::granted::register(&[(
+        "DONEV".to_owned(),
+        slopvac_plugins::EnvValue::from(value.clone()),
+    )]);
+    let report = fx.recipe().apply(&plan);
+    assert_eq!(
+        (report.exit, codes(&report)),
+        (2, vec!["recipe-path-refused", "recipe-apply-partial"]),
+        "{report:?}"
+    );
+    assert!(!fx.root.join(PATH).exists(), "the target was written");
+    assert_eq!(fx.state_of(PATH), None);
+    for (path, bytes) in every_file(&fx.state) {
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains(&value),
+            "{} holds the value",
+            path.display()
+        );
+    }
+}

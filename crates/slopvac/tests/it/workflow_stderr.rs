@@ -15,7 +15,7 @@ use std::time::Duration;
 use serde_json::Value;
 use slopvac_cli::env::MapEnv;
 use slopvac_cli::main_with_io;
-use slopvac_cli::workflow_stderr::{LineEscaper, install_panic_hook, install_redacting_panic_hook};
+use slopvac_cli::workflow_stderr::{LineEscaper, install_binary_panic_hooks, install_panic_hook};
 use slopvac_plugins::EnvValue;
 use slopvac_plugins::granted::register;
 use snapbox::cmd::{Command, cargo_bin};
@@ -246,7 +246,8 @@ const PLAIN_GRANT: &str = "plain-panic-grant-5e1";
 const ACTIONS_GRANT: &str = "%25zq-panic-grant-5e1";
 
 /// Does nothing, except in the child that [`an_uncontained_panic_reports_no_granted_value`]
-/// starts: there it grants a value, installs the hook that `main` installs and panics.
+/// starts: there it grants a value, installs the hooks that `main` installs, through the one
+/// function `main` calls, and panics.
 #[test]
 fn grant_panic_child() {
     let Some(mode) = std::env::var_os(GRANT_PANIC_CHILD) else {
@@ -260,7 +261,7 @@ fn grant_panic_child() {
     } else {
         MapEnv::default()
     };
-    install_redacting_panic_hook(&env);
+    install_binary_panic_hooks(&env);
     let payload = if actions {
         "%zq-panic-grant-5e1"
     } else {
@@ -294,4 +295,30 @@ fn an_uncontained_panic_reports_no_granted_value() {
         );
         assert!(!err.contains(value), "{mode}: {err}");
     }
+}
+
+/// `main` installs the panic hooks of [`an_uncontained_panic_reports_no_granted_value`] first and
+/// in every mode: the call is a statement of its own in the body of `main`, inside no condition.
+/// The release binary has no switch that makes it panic, so this checks its source.
+#[test]
+fn main_installs_the_panic_hooks_unconditionally() {
+    let source = include_str!("../../src/main.rs");
+    let body = source
+        .split_once("fn main() -> std::process::ExitCode {\n")
+        .and_then(|(_, rest)| rest.split_once("\n}\n"))
+        .map(|(body, _)| body)
+        .expect("main.rs has fn main");
+    let code: Vec<&str> = body
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect();
+    assert_eq!(
+        code,
+        [
+            "    slopvac_plugins::launch::intercept_for_users();",
+            "    slopvac_cli::workflow_stderr::install_binary_panic_hooks(&slopvac_cli::SystemEnv);",
+            "    slopvac_cli::main_with(std::env::args_os(), &slopvac_cli::SystemEnv)",
+        ],
+        "{body}"
+    );
 }
