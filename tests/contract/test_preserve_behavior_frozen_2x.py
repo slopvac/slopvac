@@ -5,8 +5,7 @@ The 2.x engine results are recorded once as data in ``fixtures/profile_mapping_2
 --preserve-behavior`` on each 2.x config, then ``slopvac lint --explain-config``, and
 compare every rule level (checked and judgement), category budget and weight with the
 frozen results, for strict, normal and relaxed and for each scenario of
-``test_profile_mapping.py``. Only the test marked ``pre30_2x`` starts 2.x: it records the
-results again and compares them with the frozen data, once before the 3.0 release.
+``test_profile_mapping.py``.
 
 The fixture costs about 3.5 s on a debug build: one migrate run and four explain runs over
 every scenario. It guards the preserve promise through the shipped binary, so a pull
@@ -24,7 +23,7 @@ from pathlib import Path
 
 import pytest
 from preserve_expansion import ROOT, mapping
-from profile_mapping_2x import DEFAULT_PATH, RECORDED, load, record, source_sha256
+from profile_mapping_2x import DEFAULT_PATH, RECORDED, load
 
 from tests.real_binary import slopvac_binary  # noqa: F401  (fixture)
 
@@ -288,9 +287,3 @@ def test_the_frozen_data_covers_every_recorded_scenario_and_profile(frozen):
     assert set(frozen["profiles"]) == set(PROFILES)
     for name, (_, paths) in RECORDED.items():
         assert set(frozen["scenarios"][name]) == set(paths), name
-
-
-@pytest.mark.pre30_2x
-def test_pre30_2x_a_fresh_2x_recording_equals_the_frozen_data(frozen):
-    assert frozen["_header"]["python_src_sha256"] == source_sha256()
-    assert record() == {key: value for key, value in frozen.items() if key != "_header"}

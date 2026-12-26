@@ -40,7 +40,7 @@ The slice has too few shipped-blocklist findings to show 95% per part of
 speech. The full-corpus measurement does. It runs the 92-file evaluation
 corpus of the 3.0 POS spike (slopvac-8l4.3.10) through Vale and through this
 crate, and compares findings of the shipped blocklist
-(`packages/slopvac-lint/examples/blocklist.toml`). The corpus and Vale are not
+(`tests/fixtures/blocklist.toml`). The corpus and Vale are not
 in the repository, so this is out-of-tree evidence:
 
 ```sh

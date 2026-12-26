@@ -57,8 +57,6 @@
       "tag-separator": "/",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
-        "packages/slopvac-lint/pyproject.toml",
-        "packages/slopvac-lint/src/slopvac/__init__.py",
         {
           "type": "toml",
           "path": "Cargo.toml",
@@ -373,11 +371,6 @@
           "type": "toml",
           "path": "crates/slopvac-comments/fuzz/Cargo.lock",
           "jsonpath": "$.package[?(@.name.value=='slopvac-comments')].version"
-        },
-        {
-          "type": "toml",
-          "path": "uv.lock",
-          "jsonpath": "$.package[?(@.name.value=='slopvac')].version"
         }
       ],
       "exclude-paths": [

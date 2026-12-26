@@ -1,0 +1,697 @@
+[
+ {
+  "id": "cmd:root",
+  "source": "click",
+  "summary": "slopvac",
+  "detail": {}
+ },
+ {
+  "id": "opt:root:--version",
+  "source": "click",
+  "summary": "--version",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "cmd:doctor",
+  "source": "click",
+  "summary": "slopvac doctor",
+  "detail": {}
+ },
+ {
+  "id": "opt:doctor:--format",
+  "source": "click",
+  "summary": "--format",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "text",
+    "json"
+   ]
+  }
+ },
+ {
+  "id": "opt:doctor:--binary",
+  "source": "click",
+  "summary": "--binary",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:doctor:--config",
+  "source": "click",
+  "summary": "--config",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "cmd:lint",
+  "source": "click",
+  "summary": "slopvac lint",
+  "detail": {}
+ },
+ {
+  "id": "opt:lint:targets",
+  "source": "click",
+  "summary": "targets",
+  "detail": {
+   "kind": "argument"
+  }
+ },
+ {
+  "id": "opt:lint:--stdin",
+  "source": "click",
+  "summary": "--stdin",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:lint:--language",
+  "source": "click",
+  "summary": "--language",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--profile",
+  "source": "click",
+  "summary": "--profile",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "strict",
+    "normal",
+    "relaxed"
+   ]
+  }
+ },
+ {
+  "id": "opt:lint:--mode",
+  "source": "click",
+  "summary": "--mode",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "prose",
+    "code-comments"
+   ]
+  }
+ },
+ {
+  "id": "opt:lint:--config",
+  "source": "click",
+  "summary": "--config",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--rules-dir",
+  "source": "click",
+  "summary": "--rules-dir",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--category",
+  "source": "click",
+  "summary": "--category",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--disable",
+  "source": "click",
+  "summary": "--disable",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--format",
+  "source": "click",
+  "summary": "--format",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "text",
+    "json",
+    "github",
+    "sarif",
+    "html"
+   ]
+  }
+ },
+ {
+  "id": "opt:lint:--out",
+  "source": "click",
+  "summary": "--out",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--open",
+  "source": "click",
+  "summary": "--open",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:lint:--min-score",
+  "source": "click",
+  "summary": "--min-score",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--max-per-100-words",
+  "source": "click",
+  "summary": "--max-per-100-words",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--locale",
+  "source": "click",
+  "summary": "--locale",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--no-vale",
+  "source": "click",
+  "summary": "--no-vale",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:lint:--diff-base",
+  "source": "click",
+  "summary": "--diff-base",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:lint:--diff-working-tree",
+  "source": "click",
+  "summary": "--diff-working-tree",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:lint:--comments",
+  "source": "click",
+  "summary": "--comments",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:lint:--fix",
+  "source": "click",
+  "summary": "--fix",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:lint:--no-color",
+  "source": "click",
+  "summary": "--no-color",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:lint:--verbose",
+  "source": "click",
+  "summary": "--verbose",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:lint:--explain-config",
+  "source": "click",
+  "summary": "--explain-config",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "cmd:rules",
+  "source": "click",
+  "summary": "slopvac rules",
+  "detail": {}
+ },
+ {
+  "id": "opt:rules:--profile",
+  "source": "click",
+  "summary": "--profile",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "strict",
+    "normal",
+    "relaxed"
+   ]
+  }
+ },
+ {
+  "id": "opt:rules:--category",
+  "source": "click",
+  "summary": "--category",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:rules:--kind",
+  "source": "click",
+  "summary": "--kind",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "tokens",
+    "pattern",
+    "substitution",
+    "vocabulary",
+    "metric",
+    "structure",
+    "judgement"
+   ]
+  }
+ },
+ {
+  "id": "opt:rules:--genre",
+  "source": "click",
+  "summary": "--genre",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "consumer",
+    "reference",
+    "change-comms",
+    "internal",
+    "informal"
+   ]
+  }
+ },
+ {
+  "id": "opt:rules:--format",
+  "source": "click",
+  "summary": "--format",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "text",
+    "json",
+    "md"
+   ]
+  }
+ },
+ {
+  "id": "opt:rules:--include-excluded",
+  "source": "click",
+  "summary": "--include-excluded",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:rules:--config",
+  "source": "click",
+  "summary": "--config",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:rules:--rules-dir",
+  "source": "click",
+  "summary": "--rules-dir",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "cmd:explain",
+  "source": "click",
+  "summary": "slopvac explain",
+  "detail": {}
+ },
+ {
+  "id": "opt:explain:rule_id",
+  "source": "click",
+  "summary": "rule_id",
+  "detail": {
+   "kind": "argument"
+  }
+ },
+ {
+  "id": "opt:explain:--format",
+  "source": "click",
+  "summary": "--format",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "text",
+    "json",
+    "md"
+   ]
+  }
+ },
+ {
+  "id": "opt:explain:--profile",
+  "source": "click",
+  "summary": "--profile",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "strict",
+    "normal",
+    "relaxed"
+   ]
+  }
+ },
+ {
+  "id": "opt:explain:--config",
+  "source": "click",
+  "summary": "--config",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:explain:--rules-dir",
+  "source": "click",
+  "summary": "--rules-dir",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "cmd:init",
+  "source": "click",
+  "summary": "slopvac init",
+  "detail": {}
+ },
+ {
+  "id": "opt:init:--profile",
+  "source": "click",
+  "summary": "--profile",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "strict",
+    "normal",
+    "relaxed"
+   ]
+  }
+ },
+ {
+  "id": "opt:init:--force",
+  "source": "click",
+  "summary": "--force",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:init:--path",
+  "source": "click",
+  "summary": "--path",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:init:--skip-agents",
+  "source": "click",
+  "summary": "--skip-agents",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:init:--harness",
+  "source": "click",
+  "summary": "--harness",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "agents",
+    "codex",
+    "omp",
+    "kiro",
+    "claude"
+   ]
+  }
+ },
+ {
+  "id": "opt:init:--no-skills",
+  "source": "click",
+  "summary": "--no-skills",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "cmd:prime",
+  "source": "click",
+  "summary": "slopvac prime",
+  "detail": {}
+ },
+ {
+  "id": "opt:prime:topic",
+  "source": "click",
+  "summary": "topic",
+  "detail": {
+   "kind": "argument",
+   "choices": [
+    "write",
+    "review",
+    "report"
+   ]
+  }
+ },
+ {
+  "id": "opt:prime:--config",
+  "source": "click",
+  "summary": "--config",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:prime:--rules-dir",
+  "source": "click",
+  "summary": "--rules-dir",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "cmd:onboard",
+  "source": "click",
+  "summary": "slopvac onboard",
+  "detail": {}
+ },
+ {
+  "id": "cmd:setup",
+  "source": "click",
+  "summary": "slopvac setup",
+  "detail": {}
+ },
+ {
+  "id": "opt:setup:harness",
+  "source": "click",
+  "summary": "harness",
+  "detail": {
+   "kind": "argument"
+  }
+ },
+ {
+  "id": "opt:setup:--list",
+  "source": "click",
+  "summary": "--list",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:setup:--remove",
+  "source": "click",
+  "summary": "--remove",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:setup:--check",
+  "source": "click",
+  "summary": "--check",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:setup:--root",
+  "source": "click",
+  "summary": "--root",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "cmd:compile",
+  "source": "click",
+  "summary": "slopvac compile",
+  "detail": {}
+ },
+ {
+  "id": "opt:compile:--outdir",
+  "source": "click",
+  "summary": "--outdir",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:compile:--profile",
+  "source": "click",
+  "summary": "--profile",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "strict",
+    "normal",
+    "relaxed"
+   ]
+  }
+ },
+ {
+  "id": "opt:compile:--config",
+  "source": "click",
+  "summary": "--config",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:compile:--rules-dir",
+  "source": "click",
+  "summary": "--rules-dir",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:compile:--no-validate",
+  "source": "click",
+  "summary": "--no-validate",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:compile:--format",
+  "source": "click",
+  "summary": "--format",
+  "detail": {
+   "kind": "option",
+   "choices": [
+    "text",
+    "json"
+   ]
+  }
+ },
+ {
+  "id": "cmd:cache",
+  "source": "click",
+  "summary": "slopvac cache",
+  "detail": {}
+ },
+ {
+  "id": "opt:cache:--prune",
+  "source": "click",
+  "summary": "--prune",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:cache:--all",
+  "source": "click",
+  "summary": "--all",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "cmd:reference",
+  "source": "click",
+  "summary": "slopvac reference",
+  "detail": {}
+ },
+ {
+  "id": "opt:reference:--write",
+  "source": "click",
+  "summary": "--write",
+  "detail": {
+   "kind": "option"
+  }
+ },
+ {
+  "id": "opt:reference:--check",
+  "source": "click",
+  "summary": "--check",
+  "detail": {
+   "kind": "option",
+   "flag": true
+  }
+ },
+ {
+  "id": "opt:reference:--rules-dir",
+  "source": "click",
+  "summary": "--rules-dir",
+  "detail": {
+   "kind": "option"
+  }
+ }
+]

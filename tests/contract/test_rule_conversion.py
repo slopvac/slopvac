@@ -68,26 +68,22 @@ def _patterns(rule: dict) -> list[str]:
     return [p for p in [match.get("pattern"), *match.get("substitutions", {})] if p]
 
 
-@pytest.mark.pre30_2x
 def test_ruleset_has_categories() -> None:
     assert len(SOURCES) >= 20
 
 
 @pytest.mark.parametrize(("category", "rule"), RULE_PARAMS)
-@pytest.mark.pre30_2x
 def test_converted_rule_validates(category: dict, rule: dict) -> None:
     converted = convert.convert_rule(rule)
     assert _errors(_validator("Rule"), converted) == []
 
 
 @pytest.mark.parametrize("category", SOURCES, ids=lambda c: c["id"])
-@pytest.mark.pre30_2x
 def test_converted_category_envelope_validates(category: dict) -> None:
     converted = convert.convert_category({**category, "rules": []})
     assert _errors(_validator(), converted) == []
 
 
-@pytest.mark.pre30_2x
 def test_every_rule_converts_without_tiers() -> None:
     converted = [convert.convert_rule(rule) for _, rule in PAIRS]
     assert len(converted) == len(PAIRS)
@@ -95,7 +91,6 @@ def test_every_rule_converts_without_tiers() -> None:
 
 
 @pytest.mark.parametrize(("category", "rule"), RULE_PARAMS)
-@pytest.mark.pre30_2x
 def test_converted_patterns_compile_with_pcre2(category: dict, rule: dict) -> None:
     converted = convert.convert_rule(rule)
     for pattern in _patterns(converted):
@@ -177,7 +172,6 @@ def test_allowed_words_placeholder_is_declared_for_title_case_only() -> None:
     assert "placeholders" not in other["match"]
 
 
-@pytest.mark.pre30_2x
 def test_shipped_title_case_heading_declares_the_placeholder() -> None:
     rule = next(r for _, r in PAIRS if r["id"] == "title-case-heading")
     converted = convert.convert_rule(rule)
@@ -430,7 +424,6 @@ def test_no_shipped_category_describes_a_removed_check() -> None:
     assert [p for p in described if p in text] == []
 
 
-@pytest.mark.pre30_2x
 def test_shipped_core_categories_are_exactly_the_converter_output() -> None:
     converted = {c["id"]: c for c in convert.convert_dir(convert.DEFAULT_RULES_DIR)}
     shipped = {

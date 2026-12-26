@@ -455,8 +455,7 @@ def test_the_validation_plugins_smoke_runs_on_a_cli_dispatch_change():
     [
         "evals/gate.py",
         "docs/contract/policies.md",
-        "packages/slopvac-lint/src/slopvac/cli.py",
-        "scripts/install_vale.py",
+        "tests/test_style_presets.py",
     ],
 )
 def test_docs_site_class_excludes_unrelated_paths(path):
@@ -687,7 +686,6 @@ def test_the_contracts_setup_chain_runs_after_the_sdk_lane_failed():
     for name in (
         "Install cargo-nextest",
         "Build the slopvac binary",
-        "Install Vale",
         "Run the contracts pytest lane",
         "Run the live diagram adapter test",
     ):
@@ -875,10 +873,9 @@ def lanes_for(paths: list[str], event: str = "pull_request") -> set[str]:
     return selected_lanes(classes_of(paths), event)
 
 
-DOCS_ONLY = ["README.md", "docs/design/slopvac-3.md", "packages/slopvac-lint/README.md"]
+DOCS_ONLY = ["README.md", "docs/design/slopvac-3.md", "docs/guide/start.md"]
 PYTHON_ONLY = [
-    "packages/slopvac-lint/src/slopvac/report.py",
-    "packages/slopvac-lint/tests/test_report.py",
+    "tests/test_style_presets.py",
     "tests/test_release_please_config.py",
 ]
 HEAVY = [
@@ -1900,7 +1897,7 @@ PUSH_JOBS = {
 }
 # The jobs whose steps hold a suite: the push jobs, the tooling lane, the archive shards and
 # the doctests job. The last two skip a push; rust-cache-warm only compiles there, and the
-# `pytest` job only builds the binary and downloads Vale.
+# `pytest` job only builds the binary.
 SUITE_JOBS = PUSH_JOBS | {"test-tools", "rust", "rust-doctests"}
 
 
@@ -2031,8 +2028,7 @@ REQUIRED_SUITES = {
 
 
 def test_the_jobs_that_run_on_push_hold_exactly_the_listed_suites():
-    # Only the `pytest` job's contracts build and Vale download run on a push, to warm the
-    # caches; its suite steps, the tooling lane, the Rust shards and the doctests job skip it.
+    # Only the `pytest` job's contracts build runs on a push, to warm its cache; its suite steps, the tooling lane, the Rust shards and the doctests job skip it.
     on_push = {
         suite
         for suite in REQUIRED_SUITES
@@ -2104,7 +2100,6 @@ def test_a_push_to_main_compiles_the_rust_tests_it_does_not_run():
     ("job", "step_name"),
     [
         ("pytest", "Build the slopvac binary"),
-        ("pytest", "Install Vale"),
         ("docs-site", "Build the site"),
     ],
 )
@@ -2447,7 +2442,7 @@ def selection_jobs() -> dict[str, dict]:
         # The gate stays closed where it was: docs and Python only.
         ([("docs/guide/start.md", "modified")], "none"),
         ([("README.md", "modified")], "none"),
-        ([("packages/slopvac-lint/src/slopvac/report.py", "modified")], "none"),
+        ([("tests/test_style_presets.py", "modified")], "none"),
     ],
 )
 def test_the_selection_decides_whether_the_rust_test_jobs_run(changes, mode):
@@ -3174,7 +3169,7 @@ def test_the_scan_finds_the_known_embedded_inputs():
     assert {
         "keys/slopvac-release.pub",
         "docs/contract/compat/profiles/legacy-strict.toml",
-        "packages/slopvac-lint/examples/blocklist.toml",
+        "tests/fixtures/blocklist.toml",
         "tests/fixtures/workflow-escape-vectors.json",
         "docs/site.toml",
         "docs/reference/error-codes.lock",
@@ -3206,8 +3201,8 @@ def test_every_input_a_crate_embeds_trips_a_cargo_delta_wire(path):
         ".cargo/config.toml",
         "docs/contract/compat/dispositions.toml",
         "docs/contract/compat/removed-rules.toml",
-        "packages/slopvac-lint/src/slopvac/rules/prose-craft.yaml",
-        "packages/slopvac-lint/tests/fixtures/regression/issues/x.md",
+        "tests/fixtures/rules-2x/prose-craft.yml",
+        "tests/golden/v3/inputs/regression/issues/x.md",
         "docs/reference/cli.md",
         "docs/migrate-2-to-3.md",
         "docs/model-recommendations.md",
@@ -4406,3 +4401,74 @@ def test_the_fuzz_crate_step_fails_when_no_unit_test_runs(tmp_path, report, code
         check=False,
     )
     assert (done.returncode != 0) == bool(code)
+
+
+def _vale_mentions(node: object) -> list[str]:
+    """Every string under `node` that names Vale as a word (vale_parity does not count)."""
+    if isinstance(node, dict):
+        return [hit for key, value in node.items() for hit in _vale_mentions([key, value])]
+    if isinstance(node, list):
+        return [hit for item in node for hit in _vale_mentions(item)]
+    if isinstance(node, str) and re.search(r"(?<![\w-])vale(?![\w-])", node, re.IGNORECASE):
+        return [node]
+    return []
+
+
+@pytest.mark.parametrize(
+    "workflow", sorted(p.name for p in (ROOT / ".github" / "workflows").glob("*.yml"))
+)
+def test_no_workflow_installs_caches_or_waits_for_vale(workflow):
+    # The 2.x reference was the last consumer of the pinned Vale. A failed download must not
+    # block a release or keep the contract tests from running.
+    jobs = yaml.safe_load((ROOT / ".github" / "workflows" / workflow).read_text())["jobs"]
+    found = {
+        f"{job_id}: {hit}"
+        for job_id, job in jobs.items()
+        for hit in _vale_mentions([job.get("needs"), job.get("env"), job.get("steps", [])])
+    }
+    assert not found
+
+
+def _generated_entry(name: str):
+    spec = importlib.util.spec_from_file_location(
+        "generated_for_routing", ROOT / "scripts" / "generated.py"
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses resolve their module by name
+    spec.loader.exec_module(module)
+    return next(e for e in module.ENTRIES if e.name == name)
+
+
+# What scripts/contract/compat_matrix.py reads and writes: a change to any of them can make
+# matrix.json or matrix.md drift.
+COMPAT_MATRIX_PATHS = (
+    "docs/contract/compat/sources/click-2x.json",
+    "docs/contract/compat/sources/action-2x.yml",
+    "docs/contract/compat/dispositions.toml",
+    "docs/contract/compat/pending.toml",
+    "docs/contract/compat/matrix.json",
+    "docs/contract/compat/matrix.md",
+    "scripts/contract/compat_matrix.py",
+    "scripts/contract/rust_markers.py",
+    "scripts/release_gate.py",
+    "action.yml",
+    ".pre-commit-hooks.yaml",
+    "pyproject.toml",
+    "crates/slopvac/tests/it/cli_run_bytes.rs",
+    "tests/contract/test_compat_matrix.py",
+)
+
+
+@pytest.mark.parametrize("path", COMPAT_MATRIX_PATHS)
+def test_a_compat_matrix_input_or_output_runs_the_generated_drift_check(path):
+    assert in_class("generated", path)
+
+
+@pytest.mark.parametrize("path", COMPAT_MATRIX_PATHS)
+def test_a_compat_matrix_input_or_output_wakes_the_pre_push_filter(path):
+    entry = _generated_entry("compat-matrix")
+    assert any(
+        path == p or path.startswith(p.rstrip("/") + "/")
+        for p in (*entry.inputs, *entry.outputs)
+    )

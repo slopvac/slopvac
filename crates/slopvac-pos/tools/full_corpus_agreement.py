@@ -45,7 +45,7 @@ import gen_fixtures as g
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-DEFAULT_BLOCKLIST = ROOT / "packages/slopvac-lint/examples/blocklist.toml"
+DEFAULT_BLOCKLIST = ROOT / "tests/fixtures/blocklist.toml"
 
 # compile_vale.py PENN_TAGS: Vale matches these unanchored.
 PENN_TAGS = {

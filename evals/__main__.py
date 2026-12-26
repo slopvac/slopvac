@@ -43,7 +43,11 @@ def _emit(data: object, out: str | None) -> None:
 
 def cmd_run(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
-    engine = runner.Engine.parse(args.engine, Path(args.cwd) if args.cwd else None)
+    try:
+        engine = runner.Engine.parse(args.engine, Path(args.cwd) if args.cwd else None)
+    except runner.EngineError as exc:
+        print(f"evals run: {exc}", file=sys.stderr)
+        return 2
     if args.skip_format:
         engine = dataclasses.replace(
             engine, unsupported=engine.unsupported | frozenset(args.skip_format)
@@ -177,8 +181,8 @@ def cmd_gate(args: argparse.Namespace) -> int:
 
 def cmd_claims(args: argparse.Namespace) -> int:
     manifest = lib.load_manifest()
-    engine = runner.Engine.parse(args.engine, Path(args.cwd) if args.cwd else None)
     try:
+        engine = runner.Engine.parse(args.engine, Path(args.cwd) if args.cwd else None)
         data = claims_mod.run_claims(engine, manifest, _cache(args))
     except (runner.EngineError, OSError) as exc:
         print(f"evals claims: {exc}", file=sys.stderr)
@@ -520,7 +524,7 @@ def cmd_ab(args: argparse.Namespace) -> int:
     return 1 if report["regressions"] and args.fail_on_regression else 0
 
 
-DEFAULT_RULES_DIR = lib.EVALS_DIR.parent / "packages/slopvac-lint/src/slopvac/rules"
+DEFAULT_RULES_DIR = lib.EVALS_DIR.parent / "tests/fixtures/rules-2x"
 
 
 def _paths(args: argparse.Namespace) -> dict[str, Path]:
@@ -1011,7 +1015,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True)
 
     r = sub.add_parser("run", help="lint the corpus and store results")
-    r.add_argument("--engine", default="python", help="'python' or a slopvac command")
+    r.add_argument("--engine", default="slopvac", help="a slopvac command")
     r.add_argument("--cwd", help="working directory for the engine")
     r.add_argument("--cache", help="corpus cache directory")
     r.add_argument("--only", action="append", help="limit to an origin class")
@@ -1025,7 +1029,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     r.add_argument(
         "--config",
-        help="3.x config file for the engine's lint; the python engine refuses it",
+        help="3.x config file for the engine's lint",
     )
     r.add_argument("--out", required=True)
     r.set_defaults(func=cmd_run)

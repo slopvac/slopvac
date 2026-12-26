@@ -92,7 +92,7 @@ setup = "stage-validation-plugins-ts"
 # - the queue list, the second group: the heavy tests that took under 1 s in the linux-x64 JUnit
 #   of nightly run 51569786147. The queue runs them; pull requests still leave them out.
 # `ci` runs every test but the heavy list minus the queue list, and `nightly` runs the rest of
-# the heavy list. The perf, TypeScript referee, validation plugin and pre-3.0 selections run in
+# the heavy list. The perf, TypeScript referee and validation plugin selections run in
 # their own profiles. Every test runs in `ci` or `nightly`, or in one of those.
 # Nightly-only by cost: lint_synced_plugins::a_nested_config_that_extends_the_root_uses_the_root_plugins_and_lock
 # (1.51 s mean, 1.72 s max) and ::a_nested_config_that_extends_a_fragment_beside_the_root_does_not_use_the_root_lock
@@ -102,22 +102,7 @@ setup = "stage-validation-plugins-ts"
 # crates/slopvac/src/plugin_author/publish.rs, which take under 0.2 s.
 default-filter = '''
 not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
-not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
-(binary_id(slopvac-comments::parity) & (
-    test(=everything_2x_kept_is_still_extracted) |
-    test(=the_only_additions_over_2x_are_the_listed_ones)
-  )) |
-  binary_id(slopvac-pos::vale_parity) |
-  binary_id(slopvac-pos::go_parity) |
-  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
-  (binary_id(slopvac-engine::it) & (
-    test(=locale::the_variant_table_resolves_as_2x_does) |
-    test(=locale::allowed_words_resolve_as_2x_does) |
-    test(=locale::the_generated_rule_carries_the_2x_name_message_and_severity) |
-    test(=locale::und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
-    test(=locale::locale_findings_match_the_2x_engine_on_the_interim_fixture)
-  ))
-) &
+not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 not (
 (
   (binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)) |
@@ -610,7 +595,7 @@ not (
     test(=every_core_category_file_validates_against_both_schemas) |
     test(=every_core_example_agrees_with_its_pattern) |
     test(=only_lexical_rules_carry_a_matcher) |
-    test(=pre30_2x_the_core_pack_loads_every_category_and_rule) |
+    test(=the_core_pack_loads_every_category_and_rule) |
     test(=rules_are_counted_by_kind) |
     test(=rules_are_filtered_by_scope)
   )) |
@@ -766,29 +751,6 @@ binary_id(slopvac::it) & (
 )
 '''
 
-# The tests that compare the 3.0 engine with data recorded from the 2.x implementation, and the
-# POS tagger tests that compare with the tags Vale and Go's prose library produce. They run
-# once before 3.0 ships (`pre-3.0-2x.yml`, the `pre30` profile below) and in no other run: the
-# `ci` and `ci-pr` profiles leave them out. Bead slopvac-8l4.23.166.
-[profile.pre30]
-inherits = "ci"
-default-filter = '''
-(binary_id(slopvac-comments::parity) & (
-    test(=everything_2x_kept_is_still_extracted) |
-    test(=the_only_additions_over_2x_are_the_listed_ones)
-  )) |
-  binary_id(slopvac-pos::vale_parity) |
-  binary_id(slopvac-pos::go_parity) |
-  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
-  (binary_id(slopvac-engine::it) & (
-    test(=locale::the_variant_table_resolves_as_2x_does) |
-    test(=locale::allowed_words_resolve_as_2x_does) |
-    test(=locale::the_generated_rule_carries_the_2x_name_message_and_severity) |
-    test(=locale::und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
-    test(=locale::locale_findings_match_the_2x_engine_on_the_interim_fixture)
-  ))
-'''
-
 # The pull-request selection: the `ci` selection without the heavy list, so without the queue
 # list either. A heavy test that a PR must catch carries a `PR-justified:` reason on its entry
 # and stays out of the heavy list.
@@ -806,22 +768,7 @@ default-filter = '''
 inherits = "ci"
 default-filter = '''
 not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
-not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
-(binary_id(slopvac-comments::parity) & (
-    test(=everything_2x_kept_is_still_extracted) |
-    test(=the_only_additions_over_2x_are_the_listed_ones)
-  )) |
-  binary_id(slopvac-pos::vale_parity) |
-  binary_id(slopvac-pos::go_parity) |
-  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
-  (binary_id(slopvac-engine::it) & (
-    test(=locale::the_variant_table_resolves_as_2x_does) |
-    test(=locale::allowed_words_resolve_as_2x_does) |
-    test(=locale::the_generated_rule_carries_the_2x_name_message_and_severity) |
-    test(=locale::und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
-    test(=locale::locale_findings_match_the_2x_engine_on_the_interim_fixture)
-  ))
-) &
+not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 not
 (
   (binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)) |
@@ -1270,7 +1217,7 @@ not
 # The nightly tier (bead slopvac-8l4.23.177.74): the tests of 1 s or more, which the owner's
 # rule keeps off pull requests and the merge queue. nightly.yml and every release candidate run
 # it through heavy.yml, after the `ci` profile. Each test runs in exactly one of `ci` and
-# `nightly`, or in a profile of its own (`perf`, `ts-referee`, `vp`, `pre30`). It is the heavy
+# `nightly`, or in a profile of its own (`perf`, `ts-referee`, `vp`). It is the heavy
 # list minus the queue list (see `[profile.ci]`). Eight heavy tests had no timing in that run
 # and stay here until one is measured.
 # The list is a parking lot: each test on it needs a verdict (delete, simplify below 1 s, or keep
@@ -1280,22 +1227,7 @@ not
 inherits = "ci"
 default-filter = '''
 not test(/^perf_budget::/) & not binary_id(slopvac-plugin-node::conformance) &
-not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
-(binary_id(slopvac-comments::parity) & (
-    test(=everything_2x_kept_is_still_extracted) |
-    test(=the_only_additions_over_2x_are_the_listed_ones)
-  )) |
-  binary_id(slopvac-pos::vale_parity) |
-  binary_id(slopvac-pos::go_parity) |
-  (binary_id(slopvac-engine::it) & test(=fix::fixed_text_matches_the_2x_reference)) |
-  (binary_id(slopvac-engine::it) & (
-    test(=locale::the_variant_table_resolves_as_2x_does) |
-    test(=locale::allowed_words_resolve_as_2x_does) |
-    test(=locale::the_generated_rule_carries_the_2x_name_message_and_severity) |
-    test(=locale::und_builds_no_rule_and_an_unknown_tag_says_so_as_2x_does) |
-    test(=locale::locale_findings_match_the_2x_engine_on_the_interim_fixture)
-  ))
-) &
+not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
 (
   (binary_id(slopvac-engine::it) & test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)) |
   (binary_id(slopvac-engine::it) & test(/^budget_messages::/)) |
@@ -1787,7 +1719,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
     test(=every_core_category_file_validates_against_both_schemas) |
     test(=every_core_example_agrees_with_its_pattern) |
     test(=only_lexical_rules_carry_a_matcher) |
-    test(=pre30_2x_the_core_pack_loads_every_category_and_rule) |
+    test(=the_core_pack_loads_every_category_and_rule) |
     test(=rules_are_counted_by_kind) |
     test(=rules_are_filtered_by_scope)
   )) |

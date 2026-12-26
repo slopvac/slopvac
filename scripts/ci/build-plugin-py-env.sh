@@ -14,4 +14,4 @@ while IFS= read -r name; do
   esac
 done < <(compgen -e)
 
-exec uv sync --locked --extra dev --all-packages --no-install-package slopvac
+exec uv sync --locked --extra dev --all-packages

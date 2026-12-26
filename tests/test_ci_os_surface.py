@@ -101,7 +101,7 @@ MUSL_ARM = ["linux-arm64-musl"]
         (["crates/new-crate/src/lib.rs"], LINUX),
         # Known inputs of the selected tests, classified explicitly.
         (["docs/contract/compat/removed-rules.toml"], LINUX),
-        (["packages/slopvac-lint/src/slopvac/rules/x.py"], LINUX),
+        (["tests/fixtures/rules-2x/x.yml"], LINUX),
         (["crates/slopvac-agents/src/lib.rs"], []),
         (["scripts/ci/os_surface.py"], LINUX),
         # The SDK tests of slopvac-plugins build this crate (the Python setup step).
@@ -126,7 +126,7 @@ def test_a_pull_request_runs_the_linux_legs_whose_surface_it_touches(files, legs
         (["crates/slopvac-comments/src/lib.rs"], ["linux-arm64", "linux-arm64-musl"]),
         (["crates/slopvac-pcre2/src/lib.rs"], QUEUE),
         (["docs/contract/compat/removed-rules.toml"], [*LINUX, *MUSL_ARM]),
-        (["packages/slopvac-lint/src/slopvac/rules/x.py"], [*LINUX, *MUSL_ARM]),
+        (["tests/fixtures/rules-2x/x.yml"], [*LINUX, *MUSL_ARM]),
         (
             ["crates/slopvac-plugin-py/src/lib.rs"],
             ["linux-x64-musl", "linux-arm64-musl", "macos-arm64"],

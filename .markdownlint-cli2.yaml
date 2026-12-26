@@ -34,9 +34,6 @@ config:
 globs:
   - "**/*.md"
   - "!**/node_modules/**"
-  # Generated. `slopvac reference --write` owns the file, and a lint rule it fails
-  # is a bug report against the generator, not an edit to make by hand.
-  - "!packages/slopvac-lint/docs/rules.md"
   - "!**/CHANGELOG.md"
   # A copy of the agreement text that contributors sign through CLA Assistant. A test
   # pins it to the hosted copy byte for byte, so a fix for the bare URLs in the generated
@@ -51,8 +48,6 @@ globs:
   # Test fixtures are input text, not repository prose. Their trailing spaces can be
   # part of what the test checks, so they are left as written.
   - "!crates/*/tests/fixtures/**"
-  # Test inputs: vendored pages and quoted issue samples whose defects are the point.
-  - "!packages/slopvac-lint/tests/fixtures/**"
   # Golden suite inputs: the rule examples and format samples hold the defects the
   # reference must report.
   - "!tests/golden/v3/inputs/**"

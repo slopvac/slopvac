@@ -44,7 +44,7 @@ def test_a_pull_request_lints_the_changed_documents_only():
 def test_the_prose_gate_keeps_only_the_documents_it_covers():
     result = docs_scope.scope(
         "pull_request",
-        ["docs/a.md", "CHANGELOG.md", "packages/slopvac-lint/docs/g.md", "docsx/y.md", "README.md", "SECURITY.md"],
+        ["docs/a.md", "CHANGELOG.md", "tests/golden/v3/inputs/g.md", "docsx/y.md", "README.md", "SECURITY.md"],
         PROSE_PATHS,
     )
     assert result.files == ("README.md", "SECURITY.md", "docs/a.md")

@@ -1,9 +1,3 @@
-# Built by vale-styles/build.sh and published as release assets.
-packages/slopvac-lint/vale-styles/dist/
-
-# Fetched by `vale sync`, never committed.
-.vale-styles/
-
 __pycache__/
 *.pyc
 

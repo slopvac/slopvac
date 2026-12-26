@@ -211,7 +211,7 @@ def test_stable_is_blocked_without_a_passed_candidate(trees, tags, runs, message
         {"head_branch": "main"},
         {"head_branch": RC2},
         {"head_sha": "sha-other"},
-        {"path": ".github/workflows/publish-lint.yml"},
+        {"path": ".github/workflows/publish-other.yml"},
     ],
 )
 def test_a_run_must_be_the_candidate_workflow_push_run_of_that_tag_and_commit(override):
@@ -289,7 +289,7 @@ RELEASE_CONFIG = json.dumps(
                 "changelog-path": "CHANGELOG.md",
                 "extra-files": [
                     "README.md",
-                    "packages/slopvac-lint/pyproject.toml",
+                    "packages/pypi-fixture/pyproject.toml",
                     {"type": "toml", "path": "Cargo.toml", "jsonpath": "$.x"},
                     {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.y"},
                 ],
@@ -318,7 +318,7 @@ def release_tree(
             f'[[package]]\nname = "slopvac"\nversion = "{cargo}"\n\n'
             '[[package]]\nname = "serde"\nversion = "1.0.0"\n'
         ),
-        "packages/slopvac-lint/pyproject.toml": f'[project]\nversion = "{pypi}"\n',
+        "packages/pypi-fixture/pyproject.toml": f'[project]\nversion = "{pypi}"\n',
         "README.md": f"# slopvac\n\nInstall {cargo} with `pip install slopvac=={pypi}`.\n",
         "CHANGELOG.md": f"# Changelog\n{changelog}",
         "src/main.rs": "fn main() {}\n",
@@ -602,7 +602,7 @@ def test_a_version_swap_still_needs_a_passed_candidate_run():
 
 # The root package while it cuts candidates, as release-please-config.json has it.
 RC_EXTRA_FILES = [
-    "packages/slopvac-lint/pyproject.toml",
+    "packages/pypi-fixture/pyproject.toml",
     {"type": "toml", "path": "Cargo.toml", "jsonpath": "$.x"},
     {"type": "toml", "path": "Cargo.lock", "jsonpath": "$.y"},
 ]
@@ -1138,30 +1138,6 @@ def test_only_stable_releases_from_major_three_are_gated(version, gated):
 def test_a_version_with_a_leading_zero_is_an_error(capsys, version):
     with pytest.raises(ValueError, match="not a version"):
         prov.requires_gate(version)
-    with pytest.raises(ValueError, match="not a version"):
-        prov.is_legacy_version(version)
-    assert prov.main(["is-legacy", version]) == 1
-    assert capsys.readouterr().out == ""
-
-
-@pytest.mark.parametrize(
-    ("version", "legacy"),
-    [
-        ("2.9.1", True),
-        ("0.1.0", True),
-        ("2.9.1rc2", True),
-        ("3.0.0", False),
-        ("3.1.4", False),
-        ("3.0.0rc1", False),
-        ("10.0.0", False),
-    ],
-)
-def test_publish_lint_may_publish_only_versions_below_major_three(
-    capsys, version, legacy
-):
-    assert prov.is_legacy_version(version) is legacy
-    assert prov.main(["is-legacy", version]) == 0
-    assert capsys.readouterr().out == f"{'true' if legacy else 'false'}\n"
 
 
 def test_a_malformed_version_is_an_error():

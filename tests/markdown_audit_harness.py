@@ -23,7 +23,7 @@ HOSTILE_NAME = "::error::pwned::add-mask::x"
 
 PIN = "sha256:" + "ab12" * 16
 # An authored document that the root config excludes, as the repository config excludes
-# `packages/slopvac-lint/**`. The all-files and authored scans clear `exclude` and list it.
+# generated and fixture paths. The all-files and authored scans clear `exclude` and list it.
 EXCLUDED = "docs/excluded.md"
 
 _STUB_SLOPVAC = f"""#!{sys.executable}
@@ -159,7 +159,7 @@ def make_repo(
         f"docs/{HOSTILE_NAME}.md": "# Hostile name\n",
         "CHANGELOG.md": "# Changes\n",
         ".github/action-fixtures/f.md": "# Fixture\n",
-        "packages/slopvac-lint/docs/rules.md": "# Rules\n",
+        "docs/journeys/INDEX.md": "# Journeys\n",  # generated, like the old 2.x rules page
         ".slopvac/ci-trust.txt": PIN + "\n",
         "slopvac.toml": 'schema_version = 3\nexclude = [\n  "CHANGELOG.md",\n]\n',
     }

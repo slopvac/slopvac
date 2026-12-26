@@ -9,7 +9,7 @@
 //! 2.x has no spell checker. It has a hand-written variant table, regular inflections
 //! generated from each base word, and an identifier allowlist. This module keeps those
 //! semantics, so the data comes from `data/locale-variants.json`, which
-//! `tests/fixtures/generate_locale.py` generates from the 2.x table. It carries no SCOWL or
+//! was generated from the 2.x table at the `slopvac-2x-oracle-final` tag. It carries no SCOWL or
 //! `VarCon` data and no Hunspell dictionary.
 //!
 //! The locales are `en-US`, `en-GB` and `und`. `und` turns the check off without turning off

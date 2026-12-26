@@ -22,8 +22,6 @@ exclude = [
   "docs/journeys/TRACKER.md",
   "crates/slopvac-pcre2/licenses/**",
   "crates/slopvac-pos/model/LICENSE-MODEL.md",
-  # The frozen 2.x package: no new prose is written there.
-  "packages/slopvac-lint/**",
   # Inputs, fixtures, expected outputs and data: not prose.
   "**/*.txt",
   "**/proptest-regressions/**",

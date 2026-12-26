@@ -50,4 +50,4 @@ Add the schema file and its conformance files. The harness in
 ## Prose
 
 Spec files here are deliverable prose. Lint each with
-`uvx --from ./packages/slopvac-lint slopvac lint <file> --format json`. Exit 0 passes.
+`cargo run -q -p slopvac -- lint <file> --format json`. Exit 0 passes.

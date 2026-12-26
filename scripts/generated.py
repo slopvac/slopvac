@@ -11,14 +11,12 @@ generator writes any more shows up as a deletion, not as silent drift.
     python3 scripts/generated.py --write          # regenerate only (pre-commit hooks)
     python3 scripts/generated.py --only schemas   # one entry (repeat for more)
     python3 scripts/generated.py --changed        # entries touched since the last push
-    python3 scripts/generated.py --group pre-release-once
 
 The default run refuses to start while an output has uncommitted changes, because it could
 not tell them from drift. `--write` has no such rule.
 
-Groups: `recurring` runs in CI and the pre-push hook. `pre-release-once` holds the checks
-against the 2.x implementation and Vale; they run once, by hand, before 3.0 ships, and
-never in a workflow.
+Every entry is in the `recurring` group: it runs in CI and the pre-push hook. The checks against
+the 2.x implementation are gone with the package; its recorded data is fixed.
 
 Needs `uv`, `cargo` and `node` on PATH, and `npm ci` run in packages/slopvac-plugin-ts. The pinned Python below must match mise.toml: the Unicode
 tables depend on the interpreter's Unicode version, and their generator exits 77 on another.
@@ -42,7 +40,6 @@ UV_PY = ["uv", "run", "--no-project", "--python", PYTHON, "python"]
 UV_DEV = ["uv", "run", "--locked", "--extra", "dev", "--python", PYTHON, "python"]
 
 RECURRING = "recurring"
-PRE_RELEASE_ONCE = "pre-release-once"
 
 
 @dataclass(frozen=True)
@@ -237,43 +234,18 @@ ENTRIES: tuple[Entry, ...] = (
         ),
         outputs=("crates/slopvac-engine/tests/fixtures/rst",),
     ),
-    # The entries below run the 2.x Python implementation (`slopvac` from the dev extra) and
-    # record what it does as committed data. Rust tests read that data and never run 2.x.
-    # They run once, by hand, before 3.0 ships (`--group pre-release-once`, bead
-    # slopvac-8l4.23.166); no workflow runs them. After 3.0, delete them with the 2.x code.
-    # The Vale fixtures and Go-built tables of slopvac-pos are not here: they need Vale and an
-    # external corpus, and 3.0 drops Vale (crates/slopvac-pos/tools).
+    # The 2.x generators that imported the `slopvac` package are gone with it. Their output is
+    # recorded data that Rust tests read; to record it again, check out the
+    # `slopvac-2x-oracle-final` tag (see tests/golden/v3/README.md).
     *(
         Entry(
             name,
             (*UV_DEV, script, *extra),
-            inputs=("packages/slopvac-lint/src", script, "uv.lock"),
+            inputs=(script, "uv.lock"),
             outputs=outputs,
-            group=PRE_RELEASE_ONCE,
-            check_flag="" if name == "comments-parity" else "--check",
+            check_flag="--check",
         )
         for name, script, extra, outputs in (
-            (
-                "engine-fix",
-                "crates/slopvac-engine/tests/fixtures/generate_fix.py",
-                (),
-                ("crates/slopvac-engine/tests/fixtures/fix-parity.json",),
-            ),
-            (
-                "engine-locale",
-                "crates/slopvac-engine/tests/fixtures/generate_locale.py",
-                (),
-                (
-                    "crates/slopvac-engine/tests/fixtures/locale-parity.json",
-                    "crates/slopvac-engine/data/locale-variants.json",
-                ),
-            ),
-            (
-                "engine-title-case",
-                "crates/slopvac-engine/tests/fixtures/generate_title_case.py",
-                (),
-                ("crates/slopvac-engine/tests/fixtures/title-case-differential.json",),
-            ),
             (
                 "engine-exclude-parity",
                 "scripts/discover_exclude_parity.py",
@@ -281,66 +253,33 @@ ENTRIES: tuple[Entry, ...] = (
                 ("crates/slopvac-engine/tests/fixtures/exclude_parity.tsv",),
             ),
             (
-                "text-reference",
-                "crates/slopvac-text/tests/fixtures/generate.py",
-                (),
-                ("crates/slopvac-text/tests/fixtures/reference.json",),
-            ),
-            (
                 "text-word-class",
                 "crates/slopvac-text/tests/fixtures/generate_word_class.py",
                 (),
                 ("crates/slopvac-text/tests/fixtures/word_class_differential.json",),
             ),
-            (
-                "rules",
-                "crates/slopvac-rules/tests/fixtures/generate.py",
-                (),
-                (
-                    "crates/slopvac-rules/tests/fixtures/pattern-parity.json",
-                    "crates/slopvac-plugin-loader/core/categories",
-                ),
-            ),
-            (
-                "migrate",
-                "crates/slopvac-migrate/tests/fixtures/generate.py",
-                (),
-                (
-                    "crates/slopvac-migrate/data",
-                    "crates/slopvac-migrate/tests/fixtures/preserve",
-                ),
-            ),
-            (
-                "parse",
-                "crates/slopvac-parse/tests/fixtures/generate.py",
-                (),
-                ("crates/slopvac-parse/tests/fixtures/reference.json",),
-            ),
-            (
-                "parse-html",
-                "crates/slopvac-parse/tests/fixtures/html/generate.py",
-                (),
-                ("crates/slopvac-parse/tests/fixtures/html/reference.json",),
-            ),
-            (
-                "comments-parity",
-                "crates/slopvac-comments/tests/fixtures/parity/generate_reference_2x.py",
-                ("crates/slopvac-comments/tests/fixtures/parity",),
-                ("crates/slopvac-comments/tests/fixtures/parity/reference_2x.txt",),
-            ),
-            (
-                "compat-matrix",
-                "scripts/contract/compat_matrix.py",
-                (),
-                ("docs/contract/compat/matrix.json", "docs/contract/compat/matrix.md"),
-            ),
-            (
-                "profile-mapping",
-                "scripts/contract/profile_mapping.py",
-                (),
-                ("docs/contract/compat/profiles",),
-            ),
         )
+    ),
+    # The matrix reads the 2.x sources and dispositions under docs/contract/compat, the compat
+    # tags of the Rust tests and of the pytest testpaths, the Action and hook manifests, and the
+    # release gate's pending-list reader.
+    Entry(
+        "compat-matrix",
+        (*UV_DEV, "scripts/contract/compat_matrix.py"),
+        inputs=(
+            "scripts/contract/compat_matrix.py",
+            "scripts/contract/rust_markers.py",
+            "scripts/release_gate.py",
+            "docs/contract/compat",
+            "action.yml",
+            ".pre-commit-hooks.yaml",
+            "pyproject.toml",
+            "crates",
+            "tests",
+            "uv.lock",
+        ),
+        outputs=("docs/contract/compat/matrix.json", "docs/contract/compat/matrix.md"),
+        check_flag="--check",
     ),
 )
 
@@ -430,7 +369,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only", action="append", default=[], metavar="NAME")
     parser.add_argument("--changed", action="store_true", help="skip untouched entries")
     parser.add_argument(
-        "--group", default=RECURRING, choices=[RECURRING, PRE_RELEASE_ONCE]
+        "--group", default=RECURRING, choices=[RECURRING]
     )
     args = parser.parse_args(argv)
 

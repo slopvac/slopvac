@@ -8,14 +8,14 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# The recipe names of the retired justfile, as `just --summary` listed them.
+# The recipe names of the retired justfile, as `just --summary` listed them. The `perf` recipes
+# went with the 2.x profiling tools, and `eval-baseline` with the 2.x engine: it rewrote the
+# recorded 2.x baseline.
 FORMER_RECIPES = {
     "accuracy-baseline", "bench", "contract", "coverage", "doc-rust", "docs",
-    "docs-check", "docs-site", "eval-ab", "eval-baseline", "eval-diagrams",
+    "docs-check", "docs-site", "eval-ab", "eval-diagrams",
     "eval-ratchet", "eval-run", "eval-score", "fuzz", "generated", "lint",
-    "mutants", "perf", "perf-bench", "perf-check", "perf-cpu", "perf-import",
-    "perf-lines", "perf-mem", "perf-scalene", "perf-spy", "perf-timeline",
-    "perf-wait-idle", "release", "schemas", "sync-release-please",
+    "mutants", "release", "schemas", "sync-release-please",
 }  # fmt: skip
 
 

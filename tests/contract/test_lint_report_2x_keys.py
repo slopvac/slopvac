@@ -1,39 +1,21 @@
 """Every 2.x lint JSON key has a stated v3 fate in docs/contract/lint-report.md.
 
-The 2.x report is the pydantic models in ``slopvac.report`` and ``slopvac.model``.
+The 2.x report is the pydantic models in ``slopvac.report`` and ``slopvac.model``, recorded
+in ``fixtures/lint_report_2x_keys.json`` from the `slopvac-2x-oracle-final` tag.
 The spec lists each key as ``Model.field`` in code ticks, so a key added to or
 removed from 2.x without a row here fails.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
-
-import pytest
 
 SPEC = Path(__file__).resolve().parents[2] / "docs" / "contract" / "lint-report.md"
 
 
-def _models() -> tuple[type, ...]:
-    # The 2.x package is imported here, not at the top: the recurring run does not install it.
-    from slopvac.model import (
-        AiRegisterSummary,
-        CategoryScore,
-        DocumentScore,
-        Finding,
-    )
-    from slopvac.report import CategorySummary, LintReport, RunSummary
-
-    return (
-        LintReport,
-        RunSummary,
-        CategorySummary,
-        DocumentScore,
-        CategoryScore,
-        Finding,
-        AiRegisterSummary,
-    )
+KEYS = Path(__file__).resolve().parent / "fixtures" / "lint_report_2x_keys.json"
 
 
 FATES = {"preserve", "rename", "remove"}
@@ -48,9 +30,9 @@ def _spec_rows() -> dict[str, str]:
     return rows
 
 
-@pytest.mark.pre30_2x
 def test_spec_lists_exactly_the_2x_keys() -> None:
-    expected = {f"{m.__name__}.{name}" for m in _models() for name in m.model_fields}
+    models = json.loads(KEYS.read_text(encoding="utf-8"))["models"]
+    expected = {f"{model}.{name}" for model, names in models.items() for name in names}
     assert set(_spec_rows()) == expected
 
 

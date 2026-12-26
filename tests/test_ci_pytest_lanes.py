@@ -154,11 +154,6 @@ def test_the_file_list_sees_root_level_and_sdk_tests():
 WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text("utf-8"))
 
 
-# The contracts lane imports the 2.x `slopvac` package: the compatibility matrix, the golden
-# pin and the rule fixtures read it. Every other lane leaves it out.
-NEEDS_2X = {"test-contracts"}
-
-
 def _lane_script(job):
     """The one step of test.yml that runs the lane: `test-tools` is a job, the others parts of `pytest`."""
     lane = LANE_OF_JOB[job]
@@ -172,27 +167,69 @@ def _lane_script(job):
     return runs[0].replace("\\\n", " ")  # join the continued lines of each command
 
 
-@pytest.mark.parametrize("job", sorted(NEEDS_2X))
-def test_the_contracts_lane_keeps_the_2x_package(job):
-    script = _lane_script(job)
-    assert "--no-install-package slopvac" not in script, script
-    # It shares its job with the SDK lane, so it syncs the default environment exactly first.
-    assert "uv sync --locked --extra dev\n" in script + "\n", script
+def test_the_uv_workspace_and_lock_hold_no_2x_package():
+    """The 2.x `slopvac` package is gone, so no lane's `uv sync` can install it."""
+    import tomllib
+
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert project["tool"]["uv"]["workspace"]["members"] == ["packages/slopvac-plugin"]
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    names = {package["name"] for package in lock["package"]}
+    assert "slopvac" not in names
+    dependencies = {
+        dep["name"]
+        for package in lock["package"]
+        for key in ("dependencies", "dev-dependencies", "optional-dependencies")
+        for group in (
+            [package.get(key, [])]
+            if key == "dependencies"
+            else package.get(key, {}).values()
+        )
+        for dep in group
+    }
+    assert "slopvac" not in dependencies
 
 
-@pytest.mark.parametrize("job", sorted(set(LANE_OF_JOB) - NEEDS_2X))
-def test_a_pytest_lane_leaves_the_2x_package_out_of_its_environment(job):
-    """No other recurring lane imports the 2.x `slopvac` package, so none may install it.
+def test_the_dev_extra_locks_the_markdown_parser_the_audit_action_pins():
+    """The docs and audit tests import markdown-it-py from the `uv sync --extra dev` environment.
 
-    Every test of those lanes that imports it carries `pre30_2x`, which the recurring runs
-    deselect. A lane that runs `uv run --locked` instead of `uv sync ... --no-install-package slopvac` builds
-    the 2.x package on each run for nothing.
+    The 2.x package used to pull it in. The tooling and contracts lanes stub `uv`, so the
+    composite action's `--with` pin does not install it there; the dev extra must.
     """
+    import tomllib
+
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = {package["name"]: package for package in lock["package"]}
+    dev = {dep["name"] for dep in packages["slopvac-workspace"]["optional-dependencies"]["dev"]}
+    assert "markdown-it-py" in dev, sorted(dev)
+    action = yaml.safe_load(
+        (ROOT / ".github/actions/markdown-audit/action.yml").read_text(encoding="utf-8")
+    )
+    pins = {
+        match
+        for step in action["runs"]["steps"]
+        for match in re.findall(r"--with=markdown-it-py==([\w.]+)", step.get("run", ""))
+    }
+    assert pins == {packages["markdown-it-py"]["version"]}, pins
+
+
+def test_the_dev_extra_locks_the_regex_module_the_word_class_generator_imports():
+    """`scripts/generated.py` runs generate_word_class.py, which imports `regex`.
+
+    The 2.x package used to pull it in; without it in the dev extra, the generated check
+    fails in a clean `uv sync --extra dev` environment.
+    """
+    import tomllib
+
+    generator = ROOT / "crates/slopvac-text/tests/fixtures/generate_word_class.py"
+    assert re.search(r"^import regex$", generator.read_text(encoding="utf-8"), re.MULTILINE)
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    packages = {package["name"]: package for package in lock["package"]}
+    dev = {dep["name"] for dep in packages["slopvac-workspace"]["optional-dependencies"]["dev"]}
+    assert "regex" in dev, sorted(dev)
+
+
+@pytest.mark.parametrize("job", sorted(LANE_OF_JOB))
+def test_no_pytest_lane_names_the_retired_2x_package(job):
     script = _lane_script(job)
-    assert "--no-install-package slopvac" in script, script
-    # `uv run` syncs again unless told not to, and would put the 2.x package back.
-    pytest = [c for c in script.splitlines() if "-m pytest" in c]
-    assert len(pytest) == 1, script
-    assert re.match(
-        r"\s*uv run (--\S+ )*--no-sync (--\S+ )*python -m pytest ", pytest[0]
-    ), pytest[0]
+    assert not re.search(r"(?:package|--with)[ =]slopvac(?![-\w])", script), script

@@ -8,7 +8,7 @@ of the `pytest` job in test.yml; `tools` runs as the separate `test-tools` job, 
 * `tools`: the repository tooling tests under tests/. Needs the pinned toolchain, cargo-delta,
   nextest, minisign and Node, and no built binary.
 * `contracts`: the tests that run the built `slopvac` binary (tests/contract and the files in
-  CONTRACT_FILES), or the pinned Vale. Needs the binary, Vale, nextest and Node.
+  CONTRACT_FILES). Needs the binary, nextest and Node.
 
 `full` is the union of the three: the roots that the queue, the nightly run and the release
 gate cover. tests/test_ci_pytest_lanes.py checks that the lanes together cover every test
@@ -30,8 +30,8 @@ CONTRACT_ROOT = "tests/contract"
 # tests/docs runs in docs-site.yml, where the Rust cache is warm.
 DOCS_ROOT = "tests/docs"
 
-# Test files outside tests/contract that need the built binary or the pinned Vale. Without
-# either they fail under SLOPVAC_REQUIRE_BIN=1 or skip.
+# Test files outside tests/contract that need the built binary. Without it they fail under
+# SLOPVAC_REQUIRE_BIN=1 or skip.
 CONTRACT_FILES = (
     "tests/test_action_v3.py",
     "tests/test_binary_bench.py",

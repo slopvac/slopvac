@@ -5,8 +5,8 @@
 //! comments; its output is not a usable reference. The native engine read a projection
 //! that blanked code and strings and kept comments (`_comment_projection` in
 //! `pipeline.py`). `fixtures/parity/reference_2x.txt` holds every `ZZZ` marker that
-//! projection keeps in the `sample.*` files, regenerated with
-//! `fixtures/parity/generate_reference_2x.py`.
+//! projection keeps in the `sample.*` files, recorded from
+//! the `slopvac-2x-oracle-final` tag.
 //!
 //! The contract: every position 2.x kept is still extracted, and the only additions are
 //! the ones listed in `extra_over_2x.txt`, each with its reason.

@@ -4,7 +4,7 @@ Status: contract for 3.0. Plan: [slopvac-3.md](../design/slopvac-3.md). Decision
 
 The schemas are [`config.schema.json`](../../schemas/v3/config.schema.json) for `slopvac.toml` and [`frontmatter.schema.json`](../../schemas/v3/frontmatter.schema.json) for the `slopvac:` block. Field meanings live in the schema `description` fields. This document states what the schemas cannot: layer order, merge rules, discovery, and the move from 2.x.
 
-Each statement is a **2.x behavior** with its source in `packages/slopvac-lint/src/slopvac/config.py`, or a **3.0 requirement** with an owning bead.
+Each statement is a **2.x behavior** with its source in [`config.py`](https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/src/slopvac/config.py) at the `v2.18.1` tag, or a **3.0 requirement** with an owning bead.
 
 ## 1. Layers
 

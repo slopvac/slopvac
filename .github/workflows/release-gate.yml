@@ -91,14 +91,6 @@ jobs:
           version: "0.14.0"
           enable-cache: false
 
-      # tests/contract/test_golden_v3.py requires the Vale version that the golden pin
-      # records, and the hosted image has none. Same script and PATH step as test.yml's
-      # `test` job, without its download cache, which would be saved on a branch dispatch.
-      - name: Install Vale
-        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin"
-      - name: Add Vale to PATH
-        run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-
       # The tagged tree must equal what the generators write. A candidate tag can point at a
       # release-please branch whose own run has not passed yet. This is the one place the gate
       # repeats the `generated` job of test.yml, so it installs the TypeScript SDK's generator
@@ -140,11 +132,7 @@ jobs:
 
       # The Python SDK runs on a PyO3 module that maturin builds, so the gate's pytest items
       # (`-m conformance`, `-m compat`, tests/contract) import nothing until it exists, and only
-      # `--all-packages` installs it. The sdk pytest lane of test.yml and the nextest setup script
-      # build-plugin-py-env use this sync too, but leave out the `slopvac` package with
-      # `--no-install-package`. The gate keeps it: the `pre30_2x` modules
-      # tests/test_reporting_contract.py and tests/test_style_presets.py import it, and without it
-      # they skip at collection; the gate counts every JUnit skip as a failure.
+      # `--all-packages` installs it.
       - name: Build the Python SDK
         run: uv sync --locked --extra dev --all-packages
 

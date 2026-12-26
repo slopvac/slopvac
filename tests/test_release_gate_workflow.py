@@ -482,8 +482,6 @@ def test_the_gate_installs_the_tools_the_contract_tests_require(docs):
         return next(i for i, run in enumerate(runs) if needle in run)
 
     assert job["env"]["SLOPVAC_REQUIRE_NEXTEST"] == "1"
-    assert index("scripts/install_vale.py") < index("release_gate.py")
-    assert index('echo "$HOME/.local/bin" >> "$GITHUB_PATH"') < index("release_gate.py")
     assert index("SLOPVAC_RST_LIVE=1") < index("release_gate.py")
     uv = next(
         s for s in steps if str(s.get("uses", "")).startswith("astral-sh/setup-uv@")
@@ -491,10 +489,9 @@ def test_the_gate_installs_the_tools_the_contract_tests_require(docs):
     assert uv["with"]["enable-cache"] == "false"
 
 
-def test_the_gate_builds_the_python_sdk_and_keeps_slopvac_before_its_pytest_items(docs):
-    # `--all-packages` makes maturin build the SDK's native module. Leaving `slopvac` out
-    # would turn the two `pre30_2x` modules into collection skips, which the gate counts as
-    # JUnit skips and fails. The step must run unconditionally.
+def test_the_gate_builds_the_python_sdk_before_its_pytest_items(docs):
+    # `--all-packages` makes maturin build the SDK's native module, which the gate's pytest
+    # items import. The step must run unconditionally.
     steps = gate_job(docs)["steps"]
     runs = [s.get("run", "") for s in steps]
     build = [i for i, run in enumerate(runs) if "uv sync" in run]
@@ -938,15 +935,12 @@ def run_gate_step_for_real(docs: dict[str, dict], scratch: Path) -> tuple[list[d
     return json.loads(done.stdout), calls
 
 
-def test_the_job_setup_puts_the_tool_and_docutils_directories_on_path(docs, tmp_path):
-    # The stubs resolve without these entries, so the gate step's own run cannot show a
+def test_the_job_setup_puts_only_the_docutils_directory_on_path(docs, tmp_path):
+    # The stubs resolve without this entry, so the gate step's own run cannot show a
     # dropped write. The golden RST cases need the docutils venv on PATH whenever
     # SLOPVAC_RST_LIVE is set (crates/slopvac-engine/tests/it/golden.rs).
     env, path = job_setup(docs, tmp_path)
-    assert path == [
-        str(tmp_path / "runner-temp" / "rst-venv" / "bin"),
-        str(tmp_path / "home" / ".local" / "bin"),
-    ]
+    assert path == [str(tmp_path / "runner-temp" / "rst-venv" / "bin")]
     assert env.get("SLOPVAC_RST_LIVE") == "1"
 
 

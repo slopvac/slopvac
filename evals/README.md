@@ -53,7 +53,6 @@ Maintainers run these steps in order. The first needs the network and a GitHub t
 ```sh
 python -m evals.curate                         # sources.toml -> manifest.json and corpus/
 python -m evals.curate --only 'vendor-docs'    # only sources whose name holds the text
-uv run python -m evals.build_defect_bank       # rule examples -> defect-bank.json
 python -m evals.build_derived --materialise    # defects, controls, rewrite pairs, twin slots
 python -m evals.notice                         # NOTICE
 ```
@@ -122,10 +121,10 @@ The tests need no network. They validate the schema, committed hashes, attributi
 
 ## Run the evals
 
-The harness lints the corpus with an engine, stores the findings, and scores them. An engine is any command that accepts `lint <paths> --format json`. `python` selects the Python reference. After cutover, pass the Rust binary.
+The harness lints the corpus with an engine, stores the findings, and scores them. An engine is any command that accepts `lint <paths> --format json`. The default is `slopvac`, the 3.x binary on `PATH`. `python` names the retired Python reference: every command refuses it with exit 2.
 
 ```sh
-task eval-run ENGINE=python OUT=evals/.cache/results/a.json        # tier 1: run an engine
+task eval-run ENGINE=slopvac OUT=evals/.cache/results/a.json       # tier 1: run an engine
 task eval-score RESULTS=evals/.cache/results/a.json SPLIT=holdout     # tier 2: offline re-score
 task eval-ab A=a.json B=b.json                              # paired A/B between two runs
 ```
@@ -242,7 +241,7 @@ The manifest digest does not cover these fields, so a schema 2 file passes the s
 python -m evals run --engine ./target/release/slopvac --config evals/eval.toml --out rust.json
 ```
 
-The Python reference cannot read 3.x config and has no diagram extractor. `evals run --engine python --config ...` exits 2 and runs nothing.
+The Python reference is retired, and `evals run --engine python` exits 2 and runs nothing. Its results are the recorded baselines under `evals/baselines/`; the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` runs it (tag alias `slopvac-2x-oracle-final`).
 
 ### Results
 
@@ -369,12 +368,12 @@ A rule needs 20 adjudicated true positives before the precision gate trusts it. 
 
 ## Ratchet
 
-The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted: `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. The file lists the 1,417 document ids it scored in `documents`.
+The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted. The file lists the 1,417 document ids it scored in `documents`. It is recorded data: no task in this tree rewrites it, because this tree cannot run the 2.x engine. To record it again after a corpus change, check out the 2.x oracle commit `f95e45165649e29dd876e60520425b60b53c73b4` in a worktree (the `slopvac-2x-oracle-final` tag is an alias for it, created when the 2.x package was retired). There, run `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. Copy only the baseline back.
 
 ```sh
-task eval-ratchet            # run the reference engine, compare with the baseline, report only
+task eval-ratchet            # build this checkout's slopvac, compare with the 2.x baseline, report only
+task eval-ratchet ENGINE=target/release/slopvac    # use another binary of this checkout's version
 task -x eval-ratchet MODE=enforce    # exit 1 on a regression (plain `task` reports 201)
-task eval-baseline           # rebuild the baseline after an intended change
 ```
 
 A rule regresses when its current estimate is worse than the baseline estimate by more than noise:
@@ -387,11 +386,11 @@ The interval is the wider of the Wilson interval and the root-parent bootstrap i
 
 Tuning and holdout are compared separately against their own baselines. Tune rules against `tuning`. Use `holdout` to check that a gain generalises.
 
-The 2.x ratchet runs by hand only: no CI job scores it. Run it locally with `task eval-ratchet`, which builds the derived cache and then runs the commands below, or by hand:
+The 2.x ratchet runs by hand only: no CI job scores it. Run it locally with `task eval-ratchet`, which builds `target/debug/slopvac` (or takes `ENGINE=<path>`), refuses a binary whose `--version` is not this checkout's, builds the derived cache and then runs the commands below, or by hand:
 
 ```sh
 uv run python -m evals.build_derived --materialise --cache evals/.cache
-uv run python -m evals run --available --cache evals/.cache --out evals/.cache/results/latest.json
+uv run python -m evals run --engine slopvac --available --cache evals/.cache --out evals/.cache/results/latest.json
 uv run python -m evals gate evals/.cache/results/latest.json --baseline evals/baselines/python.json --mode report   # or --mode enforce to fail
 ```
 
@@ -624,7 +623,7 @@ Reviews follow the current family rule, so an archived same-family review is lef
 An `--only-model` run also needs `--candidates-from <earlier journal>`. The task set must hash to the run's `tasks_sha256`. Without `--tasks`, it is built from the corpus with the run's `task_filter`. The corpus has changed since the 2026-11 runs, so build their task set at the commit of the run and pass it as a JSON list:
 
 ```sh
-git archive <run commit> evals packages/slopvac-lint/src/slopvac/rules | tar -x -C <dir>
+git archive <run commit> evals tests/fixtures/rules-2x | tar -x -C <dir>
 cd <dir> && python -c 'import json; from pathlib import Path; from evals import corpuslib as lib, labelling, models; from evals.__main__ import DEFAULT_RULES_DIR; print(json.dumps(models.build_tasks(lib.load_manifest(), lib.DEFAULT_CACHE, notes=labelling.rule_notes(Path(DEFAULT_RULES_DIR)))))' > tasks.json
 ```
 

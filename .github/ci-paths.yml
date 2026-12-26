@@ -17,12 +17,6 @@ code:
   - '.github/ISSUE_TEMPLATE/**'
   - 'pyproject.toml'
   - 'uv.lock'
-  - 'packages/slopvac-lint/pyproject.toml'
-  - 'packages/slopvac-lint/src/**'
-  - 'packages/slopvac-lint/tests/**'
-  - 'packages/slopvac-lint/vale/styles-verified/**'
-  - 'packages/slopvac-lint/tests/**'
-  - 'packages/slopvac-lint/vale/styles-verified/**'
   - 'packages/slopvac-plugin/**'
   - 'tests/**'
   # The tests run the built slopvac binary, so a change to its sources reruns them.
@@ -41,7 +35,6 @@ code:
   # tests/test_ci_tool_downloads.py reads these installers for curl retry flags.
   - 'scripts/*.sh'
   - 'scripts/**/*.py'
-  - 'scripts/install_vale.py'
   - 'mise.toml'
   # tests/test_rust_fuzz_workflow.py reads fuzz/budgets.toml, the fuzz manifests and the seeds.
   - 'fuzz/**'
@@ -124,10 +117,6 @@ py-tools:
   - 'tests/docs/**'
   - 'evals/**'
   - 'schemas/**'
-  - 'packages/slopvac-lint/pyproject.toml'
-  - 'packages/slopvac-lint/src/**'
-  - 'packages/slopvac-lint/tests/**'
-  - 'packages/slopvac-lint/vale/styles-verified/**'
   - 'keys/**'
   - '**/conftest.py'
 
@@ -152,7 +141,6 @@ py-contracts:
   - 'docs/reference/rules.md'
   - 'scripts/contract/**'
   - 'scripts/action_v3.py'
-  - 'scripts/install_vale.py'
   - 'scripts/release_gate.py'
   - 'scripts/perf/**/*.py'
   - 'scripts/ci/install-rust-toolchain.sh'
@@ -170,9 +158,6 @@ py-contracts:
   - 'tests/test_fork_review.py'
   - 'tests/test_prime_prose_gate.py'
   - 'evals/**'
-  - 'packages/slopvac-lint/pyproject.toml'
-  - 'packages/slopvac-lint/src/**'
-  - 'packages/slopvac-lint/tests/**'
   - 'packages/slopvac-plugin/**'
   - 'mise.toml'
   # The repository's own lint config: the plugin it trusts, its lock and the CI trust pin.
@@ -255,9 +240,9 @@ rust:
   - 'docs/site.toml'
   - 'docs/model-recommendations.md'
   - 'docs/migrate-2-to-3.md'
-  - 'packages/slopvac-lint/examples/blocklist.toml'
-  - 'packages/slopvac-lint/src/slopvac/rules/**'
-  - 'packages/slopvac-lint/tests/fixtures/regression/**'
+  - 'tests/fixtures/blocklist.toml'
+  - 'tests/fixtures/rules-2x/**'
+  - 'tests/golden/v3/inputs/regression/**'
   - 'packages/slopvac-plugin/**'
   - 'scripts/revocation_list.py'
   # The workflow_stderr test runs the Action's relay to compare its bytes.
@@ -349,6 +334,15 @@ generated:
   - 'pyproject.toml'
   - 'uv.lock'
   - 'scripts/sync_release_please_crates.py'
+  # scripts/contract/compat_matrix.py writes matrix.json and matrix.md from these, the crates
+  # above and the compat tags of the tests.
+  - 'scripts/contract/compat_matrix.py'
+  - 'scripts/contract/rust_markers.py'
+  - 'scripts/release_gate.py'
+  - 'docs/contract/compat/**'
+  - 'action.yml'
+  - '.pre-commit-hooks.yaml'
+  - 'tests/**/*.py'
   # The lock of the repository's own plugin and the trust pin that CI derives from it.
   - 'scripts/ci/terms_trust.py'
   - '.slopvac/**'
@@ -495,7 +489,7 @@ docs:
   - '.slopvac/**'
   - 'plugins/terms/**'
   - 'crates/slopvac/templates/slopvac.toml'
-  - 'packages/slopvac-lint/src/slopvac/rules/**'
+  - 'tests/fixtures/rules-2x/**'
 
 # Inputs to workflow/action/hook contract checks.
 ci:
@@ -518,8 +512,6 @@ shell:
 
 complexity:
   - '.github/workflows/**'
-  - 'packages/slopvac-lint/src/slopvac/cli.py'
-  - 'packages/slopvac-lint/src/slopvac/score.py'
   - 'crates/slopvac-pos/tools/unicode_tables.go'
 
 # Broad switch for the reusable lint workflow. Individual lint jobs use the more

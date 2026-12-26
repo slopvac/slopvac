@@ -1,6 +1,5 @@
-# Rust workspace for slopvac 3.0. It sits beside the Python package
-# (packages/slopvac-lint), which stays the reference implementation until the
-# golden suite passes. Crates live under crates/ so the Python layout is untouched.
+# Rust workspace for slopvac 3.0. The 2.x Python package is frozen at the `v2.18.1` tag
+# and no longer in the tree. Crates live under crates/.
 [workspace]
 resolver = "3"
 members = ["crates/*"]

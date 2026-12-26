@@ -447,7 +447,7 @@ notification and MUST NOT cache them across versions.
 
 ## How 2.x works
 
-Line numbers refer to files in `packages/slopvac-lint/src/slopvac/`.
+Line numbers refer to files in [`packages/slopvac-lint/src/slopvac/`](https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/src/slopvac) at the `v2.18.1` tag.
 
 - **No span on findings.** `Finding` has `line`, `column` and `end_column`
   (`model.py:238-254`). It has no end line and no byte offset.

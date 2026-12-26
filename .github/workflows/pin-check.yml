@@ -1,7 +1,6 @@
 name: Tool pin check
 
-# Weekly: reports newer versions of the mise.toml tool pins and the Vale pin in
-# scripts/install_vale.py. Keeps one open issue up to date; it never opens a PR.
+# Weekly: reports newer versions of the mise.toml tool pins. Keeps one open issue up to date; it never opens a PR.
 # A failed version query fails the job and leaves the issue untouched.
 
 on:
@@ -56,16 +55,11 @@ jobs:
           # GitHub runs this under `bash -e -o pipefail`, so any query failure fails the
           # job here, before the issue is touched.
           mise outdated --bump --json > mise-outdated.json
-          pinned=$(sed -n 's/^VALE_VERSION = "\(.*\)"/\1/p' scripts/install_vale.py)
-          [ -n "$pinned" ] || { echo "::error::VALE_VERSION not found"; exit 1; }
-          latest=$(gh api repos/vale-cli/vale/releases/latest --jq '.tag_name | ltrimstr("v")')
-          [ -n "$latest" ] || { echo "::error::Vale latest release not found"; exit 1; }
           # One row per tool whose bump differs from the current version.
           jq -r 'to_entries[] | select(.value.bump != null and .value.bump != .value.current)
             | "- \(.key): \(.value.current) -> \(.value.bump)"' mise-outdated.json > mise-rows.txt
           outdated=false
           [ -s mise-rows.txt ] && outdated=true
-          [ "$pinned" != "$latest" ] && outdated=true
           {
             echo "$ISSUE_MARKER"
             echo "Weekly check of pinned tool versions. Bump each pin by hand and confirm CI."
@@ -73,10 +67,6 @@ jobs:
             echo "### mise.toml"
             echo
             if [ -s mise-rows.txt ]; then cat mise-rows.txt; else echo "All current."; fi
-            echo
-            echo "### Vale (scripts/install_vale.py)"
-            echo
-            echo "Pinned $pinned, latest $latest."
           } > report.md
           echo "OUTDATED=$outdated" >> "$GITHUB_ENV"
 

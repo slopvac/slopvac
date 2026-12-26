@@ -23,8 +23,7 @@ use slopvac_pos::Tagger;
 const GOLD: &str = include_str!("fixtures/gold.tsv");
 const CORPUS_MD: &str = include_str!("fixtures/corpus.md");
 const CORPUS_TSV: &str = include_str!("fixtures/corpus.tsv");
-const SHIPPED_BLOCKLIST: &str =
-    include_str!("../../../packages/slopvac-lint/examples/blocklist.toml");
+const SHIPPED_BLOCKLIST: &str = include_str!("../../../tests/fixtures/blocklist.toml");
 
 /// Floors the acceptance criteria set (99% exact match, 95% blocklist
 /// agreement), and the numbers measured when this test was written. The

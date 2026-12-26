@@ -565,7 +565,10 @@ def memory_engine(spec: str | None) -> tuple[runner.Engine, str]:
                 f"no default 3.x engine at {DEFAULT_ENGINE}; {ENGINE_FLAG}"
             )
         spec = shlex.quote(str(DEFAULT_ENGINE))
-    engine = runner.Engine.parse(spec)
+    try:
+        engine = runner.Engine.parse(spec)
+    except runner.EngineError as exc:
+        raise StagingEngine(f"{exc}; {ENGINE_FLAG}") from exc
     # Resolve once, to an absolute path, before any directory change: the linter
     # runs the engine from an empty directory, so a relative path would break there.
     found_path = shutil.which(engine.command[0])
@@ -577,8 +580,6 @@ def memory_engine(spec: str | None) -> tuple[runner.Engine, str]:
         f"engine {engine.name!r} is refused for model answers because it can stage "
         f"them in a file; {ENGINE_FLAG}"
     )
-    if spec == "python":
-        raise StagingEngine(refusal)
     try:
         probe = subprocess.run(
             [*engine.command, "--version"],

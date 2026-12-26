@@ -1,6 +1,6 @@
 """Convert 2.x rule YAML to v3 category instances.
 
-Reads ``packages/slopvac-lint/src/slopvac/rules/*.yml`` (or any directory of 2.x
+Reads ``tests/fixtures/rules-2x/*.yml`` (or any directory of 2.x
 rule files) and writes one ``<category>.json`` per category, valid against
 ``schemas/v3/category.schema.json``. Spec: docs/contract/rules.md.
 
@@ -25,7 +25,7 @@ from pathlib import Path
 import yaml
 
 DEFAULT_RULES_DIR = (
-    Path(__file__).resolve().parents[2] / "packages/slopvac-lint/src/slopvac/rules"
+    Path(__file__).resolve().parents[2] / "tests/fixtures/rules-2x"
 )
 RULE_OVERRIDES_FILE = Path(__file__).resolve().parent / "v3_rule_overrides.json"
 SCHEMA_VERSION = 3
@@ -955,7 +955,7 @@ CITATION_NOTE_OVERRIDES = {
     ),
     "ste-punctuation.colon-terminates-sentence-for-count": (
         "The colon rule changes the sentence UNIT: the lead-in is measured against its own procedural cap; a runtime must select twenty or twenty-five from the text type of the lead-in, exactly as the two sentence-length rules do. Each list item is then counted as its own sentence against the same cap. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in docs/metrics.md phases 0-8 rather than in this catalogue.",
-        "The colon rule changes the sentence UNIT: the lead-in is measured against its own cap. The specification selects twenty or twenty-five words from the text type of the lead-in; this rule ships a fixed cap of twenty for the text before the colon. Each list item is then counted as its own sentence, and its cap follows the text type of that item, as for any sentence. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in the Word counting and Sentence boundaries sections of packages/slopvac-lint/docs/metrics.md rather than in this catalogue.",
+        "The colon rule changes the sentence UNIT: the lead-in is measured against its own cap. The specification selects twenty or twenty-five words from the text type of the lead-in; this rule ships a fixed cap of twenty for the text before the colon. Each list item is then counted as its own sentence, and its cap follows the text type of that item, as for any sentence. metrics.md gives the algorithm and states why this sentence unit differs from the paragraph-sentence unit. The three counting definitions that sit beside it in the specification (8.5 parentheticals, 8.6 elements, 8.7 hyphenated groups) are tokenizer contracts, not review questions; they live in the Word counting and Sentence boundaries sections of https://github.com/slopvac/slopvac/blob/v2.18.1/packages/slopvac-lint/docs/metrics.md rather than in this catalogue.",
     ),
     "ste-words.approved-word-substitution": (
         "The pair set is ours. It seeds from the specification's own recurring-error table (a factual list of 39 word pairs) and adds software-documentation entries. Full pair set lives in seed-vocabulary.json; this rule file carries an illustrative subset so the YAML stays reviewable. Advisory at relaxed tier because a longer synonym is understood, only inconsistent.",

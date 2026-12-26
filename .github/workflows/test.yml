@@ -178,6 +178,12 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
+      # The 2.x expectations were recorded at the oracle commit in tests/golden/v3/README.md.
+      # This job has full history, so it proves the commit is an ancestor that holds the
+      # recording tools; the shallow pytest lanes cannot.
+      - name: Check the 2.x oracle pin
+        run: python3 scripts/ci/oracle_pin.py
+
       # This routing guard is intentionally outside .github/ci-paths.yml. A broken
       # edit to the central map therefore cannot make its own validation disappear.
       # A dispatched run has no diff to classify, so both filters skip
@@ -489,7 +495,7 @@ jobs:
 
       - name: Ruff
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && steps.uv.outcome == 'success' }}
-        run: uvx ruff@0.16.3 check packages/slopvac-lint tests scripts evals
+        run: uvx ruff@0.16.3 check tests scripts evals
 
       - name: Validate hook JSON
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
@@ -714,7 +720,6 @@ jobs:
         if: ${{ !cancelled() && steps.lychee.outcome == 'success' }}
         run: >-
           lychee --config .lychee.toml --no-progress README.md
-          packages/slopvac-lint/README.md packages/slopvac-lint/docs/
 
       - name: "markdownlint"
         if: >-
@@ -722,35 +727,6 @@ jobs:
           (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
           (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.docs == 'true') }}
         run: npx --yes markdownlint-cli2@0.18.1
-
-      - name: "complexity: measure the target complexity"
-        if: >-
-          ${{ !cancelled() && steps.uv.outcome == 'success' && steps.checkout.outcome == 'success' &&
-          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
-          (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.complexity == 'true') }}
-        run: |
-          set -euo pipefail
-          set +e
-          uvx lizard==1.24.0 packages/slopvac-lint/src/slopvac/cli.py \
-            packages/slopvac-lint/src/slopvac/score.py -C 15 \
-            > "$RUNNER_TEMP/lizard.txt"
-          status=$?
-          set -e
-          if (( status > 1 )); then
-            exit "$status"
-          fi
-          cat "$RUNNER_TEMP/lizard.txt"
-          LIZARD_REPORT="$RUNNER_TEMP/lizard.txt" python3 - <<'PY'
-          import os
-          from pathlib import Path
-
-          report = Path(os.environ["LIZARD_REPORT"]).read_text()
-          warnings = report.split("!!!! Warnings", 1)[1] if "!!!! Warnings" in report else ""
-          targets = (" lint@", " score_document@")
-          failed = [line for line in warnings.splitlines() if any(t in line for t in targets)]
-          if failed:
-              raise SystemExit("target complexity exceeded 15:\n" + "\n".join(failed))
-          PY
 
       # ci-workflows scores a Go file only inside a module, and unicode_tables.go has no go.mod,
       # so the shared hygiene job never sees it. The retired task ran lizard on it at the same
@@ -795,8 +771,7 @@ jobs:
             slopvac-debug-${{ runner.os }}-${{ runner.arch }}-${{
             hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', '.cargo/**',
             'scripts/ci/install-rust-toolchain.sh', 'crates/**', 'schemas/**', 'keys/**',
-            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml',
-            'packages/slopvac-lint/examples/**') }}
+            'docs/contract/**', 'docs/reference/error-codes.*', 'docs/site.toml') }}
 
       # The cache of the generated part and of the debug binary on a miss. The plugin checks
       # below keep their own cache. The key stands alone, with no job id, so nightly.yml
@@ -913,8 +888,7 @@ jobs:
       # Every committed generated file has one check: regenerate it in place, then fail on a git
       # difference (scripts/generated.py lists the generators). It replaces the schema, fixture
       # and table drift tests, the release-please `--check` step and the RST `--check` runs. The
-      # pre-push hook runs the same script. The 2.x and Vale checks are not in it: they run by
-      # hand once before 3.0 (`--group pre-release-once`).
+      # pre-push hook runs the same script.
 
       # The TypeScript SDK's type generator (ts-sdk-types), pinned in its lock file.
       - name: "generated: install the TypeScript SDK's generator"
@@ -1891,14 +1865,12 @@ jobs:
   # The contracts and SDK lanes and the live diagram adapter, as the parts of one job. Each part
   # keeps the routing of the job it replaced and runs unless the run was cancelled, so a
   # failed part does not hide the others. Each lane syncs its own locked environment exactly
-  # before it runs, so it sees the packages it saw as a job of its own: the SDK lane leaves the
-  # 2.x `slopvac` package out and builds the SDK's native module (`--all-packages`); the
-  # contracts lane and the adapter keep the 2.x package, because tests/contract/
-  # test_compat_matrix.py, test_golden_v3.py and test_rules_fixtures.py import it. The SDK
+  # before it runs, so it sees the packages it saw as a job of its own: the SDK lane builds the
+  # SDK's native module (`--all-packages`); the contracts lane and the adapter do not. The SDK
   # lane runs before the contracts part builds the binary, so a test that needs the binary
-  # still fails there instead of finding it. A push to main runs only the contracts build and
-  # the Vale download, to save the `pytest` and Vale caches for pull requests to restore; the
-  # merge-group run already ran the suites on this tree.
+  # still fails there instead of finding it. A push to main runs only the contracts build, to
+  # save the `pytest` cache for pull requests to restore; the merge-group run already ran the
+  # suites on this tree.
   pytest:
     name: Pytest contracts, SDK and diagram adapter
     needs: changes
@@ -1981,7 +1953,7 @@ jobs:
           set -euo pipefail
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py sdk)
           # --all-packages installs the SDK itself, so maturin builds its native module.
-          uv sync --locked --extra dev --all-packages --no-install-package slopvac
+          uv sync --locked --extra dev --all-packages
           uv run --no-sync python -m pytest -n auto --dist loadfile --durations=50 \
             "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit-sdk.xml"
 
@@ -2003,7 +1975,7 @@ jobs:
           path: ${{ runner.temp }}/pytest-junit-sdk.xml
           if-no-files-found: ignore
 
-      # --- contracts lane: the built binary, nextest, Node and the pinned Vale ---------------
+      # --- contracts lane: the built binary, nextest and Node ----------------------------------
       - name: Install cargo-nextest
         id: nextest
         if: >-
@@ -2027,30 +1999,11 @@ jobs:
           needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') }}
         run: cargo build --locked -p slopvac
 
-      # A push to main still downloads Vale: this job runs on x64, so the push saves the
-      # vale-Linux-X64 cache that this job restores.
-      - name: Cache Vale download
-        if: >-
-          ${{ !cancelled() && (
-          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/vale-cache
-          key: vale-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install_vale.py') }}
-      - name: Install Vale
-        id: vale
-        if: >-
-          ${{ !cancelled() && (
-          needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') }}
-        run: python3 scripts/install_vale.py --prefix "$HOME/.local/bin" --cache-dir "$RUNNER_TEMP/vale-cache"
-
-      # Vale joins PATH for the contracts lane alone (its step env), so the lanes before keep
-      # the PATH they had.
       - name: Run the contracts pytest lane
         if: >-
           ${{ !cancelled() && github.event_name != 'push' && (
           needs.changes.outputs.force_all == 'true' || needs.changes.outputs['test-contracts'] == 'true') &&
-          steps.build.outcome == 'success' && steps.vale.outcome == 'success' && steps.nextest.outcome == 'success' &&
+          steps.build.outcome == 'success' && steps.nextest.outcome == 'success' &&
           steps.uv.outcome == 'success' && steps.python.outcome == 'success' &&
           steps.node.outcome == 'success' && steps.not-root.outcome == 'success' }}
         env:
@@ -2064,7 +2017,6 @@ jobs:
           SLOPVAC_REQUIRE_NODE: "1"
         run: |
           set -euo pipefail
-          export PATH="$HOME/.local/bin:$PATH"
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py contracts)
           uv sync --locked --extra dev
           uv run --no-sync python -m pytest -n auto --dist loadfile --durations=50 \
@@ -2228,7 +2180,7 @@ jobs:
         run: |
           set -euo pipefail
           mapfile -t roots < <(python3 scripts/ci/pytest_lanes.py tools)
-          uv sync --locked --extra dev --no-install-package slopvac
+          uv sync --locked --extra dev
           uv run --no-sync python -m pytest -n 4 --dist loadfile --durations=50 \
             "${roots[@]}" --junitxml="$RUNNER_TEMP/pytest-junit.xml"
 
@@ -2336,7 +2288,6 @@ jobs:
         packages/slopvac-plugin-ts/npm/linux-arm64-gnu
         packages/slopvac-plugin-ts/npm/linux-x64-gnu
         packages/slopvac-plugin-ts/npm/linux-x64-musl
-        packages/slopvac-lint
 
   # The shared hygiene block (sjors-agentic/ci-workflows docs/hygiene.md): cargo-shear for unused
   # Rust dependencies, vulture at confidence 100 for dead Python and the cognitive-complexity
@@ -2368,7 +2319,6 @@ jobs:
         crates/slopvac-engine/src/rst/driver.py
       vulture-whitelist: vulture_allowlist.py
       exclude-paths: |
-        packages/slopvac-lint/**
         tests/golden/**
         **/fixtures/**
         packages/slopvac-plugin/src/slopvac_plugin/_models.py

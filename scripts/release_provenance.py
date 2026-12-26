@@ -18,9 +18,6 @@ Subcommands:
   verify-tag TAG SHA
       exit 0 when TAG on the remote still resolves to SHA; run it right before
       publishing, so a tag moved after the check cannot be released
-  is-legacy VERSION
-      print true when VERSION is below major 3, the only versions the
-      publish-lint.yml workflow may publish
   check-dist DIR --version VERSION [--project NAME] [--sdist] [--wheels N]
                  [--wheel-targets-from WORKFLOW]
       exit 0 when DIR holds exactly the files an upload of NAME VERSION may
@@ -183,18 +180,6 @@ def parse_release_tag(tag: str) -> ReleaseTag:
         )
     base = stable["base"]
     return ReleaseTag(base, base, stable=True, active=requires_gate(base))
-
-
-def is_legacy_version(version: str) -> bool:
-    """True for a version of a major below 3, stable or prerelease.
-
-    publish-lint.yml builds the pure-Python 2.x package, so it may publish only
-    these. Anything else, including a version it cannot parse, is refused.
-    """
-    match = _STABLE_VERSION.fullmatch(version) or _PRE_VERSION.fullmatch(version)
-    if match is None:
-        raise ValueError(f"not a version: {version}")
-    return int(match["major"]) < GATED_FROM_MAJOR
 
 
 def requires_gate(version: str) -> bool:
@@ -1277,8 +1262,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     verify = sub.add_parser("verify-tag")
     verify.add_argument("tag")
     verify.add_argument("sha")
-    legacy = sub.add_parser("is-legacy")
-    legacy.add_argument("version")
     dist = sub.add_parser("check-dist")
     dist.add_argument("directory", type=Path)
     dist.add_argument("--version", required=True)
@@ -1364,8 +1347,6 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"kind={routed.kind}")
             print(f"environment={routed.environment}")
             print(f"slopvac_api={routed.slopvac_api}")
-        else:
-            print("true" if is_legacy_version(args.version) else "false")
     except (ValueError, RuntimeError) as err:
         # A message can hold a tag or other input. The escape keeps the runner from reading
         # a workflow command in it.
