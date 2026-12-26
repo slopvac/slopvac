@@ -1606,6 +1606,7 @@ plugins-host-no-method-or-id text
 plugins-host-no-slot text
 plugins-host-not-object text
 plugins-host-output-withheld text
+plugins-host-plugin-text-withheld text
 plugins-host-reply-duplicate text
 plugins-host-reply-unmatched text
 plugins-host-result-or-error text

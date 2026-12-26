@@ -173,6 +173,18 @@ fn a_plugin_receives_only_what_both_sides_grant(
     }
 }
 
+/// `plugins trust` records, and lint starts the plugin with, the platform baseline of the
+/// host: on Unix `PATH=/usr/bin:/bin` and `LANG=C.UTF-8`, whatever the parent sets, through
+/// the loader of the installed binary (plugin-protocol.md, section 11.1). A loader that passed
+/// another `PATH` fails here, at trust or at the spawn.
+#[test]
+fn trust_and_lint_give_a_plugin_the_unix_path_and_locale() {
+    let world = world("", &entry("plugins/acme", None), None);
+    let env = launch(&world).expect("the plugin is trusted and starts");
+    assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin:/bin"));
+    assert_eq!(env.get("LANG").map(String::as_str), Some("C.UTF-8"));
+}
+
 /// The launcher passes each granted variable as `SLOPVAC_PLUGIN_ENV_<name>=<value>`, and Linux
 /// refuses an environment string longer than 128 KiB with its terminator (`MAX_ARG_STRLEN` on
 /// 4 KiB pages). A grant whose encoded string is at that bound launches and the plugin sees the

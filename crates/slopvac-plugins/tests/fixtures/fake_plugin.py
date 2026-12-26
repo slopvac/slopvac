@@ -172,6 +172,16 @@ def error(id_, code, slug, message="e"):
     )
 
 
+def token_error(code):
+    """An error object that quotes the value of TOKEN in its message and in its data."""
+    token = os.environ.get("TOKEN", "")
+    return {
+        "code": code,
+        "message": f"token={token}",
+        "data": {"slopvac_code": token, "detail": token, "supported": [token]},
+    }
+
+
 def merge(base, extra):
     for k, v in extra.items():
         if isinstance(v, dict) and isinstance(base.get(k), dict):
@@ -451,6 +461,17 @@ while True:
                 }
             )
             continue
+        if mode in ("init-error-token", "version-token"):
+            # A refusal of initialize that quotes the value of a variable it received, in its
+            # message and in its data.
+            send(
+                {
+                    "jsonrpc": "2.0",
+                    "id": id_,
+                    "error": token_error(-32602 if mode == "init-error-token" else -32001),
+                }
+            )
+            continue
         if mode.startswith("init-error:"):
             # init-error:CODE:LABEL answers initialize with that numeric code and label.
             _, num, label = mode.split(":", 2)
@@ -608,6 +629,32 @@ while True:
             result(pending_tag, tags_for(pending_params))
             pending_tag = None
     elif method == "tagger/tag":
+        if mode == "tag-error-token":
+            send({"jsonrpc": "2.0", "id": id_, "error": token_error(-32602)})
+            continue
+        if mode == "entry-error-token":
+            results = [
+                {"document": d["id"], "error": token_error(-32602)}
+                for d in msg["params"]["documents"]
+            ]
+            result(id_, {"results": results})
+            continue
+        if mode == "dup-key-token":
+            # A reply that the strict reader refuses, at a key that holds the value of TOKEN.
+            key = json.dumps(os.environ.get("TOKEN", "")).encode()
+            raw = b'{"jsonrpc":"2.0","id":%d,"result":{%s:1,%s:2}}' % (id_, key, key)
+            out.write(b"Content-Length: %d\r\n\r\n" % len(raw) + raw)
+            out.flush()
+            continue
+        if mode == "output-token":
+            # A result that the host refuses, at a key and in a value that hold TOKEN.
+            token = os.environ.get("TOKEN", "")
+            results = [
+                {"document": d["id"], "tags": [{"kind": token}], token: token}
+                for d in msg["params"]["documents"]
+            ]
+            result(id_, {"results": results})
+            continue
         if mode == "echo-token-and-exit":
             # A plugin that echoes the value of a variable it received, then fails.
             sys.stderr.write(f"token={os.environ.get('TOKEN', '')}\n")

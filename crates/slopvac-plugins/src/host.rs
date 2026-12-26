@@ -609,6 +609,17 @@ impl Shared {
 
     /// `fail` with `err`, whose reason quotes the plugin's output when `quotes_output` is set.
     fn fail_as(&self, err: PluginError, quotes_output: bool) -> PluginError {
+        // A reason that quotes the output of a plugin that receives variables is withheld when
+        // it is recorded, so neither a waiting caller nor `failure` sees it.
+        let err = match err {
+            PluginError::ProtocolViolation(_) if quotes_output && self.stderr_withheld => {
+                PluginError::ProtocolViolation(Refusal::new(messages::named(
+                    &self.name,
+                    &messages::plugin_text_withheld(),
+                )))
+            }
+            other => other,
+        };
         let first = {
             let mut dead = lock(&self.dead);
             dead.get_or_insert_with(|| Ended {
@@ -1629,6 +1640,11 @@ impl std::fmt::Debug for Plugin {
     }
 }
 
+/// `e`, with [`PluginError::withheld`] applied when `withhold` is set.
+fn screen(withhold: bool, e: PluginError) -> PluginError {
+    if withhold { e.withheld() } else { e }
+}
+
 fn prespawn(
     spec: &PluginSpec,
     cfg: &HostConfig,
@@ -1820,8 +1836,10 @@ impl Plugin {
         let group = Arc::clone(&conn.shared.group);
         // A failed handshake drops the connection, which kills the group and
         // waits for the reap, so the teardown is final here.
+        // Only the handshake reads what the running plugin wrote; the checks before the spawn
+        // name what the host and the hashed manifest hold.
         Self::handshake(conn, spec, cfg).map_err(|error| StartError {
-            error,
+            error: screen(!spec.env.is_empty(), error),
             teardown: group.teardown(),
         })
     }
@@ -1988,12 +2006,14 @@ impl Plugin {
         self.require_offered(kind, id)?;
         let deadline = self.hook_deadline(kind);
         let _slot = self.slot(deadline)?;
-        self.conn.request(
-            kind.method(),
-            Some(params),
-            deadline.saturating_duration_since(Instant::now()),
-            true,
-        )
+        self.conn
+            .request(
+                kind.method(),
+                Some(params),
+                deadline.saturating_duration_since(Instant::now()),
+                true,
+            )
+            .map_err(|e| self.screen(e))
     }
 
     /// [`call_with`](Self::call_with) for a request that the caller sized and built itself:
@@ -2018,6 +2038,20 @@ impl Plugin {
             .send_request(id, kind.method(), deadline, true, Some(receipt), || {
                 Ok(frame)
             })
+            .map_err(|e| self.screen(e))
+    }
+
+    /// `e` as a caller of this plugin may see it: with [`PluginError::withheld`] applied when
+    /// the plugin receives environment variables, whose values its text can quote (config.md,
+    /// section 1.3.1). Every error that reaches a caller from a plugin answer passes here.
+    pub(crate) fn screen(&self, e: PluginError) -> PluginError {
+        screen(self.withholds_text(), e)
+    }
+
+    /// Whether the plugin receives environment variables, so that the text it writes reaches
+    /// no caller.
+    pub(crate) fn withholds_text(&self) -> bool {
+        self.conn.shared.stderr_withheld
     }
 
     /// Refuse a hook that the plugin did not offer.
@@ -2070,7 +2104,7 @@ impl Plugin {
     /// The failure that ended the plugin, if it has ended.
     #[must_use]
     pub fn failure(&self) -> Option<PluginError> {
-        self.conn.dead()
+        self.conn.dead().map(|e| self.screen(e))
     }
 
     /// Run the shutdown sequence: `shutdown`, `exit`, then a kill after the
@@ -2166,7 +2200,7 @@ impl Plugin {
             accounting_incomplete: !(stderr_drained && stdout_drained),
             violation,
             acknowledged,
-            refused,
+            refused: refused.map(|e| screen(shared.stderr_withheld, e)),
             left,
             status: shared.group.exit_status(),
             teardown: shared.group.teardown(),

@@ -926,6 +926,11 @@ pub(crate) enum HostPhrase {
         "stderr: withheld, because the plugin receives environment variables that can hold a secret"
     )]
     StderrWithheld,
+    /// What an error says in place of the text that a plugin which receives environment
+    /// variables wrote: an error message, its data, or a value the host refused.
+    #[code("plugins-host-plugin-text-withheld")]
+    #[text("withheld, because the plugin receives environment variables that can hold a secret")]
+    PluginTextWithheld,
     /// The debug log line for a second reply to a request, which the host drops.
     #[code("plugins-host-reply-duplicate")]
     #[text("dropped a second reply to a request")]
@@ -1356,6 +1361,11 @@ pub(crate) fn current_exe_failed(error: &io::Error) -> String {
 /// line break that separates it from the status.
 pub(crate) fn stderr_withheld() -> String {
     format!("\n{}", HostPhrase::StderrWithheld.as_static())
+}
+
+/// In place of text that a plugin which receives environment variables wrote.
+pub(crate) fn plugin_text_withheld() -> String {
+    HostPhrase::PluginTextWithheld.as_static().to_owned()
 }
 
 /// The stderr tail after the line break that separates it from the status.

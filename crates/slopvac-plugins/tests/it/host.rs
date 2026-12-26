@@ -58,7 +58,7 @@ fn h4_silent_initialize_times_out() {
 /// Start against a plugin that answers `initialize` with an error object.
 fn init_error(numeric: i64, label: &str) -> PluginError {
     let mode = format!("init-error:{numeric}:{label}");
-    Plugin::start(&spec(&mode), &cfg(), &Allow)
+    Plugin::start(&bare(spec(&mode)), &cfg(), &Allow)
         .unwrap_err()
         .error
 }
@@ -835,7 +835,7 @@ fn h30_limits_above_the_host_ceilings_are_rejected_not_clamped() {
         (json!({"limits": {"maxInFlight": 0}}), "/limits/maxInFlight"),
     ];
     for (o, pointer) in cases {
-        let r = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow);
+        let r = Plugin::start(&bare(spec_with("ok", &o, None, decl())), &cfg(), &Allow);
         assert_eq!(code(&r), "plugin-output-invalid", "{o}");
         assert_eq!(r.unwrap_err().error.pointer(), Some(pointer), "{o}");
     }
@@ -878,7 +878,7 @@ fn tm1_an_oversized_header_kills_the_plugin_and_the_next_call_reuses_nothing() {
     let pidfile = dir.path().join("pids");
     let o = json!({"limits": {"maxMessageBytes": 16 << 20}});
     let p = Plugin::start(
-        &spec_with("oversize-4g", &o, Some(&pidfile), decl()),
+        &bare(spec_with("oversize-4g", &o, Some(&pidfile), decl())),
         &cfg(),
         &Allow,
     )
@@ -1410,6 +1410,72 @@ fn the_stderr_of_a_plugin_that_receives_a_variable_reaches_no_error_and_no_log()
     );
 }
 
+/// The `Display` and `Debug` forms of every error a caller can see from a plugin that receives
+/// `TOKEN` and runs in `mode`: the start's error, or the tag call's error or the outcome of its
+/// one document, then the plugin's failure and its shutdown. Each is returned with its code.
+fn errors_of_a_granted_plugin(mode: &str, secret: &str) -> Vec<(String, String)> {
+    fn forms(code: &str, e: &impl std::fmt::Debug, shown: &impl ToString) -> (String, String) {
+        (code.to_owned(), format!("{}\n{e:?}", shown.to_string()))
+    }
+    let mut spec = spec(mode);
+    spec.env = vec![("TOKEN".into(), secret.into())];
+    let p = match Plugin::start(&spec, &cfg(), &Allow) {
+        Ok(p) => p,
+        Err(e) => return vec![forms(e.error.slopvac_code(), &e, &e)],
+    };
+    let mut seen = Vec::new();
+    match p.tag("main", &docs(1)) {
+        Err(e) => seen.push(forms(e.slopvac_code(), &e, &e)),
+        Ok(outcomes) => {
+            for o in outcomes {
+                if let Err(e) = o.outcome {
+                    seen.push(forms(e.slopvac_code(), &e, &e));
+                }
+            }
+        }
+    }
+    if let Some(e) = p.failure() {
+        seen.push(forms(e.slopvac_code(), &e, &e));
+    }
+    let down = p.shutdown();
+    if let Some(e) = &down.refused {
+        seen.push(forms(e.slopvac_code(), e, e));
+    }
+    seen
+}
+
+/// A plugin that receives a variable can quote its value in an error answer: to `initialize`,
+/// to a request, to one document of a batch, or in the standard error of an exit. The host
+/// keeps the code that the number selects and withholds the plugin's message and data from
+/// the `Display` and the `Debug` form of every error that a library caller can see
+/// (config.md, section 1.3.1).
+#[rstest]
+#[case::initialize_error("init-error-token", "invalid-params")]
+#[case::initialize_version("version-token", "protocol-version-unsupported")]
+#[case::request_error("tag-error-token", "invalid-params")]
+#[case::document_error("entry-error-token", "invalid-params")]
+#[case::refused_frame("dup-key-token", "plugin-protocol-violation")]
+#[case::refused_result("output-token", "plugin-output-invalid")]
+#[case::exit("echo-token-and-exit", "plugin-exited")]
+fn an_error_of_a_plugin_that_receives_a_variable_withholds_the_plugin_text(
+    #[case] mode: &str,
+    #[case] want: &str,
+) {
+    const SECRET: &str = "synthetic-token-7d3a51";
+    let seen = errors_of_a_granted_plugin(mode, SECRET);
+    assert_eq!(
+        seen.first().map(|(code, _)| code.as_str()),
+        Some(want),
+        "{seen:?}"
+    );
+    let leaked: Vec<&String> = seen
+        .iter()
+        .map(|(_, shown)| shown)
+        .filter(|shown| shown.contains(SECRET))
+        .collect();
+    assert_eq!(leaked, Vec::<&String>::new());
+}
+
 /// The start of `spec` under a subscriber at `level` and `cfg`: its error and the messages of
 /// the events it logged at debug level that came from the launcher's standard error.
 #[cfg(unix)]
@@ -1552,7 +1618,7 @@ fn h35_integer_fields_given_as_floats_or_past_2_pow_53_are_rejected() {
         json!({"limits": {"maxMessageBytes": 1_048_576.0}}),
     ];
     for o in typed {
-        let r = Plugin::start(&spec_with("ok", &o, None, decl()), &cfg(), &Allow);
+        let r = Plugin::start(&bare(spec_with("ok", &o, None, decl())), &cfg(), &Allow);
         assert_eq!(code(&r), "plugin-output-invalid", "{o}");
     }
     let o = json!({"limits": {"maxMessageBytes": 9_007_199_254_740_992u64}});
@@ -1722,7 +1788,7 @@ fn typed(name: &str) -> (ScratchDir, Plugin, PathBuf) {
     let dir = scratch(name);
     let pidfile = dir.join("pids");
     let p = Plugin::start(
-        &spec_with("ok", &offer_all(), Some(&pidfile), decl_all()),
+        &bare(spec_with("ok", &offer_all(), Some(&pidfile), decl_all())),
         &cfg(),
         &Allow,
     )
@@ -1881,7 +1947,7 @@ fn initialize_ignores_an_out_of_range_number_in_an_extension_but_not_in_a_limit(
             .unwrap()
             .extend(extra.as_object().unwrap().clone());
         Plugin::start(
-            &spec_with("ok", &overrides, None, decl_all()),
+            &bare(spec_with("ok", &overrides, None, decl_all())),
             &cfg(),
             &Allow,
         )
@@ -2443,14 +2509,19 @@ mod conformance {
     #[test]
     fn h5_version_outside_the_host_range_is_not_loaded() {
         // The plugin refuses with its own range in `data.supported`: both ranges print.
-        let r = Plugin::start(&spec("version-unsupported"), &cfg(), &Allow);
+        let r = Plugin::start(&bare(spec("version-unsupported")), &cfg(), &Allow);
         assert_eq!(code(&r), "protocol-version-unsupported");
         let shown = r.unwrap_err().error.to_string();
         assert!(shown.contains("host speaks 1..=1"), "{shown}");
         assert!(shown.contains("plugin speaks [5,6]"), "{shown}");
         // A reply with a version outside the host range prints the range and that version.
         let r = Plugin::start(
-            &spec_with("ok", &json!({"protocolVersion": 2}), None, decl()),
+            &bare(spec_with(
+                "ok",
+                &json!({"protocolVersion": 2}),
+                None,
+                decl(),
+            )),
             &cfg(),
             &Allow,
         );
@@ -2507,7 +2578,7 @@ mod conformance {
 /// gets from the running host names the container that holds the duplicate.
 #[test]
 fn a_strict_refusal_from_a_running_host_names_its_place() {
-    let p = start("dup-key");
+    let p = start_bare("dup-key");
     let err = p.tag("main", &docs(1)).unwrap_err();
     assert_eq!(
         code(&Err::<(), _>(err.clone())),
@@ -2519,7 +2590,7 @@ fn a_strict_refusal_from_a_running_host_names_its_place() {
 /// An envelope refusal reaches the caller with the place the envelope check found.
 #[test]
 fn an_envelope_refusal_from_a_running_host_names_its_place() {
-    let p = start("bad-envelope");
+    let p = start_bare("bad-envelope");
     let err = p.tag("main", &docs(1)).unwrap_err();
     assert_eq!(
         code(&Err::<(), _>(err.clone())),
@@ -2532,7 +2603,7 @@ fn an_envelope_refusal_from_a_running_host_names_its_place() {
 /// not to a result: the pointer starts at `/error`.
 #[test]
 fn a_broken_error_object_from_a_running_host_is_named_relative_to_the_message() {
-    let p = start("bad-error-object");
+    let p = start_bare("bad-error-object");
     let err = p.tag("main", &docs(1)).unwrap_err();
     assert_eq!(code(&Err::<(), _>(err.clone())), "plugin-output-invalid");
     assert_eq!(err.pointer(), Some("/error/code"), "{err:?}");

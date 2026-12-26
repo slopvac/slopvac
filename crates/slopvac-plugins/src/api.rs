@@ -182,9 +182,11 @@ impl Plugin {
             let batch = &docs[range.clone()];
             let result = send(batch)?;
             let ids: Vec<&str> = batch.iter().map(|d| d.document().id.as_str()).collect();
-            let entries = match_entries(&result.value, "document", &ids)?;
+            let entries =
+                match_entries(&result.value, "document", &ids).map_err(|e| self.screen(e))?;
             for ((slot, entry), doc) in out[range].iter_mut().zip(entries).zip(batch) {
-                let outcome = read_entry(&result, entry, |e| parse(e, doc));
+                let outcome =
+                    read_entry(&result, entry, |e| parse(e, doc)).map_err(|e| self.screen(e));
                 *slot = Some(DocOutcome {
                     id: doc.document().id.clone(),
                     outcome,
@@ -363,6 +365,7 @@ impl Plugin {
         };
         self.call_with(HookKind::Reporter, hook, &params)?
             .read(parse_rendered)
+            .map_err(|e| self.screen(e))
     }
 
     /// Ask a provider. Output is untrusted model text and has no route to a
@@ -387,6 +390,26 @@ impl Plugin {
     /// A request-level failure, by stage. A request without a model is `plugin-usage`, because
     /// `provider/complete` needs one.
     pub fn complete_checked(
+        &self,
+        hook: &str,
+        request: &CompleteRequest,
+    ) -> Result<Vec<Result<Completion, RpcError>>, CompleteError> {
+        let answers = self.complete_unscreened(hook, request);
+        if !self.withholds_text() {
+            return answers;
+        }
+        answers
+            .map(|items| {
+                items
+                    .into_iter()
+                    .map(|item| item.map_err(RpcError::withheld))
+                    .collect()
+            })
+            .map_err(CompleteError::withheld)
+    }
+
+    /// [`Self::complete_checked`], with the plugin's own text still in the errors.
+    fn complete_unscreened(
         &self,
         hook: &str,
         request: &CompleteRequest,
@@ -430,6 +453,7 @@ impl Plugin {
         };
         self.call_with(HookKind::Recipe, hook, &params)?
             .read(parse_recipe)
+            .map_err(|e| self.screen(e))
     }
 }
 

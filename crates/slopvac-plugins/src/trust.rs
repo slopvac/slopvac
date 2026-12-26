@@ -2300,8 +2300,6 @@ mod launch_tests {
         }
     }
 
-    /// A missing home directory, which the per-user cache directory needs, is reported as its own
-    /// cause and names no path.
     /// The `PATH` the host spawns a code plugin with on this platform passes the trust gate's
     /// environment check, so the gate records the baseline the spawn uses
     /// (plugin-protocol.md, section 11.1).
@@ -2323,6 +2321,8 @@ mod launch_tests {
         assert!(check_environment(&spec).is_ok(), "{}", spec.path_env);
     }
 
+    /// A missing home directory, which the per-user cache directory needs, is reported as its own
+    /// cause and names no path.
     #[test]
     fn a_missing_home_directory_is_reported_as_its_own_cause() {
         let tmp = tempfile::tempdir().unwrap();

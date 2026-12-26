@@ -30,6 +30,19 @@ impl RpcError {
     pub fn code_name(&self) -> &'static str {
         rpc_code_name(self.code)
     }
+
+    /// The same error with everything the plugin wrote replaced: the message is the withholding
+    /// marker, and `plugin_code` and `data` are empty. The numeric code, and with it
+    /// [`RpcError::code_name`], stays.
+    #[must_use]
+    pub(crate) fn withheld(self) -> Self {
+        Self {
+            code: self.code,
+            message: messages::plugin_text_withheld(),
+            plugin_code: String::new(),
+            data: serde_json::Value::Null,
+        }
+    }
 }
 
 /// A value that the host refused, and where it sits.
@@ -300,6 +313,62 @@ impl PluginError {
         }
     }
 
+    /// The same error with the text that the plugin can have written replaced by the withholding
+    /// marker, for a plugin that receives environment variables (config.md, section 1.3.1). The
+    /// variant, and with it [`PluginError::slopvac_code`], stays; a refusal's pointer, which can
+    /// name a key that the plugin chose, is empty. Every error that [`PluginError::text_is_host_only`] calls host-only is returned
+    /// as it is, and so is a [`PluginError::ProtocolViolation`], whose reason the host withholds
+    /// when it records a refusal of the plugin's own output.
+    #[must_use]
+    pub(crate) fn withheld(self) -> Self {
+        let marker = messages::plugin_text_withheld;
+        // A pointer can name a key that the plugin chose, so it goes too.
+        let refusal = |_: Refusal| Refusal::new(marker());
+        match self {
+            Self::Exited {
+                plugin,
+                status,
+                stderr,
+            } => Self::Exited {
+                plugin,
+                status,
+                stderr: if stderr.is_empty() {
+                    stderr
+                } else {
+                    messages::stderr_withheld()
+                },
+            },
+            // The host writes every reason of a protocol violation itself; one that quotes the
+            // plugin's output is withheld where the host records it, before any caller sees it.
+            Self::ProtocolViolation(r) => Self::ProtocolViolation(r),
+            Self::OutputInvalid(r) => Self::OutputInvalid(refusal(r)),
+            Self::DeclarationMismatch(_) => Self::DeclarationMismatch(marker()),
+            Self::ProtocolVersionUnsupported { host, .. } => Self::ProtocolVersionUnsupported {
+                host,
+                plugin: marker(),
+            },
+            Self::RequiredFeatureMissing(_) => Self::RequiredFeatureMissing(marker()),
+            Self::Rpc(e) => Self::Rpc(e.withheld()),
+            // Listed one by one, so a new variant must say whether its text is the host's.
+            host_only @ (Self::Untrusted(_)
+            | Self::TrustKeyMissing(_)
+            | Self::TrustKeyMismatch(_)
+            | Self::TrustKeyUnusable(_)
+            | Self::HashMismatch(_)
+            | Self::LockChanged(_)
+            | Self::LaunchChanged(_)
+            | Self::Timeout { .. }
+            | Self::SpawnFailed(_)
+            | Self::LauncherNotInstalled
+            | Self::RequestIdExhausted
+            | Self::Offline(_)
+            | Self::Cancelled
+            | Self::MessageTooLarge(_)
+            | Self::Usage(_)
+            | Self::Encode(_)) => host_only,
+        }
+    }
+
     /// The stable code for diagnostics and reports.
     #[must_use]
     pub fn slopvac_code(&self) -> &'static str {
@@ -388,6 +457,17 @@ impl From<CompleteError> for PluginError {
     fn from(e: CompleteError) -> Self {
         match e {
             CompleteError::Refused(e) | CompleteError::Host(e) => e,
+        }
+    }
+}
+
+impl CompleteError {
+    /// The same error at the same stage, with [`PluginError::withheld`] applied.
+    #[must_use]
+    pub(crate) fn withheld(self) -> Self {
+        match self {
+            Self::Refused(e) => Self::Refused(e.withheld()),
+            Self::Host(e) => Self::Host(e.withheld()),
         }
     }
 }
