@@ -423,8 +423,19 @@ fn an_indented_rust_doc_test_is_not_fixed(#[case] source: &str, #[case] expected
 #[rstest]
 #[case(100)]
 #[case(200)]
-#[case(20_000)]
 fn many_independent_fixes_all_apply(#[case] n: usize) {
+    independent_fixes_all_apply(n);
+}
+
+/// [`many_independent_fixes_all_apply`] on 20,000 comment lines, which takes tens of seconds,
+/// so it runs in the nightly tier (`.config/nextest.toml`).
+#[test]
+fn twenty_thousand_independent_fixes_all_apply() {
+    independent_fixes_all_apply(20_000);
+}
+
+/// A Go file of `n` comment lines that each hold one fix: every fix is offered and applied.
+fn independent_fixes_all_apply(n: usize) {
     let source = std::iter::once("package p\n\n".to_owned())
         .chain((0..n).map(|i| format!("// leverage {i}\n")))
         .collect::<String>();
