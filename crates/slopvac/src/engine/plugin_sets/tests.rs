@@ -1,4 +1,4 @@
-//! The plugin sets of a data-plugin run, through the production checked load: one core
+//! The plugin sets of a per-config run, through the production checked load: one core
 //! catalogue for the run, one load for each config, and one rule-load budget across the loads.
 //!
 //! PR-justified: each case builds the core catalogue (about 0.3 s in a debug build) and runs

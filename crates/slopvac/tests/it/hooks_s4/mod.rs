@@ -299,6 +299,24 @@ impl World {
         self.write_config(&full);
     }
 
+    /// A nested project at `dir` that does not extend the root config: a copy of the root
+    /// config, the plugins and the lock, with the plugins trusted there.
+    pub(crate) fn nested(&self, dir: &str) {
+        let project = self.project();
+        let nested = project.join(dir);
+        for sub in ["plugins", ".slopvac"] {
+            copy_tree(&project.join(sub), &nested.join(sub));
+        }
+        fs::copy(project.join("slopvac.toml"), nested.join("slopvac.toml")).unwrap();
+        for id in &self.plugins {
+            self.slopvac()
+                .current_dir(&nested)
+                .args(["--offline", "plugins", "trust", id])
+                .assert()
+                .success();
+        }
+    }
+
     /// Install a second version of the plugin `id` at `plugins/<dir>`, whose manifest offers the
     /// hook `hook.1` in place of `hook.0`, record the user's trust in it, and return the lock
     /// that pins it in place of the first. The lock and the config on disk stay as they were.
@@ -416,6 +434,16 @@ impl World {
         fs::write(
             self.logs(plugin).join("script.json"),
             json!({ "hooks": {}, "shutdown_noise": n }).to_string(),
+        )
+        .unwrap();
+    }
+
+    /// As [`World::shutdown_noise`], but only the first process of the plugin that shuts down
+    /// sends the messages; a later process, such as the copy of a nested config, sends none.
+    pub(crate) fn shutdown_noise_once(&self, plugin: &str, n: usize) {
+        fs::write(
+            self.logs(plugin).join("script.json"),
+            json!({ "hooks": {}, "shutdown_noise": n, "shutdown_noise_once": true }).to_string(),
         )
         .unwrap();
     }
@@ -540,4 +568,18 @@ pub(crate) fn replace_robust() -> Value {
 /// `n` lines of `It is robust.`, one paragraph each.
 pub(crate) fn robust_lines(n: usize) -> String {
     "It is robust.\n\n".repeat(n)
+}
+
+/// Copy the tree at `from` to `to`, with each file's permissions.
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
 }

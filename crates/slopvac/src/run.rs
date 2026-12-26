@@ -228,17 +228,36 @@ where
         refusal,
         diff_scope,
         out_check,
+        lint_network: RunNetwork::default(),
     };
     match dispatch(&matches, globals, &context, env, out, err_out) {
         Ok(code) => {
             if let Some((command, _)) = matches.subcommand() {
-                let rt = update_runtime(env, offline, network.update_check);
+                let rt = after_run_update(&context, env, offline, network);
                 crate::update_notice::emit(&rt, command, err_out);
             }
             exit::code(code)
         }
         Err(err) => finish_failed(&err, err_out),
     }
+}
+
+/// The update runtime of the notice after a command, offline and checking as follows: the policy of
+/// the participating configs for a `lint` or `genre` run (config.md, section 1.3.5), else `offline`
+/// and the preflight's `network`. A `lint` or `genre` run that ended before it found that policy,
+/// such as one whose `--config` does not load, is offline and checks nothing.
+fn after_run_update(
+    context: &Context<'_>,
+    env: &dyn Env,
+    offline: bool,
+    network: preflight::Network,
+) -> slopvac_update::command::Runtime {
+    let (offline, update_check) = match context.lint_network.get() {
+        Some(run) => (offline || run.offline, run.update_check),
+        None if context.preflight.per_input() => (true, Some(false)),
+        None => (offline, network.update_check),
+    };
+    update_runtime(env, offline, update_check)
 }
 
 /// End a run whose command failed: print the error on `err_out` and exit 2.
@@ -292,7 +311,13 @@ struct Context<'a> {
     diff_scope: Option<crate::diff_scope::Scope>,
     /// The early `--out` probe, made only for a `lint` run with a removed option.
     out_check: Option<Result<(), OutRefusal>>,
+    /// The network policy that a `lint` or `genre` run found in the configs of its inputs, for the
+    /// update check after it (config.md, section 1.3.5).
+    lint_network: RunNetwork,
 }
+
+/// Where a `lint` run leaves the network policy of its participating configs.
+type RunNetwork = std::rc::Rc<std::cell::Cell<Option<preflight::Network>>>;
 
 /// What `lint` takes from the run before it starts.
 struct Resolved {
@@ -304,6 +329,8 @@ struct Resolved {
     upgrade: UpgradeHelp,
     /// The mode of the run: `--mode`, else the `mode` of the root config, else prose.
     mode: lint_settings::RunMode,
+    /// Where the run leaves the network policy of its participating configs.
+    network: RunNetwork,
 }
 
 /// The changed-line scope of a `lint` invocation that asks for one, resolved from `cwd`.
@@ -464,7 +491,7 @@ fn dispatch(
         Some(("rules", m)) => inspect::rules(m, out, err_out),
         Some(("explain", m)) => inspect::explain(m, out, err_out),
         Some(("terms", m)) => owners::terms(m, context.preflight.upgrade(), out),
-        Some(("genre", m)) => owners::genre(m, out, err_out),
+        Some(("genre", m)) => owners::genre(m, &context.lint_network, out, err_out),
         Some(("validate", m)) => owners::validate(m, context.preflight.upgrade(), out),
         Some(("setup", m)) => owners::setup(m, globals.offline, env, out, err_out),
         Some(("prime", m)) => {
@@ -1504,7 +1531,8 @@ fn lint(
             offline: globals.offline,
             diff_scope: context.diff_scope.clone(),
             upgrade: context.preflight.upgrade().clone(),
-            mode: run_mode(m, strict_config(context.preflight).as_deref()),
+            mode: run_mode(m, mode_config(m, context.preflight).as_deref()),
+            network: std::rc::Rc::clone(&context.lint_network),
         },
         &mut std::io::stdin().lock(),
         &EngineLinter,
@@ -1512,6 +1540,22 @@ fn lint(
         out,
         err_out,
     )
+}
+
+/// The config whose `mode` key a `lint` run reads: the `--config` file, else the nearest config
+/// of the working directory. The preflight of `lint` reads no config, and a config that does
+/// not load here sets no mode: the run reports it for the inputs under it.
+fn mode_config(
+    m: &ArgMatches,
+    preflight: &Preflight,
+) -> Option<std::sync::Arc<slopvac_config::LoadedConfig>> {
+    let cwd = std::env::current_dir().ok()?;
+    let discovery = slopvac_config::Discovery::new(lint_settings::presets())
+        .with_upgrade(preflight.upgrade().clone());
+    match m.get_one::<PathBuf>("config") {
+        Some(given) => discovery.explicit_in(&cwd, given).ok(),
+        None => discovery.nearest(&cwd).ok().flatten(),
+    }
 }
 
 /// The mode of a `lint` run: `--mode`, else the `mode` of the root config, else prose. Read once,
@@ -1785,12 +1829,15 @@ fn lint_with(
     }
     let root = std::env::current_dir().unwrap_or_default();
     log_inputs(&targets, stdin.is_some(), &root);
+    let network = std::rc::Rc::clone(&resolved.network);
     let request = lint_request(m, resolved, console, (root, targets), (plan, stdin));
     if m.get_flag("explain-config") {
         let explained = linter.explain_config(&request);
+        network.set(explained.network);
         return deliver_explained(m, explained, console, out, err_out);
     }
     let mut outcome = linter.lint(&request);
+    network.set(outcome.network);
     if let Some(refusal) = outcome.refusal {
         return out_refused(m, refusal, out);
     }
@@ -1987,6 +2034,7 @@ mod tests {
                 diff_scope: None,
                 upgrade: UpgradeHelp::default(),
                 mode: lint_settings::RunMode::new(flag_mode(m), None),
+                network: RunNetwork::default(),
             },
             &mut &*input,
             &recorder,
@@ -2124,6 +2172,90 @@ mod tests {
         assert_eq!(
             cache_dir_failed(&reason).to_string(),
             "error[migrate-io-failed]: cache directory: cannot determine the home directory"
+        );
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test code: a panic is a failed test"
+)]
+pub(crate) mod after_run_update_tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+    use crate::env::MapEnv;
+
+    /// A fetcher that counts its calls and fails each one.
+    #[derive(Default)]
+    struct Counting(AtomicUsize);
+
+    impl slopvac_update::fetch::Fetcher for Counting {
+        fn get(
+            &self,
+            _url: &str,
+            _limit: u64,
+        ) -> Result<Vec<u8>, slopvac_update::fetch::FetchError> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Err(slopvac_update::fetch::FetchError::Network("503".to_owned()))
+        }
+    }
+
+    /// The fetches of the notice after `command` with a stale cache, when the run left the
+    /// policy of its configs as `found`, and whether a notice came from the cache.
+    pub(crate) fn after(command: &str, found: Option<preflight::Network>) -> (usize, bool) {
+        let cwd = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let file = cache.path().join("update-check.json");
+        std::fs::write(&file, r#"{"checked_at":1,"latest":"99.0.0"}"#).unwrap();
+        let matches = crate::cli::command()
+            .try_get_matches_from(["slopvac", command, "x.md"])
+            .unwrap();
+        let preflight = Preflight::run(
+            preflight::Mode::of(&matches),
+            cwd.path(),
+            None,
+            UpgradeHelp::default(),
+        );
+        let context = Context {
+            preflight: &preflight,
+            refusal: None,
+            diff_scope: None,
+            out_check: None,
+            lint_network: RunNetwork::default(),
+        };
+        context.lint_network.set(found);
+        let env = MapEnv::new(
+            &[("SLOPVAC_CACHE_DIR", cache.path().to_str().unwrap())],
+            false,
+        );
+        let mut rt = after_run_update(&context, &env, false, preflight.network());
+        rt.current = "1.0.0".to_owned();
+        let counting = Arc::new(Counting::default());
+        rt.fetcher = Arc::clone(&counting) as _;
+        let notice = rt.notice(Some(command)).is_some();
+        (counting.0.load(Ordering::SeqCst), notice)
+    }
+
+    /// A `lint` or `genre` run that ends before it finds the network policy of its configs, as
+    /// one whose `--config` does not load does, refreshes no stale cache and gives no notice.
+    #[rstest::rstest]
+    #[case::lint("lint")]
+    #[case::genre("genre")]
+    fn a_run_with_no_policy_of_its_configs_fetches_nothing(#[case] command: &str) {
+        assert_eq!(after(command, None), (0, false));
+    }
+
+    /// The control: the same run that found a permissive policy refreshes the stale cache once
+    /// and gives the notice from it.
+    #[test]
+    fn a_run_with_a_permissive_policy_refreshes_the_stale_cache() {
+        assert_eq!(
+            after("lint", Some(preflight::Network::default())),
+            (1, true)
         );
     }
 }

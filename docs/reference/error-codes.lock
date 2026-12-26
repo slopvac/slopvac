@@ -332,6 +332,8 @@ cli-report-utf8-failure text
 cli-report-warning text
 cli-report-write-failed text
 cli-report-yes-help text
+cli-reporter-configs-more text
+cli-reporter-core-defaults text
 cli-rule-level-invalid text
 cli-run-output-failed text
 cli-selection-unknown text
@@ -2424,6 +2426,7 @@ report-text-unchecked text
 report-unattended-stable error
 report-verdict-fail text
 report-verdict-pass text
+reporter-config-ambiguous error
 request-cancelled error
 request-id-exhausted error
 required-feature-missing error

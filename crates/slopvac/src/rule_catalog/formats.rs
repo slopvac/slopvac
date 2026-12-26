@@ -98,6 +98,9 @@ pub(crate) struct FormatMap {
     offline: bool,
     /// The reporter that `--format plugin:<plugin>:<hook>` selects.
     reporter: Option<PluginFormat>,
+    /// The output budget of the whole run, which every host of every config of the run
+    /// charges; `None` for a fresh one.
+    budget: Option<Arc<RunBudget>>,
 }
 
 impl FormatMap {
@@ -134,7 +137,26 @@ impl FormatMap {
             config,
             offline: false,
             reporter: None,
+            budget: None,
         }
+    }
+
+    /// This table with `budget` as the output budget that its hosts charge, shared with the
+    /// hosts of the run's other configs.
+    #[must_use]
+    pub(crate) fn with_budget(mut self, budget: Arc<RunBudget>) -> Self {
+        self.budget = Some(budget);
+        self
+    }
+
+    /// The suffixes that the `[hooks.extractors]` keys of this table map, read from the config
+    /// alone, before any plugin loads.
+    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
+        self.hooks
+            .iter()
+            .filter(|route| route.kind == RouteKind::Extractor)
+            .filter_map(|route| route.claim.clone())
+            .collect()
     }
 
     /// This table for a run whose `--format` selects the reporter `reporter`, which the run
@@ -440,14 +462,14 @@ impl Routing {
         Ok(routing)
     }
 
+    /// Whether a route reaches a code plugin's host.
+    pub(crate) fn calls_hooks(&self) -> bool {
+        !self.hosts.is_empty()
+    }
+
     /// The fixers of `[[hooks.fixers]]`, in config order.
     pub(crate) fn fixers(&self) -> Arc<Fixers> {
         Arc::clone(&self.fixers)
-    }
-
-    /// The mapped suffixes of `[hooks.extractors]`, which discovery selects.
-    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
-        self.extractors.iter().map(|r| r.suffix.clone()).collect()
     }
 
     /// The extractor route for a file named `name`: the longest mapped suffix that its
@@ -540,8 +562,8 @@ fn reporter(map: &FormatMap, hosts: &Hosts) -> Option<Reporter> {
     ))
 }
 
-/// The fixers `entries`, with the policy that protects the root config and its `extends`
-/// graph from them.
+/// The fixers `entries`, with the policy that protects the config of these routes, the nearest
+/// config of each file they fix, and its `extends` graph from them (config.md, section 1.3.4).
 fn fixers_of(map: &FormatMap, entries: Vec<PluginFixer>) -> Fixers {
     let protected = map.config().map_or_default(LoadedConfig::dependencies);
     Fixers {
@@ -579,7 +601,7 @@ fn hosts(
             .push((route.kind.hook_kind(), route.hook.clone()));
     }
     let mut hosts = BTreeMap::new();
-    let budget: Arc<RunBudget> = Arc::default();
+    let budget: Arc<RunBudget> = map.budget.clone().unwrap_or_default();
     for (plugin, hooks) in routed {
         let expected = preflight(&plugin)?;
         let host = PluginHost::for_plugin(

@@ -265,10 +265,10 @@ fn slice3_a_nested_data_plugin_applies_in_a_data_plugin_run() {
     assert_eq!(found(&run, "doc.md"), [pair("alpha:c.r0", "alpha 1.0.0")]);
 }
 
-/// Slice-3 boundary: `lint` keeps its strict preflight, so a config in the working directory
-/// that does not parse stops the run, though it governs no input.
+/// `lint` reads no config in its preflight (config.md, section 2.2), so a config in the working
+/// directory that does not parse and governs no input does not stop the run.
 #[test]
-fn slice3_a_broken_cwd_config_still_stops_lint() {
+fn a_broken_cwd_config_does_not_stop_lint() {
     let tree = Tree::new();
     tree.write("cwd/slopvac.toml", "schema_version = 3\nbogus = [\n");
     tree.data_project("p", "beta", "betaword");
@@ -276,14 +276,18 @@ fn slice3_a_broken_cwd_config_still_stops_lint() {
 
     let run = tree.lint("cwd", &["../p/doc.md"]);
 
-    assert_eq!(run.code, Some(2), "{}", run.stderr);
+    assert_eq!(run.code, Some(0), "{}", run.stderr);
     assert_eq!(
-        run.report["documents"],
-        serde_json::json!([]),
+        found(&run, "<external>/doc.md"),
+        [pair("beta:c.r0", "beta 1.0.0")],
         "{}",
         run.report
     );
-    assert_eq!(run.codes(), ["config-parse"], "{}", run.report);
+    assert!(
+        !run.codes().contains(&"config-parse".to_owned()),
+        "{}",
+        run.report
+    );
 }
 
 /// `--explain-config` names the plugin set of each input: the config whose list loaded, with
@@ -333,6 +337,86 @@ fn explain_config_names_the_plugin_set_of_each_input() {
             serde_json::json!({"config": null, "plugins": []}),
         ]
     );
+}
+
+/// `genre` takes the plugins of each file's own config (config.md, section 1.3.5), and its
+/// preflight reads no config: from a third directory whose own config does not parse, `a/x.md`
+/// and `b/y.md` each name a genre of their own plugin, and neither is refused.
+#[test]
+fn genre_takes_the_plugins_of_each_files_own_config() {
+    let tree = Tree::new();
+    for (project, id) in [("a", "alpha"), ("b", "beta")] {
+        let plugin = Plugin {
+            provides: "genres = [\"genres/g.yaml\"]",
+            files: &[("genres/g.yaml", "schema_version: 3\nid: g\n")],
+            ..Plugin::new(id, "unusedword")
+        };
+        tree.project(project, "", &[id], &[plugin], true);
+    }
+    tree.write(
+        "a/x.md",
+        "---\nslopvac:\n  v: 3\n  genre: alpha:g\n---\n# Title\n",
+    );
+    tree.write(
+        "b/y.md",
+        "---\nslopvac:\n  v: 3\n  genre: beta:g\n---\n# Title\n",
+    );
+    tree.write("third/slopvac.toml", "schema_version = 3\nbogus = [\n");
+
+    let run = tree.run("third", &["genre", "../a/x.md", "../b/y.md"]);
+
+    assert_eq!(run.code, Some(0), "{}\n{}", run.text, run.stderr);
+    let chosen: Vec<(&str, &str)> = run
+        .text
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .filter_map(|line| line.split_once(": "))
+        .collect();
+    assert_eq!(
+        chosen,
+        [
+            ("../a/x.md", "alpha:g (explicit)"),
+            ("../b/y.md", "beta:g (explicit)")
+        ],
+        "{}",
+        run.text
+    );
+}
+
+/// Review r3, P2: a nearest config that does not parse stops only the files under it
+/// (config.md, section 2.2). `ok/x.md` sits under a config that loads and `bad/y.md` under one
+/// that does not; in either operand order `genre` prints the genre of `ok/x.md`, reports the
+/// parse failure of `bad/` once on standard error, and exits 2.
+#[rstest::rstest]
+#[case::healthy_first(&["x.md", "../bad/y.md"])]
+#[case::broken_first(&["../bad/y.md", "x.md"])]
+fn genre_reports_a_healthy_file_beside_a_file_under_a_broken_config(#[case] files: &[&str]) {
+    let tree = Tree::new();
+    tree.write("ok/slopvac.toml", "schema_version = 3\n");
+    tree.write("ok/x.md", "# Title\n\nPlain words.\n");
+    tree.write("bad/slopvac.toml", "schema_version = 3\nbogus = [\n");
+    tree.write("bad/y.md", "# Title\n\nPlain words.\n");
+
+    let run = tree.run("ok", &[&["genre"][..], files].concat());
+
+    assert_eq!(run.code, Some(2), "{}\n{}", run.text, run.stderr);
+    let stdout = run
+        .text
+        .strip_suffix(run.stderr.as_str())
+        .unwrap_or(&run.text);
+    let chosen: Vec<&str> = stdout
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .filter_map(|line| line.split_once(": ").map(|(path, _)| path))
+        .collect();
+    assert_eq!(chosen, ["x.md"], "{}", run.text);
+    let errors: Vec<&str> = run
+        .stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix("error["))
+        .filter_map(|rest| rest.split_once(']').map(|(code, _)| code))
+        .collect();
+    assert_eq!(errors, ["config-parse"], "{}", run.stderr);
 }
 
 /// `validate` checks each document's genre against the plugins of its own config: from a
@@ -844,7 +928,7 @@ fn routes_that_start_no_extra_host_pass_the_plugin_hosts_limit(
 
 /// `lint --explain-config` reads a binary input through the extractor that `[formats]` maps it
 /// to, which starts that plugin, so it checks the limit as `lint` does: 9 routed code plugins
-/// stop it before any plugin is read.
+/// make the inputs of their config incomplete before any plugin is read.
 #[test]
 fn explain_config_checks_the_plugin_hosts_limit_for_a_mapped_binary_input() {
     let tree = Tree::new();
@@ -857,12 +941,19 @@ fn explain_config_checks_the_plugin_hosts_limit_for_a_mapped_binary_input() {
         &["lint", "--explain-config", "--format", "json", "a.docx"],
     );
 
+    // The limit makes the inputs of that config incomplete: none is explained.
     assert_eq!(run.code, Some(2), "{}", run.text);
     assert_eq!(
-        host_budget_data(&run),
-        [serde_json::json!({"budget": "plugin-hosts", "limit": 8, "path": "slopvac.toml"})],
+        run.report["inputs"],
+        serde_json::json!([]),
         "{}",
         run.report
+    );
+    assert_eq!(
+        run_codes(&run),
+        ["config-budget-exceeded"],
+        "{}",
+        run.stderr
     );
 }
 

@@ -215,3 +215,56 @@ fn output_that_the_final_drain_cannot_finish_counting_makes_the_run_incomplete()
         run.stderr()
     );
 }
+
+/// The plugins of every config of a run charge one output budget (config.md, section 1.3.5).
+/// The root config and `c/` route the same five fixers, each config from its own copy; only the
+/// first process of each plugin, the root's, sends `noise` messages at `shutdown`. The root's
+/// plugins shut down before `c/` starts its own. Past the run's cap of 4,000, the breach makes
+/// the run incomplete and starts no plugin of `c/`, whose file is reported with each fixer
+/// failed; at the cap, `c/` starts and fixes its file.
+#[rstest::rstest]
+#[case::past_the_cap(801, 1, Some(2), &["c/a.md"; 5])]
+#[case::at_the_cap(800, 2, Some(1), &[])]
+fn one_output_budget_spans_the_plugins_of_every_config(
+    #[case] noise: usize,
+    #[case] starts: usize,
+    #[case] code: Option<i32>,
+    #[case] failed: &[&str],
+) {
+    let world = fixers(&IDS);
+    world.nested("c");
+    world.write("c/a.md", DOC);
+    for id in IDS {
+        world.shutdown_noise_once(id, noise);
+    }
+
+    let run = world.run(&["lint", "--fix", "--format", "json", "a.md", "c/a.md"]);
+
+    let spawns: Vec<usize> = IDS.iter().map(|id| world.spawns(id)).collect();
+    assert_eq!(spawns, [starts; 5], "{}", run.stderr());
+    let fixed: Vec<usize> = IDS.iter().map(|id| world.fix_requests(id).len()).collect();
+    assert_eq!(fixed, [starts; 5], "{}", run.stderr());
+    assert_eq!(run.code(), code, "{}", run.stderr());
+    assert_eq!(
+        run.stderr().contains("plugin-protocol-violation"),
+        starts == 1,
+        "{}",
+        run.stderr()
+    );
+    let paths: Vec<&str> = run.report()["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|d| d["path"].as_str())
+        .collect();
+    // Both documents reach the report; past the cap, each fixer of `c/` fails on its file.
+    assert_eq!(paths, ["a.md", "c/a.md"], "{}", run.report());
+    let violations: Vec<&str> = run.report()["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|n| n["code"] == "plugin-protocol-violation")
+        .filter_map(|n| n["path"].as_str())
+        .collect();
+    assert_eq!(violations, failed, "{}", run.report());
+}

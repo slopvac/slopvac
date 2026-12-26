@@ -17,6 +17,8 @@ use crate::review_plugin;
 
 use std::fs;
 
+use slopvac_fs::fork_fence::FencedCommand as _;
+
 use review_plugin::{World, stderr};
 use rstest::rstest;
 use serde_json::{Value, json};
@@ -475,5 +477,88 @@ fn the_mapped_plugin_and_built_in_routing_vector_holds() {
         unchecked(&report, "guide.docx"),
         Vec::<&str>::new(),
         "{report}"
+    );
+}
+
+/// A nested project at `dir` of `world` that does not extend the root config: a copy of the
+/// root config, the plugin and the lock, with the plugin trusted there.
+fn nested(world: &World, dir: &str) {
+    fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy_tree(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let project = world.project();
+    let nested = project.join(dir);
+    for sub in ["plugins", ".slopvac"] {
+        copy_tree(&project.join(sub), &nested.join(sub));
+    }
+    fs::copy(project.join("slopvac.toml"), nested.join("slopvac.toml")).unwrap();
+    world
+        .slopvac()
+        .current_dir(&nested)
+        .args(["--offline", "plugins", "trust", "provider"])
+        .assert()
+        .success();
+}
+
+/// The plugins of one config end before those of the next config start (config.md, section
+/// 1.3.5), in `lint --explain-config` as in `lint`. The root config and `c/` each map docx to
+/// their own copy of the extractor; for `a.docx c/b.docx`, the plugin of the root is shut down
+/// before the plugin of `c/` is initialized.
+#[rstest]
+#[case::explain(&["lint", "--explain-config", "--format", "json"][..], 2, "inputs")]
+#[case::lint(&["lint", "--format", "json"][..], 4, "documents")]
+fn the_extractor_of_one_config_ends_before_the_next_config_starts(
+    #[case] command: &[&str],
+    #[case] requests: usize,
+    #[case] records: &str,
+) {
+    let world = world("docx = \"provider:office\"\n");
+    nested(&world, "c");
+    fs::write(world.project().join("a.docx"), docx("Plain words.")).unwrap();
+    fs::write(world.project().join("c/b.docx"), docx("Other words.")).unwrap();
+
+    let out = world
+        .fenced()
+        .args(command)
+        .args(["a.docx", "c/b.docx"])
+        .output_fenced()
+        .expect("run");
+
+    let err = stderr(&out);
+    // `lint` may fail the gate on the words; neither command is incomplete, and each exits.
+    assert!(
+        matches!(out.status.code(), Some(0 | 1)),
+        "{:?}: {err}",
+        out.status
+    );
+    // Each input reaches the output after its plugin is shut down.
+    let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    let paths: Vec<&str> = report[records]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["path"].as_str())
+        .collect();
+    assert_eq!(paths, ["a.docx", "c/b.docx"], "{report}");
+    // The probe reads each container once; `lint` reads it again for the lint.
+    assert_eq!(extracts(&world).len(), requests, "{err}");
+    let lifecycle: Vec<String> = world
+        .methods()
+        .into_iter()
+        .filter(|m| m == "initialize" || m == "shutdown")
+        .collect();
+    assert_eq!(
+        lifecycle,
+        ["initialize", "shutdown", "initialize", "shutdown"],
+        "{err}"
     );
 }

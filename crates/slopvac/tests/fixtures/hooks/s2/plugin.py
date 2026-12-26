@@ -7,7 +7,8 @@ LOG_DIR holds three files the test writes and two the plugin writes:
 - hooks.json: the hooks the manifest declares. The `initialize` reply repeats them, unless
   script.json sets "init_hooks" (a list that replaces them) or "init_omit" (hook ids to leave
   out of the reply).
-- script.json: how the plugin answers. Read again at every request.
+- script.json: how the plugin answers. Read again at every request. "requires_network": true
+  makes the `initialize` reply declare the network, for a manifest with `network = true`.
 - spawns: one line per start.
 - requests.jsonl: one JSON line {"method", "params"} for each tagger/tag, extractor/extract
   and scorer/score request, as received.
@@ -152,7 +153,7 @@ while True:
             "capabilities": {
                 "hooks": hooks,
                 "features": {"required": [], "optional": []},
-                "requiresNetwork": False,
+                "requiresNetwork": bool(s.get("requires_network", False)),
             },
             "limits": LIMITS,
         }

@@ -157,7 +157,8 @@ fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_as_text() -> TestRes
     Ok(())
 }
 
-/// A refused lint run, and the same refusal of `--explain-config --format json`, carry an
+/// A lint run refused for its `--config` file, and the same refusal of
+/// `--explain-config --format json`, carry an
 /// error message that quotes the value, in the text notice line and the JSON notice. The notice
 /// drops the path and keeps only the scheme, host and port of a URL, and only the scheme of a
 /// URL with no authority.
@@ -171,7 +172,7 @@ fn a_url_inside_a_value_keeps_only_its_scheme_host_and_port_as_text() -> TestRes
 fn the_notice_of_a_refused_run_quotes_no_absolute_path_and_no_url_path(
     #[case] value: &str,
     #[case] expected: &str,
-    #[values(&["lint", "a.md"], &["lint", "--format", "json", "a.md"], &["lint", "--explain-config", "--format", "json", "a.md"])]
+    #[values(&["lint", "--config", "slopvac.toml", "a.md"], &["lint", "--config", "slopvac.toml", "--format", "json", "a.md"], &["lint", "--config", "slopvac.toml", "--explain-config", "--format", "json", "a.md"])]
     args: &[&str],
 ) -> TestResult {
     let dir = project_with(&format!("schema_version = 3\nlocale = {value:?}\n"))?;

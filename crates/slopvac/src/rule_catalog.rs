@@ -233,11 +233,6 @@ impl RunContext {
         })
     }
 
-    /// The suffixes that `[hooks.extractors]` maps to a hook, which discovery selects.
-    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
-        self.binary.extractor_suffixes()
-    }
-
     /// The mapped extractor route for a file named `name`, the longest suffix first.
     pub(crate) fn extractor_for(&self, name: &str) -> Option<&formats::ExtractorRoute> {
         self.binary.extractor_for(name)
@@ -251,6 +246,12 @@ impl RunContext {
     /// The fixers of `[[hooks.fixers]]`.
     pub(crate) fn fixers(&self) -> Arc<crate::plugin_fixers::Fixers> {
         self.binary.fixers()
+    }
+
+    /// Whether a route of the run reaches a code plugin, whose calls the lint makes in input
+    /// order.
+    pub(crate) fn calls_hooks(&self) -> bool {
+        self.binary.calls_hooks()
     }
 
     /// The declared conflicts between the active styles of `listed`.
@@ -570,13 +571,6 @@ impl Catalog {
             .collect()
     }
 
-    /// The suffixes that `[hooks.extractors]` maps to a hook, which discovery selects.
-    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
-        self.context
-            .as_ref()
-            .map_or_default(RunContext::extractor_suffixes)
-    }
-
     /// The mapped extractor route for a file named `name`, the longest suffix first.
     pub(crate) fn extractor_for(&self, name: &str) -> Option<&ExtractorRoute> {
         self.context.as_ref()?.extractor_for(name)
@@ -600,6 +594,11 @@ impl Catalog {
     /// their built-in ones.
     pub(crate) const fn context(&self) -> Option<&RunContext> {
         self.context.as_ref()
+    }
+
+    /// Whether a route of this catalogue reaches a code plugin.
+    pub(crate) fn calls_hooks(&self) -> bool {
+        self.context.as_ref().is_some_and(RunContext::calls_hooks)
     }
 
     /// The styles, genre chains and configs that the run's settings resolve with: its packs',

@@ -21,7 +21,7 @@
 
 use slopvac_fs::fork_fence::FencedCommand as _;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use serde_json::{Value, json};
@@ -150,6 +150,22 @@ impl World {
         Self::with_files(hooks, config, &[], "")
     }
 
+    /// As [`World::new`], with a plugin whose manifest declares `network = true`.
+    pub fn networked(hooks: &[Hook], config: &str) -> Self {
+        let world = Self::new(hooks, config);
+        let plugin = world.project().join("plugins/acme");
+        let manifest = plugin.join("slopvac-plugin.toml");
+        let text = fs::read_to_string(&manifest).unwrap();
+        fs::write(&manifest, text.replace("network = false", "network = true")).unwrap();
+        let digest = slopvac_plugins::extract::tree_hash_as(
+            &plugin,
+            slopvac_plugins::extract::ExecSource::Modes,
+        )
+        .unwrap();
+        world.write(".slopvac/plugins.lock", lock_text(&digest));
+        world
+    }
+
     /// As [`World::new`], with more plugin files and `provides` lines.
     pub fn with_files(
         hooks: &[Hook],
@@ -195,15 +211,7 @@ impl World {
             slopvac_plugins::extract::ExecSource::Modes,
         )
         .unwrap();
-        fs::write(
-            project.join(".slopvac/plugins.lock"),
-            format!(
-                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\n\
-                 version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
-                 digest = \"{digest}\"\n"
-            ),
-        )
-        .unwrap();
+        fs::write(project.join(".slopvac/plugins.lock"), lock_text(&digest)).unwrap();
         world
     }
 
@@ -265,6 +273,35 @@ impl World {
         self.with_plain_config(|| self.step(&["--offline", "plugins", "trust", "acme"]));
     }
 
+    /// A child project at `dir`, which does not extend the root config: its own copy of the
+    /// plugin, locked and trusted there, and the config `config("", tail)`.
+    pub fn child(&self, dir: &str, tail: &str) {
+        let child = self.project().join(dir);
+        copy_tree(
+            &self.project().join("plugins/acme"),
+            &child.join("plugins/acme"),
+        );
+        copy_tree(&self.project().join(".slopvac"), &child.join(".slopvac"));
+        fs::write(child.join("slopvac.toml"), config("", "")).unwrap();
+        self.step_in(dir, &["--offline", "plugins", "trust", "acme"]);
+        fs::write(child.join("slopvac.toml"), config("", tail)).unwrap();
+    }
+
+    /// Run the command `args` in the directory `dir` of the project, which must succeed.
+    pub fn step_in(&self, dir: &str, args: &[&str]) {
+        let out = self
+            .slopvac()
+            .current_dir(self.project().join(dir))
+            .args(args)
+            .output_fenced()
+            .expect("run");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
     fn step(&self, args: &[&str]) {
         let out = self.slopvac().args(args).output_fenced().expect("run");
         assert!(
@@ -323,7 +360,22 @@ impl World {
 
     /// Run `slopvac` with `args`.
     pub fn run(&self, args: &[&str]) -> Run {
-        let out = self.slopvac().args(args).output_fenced().expect("run");
+        Self::run_command(self.slopvac().args(args))
+    }
+
+    /// As [`World::lint`], with `threads` worker threads.
+    pub fn lint_threads(&self, threads: usize, args: &[&str]) -> Run {
+        let args = [&["lint", "--format", "json"][..], args].concat();
+        Self::run_command(
+            self.slopvac()
+                .env("RAYON_NUM_THREADS", threads.to_string())
+                .args(args),
+        )
+    }
+
+    /// Run `cmd`, and refuse a report that shows the `[hooks]` table unread.
+    fn run_command(cmd: &mut Command) -> Run {
+        let out = cmd.output_fenced().expect("run");
         let run = Run::of(&out);
         let unknown = run.report["notices"]
             .as_array()
@@ -353,7 +405,8 @@ impl World {
 }
 
 impl Run {
-    fn of(out: &Output) -> Self {
+    /// The run of `out`.
+    pub fn of(out: &Output) -> Self {
         Self {
             code: out.status.code(),
             report: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
@@ -454,4 +507,27 @@ pub fn span_of(text: &str, needle: &str) -> (usize, usize) {
         .find(needle)
         .unwrap_or_else(|| panic!("no {needle:?} in {text:?}"));
     (start, start + needle.len())
+}
+
+/// Copy the tree at `from` to `to`, with each file's permissions.
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// The lock that pins the plugin at `plugins/acme` to the tree hash `digest`.
+fn lock_text(digest: &impl std::fmt::Display) -> String {
+    format!(
+        "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"code\"\n\
+         version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
+         digest = \"{digest}\"\n"
+    )
 }

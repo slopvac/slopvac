@@ -77,6 +77,37 @@ fn a_protected_path_is_withheld_from_any_working_directory(
     );
 }
 
+/// The protected set is the nearest config of the fixed file and its `extends` graph
+/// (config.md, section 1.3.4). `sub/` is a project of its own that routes the same fixer and
+/// extends `base.md`, a file that reads as TOML and as Markdown. `lint --fix sub/base.md`
+/// withholds the plugin edit: the file is in the graph of its nearest config, though not in the
+/// root config's.
+#[test]
+fn the_nearest_config_of_the_fixed_file_is_protected() {
+    let world = acme(&[EVALUATIVE], "");
+    world.nested("sub");
+    let config = world.text("sub/slopvac.toml").replacen(
+        "schema_version = 3\n",
+        "schema_version = 3\nextends = [\"base.md\"]\n",
+        1,
+    );
+    world.write("sub/slopvac.toml", &config);
+    let base = "schema_version = 3\n\n# It is robust.\n";
+    world.write("sub/base.md", base);
+    world.script("acme", &replace_robust());
+    control(&world);
+
+    let run = world.fix("sub/base.md", &[]);
+
+    assert_eq!(world.text("sub/base.md"), base, "{}", run.stderr());
+    assert_eq!(
+        run.notices("fix-plugin-protected").len(),
+        1,
+        "{}",
+        run.report()
+    );
+}
+
 /// > Built-in fixes keep their current rules.
 ///
 /// In a protected file the built-in substitution still applies, and the plugin edit does not.

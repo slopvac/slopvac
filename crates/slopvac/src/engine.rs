@@ -42,9 +42,10 @@ use crate::summary::summarize;
 
 mod messages;
 pub(crate) mod plugin_sets;
+mod reporter;
 use messages::{EngineMessage, InputPhrase};
 pub use messages::{message_entries, phrase_entries};
-use plugin_sets::{PluginSets, SetInfo, config_file};
+use plugin_sets::{ConfigKey, PluginSets, SetInfo, config_file};
 
 /// What the CLI asks the engine to lint.
 #[derive(Debug, Clone, Default)]
@@ -115,6 +116,10 @@ pub struct RunOutcome {
     pub(crate) reporter: Option<crate::plugin_host::Reporter>,
     /// The unified diff of every file that a `--dry-run` fix would change, in file order.
     pub diff: String,
+    /// The network policy of the run's own network actions, the update check and the reporter:
+    /// the strictest of its participating configs (config.md, section 1.3.5). `None` when the
+    /// run stopped before it found them.
+    pub(crate) network: Option<crate::preflight::Network>,
 }
 
 impl Default for RunOutcome {
@@ -128,6 +133,7 @@ impl Default for RunOutcome {
             refusal: None,
             reporter: None,
             diff: String::new(),
+            network: None,
         }
     }
 }
@@ -171,6 +177,8 @@ pub struct ExplainOutcome {
     /// What `lint` would report when the run could not start, as when a config cannot be
     /// read. `--format json` prints it as `lint --format json` does.
     pub refusal: Option<RunOutcome>,
+    /// The network policy of the run, as [`RunOutcome`] has it.
+    pub(crate) network: Option<crate::preflight::Network>,
 }
 
 /// The linter backed by `slopvac-engine`.
@@ -242,6 +250,12 @@ struct Run {
     notices: Vec<Notice>,
     /// What stops a lint run before it writes a fix or a report.
     refusal: Option<CliError>,
+    /// The network policy of the run, once its participating configs are known.
+    network: Option<crate::preflight::Network>,
+    /// The notices and incomplete entries spliced in at collection slots so far, as
+    /// `(notice slot, notices, incomplete slot, entries)`, so a later set's splice lands at
+    /// its own place.
+    spliced: Vec<(usize, usize, usize, usize)>,
 }
 
 impl Run {
@@ -737,6 +751,7 @@ impl Linter for EngineLinter {
                 if let Some(refusal) = run.refusal {
                     return RunOutcome {
                         refusal: Some(refusal),
+                        network: run.network,
                         ..RunOutcome::default()
                     };
                 }
@@ -764,13 +779,29 @@ impl Linter for EngineLinter {
                 let refusal = failed(request, run, &err);
                 return ExplainOutcome {
                     incomplete: refusal.incomplete.clone(),
+                    network: refusal.network,
                     refusal: Some(refusal),
                     ..ExplainOutcome::default()
                 };
             }
         };
-        let reads = preparse(request, &items, &sets);
-        reads.skip_unreadable(&items, &mut run);
+        // Each set reads its inputs and ends its plugins before the next set starts, as in
+        // `lint` (config.md, section 1.3.5).
+        let mut detected = vec![None; items.len()];
+        let mut unreadable = vec![false; items.len()];
+        let roots = project_roots(request, &items);
+        for (catalog, part) in set_parts(&items, &sets) {
+            let mut reads = preparse((request, &roots), &items, part.as_deref(), &sets);
+            reads.skip_unreadable(&items, &mut run);
+            for &index in members(part.as_deref(), items.len()).iter() {
+                unreadable[index] = reads.unreadable(index);
+                detected[index] = reads.take_detected(index);
+            }
+            drop(reads);
+            if part.is_some() {
+                run.incomplete.extend(sets.reap(catalog));
+            }
+        }
         let explainer = Explainer {
             request,
             sets: &sets,
@@ -780,10 +811,10 @@ impl Linter for EngineLinter {
         let mut inputs = Vec::new();
         let labels = explain_labels(&items, &request.root);
         for (index, (item, shown)) in items.iter().zip(&labels).enumerate() {
-            if reads.unreadable(index) {
+            if unreadable[index] {
                 continue;
             }
-            let detected = reads.detected[index].clone();
+            let detected = detected[index].take();
             explainer.explain_input((item, shown), detected, (&mut text, &mut inputs), &mut run);
         }
         excluded_lines(&run.notices, &mut text);
@@ -798,6 +829,7 @@ impl Linter for EngineLinter {
             incomplete: run.incomplete,
             content_not_applied,
             refusal: None,
+            network: run.network,
         }
     }
 }
@@ -980,20 +1012,7 @@ fn prepare(
     purpose: Purpose,
 ) -> Result<(PluginSets, Vec<Item>), CliError> {
     let configs = configs_of(request)?;
-    // The root config: the `--config` file, or the nearest config of the project root
-    // (config.md, section 2.2).
-    let root_config = configs
-        .of(&request.root)
-        .map_err(|err| config_error(&err, &request.root))?;
-    // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
-    // extractor to read a binary input, so the limit on routed code plugins applies to both.
-    let plugins = RunPlugins::of(root_config.as_deref())?
-        .offline(request.offline)
-        .with_reporter(request.reporter.clone())
-        .with_upgrade(request.upgrade.clone())
-        .calling_hooks();
-    let (sets, Discovered { targets, dirs }) =
-        plugin_sets(request, &configs, root_config.as_deref(), &plugins, purpose)?;
+    let (sets, Discovered { targets, dirs }) = plugin_sets(request, &configs, purpose, run)?;
     if purpose == Purpose::Match {
         run.refusal = out_names_input(request, &targets);
         if run.refusal.is_some() {
@@ -1051,52 +1070,45 @@ impl Discovered {
 /// Each directory whose config the run checks, in path order, and whether the run names it.
 type ConfigDirs = BTreeMap<PathBuf, bool>;
 
-/// What each target reaches, and the catalogues of the run (config.md, section 1.3.5). A run
-/// whose root config names a code route, or which selects a plugin reporter, or in which any
-/// reached config names a code route, takes every plugin, hook and format from the root config
-/// `root`, whose plugins are `plugins`. Any other run is a data-plugin run: each input takes the
-/// plugins of its own config, and inputs with one nearest config share one load.
+/// What each target reaches, and the catalogues of the run (config.md, section 1.3.5). Each
+/// input takes the plugins, `[hooks]` and `[formats]` of its own config, and inputs with one
+/// nearest config share one load. A run that selects a plugin reporter takes them from its one
+/// participating config, or the `--config` file ([`reporter::config`]).
 ///
 /// # Errors
-/// The failure of the root config's catalogue, in a run that takes it for every input; and
-/// the failure of the core catalogue.
+/// `reporter-config-ambiguous`, and the failure of the reporter's config or catalogue, in a run
+/// that selects a plugin reporter; and the failure of the core catalogue.
 fn plugin_sets(
     request: &LintRequest,
     configs: &Configs<'_>,
-    root: Option<&LoadedConfig>,
-    plugins: &RunPlugins,
     purpose: Purpose,
+    run: &mut Run,
 ) -> Result<(PluginSets, Discovered), CliError> {
-    let root_sets = || -> Result<PluginSets, CliError> {
-        let (rules, lock) =
-            Catalog::load_with_lock(plugins, &lint_settings::declared_contexts(), purpose)?;
-        Ok(PluginSets::single(
-            rules,
-            SetInfo::of(root, plugins, lock.as_ref()),
-        ))
-    };
-    if plugins.has_routes() || request.reporter.is_some() {
-        let sets = root_sets()?;
-        let found = Discovered::of(
-            request,
-            discover_targets(
-                request,
-                configs.explicit.as_ref(),
-                &sets.first().extractor_suffixes(),
-            ),
-        );
-        return Ok((sets, found));
+    // Each file of a mapped suffix is selected under its own config's `[hooks.extractors]`.
+    let found = Discovered::of(request, discover_targets(request, configs));
+    let participants = reporter::participating(request, &found, configs);
+    let network = reporter::network(request, &participants);
+    run.network = Some(network);
+    if request.reporter.is_some() {
+        let root = reporter::config(request, participants, configs)?;
+        // The reporter's config is offline for the whole run, the update check included, also
+        // when the diff scope keeps no input and the reporter falls back to it. Its
+        // `update_check = false` holds the same way. It can only make the run more offline or
+        // quieter, never less (config.md, section 1.3.5).
+        if let Some(network) = run.network.as_mut()
+            && let Some(config) = root.as_deref()
+        {
+            let own = crate::preflight::Network::of(config);
+            network.offline |= own.offline;
+            if own.update_check == Some(false) {
+                network.update_check = Some(false);
+            }
+        }
+        return Ok((reporter_sets(request, root.as_deref(), purpose)?, found));
     }
-    // Only a `[hooks]` route maps a suffix to an extractor, and the root config names none.
-    let found = Discovered::of(
-        request,
-        discover_targets(request, configs.explicit.as_ref(), &[]),
-    );
     let reached = reached_configs(request, &found, configs);
-    if reached.iter().any(|config| names_code_route(config)) {
-        return Ok((root_sets()?, found));
-    }
-    let mut sets = PluginSets::per_config(purpose, request.offline, request.upgrade.clone())?;
+    // Document hooks are offline when any participating config is (config.md, section 1.3.5).
+    let mut sets = PluginSets::per_config(purpose, network.offline, request.upgrade.clone())?;
     let shown = |path: &Path| redact::shown_path(path, &request.root);
     sets.prepare(None, &shown);
     for config in &reached {
@@ -1105,9 +1117,28 @@ fn plugin_sets(
     Ok((sets, found))
 }
 
-/// Whether `config` names a `[hooks]` route or a `[formats]` mapping to a plugin hook.
-fn names_code_route(config: &LoadedConfig) -> bool {
-    RunPlugins::of(Some(config)).is_ok_and(|plugins| plugins.has_routes())
+/// The one catalogue of a run that selects a plugin reporter: the plugins, `[hooks]` and
+/// `[formats]` of `root`, the run's one config, with the reporter preflighted.
+fn reporter_sets(
+    request: &LintRequest,
+    root: Option<&LoadedConfig>,
+    purpose: Purpose,
+) -> Result<PluginSets, CliError> {
+    // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
+    // extractor to read a binary input, so the limit on routed code plugins applies to both.
+    let offline = request.offline || root.is_some_and(|c| crate::preflight::Network::of(c).offline);
+    let plugins = RunPlugins::of(root)?
+        .offline(offline)
+        .with_reporter(request.reporter.clone())
+        .with_upgrade(request.upgrade.clone())
+        .calling_hooks();
+    let (rules, lock) =
+        Catalog::load_with_lock(&plugins, &lint_settings::declared_contexts(), purpose)?;
+    Ok(PluginSets::single(
+        rules,
+        SetInfo::of(root, &plugins, lock.as_ref()),
+        ConfigKey::of(root),
+    ))
 }
 
 /// Each config that loads and that an input or a named directory of the run reaches, once, in
@@ -1219,7 +1250,7 @@ fn names_input(
             .files
             .iter()
             .map(|(_, resolved)| &resolved.path)
-            .chain(found.skipped.iter().map(|skipped| &skipped.path));
+            .chain(found.skipped.iter().map(|(skipped, _)| &skipped.path));
         for path in paths {
             if is_report(path)? {
                 return Err(IoMessage::out_names_input(shown.to_owned()));
@@ -1235,22 +1266,25 @@ fn names_input(
 struct TargetFiles {
     /// Each file to lint, with its one resolution.
     files: Vec<(DiscoveredFile, Resolved)>,
-    /// Explicit files that no selected kind covers.
-    skipped: Vec<Skipped>,
+    /// Explicit files that no selected kind covers, each with its one resolution: the config
+    /// of the file it resolves to takes part in the run, as it would decide its lint.
+    skipped: Vec<(Skipped, Resolved)>,
 }
 
-/// For each target of `request`, in order: one discovery, and one resolution of each file.
-/// `explicit`, the `--config` file, governs which built-in directories a walk opens.
+/// For each target of `request`, in order: one discovery, and one resolution of each file. A
+/// file of a mapped suffix is kept when the config of its directory in `configs` maps that suffix
+/// (config.md, section 1.3.4), or does not load, so its failure is reported with it. The
+/// `--config` file of `configs`, when given, governs which built-in directories a walk opens.
 fn discover_targets(
     request: &LintRequest,
-    explicit: Option<&Arc<LoadedConfig>>,
-    mapped: &[String],
+    configs: &Configs<'_>,
 ) -> Vec<Result<TargetFiles, DiscoverError>> {
     let selection = if request.code_comments {
         Selection::CodeComments
     } else {
         Selection::Prose
     };
+    let mut suffixes_of = SuffixCache::default();
     request
         .targets
         .iter()
@@ -1258,24 +1292,109 @@ fn discover_targets(
             let mut options = Options::default()
                 .with_selection(selection)
                 .with_binary(true)
-                .with_extracted(mapped.to_vec());
-            if let Some(config) = explicit {
+                .with_extracted_any(true);
+            if let Some(config) = configs.explicit.as_ref() {
                 options = options.with_pruner(WalkPruner::new().with_config(Arc::clone(config)));
             }
             let found = discover(&[target.to_string_lossy().into_owned()], options)?;
-            Ok(TargetFiles {
-                files: found
-                    .files
-                    .into_iter()
-                    .map(|file| {
-                        let resolved = resolve(&file.path);
-                        (file, resolved)
-                    })
-                    .collect(),
-                skipped: found.skipped,
-            })
+            // Each file resolves once, before the selection: the config of the file it
+            // resolves to decides a mapped suffix, as it decides the rest of the lint.
+            let files = found
+                .files
+                .into_iter()
+                .map(|file| {
+                    let resolved = resolve(&file.path);
+                    (file, resolved)
+                })
+                .collect();
+            let mut skipped = found
+                .skipped
+                .into_iter()
+                .map(|skipped| {
+                    let resolved = resolve(&skipped.path);
+                    (skipped, resolved)
+                })
+                .collect();
+            let files = suffixes_of.select(files, &mut skipped, configs, &request.root);
+            Ok(TargetFiles { files, skipped })
         })
         .collect()
+}
+
+/// The `[hooks.extractors]` suffixes of the config of each directory, read once for each
+/// directory: `None` for a directory whose config does not load, whose files are all kept.
+#[derive(Default)]
+struct SuffixCache(HashMap<PathBuf, Option<Vec<String>>>);
+
+impl SuffixCache {
+    /// Keep each of `files` that discovery took for an extractor only when the config of the
+    /// file it resolves to maps the suffix of its own name. A walked file that it does not map
+    /// is dropped, and a named one goes to `skipped` as discovery skips a named file of no
+    /// selected kind, unless another name of the same file is kept. The kept names of one file
+    /// then merge into one listing ([`DiscoveredFile::merge`]), so the name that its config
+    /// maps is the one linted, whichever name came first.
+    fn select(
+        &mut self,
+        files: Vec<(DiscoveredFile, Resolved)>,
+        skipped: &mut Vec<(Skipped, Resolved)>,
+        configs: &Configs<'_>,
+        root: &Path,
+    ) -> Vec<(DiscoveredFile, Resolved)> {
+        let mut kept: Vec<(DiscoveredFile, Resolved)> = Vec::with_capacity(files.len());
+        let mut first: HashMap<PathBuf, usize> = HashMap::new();
+        let mut unmapped = Vec::new();
+        for (file, resolved) in files {
+            if file.kind != FileKind::Extracted
+                || self.maps(&file.path, &resolved.path, configs, root)
+            {
+                match first.entry(resolved.path.clone()) {
+                    hash_map::Entry::Occupied(at) => {
+                        kept[*at.get()].0.merge(file);
+                    }
+                    hash_map::Entry::Vacant(slot) => {
+                        slot.insert(kept.len());
+                        kept.push((file, resolved));
+                    }
+                }
+            } else if file.named {
+                unmapped.push((file.path, resolved));
+            }
+        }
+        let mut seen = HashSet::new();
+        for (path, resolved) in unmapped {
+            if !first.contains_key(&resolved.path) && seen.insert(resolved.path.clone()) {
+                let skip = Skipped {
+                    path,
+                    reason: slopvac_engine::discover::kind_skipped_reason(),
+                };
+                skipped.push((skip, resolved));
+            }
+        }
+        kept
+    }
+
+    /// Whether the config of `target` maps a suffix that the name of `name` ends with, or does
+    /// not load.
+    fn maps(&mut self, name: &Path, target: &Path, configs: &Configs<'_>, root: &Path) -> bool {
+        let dir = config_dir(root, target);
+        let suffixes = self
+            .0
+            .entry(dir)
+            .or_insert_with_key(|dir| match configs.of(dir) {
+                Ok(Some(config)) => RunPlugins::of(Some(&config))
+                    .ok()
+                    .map(|plugins| plugins.extractor_suffixes()),
+                Ok(None) => Some(Vec::new()),
+                Err(_) => None,
+            });
+        let Some(suffixes) = suffixes else {
+            return true;
+        };
+        let lower = file_name(name).to_ascii_lowercase();
+        suffixes
+            .iter()
+            .any(|suffix| lower.ends_with(suffix.as_str()))
+    }
 }
 
 /// Check every config the run reaches against the catalogue, even when no input is left to
@@ -1436,6 +1555,7 @@ fn failed(request: &LintRequest, mut run: Run, error: &CliError) -> RunOutcome {
     run.notices.push(failure_notice(error, &request.root));
     run.incomplete.push(error.clone());
     RunOutcome {
+        network: run.network,
         incomplete: run.incomplete,
         report: assemble(&[], run.notices, false),
         ..RunOutcome::default()
@@ -1758,7 +1878,7 @@ impl Collector<'_> {
         };
         #[cfg(test)]
         after_discovery::run();
-        for skipped in &found.skipped {
+        for (skipped, _) in &found.skipped {
             let shown = redact::shown_path(&skipped.path, root);
             run.skip_unsupported(&shown, &skipped.reason);
         }
@@ -2271,14 +2391,22 @@ enum Probed {
     Unreadable { too_large: bool },
 }
 
-/// What reading the items once gives, for each item: its read, and the genre the engine
-/// chooses for it. Both are `None` for a document that cannot be read. A binary container
-/// has what its probe gave instead of a text read. The probe keeps no extraction: each one
-/// would hold up to the extractor's output cap until the lint of its group.
+/// What reading one item gives: its read, and the genre the engine chooses for it. Both are
+/// `None` for a document that cannot be read. A binary container has what its probe gave
+/// instead of a text read.
+#[derive(Default)]
+struct ItemRead {
+    preparsed: Option<Preparsed>,
+    binary: Option<Probed>,
+    detected: Option<slopvac_model::GenreResult>,
+}
+
+/// What reading the items of one set once gives, for each of them by its index. An item
+/// outside the set has no slot, so a set holds only what its own inputs need. The probe keeps
+/// no extraction: each one would hold up to the extractor's output cap until the lint of its
+/// group.
 struct Reads {
-    preparsed: Vec<Option<Preparsed>>,
-    binary: Vec<Option<Probed>>,
-    detected: Vec<Option<slopvac_model::GenreResult>>,
+    of: BTreeMap<usize, ItemRead>,
     /// The probe engine of each config that has a binary container.
     probes: Vec<Engine>,
 }
@@ -2286,16 +2414,38 @@ struct Reads {
 impl Reads {
     /// Whether the probe could not read item `i`.
     fn unreadable(&self, i: usize) -> bool {
-        matches!(self.binary[i], Some(Probed::Unreadable { .. }))
+        matches!(self.binary(i), Some(Probed::Unreadable { .. }))
+    }
+
+    /// What the probe gave for the binary container `i`.
+    fn binary(&self, i: usize) -> Option<&Probed> {
+        self.of.get(&i).and_then(|read| read.binary.as_ref())
+    }
+
+    /// The text read of item `i`.
+    fn preparsed(&self, i: usize) -> Option<&Preparsed> {
+        self.of.get(&i).and_then(|read| read.preparsed.as_ref())
+    }
+
+    /// Take the genre that the engine chose for item `i`.
+    fn take_detected(&mut self, i: usize) -> Option<slopvac_model::GenreResult> {
+        self.of.get_mut(&i).and_then(|read| read.detected.take())
+    }
+
+    /// The slot of item `i`, a member of the set.
+    fn at(&mut self, i: usize) -> &mut ItemRead {
+        self.of.entry(i).or_default()
     }
 
     /// Record the skip of each container that the probe could not read, at the place where
     /// discovery reached it, so that the notices keep discovery order.
     fn skip_unreadable(&self, items: &[Item], run: &mut Run) {
+        let mut added = Vec::new();
         // From the last item back, so that each insertion leaves the earlier places valid.
-        for (item, probed) in items.iter().zip(&self.binary).rev() {
+        for (&i, read) in self.of.iter().rev() {
+            let item = &items[i];
             let (Some(Probed::Unreadable { too_large }), Some(container)) =
-                (probed, &item.container)
+                (&read.binary, &item.container)
             else {
                 continue;
             };
@@ -2305,10 +2455,27 @@ impl Reads {
                 notices,
                 incomplete,
             } = container.slot;
-            run.notices.splice(notices..notices, skipped.notices);
+            // A splice of an earlier set at or before this slot moved it.
+            let (notice_at, incomplete_at) = run.spliced.iter().fold(
+                (notices, incomplete),
+                |(n, i), &(slot, count, islot, icount)| {
+                    (
+                        n + if slot <= notices { count } else { 0 },
+                        i + if islot <= incomplete { icount } else { 0 },
+                    )
+                },
+            );
+            added.push((
+                notices,
+                skipped.notices.len(),
+                incomplete,
+                skipped.incomplete.len(),
+            ));
+            run.notices.splice(notice_at..notice_at, skipped.notices);
             run.incomplete
-                .splice(incomplete..incomplete, skipped.incomplete);
+                .splice(incomplete_at..incomplete_at, skipped.incomplete);
         }
+        run.spliced.extend(added);
     }
 }
 
@@ -2319,20 +2486,27 @@ impl Reads {
 /// before any genre layer, which decide neither the genres nor the parse. The run parses each
 /// text document once, here, and the engines of the groups take these reads. The lint reads
 /// each binary container from disk again and asks its probe to extract it again.
-fn preparse(request: &LintRequest, items: &[Item], sets: &PluginSets) -> Reads {
+///
+/// `roots` are the project roots of the run, which [`project_roots`] enumerates once for
+/// every set.
+fn preparse(
+    (request, roots): (&LintRequest, &[PathBuf]),
+    items: &[Item],
+    part: Option<&[usize]>,
+    sets: &PluginSets,
+) -> Reads {
     #[cfg(test)]
     around_probe::run(around_probe::Point::Before);
     let none = LoadedConfig::without_files(request.root.clone());
-    let roots = project_roots(request, items);
     let mut reads = Reads {
-        preparsed: items.iter().map(|_| None).collect(),
-        binary: items.iter().map(|_| None).collect(),
-        detected: vec![None; items.len()],
+        of: BTreeMap::new(),
         probes: Vec::new(),
     };
     let overrides = sets.overrides(&request.overrides);
     let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
-    for (index, item) in items.iter().enumerate() {
+    for &index in members(part, items.len()).iter() {
+        reads.at(index);
+        let item = &items[index];
         let key = item.config.as_ref().map(|(c, _)| Arc::as_ptr(c) as usize);
         by_config.entry(key).or_default().push(index);
     }
@@ -2351,7 +2525,7 @@ fn preparse(request: &LintRequest, items: &[Item], sets: &PluginSets) -> Reads {
             .and_then(|settings| {
                 crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
                     .ok()
-                    .map(|engine| engine.with_project_roots(roots.clone()))
+                    .map(|engine| engine.with_project_roots(roots.to_vec()))
             });
         let Some(probe) = probe else {
             continue;
@@ -2388,14 +2562,17 @@ fn preparse(request: &LintRequest, items: &[Item], sets: &PluginSets) -> Reads {
             .collect();
         for ((&i, input), read) in indexes.iter().zip(&inputs).zip(probe.preparse_all(&inputs)) {
             if let Ok(pre) = read {
-                reads.detected[i] = probe.detect_genre(input, &pre).ok().flatten();
-                reads.preparsed[i] = Some(pre);
+                let read = reads.at(i);
+                read.detected = probe.detect_genre(input, &pre).ok().flatten();
+                read.preparsed = Some(pre);
             }
         }
         if !containers.is_empty() {
             reads.probes.push(probe);
         }
     }
+    #[cfg(test)]
+    probe_tally::slots(reads.of.len());
     #[cfg(test)]
     around_probe::run(around_probe::Point::After);
     reads
@@ -2426,28 +2603,28 @@ fn read_containers(
         let held = match read_regular(path) {
             Ok(bytes) => Held::new(bytes),
             Err(e) => {
-                reads.binary[i] = Some(Probed::Unreadable {
+                reads.at(i).binary = Some(Probed::Unreadable {
                     too_large: is_too_large(&e),
                 });
                 continue;
             }
         };
         let fingerprint = Fingerprint::of(&held.0);
-        reads.binary[i] = Some(Probed::Read(index, fingerprint));
+        reads.at(i).binary = Some(Probed::Read(index, fingerprint));
         let rel = item.config.as_ref().map(|(_, rel)| rel_text(rel));
         let input = binary_input(item, container, &held.0, rel.as_deref(), clock);
         let extraction = probe.read_binary(&input);
         if let Ok(read) = &extraction {
-            reads.detected[i] = probe.detect_binary_genre(&input, read).ok();
+            reads.at(i).detected = probe.detect_binary_genre(&input, read).ok();
         }
         // A read without segments holds no extraction, so the probe keeps it for the lint.
         if extraction.as_ref().is_ok_and(BinaryRead::ended) {
-            reads.binary[i] = Some(Probed::Ended(Box::new(extraction), fingerprint));
+            reads.at(i).binary = Some(Probed::Ended(Box::new(extraction), fingerprint));
             continue;
         }
         let extraction = Held::new(extraction);
         if let Err(err) = &extraction.0 {
-            reads.binary[i] = Some(Probed::Failed(err.clone(), fingerprint));
+            reads.at(i).binary = Some(Probed::Failed(err.clone(), fingerprint));
         }
     }
 }
@@ -2474,17 +2651,19 @@ fn binary_input<'a>(
 /// Group the items by their settings: one engine per distinct settings. The probe reads each
 /// item to choose the genre its settings follow, and the reads come back for the engines.
 fn group_by_settings(
-    request: &LintRequest,
+    (request, roots): (&LintRequest, &[PathBuf]),
     items: &[Item],
+    part: Option<&[usize]>,
     sets: &PluginSets,
     run: &mut Run,
 ) -> Result<(Groups, Reads), CliError> {
     let mut groups = Groups::new();
     let none = LoadedConfig::without_files(request.root.clone());
-    let reads = preparse(request, items, sets);
+    let mut reads = preparse((request, roots), items, part, sets);
     reads.skip_unreadable(items, run);
     let overrides = sets.overrides(&request.overrides);
-    for (index, item) in items.iter().enumerate() {
+    for &index in members(part, items.len()).iter() {
+        let item = &items[index];
         if reads.unreadable(index) {
             continue;
         }
@@ -2506,7 +2685,7 @@ fn group_by_settings(
             }
         }
         let layers =
-            DocumentLayers::from_blocks(&blocks).with_detected_genre(reads.detected[index].clone());
+            DocumentLayers::from_blocks(&blocks).with_detected_genre(reads.take_detected(index));
         let resolved = lint_settings::resolve(config, &rel, &layers, rules.presets());
         // A document whose genre no registry holds is not linted, and the run goes on. Its
         // other block errors are still reported, as a linted document's are.
@@ -2561,6 +2740,8 @@ fn settings_for_resolved(
 /// A repository outside the working directory is untrusted code, and a `python` it ships on
 /// `PATH` must not run.
 fn project_roots(request: &LintRequest, items: &[Item]) -> Vec<PathBuf> {
+    #[cfg(test)]
+    probe_tally::roots();
     let mut starts: Vec<PathBuf> = items.iter().filter_map(|i| i.dir.clone()).collect();
     for target in &request.targets {
         let absolute = request.root.join(target);
@@ -2594,7 +2775,8 @@ pub(crate) fn rst_roots(cwd: &Path, starts: impl IntoIterator<Item = PathBuf>) -
 struct FixContext<'a> {
     /// `--dry-run`: write nothing, and collect the diffs.
     dry_run: bool,
-    /// The project root, which the protected-path table is matched below.
+    /// The working directory, whose relative path the protected-path table falls back to for a
+    /// file outside the directory of its config.
     base: &'a Path,
     /// The fixers of `[[hooks.fixers]]`, when the run has any.
     fixers: Option<&'a Fixers>,
@@ -2792,40 +2974,29 @@ fn lint_items(
         |item| (item.path.as_deref(), item.shown.as_str()),
         |code, shown, message| run.skip(code, shown, message),
     );
-    let (groups, mut parsed) = match group_by_settings(request, &items, sets, &mut run) {
-        Ok(found) => found,
-        Err(err) => return failed(request, run, &err),
-    };
-
-    // A fix changes the text, so what was read of it no longer holds. A fix leaves a binary
-    // container as it is, so what its probe chose still holds.
-    if root.is_some() {
-        parsed.preparsed.fill_with(|| None);
-    }
-    let pass = LintPass {
-        request,
-        root,
-        changed: &changed,
-        parsed: &parsed,
-    };
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
     // The term spellings that exempt nothing, joined over the groups for one run notice.
     let mut refused_terms = std::collections::BTreeSet::new();
-    for ((_, catalog), (settings, terms, spelling, indexes)) in groups {
-        let rules = sets.get(catalog);
-        let engine = match pass.engine_of_group(rules, &items, settings, terms, &spelling) {
-            Ok(engine) => engine,
-            Err(err) => return failed(request, run, &err),
+    let roots = project_roots(request, &items);
+    // The plugin sets run one after another, in the order of their first input, and the hosts
+    // of a set end before the next set reads its first input (config.md, section 1.3.5).
+    for (catalog, part) in set_parts(&items, sets) {
+        let mut lint = SetLint {
+            request,
+            roots: &roots,
+            root,
+            changed: &changed,
+            sets,
+            refused: std::collections::BTreeSet::new(),
         };
-        refused_terms.extend(engine.refused_terms().iter().cloned());
-        pass.lint_set(
-            rules,
-            &engine,
-            indexes,
-            &mut items,
-            &mut documents,
-            &mut run,
-        );
+        if let Err(err) = lint.run(&mut items, part.as_deref(), &mut documents, &mut run) {
+            return failed(request, run, &err);
+        }
+        refused_terms.extend(lint.refused);
+        // One set ends with the run, whose final drain the outcome reads.
+        if part.is_some() {
+            run.incomplete.extend(sets.reap(catalog));
+        }
     }
     run.notices
         .extend(slopvac_engine::Engine::term_exemption_notice(
@@ -2835,9 +3006,88 @@ fn lint_items(
     outcome_of(documents, items, request, run)
 }
 
+/// The catalogue of each plugin set of the run with the indexes of the inputs that take it, in
+/// input order, and the sets in the order of each one's first input. One pass partitions the
+/// inputs. A run with one set gets `None`, every input.
+fn set_parts(items: &[Item], sets: &PluginSets) -> Vec<(usize, Option<Vec<usize>>)> {
+    let mut parts: Vec<(usize, Vec<usize>)> = Vec::new();
+    let mut at: HashMap<usize, usize> = HashMap::new();
+    for (index, item) in items.iter().enumerate() {
+        let Ok((catalog, _)) = sets.of(item.config.as_ref().map(|(c, _)| c.as_ref())) else {
+            continue;
+        };
+        let slot = *at.entry(catalog).or_insert_with(|| {
+            parts.push((catalog, Vec::new()));
+            parts.len() - 1
+        });
+        parts[slot].1.push(index);
+    }
+    if parts.len() <= 1 {
+        return vec![(parts.first().map_or(0, |(catalog, _)| *catalog), None)];
+    }
+    parts
+        .into_iter()
+        .map(|(catalog, members)| (catalog, Some(members)))
+        .collect()
+}
+
+/// The indexes of the inputs of `part`, or of each of `len` inputs for `None`.
+fn members(part: Option<&[usize]>, len: usize) -> std::borrow::Cow<'_, [usize]> {
+    part.map_or_else(|| (0..len).collect::<Vec<_>>().into(), Into::into)
+}
+
+/// The lint of the inputs of one plugin set.
+struct SetLint<'a> {
+    request: &'a LintRequest,
+    /// The project roots of the run, enumerated once for every set.
+    roots: &'a [PathBuf],
+    root: Option<&'a std::io::Result<Root>>,
+    changed: &'a crate::diff_scope::ItemRanges,
+    sets: &'a PluginSets,
+    refused: std::collections::BTreeSet<String>,
+}
+
+impl SetLint<'_> {
+    /// Read, group, fix and lint the inputs of `part` (every input for `None`) into their slots
+    /// of `documents`.
+    fn run(
+        &mut self,
+        items: &mut [Item],
+        part: Option<&[usize]>,
+        documents: &mut [Option<Document>],
+        run: &mut Run,
+    ) -> Result<(), CliError> {
+        let (groups, mut parsed) =
+            group_by_settings((self.request, self.roots), items, part, self.sets, run)?;
+        // A fix changes the text, so what was read of it no longer holds. A fix leaves a binary
+        // container as it is, so what its probe chose still holds.
+        if self.root.is_some() {
+            for read in parsed.of.values_mut() {
+                read.preparsed = None;
+            }
+        }
+        let pass = LintPass {
+            request: self.request,
+            roots: self.roots,
+            root: self.root,
+            changed: self.changed,
+            parsed: &parsed,
+        };
+        for ((_, catalog), (settings, terms, spelling, indexes)) in groups {
+            let rules = self.sets.get(catalog);
+            let engine = pass.engine_of_group(rules, settings, terms, &spelling)?;
+            self.refused.extend(engine.refused_terms().iter().cloned());
+            pass.lint_set(rules, &engine, indexes, items, documents, run);
+        }
+        Ok(())
+    }
+}
+
 /// What the lint of every settings group reads.
 struct LintPass<'a> {
     request: &'a LintRequest,
+    /// The project roots of the run.
+    roots: &'a [PathBuf],
     /// The root handle of a `--fix` run.
     root: Option<&'a std::io::Result<Root>>,
     changed: &'a crate::diff_scope::ItemRanges,
@@ -2851,14 +3101,13 @@ impl LintPass<'_> {
     fn engine_of_group(
         &self,
         rules: &Catalog,
-        items: &[Item],
         settings: slopvac_engine::Settings,
         terms: TermInputs,
         spelling: &Spelling,
     ) -> Result<Engine, CliError> {
         let terms = terms.with_upgrade(self.request.upgrade.clone());
         let engine = rules.engine_for(spelling, settings, &terms, &self.request.root)?;
-        Ok(engine.with_project_roots(project_roots(self.request, items)))
+        Ok(engine.with_project_roots(self.roots.to_vec()))
     }
 
     /// Fix, when the run fixes, and lint the items `indexes` of one settings group with
@@ -2893,13 +3142,14 @@ impl LintPass<'_> {
             declared: &declared,
         };
         let (texts, inputs) = self.group_inputs(engine, items, &set, documents, run);
-        record_results(
-            &texts,
-            engine.lint_all_with_notices(&inputs),
-            items,
-            documents,
-            run,
-        );
+        // A set that routes a code hook lints one input at a time, so the plugin sees its calls
+        // in one order at every thread count (config.md, section 1.3.5).
+        let outcomes = if rules.calls_hooks() {
+            inputs.iter().map(|i| engine.lint_with_notices(i)).collect()
+        } else {
+            engine.lint_all_with_notices(&inputs)
+        };
+        record_results(&texts, outcomes, items, documents, run);
     }
 
     /// Fix the items `indexes` of one group, and keep those whose fix left them to lint,
@@ -2966,7 +3216,7 @@ impl LintPass<'_> {
             let input = self
                 .changed
                 .scoped(i, input_of(item, rel.as_deref(), genre.as_deref()));
-            inputs.push(match &self.parsed.preparsed[i] {
+            inputs.push(match self.parsed.preparsed(i) {
                 Some(pre) => input.with_preparsed(pre),
                 None => input,
             });
@@ -3033,6 +3283,7 @@ fn outcome_of(
         refusal: None,
         reporter: None,
         diff: run.diff,
+        network: run.network,
     }
 }
 
@@ -3128,7 +3379,7 @@ fn lint_container(
     let held = Held::new(read_document(item.path.as_deref()?, &item.shown, run)?);
     // The settings follow what the probe read, so a file that changed since then is skipped.
     if let Some(Probed::Read(_, probed) | Probed::Failed(_, probed) | Probed::Ended(_, probed)) =
-        &parsed.binary[i]
+        parsed.binary(i)
         && *probed != Fingerprint::of(&held.0)
     {
         let changed = IoMessage::InputChanged {
@@ -3137,7 +3388,7 @@ fn lint_container(
         run.skip_unreadable(&item.shown, changed.text());
         return None;
     }
-    let extraction: Option<Held<Extraction>> = match &parsed.binary[i] {
+    let extraction: Option<Held<Extraction>> = match parsed.binary(i) {
         Some(Probed::Read(probe, _)) => {
             let input = binary_input(item, container, &held.0, rel, clock);
             Some(Held::new(parsed.probes[*probe].read_binary(&input)))
@@ -3145,7 +3396,7 @@ fn lint_container(
         Some(Probed::Failed(err, _)) => Some(Held::new(Err(err.clone()))),
         Some(Probed::Ended(..) | Probed::Unreadable { .. }) | None => None,
     };
-    let read = match &parsed.binary[i] {
+    let read = match parsed.binary(i) {
         Some(Probed::Ended(read, _)) => Some(&**read),
         _ => extraction.as_ref().map(|held| &held.0),
     };
@@ -3271,6 +3522,31 @@ mod before_validation {
 }
 
 /// A test hook that runs on this thread before or after the probe reads the items.
+/// The tally of the whole-run work of the probe, for the tests: the project-root
+/// enumerations, and the read slots each set's probe holds.
+#[cfg(test)]
+mod probe_tally {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ROOTS: Cell<usize> = const { Cell::new(0) };
+        static SLOTS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn roots() {
+        ROOTS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn slots(count: usize) {
+        SLOTS.with(|c| c.set(c.get() + count));
+    }
+
+    /// The enumerations and the slots since the last take, which resets both.
+    pub(super) fn take() -> (usize, usize) {
+        (ROOTS.take(), SLOTS.take())
+    }
+}
+
 #[cfg(test)]
 mod around_probe {
     use std::cell::RefCell;
@@ -4422,5 +4698,228 @@ mod config_dirs_tests {
 
         assert_eq!(items.len(), 1);
         assert_eq!(notice_count(&run, "config-unknown-rule"), 0);
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    /// Review r2, P2: aliases merge after the suffix selection. One glob matches `c/a.aaa` and
+    /// `c/b.adoc`, a link to it; the config of `c/` maps `.adoc` only. The file is linted once,
+    /// by the alias whose suffix its config maps, and no alias is skipped.
+    #[cfg(unix)]
+    #[test]
+    fn a_glob_keeps_the_alias_that_the_config_of_its_target_maps() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        std::fs::create_dir_all(root.join("c")).expect("dir");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("root config");
+        std::fs::write(
+            root.join("c/slopvac.toml"),
+            "schema_version = 3\n\n[hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n",
+        )
+        .expect("child config");
+        std::fs::write(root.join("c/a.aaa"), "text\n").expect("file");
+        std::os::unix::fs::symlink("a.aaa", root.join("c/b.adoc")).expect("link");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("c/[ab].*")],
+            ..LintRequest::default()
+        };
+        let configs = configs_of(&request).expect("configs");
+
+        let targets = discover_targets(&request, &configs);
+
+        let found = targets[0].as_ref().expect("discovery");
+        let files: Vec<&Path> = found.files.iter().map(|(f, _)| f.path.as_path()).collect();
+        assert_eq!(files, [root.join("c/b.adoc")]);
+        let skipped: Vec<&Path> = found
+            .skipped
+            .iter()
+            .map(|(s, _)| s.path.as_path())
+            .collect();
+        assert!(skipped.is_empty(), "{skipped:?}");
+    }
+
+    /// A named link is selected by the config of the file it resolves to: only `c/` maps
+    /// `.adoc`, so `link.adoc` at the root, which points into `c/`, is kept, and `c/back.adoc`,
+    /// which points to the root, is skipped.
+    #[cfg(unix)]
+    #[test]
+    fn a_named_link_is_selected_by_the_config_of_its_target() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        std::fs::create_dir_all(root.join("c")).expect("dir");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("root config");
+        std::fs::write(
+            root.join("c/slopvac.toml"),
+            "schema_version = 3\n\n[hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n",
+        )
+        .expect("child config");
+        std::fs::write(root.join("page.adoc"), "text\n").expect("root file");
+        std::fs::write(root.join("c/page.adoc"), "text\n").expect("child file");
+        std::os::unix::fs::symlink("c/page.adoc", root.join("link.adoc")).expect("link");
+        std::os::unix::fs::symlink("../page.adoc", root.join("c/back.adoc")).expect("back");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("link.adoc"), root.join("c/back.adoc")],
+            ..LintRequest::default()
+        };
+        let configs = configs_of(&request).expect("configs");
+
+        let targets = discover_targets(&request, &configs);
+
+        let kept: Vec<Vec<&Path>> = targets
+            .iter()
+            .map(|t| {
+                let found = t.as_ref().expect("discovery");
+                found.files.iter().map(|(f, _)| f.path.as_path()).collect()
+            })
+            .collect();
+        assert_eq!(kept, [vec![root.join("link.adoc")], vec![]]);
+        let skipped: Vec<&Path> = targets[1]
+            .as_ref()
+            .expect("discovery")
+            .skipped
+            .iter()
+            .map(|(_, r)| r.path.as_path())
+            .collect();
+        assert_eq!(skipped, [root.join("page.adoc")]);
+    }
+
+    /// Two names of one file that no config maps are skipped once, by the first name.
+    #[cfg(unix)]
+    #[test]
+    fn two_unmapped_names_of_one_file_are_skipped_once() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        std::fs::create_dir_all(root.join("c")).expect("dir");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("root config");
+        std::fs::write(root.join("c/a.aaa"), "text\n").expect("file");
+        std::os::unix::fs::symlink("a.aaa", root.join("c/b.adoc")).expect("link");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("c/[ab].*")],
+            ..LintRequest::default()
+        };
+        let configs = configs_of(&request).expect("configs");
+
+        let targets = discover_targets(&request, &configs);
+
+        let found = targets[0].as_ref().expect("discovery");
+        assert!(found.files.is_empty());
+        let skipped: Vec<&Path> = found
+            .skipped
+            .iter()
+            .map(|(s, _)| s.path.as_path())
+            .collect();
+        assert_eq!(skipped, [root.join("c/a.aaa")]);
+    }
+}
+
+#[cfg(test)]
+mod explain_budget_tests {
+    use super::*;
+
+    /// `lint --explain-config` checks the plugin-hosts limit for a binary input that `[formats]`
+    /// maps to an extractor: 9 routed code plugins make the input incomplete with the
+    /// `{budget, limit, path}` of the limit, and explain nothing, before any plugin is read.
+    #[test]
+    fn explain_config_reports_the_plugin_hosts_limit_with_its_data() {
+        use std::fmt::Write as _;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        let mut config = String::from("schema_version = 3\n");
+        let mut routes = Vec::new();
+        for i in 0..9 {
+            write!(
+                config,
+                "[[plugins]]\nid = \"p{i}\"\nsource = \"plugins/p{i}\"\n"
+            )
+            .expect("write");
+            routes.push(format!("\"p{i}:t\""));
+        }
+        let routes = routes.join(", ");
+        write!(
+            config,
+            "[hooks]\ntaggers = [{routes}]\n\n[formats]\ndocx = \"p0:office\"\n"
+        )
+        .expect("write");
+        std::fs::write(root.join("slopvac.toml"), config).expect("config");
+        std::fs::write(root.join("a.docx"), "PK not a real archive").expect("input");
+        let request = LintRequest {
+            root: root.clone(),
+            targets: vec![root.join("a.docx")],
+            ..LintRequest::default()
+        };
+
+        let outcome = EngineLinter.explain_config(&request);
+
+        let budgets: Vec<Option<&slopvac_model::NoticeData>> = outcome
+            .incomplete
+            .iter()
+            .filter(|e| e.code == "config-budget-exceeded")
+            .map(|e| e.data.as_deref())
+            .collect();
+        let want =
+            slopvac_model::NoticeData::config_budget_exceeded("plugin-hosts", 8, "slopvac.toml");
+        assert_eq!(budgets, [Some(&want)], "{:?}", outcome.incomplete);
+        assert!(outcome.inputs.is_empty());
+    }
+
+    /// Review r3, P1: per-set execution reads only the inputs of the set. `N` inputs under `N`
+    /// configs whose `[formats]` maps a built-in extractor make `N` sets, which the plugin-set
+    /// limit does not cap, as no plugin loads. The run enumerates the project roots once and
+    /// holds `N` probe slots over all its sets, for `lint --explain-config` and for `lint`; a
+    /// rescan of the whole run per set gives `N` enumerations and `N * N` slots.
+    #[test]
+    fn per_set_execution_reads_only_the_inputs_of_each_set() {
+        const N: usize = 8;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("root config");
+        let mut targets = Vec::new();
+        for i in 0..N {
+            let sub = root.join(format!("d{i:02}"));
+            std::fs::create_dir_all(&sub).expect("dir");
+            std::fs::write(
+                sub.join("slopvac.toml"),
+                "schema_version = 3\n\n[formats]\ndocx = \"core:office\"\n",
+            )
+            .expect("config");
+            std::fs::write(sub.join("a.md"), "Plain text.\n").expect("input");
+            targets.push(sub.join("a.md"));
+        }
+        let request = LintRequest {
+            root: root.clone(),
+            targets,
+            ..LintRequest::default()
+        };
+        probe_tally::take();
+        reporter::key_tally::take();
+
+        let explained = EngineLinter.explain_config(&request);
+        let explain_tally = probe_tally::take();
+        let explain_keys = reporter::key_tally::take();
+        let linted = EngineLinter.lint(&request);
+        let lint_tally = probe_tally::take();
+        let lint_keys = reporter::key_tally::take();
+
+        assert!(explained.refusal.is_none(), "{:?}", explained.incomplete);
+        assert_eq!(explained.inputs.len(), N, "{:?}", explained.incomplete);
+        assert_eq!(explain_tally, (1, N));
+        assert_eq!(linted.documents, N, "{:?}", linted.incomplete);
+        assert_eq!(lint_tally, (1, N));
+        // Each participant's key is built a constant number of times, not once per earlier
+        // participant: N files under N configs build at most 2N keys in each command.
+        assert!(explain_keys <= 2 * N, "explain built {explain_keys} keys");
+        assert!(lint_keys <= 2 * N, "lint built {lint_keys} keys");
     }
 }

@@ -123,6 +123,20 @@ impl RunPlugins {
         self.formats.has_hooks()
     }
 
+    /// The suffixes that the config's `[hooks.extractors]` maps, which discovery selects for
+    /// the files under it.
+    pub(crate) fn extractor_suffixes(&self) -> Vec<String> {
+        self.formats.extractor_suffixes()
+    }
+
+    /// These plugins with `budget` as the output budget of their hosts, which every config of
+    /// the run shares (threat model P3).
+    #[must_use]
+    pub(crate) fn with_budget(mut self, budget: Arc<slopvac_plugins::RunBudget>) -> Self {
+        self.formats = self.formats.with_budget(budget);
+        self
+    }
+
     /// These plugins for a run whose `--offline` flag is `offline`.
     #[must_use]
     pub(crate) fn offline(mut self, offline: bool) -> Self {
@@ -292,12 +306,6 @@ impl RunPlugins {
     /// and option checks read.
     pub(crate) fn maps_formats(&self) -> bool {
         self.formats.config().is_some()
-    }
-
-    /// Whether the config names a code route: a `[hooks]` route or a `[formats]` mapping to a
-    /// plugin hook.
-    pub(crate) fn has_routes(&self) -> bool {
-        !self.formats.routes().is_empty()
     }
 
     /// The `prime` snippets of each listed plugin and of each plugin it requires, in dependency
@@ -549,7 +557,7 @@ pub(crate) mod test_seam {
         ENV.with_borrow(Clone::clone)
     }
 
-    pub(super) fn loaded() {
+    pub(crate) fn loaded() {
         if let Some(step) = AFTER_LOAD.with_borrow_mut(Option::take) {
             step();
         }

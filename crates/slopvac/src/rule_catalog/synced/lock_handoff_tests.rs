@@ -26,8 +26,8 @@ use crate::env::MapEnv;
 
 /// A project whose root config lists the code plugin `acme` and routes `.adoc` files to its
 /// extractor `adoc`. Version A of `acme` is at `plugins/acme`, version B, with another tree, at
-/// `plugins/acme-b`; both are synced and trusted, and the lock on disk pins A. The input
-/// `sub/a.adoc` is under a nested config that extends `sub/shared.toml`.
+/// `plugins/acme-b`; both are synced and trusted, and the lock on disk pins A. The input is
+/// `a.adoc`, beside the named directory `sub/`, whose config extends `sub/shared.toml`.
 struct Project {
     dir: tempfile::TempDir,
     /// The lock that pins A, as `plugins sync` wrote it.
@@ -59,7 +59,7 @@ impl Project {
             "schema_version = 3\n[rules]\n\"core:nope.shared\" = \"off\"\n",
         )
         .unwrap();
-        fs::write(root.join("sub/a.adoc"), "= T\n\nIt is robust.\n").unwrap();
+        fs::write(root.join("a.adoc"), "= T\n\nIt is robust.\n").unwrap();
         // B first, so the lock left on disk pins A.
         project.lock_b = project.sync_and_trust("plugins/acme-b");
         project.lock_a = project.sync_and_trust("plugins/acme");
@@ -153,11 +153,11 @@ impl Project {
         )
     }
 
-    /// `lint sub/a.adoc` in-process, with `after_load` run once after the checked load.
+    /// `lint a.adoc sub/` in-process, with `after_load` run once after the checked load.
     fn lint(&self, after_load: impl FnOnce() + 'static) -> RunOutcome {
         let request = LintRequest {
             root: self.root(),
-            targets: vec![self.root().join("sub/a.adoc")],
+            targets: vec![self.root().join("a.adoc"), self.root().join("sub")],
             offline: true,
             ..LintRequest::default()
         };
@@ -191,7 +191,7 @@ fn seen(outcome: &RunOutcome) -> Seen {
     }
 }
 
-/// The nested config was reached through its `extends`: the unknown rule that only
+/// The named directory's config was checked through its `extends`: the unknown rule that only
 /// `sub/shared.toml` names is reported.
 fn assert_extends_reached(notices: &[serde_json::Value]) {
     assert!(

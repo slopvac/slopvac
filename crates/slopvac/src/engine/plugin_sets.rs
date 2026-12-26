@@ -1,9 +1,8 @@
 //! The plugin sets of a lint run (per-file config design, section 3.3).
 //!
-//! A run whose configs name no code route and that selects no plugin reporter is a data-plugin
-//! run: each input takes `[[plugins]]` from its own effective config and the lock under the root
-//! of its nearest config (config.md, section 1.3.5). Any other run takes every plugin from the
-//! root config, as one catalogue.
+//! Each input takes `[[plugins]]`, `[hooks]` and `[formats]` from its own effective config and
+//! the lock under the root of its nearest config (config.md, section 1.3.5). A run that selects a
+//! plugin reporter takes every plugin from the root config, as one catalogue.
 //!
 //! Three caches keep a success under one key from answering for another: the core catalogue,
 //! which holds neither config data nor a failure; the checked load of each [`SetKey`], with its
@@ -120,16 +119,23 @@ type Loaded = (Arc<Packs>, Arc<Lockfile>);
 /// The catalogues of one run.
 pub(crate) struct PluginSets {
     /// Each distinct catalogue with its set, in the order of first use. The first is the core
-    /// catalogue of a data-plugin run, or the one catalogue of any other run.
+    /// catalogue of a per-config run, or the one catalogue of any other run.
     catalogs: Vec<(Arc<Catalog>, SetInfo)>,
     /// Whether every input takes the first catalogue.
     single: bool,
+    /// The config whose catalogue the first is, in a run where every input takes it.
+    root: ConfigKey,
     /// The catalogue of each config, as an index into `catalogs`, or the failure of its load.
     configs: BTreeMap<ConfigKey, Result<usize, Failure>>,
     /// The checked load of each set, with the lock it checked against, and its failure kept.
     loads: BTreeMap<SetKey, Result<Loaded, Failure>>,
     /// The rule-load budget that every load of the run charges.
     budget: Budget,
+    /// The output budget that every plugin host of every config of the run charges.
+    output: Arc<slopvac_plugins::RunBudget>,
+    /// The catalogues whose plugins [`Self::reap`] shut down, and the message of each failure
+    /// it returned.
+    reaped: std::sync::Mutex<(BTreeSet<usize>, BTreeSet<String>)>,
     purpose: Purpose,
     /// How a config's `[formats]` mappings reach its catalogue.
     formats: Formats,
@@ -180,14 +186,17 @@ impl From<Refused> for Failure {
 
 impl PluginSets {
     /// The sets of a run in which every input takes `catalog`, the catalogue of the root
-    /// config, whose set is `info`.
-    pub(crate) fn single(catalog: Catalog, info: SetInfo) -> Self {
+    /// config `root`, whose set is `info`.
+    pub(crate) fn single(catalog: Catalog, info: SetInfo, root: ConfigKey) -> Self {
         Self {
             catalogs: vec![(Arc::new(catalog), info)],
             single: true,
+            root,
             configs: BTreeMap::new(),
             loads: BTreeMap::new(),
             budget: Budget::default(),
+            output: Arc::default(),
+            reaped: std::sync::Mutex::default(),
             purpose: Purpose::Match,
             formats: Formats::Routed { offline: false },
             upgrade: UpgradeHelp::default(),
@@ -197,7 +206,7 @@ impl PluginSets {
         }
     }
 
-    /// The sets of a data-plugin run for `purpose`, whose loads charge one budget under the
+    /// The sets of a per-config run for `purpose`, whose loads charge one budget under the
     /// limits of `purpose`. `offline` and `upgrade` are the run's.
     ///
     /// # Errors
@@ -220,9 +229,12 @@ impl PluginSets {
         Ok(Self {
             catalogs: vec![(Arc::new(Catalog::load_for(purpose)?), SetInfo::default())],
             single: false,
+            root: ConfigKey::Core,
             configs: BTreeMap::new(),
             loads: BTreeMap::new(),
             budget: Budget::new(limits),
+            output: Arc::default(),
+            reaped: std::sync::Mutex::default(),
             purpose,
             formats: Formats::Routed { offline },
             upgrade,
@@ -239,7 +251,17 @@ impl PluginSets {
     /// # Errors
     /// As [`Catalog::load_for`].
     pub(crate) fn for_genres(upgrade: UpgradeHelp) -> Result<Self, CliError> {
-        let mut sets = Self::per_config(Purpose::Describe, false, upgrade)?;
+        Self::declarative(Purpose::Describe, upgrade)
+    }
+
+    /// The sets of a run for `purpose` that reads the declarative catalogue of each config and
+    /// calls no hook, as `slopvac genre` and `slopvac validate` do: no `[formats]` or `[hooks]`
+    /// route, so no plugin host starts and no route is preflighted.
+    ///
+    /// # Errors
+    /// As [`Catalog::load_for`].
+    pub(crate) fn declarative(purpose: Purpose, upgrade: UpgradeHelp) -> Result<Self, CliError> {
+        let mut sets = Self::per_config(purpose, false, upgrade)?;
         sets.formats = Formats::Ignored;
         Ok(sets)
     }
@@ -289,7 +311,13 @@ impl PluginSets {
         let plugins = match self.formats {
             Formats::Ignored => plugins.without_formats(),
             // A routed run calls hooks: `lint`, or `lint --explain-config`.
-            Formats::Routed { offline } => plugins.offline(offline).calling_hooks(),
+            // Offline for document hooks: `offline` folds the flag, the environment and every
+            // participating config (config.md, section 1.3.5); the config's own `[network]`
+            // covers a config that no input of the run reaches.
+            Formats::Routed { offline } => plugins
+                .offline(offline || crate::preflight::Network::of(config).offline)
+                .calling_hooks()
+                .with_budget(Arc::clone(&self.output)),
         }
         .with_upgrade(self.upgrade.clone());
         if plugins.is_empty() && !plugins.maps_formats() {
@@ -301,6 +329,10 @@ impl PluginSets {
             (None, None)
         } else {
             let (packs, lock) = self.load(&plugins, &core, &shown(&config_file(config)))?;
+            // The test seam of the handoff tests: between the checked load and the routes'
+            // preflight.
+            #[cfg(test)]
+            crate::rule_catalog::test_seam::loaded();
             (Some(packs), Some(lock))
         };
         let checked = packs.zip(lock.as_deref());
@@ -366,7 +398,7 @@ impl PluginSets {
     }
 
     /// Check the `--category` and `--disable` names of `cli` against every catalogue of a
-    /// data-plugin run, once its configs are prepared: each name must select in one of them, or
+    /// per-config run, once its configs are prepared: each name must select in one of them, or
     /// be qualified with a plugin of a config whose set failed to load. It
     /// then selects nothing in a catalogue that lacks it. A run with one catalogue checks each
     /// name against it as it builds the settings.
@@ -401,12 +433,18 @@ impl PluginSets {
 
     /// The catalogue that `config` is validated against: its own, or its failure, when the run
     /// prepared it; the core one when it lists no plugin and no `[formats]`; else `None`, for a
-    /// config that no input of the run reaches, whose plugins the run does not load.
+    /// config that no input of the run reaches, whose plugins the run does not load. In a run
+    /// where every input takes one catalogue, only the root config takes it; any other config
+    /// is one that the diff scope dropped, so it is `None` (config.md, section 1.3.5).
     pub(crate) fn for_validation(
         &self,
         config: &LoadedConfig,
     ) -> Option<Result<(usize, &Catalog), CliError>> {
-        if self.single || self.configs.contains_key(&ConfigKey::of(Some(config))) {
+        let key = ConfigKey::of(Some(config));
+        if self.single {
+            return (key == self.root).then(|| self.of(Some(config)));
+        }
+        if self.configs.contains_key(&key) {
             return Some(self.of(Some(config)));
         }
         RunPlugins::of(Some(config))
@@ -433,7 +471,7 @@ impl PluginSets {
         &self.catalogs[index].1
     }
 
-    /// The first catalogue: the core one of a data-plugin run, or the root config's.
+    /// The first catalogue: the core one of a per-config run, or the root config's.
     pub(crate) fn first(&self) -> &Catalog {
         &self.catalogs[0].0
     }
@@ -441,14 +479,31 @@ impl PluginSets {
     /// The run is over: shut down the code plugins of every catalogue but the selected
     /// reporter's, and return the failures that their shutdowns found, each once. A breach of
     /// the whole-run budget that only a final drain reads is one of them, so it makes the run
-    /// incomplete.
+    /// incomplete. A catalogue that [`Self::reap`] ended is not shut down again.
     pub(crate) fn finish(&self) -> Vec<CliError> {
         let mut out: Vec<CliError> = Vec::new();
-        for (catalog, _) in &self.catalogs {
-            for error in catalog.finish() {
-                if !out.iter().any(|e| e.message == error.message) {
-                    out.push(error);
-                }
+        for index in 0..self.catalogs.len() {
+            out.extend(self.reap(index));
+        }
+        out
+    }
+
+    /// The inputs of the catalogue at `index` are done: shut down its code plugins and return
+    /// the failures that their shutdowns found, each failure once for the run. A second call
+    /// for one catalogue returns nothing.
+    pub(crate) fn reap(&self, index: usize) -> Vec<CliError> {
+        let mut reaped = self
+            .reaped
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !reaped.0.insert(index) {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for error in self.catalogs[index].0.finish() {
+            if !reaped.1.contains(&error.message) {
+                reaped.1.insert(error.message.clone());
+                out.push(error);
             }
         }
         out

@@ -354,7 +354,8 @@ not (
     test(=hooks_s3_reporter::standard_output_is_the_escaped_output) |
     test(=hooks_s3_reporter::out_writes_the_output_byte_for_byte) |
     test(=hooks_s3_reporter::open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
-    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file)
+    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file) |
+    test(=hooks_s3_reporter::a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run)
   )) |
   (binary_id(slopvac::it) & test(=doctor::stored_trust_text_is_validated_before_it_is_printed)) |
   (binary_id(slopvac::it) & test(=explain_config_json::an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |
@@ -401,6 +402,13 @@ not (
   (binary_id(slopvac::it) & test(=lint_formats::every_format_carries_the_finding_and_the_root_notice)) |
   (binary_id(slopvac::it) & test(=lint_formats_routing::a_failure_of_the_mapped_hook_leaves_its_document_unchecked::case_3_timed_out_at_the_start)) |
   (binary_id(slopvac::it) & test(/^lint_formats_routing::an_explanation_counts_the_final_drain_of_the_mapped_extractor::/)) |
+  (binary_id(slopvac::it) & test(/^lint_formats_routing::the_extractor_of_one_config_ends_before_the_next_config_starts::/)) |
+  (binary_id(slopvac::it) & (
+    test(/^per_file_plugins_hooks::an_offline_root_config_starts_no_network_plugin_of_an_online_child::/) |
+    test(=per_file_plugins_hooks::a_named_link_into_a_mapping_config_is_selected_by_its_target) |
+    test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
+    test(/^per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::/)
+  )) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
     test(=lint_settings_layers::front_matter_category_and_rule_levels_reach_lint) |
@@ -1045,7 +1053,8 @@ not
     test(=hooks_s3_reporter::standard_output_is_the_escaped_output) |
     test(=hooks_s3_reporter::out_writes_the_output_byte_for_byte) |
     test(=hooks_s3_reporter::open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
-    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file)
+    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file) |
+    test(=hooks_s3_reporter::a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run)
   )) |
   (binary_id(slopvac::it) & test(=doctor::stored_trust_text_is_validated_before_it_is_printed)) |
   (binary_id(slopvac::it) & test(=explain_config_json::an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |
@@ -1092,6 +1101,13 @@ not
   (binary_id(slopvac::it) & test(=lint_formats::every_format_carries_the_finding_and_the_root_notice)) |
   (binary_id(slopvac::it) & test(=lint_formats_routing::a_failure_of_the_mapped_hook_leaves_its_document_unchecked::case_3_timed_out_at_the_start)) |
   (binary_id(slopvac::it) & test(/^lint_formats_routing::an_explanation_counts_the_final_drain_of_the_mapped_extractor::/)) |
+  (binary_id(slopvac::it) & test(/^lint_formats_routing::the_extractor_of_one_config_ends_before_the_next_config_starts::/)) |
+  (binary_id(slopvac::it) & (
+    test(/^per_file_plugins_hooks::an_offline_root_config_starts_no_network_plugin_of_an_online_child::/) |
+    test(=per_file_plugins_hooks::a_named_link_into_a_mapping_config_is_selected_by_its_target) |
+    test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
+    test(/^per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::/)
+  )) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
     test(=lint_settings_layers::front_matter_category_and_rule_levels_reach_lint) |
@@ -1505,7 +1521,8 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
     test(=hooks_s3_reporter::standard_output_is_the_escaped_output) |
     test(=hooks_s3_reporter::out_writes_the_output_byte_for_byte) |
     test(=hooks_s3_reporter::open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
-    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file)
+    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file) |
+    test(=hooks_s3_reporter::a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run)
   )) |
   (binary_id(slopvac::it) & test(=doctor::stored_trust_text_is_validated_before_it_is_printed)) |
   (binary_id(slopvac::it) & test(=explain_config_json::an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |
@@ -1552,6 +1569,13 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
   (binary_id(slopvac::it) & test(=lint_formats::every_format_carries_the_finding_and_the_root_notice)) |
   (binary_id(slopvac::it) & test(=lint_formats_routing::a_failure_of_the_mapped_hook_leaves_its_document_unchecked::case_3_timed_out_at_the_start)) |
   (binary_id(slopvac::it) & test(/^lint_formats_routing::an_explanation_counts_the_final_drain_of_the_mapped_extractor::/)) |
+  (binary_id(slopvac::it) & test(/^lint_formats_routing::the_extractor_of_one_config_ends_before_the_next_config_starts::/)) |
+  (binary_id(slopvac::it) & (
+    test(/^per_file_plugins_hooks::an_offline_root_config_starts_no_network_plugin_of_an_online_child::/) |
+    test(=per_file_plugins_hooks::a_named_link_into_a_mapping_config_is_selected_by_its_target) |
+    test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
+    test(/^per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::/)
+  )) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
     test(=lint_settings_layers::front_matter_category_and_rule_levels_reach_lint) |

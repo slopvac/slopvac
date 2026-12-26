@@ -84,6 +84,11 @@ pub struct Options {
     /// the built-in kinds, which a mapped key never shares a suffix with. A code-comments
     /// selection ignores it.
     pub extracted: Vec<String>,
+    /// Select every file that no built-in or binary kind takes as [`FileKind::Extracted`],
+    /// whatever its suffix, for a caller that keeps only the files whose own config maps their
+    /// suffix (config.md, section 1.3.4). A code-comments selection ignores it. Discovery then
+    /// leaves the names of one file unmerged, for the caller to merge after its selection.
+    pub extracted_any: bool,
     /// Decides which built-in directories a walk opens. `None` reads the nearest config of
     /// each directory.
     pruner: Option<Arc<WalkPruner>>,
@@ -139,11 +144,23 @@ impl Options {
         self
     }
 
+    /// The same options with every file that no other kind takes selected as
+    /// [`FileKind::Extracted`], or not.
+    #[must_use]
+    pub const fn with_extracted_any(mut self, any: bool) -> Self {
+        self.extracted_any = any;
+        self
+    }
+
     /// The mapped-suffix kind of `name`, unless the selection is code comments.
     fn mapped(&self, name: &str) -> Option<FileKind> {
-        (self.selection != Selection::CodeComments)
-            .then(|| FileKind::mapped(name, &self.extracted))
-            .flatten()
+        if self.selection == Selection::CodeComments {
+            return None;
+        }
+        if self.extracted_any {
+            return Some(FileKind::Extracted);
+        }
+        FileKind::mapped(name, &self.extracted)
     }
 
     /// Whether binary containers are selected: asked for, and the selection has prose.
@@ -200,7 +217,8 @@ pub struct Skipped {
 /// The result of [`discover`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Discovery {
-    /// Files to lint, in deterministic order, without duplicates.
+    /// Files to lint, in deterministic order, without duplicates, unless
+    /// [`Options::extracted_any`] leaves the names of one file for the caller to merge.
     pub files: Vec<DiscoveredFile>,
     /// Explicit files that no selected kind covers.
     pub skipped: Vec<Skipped>,
@@ -274,6 +292,11 @@ pub fn discover<S: AsRef<str>>(
         }
     }
 
+    // A caller that selects mapped suffixes itself merges the listings after its selection,
+    // so the name that a config maps is the one that survives.
+    if options.extracted_any {
+        return Ok(out);
+    }
     // The first listing of a file keeps its place. The listings merge into one
     // (`DiscoveredFile::merge`), whatever their order.
     let mut first: HashMap<PathBuf, usize> = HashMap::new();
@@ -297,6 +320,13 @@ pub fn discover<S: AsRef<str>>(
 #[must_use]
 pub fn excluded_reason() -> String {
     crate::messages::EnginePhrase::DiscoverExcluded.text()
+}
+
+/// The reason that [`Discovery::skipped`] gives for a named file that no selected kind covers,
+/// for a caller that selects mapped suffixes itself ([`Options::extracted_any`]).
+#[must_use]
+pub fn kind_skipped_reason() -> String {
+    crate::messages::EnginePhrase::DiscoverKindSkipped.text()
 }
 
 fn file_name(path: &Path) -> String {
