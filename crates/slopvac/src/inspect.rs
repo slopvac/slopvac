@@ -160,12 +160,14 @@ impl Filter {
     /// Resolve each `--category` value against the catalogue, so that one value names one
     /// category: a qualified value names that plugin's category, a bare value names the one
     /// category with that id, and a bare value that two plugins share is an error. A value no
-    /// category has stays as written and matches nothing.
+    /// category has is a usage error that lists the categories.
     fn resolved(mut self, set: &Catalog) -> Result<Self, CliError> {
         for value in &mut self.categories {
             category_of(set, value)?;
-            if let [(plugin, category)] = set.categories_named(value).as_slice() {
-                *value = format!("{plugin}:{}", category.id());
+            match set.categories_named(value).as_slice() {
+                [(plugin, category)] => *value = format!("{plugin}:{}", category.id()),
+                [] => return Err(unknown_category(set, value)),
+                _ => {}
             }
         }
         if let Some(genre) = &mut self.genre {
@@ -267,6 +269,22 @@ fn rules_in(
         _ => rules_text(&picked, sev),
     };
     emit(out, &text)
+}
+
+/// The usage error for a `--category` value that no category has.
+fn unknown_category(set: &Catalog, value: &str) -> CliError {
+    let known = set
+        .plugin_categories()
+        .map(|(plugin, category)| format!("{plugin}:{}", category.id()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let detail = InspectMessage::CategoryUnknown {
+        category: format!("{value:?}"),
+        known,
+    }
+    .text();
+    let entry = IoMessage::Usage { detail };
+    CliError::from_catalog(&entry)
 }
 
 fn format_of(m: &ArgMatches) -> &str {
@@ -843,18 +861,37 @@ mod tests {
         assert_eq!(error.code, "ambiguous-category");
     }
 
+    #[test]
+    fn the_help_of_the_category_option_names_the_usage_error() {
+        let command = crate::cli::command();
+        let rules = command.find_subcommand("rules").unwrap();
+        let category = rules
+            .get_arguments()
+            .find(|a| a.get_id() == "category")
+            .unwrap();
+        let help = category.get_help().unwrap().to_string();
+        assert!(help.contains("usage error"), "{help}");
+        assert!(help.contains("exit 2"), "{help}");
+    }
+
+    #[test]
+    fn the_rules_command_lists_one_category_for_a_qualified_value() {
+        let text = run_rules(&["--category", "alpha:style"]).unwrap();
+        assert_eq!(text.lines().count(), 2, "{text}");
+        assert!(text.contains("alpha:style.hit"), "{text}");
+    }
+
     #[rstest::rstest]
-    #[case::qualified("alpha:style", 1, "alpha:style.hit")]
-    #[case::unknown("nothing", 0, "")]
-    #[case::qualified_unknown("beta:other", 0, "")]
-    fn the_rules_command_lists_one_category_for_one_value(
-        #[case] value: &str,
-        #[case] count: usize,
-        #[case] id: &str,
-    ) {
-        let text = run_rules(&["--category", value]).unwrap();
-        assert_eq!(text.lines().count(), count + 1, "{text}");
-        assert!(text.contains(id), "{text}");
+    #[case::unknown("nothing")]
+    #[case::qualified_unknown("beta:other")]
+    fn the_rules_command_refuses_a_category_no_plugin_has(#[case] value: &str) {
+        let error = run_rules(&["--category", value]).unwrap_err();
+        assert_eq!(error.code, "usage");
+        let listed = error
+            .message
+            .split_once("the categories are ")
+            .and_then(|(_, rest)| rest.strip_suffix('.'));
+        assert_eq!(listed, Some("alpha:style, beta:style"), "{}", error.message);
     }
 
     /// A catalogue of two plugins, built here so no shipped rule changes what the tests see.
@@ -869,6 +906,10 @@ mod tests {
     }
 
     fn run(command: &str, args: &[&str]) -> String {
+        try_run(command, args).unwrap()
+    }
+
+    fn try_run(command: &str, args: &[&str]) -> Result<String, CliError> {
         let mut words = vec!["slopvac", command];
         words.extend_from_slice(args);
         let matches = crate::cli::command().try_get_matches_from(words).unwrap();
@@ -877,11 +918,11 @@ mod tests {
         let sev = Levels::from(Severities::unconfigured().for_catalog(&catalog));
         let mut out = Vec::new();
         if command == "rules" {
-            rules_in(&catalog, &sev, m, &mut out).unwrap();
+            rules_in(&catalog, &sev, m, &mut out)?;
         } else {
-            explain_in(&catalog, &sev, m, &mut out).unwrap();
+            explain_in(&catalog, &sev, m, &mut out)?;
         }
-        String::from_utf8(out).unwrap()
+        Ok(String::from_utf8(out).unwrap())
     }
 
     fn run_json(command: &str, args: &[&str]) -> Value {
@@ -944,7 +985,10 @@ mod tests {
         assert_eq!(ids("acme:terms"), [ACME_RULE]);
         // `other` exists in `core` only, so the filter has something to leave out.
         assert_eq!(ids("core:other"), ["core:other.hit"]);
-        assert_eq!(ids("acme:other"), Vec::<String>::new());
+        // `acme` has no `other`, so the qualified value names no category, and the run does not
+        // fall back to the `other` of `core`.
+        let error = try_run("rules", &["--category", "acme:other"]).unwrap_err();
+        assert_eq!(error.code, "usage", "{}", error.message);
     }
 
     #[test]

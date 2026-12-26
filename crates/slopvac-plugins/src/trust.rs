@@ -47,10 +47,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use thiserror::Error;
 
-use crate::error::PluginError;
 use crate::error::scrub_io as scrubbed;
+use crate::error::{PluginError, TrustTarget};
 use crate::extract::{ExecSource, ExtractError, Snapshot, TreeHash, tree_snapshot, verify_tree_as};
 use crate::host::{Launch, PluginSpec, SpawnGate};
+use crate::lock::PackId;
 use crate::messages::trust::{self as messages, TrustPhrase, codes};
 use crate::oci::Digest;
 use crate::protocol::{FeatureSet, HookDecl, PluginDeclaration};
@@ -1729,6 +1730,8 @@ pub struct TrustGate {
     plugins: HashMap<String, VerifiedPlugin>,
     /// The trust hash each pinned plugin's launch must have at spawn, by plugin name.
     expected: HashMap<String, Digest>,
+    /// The ids of the plugins that the config lists: only their refusals name a trust command.
+    configured: Vec<PackId>,
     /// The absolute run directory, or the reason it could not be resolved.
     run_dir: Result<PathBuf, Cause>,
     /// What a test runs after a spawn resolved a tree read in place and before it takes the
@@ -1758,6 +1761,7 @@ impl TrustGate {
             launches: HashMap::new(),
             plugins: plugins.into_iter().map(|p| (p.name.clone(), p)).collect(),
             expected: HashMap::new(),
+            configured: Vec::new(),
             run_dir: absolute_run_dir(
                 slopvac_fs::cache_dir()
                     .map(|cache| cache.join(RUN_DIR))
@@ -1775,6 +1779,27 @@ impl TrustGate {
     pub fn with_expected_launch(mut self, name: &str, launch: Digest) -> Self {
         self.expected.insert(name.to_owned(), launch);
         self
+    }
+
+    /// Name the trust command in the refusal of an untrusted plugin whose name is one of `ids`,
+    /// the plugins that the config lists. The refusal of any other plugin, such as one that a
+    /// listed plugin requires, names none.
+    #[must_use]
+    pub fn with_configured(mut self, ids: impl IntoIterator<Item = PackId>) -> Self {
+        self.configured.extend(ids);
+        self
+    }
+
+    /// The refusal target of the plugin `name`, shown as `label`, with the trust command when
+    /// the config lists the plugin.
+    fn untrusted(&self, name: &str, label: String) -> PluginError {
+        let target = TrustTarget::new(label);
+        PluginError::Untrusted(
+            match self.configured.iter().find(|id| id.as_str() == name) {
+                Some(id) => target.with_command(id.clone()),
+                None => target,
+            },
+        )
     }
 
     /// Call `hook` with the verified root of a tree read in place once a spawn has resolved it
@@ -1991,7 +2016,7 @@ impl SpawnGate for TrustGate {
         let vp = self
             .plugins
             .get(name)
-            .ok_or_else(|| PluginError::Untrusted(name.clone()))?;
+            .ok_or_else(|| self.untrusted(name, name.clone()))?;
         if spec.cwd != vp.root {
             return Err(PluginError::HashMismatch(messages::mismatch_cwd(name)));
         }
@@ -2046,9 +2071,9 @@ impl SpawnGate for TrustGate {
         let (hash, state) = self.spawn_state(vp, spec)?;
         match state {
             TrustState::Trusted | TrustState::TrustedByEnv => self.launch(vp, spec, &snapshot),
-            TrustState::Revoked | TrustState::Untrusted { .. } => Err(PluginError::Untrusted(
-                messages::name_with(name, &hash.to_string()),
-            )),
+            TrustState::Revoked | TrustState::Untrusted { .. } => {
+                Err(self.untrusted(name, messages::name_with(name, &hash.to_string())))
+            }
         }
     }
 }
@@ -2096,7 +2121,7 @@ impl TrustGate {
                     name, &file, &why,
                 )));
             }
-            Err(_) => return Err(PluginError::Untrusted(name.clone())),
+            Err(_) => return Err(self.untrusted(name, name.clone())),
         };
         if self.expected.get(name).is_some_and(|pin| *pin != hash) {
             return Err(PluginError::LaunchChanged(name.clone()));

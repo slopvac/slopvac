@@ -71,7 +71,7 @@ List rules.
 
 | Argument | Description |
 | --- | --- |
-| `--category` | Only this category. Repeatable. |
+| `--category` | Only this category. Repeatable. A value that names no category is a usage error (exit 2). |
 | `--kind` | Only this match kind. |
 | `--genre` | Only rules in categories recommended for this genre or a genre it extends. |
 | `--include-excluded` | With --genre, keep rules whose applies_to excludes the genre. |

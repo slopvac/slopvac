@@ -412,6 +412,33 @@ fn unknown_rule_is_an_incomplete_run() {
         ));
 }
 
+/// A `--category` that no plugin ships is a usage error, not an empty listing. The binary runs
+/// through the fork fence, as the snapbox tests of `cli_env_non_utf8.rs` run it.
+#[test]
+fn an_unknown_category_is_a_usage_error_that_lists_the_categories() {
+    use slopvac_fs::fork_fence::FencedCommand as _;
+    let mut cmd = std::process::Command::new(snapbox::cmd::cargo_bin!("slopvac"));
+    cmd.args(["rules", "--category", "no-such-category"])
+        .current_dir("/")
+        .env("SLOPVAC_NO_UPDATE_CHECK", "1")
+        .env("NO_COLOR", "1");
+    for var in [
+        "SLOPVAC_OFFLINE",
+        "SLOPVAC_LOG",
+        "FORCE_COLOR",
+        "CLICOLOR_FORCE",
+    ] {
+        cmd.env_remove(var);
+    }
+    let out = cmd.output_fenced().expect("run slopvac");
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty(), "{:?}", out.stdout);
+    let stderr = String::from_utf8(out.stderr).expect("utf-8");
+    assert!(stderr.starts_with("error[usage]: "), "{stderr}");
+    assert!(stderr.contains("\"no-such-category\""), "{stderr}");
+    assert!(stderr.contains("core:ai-residue"), "{stderr}");
+}
+
 /// An example with no `good` text prints that it has none, and its note. The empty `good` text
 /// has a unit test in `inspect.rs`, because no core rule ships one.
 #[test]

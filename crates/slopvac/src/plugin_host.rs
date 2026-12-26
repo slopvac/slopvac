@@ -28,7 +28,9 @@ use slopvac_plugin_loader::{
 };
 use slopvac_plugins::hooks::{Document, FindingsDocument, FixEdit, Segment, Tag as PluginTag};
 use slopvac_plugins::trust::TrustState;
-use slopvac_plugins::{HookKind, HostConfig, Plugin, PluginError, RunBudget, StderrLog};
+use slopvac_plugins::{
+    HookKind, HostConfig, Plugin, PluginError, RunBudget, StderrLog, TrustTarget,
+};
 
 use crate::errors::CliError;
 use crate::rule_catalog::messages::{
@@ -702,7 +704,12 @@ fn inspect_with(
             ))
         }
         TrustState::Untrusted { .. } => {
-            let refusal = PluginError::Untrusted(slopvac_sanitize::line(id));
+            let target = TrustTarget::new(slopvac_sanitize::line(id));
+            let refusal =
+                PluginError::Untrusted(match id.parse::<slopvac_plugins::lock::PackId>() {
+                    Ok(listed) => target.with_command(listed),
+                    Err(_) => target,
+                });
             Err(CliError::from_text(
                 refusal.slopvac_code(),
                 refusal.to_string(),

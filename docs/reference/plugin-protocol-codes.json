@@ -1,7 +1,7 @@
 {
   "host": [
     {
-      "cause": "The content hash has no recorded trust. The message prints the `slopvac plugins trust` command.",
+      "cause": "The content hash has no recorded trust. For a plugin that the config lists, the message ends with the trust command for that plugin. For a plugin that only a listed plugin requires, or one whose launch no trust can cover, it names no command.",
       "slopvac_code": "plugin-untrusted"
     },
     {

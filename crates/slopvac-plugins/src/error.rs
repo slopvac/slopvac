@@ -3,6 +3,7 @@
 use thiserror::Error;
 
 use crate::error_codes::rpc_code_name;
+use crate::lock::PackId;
 use crate::messages::host as messages;
 use crate::process::Teardown;
 
@@ -89,6 +90,59 @@ impl From<&str> for Refusal {
     }
 }
 
+/// The plugin that a [`PluginError::Untrusted`] refusal names: the label its explanation shows,
+/// and the id that its trust command names. Only a plugin that the config lists gets the command,
+/// so a refusal never asks the user to trust a plugin they did not ask for, such as one that a
+/// listed plugin requires.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrustTarget {
+    label: String,
+    command_id: Option<PackId>,
+}
+
+impl TrustTarget {
+    /// A refusal of the plugin shown as `label`, such as `name (sha256:...)`, with no trust
+    /// command.
+    #[must_use]
+    pub fn new(label: impl Into<String>) -> Self {
+        Self {
+            label: label.into(),
+            command_id: None,
+        }
+    }
+
+    /// The refusal with the trust command for `id`, the id of a plugin that the config lists.
+    #[must_use]
+    pub fn with_command(mut self, id: PackId) -> Self {
+        self.command_id = Some(id);
+        self
+    }
+
+    /// The label that the explanation shows, unescaped.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
+    /// The id that the trust command names, when the config lists the plugin.
+    #[must_use]
+    pub const fn command_id(&self) -> Option<&PackId> {
+        self.command_id.as_ref()
+    }
+}
+
+impl From<String> for TrustTarget {
+    fn from(label: String) -> Self {
+        Self::new(label)
+    }
+}
+
+impl From<&str> for TrustTarget {
+    fn from(label: &str) -> Self {
+        Self::new(label)
+    }
+}
+
 /// Everything that can go wrong when a host talks to a plugin.
 ///
 /// Each variant maps to a `slopvac_code` from plugin-protocol.md section 10.
@@ -97,8 +151,8 @@ impl From<&str> for Refusal {
 #[non_exhaustive]
 pub enum PluginError {
     /// The content hash has no recorded trust.
-    #[error("{}", messages::untrusted(.0))]
-    Untrusted(String),
+    #[error("{}", messages::untrusted(.0.label(), .0.command_id()))]
+    Untrusted(TrustTarget),
     /// Trust records exist but the key they were made under is gone. The run exits 2.
     #[error("{}", messages::trust_key_missing(.0))]
     TrustKeyMissing(String),

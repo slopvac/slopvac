@@ -467,7 +467,7 @@ The host raises these codes in its own diagnostics. They have no numeric code, b
 <!-- generated:host-codes begin -->
 | `slopvac_code` | Cause |
 |---|---|
-| `plugin-untrusted` | The content hash has no recorded trust. The message prints the `slopvac plugins trust` command. |
+| `plugin-untrusted` | The content hash has no recorded trust. For a plugin that the config lists, the message ends with the trust command for that plugin. For a plugin that only a listed plugin requires, or one whose launch no trust can cover, it names no command. |
 | `trust-key-missing` | Trust records exist but the key they were made under is gone. |
 | `trust-key-mismatch` | The trust records were made under another key than the store's. |
 | `trust-key-unusable` | The trust key file is not private to the user or does not hold a key. |

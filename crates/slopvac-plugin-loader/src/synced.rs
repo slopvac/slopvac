@@ -145,16 +145,20 @@ pub enum SyncedError {
         /// The version requirement.
         requirement: String,
     },
-    /// A code plugin has no recorded trust, so none of its files load. The run exits 2.
-    #[error("{}", PluginError::Untrusted(String::from(.id)))]
+    /// A code plugin has no recorded trust, so none of its files load. The run exits 2. The
+    /// refusal names the trust command only for a plugin that the config lists.
+    #[error("{}", untrusted(.id, .configured.as_ref()))]
     Untrusted {
         /// The plugin id.
         id: String,
+        /// The id as the config lists it, or `None` for a plugin that only a listed plugin
+        /// requires.
+        configured: Option<LockPackId>,
     },
     /// A code plugin whose launch no trust can cover ([`Trust::NoTrustableLaunch`]), so none of
     /// its files load. A run reports it with the text and the code of [`Self::Untrusted`], and
     /// exits 2; only the cause differs, because `plugins trust` cannot clear it.
-    #[error("{}", PluginError::Untrusted(String::from(.id)))]
+    #[error("{}", untrusted(.id, None))]
     NoTrustableLaunch {
         /// The plugin id.
         id: String,
@@ -376,8 +380,8 @@ impl SyncedError {
                     requirement
                 })
             }
-            Self::Untrusted { id } | Self::NoTrustableLaunch { id } => {
-                return host_code(&PluginError::Untrusted(id.clone()));
+            Self::Untrusted { id, .. } | Self::NoTrustableLaunch { id } => {
+                return host_code(&PluginError::Untrusted(id.as_str().into()));
             }
             Self::ChangedAfterTrust { id } => {
                 return host_code(&PluginError::HashMismatch(id.clone()));
@@ -403,6 +407,24 @@ fn host_code(refusal: &PluginError) -> Option<&'static str> {
 
 fn lock_id(id: &PackId) -> Result<LockPackId, SyncedError> {
     to_lock_id(id).map_err(|_| SyncedError::NotLocked { id: id.to_string() })
+}
+
+/// The refusal text of the untrusted plugin `id`, with the trust command for `configured`.
+fn untrusted(id: &str, configured: Option<&LockPackId>) -> PluginError {
+    let target = slopvac_plugins::TrustTarget::new(id);
+    PluginError::Untrusted(match configured {
+        Some(listed) => target.with_command(listed.clone()),
+        None => target,
+    })
+}
+
+/// The id of `locked` as `requested`, the plugins that the config lists, names it, or `None` for
+/// a plugin that only a listed plugin requires.
+fn configured_id(requested: &[PackId], locked: &LockedPack) -> Option<LockPackId> {
+    requested
+        .iter()
+        .find(|r| r.as_str() == locked.id.as_str())
+        .and_then(|r| to_lock_id(r).ok())
 }
 
 /// What the load of `locked` reads when the whole load is for `load_for`: a run's load of a
@@ -503,6 +525,7 @@ pub(crate) fn same_requires(locked: &LockedPack, manifest: &Manifest) -> bool {
 /// Run after [`check_manifest`], so the manifest kind agrees with the lock kind.
 fn check_trust(
     subject: &TrustSubject<'_>,
+    configured: Option<LockPackId>,
     trust: &dyn TrustQuery,
     load_for: LoadFor,
 ) -> Result<(), SyncedError> {
@@ -515,7 +538,7 @@ fn check_trust(
     let id = subject.locked.id.to_string();
     match trust.trust(subject) {
         Ok(Trust::Trusted) => Ok(()),
-        Ok(Trust::Untrusted) => Err(SyncedError::Untrusted { id }),
+        Ok(Trust::Untrusted) => Err(SyncedError::Untrusted { id, configured }),
         Ok(Trust::NoTrustableLaunch) => Err(SyncedError::NoTrustableLaunch { id }),
         Ok(Trust::Changed) => Err(SyncedError::ChangedAfterTrust { id }),
         // The store confirmed the match and carries its refusal. The cache is not read again,
@@ -1046,6 +1069,7 @@ fn load_inner(
                     signer.as_ref(),
                 )
                 .with_exec(tree.exec),
+                configured_id(requested, &locked),
                 trust,
                 load_for,
             )

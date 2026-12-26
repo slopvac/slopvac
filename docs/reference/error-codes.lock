@@ -175,6 +175,7 @@ cli-init-wrote text
 cli-input-changed text
 cli-input-no-parser text
 cli-input-not-utf8 text
+cli-inspect-category-unknown text
 cli-inspect-explain-configured text
 cli-inspect-explain-examples text
 cli-inspect-explain-exceptions text
@@ -1559,6 +1560,7 @@ plugins-host-stderr-cap text
 plugins-host-stderr-line-withheld text
 plugins-host-stderr-tail text
 plugins-host-stdout-cap text
+plugins-host-trust-command text
 plugins-host-unknown text
 plugins-host-unsolicited-cap text
 plugins-host-wall-clock-cap text

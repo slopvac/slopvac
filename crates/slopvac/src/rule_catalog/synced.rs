@@ -395,7 +395,7 @@ impl RunPlugins {
             // Only a plugin with no recorded approval waits for `plugins trust`. A launch that no
             // trust covers has the same code and is a refusal like any other.
             let awaiting_trust = match &error {
-                SyncedError::Untrusted { id } => Some(id.clone()),
+                SyncedError::Untrusted { id, .. } => Some(id.clone()),
                 _ => None,
             };
             let unreadable = match &error {
