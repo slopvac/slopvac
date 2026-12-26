@@ -1,0 +1,103 @@
+<!-- rule: core:prose-craft.relative-date -->
+
+<!-- silent: fp, this version names the artifact under build -->
+Each wheel's own metadata names slopvac and this version.
+
+<!-- fires: tp, this version as a relative time -->
+This version fixes the crash.
+
+<!-- fires: known fp, a status table has no date to give, but a rule cannot exclude a table for today alone (lead ruling in PR #1750 round 1: write "on main") -->
+| Item | State today |
+|---|---|
+| `conformance-contract` | Runs today. |
+
+<!-- fires: tp, today in prose -->
+The gate runs today.
+
+<!-- fires: tp, this release or this version as the subject of a clause -->
+The trial expires and this release removes the fallback.
+
+<!-- fires: tp, this release or this version as the subject of a clause -->
+Tests pass and this version ships the fix.
+
+<!-- fires: tp, this release or this version as the subject of a clause -->
+The loader changed and this release drops Python 3.9.
+
+<!-- fires: tp, this release or this version as the subject of a clause -->
+The flag moved and this version reads it from the config.
+
+<!-- fires: tp, this release or this version as the subject of a clause -->
+Upgrade now and this release keeps working.
+
+<!-- fires: tp, this release or this version as the subject of a clause -->
+The cache ships and this version adds a TTL.
+
+<!-- fires: tp, this release or this version as the subject of a clause -->
+Renewal is due tomorrow.
+
+<!-- fires: tp, this release or this version as the subject of a clause -->
+The old API goes and this release is the last with it.
+
+<!-- fires: tp, this release or this version as the subject of a clause -->
+Read the notes and this version will make sense.
+
+<!-- silent: fp, this release or this version as a named object -->
+Install the CLI and this version of the plugin.
+
+<!-- silent: known gap, "and this release of" reads as a named object, so a subject with an of-phrase is missed (lead ruling in PR #1750 round 3: precision over recall) -->
+The trial expires and this release of the SDK removes the fallback.
+
+<!-- silent: known gap, a comma after "and this release" reads as a list, so a subject with an aside is missed (lead ruling in PR #1750 round 3: precision over recall) -->
+The trial expires and this release, unlike the last, removes the fallback.
+
+<!-- silent: fp, this release or this version as a named object -->
+Test the old build and this release.
+
+<!-- silent: fp, this release or this version as a named object -->
+Compare main and this version, then decide.
+
+<!-- silent: fp, this release or this version as a named object -->
+The notes cover the CLI and this release; the site covers the rest.
+
+<!-- silent: fp, this release or this version as a named object -->
+The tag names this release.
+
+<!-- silent: fp, this release or this version as the object of names -->
+The metadata names this version.
+
+<!-- silent: fp, this release or this version as the object of names -->
+The header names this version for the reader.
+
+<!-- silent: fp, this release or this version as the object of names -->
+It names this release, not the next one.
+
+<!-- fires: tp, names is a noun and this release is the subject of a clause -->
+The names this release uses are stable.
+
+<!-- fires: tp, names is a noun and this version is the subject of a clause -->
+Old names this version dropped still resolve.
+
+<!-- fires: tp, names is a noun and this release is the subject of a clause -->
+The field names this release adds are listed below.
+
+<!-- silent: fp, this release or this version as a named object -->
+Build the wheel and this version from the same commit.
+
+<!-- silent: fp, this release or this version as a named object -->
+Pin the action and this version in the lock file.
+
+<!-- silent: fp, this release or this version as a named object -->
+The diff spans 3.0.0 and this release (rc.12).
+
+<!-- silent: fp, this release or this version as a named object -->
+The matrix covers 3.11 and this version.
+
+<!-- fires: tp, a deadline in a table -->
+| Item | Due |
+|---|---|
+| Renewal | Tomorrow |
+
+<!-- fires: tp, a relative release in a table -->
+| Task | When |
+|---|---|
+| Drop Python 3.9 | Next release |

@@ -51,3 +51,83 @@ Excluded from verification: accessibility checks.
 
 <!-- silent: the rewrite of a former rule example -->
 Excluded: clients MUST NOT access telemetry.
+
+<!-- silent: fp, a test-scope note under an Expect label (expectation skip) -->
+**Expect (negative):** the preview posts nothing. The step does not pin the text that fills an empty section of the body.
+
+<!-- fires: tp, the same note outside an expectation -->
+The step does not pin the text that fills an empty section of the body.
+
+<!-- fires: known fp, a relative clause that closes with a comma: a closed test for it needs a variable-length lookbehind (PR #1750 review) -->
+A key that the trust store does not pin, gives signature-invalid.
+
+<!-- silent: fp, a bare label that opens a list -->
+Out of scope:
+
+- Deliberate tampering by a same-user attacker.
+
+<!-- fires: tp, a label with the inventory on the same line -->
+Out of scope: browser checks and visual polish.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The project does not pin, and neither does the template.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The project does not pin, but the template does.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The tool does not pin, so versions drift.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+It does not pin, however, the lock file does.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The step does not pin, the template pins.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The image did not pin, which let the base drift.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The workflow does not pin, then fails on a new release.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The script does not pin, because the tag moves.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The action does not pin, it floats.
+
+<!-- fires: tp, a main clause goes on after the comma -->
+The installer does not pin, we noticed.
+
+<!-- fires: tp, an adverbial phrase goes on after the comma -->
+The project does not pin, even under its strictest policy.
+
+<!-- fires: tp, an adverbial phrase goes on after the comma -->
+The workflow does not pin, despite the warning.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
+A version that the lock does not pin, resolves at install.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
+Any tag the workflow does not pin, moves on its own.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
+A file the cache does not pin, expires after a day.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
+Each action the job does not pin, runs at its latest tag.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
+The hash that the manifest does not pin, changes every build.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
+Every crate the lock did not pin, updated in the run.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
+A tool that CI does not pin, drifts.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
+A base image the build does not pin, gets the newest patch.
+
+<!-- fires: known fp, a relative clause closes with a comma before its main verb -->
+The plugin that the config does not pin, loads from main.

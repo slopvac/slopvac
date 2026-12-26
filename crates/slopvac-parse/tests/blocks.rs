@@ -637,6 +637,118 @@ fn html_comments_in_prose_are_masked() {
     );
 }
 
+/// A comment takes out one separator, never a space the source has in surplus, and a break
+/// after a space adds none. Each case gives the source and the projected text.
+#[test]
+fn a_comment_or_a_break_keeps_every_surplus_space_and_adds_none() {
+    let one_space = [
+        ("A. <!-- c --> B.", "A. B."),
+        (
+            "It names a version. <!-- note --> This block installs it.",
+            "It names a version. This block installs it.",
+        ),
+        ("A.<!-- c --> B.", "A. B."),
+        ("A. <!-- c -->B.", "A. B."),
+        ("A. <!-- c --> <!-- d --> B.", "A. B."),
+        ("A. <!-- c -->\nB.", "A. B."),
+        ("A. <!-- c -->  \nB.", "A. B."),
+        ("A. <!-- c -->\\\nB.", "A. B."),
+        ("A. \\\nB.", "A. B."),
+        ("A.  \nB.", "A. B."),
+        ("A.\\\nB.", "A. B."),
+        ("A. *<!-- c -->* B.", "A. B."),
+    ];
+    let surplus = [
+        ("A. <!-- c -->  B.", "A.  B."),
+        ("A.  <!-- c --> B.", "A.  B."),
+        ("A. <!-- c -->   B.", "A.   B."),
+        ("A.  <!-- c -->  B.", "A.   B."),
+        ("A.  B.", "A.  B."),
+        ("A. <!-- c --> <!-- d -->  B.", "A.  B."),
+        ("A.  <!-- c -->\nB.", "A.  B."),
+        ("A.  <!-- c -->  \nB.", "A.  B."),
+        (
+            "Run the job. <!-- note -->  Then check the log.",
+            "Run the job.  Then check the log.",
+        ),
+        (
+            "Run the job. <!-- note --> &#32;Then check the log.",
+            "Run the job.  Then check the log.",
+        ),
+        ("A.\t<!-- c --> B.", "A.\tB."),
+    ];
+    let got: Vec<(&str, String)> = one_space
+        .iter()
+        .chain(&surplus)
+        .map(|&(source, _)| {
+            let text = md(source).blocks[0]
+                .projection
+                .clone()
+                .unwrap()
+                .text()
+                .to_owned();
+            (source, text)
+        })
+        .collect();
+    let want: Vec<(&str, String)> = one_space
+        .iter()
+        .chain(&surplus)
+        .map(|&(source, text)| (source, text.to_owned()))
+        .collect();
+    assert_eq!(got, want);
+}
+
+/// A space entity right after a comment is not the comment's gap: the gap is a literal
+/// source space. The entity keeps its decoded text and its whole source range.
+#[test]
+fn a_space_entity_right_after_a_comment_stays_a_whole_entity() {
+    // The entity, the projected text, and each entity token's kind, text and source.
+    type Case<'a> = (&'a str, String, Vec<(TokenKind, &'a str, &'a str)>);
+    let got: Vec<Case<'_>> = ["&#32;", "&#x20;", "&nbsp;"]
+        .into_iter()
+        .map(|entity| {
+            let source = format!("Run the job. <!-- note -->{entity}Then check the log.");
+            let projection = md(&source).blocks[0].projection.clone().unwrap();
+            let entities = projection
+                .tokens()
+                .iter()
+                .filter(|t| t.kind == TokenKind::Entity)
+                .map(|t| {
+                    let text = if t.text == " " { " " } else { "\u{a0}" };
+                    let at = source.find(entity).unwrap_or_default();
+                    let src = if (t.src.start(), t.src.end()) == (at, at + entity.len()) {
+                        entity
+                    } else {
+                        "partial"
+                    };
+                    (t.kind, text, src)
+                })
+                .collect();
+            (entity, projection.text().to_owned(), entities)
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            (
+                "&#32;",
+                "Run the job.  Then check the log.".to_owned(),
+                vec![(TokenKind::Entity, " ", "&#32;")]
+            ),
+            (
+                "&#x20;",
+                "Run the job.  Then check the log.".to_owned(),
+                vec![(TokenKind::Entity, " ", "&#x20;")]
+            ),
+            (
+                "&nbsp;",
+                "Run the job. \u{a0}Then check the log.".to_owned(),
+                vec![(TokenKind::Entity, "\u{a0}", "&nbsp;")]
+            ),
+        ]
+    );
+}
+
 #[test]
 fn blocks_come_in_source_order_with_containers_first() {
     let source = "# H\n\n::: note\npara\n:::\n\n| a |\n|---|\n";

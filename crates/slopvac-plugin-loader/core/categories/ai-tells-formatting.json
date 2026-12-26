@@ -104,7 +104,7 @@
       "id": "bold-spray",
       "name": "Bold at most the first definitional use",
       "message": "bold spray: {match} bold spans per 1000 words -- when much is bold nothing stands out. Bold only the first definitional use.",
-      "what": "Flags a document with more than 20 bold spans per 1,000 words.",
+      "what": "Flags a document with more than 20 bold spans per 1,000 words. A bold span that opens a table cell is the key of its row and is not counted.",
       "why": "When many spans are bold, none stands out, and the reader loses the one definition or warning that mattered. Human prose measured 2.64 bold spans per 1,000 words against 6.32 in model prose.",
       "severity": "warning",
       "scope": "document",
@@ -137,6 +137,10 @@
         {
           "bad": "**Warning:** this **deletes** all **data**.",
           "good": "**Warning:** this deletes all data. The command removes the database, the uploaded files and the search index, and it does not ask again before it starts. Take a backup first and check that you can restore it on a second machine. Run the command only on a test system or on a system you plan to rebuild from scratch."
+        },
+        {
+          "bad": "| Row | Note |\n|---|---|\n| A | The **cache** holds **resolved** paths and **hashed** keys. |",
+          "good": "| Clause | Test |\n|---|---|\n| **Mapping.** | A suffix maps to a listed hook. |\n| **Edges.** | A cut link stays cut. |\n| **Scope.** | A walked file is read. |"
         }
       ]
     },

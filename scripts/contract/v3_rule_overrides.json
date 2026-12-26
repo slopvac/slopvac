@@ -123,7 +123,7 @@
   "ai-tells-structure.cataphoric-lead-in-core": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips a count that a quantity word qualifies (\"at least three reasons\"). The owner's rule review (2026-12-24, rule 107) sets the rule text.",
     "source_pattern_sha256": "94e0aeaff3ec2d80b286ceefedd6dbb2e6d03d7e7141ed9dfa08f9b1dde3a9a6",
-    "pattern": "\\b(?:there are |falls? into |breaks? down into |comes? down to |divides? into |consists? of |has )?(?<!at least )(?<!at most )(?<!more than )(?<!fewer than )(?<!less than )(?<!up to )(?<!than )(?<!then )(?<!only )(?<!about )(?<!exactly )(?<!costs )(?<!takes )(?<!needs )(?<!requires )(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b",
+    "pattern": "\\b(?:there are |falls? into |breaks? down into |comes? down to |divides? into |consists? of |has )?(?<!at least )(?<!at most )(?<!more than )(?<!fewer than )(?<!less than )(?<!up to )(?<!than )(?<!then )(?<!only )(?<!about )(?<!exactly )(?<!costs )(?<!takes )(?<!needs )(?<!requires )(?:(?<!with )(?<!under )(?<!holds )(?<!hold )(?<!\\(the )|(?=(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b[^.!?;:,\\n]*?(?:\\s*:|,?\\s+(?:below|as\\s+follows|that\\s+follows?)\\b)))(?:two|three|four|five|six|seven)\\s+(?:pillars|categories|kinds|types|reasons|things|ways|factors|areas|themes|buckets|dimensions|principles|steps)\\b",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -155,6 +155,26 @@
           {
             "bad": "There are five steps to set it up.",
             "note": "A numbered list of the five steps, with no forecast."
+          },
+          {
+            "bad": "The page lists five reasons.",
+            "good": "Run it with one category, with one rule, and with two categories."
+          },
+          {
+            "bad": "There are three types of check.",
+            "good": "`slopvac prime review` (the three types) prints one block for each."
+          },
+          {
+            "bad": "The tests fall into two kinds.",
+            "good": "No rule is counted under two kinds, which the sum shows."
+          },
+          {
+            "bad": "The quick start has seven steps.",
+            "good": "The quick-start scenario holds seven steps and a config block."
+          },
+          {
+            "bad": "The guide opens with three steps: install, configure, verify.",
+            "good": "The guide opens with the install step, then configure and verify."
           }
         ]
       }
@@ -167,7 +187,8 @@
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
         "value": {
           "skip": [
-            "out-of-scope"
+            "out-of-scope",
+            "expectation"
           ]
         }
       },
@@ -201,10 +222,24 @@
           {
             "bad": "Retries are outside the scope of this client.",
             "good": "A failed call returns its error at once. Wrap the call to retry it."
+          },
+          {
+            "bad": "The key does not pin the signer.",
+            "good": "A key outside the trust store gives `signature-invalid`."
+          },
+          {
+            "bad": "The project does not pin, and neither does the template.",
+            "good": "Pin the project and the template to one commit."
+          },
+          {
+            "bad": "Out of scope: browser checks and visual polish.",
+            "good": "Browser checks and visual polish need a person. Run the smoke command before release."
           }
         ]
       }
-    }
+    },
+    "source_pattern_sha256": "e0938439efc138f48495ae553b9b7e5d0d117987355d08ec2595cfbbeef9c601",
+    "pattern": "(?:\\b(?:does|did)\\s+not\\s+pin\\b|(?<!^)(?<!\\n)(?<!^[-*+>]\\s)(?<![.!?:;,]\\s)(?<![.!?:;,])(?<!please\\s)(?<!then\\s)(?<!and\\s)(?<!also\\s)(?<!always\\s)(?<!but\\s)\\bdo\\s+not\\s+pin\\b|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+pinned\\b|\\boutside\\s+(?:the\\s+)?(?:scope|tooling|coverage|repository|contract|matrix|current\\s+run)\\b|\\bexcluded\\s+from\\s+this\\s+(?:review|scope|run|release)\\b|(?:(?<=^)|(?<=^[-*+>]\\s)|(?<=^\\*\\*)|(?<=^[-*+]\\s\\*\\*)|(?<=\\|)|(?<=\\|\\s)|(?<=\\|\\s\\*\\*)|(?<=\\|\\*\\*))(?:excluded|not\\s+included|out\\s+of\\s+scope)\\b(?!\\s*:\\s*$)(?=\\s*(?:[:|*—-]|$)|(?:\\s+[\\w-]+){1,6}\\s*:)|(?<!shall\\s)(?<!must\\s)(?<!should\\s)(?<!shall\\sbe\\s)(?<!must\\sbe\\s)(?<!should\\sbe\\s)(?<!never\\s)\\bnot\\s+included\\b|\\brecorded\\s+elsewhere\\b)(?![^\\n.!?]*(?:\\b(?:must|shall|should)\\b|\\b(?:is|are|be)\\s+required\\b|[:;,]\\s*(?:(?:please|then|and|also|always|but)\\s+)*(?:do\\s+not|don't|never)\\b))"
   },
   "ai-tells-structure.contrastive-appositive": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x finding and citation say why the rule fired (owner 2026-12-24). The owner's rule review (2026-12-24, rule 87) sets the rule text.",
@@ -781,11 +816,11 @@
   "prose-discipline.hedged-hedge": {
     "why": "3.x only: the 2.x YAML is frozen; the 3.x pattern skips an actor-subject \"may\" and the stock \"may serve some\" shapes. The owner's rule review (2026-12-24, rule 234) sets the rule text.",
     "source_pattern_sha256": "7748025ea91934f6332987144eea318b35e37ede5548620afb40df0e50f220bc",
-    "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])",
+    "pattern": "(?<![\\w-])(?:(?:might|could|can|should|would)\\s+|(?<!\\byou\\s)(?<!\\bwe\\s)(?<!\\busers\\s)(?<!\\bcallers\\s)(?<!\\bclients\\s)(?<!\\bauthors\\s)(?<!\\bcontributors\\s)(?<!\\boperators\\s)(?<!\\bdevelopers\\s)(?<!\\banyone\\s)may\\s+|may\\s+(?!(?:(?:serve|use|share|reuse|hold|contain|include|list|cover|define|declare|specify|select|choose|name|set|pass)\\s+(?:some|certain|various|several|many|most)|have\\s+as\\s+many)\\b))(?:\\w+\\s+)?(?:help(?:s)?\\s+(?:to\\s+)?|serve\\s+to\\s+|work\\s+to\\s+|tend\\s+to\\s+)?\\w+\\s+(?<!\\bat\\s)(?:some|certain|various|several|many|most)\\s+(?:of\\s+)?(?:the\\s+)?\\w+|(?<![\\w-])in\\s+(?:some|certain|many|most)\\s+cases?(?![\\w-])(?!\\s*\\(\\s*(?:e\\.g\\.|i\\.e\\.|(?:for\\s+example|for\\s+instance|such\\s+as|namely|when|where|if)\\b)[^()\\n]*\\))",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a hedge wrapped around a vague quantifier."
+        "value": "Flags a hedge wrapped around a vague quantifier, and `in some cases` unless a bracket that opens with `e.g.`, `i.e.`, `for example`, `for instance`, `such as`, `namely`, `when`, `where` or `if` names the cases."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -813,6 +848,14 @@
           {
             "bad": "In some cases the retry hides the error.",
             "good": "The retry hides the error when the second attempt succeeds."
+          },
+          {
+            "bad": "The full format falls back to a pretty row in some cases.",
+            "good": "The full format falls back to a pretty row in some cases (e.g. wide lines, odd characters)."
+          },
+          {
+            "bad": "The fallback runs in some cases (see the logs).",
+            "good": "The fallback runs when the cache is cold. The logs name each run."
           }
         ]
       }
@@ -6013,7 +6056,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a document where nearly every noun carries an adjective."
+        "value": "Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6037,6 +6080,10 @@
           {
             "bad": "The new, improved dashboard shows meaningful, actionable, real-time monitoring insights.",
             "good": "The dashboard shows error counts per minute."
+          },
+          {
+            "bad": "The powerful, flexible integration offers meaningful, actionable monitoring.",
+            "good": "- **Expect (negative):** the migration leaves no residue.\n- **Expect (negative):** the connection keeps no session.\n- **Expect (negative):** the validation emits no message."
           }
         ]
       }
@@ -6415,7 +6462,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a document with more than 20 bold spans per 1,000 words."
+        "value": "Flags a document with more than 20 bold spans per 1,000 words. A bold span that opens a table cell is the key of its row and is not counted."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6443,6 +6490,10 @@
           {
             "bad": "**Warning:** this **deletes** all **data**.",
             "good": "**Warning:** this deletes all data. The command removes the database, the uploaded files and the search index, and it does not ask again before it starts. Take a backup first and check that you can restore it on a second machine. Run the command only on a test system or on a system you plan to rebuild from scratch."
+          },
+          {
+            "bad": "| Row | Note |\n|---|---|\n| A | The **cache** holds **resolved** paths and **hashed** keys. |",
+            "good": "| Clause | Test |\n|---|---|\n| **Mapping.** | A suffix maps to a listed hook. |\n| **Edges.** | A cut link stays cut. |\n| **Scope.** | A walked file is read. |"
           }
         ]
       }
@@ -7187,10 +7238,20 @@
           {
             "bad": "Next sprint the loader gets retries.",
             "good": "The loader gets retries in sprint 42."
+          },
+          {
+            "bad": "This version fixes the crash.",
+            "good": "Each wheel's own metadata names slopvac and this version."
+          },
+          {
+            "bad": "The trial expires and this release removes the fallback.",
+            "good": "Version 3.0 removes the fallback."
           }
         ]
       }
-    }
+    },
+    "source_pattern_sha256": "513f1bc5b615b1ade77937bc5c77d8881a6f792d4ab4153a93cb3c0f31fb88e2",
+    "pattern": "\\b(?:recently|lately|nowadays|these days|of late|historically)\\b|\\b(?:(?:last|next|past|coming|previous|upcoming)\\s+(?:week|month|quarter|year|release|version|sprint)|this\\s+(?:week|month|quarter|year|sprint)|(?:(?<!\\bnames\\s)|(?!this\\s+(?:release|version)\\b(?:\\s*(?:[.,;:!?()]|$)|\\s+(?:of|for|from|in|on|to|with|at|by)\\b)))(?:(?<!\\band\\s)|(?!this\\s+(?:release|version)\\b(?:\\s*(?:[.,;:!?()]|$)|\\s+(?:of|for|from|in|on|to|with|at|by)\\b)))this\\s+(?:release|version))\\b|\\b(?:a|one|two|three|several|few)\\s+(?:days?|weeks?|months?|years?)\\s+ago\\b|\\b(?:in|since|as of)\\s+(?:the\\s+)?(?:last|past|recent|coming)\\s+(?:few\\s+)?(?:days?|weeks?|months?|years?)\\b|\\b(?:yesterday|today|tomorrow)\\b|\\bthe other (?:day|week)\\b"
   },
   "prose-craft.self-reference": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 184) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -7293,6 +7354,10 @@
           {
             "bad": "Set the token.Then run the loader.",
             "good": "Set the token. Then run the loader."
+          },
+          {
+            "bad": "SDK_PY names its version.  This block installs it.",
+            "good": "SDK_PY names its version. <!-- 3.0: a note --> This block installs it."
           }
         ]
       }
@@ -8173,8 +8238,20 @@
           {
             "bad": "We ship this note without implying a fix date.",
             "good": "The note gives no fix date."
+          },
+          {
+            "bad": "Publication makes no representation about uptime.",
+            "good": "Nobody measured uptime after publication."
           }
         ]
+      },
+      "contexts": {
+        "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+        "value": {
+          "skip": [
+            "expectation"
+          ]
+        }
       }
     }
   },

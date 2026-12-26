@@ -229,6 +229,99 @@ fn a_document_metric_reports_on_the_first_line() {
     assert_eq!(hits(&doc), [(1, "Got 2.00 over 0.50.".to_owned())]);
 }
 
+/// Labels are left out of the adjective count: a heading, a table cell and the bold label
+/// that opens a paragraph or a list item. Running prose counts every adjective, a repeated one
+/// each time.
+#[rstest]
+#[case::repeated_in_prose(
+    "Beautiful migration. Beautiful validation. Beautiful connection.\n",
+    "1.00"
+)]
+#[case::repeated_in_items(
+    "- Beautiful migration.\n- Beautiful validation.\n- Beautiful connection.\n",
+    "1.00"
+)]
+#[case::prose_after_an_item_label("- **Note:** a beautiful migration.\n", "1.00")]
+#[case::prose_after_a_colon_outside_the_label("- **Note**: a beautiful migration.\n", "1.00")]
+#[case::prose_after_a_colon_inside_the_label(
+    "**Build: careful:** a beautiful migration.\n",
+    "1.00"
+)]
+#[case::prose_after_a_paragraph_label(
+    "**Expect:** beautiful migration, careful validation.\n",
+    "1.00"
+)]
+#[case::prose_under_a_heading("# Beautiful\n\nA careful migration.\n", "1.00")]
+#[case::prose_after_a_table("| Beautiful |\n|---|\n| x |\n\nA careful migration.\n", "1.00")]
+#[case::bold_with_no_colon("- **Beautiful** migration.\n", "1.00")]
+#[case::bold_phrase_in_a_sentence("**Beautiful migration** is careful.\n", "2.00")]
+#[case::colon_with_no_bold("- The migration is beautiful: careful.\n", "2.00")]
+#[case::label_in_mid_sentence("The migration is **Careful:** beautiful.\n", "2.00")]
+#[case::mismatched_label_delimiters(
+    "**Beautiful migration, beautiful validation, beautiful connection:__ The migration runs.\n",
+    "0.75"
+)]
+fn decoration_in_running_prose_is_counted(#[case] text: &str, #[case] value: &str) {
+    let doc = lint(&adjectives_rule(), text);
+    assert_eq!(hits(&doc), [(1, format!("Got {value} over 0.50."))]);
+}
+
+#[rstest]
+#[case::one_label_on_every_item(
+    "- **Expect (negative):** the migration leaves no residue.\n- **Expect (negative):** the connection keeps no session.\n- **Expect (negative):** the validation emits no message.\n"
+)]
+#[case::distinct_item_labels(
+    "- **Beautiful:** the migration.\n- **Careful:** the validation.\n- **Powerful:** the connection.\n"
+)]
+#[case::headings("# Beautiful migration\n\n## Careful validation\n\nThe migration runs.\n")]
+#[case::table_cells(
+    "| Beautiful | Careful |\n|---|---|\n| migration | validation |\n\nThe migration runs.\n"
+)]
+#[case::paragraph_label("**Beautiful:** the migration runs.\n")]
+#[case::numbered_labels("1. **Careful:** the migration.\n2. **Powerful:** the validation.\n")]
+#[case::colon_after_the_bold("- **Beautiful**: the migration.\n")]
+#[case::underscore_label("- __Beautiful:__ the migration.\n")]
+#[case::colon_inside_the_label(
+    "**Build: Beautiful migration, beautiful validation, beautiful connection:** The migration runs.\n"
+)]
+#[case::emphasis_nested_in_the_label(
+    "**Build: _Beautiful_ migration, beautiful validation, beautiful connection:** The migration runs.\n"
+)]
+#[case::plain_nouns("The migration and the validation.\n")]
+#[case::every_label_kind(
+    "# Careful\n\n| Powerful |\n|---|\n| x |\n\n- **Beautiful:** the migration.\n"
+)]
+fn a_label_is_not_a_modified_noun(#[case] text: &str) {
+    assert_eq!(hits(&lint(&adjectives_rule(), text)), []);
+}
+
+fn adjectives_rule() -> Value {
+    metric(
+        "adjectives_per_noun",
+        0.5,
+        "gt",
+        &json!({"scope": "document"}),
+    )
+}
+
+#[test]
+fn a_bold_key_that_opens_a_table_cell_is_not_emphasis() {
+    let rule = metric(
+        "bold_spans_per_1000_words",
+        5.0,
+        "gt",
+        &json!({"scope": "document"}),
+    );
+    let doc = lint(
+        &rule,
+        "| **One.** | word word |\n|---|---|\n| **Two.** | word |\n",
+    );
+    assert_eq!(hits(&doc), []);
+    // A pipe in prose opens no cell: one span over five words.
+    let doc = lint(&rule, "Use | **fast** for this mode.\n");
+    assert_eq!(hits(&doc), [(1, "Got 200.00 over 5.00.".to_owned())]);
+}
+
 #[test]
 fn dashes_are_counted_per_thousand_prose_words() {
     // Two dashes over four words: 500 per thousand.

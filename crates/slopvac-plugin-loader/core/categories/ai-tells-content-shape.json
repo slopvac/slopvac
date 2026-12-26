@@ -167,7 +167,7 @@
       "id": "adjective-per-noun-spray",
       "name": "Cut decorative modifiers",
       "message": "adjective spray: {match} adjectives per noun -- the adjectives that change what the reader does are lost among the decoration. Keep the ones that carry load.",
-      "what": "Flags a document where nearly every noun carries an adjective.",
+      "what": "Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted.",
       "why": "When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration.",
       "severity": "warning",
       "scope": "document",
@@ -196,6 +196,10 @@
         {
           "bad": "The new, improved dashboard shows meaningful, actionable, real-time monitoring insights.",
           "good": "The dashboard shows error counts per minute."
+        },
+        {
+          "bad": "The powerful, flexible integration offers meaningful, actionable monitoring.",
+          "good": "- **Expect (negative):** the migration leaves no residue.\n- **Expect (negative):** the connection keeps no session.\n- **Expect (negative):** the validation emits no message."
         }
       ]
     },

@@ -107,7 +107,7 @@ Cut decorative modifiers
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** document
-- **What.** Flags a document where nearly every noun carries an adjective.
+- **What.** Flags a document where nearly every noun in running prose carries an adjective. Headings, table cells and the bold label that opens a paragraph or a list item are not counted.
 - **Why.** When every noun wears a modifier, the adjectives that change what the reader does are lost among the decoration.
 - **Fix.** Keep adjectives that change what the reader does. Cut decoration.
 - **AI register signal.** `weak` (catalog)
@@ -337,7 +337,7 @@ Bold at most the first definitional use
 - **Kind.** metric (a counted measurement against a threshold)
 - **Ships as.** warning
 - **Scope.** document
-- **What.** Flags a document with more than 20 bold spans per 1,000 words.
+- **What.** Flags a document with more than 20 bold spans per 1,000 words. A bold span that opens a table cell is the key of its row and is not counted.
 - **Why.** When many spans are bold, none stands out, and the reader loses the one definition or warning that mattered. Human prose measured 2.64 bold spans per 1,000 words against 6.32 in model prose.
 - **Fix.** Keep bold on the first definitional use of a term and delete the rest.
 - **AI register signal.** `weak` (catalog)
@@ -466,6 +466,7 @@ Say what was checked, not what the artifact claims
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **Contexts.** skip `expectation`
 - **What.** Flags an artifact that disclaims a claim.
 - **Why.** A sentence such as `this change makes no claim about endpoint health` reports what an artifact does not claim. The reader still does not know whether anyone checked.
 - **Fix.** Name the check and its result, such as `This branch does not test X`, or delete the sentence.
@@ -691,7 +692,7 @@ Cut low-value negative inventory
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **Contexts.** skip `out-of-scope`
+- **Contexts.** skip `out-of-scope`, `expectation`
 - **What.** Flags a statement of what's missing, with no behaviour or action.
 - **Why.** A list of what's absent makes the reader infer the real behaviour, and gives them no decision or next step.
 - **Fix.** State the behaviour, the enforced constraint or the reproducible result. Where the gap matters, say what the reader does about it. Delete the rest.
@@ -1422,7 +1423,7 @@ One hedge or none
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
-- **What.** Flags a hedge wrapped around a vague quantifier.
+- **What.** Flags a hedge wrapped around a vague quantifier, and `in some cases` unless a bracket that opens with `e.g.`, `i.e.`, `for example`, `for instance`, `such as`, `namely`, `when`, `where` or `if` names the cases.
 - **Why.** A modal wrapped around a vague quantifier (`may help reduce some of the`) hedges twice. The claim cannot be wrong and so tells the reader nothing.
 - **Fix.** Delete the hedging verbs and the quantifier, then name what changes.
 - **Suppressible with.** `genuine-uncertainty`, `measured-variance`, `quotation`, `legal-force`. Any other reason is reported, not honoured.
