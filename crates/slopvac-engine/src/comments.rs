@@ -436,7 +436,9 @@ impl Heads {
 
     /// Whether `edits`, the edits of one fix applied on their own, make a line of a Go comment
     /// that a tool reads ([`tool_line`]) where there was none, or edit a line that starts as a
-    /// generated-file marker does ([`generated_head`]) before or after them. An edit past the
+    /// generated-file marker does ([`generated_head`]) before or after them. Edits are grouped
+    /// by line and by comment, so each edited comment's own head is read, also where a line
+    /// holds two comments. An edit past the
     /// head of its line
     /// ([`head_reach`]) cannot, so only a line with an edit near its head is read, and only its
     /// first [`HEAD_WINDOW`] bytes before and after the edits: the check of one fix costs a
@@ -455,7 +457,9 @@ impl Heads {
                 .get(at..)
                 .unwrap_or_default()
                 .iter()
-                .take_while(|e| e.span.start() <= end)
+                .take_while(|e| {
+                    e.span.start() <= end && self.head(source, e.span.start()).0 == head
+                })
                 .count();
             let line_edits = edits.get(at..at + on_line).unwrap_or_default();
             at += on_line.max(1);
