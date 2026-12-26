@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -21,14 +21,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 313,
+      "end_line": 23,
       "fix": null,
       "line": 23,
-      "matched_text": "",
+      "matched_text": "ArgoCD, our current CD tool, also [implements authentication via OIDC](https://argo-cd.readthedocs.io/en/stable/operator-manual/user-management/#existing-oidc-provider), and [includes an OIDC-compliant identity broker](https://argoproj.github.io/argo-workflows/argo-server-sso-argocd/), [Dex](https://dexidp.io).",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 2012,
+        "start": 1700
+      }
     },
     {
       "column": 36,

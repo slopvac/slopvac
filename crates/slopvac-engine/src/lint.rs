@@ -2622,8 +2622,7 @@ impl Run<'_> {
                     &hit.limit,
                 ))
                 .map_err(|e| EngineError::Internal(e.to_string()))?;
-                let start =
-                    LineCol::new(line, 1).map_err(|e| EngineError::Internal(e.to_string()))?;
+                let (start, extent, matched) = self.metric_place(&hit, line)?;
                 out.push(
                     Finding::new(
                         loaded.id().clone(),
@@ -2634,6 +2633,8 @@ impl Run<'_> {
                         start,
                         rule.ai_signal,
                     )
+                    .with_extent(extent)
+                    .with_matched_text(matched)
                     .with_provenance(Some(RuleProvenance {
                         pack: set.pack().clone(),
                         version: None,
@@ -2644,6 +2645,29 @@ impl Run<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// Where a metric finding sits: the span of the sentence or paragraph it measured, or of
+    /// the noun stack inside the sentence, with the source text it covers. A document-wide
+    /// metric is a point at column 1 of `line`.
+    fn metric_place(
+        &self,
+        hit: &metrics::Hit<'_>,
+        line: usize,
+    ) -> Result<(LineCol, Option<Extent>, &str), EngineError> {
+        let Some(unit) = &hit.unit else {
+            let start = LineCol::new(line, 1).map_err(|e| EngineError::Internal(e.to_string()))?;
+            return Ok((start, None, ""));
+        };
+        let span = hit.focus.unwrap_or(unit.span);
+        let start = self.index.line_col(span.start())?;
+        let end = self.index.line_col(span.end())?;
+        let matched = self
+            .input
+            .source
+            .get(span.start()..span.end())
+            .unwrap_or_default();
+        Ok((start, Some(Extent { span, end }), matched))
     }
 
     /// Findings of structure rules that run. A heading finding covers the heading line, as

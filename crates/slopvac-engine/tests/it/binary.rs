@@ -440,10 +440,12 @@ fn line_findings_in_a_many_line_segment_find_their_line_starts_in_linear_work() 
         .unwrap();
     let steps = binary_offset_steps() - before;
     let want: Vec<_> = (0..LINES)
-        .map(|i| ("s1".to_owned(), i * line.len(), i * line.len()))
+        .map(|i| {
+            let start = i * line.len();
+            ("s1".to_owned(), start, start + line.trim_end().len())
+        })
         .collect();
     assert_eq!(origins(&doc), want);
-    assert!(doc.findings.iter().all(|f| f.extent().is_none()));
     assert!(
         steps <= 2 * LINES,
         "{steps} steps for {LINES} line findings"
@@ -581,7 +583,7 @@ fn a_binary_document_counts_its_dashes_against_the_ceiling_not_its_findings() {
         .unwrap();
     let input = BinaryInput::new("a.docx", BYTES).with_format(BinaryFormat::Docx);
     let doc = engine.lint_binary(&input).unwrap().0;
-    assert!(doc.findings.is_empty());
+    assert_eq!(doc.findings, []);
     assert_eq!(doc.gate.reasons(), ["3 Unicode dash(es), limit 1"]);
 }
 

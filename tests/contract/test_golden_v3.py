@@ -1971,3 +1971,26 @@ def test_a_toml_date_in_approved_by_is_refused_by_field(monkeypatch):
     _mode_deltas(monkeypatch, delta)
     with pytest.raises(ValueError, match="approved_by"):
         golden.deltas_for("policy", "3x")
+
+
+def test_metric_finding_positions_are_left_out_of_the_parity_comparison():
+    def finding(rule_id, column, **extra):
+        return {
+            "rule_id": rule_id,
+            "line": 2,
+            "column": column,
+            "end_line": 2,
+            "end_column": column + 5,
+            "span": {"start": 10, "end": 15},
+            "matched_text": "words",
+            **extra,
+        }
+
+    metric, lexical = "core:prose-craft.sentence-length", "core:orwell.passive"
+    two_x = {"document": {"findings": [finding(metric, 1), finding(lexical, 4)]}}
+    three_x = {"document": {"findings": [finding(lexical, 4), finding(metric, 7)]}}
+    assert golden.without_metric_positions(two_x) == golden.without_metric_positions(
+        three_x
+    )
+    kept = golden.without_metric_positions(three_x)["document"]["findings"]
+    assert [f["column"] for f in kept if f["rule_id"] == lexical] == [4]

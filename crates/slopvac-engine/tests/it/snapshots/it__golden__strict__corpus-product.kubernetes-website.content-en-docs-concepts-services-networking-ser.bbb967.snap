@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -49,14 +49,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 42,
+      "end_line": 32,
       "fix": null,
       "line": 30,
-      "matched_text": "",
+      "matched_text": "When the feature is enabled, you can enable the internal-only traffic policy for a\n{{< glossary_tooltip text=\"Service\" term_id=\"service\" >}}, by setting its\n`.spec.internalTrafficPolicy` to `Local`.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 1232,
+        "start": 1034
+      }
     },
     {
       "column": 18,
@@ -74,14 +77,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 14,
+      "end_line": 39,
       "fix": null,
       "line": 35,
-      "matched_text": "",
+      "matched_text": "{{< note >}}\nFor pods on nodes with no endpoints for a given Service, the Service\nbehaves as if it has zero endpoints (for Pods on this node) even if the service\ndoes have endpoints on other nodes.\n{{< /note >}}",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 1530,
+        "start": 1319
+      }
     },
     {
       "column": 11,

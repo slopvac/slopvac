@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -7,25 +7,31 @@ expression: project(&doc)
   "findings": [
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 67,
+      "end_line": 8,
       "fix": null,
       "line": 6,
-      "matched_text": "",
+      "matched_text": "To help prevent [supply chain attacks](https://en.wikipedia.org/wiki/Supply_chain_attack), some cert-manager release\nartifacts are cryptographically signed so you can be sure that the version of cert-manager you're about to install\nis actually built by and provided by the cert-manager maintainers.",
       "rule_id": "core:prose-craft.sentence-length",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 405,
+        "start": 107
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 67,
+      "end_line": 8,
       "fix": null,
       "line": 6,
-      "matched_text": "",
+      "matched_text": "To help prevent [supply chain attacks](https://en.wikipedia.org/wiki/Supply_chain_attack), some cert-manager release\nartifacts are cryptographically signed so you can be sure that the version of cert-manager you're about to install\nis actually built by and provided by the cert-manager maintainers.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 405,
+        "start": 107
+      }
     },
     {
       "column": 11,
@@ -81,25 +87,31 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 82,
+      "end_line": 11,
       "fix": null,
       "line": 10,
-      "matched_text": "",
+      "matched_text": "This signing is vitally important if for any reason you need to use a mirrored version of cert-manager; it allows you\nto confirm that the mirror hasn't tampered with the code you're about to install.",
       "rule_id": "core:prose-craft.sentence-length",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 606,
+        "start": 407
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 82,
+      "end_line": 11,
       "fix": null,
       "line": 10,
-      "matched_text": "",
+      "matched_text": "This signing is vitally important if for any reason you need to use a mirrored version of cert-manager; it allows you\nto confirm that the mirror hasn't tampered with the code you're about to install.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 606,
+        "start": 407
+      }
     },
     {
       "column": 103,
@@ -117,14 +129,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 57,
+      "end_line": 14,
       "fix": null,
       "line": 13,
-      "matched_text": "",
+      "matched_text": "Signing keys required for verification are all available on this website, but the actual key that you need might depend\non the artifact you're trying to validate in the future.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 784,
+        "start": 608
+      }
     },
     {
       "column": 83,
@@ -180,14 +195,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 113,
+      "end_line": 21,
       "fix": null,
       "line": 21,
-      "matched_text": "",
+      "matched_text": "The simplest way to verify signatures is to download the public key and then pass it to the cosign CLI directly:",
       "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 1176,
+        "start": 1064
+      }
     },
     {
       "column": 12,
@@ -261,14 +279,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 116,
+      "end_line": 47,
       "fix": null,
       "line": 47,
-      "matched_text": "",
+      "matched_text": "The easiest way to verify is to grab the GPG keyring directly, which can then be passed into `helm verify` like so:",
       "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 2740,
+        "start": 2625
+      }
     },
     {
       "column": 79,
@@ -286,25 +307,31 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 44,
+      "end_line": 57,
       "fix": null,
       "line": 56,
-      "matched_text": "",
+      "matched_text": "If you know what you're doing and you want the signing key in a format that's easy to import into GPG,\nit's available in an ASCII armored version:",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 3449,
+        "start": 3303
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 44,
+      "end_line": 57,
       "fix": null,
       "line": 56,
-      "matched_text": "",
+      "matched_text": "If you know what you're doing and you want the signing key in a format that's easy to import into GPG,\nit's available in an ASCII armored version:",
       "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 3449,
+        "start": 3303
+      }
     }
   ],
   "gate": {

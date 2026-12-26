@@ -407,14 +407,20 @@ fn stack_units(words: &[&str]) -> usize {
     units
 }
 
-/// The units of a run once a trailing participle or predicate adjective is cut, when a
-/// word of the run carries a noun suffix.
-fn closed_stack(run: &[&str]) -> usize {
+/// How many words of a run a stack keeps once a trailing participle or predicate adjective is
+/// cut.
+fn stack_len(run: &[&str]) -> usize {
     let mut end = run.len();
     while end > 0 && (is_participle(run[end - 1]) || is_predicate_adjective(run[end - 1])) {
         end -= 1;
     }
-    let trimmed = &run[..end];
+    end
+}
+
+/// The units of a run once a trailing participle or predicate adjective is cut, when a
+/// word of the run carries a noun suffix.
+fn closed_stack(run: &[&str]) -> usize {
+    let trimmed = &run[..stack_len(run)];
     if trimmed.is_empty() || !trimmed.iter().any(|w| has_noun_suffix(w)) {
         return 0;
     }
@@ -427,33 +433,53 @@ fn closed_stack(run: &[&str]) -> usize {
 /// not plain letters, and after a plural or verb. It counts only when a word of it carries
 /// a noun suffix. This under-reports on purpose: it is a signal, not a tagger.
 pub fn longest_noun_stack(sentence: &str) -> Result<usize, TextError> {
-    let mut longest = 0;
+    longest_noun_stack_span(sentence).map(|(n, _)| n)
+}
+
+/// [`longest_noun_stack`] with the byte range of the first longest stack in `sentence`. The
+/// range is `None` when no stack counts.
+pub fn longest_noun_stack_span(
+    sentence: &str,
+) -> Result<(usize, Option<std::ops::Range<usize>>), TextError> {
+    let mut longest = (0, None);
     let mut run: Vec<&str> = Vec::new();
+    let mut places: Vec<std::ops::Range<usize>> = Vec::new();
     let mut previous_end = 0;
+    let mut close = |run: &mut Vec<&str>, places: &mut Vec<std::ops::Range<usize>>| {
+        let units = closed_stack(run);
+        if units > longest.0 {
+            let kept = stack_len(run);
+            longest = (units, Some(places[0].start..places[kept - 1].end));
+        }
+        run.clear();
+        places.clear();
+    };
     for (start, end) in find_all(&TOKEN, sentence)? {
         let gap = &sentence[previous_end..start];
         previous_end = end;
-        let token = sentence[start..end].trim_matches('\'');
-        let broken = !gap.is_empty() && !gap.chars().all(py_isspace);
+        let raw = &sentence[start..end];
+        let token = raw.trim_matches('\'');
         let lower = token.to_ascii_lowercase();
+        let broken = !gap.is_empty() && !gap.chars().all(py_isspace);
         let stackable = !token.is_empty()
             && token.bytes().all(|b| b.is_ascii_alphabetic())
             && STACK_BREAKER.binary_search(&lower.as_str()).is_err()
             && !lower.ends_with("ly");
         if broken || !stackable {
-            longest = longest.max(closed_stack(&run));
-            run.clear();
+            close(&mut run, &mut places);
         }
         if !stackable {
             continue;
         }
+        let from = start + (raw.len() - raw.trim_start_matches('\'').len());
         run.push(token);
+        places.push(from..from + token.len());
         if ends_stack(token) {
-            longest = longest.max(closed_stack(&run));
-            run.clear();
+            close(&mut run, &mut places);
         }
     }
-    Ok(longest.max(closed_stack(&run)))
+    close(&mut run, &mut places);
+    Ok(longest)
 }
 
 /// Words with an adjective suffix and words with a noun suffix in `text`, in that order.

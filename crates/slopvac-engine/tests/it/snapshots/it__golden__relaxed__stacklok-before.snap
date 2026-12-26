@@ -1,31 +1,37 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
   "errors": 0,
   "findings": [
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 48,
+      "end_column": 75,
+      "end_line": 31,
       "fix": null,
       "line": 29,
-      "matched_text": "",
+      "matched_text": "Under `mecatui connect`, the\nlocal `--permission-mode` flag accepts only `plan`, `default`, and\n`accept-edits`, which choose the mode of the sessions that client creates.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 1284,
+        "start": 1114
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 13,
+      "end_line": 43,
       "fix": null,
       "line": 42,
-      "matched_text": "",
+      "matched_text": "Pass `--permission-mode` when you start `mecated`, `mecatui`, `mecak8s`, or\n`mecatequi`.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 1734,
+        "start": 1646
+      }
     },
     {
       "column": 52,
@@ -42,26 +48,32 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 36,
+      "end_column": 68,
+      "end_line": 61,
       "fix": null,
       "line": 59,
-      "matched_text": "",
+      "matched_text": "Only `yolo` also serves external relative\n`../` paths for `Read`, `ListDir`, `Write`, and `Edit`; in every other mode,\nthose relative paths remain workspace-confined even after approval.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 2734,
+        "start": 2548
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 35,
+      "end_column": 82,
+      "end_line": 64,
       "fix": null,
       "line": 63,
-      "matched_text": "",
+      "matched_text": "Children, namespace tools, `Glob`, and `Grep`\nremain confined to the workspace; symlink escapes are not a substitute for `../`.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 2985,
+        "start": 2858
+      }
     },
     {
       "column": 1,
@@ -92,37 +104,46 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 23,
+      "end_column": 14,
+      "end_line": 137,
       "fix": null,
       "line": 134,
-      "matched_text": "",
+      "matched_text": "If that session is waiting on an approval, switch it to an\nadmitted mode lower than its stored one: the server cancels the pending request\nwithout running it, then applies the mode, and your next prompt continues the\nconversation.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 6303,
+        "start": 6073
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 51,
+      "end_line": 177,
       "fix": null,
       "line": 176,
-      "matched_text": "",
+      "matched_text": "`--posture`, `--yolo`, the `mecatui` `--mode` flag, and the `posture:` settings\nkey still work and resolve to the equivalent mode.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 8099,
+        "start": 7969
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 3,
+      "end_column": 59,
+      "end_line": 279,
       "fix": null,
       "line": 278,
-      "matched_text": "",
+      "matched_text": "Previously, `--posture auto` let the main agent run `$(...)`, backtick, and\n  subshell commands that Mecatl could not prove read-only.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 14019,
+        "start": 13885
+      }
     },
     {
       "column": 5,
@@ -139,37 +160,46 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 12,
+      "end_column": 79,
+      "end_line": 297,
       "fix": null,
       "line": 295,
-      "matched_text": "",
+      "matched_text": "Against an older server without that feature, `mecatui` cycles only\n`plan`, `default`, and `accept-edits`, and labels the header mode with the\nserver's `auto` or `yolo` posture, which still applies to every session there.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 15300,
+        "start": 15079
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 8,
+      "end_column": 104,
+      "end_line": 306,
       "fix": null,
       "line": 306,
-      "matched_text": "",
+      "matched_text": "`Read`, `ListDir`, `Grep`, `Glob`, `WebFetch`, `WebSearch`, and read-only `Subagent` exploration",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 15575,
+        "start": 15479
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 6,
+      "end_column": 56,
+      "end_line": 307,
       "fix": null,
       "line": 307,
-      "matched_text": "",
+      "matched_text": "`Shell`, `Edit`, `Write`, `Team`, and `SkillDraft`",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 15632,
+        "start": 15582
+      }
     },
     {
       "column": 44,
@@ -187,47 +217,59 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 66,
+      "end_line": 459,
       "fix": null,
       "line": 458,
-      "matched_text": "",
+      "matched_text": "Without trust, a headless `auto` deployment still allows admitted tools, but it\nloads no project steering and gives read-only subagents no Shell.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 22303,
+        "start": 22158
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 43,
+      "end_column": 14,
+      "end_line": 477,
       "fix": null,
       "line": 474,
-      "matched_text": "",
+      "matched_text": "A configured checker with no custom\nrule list uses the expanded default enforcing set for Shell, local\nmutation/read/search, web, MCP, and delegation tools; the same applicable rules\nbind workers.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 22935,
+        "start": 22739
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 64,
+      "end_line": 509,
       "fix": null,
       "line": 508,
-      "matched_text": "",
+      "matched_text": "Each review has up to 90 seconds for evidence authorization, dependency\nsnapshots, evidence preparation, and checker attempts combined.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 24791,
+        "start": 24656
+      }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 43,
+      "end_column": 12,
+      "end_line": 531,
       "fix": null,
       "line": 529,
-      "matched_text": "",
+      "matched_text": "Do not enable project trust for a\n  repository whose instructions, hooks, skills, or Git metadata you have not\n  reviewed.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 26010,
+        "start": 25888
+      }
     }
   ],
   "gate": {

@@ -48,7 +48,9 @@ An integer field of a report, such as a line, a column or a count, follows the [
 - `line`, `column`, `end_line` and `end_column` are the display position. `span` is the
   byte range, from [`Span`](../../schemas/v3/common.schema.json#/$defs/Span). A finding
   with no source range, such as a document-wide metric, omits `span`, `end_line` and
-  `end_column` together.
+  `end_column` together. A metric that measures a sentence or a paragraph reports the span
+  of that unit, with its text in `matched_text`. The noun-stack metric reports the
+  byte range of the longest stack inside the sentence.
   When such a finding also has no origin, it has column 1 in `json`, and other formats follow
   [the rule for a finding without a span](positions.md#a-finding-without-a-span). A
   binary-extracted finding follows the [binary-host rules](positions.md#binary-hosts).

@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -97,14 +97,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 145,
+      "end_line": 17,
       "fix": null,
       "line": 17,
-      "matched_text": "",
+      "matched_text": "The last few years has seen the advent of several products specifically focused on the problem of running and managing containers in production:",
       "rule_id": "core:ste-punctuation.colon-terminates-sentence-for-count",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 721,
+        "start": 577
+      }
     },
     {
       "column": 20,
@@ -122,36 +125,45 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 460,
+      "end_line": 25,
       "fix": null,
       "line": 25,
-      "matched_text": "",
+      "matched_text": "Given the technology landscape within MOJ, we require a container management platform that can support a wide range of applications, from \"modern\" cloud-native 12-factor applications through to \"legacy\" stateful monolithic applications, potentially encompassing both Linux- and Windows-based applications; this removes CloudFoundry from consideration, given its focus on modern 12-factor applications and reliance on buildpacks to support particular runtimes.",
       "rule_id": "core:prose-craft.sentence-length",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 1265,
+        "start": 806
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 460,
+      "end_line": 25,
       "fix": null,
       "line": 25,
-      "matched_text": "",
+      "matched_text": "Given the technology landscape within MOJ, we require a container management platform that can support a wide range of applications, from \"modern\" cloud-native 12-factor applications through to \"legacy\" stateful monolithic applications, potentially encompassing both Linux- and Windows-based applications; this removes CloudFoundry from consideration, given its focus on modern 12-factor applications and reliance on buildpacks to support particular runtimes.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 1265,
+        "start": 806
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 460,
+      "end_line": 25,
       "fix": null,
       "line": 25,
-      "matched_text": "",
+      "matched_text": "Given the technology landscape within MOJ, we require a container management platform that can support a wide range of applications, from \"modern\" cloud-native 12-factor applications through to \"legacy\" stateful monolithic applications, potentially encompassing both Linux- and Windows-based applications; this removes CloudFoundry from consideration, given its focus on modern 12-factor applications and reliance on buildpacks to support particular runtimes.",
       "rule_id": "core:ste-sentences.complex-text-not-in-vertical-list",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 1265,
+        "start": 806
+      }
     },
     {
       "column": 44,
@@ -220,15 +232,18 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 62,
+      "end_column": 96,
+      "end_line": 29,
       "fix": null,
       "line": 29,
-      "matched_text": "",
+      "matched_text": "emerging defacto industry standard",
       "rule_id": "core:ste-nouns.multiword-noun-too-long",
       "severity": "suggestion",
-      "span": null
+      "span": {
+        "end": 1456,
+        "start": 1422
+      }
     },
     {
       "column": 1,
@@ -287,15 +302,18 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "column": 4,
+      "end_column": 203,
+      "end_line": 43,
       "fix": null,
       "line": 43,
-      "matched_text": "",
+      "matched_text": "Requirement to use an identity broker for Kubernetes user authentication, given the decision to use Github as an identity provider and the lack of a common auth protocol between Kubernetes and Github",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 2300,
+        "start": 2101
+      }
     }
   ],
   "gate": {

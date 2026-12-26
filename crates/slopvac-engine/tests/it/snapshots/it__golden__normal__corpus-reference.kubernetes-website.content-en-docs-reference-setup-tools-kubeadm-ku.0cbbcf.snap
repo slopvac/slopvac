@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -7,25 +7,31 @@ expression: project(&doc)
   "findings": [
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 14,
+      "end_line": 39,
       "fix": null,
       "line": 32,
-      "matched_text": "",
+      "matched_text": "{{< tabs name=\"tab-control-plane-prepare\" >}}\n{{< tab name=\"control-plane-prepare\" include=\"generated/kubeadm_join_phase_control-plane-prepare.md\" />}}\n{{< tab name=\"all\" include=\"generated/kubeadm_join_phase_control-plane-prepare_all.md\" />}}\n{{< tab name=\"download-certs\" include=\"generated/kubeadm_join_phase_control-plane-prepare_download-certs.md\" />}}\n{{< tab name=\"certs\" include=\"generated/kubeadm_join_phase_control-plane-prepare_certs.md\" />}}\n{{< tab name=\"kubeconfig\" include=\"generated/kubeadm_join_phase_control-plane-prepare_kubeconfig.md\" />}}\n{{< tab name=\"control-plane\" include=\"generated/kubeadm_join_phase_control-plane-prepare_control-plane.md\" />}}\n{{< /tabs >}}",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 1694,
+        "start": 1009
+      }
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 14,
+      "end_line": 59,
       "fix": null,
       "line": 53,
-      "matched_text": "",
+      "matched_text": "{{< tabs name=\"tab-control-plane-join\" >}}\n{{< tab name=\"control-plane-join\" include=\"generated/kubeadm_join_phase_control-plane-join.md\" />}}\n{{< tab name=\"all\" include=\"generated/kubeadm_join_phase_control-plane-join_all.md\" />}}\n{{< tab name=\"etcd\" include=\"generated/kubeadm_join_phase_control-plane-join_etcd.md\" />}}\n{{< tab name=\"update-status\" include=\"generated/kubeadm_join_phase_control-plane-join_update-status.md\" />}}\n{{< tab name=\"mark-control-plane\" include=\"generated/kubeadm_join_phase_control-plane-join_mark-control-plane.md\" />}}\n{{< /tabs >}}",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "warning",
-      "span": null
+      "span": {
+        "end": 2712,
+        "start": 2148
+      }
     }
   ],
   "gate": {

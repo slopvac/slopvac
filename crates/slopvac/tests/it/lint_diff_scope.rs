@@ -259,7 +259,7 @@ fn a_target_outside_the_work_tree_is_left_out() -> TestResult {
 }
 
 #[test]
-fn a_metric_finding_has_no_source_range_and_is_left_out() {
+fn a_metric_finding_is_scoped_by_the_span_of_its_sentence() {
     let Some(repo) = Repo::new() else {
         return;
     };
@@ -270,10 +270,10 @@ fn a_metric_finding_has_no_source_range_and_is_left_out() {
     let rule = "core:prose-craft.sentence-length";
     let (whole, _) = report(&repo, &["long.md"]);
     assert!(findings(&whole).iter().any(|(_, id)| id == rule), "{whole}");
-    // The untracked file is changed in every line, and the metric still does not count.
+    // The untracked file is changed in every line, so the sentence is in scope.
     let (scoped, _) = report(&repo, &["long.md", "--diff-working-tree"]);
     assert!(
-        !findings(&scoped).iter().any(|(_, id)| id == rule),
+        findings(&scoped).iter().any(|(_, id)| id == rule),
         "{scoped}"
     );
 }

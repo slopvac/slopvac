@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -63,14 +63,17 @@ expression: project(&doc)
     },
     {
       "column": 1,
-      "end_column": null,
-      "end_line": null,
+      "end_column": 11,
+      "end_line": 15,
       "fix": null,
       "line": 13,
-      "matched_text": "",
+      "matched_text": "For prototyping it can be useful, for example when dealing with functions that\nhaven't been implemented yet, but in those cases the more descriptive `unimplemented`\nis better.",
       "rule_id": "core:ste-descriptive.sentence-too-long-descriptive",
       "severity": "error",
-      "span": null
+      "span": {
+        "end": 753,
+        "start": 578
+      }
     },
     {
       "column": 9,
