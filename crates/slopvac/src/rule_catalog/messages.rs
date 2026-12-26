@@ -218,6 +218,18 @@ pub(crate) enum RuleCatalogNotice {
         /// The qualified key, escaped for one line.
         key: String,
     },
+    /// A nested config lists environment variables for its plugins, which only the run's root
+    /// config grants.
+    #[code("plugin-env-nested-ignored")]
+    #[notice(
+        "`{config}` lists environment variables for plugin {plugins}, but only the run's root config grants them, so the plugin received the baseline environment; run slopvac from that directory or pass `--config` to grant them"
+    )]
+    PluginEnvNestedIgnored {
+        /// The nested config file as the report shows it, escaped for one line.
+        config: String,
+        /// The plugin ids, each escaped for one line and in backticks, joined by `, `.
+        plugins: String,
+    },
     /// `terms.blocklists` is set and none of the rules that read it is on in the base config.
     #[code("config-blocklists-unused")]
     #[notice(

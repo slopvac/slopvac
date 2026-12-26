@@ -353,6 +353,17 @@ impl Run {
         }
     }
 
+    /// Report each config other than the run root whose `[[plugins]]` entries list variables
+    /// that the run did not grant: a warning notice at the root of the report, once per config.
+    /// It leaves the run complete: the plugins ran, with the baseline environment.
+    fn env_ignored(&mut self, sets: &PluginSets) {
+        self.notices.extend(
+            sets.env_ignored()
+                .iter()
+                .map(crate::rule_catalog::env_nested_notice),
+        );
+    }
+
     /// Report each listed synced plugin whose files of some kinds the run does not apply: a
     /// warning notice at the root of the report, and an exit-2 error while such content makes
     /// the run incomplete.
@@ -760,6 +771,7 @@ impl Linter for EngineLinter {
                     };
                 }
                 run.content_not_applied(&sets);
+                run.env_ignored(&sets);
                 let mut outcome = lint_items(request, root.as_ref(), items, &sets, run);
                 outcome.reporter = sets.first().reporter();
                 // The plugins shut down before the verdict: what their final drain finds, such
@@ -824,6 +836,13 @@ impl Linter for EngineLinter {
         excluded_lines(&run.notices, &mut text);
         let content_not_applied = not_applied_once(&sets);
         content_lines(&content_not_applied, &mut text);
+        for data in sets.env_ignored() {
+            if !text.is_empty() {
+                text.push('\n');
+            }
+            text.push_str(&crate::rule_catalog::env_nested_message(data));
+            text.push('\n');
+        }
         // A mapped extractor that read an input shuts down before the exit code is settled: what
         // its final drain finds makes the explanation incomplete, as it makes `lint`.
         run.incomplete.extend(sets.finish());
@@ -1093,6 +1112,14 @@ fn plugin_sets(
     let participants = reporter::participating(request, &found, configs);
     let network = reporter::network(request, &participants);
     run.network = Some(network);
+    // The run's root config, the one config whose `env` entries grant: the `--config` file, or
+    // the config nearest the working directory. A config that does not load grants nothing
+    // (config.md, section 1.3.1).
+    let run_root = configs
+        .of(&request.root)
+        .ok()
+        .flatten()
+        .map(|c| config_file(&c));
     if request.reporter.is_some() {
         let root = reporter::config(request, participants, configs)?;
         // The reporter's config is offline for the whole run, the update check included, also
@@ -1108,11 +1135,15 @@ fn plugin_sets(
                 network.update_check = Some(false);
             }
         }
-        return Ok((reporter_sets(request, root.as_deref(), purpose)?, found));
+        return Ok((
+            reporter_sets(request, root.as_deref(), run_root.as_deref(), purpose)?,
+            found,
+        ));
     }
     let reached = reached_configs(request, &found, configs);
     // Document hooks are offline when any participating config is (config.md, section 1.3.5).
-    let mut sets = PluginSets::per_config(purpose, network.offline, request.upgrade.clone())?;
+    let mut sets =
+        PluginSets::per_config(purpose, network.offline, request.upgrade.clone(), run_root)?;
     let shown = |path: &Path| redact::shown_path(path, &request.root);
     sets.prepare(None, &shown);
     for config in &reached {
@@ -1122,16 +1153,24 @@ fn plugin_sets(
 }
 
 /// The one catalogue of a run that selects a plugin reporter: the plugins, `[hooks]` and
-/// `[formats]` of `root`, the run's one config, with the reporter preflighted.
+/// `[formats]` of `root`, the run's one config, with the reporter preflighted. Its `env`
+/// entries grant only when it is the run's root config, whose nearest file is `run_root`.
 fn reporter_sets(
     request: &LintRequest,
     root: Option<&LoadedConfig>,
+    run_root: Option<&Path>,
     purpose: Purpose,
 ) -> Result<PluginSets, CliError> {
     // Both `lint` and `lint --explain-config` call hooks: an explanation starts a mapped
     // extractor to read a binary input, so the limit on routed code plugins applies to both.
     let offline = request.offline || root.is_some_and(|c| crate::preflight::Network::of(c).offline);
-    let plugins = RunPlugins::of(root)?
+    let plugins = RunPlugins::of(root, run_root)?;
+    let shown = |path: &Path| redact::shown_path(path, &request.root);
+    let ignored = root
+        .and_then(|config| plugin_sets::env_ignored(config, &plugins, &shown))
+        .into_iter()
+        .collect();
+    let plugins = plugins
         .offline(offline)
         .with_reporter(request.reporter.clone())
         .with_upgrade(request.upgrade.clone())
@@ -1142,7 +1181,8 @@ fn reporter_sets(
         rules,
         SetInfo::of(root, &plugins, lock.as_ref()),
         ConfigKey::of(root),
-    ))
+    )
+    .with_env_ignored(ignored))
 }
 
 /// Each config that loads and that an input or a named directory of the run reaches, once, in
@@ -1385,7 +1425,7 @@ impl SuffixCache {
             .0
             .entry(dir)
             .or_insert_with_key(|dir| match configs.of(dir) {
-                Ok(Some(config)) => RunPlugins::of(Some(&config))
+                Ok(Some(config)) => RunPlugins::of(Some(&config), None)
                     .ok()
                     .map(|plugins| plugins.extractor_suffixes()),
                 Ok(None) => Some(Vec::new()),

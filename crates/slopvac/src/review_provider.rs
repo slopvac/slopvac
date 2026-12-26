@@ -214,6 +214,8 @@ impl ModelProvider for PluginProvider<'_> {
             self.env,
             &self.cwd,
             self.config,
+            // The provider's config is the project config of `slopvac review`, its root.
+            true,
             |runner, loader| Ok(self.ask(runner, loader, request)),
         )
         .map_err(|e: CliError| AgentsError::new_coded(e.code, e.message))?

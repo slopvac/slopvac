@@ -808,7 +808,8 @@ fn plugins_in(
     }
     let index_cache = add_index_cache(m, offline, env, config);
     let json = json_wanted(m);
-    with_plugin_runner(offline, env, cwd, config, |runner, _| {
+    // The project config of a `plugins` command is its run's root config.
+    with_plugin_runner(offline, env, cwd, config, true, |runner, _| {
         let runner = match index_cache {
             Some(Ok(cache)) => &runner.clone().with_index_cache(cache),
             Some(Err(detail)) => &runner.clone().with_index_cache_unavailable(detail),
@@ -905,6 +906,7 @@ pub(crate) fn with_plugin_runner<T>(
     env: &dyn Env,
     cwd: &std::path::Path,
     config: Option<&slopvac_config::LoadedConfig>,
+    grants_env: bool,
     f: impl FnOnce(
         &slopvac_plugins::Runner<'_>,
         &crate::plugin_loader::InstalledPlugins<'_>,
@@ -953,7 +955,12 @@ pub(crate) fn with_plugin_runner<T>(
     };
     // CI runs `sync` from the lock only (policies.md, 1.4).
     let ci = env.var("CI").is_some();
-    let allowed = crate::plugin_loader::AllowedNames::of(config).resolve(env);
+    // Only the run's root config grants (config.md, section 1.3.1): the caller says whether
+    // `config` is that config.
+    let run_root = config
+        .filter(|_| grants_env)
+        .map(crate::engine::plugin_sets::config_file);
+    let allowed = crate::plugin_loader::AllowedNames::of(config, run_root.as_deref()).resolve(env);
     let loader = crate::plugin_loader::InstalledPlugins::new(&root, &store_dir, &policy)
         .with_live_pins(&dirs_state)
         .with_allowed_env(allowed);
@@ -2452,7 +2459,7 @@ mod plugin_dir_tests {
             false,
         );
 
-        let found = with_plugin_runner(true, &env, &b, Some(&config), |runner, _| {
+        let found = with_plugin_runner(true, &env, &b, Some(&config), true, |runner, _| {
             Ok(runner.locked_code("p").map(|pack| pack.id.to_string()))
         });
 
@@ -2475,7 +2482,7 @@ mod plugin_dir_tests {
         );
         assert!(index_cache_dir(&env).is_err(), "a cache directory is known");
 
-        let built = with_plugin_runner(true, &env, dir.path(), None, |_, _| Ok(()));
+        let built = with_plugin_runner(true, &env, dir.path(), None, true, |_, _| Ok(()));
 
         assert!(
             built.is_ok(),

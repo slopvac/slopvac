@@ -138,7 +138,7 @@ impl Configure for MigrateConfigure {
         // loads none, so it cannot resolve genres, styles and rules as that run does. It stops
         // as incomplete instead of reading the documents with the core packs alone. The
         // comparison checks the root config and each config that covers a document this way.
-        let plugins = RunPlugins::of(Some(&loaded)).map_err(lint_error)?;
+        let plugins = RunPlugins::of(Some(&loaded), None).map_err(lint_error)?;
         if plugins.is_empty() {
             return Ok(());
         }

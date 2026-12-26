@@ -33,9 +33,9 @@ pub use notice_data::{
     AuthorSource, BudgetNoticeData, DiagramUncheckedNoticeData, InputFormat,
     InputUnsupportedNoticeData, ItemLocation, ItemRole, ModelMismatchNoticeData,
     ModelSameNoticeData, NoticeData, PathBudgetNoticeData, PluginContentKind,
-    PluginContentNotAppliedNoticeData, PluginSettingIgnoredNoticeData, RenamedRuleNoticeData,
-    RequestedSource, ReviewerSource, RulesNoticeData, TermsNoticeData, UnknownRuleNoticeData,
-    UnsupportedNoticeData,
+    PluginContentNotAppliedNoticeData, PluginEnvNestedIgnoredNoticeData,
+    PluginSettingIgnoredNoticeData, RenamedRuleNoticeData, RequestedSource, ReviewerSource,
+    RulesNoticeData, TermsNoticeData, UnknownRuleNoticeData, UnsupportedNoticeData,
 };
 pub use origin::{
     Origin, OriginError, OriginKind, OriginLabel, OriginLocator, Result as OriginResult, SegmentId,

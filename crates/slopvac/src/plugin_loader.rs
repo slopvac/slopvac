@@ -133,18 +133,45 @@ fn listed(provides: &slopvac_plugin_loader::Provides) -> slopvac_plugins::Listed
 pub(crate) struct AllowedNames(std::collections::BTreeMap<String, Vec<String>>);
 
 impl AllowedNames {
-    /// The names that the `[[plugins]]` entries of the root config file itself allow. A file
-    /// that it extends, such as a config that a plugin ships, grants none, even when its
+    /// The names that the `[[plugins]]` entries of the root config file itself allow, when
+    /// `config` is the run's root config, whose nearest file is `run_root`; none otherwise. A
+    /// nested config grants none, even one that owns its lock and trust, so a config checked
+    /// in below the run root cannot release the user's variables. A file that the root config
+    /// extends, such as a config that a plugin ships, grants none either, even when its
     /// `[[plugins]]` list is the one the run loads, so no plugin grants itself a variable
-    /// (config.md, section 1.3.1).
-    pub(crate) fn of(config: Option<&slopvac_config::LoadedConfig>) -> Self {
-        let own = config
-            .and_then(|c| c.files.last())
-            .and_then(|file| file.settings.iter().rfind(|s| s.path == ["plugins"]));
-        match own.map(|s| &s.value) {
-            Some(serde_json::Value::Array(entries)) => Self::from_entries(entries),
+    /// (config.md, section 1.3.1). With no run root, as in the language server, nothing is
+    /// granted.
+    pub(crate) fn of(
+        config: Option<&slopvac_config::LoadedConfig>,
+        run_root: Option<&Path>,
+    ) -> Self {
+        match config {
+            Some(c)
+                if run_root
+                    .is_some_and(|root| crate::engine::plugin_sets::config_file(c) == root) =>
+            {
+                own_entries(c).map_or_else(Self::default, Self::from_entries)
+            }
             _ => Self::default(),
         }
+    }
+
+    /// The ids of the plugins whose `[[plugins]]` entries in the config file `config` itself
+    /// list a variable, in list order: what [`Self::of`] drops for a config that is not the
+    /// run's root config.
+    pub(crate) fn listed_by(config: &slopvac_config::LoadedConfig) -> Vec<String> {
+        own_entries(config)
+            .unwrap_or_default()
+            .iter()
+            .filter(|entry| {
+                entry
+                    .get("env")
+                    .and_then(|v| v.as_array())
+                    .is_some_and(|names| !names.is_empty())
+            })
+            .filter_map(|entry| entry.get("id").and_then(|v| v.as_str()))
+            .map(str::to_owned)
+            .collect()
     }
 
     /// The names that the config allows the plugin `id`.
@@ -184,6 +211,18 @@ impl AllowedNames {
             names: self.clone(),
             values,
         }
+    }
+}
+
+/// The `[[plugins]]` entries of the config file `config` itself, not of a file it extends.
+fn own_entries(config: &slopvac_config::LoadedConfig) -> Option<&[serde_json::Value]> {
+    let own = config
+        .files
+        .last()
+        .and_then(|file| file.settings.iter().rfind(|s| s.path == ["plugins"]));
+    match own.map(|s| &s.value) {
+        Some(serde_json::Value::Array(entries)) => Some(entries),
+        _ => None,
     }
 }
 
@@ -628,7 +667,34 @@ mod tests {
         )
         .unwrap();
         let loaded = slopvac_config::load(&root, crate::lint_settings::presets()).unwrap();
-        assert_eq!(AllowedNames::of(Some(&loaded)).names("fmt"), want);
+        let own = crate::engine::plugin_sets::config_file(&loaded);
+        assert_eq!(
+            AllowedNames::of(Some(&loaded), Some(&own)).names("fmt"),
+            want
+        );
+    }
+
+    /// A config grants only as the run's root config: under another run root, or with none as
+    /// in the language server, its own entries grant nothing, and [`AllowedNames::listed_by`]
+    /// names the plugins whose non-empty `env` it dropped.
+    #[rstest]
+    #[case::another_run_root(Some("other/slopvac.toml"))]
+    #[case::no_run_root(None)]
+    fn a_config_that_is_not_the_run_root_grants_nothing(#[case] run_root: Option<&str>) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("slopvac.toml");
+        fs::write(
+            &path,
+            "schema_version = 3\n\n[[plugins]]\nid = \"fmt\"\nsource = \"plugins/fmt\"\nenv = [\"TOKEN\"]\n\n\
+             [[plugins]]\nid = \"empty\"\nsource = \"plugins/empty\"\nenv = []\n\n\
+             [[plugins]]\nid = \"none\"\nsource = \"plugins/none\"\n",
+        )
+        .unwrap();
+        let loaded = slopvac_config::load(&path, crate::lint_settings::presets()).unwrap();
+        let run_root = run_root.map(|rel| dir.path().join(rel));
+        let allowed = AllowedNames::of(Some(&loaded), run_root.as_deref());
+        assert_eq!(allowed.names("fmt"), Vec::<String>::new());
+        assert_eq!(AllowedNames::listed_by(&loaded), ["fmt"]);
     }
 
     /// An environment that records each variable read.

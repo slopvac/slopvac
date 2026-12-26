@@ -6,7 +6,7 @@
 
 use slopvac_model::{
     Notice, NoticeData, NoticeLevel, NoticeMessage, PackId, PluginContentKind,
-    PluginContentNotAppliedNoticeData,
+    PluginContentNotAppliedNoticeData, PluginEnvNestedIgnoredNoticeData,
 };
 use slopvac_plugin_loader::LoadedPack;
 
@@ -99,9 +99,60 @@ pub(crate) fn ignored_notice(plugin: &PackId, key: &str) -> Notice {
     )
 }
 
+/// The warning notice for a nested config whose `[[plugins]]` entries list variables that the
+/// run did not grant, because only the run's root config grants (config.md, section 1.3.1).
+pub(crate) fn env_nested_notice(data: &PluginEnvNestedIgnoredNoticeData) -> Notice {
+    #[expect(
+        clippy::expect_used,
+        reason = "the code is a registered kebab-case literal and a rendered template is never empty"
+    )]
+    let message = NoticeMessage::try_from_catalog(&env_nested_entry(data))
+        .expect("the registered notice is a valid notice message");
+    Notice::from_catalog_data(
+        NoticeLevel::Warning,
+        message,
+        NoticeData::plugin_env_nested_ignored(data.config.as_str(), data.plugins.iter().cloned()),
+    )
+}
+
+/// The message of [`env_nested_notice`], with the path and each id escaped for one line.
+pub(crate) fn env_nested_message(data: &PluginEnvNestedIgnoredNoticeData) -> String {
+    slopvac_messages::render(&env_nested_entry(data))
+}
+
+/// The registry entry for `data`.
+fn env_nested_entry(data: &PluginEnvNestedIgnoredNoticeData) -> RuleCatalogNotice {
+    RuleCatalogNotice::PluginEnvNestedIgnored {
+        config: slopvac_sanitize::line(&data.config),
+        plugins: data
+            .plugins
+            .iter()
+            .map(|id| format!("`{}`", slopvac_sanitize::line(id)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The notice text escapes the config path and each plugin id it is given, and names no
+    /// variable.
+    #[test]
+    fn the_nested_env_notice_renders_escaped() {
+        let data = PluginEnvNestedIgnoredNoticeData::new("sub/\u{1b}x.toml", ["acme", "b\nc"]);
+        let notice = env_nested_notice(&data);
+        assert_eq!(notice.code.as_str(), "plugin-env-nested-ignored");
+        assert_eq!(notice.level, NoticeLevel::Warning);
+        assert_eq!(notice.message.as_str(), env_nested_message(&data));
+        assert_eq!(
+            env_nested_message(&data),
+            "`sub/\\u{1b}x.toml` lists environment variables for plugin `acme`, `b\\u{a}c`, but \
+             only the run's root config grants them, so the plugin received the baseline \
+             environment; run slopvac from that directory or pass `--config` to grant them"
+        );
+    }
 
     /// A plugin id cannot hold a control character, because the config and the lock refuse
     /// such an id before any plugin loads. The text still escapes the id it is given.

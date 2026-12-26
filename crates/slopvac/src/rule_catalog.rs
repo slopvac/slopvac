@@ -36,8 +36,8 @@ pub use messages::{
     message_entries, notice_entries,
 };
 pub(crate) use not_applied::{
-    MAKES_RUN_INCOMPLETE, error as content_error, message as content_message,
-    notice as content_notice,
+    MAKES_RUN_INCOMPLETE, env_nested_message, env_nested_notice, error as content_error,
+    message as content_message, notice as content_notice,
 };
 pub(crate) use synced::{Refused, RunPlugins, Synced};
 

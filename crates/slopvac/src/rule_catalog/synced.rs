@@ -33,16 +33,24 @@ pub(crate) struct RunPlugins {
     calls_hooks: bool,
     /// The variables that each `[[plugins]]` entry allows its plugin.
     allowed: AllowedNames,
+    /// The plugins whose entries in the config file itself list variables that this set does
+    /// not grant, because the config is not the run's root config.
+    env_ignored: Vec<String>,
 }
 
 impl RunPlugins {
-    /// The plugins that `config`, the run's root config, lists. With no config, or a config
-    /// with no `plugins` key, the run loads none.
+    /// The plugins that `config` lists. With no config, or a config with no `plugins` key, the
+    /// run loads none. Its `env` entries grant only when `config` is the run's root config,
+    /// whose nearest file is `run_root`; any other config, and every config of a run with no
+    /// run root, gives its plugins the baseline alone (config.md, section 1.3.1).
     ///
     /// # Errors
     /// `config-invalid-value` for an entry whose id is not a valid plugin id, as every
     /// `plugins` command refuses it.
-    pub(crate) fn of(config: Option<&LoadedConfig>) -> Result<Self, CliError> {
+    pub(crate) fn of(
+        config: Option<&LoadedConfig>,
+        run_root: Option<&Path>,
+    ) -> Result<Self, CliError> {
         let Some(config) = config else {
             return Ok(Self::default());
         };
@@ -65,13 +73,20 @@ impl RunPlugins {
                 ids.push(id);
             }
         }
+        let grants_env =
+            run_root == Some(crate::engine::plugin_sets::config_file(config).as_path());
         Ok(Self {
             root: config.plugins_root(),
             ids,
-            formats: super::formats::FormatMap::of(Some(config)),
+            formats: super::formats::FormatMap::of(Some(config)).granting_env(grants_env),
             upgrade: UpgradeHelp::default(),
             calls_hooks: false,
-            allowed: AllowedNames::of(Some(config)),
+            allowed: AllowedNames::of(Some(config), run_root),
+            env_ignored: if grants_env {
+                Vec::new()
+            } else {
+                AllowedNames::listed_by(config)
+            },
         })
     }
 
@@ -85,6 +100,7 @@ impl RunPlugins {
             upgrade: UpgradeHelp::default(),
             calls_hooks: false,
             allowed: AllowedNames::default(),
+            env_ignored: Vec::new(),
         }
     }
 
@@ -333,6 +349,12 @@ impl RunPlugins {
             )
             .map_err(|r| *r.error)?;
         Ok(packs.prime_snippets().map(PluginNote::from).collect())
+    }
+
+    /// The ids of the plugins whose `env` entries the config lists but this set does not
+    /// grant, because the config is not the run's root config.
+    pub(crate) fn env_ignored(&self) -> &[String] {
+        &self.env_ignored
     }
 
     /// The names of the variables that the config allows the plugin `id`.

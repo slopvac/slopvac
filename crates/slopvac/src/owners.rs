@@ -864,7 +864,9 @@ pub(crate) fn prime(
         // A named topic shows no snippet, so it loads no plugin.
         (prime::PluginLoad::Notes(Vec::new()), None)
     } else {
-        match RunPlugins::of(config)
+        // `config` is the project config of the command, so it is the run's root config.
+        let run_root = config.map(crate::engine::plugin_sets::config_file);
+        match RunPlugins::of(config, run_root.as_deref())
             .and_then(|plugins| plugins.prime_notes(&crate::lint_settings::declared_contexts()))
         {
             Ok(notes) => (prime::PluginLoad::Notes(notes), None),

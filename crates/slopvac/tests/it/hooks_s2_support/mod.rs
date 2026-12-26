@@ -307,6 +307,19 @@ impl World {
         Some(serde_json::from_str(&text).unwrap())
     }
 
+    /// The environment of each start of the plugin process, sorted, so a run that starts it
+    /// once per config shows every start whatever their order.
+    pub fn plugin_environs(&self) -> Vec<std::collections::BTreeMap<String, String>> {
+        let mut all: Vec<std::collections::BTreeMap<String, String>> =
+            fs::read_to_string(self.logs().join("environs.jsonl"))
+                .unwrap_or_default()
+                .lines()
+                .map(|l| serde_json::from_str(l).unwrap())
+                .collect();
+        all.sort();
+        all
+    }
+
     /// Sync the plugin in place. A refusal here means the manifest hook claims (`tags`,
     /// `suffixes`) are not accepted yet, which is the S1 feature these tests build on.
     pub fn sync(&self) {
@@ -417,6 +430,17 @@ impl World {
     /// Run `slopvac` with `args`.
     pub fn run(&self, args: &[&str]) -> Run {
         Self::run_command(self.slopvac().args(args))
+    }
+
+    /// Run `slopvac lint --format json` with `args` after it, in the directory `dir` of the
+    /// project.
+    pub fn lint_in(&self, dir: &str, args: &[&str]) -> Run {
+        let args = [&["lint", "--format", "json"][..], args].concat();
+        Self::run_command(
+            self.slopvac()
+                .current_dir(self.project().join(dir))
+                .args(args),
+        )
     }
 
     /// As [`World::lint`], with `threads` worker threads.

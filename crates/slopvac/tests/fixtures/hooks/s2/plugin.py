@@ -14,6 +14,8 @@ LOG_DIR holds three files the test writes and two the plugin writes:
   and scorer/score request, as received.
 - environ.json: the environment the process started with, read from /proc/self/environ on
   Linux so nothing the interpreter adds at startup shows.
+- environs.jsonl: the same environment, one JSON line per start, so a run that starts the
+  plugin once per config shows each start.
 
 script.json:
 
@@ -64,6 +66,10 @@ def exec_environ():
 
 with open(os.path.join(log_dir, "environ.json"), "w") as f:
     json.dump(exec_environ(), f)
+
+# One write of one line, so two starts that append at once do not interleave.
+with open(os.path.join(log_dir, "environs.jsonl"), "a") as f:
+    f.write(json.dumps(exec_environ(), sort_keys=True) + "\n")
 
 
 def script():

@@ -234,9 +234,48 @@ fn an_extended_config_grants_no_variable() {
     assert_eq!(launch(&world).unwrap(), baseline_and(&[]));
 }
 
-/// A nested config that lists the plugin with a wider `env` never widens the grant of the
-/// root config, whose `[[plugins]]` and `[hooks]` a routed run takes for every input
-/// (config.md, section 1.3.5).
+/// Sync and trust the plugin under the root's plain config, whose `[[plugins]]` entry grants
+/// what the test gave it.
+fn trust_root(world: &World) {
+    for step in [
+        &["--offline", "plugins", "sync"][..],
+        &["--offline", "plugins", "trust", "acme"],
+    ] {
+        let out = world.plugins_step(step);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+/// The tail of a nested config: an `env` list on its `[[plugins]]` entry when given, and the
+/// route of the tagger, so the run starts the plugin for the inputs under it.
+fn nested_tail(env: Option<&[&str]>) -> String {
+    format!(
+        "{}\n[hooks]\ntaggers = [\"acme:domain\"]\n",
+        manifest_env(env)
+    )
+}
+
+/// The `data` of each `plugin-env-nested-ignored` notice of `report`, in report order, with
+/// its level checked.
+fn env_ignored(report: &serde_json::Value) -> Vec<serde_json::Value> {
+    report["notices"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|n| n["code"] == "plugin-env-nested-ignored")
+        .inspect(|n| assert_eq!(n["level"], "warning", "{n}"))
+        .map(|n| n["data"].clone())
+        .collect()
+}
+
+/// The `env` entries of a nested config grant nothing, even when that config owns its lock and
+/// its trust: a run whose root config is above it starts the plugin of the nested set with the
+/// baseline alone (config.md, section 1.3.1), whatever the nested entry and the manifest name.
+/// Here the nested set is the only one the run starts.
 #[test]
 fn a_nested_config_never_widens_the_grant_of_the_root_config() {
     let world = world(
@@ -244,24 +283,88 @@ fn a_nested_config_never_widens_the_grant_of_the_root_config() {
         &entry("plugins/acme", Some(&["TOKEN"])),
         Some(&["TOKEN", "OTHER"]),
     );
-    world.write(
-        "sub/slopvac.toml",
-        format!(
-            "schema_version = 3\n\n{}",
-            entry("../plugins/acme", Some(&["TOKEN", "OTHER"]))
-        ),
-    );
+    // `child` trusts the nested plugin under a config without `env`: the baseline launch.
+    world.child("sub", &nested_tail(Some(&["TOKEN", "OTHER"])));
     world.write("sub/doc.md", "Some text.\n");
-    let sync = world.plugins_step(&["--offline", "plugins", "sync"]);
-    assert!(sync.status.success());
-    let trust = world.plugins_step(&["--offline", "plugins", "trust", "acme"]);
-    assert!(trust.status.success());
     let run = world.lint(&["sub/doc.md"]);
     assert_eq!(run.code, Some(0), "{}\n{}", run.report, run.stderr);
-    assert_eq!(
-        world.plugin_environ().expect("the plugin started"),
-        baseline_and(&[("TOKEN", SECRET)])
+    assert_eq!(world.plugin_environs(), [baseline_and(&[])]);
+}
+
+/// In one run, the set of the root config gets the root's grant and the set of a nested config
+/// with its own lock and trust gets the baseline: each start shows its own environment.
+#[test]
+fn the_root_set_is_granted_and_a_nested_set_is_not() {
+    let world = world(
+        "",
+        &entry("plugins/acme", Some(&["TOKEN"])),
+        Some(&["TOKEN", "OTHER"]),
     );
+    trust_root(&world);
+    world.child("sub", &nested_tail(Some(&["TOKEN", "OTHER"])));
+    world.write("sub/doc.md", "Some text.\n");
+    let run = world.lint(&["doc.md", "sub/doc.md"]);
+    assert_eq!(run.code, Some(0), "{}\n{}", run.report, run.stderr);
+    let mut want = vec![baseline_and(&[("TOKEN", SECRET)]), baseline_and(&[])];
+    want.sort();
+    assert_eq!(world.plugin_environs(), want);
+}
+
+/// The same nested config grants its entries when its directory is the run root: run from
+/// that directory, or named by `--config`. Trust there records the granted launch.
+#[rstest]
+#[case::run_from_its_directory(true)]
+#[case::named_by_config(false)]
+fn a_nested_config_grants_when_it_is_the_run_root(#[case] from_dir: bool) {
+    let world = world(
+        "",
+        &entry("plugins/acme", Some(&["TOKEN"])),
+        Some(&["TOKEN", "OTHER"]),
+    );
+    world.child("sub", &nested_tail(Some(&["TOKEN", "OTHER"])));
+    world.step_in("sub", &["--offline", "plugins", "trust", "acme"]);
+    world.write("sub/doc.md", "Some text.\n");
+    let run = if from_dir {
+        world.lint_in("sub", &["doc.md"])
+    } else {
+        world.lint(&["--config", "sub/slopvac.toml", "sub/doc.md"])
+    };
+    assert_eq!(run.code, Some(0), "{}\n{}", run.report, run.stderr);
+    assert_eq!(
+        world.plugin_environs(),
+        [baseline_and(&[
+            ("TOKEN", SECRET),
+            ("OTHER", "other-parent")
+        ])]
+    );
+    assert_eq!(env_ignored(&run.report), Vec::<serde_json::Value>::new());
+}
+
+/// A run reports `plugin-env-nested-ignored` once for each nested config whose `[[plugins]]`
+/// entries list variables, however many of its inputs the run reads, naming the config file
+/// and the plugin and no value. A nested config without `env` gets none, and the notice leaves
+/// the run complete.
+#[test]
+fn a_nested_config_with_env_entries_gets_one_notice() {
+    let world = world(
+        "",
+        &entry("plugins/acme", Some(&["TOKEN"])),
+        Some(&["TOKEN", "OTHER"]),
+    );
+    trust_root(&world);
+    world.child("sub", &nested_tail(Some(&["TOKEN", "OTHER"])));
+    world.child("plain", &nested_tail(None));
+    world.write("sub/a.md", "Some text.\n");
+    world.write("sub/b.md", "More text.\n");
+    world.write("plain/doc.md", "Some text.\n");
+    let run = world.lint(&["doc.md", "sub", "plain"]);
+    assert_eq!(run.code, Some(0), "{}\n{}", run.report, run.stderr);
+    assert_eq!(
+        env_ignored(&run.report),
+        [json!({"config": "sub/slopvac.toml", "plugins": ["acme"]})]
+    );
+    assert!(!run.report.to_string().contains(SECRET), "{}", run.report);
+    assert!(!run.stderr.contains(SECRET), "{}", run.stderr);
 }
 
 /// A plugin that receives a variable and echoes its value to standard error before it fails:
