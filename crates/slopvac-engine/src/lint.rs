@@ -1830,6 +1830,7 @@ impl Engine {
             ai_register: scoring.ai_register,
             prose: scoring.prose,
             plugin_scores: None,
+            warning_budget: self.settings.thresholds.max_total_per_100_words,
         }
     }
 }

@@ -104,14 +104,38 @@ fn lead(out: &mut String, report: &Report) {
             words: counted(Noun::Word, s.words),
         }
     );
-    let _ = writeln!(
-        out,
-        "{}",
-        Line::PrettyScore {
+    let budget = run_budget(report).and_then(|b| budget_percent(s.per_100_words, s.words, b));
+    let second = match budget {
+        Some(percent) => Line::TextBudget { percent },
+        None => Line::PrettyScore {
             score: score_text(s.score),
             density: density_text(s.per_100_words, s.words),
-        }
-    );
+        },
+    };
+    let _ = writeln!(out, "{second}");
+}
+
+/// The warning budget of the run: the one budget every document had, if they all had the
+/// same one.
+fn run_budget(report: &Report) -> Option<f64> {
+    let mut budgets = report.documents.iter().map(|d| d.warning_budget);
+    let first = budgets.next()??;
+    budgets.all(|b| b == Some(first)).then_some(first)
+}
+
+/// The density as a whole percent of `budget`, rounded to the nearest. None when the text is
+/// too short to measure a density or the budget is zero, so the line shows the score.
+fn budget_percent(density: Density, words: usize, budget: f64) -> Option<u64> {
+    if !density_measured(words) || budget <= 0.0 {
+        return None;
+    }
+    let percent = (density.get() / budget * 100.0).round();
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a non-negative density over a positive budget, rounded to a whole number"
+    )]
+    Some(percent as u64)
 }
 
 fn document(out: &mut String, doc: &Document, verbose: bool) {
@@ -129,15 +153,21 @@ fn document(out: &mut String, doc: &Document, verbose: bool) {
             words: counted(Noun::Word, doc.words),
         }
     );
-    let _ = writeln!(
-        out,
-        "{}",
-        Line::TextDocumentScore {
+    let second = match doc
+        .warning_budget
+        .and_then(|b| budget_percent(doc.per_100_words, doc.words, b))
+    {
+        Some(percent) => Line::TextDocumentBudget {
+            path: path.clone(),
+            percent,
+        },
+        None => Line::TextDocumentScore {
             path: path.clone(),
             score: score_text(doc.score),
             density: density_text(doc.per_100_words, doc.words),
-        }
-    );
+        },
+    };
+    let _ = writeln!(out, "{second}");
     for f in &doc.findings {
         let severity = severity_word(f.severity()).to_owned();
         let rule = line(f.rule_id().as_str());

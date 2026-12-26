@@ -1236,6 +1236,11 @@ pub struct Document {
     )]
     #[schemars(transform = absent_not_null)]
     pub plugin_scores: Option<Vec<PluginScore>>,
+    /// The `max_total_per_100_words` warning budget that applied, for the text format's
+    /// budget line. Never serialized, so a report read back from JSON has none.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub warning_budget: Option<f64>,
 }
 
 /// The `slopvac lint --format json` payload. Spec: docs/contract/lint-report.md. Keys starting

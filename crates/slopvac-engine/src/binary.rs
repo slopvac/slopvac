@@ -1483,6 +1483,22 @@ mod tests {
     }
 
     #[test]
+    fn line_starts_at_many_lines_of_one_segment_take_one_step_each() {
+        const LINES: usize = 2000;
+        let line = "One two three.\n";
+        let text = line.repeat(LINES);
+        let lines = Lines::new(&text);
+        let before = work::binary_offset_steps();
+        let got: Vec<usize> = (2..=LINES).map(|n| line_offset(&lines, n)).collect();
+        let steps = work::binary_offset_steps() - before;
+        let want: Vec<usize> = (1..LINES).map(|i| i * line.len()).collect();
+        assert_eq!(got, want);
+        // One indexed step per lookup; a scan from the segment start per lookup takes
+        // about LINES * LINES / 2.
+        assert_eq!(steps, LINES - 1);
+    }
+
+    #[test]
     fn a_notice_set_keeps_the_first_of_equal_notices_in_order_with_linear_comparisons() {
         const DISTINCT: usize = 5000;
         let before = work::binary_notice_comparisons();

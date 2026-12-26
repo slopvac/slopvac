@@ -21,7 +21,6 @@ use serde_json::json;
 use slopvac_diagrams::Format;
 use slopvac_engine::{
     BinaryExtractor, BinaryInput, Engine, EngineError, Input, binary_notice_comparisons,
-    binary_offset_steps,
 };
 use slopvac_extract::{
     BinaryFormat, BudgetName, ByteSpan, Clock, Deadline, Extraction, Failure, ReadOutcome, Reply,
@@ -416,7 +415,7 @@ fn a_finding_span_is_the_segment_span_in_the_container_and_its_range_is_local() 
 }
 
 #[test]
-fn line_findings_in_a_many_line_segment_find_their_line_starts_in_linear_work() {
+fn sentence_findings_in_a_many_line_segment_get_the_origin_of_their_sentence() {
     const LINES: usize = 2000;
     let line = "One two three.\n";
     let text = line.repeat(LINES);
@@ -434,22 +433,17 @@ fn line_findings_in_a_many_line_segment_find_their_line_starts_in_linear_work() 
             }),
         )
         .unwrap();
-    let before = binary_offset_steps();
     let (doc, _) = engine
         .lint_binary(&BinaryInput::new("docs/guide.docx", BYTES).with_format(BinaryFormat::Docx))
         .unwrap();
-    let steps = binary_offset_steps() - before;
     let want: Vec<_> = (0..LINES)
         .map(|i| {
             let start = i * line.len();
             ("s1".to_owned(), start, start + line.trim_end().len())
         })
         .collect();
+    // A sentence finding has a range, so its origin is that range, not a line start.
     assert_eq!(origins(&doc), want);
-    assert!(
-        steps <= 2 * LINES,
-        "{steps} steps for {LINES} line findings"
-    );
 }
 
 #[test]

@@ -83,13 +83,20 @@ fn a_lexical_rule_hit_is_reported_at_its_position_and_fails_the_gate() {
 #[test]
 fn a_clean_file_passes_with_a_full_score() {
     let (_dir, path) = project("ok.md", CLEAN, None);
+    // A path outside the working directory shows under `<external>`.
+    let shown = "<external>/ok.md";
+    // The run and the document each pass with no finding and a score of 100.0.
     slopvac()
         .arg("lint")
         .arg(&path)
         .assert()
         .code(0)
-        .stdout(predicate::str::starts_with("PASS: 1 document, 0 errors"))
-        .stdout(predicate::str::contains("score 100.0, "));
+        .stdout(format!(
+            "PASS: 1 document, 0 errors, 0 warnings, 0 suggestions, 0 notices, 7 words\n\
+             score 100.0, -\n\
+             {shown}: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 7 words\n\
+             {shown}: score 100.0, -\n"
+        ));
 }
 
 #[test]
@@ -1989,4 +1996,29 @@ mod compat {
             assert!(!stdout.contains("FAIL"), "{stdout}");
         }
     }
+}
+
+/// A config budget of 4.0 and a density of 1.22 give 31% on both second lines.
+#[test]
+fn a_warning_budget_puts_its_share_on_the_second_lines() {
+    let text = format!(
+        "# Title\n\n{} We read the file.\n",
+        ["The parser reads the file and the writer stores the result."; 7].join(" ")
+    );
+    let config = "schema_version = 3\n\n[thresholds]\nmax_total_per_100_words = 4.0\n";
+    let (_dir, path) = project("doc.md", &text, Some(config));
+    let out = slopvac().arg("lint").arg(&path).output().expect("run");
+    let out = String::from_utf8(out.stdout).expect("UTF-8");
+    let lines: Vec<&str> = out.lines().collect();
+    let shown = "<external>/doc.md";
+    assert_eq!(
+        lines[..4],
+        [
+            "PASS: 1 document, 0 errors, 1 warning, 0 suggestions, 0 notices, 82 words",
+            "31% of the warning budget",
+            &format!("{shown}: PASS, 0 errors, 1 warning, 0 suggestions, 0 notices, 82 words"),
+            &format!("{shown}: 31% of the warning budget"),
+        ],
+        "{out}"
+    );
 }

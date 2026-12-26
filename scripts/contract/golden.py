@@ -28,6 +28,7 @@ The run's exit status and summary are compared apart from the document gates. A 
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
 import json
 import os
@@ -1183,8 +1184,9 @@ def compare(
 CORE_CATEGORIES = ROOT / "crates" / "slopvac-plugin-loader" / "core" / "categories"
 
 
+@functools.cache
 def metric_rule_ids() -> frozenset[str]:
-    """The qualified ids of the core metric rules."""
+    """The qualified ids of the core metric rules, read once per process."""
     ids = set()
     for path in sorted(CORE_CATEGORIES.glob("*.json")):
         category = json.loads(path.read_text(encoding="utf-8"))
@@ -1194,22 +1196,35 @@ def metric_rule_ids() -> frozenset[str]:
     return frozenset(ids)
 
 
-def without_metric_positions(result: dict) -> dict:
-    """``result`` with the position of every metric finding reduced to its line.
+# The position fields of a finding. Every other field, such as the rule, message and
+# severity, stays in the comparison.
+METRIC_POSITION_FIELDS = {
+    "line": 0,
+    "column": 0,
+    "end_line": None,
+    "end_column": None,
+    "span": None,
+    "matched_text": "",
+}
 
-    2.x reports a metric finding as a point on the line of its sentence, and 3.x reports the
-    span of the sentence, paragraph or noun stack it measured (slopvac-8l4.24.54), so the
-    two cannot agree on column, end, span or matched text.
+
+def without_metric_positions(result: dict) -> dict:
+    """``result`` with every position field of each metric finding left out.
+
+    2.x reports a metric finding as a point on the line where its sentence starts, and 3.x
+    reports the span of the sentence, paragraph or noun stack it measured
+    (slopvac-8l4.24.54). A noun stack on the second line of a sentence starts on that line,
+    so the two cannot agree on line, column, end, span or matched text. Lexical findings
+    keep all their fields.
     """
     result = json.loads(json.dumps(result))
     metrics = metric_rule_ids()
     findings = result["document"]["findings"]
     for f in findings:
         if f["rule_id"] in metrics:
-            f.update(
-                column=1, end_line=None, end_column=None, span=None, matched_text=""
-            )
-    findings.sort(key=_sort_key)
+            f.update(METRIC_POSITION_FIELDS)
+    # The full finding breaks ties, so equal metric findings sort the same on both sides.
+    findings.sort(key=lambda f: (_sort_key(f), json.dumps(f, sort_keys=True)))
     return result
 
 

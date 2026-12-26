@@ -425,6 +425,7 @@ not (
   )) |
   (binary_id(slopvac::it) & test(=lint_category_weights::disabling_a_category_gives_it_no_share_of_the_score::case_2_qualified)) |
   (binary_id(slopvac::it) & test(=lint_diff_scope::an_unchanged_oversized_file_is_left_out_before_it_is_read)) |
+  (binary_id(slopvac::it) & test(/^lint_diff_scope::a_metric_finding_is_kept_when_a_changed_line_meets_its_span::/)) |
   (binary_id(slopvac::it) & (
     test(=lint_engine::a_genre_tolerance_survives_a_severity_shift) |
     test(=lint_engine::the_legacy_profile_style_applies_only_when_the_config_lists_it)
@@ -1123,6 +1124,7 @@ not
   )) |
   (binary_id(slopvac::it) & test(=lint_category_weights::disabling_a_category_gives_it_no_share_of_the_score::case_2_qualified)) |
   (binary_id(slopvac::it) & test(=lint_diff_scope::an_unchanged_oversized_file_is_left_out_before_it_is_read)) |
+  (binary_id(slopvac::it) & test(/^lint_diff_scope::a_metric_finding_is_kept_when_a_changed_line_meets_its_span::/)) |
   (binary_id(slopvac::it) & (
     test(=lint_engine::a_genre_tolerance_survives_a_severity_shift) |
     test(=lint_engine::the_legacy_profile_style_applies_only_when_the_config_lists_it)
@@ -1613,6 +1615,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
   )) |
   (binary_id(slopvac::it) & test(=lint_category_weights::disabling_a_category_gives_it_no_share_of_the_score::case_2_qualified)) |
   (binary_id(slopvac::it) & test(=lint_diff_scope::an_unchanged_oversized_file_is_left_out_before_it_is_read)) |
+  (binary_id(slopvac::it) & test(/^lint_diff_scope::a_metric_finding_is_kept_when_a_changed_line_meets_its_span::/)) |
   (binary_id(slopvac::it) & (
     test(=lint_engine::a_genre_tolerance_survives_a_severity_shift) |
     test(=lint_engine::the_legacy_profile_style_applies_only_when_the_config_lists_it)

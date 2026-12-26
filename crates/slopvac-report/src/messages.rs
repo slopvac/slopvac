@@ -231,6 +231,20 @@ pub(crate) enum Line {
         score: String,
         density: String,
     },
+    /// The second line of a document's lead in the text format when a warning budget
+    /// applies: the density as a whole percent of `max_total_per_100_words`.
+    #[code("report-text-document-budget")]
+    #[text("{path}: {percent}% of the warning budget")]
+    TextDocumentBudget {
+        #[display_path]
+        path: String,
+        percent: u64,
+    },
+    /// The second line of the run's lead in the text format when one warning budget applies
+    /// to every document: the run density as a whole percent of `max_total_per_100_words`.
+    #[code("report-text-budget")]
+    #[text("{percent}% of the warning budget")]
+    TextBudget { percent: u64 },
     /// A reason the gate failed, in the text format.
     #[code("report-text-reason")]
     #[text("{path}: {reason}")]
