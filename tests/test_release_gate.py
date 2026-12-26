@@ -1861,3 +1861,42 @@ def test_run_gate_adds_the_nightly_item_only_when_asked(evidence, tmp_path):
     assert by_id(results)["nightly-green"].status == "pass"
     plain = gate.run_gate({}, runner, evidence, commands_only=True)
     assert "nightly-green" not in by_id(plain)
+
+
+def fake_latest(reply, code: int = 0):
+    """A `gh api` stand-in that answers only `releases/latest` of o/r."""
+
+    def runner(argv):
+        assert argv == ["gh", "api", "repos/o/r/releases/latest"], argv
+        return subprocess.CompletedProcess(argv, code, json.dumps(reply), "boom")
+
+    return runner
+
+
+@pytest.mark.parametrize(
+    ("reply", "code", "status"),
+    [
+        ({"tag_name": "v2.18.1", "draft": False, "prerelease": False}, 0, "pass"),
+        ({"tag_name": "slopvac-plugin-v0.2.1", "draft": False, "prerelease": False}, 0, "fail"),
+        ({"tag_name": "plugin-terms-v0.1.1", "draft": False, "prerelease": False}, 0, "fail"),
+        ({"tag_name": "rc/v3.0.0-rc.12", "draft": False, "prerelease": True}, 0, "fail"),
+        ({"tag_name": "v3.0.0", "draft": False, "prerelease": True}, 0, "fail"),
+        ({"tag_name": "v2.18.1"}, 1, "incomplete"),
+        ({"name": "no tag"}, 0, "incomplete"),
+        (["not", "an", "object"], 0, "incomplete"),
+    ],
+    ids=["stable", "sdk", "plugin", "candidate", "marked-prerelease", "gh-failed", "no-tag", "list"],
+)
+def test_the_latest_release_item_passes_only_a_stable_app_release(
+    evidence, reply, code, status
+):
+    results = gate.run_gate(
+        {}, fake_latest(reply, code), evidence, commands_only=True, release_repo="o/r"
+    )
+    assert by_id(results)["latest-release"].status == status
+
+
+def test_run_gate_adds_the_latest_release_item_only_when_asked(evidence):
+    runner = fake_latest({"tag_name": "slopvac-plugin-v0.2.1"})
+    plain = gate.run_gate({}, runner, evidence, commands_only=True)
+    assert "latest-release" not in by_id(plain)

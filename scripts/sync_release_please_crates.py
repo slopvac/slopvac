@@ -129,6 +129,9 @@ def plugin_package(
             "changelog-path": "CHANGELOG.md",
             "draft": True,
             "force-tag-creation": True,
+            # A plugin release must never become GitHub's latest release: `releases/latest`
+            # must stay an app release vX.Y.Z (slopvac-8l4.13.177).
+            "make-latest": False,
             "pull-request-title-pattern": "chore: release${component} ${version}",
             "extra-files": [
                 {"type": "toml", "path": PLUGIN_MANIFEST, "jsonpath": "$.version"}

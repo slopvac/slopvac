@@ -14,6 +14,7 @@ use slopvac_update::verify::{
 };
 
 const LATEST: &str = "https://api.github.com/repos/slopvac/slopvac/releases/latest";
+const RELEASES: &str = "https://api.github.com/repos/slopvac/slopvac/releases?per_page=100";
 const BASE: &str = "https://example.test/dl";
 /// The variable that locates the per-user config directory (receipts) on this platform.
 const CONFIG_HOME_VAR: &str = if cfg!(windows) {
@@ -506,7 +507,7 @@ fn tm32_bad_signature_leaves_binary_and_its_directory_untouched(#[case] build: B
 }
 
 #[test]
-fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
+fn a_validly_signed_next_minor_candidate_as_latest_is_skipped_before_any_download() {
     const LINUX: &str = "x86_64-unknown-linux-gnu";
     let name = format!("slopvac-{LINUX}.tar.gz");
     let archive_bytes = include_bytes!("fixtures/slopvac-x86_64-unknown-linux-gnu.tar.gz");
@@ -526,6 +527,13 @@ fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
     let srv = Arc::new(Server {
         files: HashMap::from([
             (LATEST.to_owned(), br#"{"tag_name":"v3.2.0-rc.1"}"#.to_vec()),
+            // Not marked as a prerelease, so only its version keeps it out.
+            (
+                RELEASES.to_owned(),
+                br#"[{"tag_name":"v3.2.0-rc.1","draft":false,"prerelease":false},
+                     {"tag_name":"v3.0.0","draft":false,"prerelease":false}]"#
+                    .to_vec(),
+            ),
             (format!("{url}.minisig"), rc_sig.to_vec()),
             (url, archive_bytes.to_vec()),
         ]),
@@ -534,12 +542,11 @@ fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
     let fx = installed();
     let mut rt = runtime(&fx, Arc::clone(&srv), Box::new(verifier));
     rt.target = Some(LINUX);
-    let err = update(&rt).unwrap_err();
-    assert_eq!(err.code, "update-prerelease-refused");
+    assert_eq!(update(&rt).unwrap(), "slopvac 3.0.0 is up to date.\n");
     assert_eq!(
         srv.hits.load(Ordering::SeqCst),
-        1,
-        "only the version lookup"
+        2,
+        "only the version lookup and the release list"
     );
     assert_eq!(content(&fx.exe), b"old binary");
 }

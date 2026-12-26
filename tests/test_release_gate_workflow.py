@@ -590,7 +590,9 @@ GATE_COMMAND = [
 # The one accepted form of the step: the command-only argv, plus `--tag` and the tag as
 # one argument when GATE_TAG is set. A pull request run has no tag, so the expansion
 # adds nothing there.
-GATE_RUN = shlex.join(GATE_COMMAND) + ' ${GATE_TAG:+--tag "$GATE_TAG" --nightly-repo "$GATE_REPO"}'
+GATE_RUN = shlex.join(GATE_COMMAND) + (
+    ' ${GATE_TAG:+--tag "$GATE_TAG" --nightly-repo "$GATE_REPO" --release-repo "$GATE_REPO"}'
+)
 GATE_STEP_ENV = {
     "GATE_TAG": "${{ inputs.tag }}",
     "GH_TOKEN": "${{ github.token }}",
@@ -741,6 +743,8 @@ def test_the_gate_step_passes_the_tag_input_as_one_argument(docs, tag):
         "--tag",
         tag,
         "--nightly-repo",
+        "owner/repo",
+        "--release-repo",
         "owner/repo",
     ]
 

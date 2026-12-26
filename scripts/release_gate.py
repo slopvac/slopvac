@@ -18,6 +18,10 @@ on main must have succeeded, or each of its failed jobs needs an entry in
 `nightly-waivers.toml` that names that run, a bead and a reason. An unreadable status is
 incomplete (exit 2).
 
+`--release-repo OWNER/NAME` adds the latest release check: GitHub's `releases/latest` of the
+repository must be a published stable app release, `vX.Y.Z`, not a plugin, SDK or candidate
+release (scripts/release/latest_release.py). An unreadable reply is incomplete (exit 2).
+
 `--candidate` names the `rc/vX.Y.Z-rc.N` tag of the final candidate. The
 `release-validation` approval passes only when its recorded `candidate` SHA is that
 tag's commit and the checkout's `HEAD`. Without it the item is incomplete.
@@ -44,6 +48,8 @@ from urllib.parse import urlparse
 
 # The tag forms come from the release workflows' own parser, so the two cannot drift.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "release"))
+import latest_release
 from release_provenance import tag_kind
 
 PASS, FAIL, INCOMPLETE = "pass", "fail", "incomplete"
@@ -769,6 +775,19 @@ def check_nightly(runner: Runner, repo: str, waivers: Path) -> Result:
     )
 
 
+_LATEST_ID = "latest-release"
+_LATEST_TITLE = "GitHub's latest release is a stable app release (vX.Y.Z)"
+
+
+def check_latest_release(runner: Runner, repo: str) -> Result:
+    """Pass when `releases/latest` of `repo` is a published, non-prerelease `vX.Y.Z`."""
+    release = _gh_json(runner, f"repos/{repo}/releases/latest")
+    bad = latest_release.problem(release)
+    if bad:
+        return Result(_LATEST_ID, _LATEST_TITLE, FAIL, bad)
+    return Result(_LATEST_ID, _LATEST_TITLE, PASS, f"latest release: {release['tag_name']}")
+
+
 def _guard(result_id: str, title: str, fn: Callable[[], Result]) -> Result:
     try:
         return fn()
@@ -801,6 +820,7 @@ def run_gate(
     candidate: str | None = None,
     nightly_repo: str | None = None,
     waivers: Path = _WAIVERS,
+    release_repo: str | None = None,
 ) -> list[Result]:
     """Run every item, or with `commands_only` just the pinned commands.
 
@@ -819,6 +839,11 @@ def run_gate(
                 _NIGHTLY_TITLE,
                 lambda: check_nightly(runner, repo, waivers),
             )
+        )
+    if release_repo:
+        owner = release_repo
+        checked.append(
+            _guard(_LATEST_ID, _LATEST_TITLE, lambda: check_latest_release(runner, owner))
         )
     if commands_only:
         return [*checked, *_command_results(config, runner, kind)]
@@ -895,6 +920,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "scripts/nightly-waivers.toml; fails closed when the status cannot be read",
     )
     parser.add_argument("--waivers", type=Path, default=_WAIVERS)
+    parser.add_argument(
+        "--release-repo",
+        metavar="OWNER/NAME",
+        help="also require GitHub's latest release of the repository to be a stable "
+        "vX.Y.Z app release; fails closed when it cannot be read",
+    )
     args = parser.parse_args(argv)
     config = load_toml(args.config)
     with mock.patch.dict(os.environ):
@@ -916,6 +947,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             candidate=args.candidate,
             nightly_repo=args.nightly_repo,
             waivers=args.waivers,
+            release_repo=args.release_repo,
         )
     if args.json:
         print(json.dumps([asdict(r) for r in results], indent=2))
