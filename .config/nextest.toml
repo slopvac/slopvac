@@ -416,6 +416,7 @@ not (
     test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
     test(/^per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::/)
   )) |
+  (binary_id(slopvac::it) & test(=per_file_plugins::review_takes_the_provider_and_offline_mode_of_the_revised_files_config)) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
     test(=lint_settings_layers::front_matter_category_and_rule_levels_reach_lint) |
@@ -1082,6 +1083,7 @@ not
     test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
     test(/^per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::/)
   )) |
+  (binary_id(slopvac::it) & test(=per_file_plugins::review_takes_the_provider_and_offline_mode_of_the_revised_files_config)) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
     test(=lint_settings_layers::front_matter_category_and_rule_levels_reach_lint) |
@@ -1540,6 +1542,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=per_file_plugins_hooks::a_named_link_out_of_a_mapping_config_is_skipped_by_its_target) |
     test(/^per_file_plugins_hooks::a_skipped_named_link_takes_part_under_the_config_of_its_target::/)
   )) |
+  (binary_id(slopvac::it) & test(=per_file_plugins::review_takes_the_provider_and_offline_mode_of_the_revised_files_config)) |
   (binary_id(slopvac::it) & test(=lint_match_limit::a_rule_that_hits_the_match_limit_exits_2_and_names_the_rule_but_no_document_text)) |
   (binary_id(slopvac::it) & (
     test(=lint_settings_layers::front_matter_category_and_rule_levels_reach_lint) |
