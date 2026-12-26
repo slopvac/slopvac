@@ -43,9 +43,11 @@
 //! one run of comment text in the current source (an insertion strictly inside), so it never
 //! touches code, a string, a comment delimiter, the decoration of a block comment or a
 //! `<!-- ... -->` directive, and a finding from an older version of the file cannot rewrite
-//! code that was a comment. It writes no line break and adds or removes no `/*` or `*/`. It
-//! touches no comment text a tool reads: a Go directive, a comment before the last `"C"` of
-//! Go code, and a code line of a doc comment.
+//! code that was a comment. It writes some text but no line break, `/*` or `*/`, and makes
+//! or removes no `/*` or `*/` with its neighbours; it does not start at a comment's first
+//! character or sit beside a quote. It touches no comment text a tool reads: a Go directive,
+//! an example output group, a generated-file marker, a comment before the last `"C"` of Go
+//! code, and a code line of a doc comment.
 //!
 //! The fixed file is read again by a `Verifier`: a fix is kept only when the file reads
 //! cleanly, every comment keeps its kinds and decoration at its moved place, the code bytes
@@ -760,8 +762,9 @@ fn comment_fix_allowed(
 }
 
 /// Whether `edit` may apply in a source file: it lies inside the comment text `bounds` give,
-/// writes some text, does not start at the text of a comment, writes no line break, keeps the
-/// block comment delimiters as they were, has no quote character right beside it
+/// writes some text, does not start at the text of a comment, writes no line break, writes no
+/// `/*` or `*/` and makes or removes none with the character on each side
+/// ([`keeps_delimiters`]), has no quote character right beside it
 /// ([`beside_a_quote`]), and writes over no `or newer` or `or older`
 /// ([`rewrites_a_disjunction`]). A deletion, or an edit from the first character of a
 /// comment, can move the bytes the reader takes for decoration, so neither is taken.
@@ -771,6 +774,8 @@ fn comment_edit_allowed(source: &str, edit: &Edit, bounds: &CommentBounds) -> bo
         && bounds.firsts.binary_search(&edit.span.start()).is_err()
         && !bounds.held.overlaps(edit.span)
         && !edit.text.contains(['\n', '\r'])
+        && !edit.text.contains("/*")
+        && !edit.text.contains("*/")
         && keeps_delimiters(source, edit)
         && !beside_a_quote(source, edit.span)
         && !rewrites_a_disjunction(
@@ -1515,6 +1520,7 @@ mod tests {
             ("// a \"newer version\" b", false),
             ("// a `newer version` b", false),
             ("// a newer version' b", false),
+            ("// a 'newer version b", false),
             ("// a newer version b", true),
         ] {
             let source = format!("package p\n\n{comment}\nfunc F() {{}}\n");
@@ -1525,6 +1531,30 @@ mod tests {
             assert_eq!(findings[0].fix().is_some(), offered, "{comment}");
             let input = crate::Input::comments("f.go", &source, Language::Go);
             let report = report_of(&engine, &input, vec![planted(start, end, "later version")?])?;
+            assert_eq!(report.applied, usize::from(offered), "{comment}");
+        }
+        Ok(())
+    }
+
+    /// An edit that writes `/*` or `*/` is neither offered nor applied in a comment, even when
+    /// it writes over the same delimiter and so keeps their count; the same edit with no
+    /// delimiter is.
+    #[test]
+    fn a_comment_edit_writes_no_block_comment_delimiter() -> TestResult {
+        let engine = swap_engine()?;
+        for (comment, from, to, offered) in [
+            ("// a /* old b", "/* old", "/* revised", false),
+            ("// a old */ b", "old */", "revised */", false),
+            ("// a old b", "old", "revised", true),
+        ] {
+            let source = format!("package p\n\n{comment}\nfunc F() {{}}\n");
+            let start = source.find(from).ok_or("the source holds the text")?;
+            let end = start + from.len();
+            let mut findings = vec![planted(start, end, to)?];
+            withhold_comment_fixes_with(&source, Language::Go, &mut findings, &[])?;
+            assert_eq!(findings[0].fix().is_some(), offered, "{comment}");
+            let input = crate::Input::comments("f.go", &source, Language::Go);
+            let report = report_of(&engine, &input, vec![planted(start, end, to)?])?;
             assert_eq!(report.applied, usize::from(offered), "{comment}");
         }
         Ok(())

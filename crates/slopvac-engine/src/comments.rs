@@ -184,7 +184,8 @@ pub(crate) fn shapes(source: &str, language: Language) -> Result<Vec<Shape>, Eng
 /// The comment text of `source` that a fix must leave alone because a tool reads it, as
 /// source ranges, from `shapes`, the comments of `source` ([`shapes`]):
 ///
-/// - in Go, a comment with a line that is a toolchain directive ([`go_directive`]);
+/// - in Go, a comment with a line that is a toolchain directive ([`go_directive`]) or a
+///   generated-file marker ([`generated_marker`]);
 /// - in Go, every comment of a comment group with an example output line ([`output_line`]):
 ///   `go test` compares the output of an `Example` function with the text of its last
 ///   comment group when that group starts with `Output:` or `Unordered output:`, so each line
@@ -221,7 +222,7 @@ pub(crate) fn held(
         let preamble = preamble_end.is_some_and(|end| shape.span.start < end);
         if preamble
             || output.get(at).copied().unwrap_or(false)
-            || (go && text.lines().any(go_directive))
+            || (go && text.lines().any(|l| go_directive(l) || generated_marker(l)))
         {
             held.push(model_span(shape.span.start, shape.span.end)?);
             continue;
@@ -336,6 +337,31 @@ fn tool_line(line: &str) -> bool {
     go_directive(line) || output_line(line)
 }
 
+/// The start of a Go generated-file marker, as `go/ast` reads it.
+const GENERATED: &str = "// Code generated ";
+
+/// Whether a line of a Go comment is a generated-file marker, as `ast.IsGenerated` reads one:
+/// the line, with its carriage returns removed as the Go scanner removes them, matches
+/// `^// Code generated .* DO NOT EDIT\.$`. The blanks before the marker are passed over, so a
+/// `//` comment that is not the first on its line is read too. `go fix` and `gopls` leave a
+/// file with the marker alone, so a fix must neither change one nor make one.
+pub(crate) fn generated_marker(line: &str) -> bool {
+    let line: String = line
+        .trim_start_matches([' ', '\t'])
+        .chars()
+        .filter(|c| *c != '\r')
+        .collect();
+    line.strip_prefix(GENERATED)
+        .is_some_and(|rest| rest.ends_with(" DO NOT EDIT."))
+}
+
+/// Whether the head of a Go comment line, past its blanks, starts as a generated-file marker
+/// ([`generated_marker`]) does. A fix anywhere on such a line could write the end of a marker,
+/// so no fix edits it.
+fn generated_head(head: &str) -> bool {
+    head.trim_start_matches([' ', '\t']).starts_with(GENERATED)
+}
+
 /// How many bytes of a comment line [`tool_line`] may read: past the blanks, the comment
 /// marker, a `*`, a `+` and two words, and 24 bytes more. A byte past it cannot change what
 /// [`tool_line`] says of the line.
@@ -409,7 +435,9 @@ impl Heads {
     }
 
     /// Whether `edits`, the edits of one fix applied on their own, make a line of a Go comment
-    /// that a tool reads ([`tool_line`]) where there was none. An edit past the head of its line
+    /// that a tool reads ([`tool_line`]) where there was none, or edit a line that starts as a
+    /// generated-file marker does ([`generated_head`]) before or after them. An edit past the
+    /// head of its line
     /// ([`head_reach`]) cannot, so only a line with an edit near its head is read, and only its
     /// first [`HEAD_WINDOW`] bytes before and after the edits: the check of one fix costs a
     /// bounded read, however long the line. A line whose head runs past the window, a first
@@ -436,11 +464,17 @@ impl Heads {
             let Some(reach) = known_reach(old, cut) else {
                 return true;
             };
+            if generated_head(old) {
+                return true;
+            }
             if line_edits.iter().all(|e| e.span.start() >= head + reach) {
                 continue;
             }
             let (new, cut) = edited_head(source, head..end, line_edits);
-            if known_reach(&new, cut).is_none() || (tool_line(&new) && !tool_line(old)) {
+            if known_reach(&new, cut).is_none()
+                || generated_head(&new)
+                || (tool_line(&new) && !tool_line(old))
+            {
                 return true;
             }
         }
@@ -611,7 +645,7 @@ pub(crate) fn directive_lines(
         .iter()
         .filter_map(|s| source.get(s.span.clone()))
         .flat_map(str::lines)
-        .filter(|l| tool_line(l))
+        .filter(|l| tool_line(l) || generated_marker(l))
         .map(str::to_owned)
         .collect())
 }
