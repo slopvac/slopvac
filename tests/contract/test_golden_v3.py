@@ -191,11 +191,13 @@ def small_suite(monkeypatch):
     assert [e["id"] for e in inputs] == list(SMALL_SUITE)
     groups = {golden.group_key(e) for e in inputs}
     assert len(groups) == len(inputs)
-    full_runs = golden.expected_runs
+    full_runs = golden.expected_runs_with
     monkeypatch.setattr(golden, "load_inputs", lambda: inputs)
+    # `check` reads `expected_runs_with` directly and `expected_runs` calls it, so narrowing
+    # it narrows both.
     monkeypatch.setattr(
         golden,
-        "expected_runs",
+        "expected_runs_with",
         lambda *a, **k: {g: r for g, r in full_runs(*a, **k).items() if g in groups},
     )
     return inputs
