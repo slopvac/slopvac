@@ -1065,8 +1065,6 @@ pub(crate) struct SelectedInput {
     pub(crate) text: String,
     /// The engine kind `lint` gives the file.
     pub(crate) kind: Kind,
-    /// The file, canonical.
-    pub(crate) path: Option<PathBuf>,
     /// The path discovery found the file by, before it resolves: for a named link, the link.
     pub(crate) operand: Option<PathBuf>,
     /// Whether `lint` reads the input through a reader of its own: a binary container's
@@ -1088,6 +1086,9 @@ pub(crate) struct SelectedInputs {
     pub(crate) sets: PluginSets,
     /// The network policy `lint` takes from the configs of the same inputs.
     pub(crate) network: Option<crate::preflight::Network>,
+    /// The directories no RST interpreter is taken from in the run, as `lint` computes them:
+    /// [`project_roots`], which also covers each named directory.
+    pub(crate) roots: Vec<PathBuf>,
 }
 
 /// The inputs of `request` through the same [`prepare`] that `lint` runs: one discovery of
@@ -1096,6 +1097,7 @@ pub(crate) struct SelectedInputs {
 pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, CliError> {
     let mut run = Run::default();
     let (sets, items) = prepare(request, &mut run, Purpose::Match)?;
+    let roots = project_roots(request, &items);
     Ok(SelectedInputs {
         inputs: items
             .into_iter()
@@ -1103,7 +1105,6 @@ pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, Cli
                 shown: item.shown,
                 text: item.text,
                 kind: item.kind,
-                path: item.path,
                 operand: item.operand,
                 read_by_extractor: item.container.is_some() || item.extracted.is_some(),
                 config: item.config,
@@ -1113,6 +1114,7 @@ pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, Cli
         notices: run.notices,
         sets,
         network: run.network,
+        roots,
     })
 }
 
