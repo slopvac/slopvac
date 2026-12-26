@@ -14,7 +14,7 @@ use std::borrow::Cow;
 use std::marker::PhantomData;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use slopvac_model::{
     ContextTag, KEBAB, OriginKind, SLUG, SchemaVersion, absent_not_null as absent,
 };
@@ -737,7 +737,7 @@ impl JsonSchema for BinaryEntry {
         let budget = generator.subschema_for::<BinaryBudget>();
         let reason = generator.subschema_for::<BinaryDeclineReason>();
         let code = |name: &str| {
-            json!({
+            Value::from(json_schema!({
                 "properties": {"error": {
                     "properties": {"data": {
                         "properties": {"slopvac_code": {"const": name}},
@@ -746,14 +746,20 @@ impl JsonSchema for BinaryEntry {
                     "required": ["data"]
                 }},
                 "required": ["error"]
-            })
+            }))
         };
-        let outcome = |condition: Value| json!({"properties": {"outcome": condition}, "required": ["outcome"]});
+        let outcome = |condition: Value| {
+            Value::from(
+                json_schema!({"properties": {"outcome": condition}, "required": ["outcome"]}),
+            )
+        };
         let detail = |members: Value, required: &[&str]| {
-            json!({"properties": {"error": {"properties": {"data": {
-                "properties": members,
-                "required": required
-            }}}}})
+            Value::from(
+                json_schema!({"properties": {"error": {"properties": {"data": {
+                    "properties": members,
+                    "required": required
+                }}}}}),
+            )
         };
         json_schema!({"allOf": [base, {
             "type": "object",
@@ -775,30 +781,30 @@ impl JsonSchema for BinaryEntry {
             ],
             "allOf": [
                 {
-                    "if": outcome(json!({"const": "extracted"})),
+                    "if": outcome(Value::from(json_schema!({"const": "extracted"}))),
                     "then": {"properties": {"segments": {"minItems": 1}}, "required": ["segments"]}
                 },
                 {
-                    "if": outcome(json!({"enum": ["empty", "no-source"]})),
+                    "if": outcome(Value::from(json_schema!({"enum": ["empty", "no-source"]}))),
                     "then": {"properties": {"segments": {"maxItems": 0}}}
                 },
                 {
-                    "if": outcome(json!({"const": "no-source"})),
+                    "if": outcome(Value::from(json_schema!({"const": "no-source"}))),
                     "then": {"properties": {"unsupported": {"maxItems": 0}}}
                 },
                 {
                     "if": code(crate::error_codes::EXTRACT_BUDGET),
                     "then": detail(
-                        json!({
+                        Value::from(json_schema!({
                             "budget": budget,
                             "limit": {"type": "integer", "minimum": 0, "maximum": MAX_SAFE}
-                        }),
+                        })),
                         &["budget", "limit"],
                     )
                 },
                 {
                     "if": code(crate::error_codes::BINARY_INPUT_DECLINED),
-                    "then": detail(json!({"reason": reason}), &["reason"])
+                    "then": detail(Value::from(json_schema!({"reason": reason})), &["reason"])
                 },
                 {
                     "properties": {"error": {"properties": {"data": {"properties": {
@@ -931,15 +937,18 @@ impl Method {
         let mut then = Map::new();
         if !properties.is_empty() {
             then.insert("properties".into(), Value::Object(properties));
-            then.insert("required".into(), json!(required));
+            then.insert("required".into(), Value::from(required));
         }
         if self.kind == Kind::Notification {
-            then.insert("not".into(), json!({"required": ["id"]}));
+            then.insert(
+                "not".into(),
+                Value::from(json_schema!({"required": ["id"]})),
+            );
         }
-        json!({
+        Value::from(json_schema!({
             "if": {"properties": {"method": {"const": self.name}}},
             "then": then
-        })
+        }))
     }
 }
 
@@ -1026,27 +1035,31 @@ pub(crate) fn hook_decl(generator: &mut SchemaGenerator) -> Schema {
     let formats = generator.subschema_for::<Batch<BinaryFormat>>();
     // A claim list of section 4.3: at least one value, each once. A reply may leave it out; the
     // manifest must list it, which the manifest schema adds.
-    let claims =
-        |item: Value| json!({"type": "array", "items": item, "minItems": 1, "uniqueItems": true});
-    let slug = json!({"type": "string", "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])"});
-    let suffix = json!({
+    let claims = |item: Value| {
+        Value::from(
+            json_schema!({"type": "array", "items": item, "minItems": 1, "uniqueItems": true}),
+        )
+    };
+    let slug =
+        Value::from(json_schema!({"type": "string", "pattern": "^[a-z][a-z0-9-]*(?![\\s\\S])"}));
+    let suffix = Value::from(json_schema!({
         "type": "string",
         "maxLength": 32,
         "pattern": "^\\.[a-z0-9]+(\\.[a-z0-9]+)*(?![\\s\\S])"
-    });
+    }));
     let when = |kind: &str, key: &str, list: Value| {
-        json!({
+        Value::from(json_schema!({
             "if": {"properties": {"kind": {"const": kind}}, "required": ["kind"]},
             "then": {"properties": {key: list}}
-        })
+        }))
     };
     schema.insert(
         "allOf".into(),
-        json!([
-            {
+        Value::from([
+            Value::from(json_schema!({
                 "if": {"properties": {"kind": {"const": "binary-extractor"}}, "required": ["kind"]},
                 "then": {"properties": {"formats": formats}, "required": ["formats"]}
-            },
+            })),
             when("tagger", "tags", claims(slug.clone())),
             when("extractor", "suffixes", claims(suffix)),
             when("recipe", "harnesses", claims(slug)),

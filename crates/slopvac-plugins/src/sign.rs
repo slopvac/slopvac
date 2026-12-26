@@ -506,6 +506,28 @@ pub fn canonical_json(v: &Value) -> Vec<u8> {
     out
 }
 
+/// Canonical JSON of a value that serialises: [`canonical_json`] of its [`Value`].
+///
+/// Only this crate's typed canonical inputs (the trust hash and the managed environment) call it,
+/// and they hold strings, integers, booleans, options, sequences and derived declarations, which
+/// always serialise. A type that can fail, such as a `SystemTime` before the epoch, must not come
+/// here, so the helper stays private to the crate:
+///
+/// ```compile_fail
+/// let _ = slopvac_plugins::sign::canonical_json_of(&1_u8);
+/// ```
+///
+/// # Panics
+/// When `v` does not serialise, which no caller above can reach.
+#[must_use]
+#[expect(
+    clippy::expect_used,
+    reason = "every caller passes a typed canonical input that always serialises; the helper is crate-private so none can pass a fallible type"
+)]
+pub(crate) fn canonical_json_of<T: Serialize + ?Sized>(v: &T) -> Vec<u8> {
+    canonical_json(&serde_json::to_value(v).expect("the value serialises"))
+}
+
 impl Statement {
     /// The canonical bytes that get signed.
     ///

@@ -29,8 +29,8 @@ jsonschema = { workspace = true }
 proptest = { workspace = true }
 regex = { workspace = true }
 rstest = { workspace = true }
-serde_yaml_ng = "0.10.0"
-toml = "1.2.1"
+serde_yaml_ng.workspace = true
+toml.workspace = true
 
 [[test]]
 name = "it"

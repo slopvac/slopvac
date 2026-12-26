@@ -15,6 +15,10 @@ publish.workspace = true
 close_fds.workspace = true
 rustix = { workspace = true, features = ["fs"] }
 
+# Windows has no stable safe call for a file's hard-link count.
+[target.'cfg(windows)'.dependencies]
+winapi-util.workspace = true
+
 # The plugin launcher as its own program, for this package's tests. The
 # `slopvac` binary runs the same code through `launch::intercept`.
 [[bin]]
@@ -36,10 +40,6 @@ fuzzing = []
 # own standard streams at /dev/null once the plugin holds them.
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, features = ["event", "stdio"] }
-
-# Windows has no stable safe call for a file's hard-link count.
-[target.'cfg(windows)'.dependencies]
-winapi-util = "0.1"
 
 [dependencies]
 base64.workspace = true

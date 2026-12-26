@@ -1,8 +1,8 @@
 use std::num::NonZeroUsize;
 
-use schemars::{JsonSchema, Schema};
+use schemars::{JsonSchema, Schema, json_schema};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::edit::{Edit, EditError, sorted_without_overlap};
@@ -1035,12 +1035,12 @@ pub struct Gate {
     transform = x_extensions,
     extend("allOf" = [
         if_then(
-            &json!({"properties": {"passed": {"const": true}}}),
-            &json!({"properties": {"reasons": {"maxItems": 0}}}),
+            &Value::from(json_schema!({"properties": {"passed": {"const": true}}})),
+            &Value::from(json_schema!({"properties": {"reasons": {"maxItems": 0}}})),
         ),
         if_then(
-            &json!({"properties": {"passed": {"const": false}}}),
-            &json!({"properties": {"reasons": {"minItems": 1}}}),
+            &Value::from(json_schema!({"properties": {"passed": {"const": false}}})),
+            &Value::from(json_schema!({"properties": {"reasons": {"minItems": 1}}})),
         ),
     ])
 )]

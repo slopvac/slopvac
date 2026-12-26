@@ -58,7 +58,7 @@ pub enum ReportError {
     /// The reporting record cannot be read or written, so it was left as it was.
     #[code("report-state-failed")]
     #[message(
-        "the issue reporting record cannot be used: {reason}. It holds your earlier unattended filings, so slopvac keeps it as it was. Do not delete or empty `reporting.json`, because that would reset the limit of three unattended filings in 24 hours. Check that the slopvac state directory is writable, has free space and holds a regular `reporting.json` that you own, repair the file by hand if it is damaged and keep its `unattended` list, then run the command again."
+        "the issue reporting record cannot be used: {reason}. It holds your earlier unattended filings, so slopvac keeps it as it was. Do not delete or empty `reporting.json`, because that would reset the limit of three unattended filings in 24 hours. Check that the slopvac state directory is writable, has free space and holds a regular `reporting.json` that you own, repair the file by hand if it is damaged and keep every timestamp in its `unattended` list, then run the command again. If the list cannot be recovered, file no unattended report until 24 hours have passed since the latest attempt that may have taken a slot, a failed one included. If you do not know when that was, wait 24 hours from when you stop trying."
     )]
     StateFailed {
         /// A fixed phrase that names the problem, never a path.

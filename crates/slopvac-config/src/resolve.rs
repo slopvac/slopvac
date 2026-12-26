@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
-use serde_json::{Map, Value as Json, json};
+use serde_json::{Map, Value as Json};
 use slopvac_model::{ConfigLayer, ConfigSource, Severity};
 
 use crate::level::Level;
@@ -57,21 +57,27 @@ pub fn core_defaults() -> Vec<Setting> {
         .iter()
         .map(|r| core(&["rules", r], Json::String("off".to_owned())));
     vec![
-        core(&["mode"], json!(DEFAULT_MODE)),
-        core(&["exclude"], json!(DEFAULT_EXCLUDE)),
-        core(&["profile", "name"], json!(DEFAULT_PROFILE)),
+        core(&["mode"], Json::from(DEFAULT_MODE)),
+        core(&["exclude"], Json::from(DEFAULT_EXCLUDE)),
+        core(&["profile", "name"], Json::from(DEFAULT_PROFILE)),
         core(
             &["frontmatter", "enabled"],
-            json!(DEFAULT_FRONTMATTER_ENABLED),
+            Json::from(DEFAULT_FRONTMATTER_ENABLED),
         ),
-        core(&["frontmatter", "allow"], json!(DEFAULT_ALLOW)),
-        core(&["guidance", "level"], json!(DEFAULT_GUIDANCE_LEVEL)),
-        core(&["guidance", "write"], json!(DEFAULT_GUIDANCE_WRITE)),
-        core(&["guidance", "review"], json!(DEFAULT_GUIDANCE_REVIEW)),
-        core(&["guidance", "review_depth"], json!(DEFAULT_GUIDANCE_DEPTH)),
-        core(&["guidance", "report"], json!(DEFAULT_GUIDANCE_REPORT)),
-        core(&["network", "offline"], json!(DEFAULT_OFFLINE)),
-        core(&["network", "update_check"], json!(DEFAULT_UPDATE_CHECK)),
+        core(&["frontmatter", "allow"], Json::from(DEFAULT_ALLOW)),
+        core(&["guidance", "level"], Json::from(DEFAULT_GUIDANCE_LEVEL)),
+        core(&["guidance", "write"], Json::from(DEFAULT_GUIDANCE_WRITE)),
+        core(&["guidance", "review"], Json::from(DEFAULT_GUIDANCE_REVIEW)),
+        core(
+            &["guidance", "review_depth"],
+            Json::from(DEFAULT_GUIDANCE_DEPTH),
+        ),
+        core(&["guidance", "report"], Json::from(DEFAULT_GUIDANCE_REPORT)),
+        core(&["network", "offline"], Json::from(DEFAULT_OFFLINE)),
+        core(
+            &["network", "update_check"],
+            Json::from(DEFAULT_UPDATE_CHECK),
+        ),
     ]
     .into_iter()
     .chain(ste_off)
@@ -209,7 +215,7 @@ impl Resolved {
         let clears_budget = matches!(
             setting.path.as_slice(),
             [c, _, f] if c == "categories" && f == "max_per_100_words"
-        ) && setting.value == json!(BUDGET_NONE);
+        ) && setting.value == BUDGET_NONE;
         let value = if clears_budget {
             Json::Null
         } else if setting.path == ["exclude"] && setting.source.layer != ConfigLayer::Core {
@@ -250,7 +256,7 @@ impl Resolved {
 
     fn winner<'a>(path: &[String], history: &'a [Contribution]) -> Option<&'a Contribution> {
         if is_sticky(path)
-            && let Some(on) = history.iter().find(|c| c.value == json!(true))
+            && let Some(on) = history.iter().find(|c| c.value == true)
         {
             return Some(on);
         }
@@ -350,7 +356,7 @@ impl Resolved {
             })
         };
         match (by_rule, by_category) {
-            (Some(r), Some(c)) if r.value != json!(Level::Off.as_str()) && c.scope > r.scope => {
+            (Some(r), Some(c)) if r.value != Level::Off.as_str() && c.scope > r.scope => {
                 Some(floor(as_level(c, LevelFrom::Category)?))
             }
             (Some(r), _) => as_level(r, LevelFrom::Rule),
@@ -409,7 +415,7 @@ impl Resolved {
     /// Whether the run is offline. Once any layer sets it, no layer can unset it.
     #[must_use]
     pub fn is_offline(&self) -> bool {
-        self.get(&["network", "offline"]) == Some(&json!(true))
+        self.get(&["network", "offline"]) == Some(&Json::from(true))
     }
 
     /// The merged settings as a nested JSON object.
@@ -800,11 +806,14 @@ mod tests {
     #[test]
     fn the_core_profile_default_is_a_known_profile() {
         assert!(PROFILES.contains(&DEFAULT_PROFILE));
-        assert_eq!(default_of(&["profile", "name"]), json!(DEFAULT_PROFILE));
+        assert_eq!(
+            default_of(&["profile", "name"]),
+            Json::from(DEFAULT_PROFILE)
+        );
     }
 
     #[test]
     fn the_core_exclude_default_is_the_shared_list() {
-        assert_eq!(default_of(&["exclude"]), json!(DEFAULT_EXCLUDE));
+        assert_eq!(default_of(&["exclude"]), Json::from(DEFAULT_EXCLUDE));
     }
 }

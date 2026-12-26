@@ -11,8 +11,8 @@
 
 use schemars::generate::Contract;
 use schemars::transform::RecursiveTransform;
-use schemars::{JsonSchema, Schema, SchemaGenerator};
-use serde_json::{Value, json};
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
+use serde_json::Value;
 use slopvac_model::{SchemaVersion, absent_not_null, schema_settings, x_extensions};
 
 use crate::blocklist::{NON_BLANK_PATTERN, pos_names};
@@ -113,13 +113,13 @@ fn closed_term(schema: &mut Schema) {
     x_extensions(schema);
     schema.insert(
         "not".into(),
-        json!({
+        Value::from(json_schema!({
             "required": ["ignore_case", "case_sensitive"],
             "properties": {
                 "ignore_case": {"const": true},
                 "case_sensitive": {"const": true},
             },
-        }),
+        })),
     );
 }
 

@@ -10,7 +10,7 @@
 use schemars::generate::Contract;
 use schemars::transform::{RecursiveTransform, Transform};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
-use serde_json::{Value, json};
+use serde_json::Value;
 use slopvac_model::{
     ExternalPluginId, NonEmptyString, PackId, SchemaVersion, absent_not_null, schema_settings,
     x_extensions,
@@ -57,9 +57,15 @@ pub fn config_schema() -> Value {
 /// settings plus the members the type declares: `unevaluatedProperties` states that.
 fn over_settings(schema: &mut Schema) {
     schema.remove("additionalProperties");
-    schema.insert("allOf".into(), json!([{"$ref": "#/$defs/Settings"}]));
-    schema.insert("patternProperties".into(), json!({"^x-": {}}));
-    schema.insert("unevaluatedProperties".into(), json!(false));
+    schema.insert(
+        "allOf".into(),
+        Value::from([Value::from(json_schema!({"$ref": "#/$defs/Settings"}))]),
+    );
+    schema.insert(
+        "patternProperties".into(),
+        Value::from(json_schema!({"^x-": {}})),
+    );
+    schema.insert("unevaluatedProperties".into(), Value::from(false));
 }
 
 /// As [`over_settings`] for a block that the schema does not declare as an object itself.
@@ -96,7 +102,7 @@ fn scalar_or_table(schema: &mut Schema) {
             scalar = alternative;
         }
     }
-    schema.insert("if".into(), json!({"type": "object"}));
+    schema.insert("if".into(), Value::from(json_schema!({"type": "object"})));
     schema.insert("then".into(), table);
     schema.insert("else".into(), scalar);
 }
@@ -869,6 +875,7 @@ pub fn style_schema() -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn the_published_index_extra_description_names_the_limit_constant() {

@@ -41,8 +41,8 @@ anstream.workspace = true
 cap-std.workspace = true
 caseless.workspace = true
 clap.workspace = true
-clap_complete = "4"
-clap_mangen = "0.3.3"
+clap_complete.workspace = true
+clap_mangen.workspace = true
 # Optional: the `codspeed` feature only, for the benchmark.
 codspeed-divan-compat = { workspace = true, optional = true }
 crossbeam-channel.workspace = true
@@ -79,15 +79,12 @@ slopvac-update.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
 toml.workspace = true
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", default-features = false, features = [
-  "ansi",
-  "fmt",
-] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
 url.workspace = true
 
 [dev-dependencies]
-assert_cmd = "2.2.2"
+assert_cmd.workspace = true
 # The binary-routing tests checksum the PNG chunks they build.
 crc32fast.workspace = true
 # The plugin-host benchmark.
@@ -96,7 +93,7 @@ flate2.workspace = true
 insta.workspace = true
 jsonschema.workspace = true
 minisign.workspace = true
-predicates = "3.1.4"
+predicates.workspace = true
 proptest.workspace = true
 # Reads the block structure of policies.md section 3.5 in the shared `doc_blocks` scanner.
 pulldown-cmark.workspace = true

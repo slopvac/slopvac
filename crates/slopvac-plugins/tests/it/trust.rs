@@ -30,8 +30,8 @@ use slopvac_plugins::protocol::{FeatureSet, HookDecl};
 use slopvac_plugins::sign::{PinScope, PublicKey};
 use slopvac_plugins::trust::{
     DeclSummary, FileCause, Revocation, TrustEnv, TrustError, TrustGate, TrustInputs, TrustKey,
-    TrustRecord, TrustState, TrustStore, VerifiedPlugin, is_forbidden_env_name, parse_trust_env,
-    trust_hash,
+    TrustRecord, TrustState, TrustStore, VerifiedPlugin, data_trust_hash, is_forbidden_env_name,
+    parse_trust_env, trust_hash,
 };
 use slopvac_plugins::{PluginDeclaration, PluginError, PluginSpec, SpawnGate};
 
@@ -1200,6 +1200,69 @@ fn the_trust_hash_matches_an_independently_derived_vector() {
         trust_hash(&bare, &TrustKey::from_bytes([9; 32])).as_str(),
         expected,
         "a plugin with no environment hashes the same under any key"
+    );
+}
+
+/// The exact canonical input of a code plugin's trust hash with every optional `null`, printed by
+/// the `json!` code that built it before the input became typed (slopvac-8l4.21.47). CI users pin
+/// these hashes in `SLOPVAC_TRUST`, so never edit it to match a new output.
+const TRUST_INPUT_NULLS: &str = r#"{"args":[],"declaration":{"features":{"optional":[],"required":[]},"hooks":[{"id":"main","kind":"tagger"},{"id":"main","kind":"fixer"}],"network":true},"env":[],"environment":null,"interpreter":null,"key":null,"location":"/data/slopvac/trees/tree-11","manifest":null,"name":"p","path":"/usr/bin:/bin","program":"external:/usr/bin/python3","tree":"sha256:1111111111111111111111111111111111111111111111111111111111111111","v":3}"#;
+
+/// The same with every optional populated and two environment variables.
+const TRUST_INPUT_POPULATED: &str = r#"{"args":["--fast","x"],"declaration":{"features":{"optional":[],"required":[]},"hooks":[{"id":"main","kind":"tagger"},{"id":"main","kind":"fixer"}],"network":true},"env":[["ALPHA","5a159803d46f6793fa33a49e7f397f0e4187668b0d85a7aeeec6b608b05a63b4"],["ZED","b35c27f771358ef1cb854dc2c3a39644411214580ba893ca31f9413a28c8af98"]],"environment":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","interpreter":"{\"files\":[]}","key":"fp","location":"/data/slopvac/trees/tree-11","manifest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","name":"p","path":"/usr/bin:/bin","program":"external:/usr/bin/python3","tree":"sha256:1111111111111111111111111111111111111111111111111111111111111111","v":3}"#;
+
+/// The exact canonical input of a data plugin's trust hash, printed the same way.
+const DATA_TRUST_INPUT: &str = r#"{"kind":"data","name":"p","tree":"sha256:1111111111111111111111111111111111111111111111111111111111111111","v":3}"#;
+
+#[test]
+fn the_trust_hash_inputs_keep_their_bytes() {
+    let tree = TreeHash::parse(&format!("sha256:{}", "11".repeat(32))).unwrap();
+    let d = PluginDeclaration {
+        network: true,
+        ..decl()
+    };
+    let args = ["--fast".to_owned(), "x".to_owned()];
+    let env = [
+        ("ZED".to_owned(), "last".to_owned()),
+        ("ALPHA".to_owned(), "first".to_owned()),
+    ];
+    let key = TrustKey::from_bytes([7; 32]);
+    let nulls = TrustInputs {
+        name: "p",
+        tree: &tree,
+        location: "/data/slopvac/trees/tree-11",
+        declaration: &d,
+        program: "external:/usr/bin/python3",
+        args: &[],
+        env: &[],
+        path_env: "/usr/bin:/bin",
+        manifest_digest: None,
+        key_fingerprint: None,
+        interpreter: None,
+        environment: None,
+    };
+    let manifest = format!("sha256:{}", "aa".repeat(32));
+    let environment = format!("sha256:{}", "bb".repeat(32));
+    let populated = TrustInputs {
+        args: &args,
+        env: &env,
+        manifest_digest: Some(&manifest),
+        key_fingerprint: Some("fp"),
+        interpreter: Some("{\"files\":[]}"),
+        environment: Some(&environment),
+        ..nulls.clone()
+    };
+    assert_eq!(
+        [
+            trust_hash(&nulls, &key),
+            trust_hash(&populated, &key),
+            data_trust_hash("p", tree.as_str()),
+        ],
+        [
+            Digest::of(TRUST_INPUT_NULLS.as_bytes()),
+            Digest::of(TRUST_INPUT_POPULATED.as_bytes()),
+            Digest::of(DATA_TRUST_INPUT.as_bytes()),
+        ],
     );
 }
 

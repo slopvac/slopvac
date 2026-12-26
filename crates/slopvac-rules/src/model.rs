@@ -11,9 +11,10 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
 
-use schemars::JsonSchema;
+use schemars::{JsonSchema, json_schema};
 use serde::de::{self, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use serde_json::Value;
 use slopvac_model::{
     AiSignal, CategoryId, ContextTag, Density, GenreId, NonEmptyString, SLUG, SchemaVersion,
     Severity, if_then, x_extensions,
@@ -1143,17 +1144,17 @@ impl JsonSchema for TextTypeSchema {
 #[must_use]
 pub fn judgement_constraints() -> serde_json::Value {
     if_then(
-        &serde_json::json!({
+        &Value::from(json_schema!({
             "properties": {"match": {"properties": {"kind": {"const": "judgement"}}, "required": ["kind"]}},
             "required": ["match"]
-        }),
-        &serde_json::json!({
+        })),
+        &Value::from(json_schema!({
             "properties": {
                 "severity": {"const": "suggestion"},
                 "exceptions": {"maxItems": 0},
                 "cases": {"maxItems": 0}
             }
-        }),
+        })),
     )
 }
 
@@ -1565,7 +1566,7 @@ impl JsonSchema for RuleFile {
     /// The embedded rule shape, by reference, plus a required `schema_version`.
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         let mut schema = generator.subschema_for::<Rule>();
-        schema.insert("required".into(), serde_json::json!(["schema_version"]));
+        schema.insert("required".into(), Value::from(["schema_version"]));
         schema
     }
 }
