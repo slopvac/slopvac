@@ -753,6 +753,83 @@ mod conformance {
         assert_eq!(mismatch["data"]["items"], located);
     }
 
+    /// What a notice shows in place of a model that a provider which receives environment
+    /// variables reports.
+    const MODEL_WITHHELD: &str =
+        "a withheld model (the provider receives environment variables that can hold a secret)";
+
+    /// A provider that receives environment variables reports its models in a successful reply,
+    /// and a model can quote a granted value (config.md, section 1.3.1). The review still passes
+    /// and its report is kept, but each notice withholds the reported model, in its text and in its
+    /// typed data. The ungranted control above shows the model as reported.
+    #[test]
+    fn a_granted_provider_gets_its_reported_models_withheld_from_the_notices() {
+        const SECRET: &str = "synthetic-granted-c0ffee42";
+        let world = World::with_env(
+            REWRITE,
+            &format!(
+                "{}\n[[plugins]]\nid = \"provider\"\nsource = \"plugins/provider\"\nenv = [\"TOKEN\"]\n",
+                config(
+                    "provider = \"provider\"\nmodel = \"reviewer-model\"\nauthor_model = \"author-model\"\n",
+                )
+            ),
+            &["TOKEN"],
+        );
+        // The trust record covers the grant as the process sets it, so every step sets it.
+        for step in [
+            &["plugins", "sync"][..],
+            &["plugins", "trust", "provider"][..],
+        ] {
+            world
+                .slopvac()
+                .env("TOKEN", SECRET)
+                .arg("--offline")
+                .args(step)
+                .assert()
+                .success();
+        }
+        world.script(&json!({
+            "models": {"1": "vendor/author-model#high"},
+            "models_env": {"2": "TOKEN"},
+        }));
+
+        let out = world
+            .slopvac()
+            .env("TOKEN", SECRET)
+            .args(["review", "new.md", "--original", "old.md"])
+            .output()
+            .expect("run");
+
+        assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+        let shown = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), stderr(&out));
+        assert!(
+            !shown.contains(SECRET),
+            "the granted value is shown: {shown}"
+        );
+        let plan = plan(&out);
+        assert!(plan["report"].is_string(), "{plan}");
+        let list = notices(&plan);
+        let same = notice(&list, "review-model-same");
+        assert_eq!(same["data"]["reviewer_source"], "reported");
+        assert_eq!(same["data"]["reviewer"], MODEL_WITHHELD, "{same}");
+        assert!(
+            !same["message"].as_str().unwrap().contains("vendor/"),
+            "{same}"
+        );
+        let mismatches: Vec<&Value> = list
+            .iter()
+            .filter(|n| n["code"] == "review-model-reported-mismatch")
+            .collect();
+        assert_eq!(mismatches.len(), 2, "one per reported model: {list:?}");
+        for mismatch in mismatches {
+            assert_eq!(mismatch["data"]["reported"], MODEL_WITHHELD, "{mismatch}");
+            assert_eq!(mismatch["data"]["requested"], "reviewer-model");
+            let message = mismatch["message"].as_str().unwrap();
+            assert!(message.contains(MODEL_WITHHELD), "{mismatch}");
+            assert!(!message.contains("vendor/"), "{mismatch}");
+        }
+    }
+
     /// The provider's text and the model it reports are plugin-origin text. They reach the plan
     /// with every bidirectional and other unsafe control escaped (threat model O1 to O4), so no
     /// control is live in the JSON on stdout.

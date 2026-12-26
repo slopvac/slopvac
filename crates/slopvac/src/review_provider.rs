@@ -139,6 +139,10 @@ impl<'a> PluginProvider<'a> {
         let answers = hook
             .as_deref()
             .map(|hook| host.complete_checked(hook, request.call));
+        // The models of a successful reply reach the review as they are, for its comparison,
+        // but no notice may show one when the plugin receives variables (config.md, section
+        // 1.3.1).
+        let withheld = host.withholds_text();
         let shutdown = host.shutdown();
         // A failure of the request comes first, then an item the provider failed; the shutdown
         // can only add to a reply that is clean.
@@ -165,7 +169,8 @@ impl<'a> PluginProvider<'a> {
                     Err(failed) => ReplyItem::failed(index, failed.code_name()),
                 })
                 .collect(),
-        ))
+        )
+        .with_models_withheld(withheld))
     }
 }
 

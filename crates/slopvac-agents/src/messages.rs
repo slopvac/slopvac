@@ -668,6 +668,11 @@ pub(crate) enum AgentsText {
 /// reads as a `&'static str`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
 pub(crate) enum AgentsPhrase {
+    /// What a review notice shows in place of a model reported by a provider that receives
+    /// environment variables, whose values the model can quote (config.md, section 1.3.1).
+    #[code("review-model-withheld")]
+    #[text("a withheld model (the provider receives environment variables that can hold a secret)")]
+    ModelWithheld,
     /// Help for the setup command.
     #[code("agents-help-setup-about")]
     #[text("Install or remove project-local steering for a harness")]

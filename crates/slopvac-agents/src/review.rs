@@ -454,13 +454,27 @@ impl ReplyItem {
 pub struct ProviderReply {
     /// The answers.
     pub items: Vec<ReplyItem>,
+    /// The provider receives environment variables, so a model it reports can quote a granted
+    /// value (config.md, section 1.3.1). The models are still compared, but no notice shows
+    /// one, in its text or its data.
+    pub models_withheld: bool,
 }
 
 impl ProviderReply {
     /// A reply with these answers.
     #[must_use]
     pub fn new(items: Vec<ReplyItem>) -> Self {
-        Self { items }
+        Self {
+            items,
+            models_withheld: false,
+        }
+    }
+
+    /// This reply, with the models it reports withheld from every notice when `withheld` holds.
+    #[must_use]
+    pub fn with_models_withheld(mut self, withheld: bool) -> Self {
+        self.models_withheld = withheld;
+        self
     }
 }
 
@@ -1089,20 +1103,30 @@ fn call_provider(
             Answer::Failed { .. } => None,
         })
         .collect();
-    let notices = reported_notices(plan, sources.author, model, model_source, &answered)?;
+    let notices = reported_notices(
+        plan,
+        sources.author,
+        model,
+        model_source,
+        &answered,
+        reply.models_withheld,
+    )?;
     plan.notices.extend(notices);
     Ok(Some(assemble_report(&plan.payload, &answered)))
 }
 
 /// Group the answers by the model they report, in payload order, and add the notices for a
 /// model that is the author's and for one that is not the requested model. The models are
-/// compared as reported, and a reported model is escaped where a notice shows it.
+/// compared as reported, and a reported model is escaped where a notice shows it. When
+/// `withheld` holds, a notice shows [`AgentsPhrase::ModelWithheld`] in place of the model, in
+/// its text and its data, because the provider receives variables whose values it can quote.
 fn reported_notices(
     plan: &Plan,
     author_source: AuthorSource,
     requested: &str,
     requested_source: RequestedSource,
     answered: &[(&SentItem, &str, &str)],
+    withheld: bool,
 ) -> Result<Vec<Notice>, AgentsError> {
     let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
     for (sent, _, model) in answered {
@@ -1121,7 +1145,14 @@ fn reported_notices(
     let mut notices = Vec::new();
     for (raw, indexes) in groups {
         let items = item_locations(&plan.payload, &indexes)?;
-        let reported = slopvac_sanitize::line(&raw);
+        let (reported, shown) = if withheld {
+            let phrase = AgentsPhrase::ModelWithheld.as_static();
+            (phrase.to_owned(), phrase.to_owned())
+        } else {
+            let reported = slopvac_sanitize::line(&raw);
+            let shown = quote_escaped(&reported);
+            (reported, shown)
+        };
         if let Some(author) = plan.author_model.as_deref()
             && compare_models(Some(author), &raw) == ModelCheck::Same
         {
@@ -1129,7 +1160,7 @@ fn reported_notices(
                 author,
                 author_source,
                 &reported,
-                &quote_escaped(&reported),
+                &shown,
                 ReviewerSource::Reported,
                 items.clone(),
             )?);
@@ -1139,7 +1170,7 @@ fn reported_notices(
                 NoticeLevel::Info,
                 &AgentsMessage::ModelReportedMismatch {
                     requested: quoted(requested),
-                    reported: quote_escaped(&reported),
+                    reported: shown,
                 },
             )?;
             notices.push(with_typed_data(

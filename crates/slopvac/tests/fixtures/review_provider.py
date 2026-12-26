@@ -15,6 +15,8 @@ the test writes before each run:
 - "order": "reverse" answers the items in reverse order.
 - "text": {id: text} and "models": {id: model} set the answer of an item. The default text
   is "review of <id>" and the default model is the requested one.
+- "models_env": {id: name} reports the value of the environment variable `name` as the model
+  of an item, so a test sees where a granted value goes.
 - "omit", "duplicate", "no_text", "no_model", "empty_model", "bad_error": lists of item ids.
 - "extra": ids to answer that were not requested.
 - "errors": {id: code} answers the item with a JSON-RPC error object.
@@ -149,6 +151,8 @@ def answer(params, s):
             "text": s.get("text", {}).get(i, "review of " + i),
             "model": s.get("models", {}).get(i, params["model"]),
         }
+        if i in s.get("models_env", {}):
+            entry["model"] = os.environ.get(s["models_env"][i], "")
         if i in s.get("no_text", []):
             del entry["text"]
         if i in s.get("no_model", []):

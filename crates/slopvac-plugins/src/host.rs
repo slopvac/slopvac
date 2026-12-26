@@ -2083,8 +2083,10 @@ impl Plugin {
     }
 
     /// Whether the plugin receives environment variables, so that the text it writes reaches
-    /// no caller.
-    pub(crate) fn withholds_text(&self) -> bool {
+    /// no caller. A caller that turns a successful result into a notice, an error or a log line
+    /// of its own checks this first, because the result can quote a granted value.
+    #[must_use]
+    pub fn withholds_text(&self) -> bool {
         self.conn.shared.stderr_withheld
     }
 

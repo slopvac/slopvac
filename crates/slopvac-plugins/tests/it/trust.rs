@@ -3256,6 +3256,11 @@ mod unix_only {
         // under a name that a run issues (128 random bits in lowercase hex).
         let emptied = "0123456789abcdef0123456789abcdef";
         fs::create_dir(runs.join(emptied)).unwrap();
+        // A directory with no lock and a file in it under a name that a run issues: the sweep
+        // removes only an empty one, never a tree.
+        let filled = "fedcba9876543210fedcba9876543210";
+        fs::create_dir(runs.join(filled)).unwrap();
+        fs::write(runs.join(filled).join("file"), "kept").unwrap();
         // An empty directory with no lock under a name that no run issues.
         fs::create_dir(runs.join("notes")).unwrap();
         let p = Plugin::start(&spec, &cfg(), &g).unwrap();
@@ -3279,6 +3284,10 @@ mod unix_only {
         assert!(
             !runs.join(emptied).exists(),
             "an empty directory with no lock under a copy's name"
+        );
+        assert!(
+            runs.join(filled).join("file").exists(),
+            "a directory with a file and no lock under a copy's name"
         );
         assert!(
             runs.join("notes").is_dir(),

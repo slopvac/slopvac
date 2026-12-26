@@ -410,7 +410,7 @@ In 3.0 the defaults in the table apply, and the config sets no timeout. A plugin
 - The host shows it in two cases.
   - Under `SLOPVAC_LOG` it logs each line at debug level, under the logging rules of policies.md section 1.7.
   - After a plugin fails, it shows the last 4 KiB in the error and replaces control characters other than newline and tab.
-- A plugin that receives a variable that the project config allows can echo it. For that plugin the host keeps no byte of standard error. The debug log shows each line by its length only, and an error after a failure says that standard error was withheld.
+- A plugin that receives a variable that the project config allows can echo it. For that plugin the host keeps no byte of standard error. The debug log shows each line by its length only. An error after a failure says that standard error was withheld only when the plugin wrote to it; when it wrote nothing there, the error has no stderr line (H15).
 - A plugin must not write document text, finding text or secrets to standard error. The host cannot redact free text, so the rule rests on the plugin.
 
 ## 8. Paths and files
