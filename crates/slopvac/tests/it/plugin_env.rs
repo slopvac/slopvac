@@ -99,6 +99,16 @@ fn world_with(
     world
 }
 
+/// The `<code>` of every `error[<code>]:` line of `stderr`, in order.
+fn error_codes(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .filter_map(|l| l.strip_prefix("error["))
+        .filter_map(|l| l.split_once("]:"))
+        .map(|(code, _)| code)
+        .collect()
+}
+
 /// The host's constants and `extra`, as the plugin must see them.
 fn baseline_and(extra: &[(&str, &str)]) -> BTreeMap<String, String> {
     [("PATH", "/usr/bin:/bin"), ("LANG", "C.UTF-8")]
@@ -161,10 +171,9 @@ fn a_plugin_receives_only_what_both_sides_grant(
         (Ok(got), Ok(extra)) => assert_eq!(got, baseline_and(&extra)),
         (Err(stderr), Err(name)) => {
             // `plugins trust` withholds the detail, which can name paths outside the project.
-            assert!(
-                stderr
-                    .lines()
-                    .any(|l| l.starts_with("error[plugin-usage]: ")),
+            assert_eq!(
+                error_codes(&stderr),
+                ["plugin-usage"],
                 "the grant of {name} is refused: {stderr}"
             );
             assert!(!stderr.contains("fr_FR"), "no value shown: {stderr}");
@@ -203,12 +212,7 @@ fn a_grant_is_bounded_by_the_launcher_encoding(#[case] over: usize) {
     );
     match (launch(&world), over) {
         (Ok(got), 0) => assert_eq!(got, baseline_and(&[("BIG", &big)])),
-        (Err(stderr), 1) => assert!(
-            stderr
-                .lines()
-                .any(|l| l.starts_with("error[plugin-usage]: ")),
-            "{stderr}"
-        ),
+        (Err(stderr), 1) => assert_eq!(error_codes(&stderr), ["plugin-usage"], "{stderr}"),
         (got, _) => panic!(
             "over {over}: got {:?}",
             got.map(|env| env.get("BIG").map(String::len))

@@ -270,3 +270,69 @@ fn a_denied_path_and_a_path_that_needs_the_flag_have_their_own_codes() {
         assert!(!fx.root.join(path).exists(), "{path}");
     }
 }
+
+/// `report` failed with the one error `code`. With `marker`, its text is the marker and no
+/// `Display` or `Debug` form of the report holds `path`; without, its text names `path`.
+#[track_caller]
+fn assert_refused(report: &Report, code: &str, marker: Option<&str>, path: &str) {
+    assert_eq!((report.exit, codes(report)), (2, vec![code]), "{report:?}");
+    let text = report.errors[0].to_string();
+    let shown = format!("{text} {report:?}");
+    match marker {
+        Some(marker) => {
+            assert_eq!(text, marker);
+            assert!(!shown.contains(path), "{shown}");
+        }
+        None => assert!(text.contains(path), "{shown}"),
+    }
+}
+
+/// A recipe whose plugin receives environment variables withholds every error: each keeps its
+/// code, and no `Display` or `Debug` form of the report holds the path the plugin chose. The
+/// ungranted control names the path. The cases cover a policy refusal, a refusal built in
+/// `check_plan`, a target that exists and a removal of a file the recipe does not own, in each
+/// command that validates a plan.
+#[test]
+fn a_withholding_recipe_keeps_the_code_and_drops_the_path_of_every_error() {
+    const GRANTED: &str = "synthetic-granted-91b3d0";
+    let merge_without_block: RecipeFile = serde_json::from_value(serde_json::json!({
+        "path": format!("{GRANTED}.md"), "action": "merge", "content": "no block\n"
+    }))
+    .unwrap();
+    let remove: RecipeFile = serde_json::from_value(serde_json::json!({
+        "path": format!("{GRANTED}.md"), "action": "remove"
+    }))
+    .unwrap();
+    let cases = [
+        (
+            write(&format!(".env.{GRANTED}"), "x\n"),
+            "recipe-path-denied",
+        ),
+        (merge_without_block, "recipe-path-refused"),
+        (
+            write(&format!("{GRANTED}.md"), "x\n"),
+            "recipe-target-exists",
+        ),
+        (remove, "recipe-remove-unowned"),
+    ];
+    let marker = crate::messages::AgentsPhrase::RecipePluginTextWithheld.as_static();
+    for (file, code) in cases {
+        for withhold in [true, false] {
+            let fx = Fixture::new();
+            std::fs::write(fx.root.join(format!("{GRANTED}.md")), "theirs\n").unwrap();
+            let recipe = fx.recipe().withholding(withhold);
+            let plan = std::slice::from_ref(&file);
+            let reports = [recipe.show(plan), recipe.check(plan), recipe.apply(plan)];
+            let expected = if code == "recipe-target-exists" || code == "recipe-remove-unowned" {
+                // Only `--apply` compares the target with the journal.
+                &reports[2..]
+            } else {
+                &reports[..]
+            };
+            for report in expected {
+                assert_refused(report, code, withhold.then_some(marker), GRANTED);
+            }
+            assert_eq!(fx.read(&format!("{GRANTED}.md")), "theirs\n");
+        }
+    }
+}

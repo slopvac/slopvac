@@ -561,3 +561,83 @@ fn a_remove_entry_on_a_denied_path_is_refused() {
     refused(&world, &[remove(".env")], &[], DENIED);
     assert_eq!(world.read(".env"), "SECRET=1\n");
 }
+
+/// The value of `TOKEN` that a granted plugin receives, a synthetic secret.
+const GRANTED: &str = "synthetic-granted-5e7a91";
+
+/// What a refusal shows in place of its text when the plugin receives environment variables.
+const RECIPE_WITHHELD: &str = "the recipe path and the detail are withheld, because the plugin \
+    receives environment variables that can hold a secret";
+
+/// One planned entry of `action` at `path`; a `merge` without a managed block.
+fn entry(action: &str, path: &str) -> Value {
+    match action {
+        "write" => write(path, "x\n"),
+        "merge" => merge(path, "no block\n"),
+        _ => remove(path),
+    }
+}
+
+/// A plugin that receives environment variables chooses each recipe path, and a path can quote a
+/// granted value (config.md, section 1.3.1). A path that setup refuses is not written, so it is no
+/// result the user asked for: the refusal keeps its code and withholds the path and the detail.
+/// The ungranted control plans the same path with the value written out, and its refusal names
+/// it.
+#[rstest]
+#[case::denied("write", ".env.{env:TOKEN}", false, &["--apply"][..], DENIED)]
+#[case::denied_plan("write", ".env.{env:TOKEN}", false, &[][..], DENIED)]
+#[case::needs_allow("write", ".github/{env:TOKEN}.yml", false, &["--check"][..], NEEDS_ALLOW)]
+#[case::refused("write", "docs/PROGRA~1/{env:TOKEN}.md", false, &["--apply"][..], POLICY)]
+#[case::no_block("merge", "{env:TOKEN}.md", false, &["--apply"][..], POLICY)]
+#[case::exists("write", "{env:TOKEN}.md", true, &["--apply"][..], "recipe-target-exists")]
+#[case::unowned("remove", "{env:TOKEN}.md", true, &["--apply"][..], "recipe-remove-unowned")]
+fn a_refused_path_of_a_granted_plugin_is_withheld_and_an_ungranted_one_is_named(
+    #[case] action: &str,
+    #[case] path: &str,
+    #[case] existing: bool,
+    #[case] args: &[&str],
+    #[case] code: &str,
+) {
+    let literal = path.replace("{env:TOKEN}", GRANTED);
+    for granted in [true, false] {
+        let world = if granted {
+            World::granted(GRANTED)
+        } else {
+            World::new()
+        };
+        if existing {
+            world.put(&literal, "theirs\n");
+        }
+        world.plan(&[entry(action, if granted { path } else { &literal })]);
+        let run = world.setup(args);
+        let lines: Vec<&str> = run
+            .stderr
+            .lines()
+            .filter(|l| l.starts_with("error["))
+            .collect();
+        if granted {
+            assert_eq!(
+                (run.code, lines),
+                (
+                    Some(2),
+                    vec![format!("error[{code}]: {RECIPE_WITHHELD}").as_str()]
+                ),
+                "{}",
+                run.stderr
+            );
+            assert!(
+                !format!("{}{}", run.stdout, run.stderr).contains(GRANTED),
+                "the granted value is shown: {}{}",
+                run.stdout,
+                run.stderr
+            );
+        } else {
+            run.assert_refused(code);
+            assert_eq!(lines.len(), 1, "{}", run.stderr);
+            assert!(lines[0].contains(GRANTED), "{}", run.stderr);
+        }
+        if existing {
+            assert_eq!(world.read(&literal), "theirs\n");
+        }
+    }
+}

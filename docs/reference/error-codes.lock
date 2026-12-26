@@ -2374,6 +2374,7 @@ recipe-path-refused error
 recipe-plan-entry text
 recipe-plan-entry-allow text
 recipe-plan-line text
+recipe-plugin-text-withheld text
 recipe-remove-changed error
 recipe-remove-protected error
 recipe-remove-unowned error

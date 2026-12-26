@@ -810,6 +810,13 @@ pub(crate) enum AgentsPhrase {
     #[code("recipe-why-no-block")]
     #[text("the merge content does not hold exactly one managed block")]
     RecipeWhyNoBlock,
+    /// In place of the text of a recipe error when the plugin receives environment variables,
+    /// whose values the paths it chooses can quote.
+    #[code("recipe-plugin-text-withheld")]
+    #[text(
+        "the recipe path and the detail are withheld, because the plugin receives environment variables that can hold a secret"
+    )]
+    RecipePluginTextWithheld,
     /// Help for the claims command.
     #[code("agents-help-claims-about")]
     #[text("List the claims a revision changed, added or dropped")]

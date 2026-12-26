@@ -143,12 +143,17 @@ impl Report {
         self.rows.push(row);
     }
 
-    fn finish(mut self, drift: bool) -> Self {
+    /// The finished report: its exit code, and with `withhold` every error replaced by
+    /// [`AgentsError::withheld`].
+    fn finish(mut self, drift: bool, withhold: bool) -> Self {
         self.exit = if self.errors.is_empty() {
             u8::from(drift)
         } else {
             2
         };
+        if withhold {
+            self.errors = self.errors.into_iter().map(AgentsError::withheld).collect();
+        }
         self
     }
 }
@@ -160,6 +165,9 @@ pub struct Recipe {
     state_dir: PathBuf,
     owner: Owner,
     policy: Policy,
+    /// Whether the plugin that planned the paths receives environment variables, so that no
+    /// error shows a path it chose (config.md, section 1.3.1).
+    withhold: bool,
 }
 
 /// Where a plan path sits: the deepest directory of its path that exists, opened without
@@ -243,7 +251,26 @@ impl Recipe {
             state_dir: state_dir.to_path_buf(),
             owner,
             policy,
+            withhold: false,
         })
+    }
+
+    /// This recipe with the errors of every command withheld when `withhold`: each keeps its
+    /// code, and its text, paths and cause are replaced by one sentence. A caller passes
+    /// `Plugin::withholds_text` of the plugin that planned the paths, because a plugin that
+    /// receives environment variables can quote a value in a path, and a path that setup refuses
+    /// or fails on is no result the user asked for. The plan lines and rows stay as they are:
+    /// they show what setup writes.
+    #[must_use]
+    pub const fn withholding(mut self, withhold: bool) -> Self {
+        self.withhold = withhold;
+        self
+    }
+
+    /// `report`, finished: every report of a command leaves through here, so a withheld recipe
+    /// returns no error with its text.
+    fn finish(&self, report: Report, drift: bool) -> Report {
+        report.finish(drift, self.withhold)
     }
 
     fn point(&self, at: &str, path: &str) {
@@ -378,7 +405,7 @@ impl Recipe {
             }
             Err(e) => report.errors.push(e),
         }
-        report.finish(false)
+        self.finish(report, false)
     }
 
     /// `--check`: compare the plan with the tree, writing nothing. A `write` target must hold
@@ -390,7 +417,7 @@ impl Recipe {
             Ok(c) => c,
             Err(e) => {
                 report.errors.push(e);
-                return report.finish(false);
+                return self.finish(report, false);
             }
         };
         let mut drift = false;
@@ -417,7 +444,7 @@ impl Recipe {
             report.lines.push(row.line(state.word()));
             report.rows.push(row);
         }
-        report.finish(drift)
+        self.finish(report, drift)
     }
 
     /// `--apply`: resolve pending entries, validate the whole plan, then commit it in order.
@@ -428,18 +455,18 @@ impl Recipe {
             Ok(open) => open,
             Err(e) => {
                 report.errors.push(e);
-                return report.finish(false);
+                return self.finish(report, false);
             }
         };
         if let Err(e) = self.recover(&held, &mut journal, &mut report) {
             report.errors.push(e);
-            return report.finish(false);
+            return self.finish(report, false);
         }
         let ops = match self.validate(files, &journal) {
             Ok(ops) => ops,
             Err(e) => {
                 report.errors.push(e);
-                return report.finish(false);
+                return self.finish(report, false);
             }
         };
         let total = ops.iter().filter(|op| !matches!(op, Op::Skip)).count();
@@ -469,14 +496,14 @@ impl Recipe {
                         committed,
                         total,
                     }));
-                return report.finish(false);
+                return self.finish(report, false);
             }
             committed += 1;
             let row = Row::of(file, "committed");
             let word = row.action;
             report.push(row, word);
         }
-        report.finish(false)
+        self.finish(report, false)
     }
 
     /// `--remove`: resolve pending entries, then remove every file and block that a `done`
@@ -489,7 +516,7 @@ impl Recipe {
             Ok(open) => open,
             Err(e) => {
                 report.errors.push(e);
-                return report.finish(false);
+                return self.finish(report, false);
             }
         };
         // An entry that this run's recovery abandons stays as evidence until the next removal.
@@ -501,7 +528,7 @@ impl Recipe {
             .collect();
         if let Err(e) = self.recover(&held, &mut journal, &mut report) {
             report.errors.push(e);
-            return report.finish(false);
+            return self.finish(report, false);
         }
         let paths: Vec<(String, State)> = journal
             .entries
@@ -541,7 +568,7 @@ impl Recipe {
                 Err(e) => report.errors.push(e),
             }
         }
-        report.finish(false)
+        self.finish(report, false)
     }
 
     fn open(&self) -> Result<(Held, Journal), AgentsError> {

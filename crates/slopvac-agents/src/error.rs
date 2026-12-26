@@ -365,6 +365,17 @@ impl AgentsError {
         self
     }
 
+    /// This error with its code kept and its text, its paths and its cause replaced by the
+    /// `recipe-plugin-text-withheld` sentence: what a caller may see of a recipe failure when the
+    /// plugin that chose the paths receives environment variables (config.md, section 1.3.1).
+    #[must_use]
+    pub(crate) fn withheld(self) -> Self {
+        Self::new_coded(
+            self.code(),
+            messages::AgentsPhrase::RecipePluginTextWithheld.as_static(),
+        )
+    }
+
     /// A refusal with the stable code and the rendered text of `message`.
     pub(crate) fn coded(message: &AgentsMessage) -> Self {
         Self::new_coded(message.code(), message.to_string())

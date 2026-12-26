@@ -85,19 +85,21 @@ pub fn remove(path: &str) -> Value {
     json!({"path": path, "action": "remove"})
 }
 
-/// The manifest of the plugin: one recipe hook, `zed`, for the harness `zed`.
-fn manifest(log_dir: &Path, harnesses: bool) -> String {
+/// The manifest of the plugin: one recipe hook, `zed`, for the harness `zed`, and the `env`
+/// list `["TOKEN"]` when `granted`.
+fn manifest(log_dir: &Path, harnesses: bool, granted: bool) -> String {
     let claim = if harnesses {
         ", harnesses = [\"zed\"]"
     } else {
         ""
     };
+    let env = if granted { "env = [\"TOKEN\"]\n" } else { "" };
     format!(
         "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
          kind = \"code\"\n[provides]\n[plugin]\ncommand = \"bin/recipe\"\n\
          args = ['{}']\nnetwork = false\n\
          hooks = [{{ kind = \"recipe\", id = \"zed\"{claim} }}]\n\
-         features = {{ required = [], optional = [] }}\n",
+         features = {{ required = [], optional = [] }}\n{env}",
         log_dir.display()
     )
 }
@@ -105,6 +107,10 @@ fn manifest(log_dir: &Path, harnesses: bool) -> String {
 /// The default project config: the plugin is listed and its recipe hook is allowed.
 pub const CONFIG: &str = "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\n\
     source = \"plugins/acme\"\n\n[hooks]\nrecipes = [\"acme:zed\"]\n";
+
+/// [`CONFIG`] with the `env` grant `["TOKEN"]` on the plugin's entry.
+pub const GRANTED_CONFIG: &str = "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\n\
+    source = \"plugins/acme\"\nenv = [\"TOKEN\"]\n\n[hooks]\nrecipes = [\"acme:zed\"]\n";
 
 /// A Python 3 that runs with an empty environment, as a plugin child does.
 fn python() -> PathBuf {
@@ -276,6 +282,8 @@ impl Hook {
 /// A project with one trusted recipe plugin, a config, and per-user directories of its own.
 pub struct World {
     dir: tempfile::TempDir,
+    /// The value of `TOKEN` in every run, when the plugin is granted it.
+    token: Option<String>,
 }
 
 impl World {
@@ -286,8 +294,20 @@ impl World {
 
     /// A world whose project config is `config`.
     pub fn with_config(config: &str) -> Self {
+        Self::build(config, None)
+    }
+
+    /// A world whose plugin both the root config and the manifest grant `TOKEN`, which every run
+    /// sets to `token`. The trust record covers the grant as the process sets it.
+    pub fn granted(token: &str) -> Self {
+        Self::build(GRANTED_CONFIG, Some(token.to_owned()))
+    }
+
+    fn build(config: &str, token: Option<String>) -> Self {
+        let granted = token.is_some();
         let world = Self {
             dir: tempfile::tempdir().expect("tempdir"),
+            token,
         };
         let project = world.project();
         let plugin = project.join("plugins/acme");
@@ -304,15 +324,18 @@ impl World {
         // does not depend on the feature under test. The manifest declares the `harnesses`
         // claim of section 4.3 first. A build that does not know the key refuses it, and the
         // world then falls back to a manifest without it.
+        let env = if granted { "env = [\"TOKEN\"]\n" } else { "" };
         fs::write(
             project.join("slopvac.toml"),
-            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n",
+            format!(
+                "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n{env}"
+            ),
         )
         .unwrap();
         let trusted = [true, false].into_iter().any(|harnesses| {
             fs::write(
                 plugin.join("slopvac-plugin.toml"),
-                manifest(&world.logs(), harnesses),
+                manifest(&world.logs(), harnesses, granted),
             )
             .unwrap();
             let digest = slopvac_plugins::extract::tree_hash_as(
@@ -368,6 +391,10 @@ impl World {
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
             .env("NO_COLOR", "1");
+        match &self.token {
+            Some(token) => cmd.env("TOKEN", token),
+            None => cmd.env_remove("TOKEN"),
+        };
         for var in [
             "SLOPVAC_OFFLINE",
             "SLOPVAC_LOG",
