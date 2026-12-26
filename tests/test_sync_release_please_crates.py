@@ -199,6 +199,7 @@ def test_each_plugin_becomes_its_own_package_with_a_component_tag(
         "changelog-path": "CHANGELOG.md",
         "draft": True,
         "force-tag-creation": True,
+        "make-latest": False,
         "pull-request-title-pattern": "chore: release${component} ${version}",
         "extra-files": [
             {"type": "toml", "path": "slopvac-plugin.toml", "jsonpath": "$.version"}
