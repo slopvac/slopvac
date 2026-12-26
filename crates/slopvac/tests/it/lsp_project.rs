@@ -687,6 +687,40 @@ fn a_nested_config_that_breaks_stops_only_its_documents_and_a_fix_restores_them(
     Ok(())
 }
 
+/// A nested config that fails to parse when the first document under it is linted shows its
+/// error on the config file at once, the same diagnostic that a reload shows for it, and the
+/// document reads as not linted (config.md, section 2.2).
+#[test]
+fn a_nested_config_that_fails_to_parse_shows_on_the_file_when_its_first_document_lints()
+-> TestResult {
+    let dir = project("schema_version = 3\n", &[])?;
+    let root = dir.path().canonicalize().expect("canonical");
+    fs::create_dir_all(root.join("sub")).expect("mkdir");
+    fs::write(
+        root.join("sub/slopvac.toml"),
+        "schema_version = 3\nprofile = [\n",
+    )
+    .expect("nested");
+    let mut session = Session::start(&root)?;
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    let config = uri_of(&root, "sub/slopvac.toml");
+    let doc = uri_of(&root, "sub/a.md");
+    let published = diagnostics_on(&session, &doc)?;
+    assert_eq!(codes_of(&published)?, ["lsp-lint-incomplete"]);
+    let first = diagnostics_on(&session, &config)?;
+    assert_eq!(first.as_array().map(Vec::len), Some(1), "{first}");
+    assert!(
+        first[0]["code"]
+            .as_str()
+            .is_some_and(|c| c.starts_with("config-")),
+        "{first}"
+    );
+    changed(&mut session, &config)?;
+    assert_eq!(diagnostics_on(&session, &config)?, first);
+    session.finish()?;
+    Ok(())
+}
+
 /// The diagnostic codes of the next publication for each of `files`, in whatever order they come.
 fn after_reload(
     session: &Session,

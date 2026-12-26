@@ -951,7 +951,29 @@ impl Project {
         self.paused_at(Stage::ConfigRead);
         // A reload that ran meanwhile keeps nothing of an answer for the old config.
         self.remember(epoch, dir, found.as_ref().map(Option::as_ref));
+        if let Err(error) = &found {
+            self.queue_failure(epoch, dir, error);
+        }
         found.map_err(|e| config_error(&e, &self.root))
+    }
+
+    /// Queue the failure of reading the config of `dir` under `epoch` for the server, which
+    /// shows it on the file that failed, as a reload shows it ([`Self::load_dir`]): once for
+    /// each file, unless a reload ran since `epoch`. A folder that is gone is no failure,
+    /// unless it is the one the server runs in.
+    fn queue_failure(&self, epoch: u64, dir: &Path, error: &ConfigError) {
+        if matches!(error, ConfigError::Io { file: None, .. }) && dir != self.root {
+            return;
+        }
+        let path = self.failure_path(error);
+        let Some(mut loaded) = self.current(epoch) else {
+            return;
+        };
+        if let State::Ready(ready) = &mut loaded.state
+            && !ready.failures.iter().any(|f| f.path == path)
+        {
+            ready.failures.push(self.failure_of(error).shown());
+        }
     }
 
     /// Where the document at `path` sits: its canonical path, link resolved, and the directory
