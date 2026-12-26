@@ -344,7 +344,7 @@ A match that starts in the sentence before, for example at its closing period, i
 - `expectation` is the second tag of the `requirement` tagger. It tags every sentence of a block under an `Expect` label, `**Expect:**` or `**Expect (negative):**`, because a negative claim is the point of that line. It is a separate tag so that a rule names it on purpose: `negative-guarantee-core` skips it, and a rule that skips only `requirement` still reports there.
 
 The core also registers one structural tagger for this use, `table-pointer`, which emits a tag of the same name.
-It tags one sentence of a table cell that says `above` or `below`, unless that sentence names a side: `to the left`, `on the right`, `at the right`, `in the left`, `left-hand`, `right side`, `upper-left`, `scroll left` and the like.
+It tags one sentence of a table cell that says `above` or `below`, unless that sentence names a side: `to the left`, `on the right`, `at the right`, `in the left`, `to the far right`, `far left`, `rightmost`, `left-hand`, `right side`, `upper-left`, `scroll left` and the like.
 Another use of `left` or `right`, as in `your right to appeal`, does not stop the tag.
 The tag spans that sentence only, so a match in another sentence of the same cell is not covered.
 `directional-ref` names it as a detector, so a cell may point at the text before or after its table.

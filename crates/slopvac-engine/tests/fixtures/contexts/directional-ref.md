@@ -56,6 +56,24 @@ The `mode` key picks how the gate scores a file.
 | --- | --- |
 | Save | See below or scroll left. |
 
+<!-- fires: tp, a modified side phrase in the same cell sentence as a pointer below keeps the pointer finding (PR review r3) -->
+<!-- matches: See below -->
+| Step | Action |
+| --- | --- |
+| Save | See below or scroll to the far right. |
+
+<!-- fires: tp, a side phrase with "far" and no article keeps the pointer finding -->
+<!-- matches: See above -->
+| Step | Action |
+| --- | --- |
+| Save | See above, in the column at far left. |
+
+<!-- fires: tp, a superlative side word keeps the pointer finding -->
+<!-- matches: See below -->
+| Step | Action |
+| --- | --- |
+| Save | See below, in the rightmost column. |
+
 <!-- silent: fp, a table cell that points below and uses right as a noun, not a side -->
 | Notice | Detail |
 | --- | --- |
