@@ -1,0 +1,52 @@
+name: Accuracy
+
+# The offline accuracy gate: `accuracy::no_rule_regressed_against_the_baseline` lints the eval
+# corpus and compares each rule's precision and recall with evals/baselines/rust.json. A pull
+# request that touches rule data fails it in test.yml's Rust job; the release gate runs it again
+# before a release. Neither ran on main itself, so a baseline that went stale after a merge
+# (slopvac-8l4.23.177.83) stayed unseen. This workflow runs it on every push to main and, as
+# a called workflow, in nightly.yml, whose tracking issue reports a failure. Pull requests do
+# not run it here, so their CI time does not change.
+on:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions: {}
+
+concurrency:
+  group: accuracy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  accuracy:
+    name: Offline accuracy gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: bash scripts/ci/install-rust-toolchain.sh
+
+      # Reads the cache of main's other runs; saves nothing, so the gate adds no cache churn.
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: accuracy
+          save-if: false
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+        with:
+          tool: nextest@0.9.152
+
+      - name: Accuracy gate
+        run: >-
+          cargo nextest run -p slopvac-engine --locked --no-tests=fail
+          -E 'test(=accuracy::accuracy::no_rule_regressed_against_the_baseline)'
