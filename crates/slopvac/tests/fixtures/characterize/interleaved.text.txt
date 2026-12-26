@@ -1,26 +1,35 @@
 args: lint --format text zz/ n.xyz u.md locked.docx ok.md missing/ good.docx dir/ alias.md locked.md walk/ missing.md aa/
 exit: Some(2)
 --- stdout
-zz/zz.md: PASS score 100.0
+FAIL: 7 documents, 2 errors, 7 warnings, 0 suggestions, 8 notices, 33 words
+score 68.2, -
+zz/zz.md: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words
+zz/zz.md: score 100.0, -
+ok.md: FAIL, 1 error, 5 warnings, 0 suggestions, 0 notices, 11 words
+ok.md: score 30.0, -
 ok.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
 ok.md:1:4 warning core:prose-craft.future-tense future tense: will -- a future verb can read as a promise. Describe what it does now.
 ok.md:1:9 warning core:prose-craft.wordiness wordy: utilize -- the short word carries the same meaning. Use "use".
 ok.md:1:33 warning core:orwell.compound-preposition compound preposition: use "to" for "in order to" -- the extra words add length and no meaning
 ok.md:1:33 warning core:prose-craft.wordiness wordy: in order to -- the short word carries the same meaning. Use "to".
 ok.md:1:45 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
-ok.md: FAIL score 30.0
 ok.md: 1 error(s), limit 0
 ok.md: score 30.0, minimum 70.0
-good.docx: PASS score 100.0
+good.docx: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 4 words
+good.docx: score 100.0, -
+dir/a.md: FAIL, 1 error, 2 warnings, 0 suggestions, 0 notices, 7 words
+dir/a.md: score 60.0, -
 dir/a.md:1:13 warning core:orwell.compound-preposition compound preposition: use "to" for "in order to" -- the extra words add length and no meaning
 dir/a.md:1:13 warning core:prose-craft.wordiness wordy: in order to -- the short word carries the same meaning. Use "to".
 dir/a.md:1:25 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
-dir/a.md: FAIL score 60.0
 dir/a.md: 1 error(s), limit 0
 dir/a.md: score 60.0, minimum 70.0
-dir/b.md: PASS score 100.0
-walk/w.md: PASS score 100.0
-aa/aa.md: PASS score 100.0
+dir/b.md: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words
+dir/b.md: score 100.0, -
+walk/w.md: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 2 words
+walk/w.md: score 100.0, -
+aa/aa.md: PASS, 0 errors, 0 warnings, 0 suggestions, 0 notices, 3 words
+aa/aa.md: score 100.0, -
 notice[config-unknown-rule]: project slopvac.toml:3:1: unknown rule "no-such-rule-aa"; use a rule id from `slopvac rules`
 notice[config-unknown-rule]: project slopvac.toml:3:1: unknown rule "no-such-rule-zz"; use a rule id from `slopvac rules`
 notice[input-unsupported]: n.xyz: not a file kind this run lints
@@ -29,7 +38,6 @@ notice[input-unreadable]: missing: not found
 notice[input-unreadable]: locked.md: cannot read
 notice[input-unreadable]: missing.md: not found
 notice[config-invalid-value]: u.md:4:3: `genre` names no registered genre
-7 documents, 9 findings (2 errors, 7 warnings, 0 suggestions), score 68.2: FAIL
 --- stderr
 error[input-unsupported]: n.xyz: not a file kind this run lints
 error[input-unreadable]: locked.docx: cannot read

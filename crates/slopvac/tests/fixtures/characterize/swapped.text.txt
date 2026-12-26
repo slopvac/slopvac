@@ -1,18 +1,20 @@
 args: lint --format text u.md n.xyz ok.md
 exit: Some(2)
 --- stdout
+FAIL: 1 document, 1 error, 5 warnings, 0 suggestions, 2 notices, 11 words
+score 30.0, -
+ok.md: FAIL, 1 error, 5 warnings, 0 suggestions, 0 notices, 11 words
+ok.md: score 30.0, -
 ok.md:1:1 warning core:prose-craft.first-person-plural first-person plural: We -- the reader cannot tell whether the tool or a person acts. Name the artifact.
 ok.md:1:4 warning core:prose-craft.future-tense future tense: will -- a future verb can read as a promise. Describe what it does now.
 ok.md:1:9 warning core:prose-craft.wordiness wordy: utilize -- the short word carries the same meaning. Use "use".
 ok.md:1:33 warning core:orwell.compound-preposition compound preposition: use "to" for "in order to" -- the extra words add length and no meaning
 ok.md:1:33 warning core:prose-craft.wordiness wordy: in order to -- the short word carries the same meaning. Use "to".
 ok.md:1:45 error core:prose-inflation.slop-lexicon slop lexicon: leverage -- it claims quality the reader can't check. Delete it, or give the number or feature behind it
-ok.md: FAIL score 30.0
 ok.md: 1 error(s), limit 0
 ok.md: score 30.0, minimum 70.0
 notice[input-unsupported]: n.xyz: not a file kind this run lints
 notice[config-invalid-value]: u.md:4:3: `genre` names no registered genre
-1 documents, 6 findings (1 errors, 5 warnings, 0 suggestions), score 30.0: FAIL
 --- stderr
 error[input-unsupported]: n.xyz: not a file kind this run lints
 error[config-invalid-value]: u.md:4:3: `genre` names no registered genre
