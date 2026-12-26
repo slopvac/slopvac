@@ -1090,6 +1090,21 @@ const SKILL: &str = ".agents/skills/slopvac-prose/SKILL.md";
 #[case::remove_through_a_live_link_without_a_block(Totality { dirs: &[], files: &[("real.md", "# p\n")], links: &[("AGENTS.md", "real.md")],
     args: &["setup", "agents", "--remove"],
     want: Want::Wrote(&[]) })]
+#[case::kept_skill_absolutely_linked_to_missing_agents_md(Totality { dirs: &[".agents/skills/slopvac-prose"], files: &[], links: &[(SKILL, "{root}/AGENTS.md")],
+    args: &["init", "--no-skills", "--harness", "agents", "--harness", "opencode"],
+    want: Want::Refused("usage", ".agents/skills/slopvac-prose/SKILL.md is a symlink to a missing file, on the way to .agents/skills/slopvac-prose/SKILL.md; fix or remove it, then run init again.") })]
+#[case::kept_skill_absolutely_linked_out_of_the_project_to_a_missing_file(Totality { dirs: &[".agents/skills/slopvac-prose"], files: &[], links: &[(SKILL, "/nonexistent-slopvac/SKILL.md")],
+    args: &["init", "--no-skills", "--harness", "agents", "--harness", "opencode"],
+    want: Want::Wrote(&[("AGENTS.md", Holds::Steered(None)), ("slopvac.toml", Holds::Config)]) })]
+#[case::config_at_the_skill_dir_of_an_empty_project(Totality { dirs: &[], files: &[], links: &[],
+    args: &["init", "--path", ".agents", "--no-skills", "--harness", "agents"],
+    want: Want::Wrote(&[(".agents", Holds::Config), ("AGENTS.md", Holds::Steered(None))]) })]
+#[case::kept_config_at_the_skill_dir(Totality { dirs: &[], files: &[(".agents", "schema_version = 3\n")], links: &[],
+    args: &["init", "--path", ".agents", "--no-skills", "--harness", "agents"],
+    want: Want::Wrote(&[("AGENTS.md", Holds::Steered(None))]) })]
+#[case::codex_before_claude_linked_to_an_empty_override(Totality { dirs: &[], files: &[("AGENTS.override.md", "")], links: &[("CLAUDE.md", "AGENTS.override.md")],
+    args: &["init", "--harness", "codex", "--harness", "claude"],
+    want: Want::Wrote(&[("AGENTS.override.md", Holds::Steered(Some(""))), ("slopvac.toml", Holds::Config), (SKILL, Holds::Skill), (".claude/skills/slopvac-prose/SKILL.md", Holds::Skill)]) })]
 fn the_init_plan_is_total_over_links_kept_files_and_case(#[case] layout: Totality) {
     let work = tempfile::tempdir().unwrap();
     let root = work.path();
@@ -1100,6 +1115,8 @@ fn the_init_plan_is_total_over_links_kept_files_and_case(#[case] layout: Totalit
         fs::write(root.join(file), text).unwrap();
     }
     for (link, to) in layout.links {
+        // `{root}` in a target stands for the project path, for an absolute link into it.
+        let to = to.replace("{root}", &root.display().to_string());
         std::os::unix::fs::symlink(to, root.join(link)).unwrap();
     }
     let before = tree(root);
