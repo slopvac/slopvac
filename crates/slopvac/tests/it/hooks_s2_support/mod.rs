@@ -134,6 +134,10 @@ fn category() -> String {
 /// A project with the `acme` plugin, locked by its tree hash, and per-user directories.
 pub struct World {
     dir: tempfile::TempDir,
+    /// The config that the plugin commands run under (see [`World::with_plain_config`]).
+    plain: String,
+    /// Variables set for every `slopvac` run, after the per-user directories.
+    parent_env: Vec<(String, String)>,
 }
 
 /// What a lint run returned.
@@ -173,9 +177,23 @@ impl World {
         files: &[(&str, &str)],
         provides: &str,
     ) -> Self {
+        Self::with_plugin_lines(hooks, config, files, provides, "")
+    }
+
+    /// As [`World::with_files`], with `plugin` as more lines of the manifest's `[plugin]`
+    /// table, such as an `env` list.
+    pub fn with_plugin_lines(
+        hooks: &[Hook],
+        config: &str,
+        files: &[(&str, &str)],
+        provides: &str,
+        plugin_lines: &str,
+    ) -> Self {
         use std::os::unix::fs::PermissionsExt;
         let world = Self {
             dir: tempfile::tempdir().expect("tempdir"),
+            plain: self::config("", ""),
+            parent_env: Vec::new(),
         };
         let project = world.project();
         let plugin = project.join("plugins/acme");
@@ -195,7 +213,7 @@ impl World {
             "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\n\
              kind = \"code\"\n[provides]\ncategories = [\"categories/c.json\"]\n{provides}\n\
              [plugin]\ncommand = \"bin/acme\"\nargs = ['{}']\nnetwork = false\n\
-             hooks = [{}]\nfeatures = {{ required = [], optional = [] }}\n",
+             hooks = [{}]\nfeatures = {{ required = [], optional = [] }}\n{plugin_lines}",
             world.logs().display(),
             list.join(", ")
         );
@@ -237,6 +255,9 @@ impl World {
             .env("XDG_DATA_HOME", home.join("data"))
             .env("XDG_STATE_HOME", home.join("state"))
             .env("NO_COLOR", "1");
+        for (k, v) in &self.parent_env {
+            cmd.env(k, v);
+        }
         for var in [
             "SLOPVAC_OFFLINE",
             "SLOPVAC_LOG",
@@ -251,6 +272,40 @@ impl World {
         cmd
     }
 
+    /// Run the plugin commands under `plain` in place of a config that only lists the plugin,
+    /// so the `[[plugins]]` entry they trust can carry an `env` list.
+    #[must_use]
+    pub fn with_plain(mut self, plain: &str) -> Self {
+        plain.clone_into(&mut self.plain);
+        self
+    }
+
+    /// Set `vars` in the environment of every `slopvac` run.
+    #[must_use]
+    pub fn with_parent_env(mut self, vars: &[(&str, &str)]) -> Self {
+        self.parent_env = vars
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        self
+    }
+
+    /// Run `slopvac` with `args` under the plain config, as [`World::trust`] does, and return
+    /// what it printed.
+    pub fn plugins_step(&self, args: &[&str]) -> Output {
+        let mut out = None;
+        self.with_plain_config(|| {
+            out = Some(self.slopvac().args(args).output_fenced().expect("run"));
+        });
+        out.unwrap()
+    }
+
+    /// The environment the plugin process last started with, or `None` when it never started.
+    pub fn plugin_environ(&self) -> Option<std::collections::BTreeMap<String, String>> {
+        let text = fs::read_to_string(self.logs().join("environ.json")).ok()?;
+        Some(serde_json::from_str(&text).unwrap())
+    }
+
     /// Sync the plugin in place. A refusal here means the manifest hook claims (`tags`,
     /// `suffixes`) are not accepted yet, which is the S1 feature these tests build on.
     pub fn sync(&self) {
@@ -262,7 +317,7 @@ impl World {
     fn with_plain_config(&self, f: impl FnOnce()) {
         let path = self.project().join("slopvac.toml");
         let real = fs::read_to_string(&path).unwrap();
-        fs::write(&path, config("", "")).unwrap();
+        fs::write(&path, &self.plain).unwrap();
         f();
         fs::write(&path, real).unwrap();
     }

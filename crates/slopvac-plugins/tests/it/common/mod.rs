@@ -297,6 +297,20 @@ pub fn spec(mode: &str) -> PluginSpec {
     spec_with(mode, &json!({}), None, decl())
 }
 
+/// `spec` with no variable granted, so the host keeps the plugin's standard error for its
+/// exit message and its debug log (plugin-protocol.md, section 7).
+pub fn bare(spec: PluginSpec) -> PluginSpec {
+    PluginSpec {
+        env: Vec::new(),
+        ..spec
+    }
+}
+
+/// Start the fake plugin in `mode` with no variable granted.
+pub fn start_bare(mode: &str) -> Plugin {
+    Plugin::start(&bare(spec(mode)), &cfg(), &Allow).expect("plugin starts")
+}
+
 /// The launcher binary of this package, which the tests' plugins start through.
 pub fn launcher() -> Launcher {
     Launcher::Program(env!("CARGO_BIN_EXE_slopvac-plugin-launcher").into())

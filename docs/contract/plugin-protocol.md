@@ -410,6 +410,7 @@ In 3.0 the defaults in the table apply, and the config sets no timeout. A plugin
 - The host shows it in two cases.
   - Under `SLOPVAC_LOG` it logs each line at debug level, under the logging rules of policies.md section 1.7.
   - After a plugin fails, it shows the last 4 KiB in the error and replaces control characters other than newline and tab.
+- A plugin that receives a variable that the project config allows can echo it. For that plugin the host keeps no byte of standard error. The debug log shows each line by its length only, and an error after a failure says that standard error was withheld.
 - A plugin must not write document text, finding text or secrets to standard error. The host cannot redact free text, so the rule rests on the plugin.
 
 ## 8. Paths and files
@@ -507,7 +508,7 @@ The following hand-offs go to the threat model ([threat-model.md](threat-model.m
 - The trust check runs before spawn. Trust is a content hash recorded by `slopvac plugins trust`. No message, flag or prompt records it. Trust says who wrote the code. It is not containment: a trusted plugin still runs with the user's rights.
 - Spawn-gating facts come from the hashed manifest (section 4.3), not from the reply.
 - The plugin runs from a verified copy. The host hashes the files, then runs them from a read-only, content-addressed directory, so a swap between check and use does not apply.
-- The environment is an allowlist: `PATH` set by the host, a locale, and variables the plugin manifest names and the user allowed. No tokens, no `HOME`, no CI variables. A provider that needs a key gets it by an explicit config entry.
+- The environment is an allowlist: the host's baseline and the variables that the plugin manifest names and the project config allows (config.md, section 1.3.1). The baseline is constants that the host sets and never inherits: `PATH=/usr/bin:/bin` and `LANG=C.UTF-8` on Unix, and on Windows `SystemRoot`, copied because it names the system directory, and `PATH` set to its `System32` directory. No grant can set a baseline name. With no grant there are no tokens, no `HOME` and no CI variables. A provider that needs a key gets it by an explicit config entry.
 - All file descriptors other than the three standard streams are closed in the child.
 - The host sends only document text, findings and options. A binary extractor is the exception: it gets every byte of the file (section 5.5.2). Paths, when granted, are relative.
 - The host validates every result before use and never executes any part of it.

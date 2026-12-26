@@ -26,7 +26,7 @@ use slopvac_plugins::sync::{InPlace, Store, SyncError, VerifiedTree};
 use slopvac_plugins::trust::{
     TrustEnv, TrustError, TrustGate, TrustState, TrustStore, VerifiedPlugin,
 };
-use slopvac_plugins::{LoadError, PluginLoader};
+use slopvac_plugins::{EnvValue, LoadError, PluginLoader};
 
 /// The `PATH` of a plugin child. The host never passes its own, and the value enters the trust
 /// hash, so it is the same on every machine: the system directories only.
@@ -137,10 +137,16 @@ fn listed(provides: &slopvac_plugin_loader::Provides) -> slopvac_plugins::Listed
 pub(crate) struct AllowedNames(std::collections::BTreeMap<String, Vec<String>>);
 
 impl AllowedNames {
-    /// The names that the `[[plugins]]` entries of the project config allow.
+    /// The names that the `[[plugins]]` entries of the root config file itself allow. A file
+    /// that it extends, such as a config that a plugin ships, grants none, even when its
+    /// `[[plugins]]` list is the one the run loads, so no plugin grants itself a variable
+    /// (config.md, section 1.3.1).
     pub(crate) fn of(config: Option<&slopvac_config::LoadedConfig>) -> Self {
-        match config.and_then(|c| c.project_value(&["plugins"])) {
-            Some(serde_json::Value::Array(entries)) => Self::from_entries(&entries),
+        let own = config
+            .and_then(|c| c.files.last())
+            .and_then(|file| file.settings.iter().rfind(|s| s.path == ["plugins"]));
+        match own.map(|s| &s.value) {
+            Some(serde_json::Value::Array(entries)) => Self::from_entries(entries),
             _ => Self::default(),
         }
     }
@@ -169,45 +175,41 @@ impl AllowedNames {
         Self(by_id)
     }
 
-    /// The listed variables that `env` holds, by plugin id. An unlisted variable is never read,
-    /// so it cannot reach a plugin.
+    /// The allowed names with the values that `env` holds. Each name is read once, however
+    /// many entries list it, and an unlisted variable is never read, so it cannot reach a
+    /// plugin. A value that is not valid UTF-8 counts as unset.
     pub(crate) fn resolve(&self, env: &dyn crate::env::Env) -> AllowedEnv {
-        AllowedEnv(
-            self.0
-                .iter()
-                .map(|(id, names)| {
-                    let pairs = names
-                        .iter()
-                        .filter_map(|n| env.var(n).map(|v| (n.clone(), v)))
-                        .collect();
-                    (id.clone(), pairs)
-                })
-                .collect(),
-        )
+        let wanted: std::collections::BTreeSet<&String> = self.0.values().flatten().collect();
+        let values = wanted
+            .into_iter()
+            .filter_map(|n| env.var(n).map(|v| (n.clone(), EnvValue::from(v))))
+            .collect();
+        AllowedEnv {
+            names: self.clone(),
+            values,
+        }
     }
 }
 
 /// The variables of the parent environment that the config allows each code plugin, with their
-/// values. A plugin receives at most the names that its manifest also lists.
-#[derive(Clone, Default)]
-pub(crate) struct AllowedEnv(std::collections::BTreeMap<String, Vec<(String, String)>>);
+/// values. A plugin receives at most the names that its manifest also lists. Each value is
+/// held once, and `Debug` shows names only.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct AllowedEnv {
+    names: AllowedNames,
+    values: std::collections::BTreeMap<String, EnvValue>,
+}
 
 impl AllowedEnv {
     /// The pairs for the plugin `id`, or none when the config allows it nothing.
-    fn for_plugin(&self, id: &str) -> Vec<(String, String)> {
-        self.0.get(id).cloned().unwrap_or_default()
-    }
-}
-
-impl std::fmt::Debug for AllowedEnv {
-    /// The names only: a value may be a secret.
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let names: std::collections::BTreeMap<_, Vec<_>> = self
+    fn for_plugin(&self, id: &str) -> Vec<(String, EnvValue)> {
+        self.names
             .0
-            .iter()
-            .map(|(id, pairs)| (id, pairs.iter().map(|(n, _)| n).collect()))
-            .collect();
-        f.debug_tuple("AllowedEnv").field(&names).finish()
+            .get(id)
+            .into_iter()
+            .flatten()
+            .filter_map(|n| self.values.get(n).map(|v| (n.clone(), v.clone())))
+            .collect()
     }
 }
 
@@ -600,6 +602,67 @@ mod tests {
     use slopvac_plugins::oci::Digest;
     use slopvac_plugins::sign::PinScope;
 
+    /// Only the `[[plugins]]` entries of the root config file itself grant variables. An
+    /// extended file, such as a config that a plugin ships, lists plugins for the run but
+    /// grants none, so a plugin cannot grant itself a variable (config.md, section 1.3.1).
+    #[rstest]
+    #[case::only_an_extended_file_lists_the_plugin("", &[])]
+    #[case::the_root_file_lists_it_too(
+        "[[plugins]]\nid = \"fmt\"\nsource = \"plugins/fmt\"\nenv = [\"TOKEN\"]\n",
+        &["TOKEN"]
+    )]
+    fn only_the_root_config_file_grants_variables(
+        #[case] root_entries: &str,
+        #[case] want: &[&str],
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join("base.toml"),
+            "schema_version = 3\n\n[[plugins]]\nid = \"fmt\"\nsource = \"plugins/fmt\"\nenv = [\"TOKEN\", \"AWS_SECRET_ACCESS_KEY\"]\n",
+        )
+        .unwrap();
+        let root = dir.path().join("slopvac.toml");
+        fs::write(
+            &root,
+            format!("schema_version = 3\nextends = [\"base.toml\"]\n\n{root_entries}"),
+        )
+        .unwrap();
+        let loaded = slopvac_config::load(&root, crate::lint_settings::presets()).unwrap();
+        assert_eq!(AllowedNames::of(Some(&loaded)).names("fmt"), want);
+    }
+
+    /// An environment that records each variable read.
+    struct Counted(crate::env::MapEnv, std::cell::RefCell<Vec<String>>);
+
+    impl crate::env::Env for Counted {
+        fn var(&self, name: &str) -> Option<String> {
+            self.1.borrow_mut().push(name.to_owned());
+            self.0.var(name)
+        }
+        fn stdout_is_terminal(&self) -> bool {
+            false
+        }
+    }
+
+    /// A variable that several entries allow is read from the parent environment once, so the
+    /// values held do not grow with the number of plugins that list it.
+    #[test]
+    fn a_variable_that_several_entries_allow_is_read_once() {
+        let entries = serde_json::json!([
+            {"id": "a", "source": "plugins/a", "env": ["TOKEN"]},
+            {"id": "b", "source": "plugins/b", "env": ["TOKEN"]},
+            {"id": "c", "source": "plugins/c", "env": ["TOKEN", "OTHER"]},
+        ]);
+        let env = Counted(
+            crate::env::MapEnv::new(&[("TOKEN", "t"), ("OTHER", "o")], false),
+            std::cell::RefCell::default(),
+        );
+        let _allowed = AllowedNames::from_entries(entries.as_array().unwrap()).resolve(&env);
+        let mut reads = env.1.take();
+        reads.sort();
+        assert_eq!(reads, ["OTHER", "TOKEN"]);
+    }
+
     /// The variables that reach a code plugin are those its `[[plugins]]` entry allows and its
     /// manifest lists, and only when the parent environment sets them.
     #[test]
@@ -639,7 +702,7 @@ mod tests {
             .with_allowed_env(allowed)
             .try_load(&world.fmt())
             .unwrap();
-        assert_eq!(spec.env, [("TOKEN".to_owned(), "t".to_owned())]);
+        assert_eq!(spec.env, [("TOKEN".to_owned(), "t".into())]);
 
         let (_, bare) = world.loader().try_load(&world.fmt()).unwrap();
         assert!(bare.env.is_empty(), "no config key, no variable");

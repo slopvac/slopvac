@@ -1649,7 +1649,7 @@ mod unix_only {
             let g = gate(&s, &b);
             let mut sp = spec(&b, "/usr/bin:/bin");
             // HOME is not a code-loading variable, so a manifest may pass it.
-            sp.env = vec![("HOME".into(), std::env::var("HOME").unwrap())];
+            sp.env = vec![("HOME".into(), std::env::var("HOME").unwrap().into())];
             g.record_trust(&b.vp, &sp, NOW).unwrap();
             let p = Plugin::start(&sp, &cfg(), &g).unwrap();
             assert_eq!(p.tag("main", &docs(1)).unwrap().len(), 1);
@@ -1774,6 +1774,65 @@ mod unix_only {
             );
         }
         assert!(!marker.exists(), "the python on PATH ran");
+    }
+
+    /// A managed Python plugin starts with exactly the host's two constants, `PATH` and `LANG`,
+    /// and the granted variables, as the process was started (`/proc/self/environ` on Linux).
+    /// A set that grants `LANG` is refused, not passed over the constant.
+    #[rstest::rstest]
+    #[case::nothing_granted("none", &[], Some(&[][..]))]
+    #[case::a_locale_category("lc", &[("LC_ALL", "fr_FR.UTF-8")], Some(&[("LC_ALL", "fr_FR.UTF-8")][..]))]
+    #[case::lang("lang", &[("LANG", "fr_FR.UTF-8")], None)]
+    fn a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only(
+        #[case] how: &str,
+        #[case] granted: &[(&str, &str)],
+        #[case] extra: Option<&[(&str, &str)]>,
+    ) {
+        let s = Scratch::new(&format!("u-env-{how}"));
+        let b = build(&s);
+        let g = gate(&s, &b);
+        let sp = PluginSpec {
+            args: b
+                .env
+                .args(&["plugin.py".into(), "environ".into(), "{}".into()]),
+            env: granted
+                .iter()
+                .map(|(k, v)| ((*k).into(), (*v).into()))
+                .collect(),
+            ..spec(&b, "/usr/bin:/bin")
+        };
+        let Some(extra) = extra else {
+            let refused = g.record_trust(&b.vp, &sp, NOW).unwrap_err();
+            assert!(matches!(refused, TrustError::Environment(_)), "{refused:?}");
+            let err = Plugin::start(&sp, &cfg(), &g)
+                .map(|_| ())
+                .unwrap_err()
+                .error;
+            assert!(matches!(err, PluginError::Usage(_)), "{err:?}");
+            return;
+        };
+        g.record_trust(&b.vp, &sp, NOW).unwrap();
+        let p = Plugin::start(&sp, &cfg(), &g).unwrap();
+        let out = p.tag("main", &docs(1)).unwrap();
+        assert!(p.shutdown().clean());
+        let got: std::collections::BTreeMap<String, String> =
+            serde_json::from_str(&out[0].outcome.as_ref().unwrap()[0].evidence).unwrap();
+        let mut want: std::collections::BTreeMap<String, String> =
+            [("PATH", "/usr/bin:/bin"), ("LANG", "C.UTF-8")]
+                .iter()
+                .chain(extra)
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect();
+        if cfg!(target_os = "macos") {
+            // No procfs: the plugin reports `os.environ`, which the Python runtime and macOS
+            // extend with these two at startup.
+            for added in ["LC_CTYPE", "__CF_USER_TEXT_ENCODING"] {
+                if let Some(v) = got.get(added) {
+                    want.insert(added.into(), v.clone());
+                }
+            }
+        }
+        assert_eq!(got, want);
     }
 
     #[test]

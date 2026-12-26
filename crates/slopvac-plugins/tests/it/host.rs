@@ -191,7 +191,7 @@ fn h14_a_deadline_stands_even_when_the_plugin_answers_the_cancel() {
 
 #[test]
 fn h15_a_plugin_that_exits_mid_request_fails_pending_calls_with_its_status_and_stderr() {
-    let p = start("exit-mid");
+    let p = start_bare("exit-mid");
     let err = p.tag("main", &docs(1)).unwrap_err();
     assert_eq!(err.slopvac_code(), "plugin-exited");
     let text = err.to_string();
@@ -1270,7 +1270,7 @@ fn h13_the_hung_process_is_dead_after_the_kill() {
 
 #[test]
 fn tm11_hostile_stderr_reaches_the_error_as_visible_escapes() {
-    let p = start("exit-hostile");
+    let p = start_bare("exit-hostile");
     let text = p.tag("main", &docs(1)).unwrap_err().to_string();
     let want = "\nstderr:\nx\\u{1b}]8;;https://evil.example\\u{7}link\\u{1b}]8;;\\u{7}\\u{9b}31m\\u{202e}RTL\\u{200b}\n\\u{3a}:error::injected\nkept\ttab";
     assert!(text.ends_with(want), "{text:?}");
@@ -1281,7 +1281,7 @@ fn tm11_hostile_stderr_reaches_the_error_as_visible_escapes() {
 /// of 11 bytes, so the 4,096-byte tail loses its trailing newline to the trim.
 #[test]
 fn tm10_a_failed_run_shows_only_the_last_4_kib_of_stderr() {
-    let p = start("stderr-tail");
+    let p = start_bare("stderr-tail");
     let text = p.tag("main", &docs(1)).unwrap_err().to_string();
     let shown = text.split_once("\nstderr:\n").expect("a stderr section").1;
     assert_eq!(shown.len(), 4096 - 1, "{} bytes", shown.len());
@@ -1326,7 +1326,7 @@ fn clean_run_with_stderr(level: tracing::Level) -> Vec<String> {
     let capture = log_capture::Capture::default();
     let mut shown = Vec::new();
     tracing::subscriber::with_default(AtMost(level, capture.clone()), || {
-        let p = start("stderr-lines");
+        let p = start_bare("stderr-lines");
         shown.push(format!("{:?}", p.tag("main", &docs(1)).unwrap()));
         let down = p.shutdown();
         assert!(down.clean(), "{down:?}");
@@ -1356,6 +1356,57 @@ fn tm10_the_stderr_of_a_clean_run_is_logged_when_debug_logging_is_on() {
     assert!(
         shown.iter().any(|t| t.contains("first line")),
         "stderr not logged: {shown:?}"
+    );
+}
+
+/// A plugin that receives an allowed variable can echo its value to standard error before it
+/// fails. The host then keeps that text out of the error and out of the debug log, even with
+/// line logging on, and no `Debug` form of the launch prints the value (plugin-protocol.md,
+/// section 7).
+#[test]
+fn the_stderr_of_a_plugin_that_receives_a_variable_reaches_no_error_and_no_log() {
+    const SECRET: &str = "synthetic-secret-5b1e9c";
+    let mut spec = spec("echo-token-and-exit");
+    spec.env = vec![("TOKEN".into(), SECRET.into())];
+    let shown_spec = format!("{spec:?}");
+    assert!(shown_spec.contains("TOKEN"), "{shown_spec}");
+    assert!(!shown_spec.contains(SECRET), "{shown_spec}");
+    let capture = log_capture::Capture::default();
+    let failed =
+        tracing::subscriber::with_default(AtMost(tracing::Level::DEBUG, capture.clone()), || {
+            let p = Plugin::start(&spec, &cfg(), &Allow).unwrap();
+            p.tag("main", &docs(1))
+        });
+    assert_eq!(code(&failed), "plugin-exited");
+    let error = failed.unwrap_err();
+    for shown in [error.to_string(), format!("{error:?}")] {
+        assert!(!shown.contains(SECRET), "{shown}");
+    }
+    let lines: Vec<Vec<(String, String)>> = capture
+        .events()
+        .into_iter()
+        .map(|(_, fields)| fields)
+        .filter(|fields| {
+            fields
+                .iter()
+                .any(|(name, text)| name == "plugin" && text.contains("fake"))
+        })
+        .collect();
+    let stderr_lines: Vec<_> = lines
+        .iter()
+        .filter(|fields| fields.iter().any(|(name, _)| name == "bytes"))
+        .collect();
+    assert_eq!(
+        stderr_lines.len(),
+        1,
+        "one logged line, by its length: {lines:?}"
+    );
+    assert!(
+        lines
+            .iter()
+            .flatten()
+            .all(|(_, text)| !text.contains(SECRET)),
+        "{lines:?}"
     );
 }
 
@@ -1410,7 +1461,7 @@ fn a_busy_plugin_file_fails_its_start_alike_with_and_without_debug_logging() {
         Ok(_) => false,
         Err(e) => panic!("probe the busy file: {e}"),
     };
-    let mut spec = spec("ok");
+    let mut spec = bare(spec("ok"));
     spec.program = program;
     spec.args = vec![];
     let mut c = cfg();

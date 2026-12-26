@@ -81,4 +81,4 @@ pub use messages::sdk::{TS_SDK_MESSAGES_DIR, TS_SDK_MESSAGES_FILE, ts_sdk_messag
 pub use output::{CommandName, ListedFailure, ListedProvides, PluginsOutput, PublishResult};
 pub use process::{Teardown, kill_all_live};
 pub use protocol::{HookKind, PluginDeclaration, ProtocolMessage};
-pub use redacted::ExternalPath;
+pub use redacted::{EnvValue, ExternalPath};

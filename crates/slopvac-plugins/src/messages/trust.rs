@@ -308,6 +308,14 @@ pub(crate) enum TrustText {
     #[code("plugins-trust-env-forbidden")]
     #[text("`{name}` can load code into the plugin")]
     EnvForbidden { name: String },
+    /// A declared environment variable is one that the host sets itself.
+    #[code("plugins-trust-env-host-set")]
+    #[text("`{name}` is set by the host and cannot be granted")]
+    EnvHostSet { name: String },
+    /// The declared environment variables hold more bytes than the host passes.
+    #[code("plugins-trust-env-too-large")]
+    #[text("the allowed variables hold more than {limit} bytes of names and values")]
+    EnvTooLarge { limit: usize },
     /// A declared environment variable is set twice.
     #[code("plugins-trust-env-duplicate")]
     #[text("`{name}` is set twice")]
@@ -1205,6 +1213,17 @@ pub(crate) fn env_forbidden(name: &str) -> String {
         name: name.to_owned(),
     }
     .to_string()
+}
+
+pub(crate) fn env_host_set(name: &str) -> String {
+    TrustText::EnvHostSet {
+        name: name.to_owned(),
+    }
+    .to_string()
+}
+
+pub(crate) fn env_too_large(limit: usize) -> String {
+    TrustText::EnvTooLarge { limit }.to_string()
 }
 
 pub(crate) fn env_duplicate(name: &str) -> String {

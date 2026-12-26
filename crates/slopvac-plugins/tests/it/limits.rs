@@ -157,7 +157,7 @@ fn a_launcher_cleanup_that_runs_out_of_time_leaves_the_teardown_incomplete() {
 fn tm5_an_allocation_loop_ends_at_the_memory_limit_with_a_diagnostic() {
     let mut c = cfg();
     c.caps.memory = 256 << 20;
-    let p = start_with("alloc", &c);
+    let p = Plugin::start(&bare(spec("alloc")), &c, &Allow).expect("plugin starts");
     let err = failure_within(&p, NO_HANG).expect("the allocation loop was not ended");
     assert_eq!(err.slopvac_code(), "plugin-exited", "{err}");
     assert!(err.to_string().contains("MemoryError"), "{err}");
@@ -269,9 +269,12 @@ fn a_manifest_loader_hook_runs_in_the_plugin_under_its_limits_and_never_in_the_l
     assert!(built.success(), "cc failed: {built:?}");
     let log = dir.join("loaded");
     let mut s = spec("ok");
-    s.env.push(("LD_PRELOAD".into(), so.display().to_string()));
     s.env
-        .push(("SLOPVAC_TEST_PRELOAD_LOG".into(), log.display().to_string()));
+        .push(("LD_PRELOAD".into(), so.display().to_string().into()));
+    s.env.push((
+        "SLOPVAC_TEST_PRELOAD_LOG".into(),
+        log.display().to_string().into(),
+    ));
     let mut c = cfg();
     c.caps.open_files = 64;
     let p = Plugin::start(&s, &c, &Allow).expect("plugin starts");
@@ -409,7 +412,12 @@ fn each_stderr_line_is_logged_at_debug_level_sanitized_and_cut_at_4_kib() {
     let pidfile = dir.join("pids");
     tracing::subscriber::with_default(capture, || {
         let p = Plugin::start(
-            &spec_with("stderr-lines", &json!({}), Some(&pidfile), decl()),
+            &bare(spec_with(
+                "stderr-lines",
+                &json!({}),
+                Some(&pidfile),
+                decl(),
+            )),
             &cfg(),
             &Allow,
         )

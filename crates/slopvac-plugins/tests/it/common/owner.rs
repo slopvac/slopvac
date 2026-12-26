@@ -73,7 +73,7 @@ impl Marker {
 
     /// Set the marker on the environment `spec` gives the plugin.
     pub fn mark(&self, spec: &mut PluginSpec) {
-        spec.env.push((OWNER_VAR.into(), self.value.clone()));
+        spec.env.push((OWNER_VAR.into(), self.value.clone().into()));
     }
 
     /// A command for `program` that carries the marker.

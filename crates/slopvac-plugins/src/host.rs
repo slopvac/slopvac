@@ -47,6 +47,7 @@ use crate::protocol::{
     NameVersion, Notification, PROTOCOL_VERSION, PluginDeclaration, Request, RequestId,
     encode_capped, method,
 };
+use crate::redacted::EnvValue;
 use crate::run_copy::RunCopy;
 use crate::strict::{self, Overflow};
 
@@ -374,8 +375,8 @@ pub struct PluginSpec {
     pub declaration: PluginDeclaration,
     /// `PATH` for the child. The host's own `PATH` is never inherited.
     pub path_env: String,
-    /// Extra variables the manifest names and the user allowed.
-    pub env: Vec<(String, String)>,
+    /// Extra variables the manifest names and the user allowed. `Debug` shows the names only.
+    pub env: Vec<(String, EnvValue)>,
 }
 
 /// Where a checked plugin starts: the program and the working directory that its
@@ -561,6 +562,11 @@ struct Shared {
     /// `pending` lock, so a request that registers after the end still sees it.
     released: Mutex<Option<PluginError>>,
     stderr_log: StderrLog,
+    /// The plugin receives variables, so its standard error reaches no message and no log
+    /// line as text (config.md, section 1.3.1).
+    stderr_withheld: bool,
+    /// The plugin wrote to standard error while [`Self::stderr_withheld`] held.
+    stderr_seen: AtomicBool,
     exit_timeout: Duration,
     stream: Activity,
 }
@@ -621,7 +627,27 @@ impl Shared {
         first
     }
 
+    /// Keep `bytes` of standard error in the ring for the exit message. For a plugin that
+    /// receives variables only the fact that it wrote something is kept.
+    fn keep_stderr(&self, bytes: &[u8]) {
+        if self.stderr_withheld {
+            self.stderr_seen.store(true, Ordering::Relaxed);
+            return;
+        }
+        let mut ring = lock(&self.stderr);
+        ring.extend(bytes);
+        let excess = ring.len().saturating_sub(STDERR_RING);
+        ring.drain(..excess);
+    }
+
     fn stderr_tail(&self) -> String {
+        if self.stderr_withheld {
+            return if self.stderr_seen.load(Ordering::Relaxed) {
+                messages::stderr_withheld()
+            } else {
+                String::new()
+            };
+        }
         let ring = lock(&self.stderr);
         let bytes: Vec<u8> = ring.iter().copied().collect();
         let start = bytes.len().saturating_sub(STDERR_SHOWN);
@@ -973,44 +999,81 @@ fn route(shared: &Shared, body: &[u8], unsolicited: &mut u32) -> Option<bool> {
 }
 
 /// Splits stderr into lines for the debug log (plugin-protocol.md section 7).
-/// A line longer than [`STDERR_LOG_LINE`] is cut there.
+/// A line longer than [`STDERR_LOG_LINE`] is cut there. A plugin that receives variables gets
+/// its lines logged by length only, and their bytes are never kept.
 struct LogLines {
     line: Vec<u8>,
+    /// Bytes of the current line, up to the cut, without a trailing `\r`.
+    len: usize,
+    /// The last byte counted was a `\r`.
+    cr: bool,
     cut: bool,
     mode: StderrLog,
+    /// The plugin receives variables, so no line text is kept (config.md, section 1.3.1).
+    withheld: bool,
 }
 
 impl LogLines {
+    fn new(mode: StderrLog, withheld: bool) -> Self {
+        Self {
+            line: Vec::new(),
+            len: 0,
+            cr: false,
+            cut: false,
+            mode,
+            withheld,
+        }
+    }
+
+    fn keeps_text(&self) -> bool {
+        self.mode == StderrLog::Lines && !self.withheld
+    }
+
     fn feed(&mut self, plugin: &str, bytes: &[u8]) {
         for &b in bytes {
             if b == b'\n' {
                 self.emit(plugin);
-            } else if self.line.len() < STDERR_LOG_LINE {
-                self.line.push(b);
+            } else if self.len + usize::from(self.cr) < STDERR_LOG_LINE {
+                self.len += usize::from(self.cr);
+                self.cr = b == b'\r';
+                self.len += usize::from(!self.cr);
+                if self.keeps_text() {
+                    self.line.push(b);
+                }
             } else {
                 self.cut = true;
             }
         }
     }
 
+    fn pending(&self) -> bool {
+        self.len > 0 || self.cr || self.cut
+    }
+
     fn emit(&mut self, plugin: &str) {
-        let line = self.line.strip_suffix(b"\r").unwrap_or(&self.line);
-        match self.mode {
-            StderrLog::Lines => {
-                let text = slopvac_sanitize::line(&String::from_utf8_lossy(line));
-                let cut = if self.cut { " [cut]" } else { "" };
-                tracing::debug!(target: STDERR_LOG_TARGET, plugin, "{text}{cut}");
-            }
-            StderrLog::Lengths => tracing::debug!(
+        if self.keeps_text() {
+            let line = self.line.strip_suffix(b"\r").unwrap_or(&self.line);
+            let text = slopvac_sanitize::line(&String::from_utf8_lossy(line));
+            let cut = if self.cut { " [cut]" } else { "" };
+            tracing::debug!(target: STDERR_LOG_TARGET, plugin, "{text}{cut}");
+        } else {
+            let why = if self.withheld {
+                HostPhrase::StderrLineWithheldEnv
+            } else {
+                HostPhrase::StderrLineWithheld
+            };
+            tracing::debug!(
                 target: STDERR_LOG_TARGET,
                 plugin,
-                bytes = line.len(),
+                bytes = self.len,
                 cut = self.cut,
                 "{}",
-                HostPhrase::StderrLineWithheld.as_static()
-            ),
+                why.as_static()
+            );
         }
         self.line.clear();
+        self.len = 0;
+        self.cr = false;
         self.cut = false;
     }
 }
@@ -1018,11 +1081,7 @@ impl LogLines {
 fn stderr_loop(shared: &Shared, mut stderr: impl Read, done: Sender<()>) {
     let mut buf = [0u8; 8192];
     let mut total: u64 = 0;
-    let mut log = LogLines {
-        line: Vec::new(),
-        cut: false,
-        mode: shared.stderr_log,
-    };
+    let mut log = LogLines::new(shared.stderr_log, shared.stderr_withheld);
     loop {
         match stderr.read(&mut buf) {
             Ok(0) | Err(_) => break,
@@ -1031,12 +1090,7 @@ fn stderr_loop(shared: &Shared, mut stderr: impl Read, done: Sender<()>) {
                 if tracing::enabled!(target: STDERR_LOG_TARGET, tracing::Level::DEBUG) {
                     log.feed(&shared.name, &buf[..n]);
                 }
-                {
-                    let mut ring = lock(&shared.stderr);
-                    ring.extend(&buf[..n]);
-                    let excess = ring.len().saturating_sub(STDERR_RING);
-                    ring.drain(..excess);
-                }
+                shared.keep_stderr(&buf[..n]);
                 if let Some(hook) = &shared.stderr_read_hook {
                     (hook.0)(total);
                 }
@@ -1051,7 +1105,7 @@ fn stderr_loop(shared: &Shared, mut stderr: impl Read, done: Sender<()>) {
             }
         }
     }
-    if !log.line.is_empty() || log.cut {
+    if log.pending() {
         log.emit(&shared.name);
     }
     drop(done);
@@ -2325,7 +2379,12 @@ fn limit_hit(_status: ExitStatus, _caps: &RunCaps) -> Option<String> {
 }
 
 /// The command that starts the plugin: through the launcher on Unix,
-/// directly elsewhere. The environment holds only the allowlist.
+/// directly elsewhere. The environment holds only the host's baseline and the variables of
+/// `spec.env`, which may not name a baseline variable (plugin-protocol.md, section 11.1).
+///
+/// The baseline on Unix is `PATH`, the spec's `path_env` (slopvac sets `/usr/bin:/bin`), and
+/// `LANG=C.UTF-8`. On Windows it is the host's own `SystemRoot`, a system location, and `PATH`
+/// set to its `System32` directory, with no `LANG`.
 #[cfg_attr(
     not(unix),
     expect(
@@ -2338,11 +2397,23 @@ fn plugin_command(
     launch: &Launch,
     cfg: &HostConfig,
 ) -> Result<Command, PluginError> {
-    let env = [("PATH", spec.path_env.as_str()), ("LANG", "C.UTF-8")]
-        .into_iter()
-        .chain(spec.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    // The trust gate refuses these names first; a gate that skipped the check fails here, so
+    // no variable of `spec.env` replaces a baseline value.
+    if let Some((name, _)) = spec
+        .env
+        .iter()
+        .find(|(name, _)| crate::trust::is_host_set_env_name(name))
+    {
+        return Err(PluginError::Usage(crate::messages::trust::env_host_set(
+            name,
+        )));
+    }
+    let granted = spec.env.iter().map(|(k, v)| (k.as_str(), v.expose()));
     #[cfg(unix)]
     {
+        let env = [("PATH", spec.path_env.as_str()), ("LANG", "C.UTF-8")]
+            .into_iter()
+            .chain(granted);
         let c = &cfg.caps;
         let limits = crate::launch::Limits {
             cpu_secs: c.cpu_time.as_secs() + u64::from(c.cpu_time.subsec_nanos() > 0),
@@ -2370,9 +2441,24 @@ fn plugin_command(
     {
         let _ = cfg;
         let mut cmd = Command::new(launch.program());
-        cmd.args(&spec.args).env_clear().envs(env);
+        cmd.args(&spec.args)
+            .env_clear()
+            .envs(windows_baseline(std::env::var_os("SystemRoot")))
+            .envs(granted);
         Ok(cmd)
     }
+}
+
+/// The Windows baseline for the host's `SystemRoot` value `root`: `SystemRoot` itself, which
+/// a child needs to load its system libraries, and `PATH` set to `<root>\System32`. Nothing
+/// when the host has no `SystemRoot`.
+#[cfg(not(unix))]
+fn windows_baseline(root: Option<std::ffi::OsString>) -> Vec<(&'static str, std::ffi::OsString)> {
+    root.map(|root| {
+        let system32 = Path::new(&root).join("System32").into_os_string();
+        vec![("SystemRoot", root), ("PATH", system32)]
+    })
+    .unwrap_or_default()
 }
 
 /// The most bytes that one write to a plugin's standard input hands over, so a write that the
@@ -2531,6 +2617,8 @@ fn spawn(spec: &PluginSpec, mut launch: Launch, cfg: &HostConfig) -> Result<Conn
         cancel_hook: cfg.cancel_hook.clone(),
         released: Mutex::new(None),
         stderr_log: cfg.stderr_log,
+        stderr_withheld: !spec.env.is_empty(),
+        stderr_seen: AtomicBool::new(false),
         exit_timeout: cfg.timeouts.exit,
         stream: Activity::new(),
     });
@@ -2630,6 +2718,22 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// The Windows baseline is the host's `SystemRoot` and `PATH` set to its `System32`
+    /// directory, with no `LANG` (plugin-protocol.md, section 11.1).
+    #[cfg(windows)]
+    #[test]
+    fn the_windows_baseline_is_system_root_and_its_system32_directory() {
+        let root = std::ffi::OsString::from(r"C:\Windows");
+        assert_eq!(
+            windows_baseline(Some(root.clone())),
+            [
+                ("SystemRoot", root),
+                ("PATH", std::ffi::OsString::from(r"C:\Windows\System32")),
+            ]
+        );
+        assert!(windows_baseline(None).is_empty());
+    }
 
     /// The host advertises the core's default `maxMessageBytes`, so changing the constant
     /// changes what the host offers.

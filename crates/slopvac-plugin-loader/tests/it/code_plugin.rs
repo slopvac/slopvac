@@ -139,7 +139,7 @@ fn a_native_plugin_runs_its_command_from_the_tree_root() {
     assert_eq!(spec.args, ["--serve", "x"]);
     assert_eq!(spec.cwd, dir.path());
     assert_eq!(spec.path_env, PATH_ENV);
-    assert_eq!(spec.env, Vec::<(String, String)>::new());
+    assert_eq!(spec.env.len(), 0, "no variable");
     assert_eq!(plugin.root, dir.path());
 }
 
@@ -313,14 +313,31 @@ fn the_plugin_receives_the_variables_both_sides_name(
     let context = install(dir.path(), &manifest("acme", "1.0.0", &table)).with_allowed_env(
         allowed
             .iter()
-            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .map(|(k, v)| ((*k).to_owned(), (*v).into()))
             .collect(),
     );
     let (_, spec) = load_from(&path_locked(), dir.path(), &context).unwrap();
     let got: Vec<(&str, &str)> = spec
         .env
         .iter()
-        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .map(|(k, v)| (k.as_str(), v.expose()))
         .collect();
     assert_eq!(got, expected);
+}
+
+/// Neither the context nor the spec that the load builds prints the value of an allowed
+/// variable in its `Debug` form; both name the variable (config.md, section 1.3.1).
+#[test]
+fn no_debug_form_of_the_launch_shows_an_allowed_value() {
+    const SECRET: &str = "synthetic-secret-77d1";
+    let dir = tempfile::tempdir().unwrap();
+    let table = format!("{TABLE}env = [\"TOKEN\"]\n");
+    let context = install(dir.path(), &manifest("acme", "1.0.0", &table))
+        .with_allowed_env(vec![("TOKEN".into(), SECRET.into())]);
+    let (_, spec) = load_from(&path_locked(), dir.path(), &context).unwrap();
+    assert_eq!(spec.env.len(), 1, "the variable reaches the spec");
+    for shown in [format!("{context:?}"), format!("{spec:?}")] {
+        assert!(shown.contains("TOKEN"), "{shown}");
+        assert!(!shown.contains(SECRET), "{shown}");
+    }
 }

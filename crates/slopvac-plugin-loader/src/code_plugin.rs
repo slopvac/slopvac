@@ -7,6 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
+use slopvac_plugins::EnvValue;
 use slopvac_plugins::extract::ExecSource;
 use slopvac_plugins::extract::TreeHash;
 use slopvac_plugins::host::PluginSpec;
@@ -26,7 +27,7 @@ pub struct CodePluginContext {
     tree: TreeHash,
     exec: ExecSource,
     path_env: String,
-    allowed_env: Vec<(String, String)>,
+    allowed_env: Vec<(String, EnvValue)>,
     key_fingerprint: Option<String>,
     in_place: Option<InPlace>,
 }
@@ -63,9 +64,9 @@ impl CodePluginContext {
 
     /// The variables the user allows the plugin, as name and value pairs read from the parent
     /// environment. The plugin receives only those whose name its manifest also lists in
-    /// `env`; the default is none.
+    /// `env`; the default is none. `Debug` shows the names only.
     #[must_use]
-    pub fn with_allowed_env(mut self, allowed: Vec<(String, String)>) -> Self {
+    pub fn with_allowed_env(mut self, allowed: Vec<(String, EnvValue)>) -> Self {
         self.allowed_env = allowed;
         self
     }

@@ -40,8 +40,9 @@
 //! sweep runs under the same lock. So the sweep also removes a staging directory with no lock
 //! file, because only a run that died leaves one. Creators in one run directory therefore wait
 //! for each other while a tree is copied. The sweep also removes an empty directory with no
-//! lock under a copy's name: cleanup removes the lock last, so that is a copy whose own final
-//! removal failed. It leaves the guard and everything else, including a directory that holds
+//! lock under a name that a run issues for a final copy, 32 lowercase hex digits: cleanup removes
+//! the lock last, so that is a copy whose own final removal failed. It leaves the guard and
+//! everything else, including an empty directory under any other name, a directory that holds
 //! anything and a copy whose lock is not a regular file.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -534,18 +535,23 @@ fn sweep_copy(runs: &Dir, name: &OsStr, copy: &Dir, id: Identity) {
         Lock::Absent if is_staging(name) => {
             report(Op::Sweep, remove_copy(runs, name, copy, id));
         }
-        // A copy emptied by a removal whose last step failed: only an empty directory goes,
-        // and `remove_dir` fails on one that holds anything.
-        Lock::Absent => {
-            if copy_still_named(runs, name, id) {
-                match runs.remove_dir(name) {
-                    // Something else's directory: kept, and no failure to report.
-                    Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
-                    removed => report(Op::Sweep, removed.map_err(RemoveFailure::from)),
-                }
-            }
-        }
-        Lock::Other => {}
+        // A copy emptied by a removal whose last step failed: only an empty directory under a
+        // name that `random_name` issues goes, and `remove_dir` fails on one that holds anything.
+        Lock::Absent if is_copy_name(name) => remove_emptied(runs, name, id),
+        Lock::Absent | Lock::Other => {}
+    }
+}
+
+/// Remove the directory `name` in `runs`, a copy with identity `id` and no lock, when it is
+/// still that directory and empty. `remove_dir` removes no directory that holds anything.
+fn remove_emptied(runs: &Dir, name: &OsStr, id: Identity) {
+    if !copy_still_named(runs, name, id) {
+        return;
+    }
+    match runs.remove_dir(name) {
+        // Something else's directory: kept, and no failure to report.
+        Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
+        removed => report(Op::Sweep, removed.map_err(RemoveFailure::from)),
     }
 }
 
@@ -554,6 +560,16 @@ fn sweep_copy(runs: &Dir, name: &OsStr, copy: &Dir, id: Identity) {
 fn copy_still_named(runs: &Dir, name: &OsStr, id: Identity) -> bool {
     runs.symlink_metadata(name)
         .is_ok_and(|m| m.is_dir() && identity(&m) == id)
+}
+
+/// Whether `name` is the final name of a copy: what [`random_name`] issues, 32 lowercase hex
+/// digits.
+fn is_copy_name(name: &OsStr) -> bool {
+    name.to_str().is_some_and(|n| {
+        n.len() == 32
+            && n.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    })
 }
 
 /// Whether `name` is the name of a copy that is still being filled.

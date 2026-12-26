@@ -914,6 +914,18 @@ pub(crate) enum HostPhrase {
     #[code("plugins-host-stderr-line-withheld")]
     #[text("a standard error line, withheld because it can quote the document")]
     StderrLineWithheld,
+    /// A line of standard error that the debug log shows by its length only, because the
+    /// plugin receives environment variables.
+    #[code("plugins-host-stderr-line-withheld-env")]
+    #[text("a standard error line, withheld because the plugin receives environment variables")]
+    StderrLineWithheldEnv,
+    /// What an exit message says in place of the standard error of a plugin that receives
+    /// environment variables.
+    #[code("plugins-host-stderr-withheld")]
+    #[text(
+        "stderr: withheld, because the plugin receives environment variables that can hold a secret"
+    )]
+    StderrWithheld,
     /// The debug log line for a second reply to a request, which the host drops.
     #[code("plugins-host-reply-duplicate")]
     #[text("dropped a second reply to a request")]
@@ -1338,6 +1350,12 @@ pub(crate) fn current_exe_failed(error: &io::Error) -> String {
         error: error.to_string(),
     }
     .to_string()
+}
+
+/// In place of the stderr tail of a plugin that receives environment variables, after the
+/// line break that separates it from the status.
+pub(crate) fn stderr_withheld() -> String {
+    format!("\n{}", HostPhrase::StderrWithheld.as_static())
 }
 
 /// The stderr tail after the line break that separates it from the status.

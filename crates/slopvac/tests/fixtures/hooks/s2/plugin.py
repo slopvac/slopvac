@@ -12,6 +12,8 @@ LOG_DIR holds three files the test writes and two the plugin writes:
 - spawns: one line per start.
 - requests.jsonl: one JSON line {"method", "params"} for each tagger/tag, extractor/extract
   and scorer/score request, as received.
+- environ.json: the environment the process started with, read from /proc/self/environ on
+  Linux so nothing the interpreter adds at startup shows.
 
 script.json:
 
@@ -31,6 +33,8 @@ script.json:
 - "hang_on": a method; the plugin reads it and never answers.
 - "request_error": {"method": m, "code": c}: that method fails with a JSON-RPC error.
 - "exit_at_init": true: leave in place of the `initialize` reply.
+- "echo_token_at_init": true: write the value of TOKEN to standard error, then leave in place
+  of the `initialize` reply.
 """
 
 import json
@@ -44,6 +48,20 @@ out = sys.stdout.buffer
 
 with open(os.path.join(log_dir, "spawns"), "a") as f:
     f.write("spawn\n")
+
+
+def exec_environ():
+    try:
+        with open("/proc/self/environ", "rb") as f:
+            raw = f.read()
+    except OSError:
+        return dict(os.environ)
+    pairs = (e.split(b"=", 1) for e in raw.split(b"\0") if e)
+    return {k.decode("utf-8", "replace"): v.decode("utf-8", "replace") for k, v in pairs}
+
+
+with open(os.path.join(log_dir, "environ.json"), "w") as f:
+    json.dump(exec_environ(), f)
 
 
 def script():
@@ -142,6 +160,10 @@ while True:
     s = script()
     if method == "initialize":
         if s.get("exit_at_init"):
+            sys.exit(3)
+        if s.get("echo_token_at_init"):
+            sys.stderr.write(f"token={os.environ.get('TOKEN', '')}\n")
+            sys.stderr.flush()
             sys.exit(3)
         hooks = s.get("init_hooks")
         if hooks is None:

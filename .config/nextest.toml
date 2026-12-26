@@ -342,6 +342,8 @@ not (
   (binary_id(slopvac::it) & test(=cli::lsp_exits_after_shutdown_although_the_client_stopped_reading_stdout)) |
   (binary_id(slopvac::it) & test(=cli_args::generator::at_least_80_percent_of_the_cases_get_past_clap)) |
   (binary_id(slopvac::it) & test(/^hooks_s2_timeout::/)) |
+  (binary_id(slopvac::it) & test(/^plugin_env::/)) |
+  (binary_id(slopvac-plugins::it) & test(/^pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::/)) |
   (binary_id(slopvac::it) & (
     test(=hooks_s2_tagger::the_tags_of_several_taggers_add_up_against_one_ceiling) |
     test(=hooks_s2_tagger::every_document_is_sent_and_nothing_is_cached_across_runs) |
@@ -1009,6 +1011,8 @@ not
   (binary_id(slopvac::it) & test(=cli::lsp_exits_after_shutdown_although_the_client_stopped_reading_stdout)) |
   (binary_id(slopvac::it) & test(=cli_args::generator::at_least_80_percent_of_the_cases_get_past_clap)) |
   (binary_id(slopvac::it) & test(/^hooks_s2_timeout::/)) |
+  (binary_id(slopvac::it) & test(/^plugin_env::/)) |
+  (binary_id(slopvac-plugins::it) & test(/^pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::/)) |
   (binary_id(slopvac::it) & (
     test(=hooks_s2_tagger::the_tags_of_several_taggers_add_up_against_one_ceiling) |
     test(=hooks_s2_tagger::every_document_is_sent_and_nothing_is_cached_across_runs) |
@@ -1468,6 +1472,8 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
   (binary_id(slopvac::it) & test(=cli::lsp_exits_after_shutdown_although_the_client_stopped_reading_stdout)) |
   (binary_id(slopvac::it) & test(=cli_args::generator::at_least_80_percent_of_the_cases_get_past_clap)) |
   (binary_id(slopvac::it) & test(/^hooks_s2_timeout::/)) |
+  (binary_id(slopvac::it) & test(/^plugin_env::/)) |
+  (binary_id(slopvac-plugins::it) & test(/^pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::/)) |
   (binary_id(slopvac::it) & (
     test(=hooks_s2_tagger::the_tags_of_several_taggers_add_up_against_one_ceiling) |
     test(=hooks_s2_tagger::every_document_is_sent_and_nothing_is_cached_across_runs) |
