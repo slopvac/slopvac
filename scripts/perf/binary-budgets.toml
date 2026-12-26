@@ -17,6 +17,8 @@
 # (3.0.0-rc.12) gave the same counts from two directories with LD_DEBUG=libs,
 # SLOPVAC_LOG, FORCE_COLOR, COLUMNS, TERM, CI, GITHUB_ACTIONS, SLOPVAC_OFFLINE
 # and a German locale set.
+# The two lint fixture rows were re-measured at 232 bytes in CI run 51962442745 (the
+# text report now leads with the verdict and the counts), then budgeted by the same rule.
 # Each `# measured` comment gives the base.
 # Budget = factor x base, rounded up:
 #   peak_rss_kb       = 1.25 x base, rounded up to 1024
@@ -45,11 +47,11 @@ output_bytes = 2304 # measured 1802
 
 [scenario."lint fixture warm"]
 peak_rss_kb = 31744 # measured 24776
-output_bytes = 192  # measured 130
+output_bytes = 320  # measured 232
 
 [scenario."lint fixture cold"]
 peak_rss_kb = 31744 # measured 24684
-output_bytes = 192  # measured 130
+output_bytes = 320  # measured 232
 
 [scenario."lint README warm"]
 peak_rss_kb = 31744 # measured 24816
