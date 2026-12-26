@@ -51,3 +51,18 @@ The scheduler conducts a rebalancing of the shards.
 
 <!-- silent: a light verb before a noun with none of the endings stays clean -->
 Make a backup before the upgrade.
+
+<!-- fires: an ing action noun with its object (review r5) -->
+Carry out a reading of each dial.
+
+<!-- silent: a concrete object that ends in ing names no action (review r5) -->
+Take the ring from its case.
+
+<!-- silent: a concrete person that ends in ing names no action (review r5) -->
+Give the king a key.
+
+<!-- silent: a short stem before ing is no action noun -->
+Give the string a tug.
+
+<!-- silent: a listed concrete ing noun -->
+Take the morning off.
