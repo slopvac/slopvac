@@ -115,9 +115,22 @@ The commit that added the cache also set its size.
 <!-- silent: landed in a queue is not a release -->
 The first packet landed in the dead-letter queue.
 
-<!-- fires: landed in a branch -->
+<!-- fires: landed in main at the end of the clause -->
 <!-- matches: landed in -->
-The flag landed in main last week.
+The flag landed in main.
+
+<!-- silent: landed in main before more words is not a branch -->
+The packet landed in main memory.
+
+<!-- fires: landed in a release number -->
+<!-- matches: landed in -->
+The fix landed in release 4.
+
+<!-- silent: landed in a release queue is not a release (review finding) -->
+Once a packet has landed in the release queue, the worker forwards it.
+
+<!-- silent: landed in a duration is not a version -->
+The response landed in 3.2 seconds.
 
 <!-- silent: an architecture tag is not a tracker id -->
 Use the linux-x86.64 image.

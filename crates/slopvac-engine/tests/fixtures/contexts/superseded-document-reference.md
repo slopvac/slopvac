@@ -19,10 +19,13 @@ The previous docs covered Linux only.
 The installer runs on Windows and Linux.
 
 <!-- fires: example 4, bad -->
-The archived design doc explains the cache layout.
+The outdated manual lists a different port.
 
 <!-- silent: example 4, good -->
 The cache stores one file per path.
+
+<!-- silent: an archived document the reader can open -->
+Download the archived manual from the Support tab to look up your device’s pinout.
 
 <!-- fires: example 5, bad -->
 An earlier version of this page listed the flags.
