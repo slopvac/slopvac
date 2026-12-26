@@ -427,8 +427,11 @@ fn a_malformed_assign_glob_is_refused_by_position_not_text() {
     );
 }
 
+/// `(rule, severity)` pairs of one document.
+type Levels = Vec<(String, String)>;
+
 /// The history and superseded-document findings of one document, as `(rule, severity)`.
-fn history_findings(document: &Value) -> Vec<(String, String)> {
+fn history_findings(document: &Value) -> Levels {
     document["findings"]
         .as_array()
         .expect("findings")
@@ -475,7 +478,7 @@ fn a_slopvac_block_change_comms_genre_turns_the_history_rules_off() {
         .output()
         .expect("run");
     let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
-    let got: Vec<(String, String, Vec<(String, String)>)> = ["declared.md", "bare.md"]
+    let got: Vec<(String, String, Levels)> = ["declared.md", "bare.md"]
         .into_iter()
         .map(|name| {
             let doc = document(&report, name);
