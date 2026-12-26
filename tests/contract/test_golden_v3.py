@@ -1937,6 +1937,58 @@ def test_a_baseline_only_golden_edit_makes_the_stored_digest_stale(monkeypatch, 
     assert capsys.readouterr().err.splitlines()[0] == stale[0]
 
 
+_MARKER_EDITS = {
+    "edited": lambda m: m.replace("rewritten", "regenerated"),
+    "deleted": lambda m: "",
+    "repeated": lambda m: f"{m}\n{m}",
+}
+
+
+@pytest.mark.parametrize("edit", sorted(_MARKER_EDITS))
+def test_an_edited_marker_fails_check_and_the_audit_on_a_stale_digest(
+    edit, monkeypatch, tmp_path, capsys
+):
+    # The 90 to 70 fixture above with only its marker edited: the derived part must not
+    # read as empty, so neither entry point accepts a selection of no deltas.
+    reviewed = {"document": {"score": 70.0}, "exit_code": 0}
+    stale_digest = golden.baseline_digest({"document": {"score": 90.0}})
+    text = _derived_text(stale_digest, "document = { score = 80.0 }")
+    marker = golden.DERIVED_MARKER
+    text = text.replace(marker, _MARKER_EDITS[edit](marker))
+    deltas = tmp_path / "deltas.toml"
+    deltas.write_text(text, encoding="utf-8")
+    found = {"edited": 0, "deleted": 0, "repeated": 2}[edit]
+    error = f"deltas.toml holds the derived marker {found} times, not once: {marker!r}"
+    monkeypatch.setitem(sys.modules, "golden", golden)
+    spec = importlib.util.spec_from_file_location(
+        "audit_ruling_citations", golden.ROOT / "scripts" / "contract" / "audit_ruling_citations.py"
+    )
+    assert spec is not None and spec.loader is not None
+    audit = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(audit)
+    for module in (golden, audit.golden):
+        monkeypatch.setattr(module, "expected", lambda *a, **k: json.loads(json.dumps(reviewed)))
+        monkeypatch.setattr(module, "DELTAS_TOML", deltas)
+    monkeypatch.setattr(golden, "residue_for", lambda *a: {})
+    monkeypatch.setattr(golden, "differences", lambda *a, **k: [])
+    args = golden.argparse.Namespace(mode="policy", candidate="unused", flavor="3x")
+    assert golden.cmd_check(args) == 1
+    assert capsys.readouterr().err.splitlines()[0] == error
+    monkeypatch.setattr(audit, "base_transitions", lambda base: {})
+    monkeypatch.setattr(sys, "argv", ["audit_ruling_citations.py"])
+    assert audit.main() == 1
+    assert capsys.readouterr().err.splitlines() == [error]
+
+
+def test_a_derived_delta_above_the_marker_fails_the_split():
+    # The marker moved below the derived delta: the delta would read as a reviewed one.
+    marker = golden.DERIVED_MARKER
+    text = _derived_text("0" * 64, "document = { score = 80.0 }").replace(f"\n{marker}\n", "\n")
+    with pytest.raises(ValueError) as raised:
+        golden.split_derived(f"{text}\n{marker}\n")
+    assert str(raised.value) == "deltas.toml holds derived delta strict/a above the derived marker"
+
+
 def test_a_signed_zero_is_the_same_transition():
     # A rate that serializes as -0.0 in one run and 0.0 in another moves nothing: the
     # transition keeps its identity, and a ruling it acquires is reported.

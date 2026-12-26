@@ -1456,10 +1456,37 @@ def with_baselines(text: str) -> list[dict]:
     return reviewed + [d | {"baseline": baseline_digest(moved)} for d, moved in derived]
 
 
+def split_derived(text: str) -> tuple[str, str]:
+    """The reviewed part of deltas.toml ``text`` and its derived part, split at
+    ``DERIVED_MARKER``.
+
+    ``text`` must hold the marker exactly once, and no delta above it may carry a
+    ``baseline``, which only a derived delta has. An edited, deleted or repeated marker
+    would otherwise leave the derived part empty, so the checks that read it would pass
+    over deltas that still apply.
+    """
+    lines = text.split("\n")
+    found = lines.count(DERIVED_MARKER)
+    if found != 1:
+        raise ValueError(
+            f"deltas.toml holds the derived marker {found} times, not once: {DERIVED_MARKER!r}"
+        )
+    at = lines.index(DERIVED_MARKER)
+    head, tail = "\n".join(lines[:at]), "\n".join(lines[at + 1 :])
+    for d in tomllib.loads(head).get("delta", []):
+        if "baseline" in d:
+            where = d.get("run", {}).get("group", d.get("input"))
+            raise ValueError(
+                f"deltas.toml holds derived delta {d.get('profile')}/{where} "
+                "above the derived marker"
+            )
+    return head, tail
+
+
 def baseline_values(text: str) -> tuple[list[dict], list[tuple[dict, object]]]:
     """The reviewed deltas of deltas.toml ``text``, and each derived one with the values it
     moves away from, read from the reviewed deltas and the goldens under ``GOLDEN``."""
-    head, _, tail = text.partition(f"\n{DERIVED_MARKER}\n")
+    head, tail = split_derived(text)
     reviewed = tomllib.loads(head).get("delta", [])
     runs: dict[str, dict] = {}
     derived = []
@@ -1485,8 +1512,12 @@ def stale_baselines(text: str) -> list[str]:
     derived delta starts from, the stored digest no longer names them, and the delta must be
     derived and reviewed again before its approval counts.
     """
+    try:
+        derived = baseline_values(text)[1]
+    except ValueError as error:
+        return [str(error)]
     out = []
-    for d, moved in baseline_values(text)[1]:
+    for d, moved in derived:
         stored, want = d.get("baseline"), baseline_digest(moved)
         if stored != want:
             where = d.get("run", {}).get("group", d["input"])
@@ -1635,7 +1666,7 @@ def cmd_derive(args: argparse.Namespace) -> int:
     swapped in atomically, so a failed candidate run leaves the file as it was.
     """
     text = DELTAS_TOML.read_text(encoding="utf-8")
-    head = text.split(f"\n{DERIVED_MARKER}\n")[0]
+    head, _ = split_derived(text)
     reviewed = tomllib.loads(head).get("delta", [])
     kept = _reviewed_reasons(tomllib.loads(text).get("delta", [])[len(reviewed) :])
     lines = [head.rstrip("\n"), "", DERIVED_MARKER]

@@ -1765,6 +1765,13 @@ struct RuleLevel {
     source: Option<ConfigSource>,
 }
 
+/// Whether a bare config key `local` names the rule of that local id: exactly one rule has
+/// it. Lint and rule inspection both decide a bare rule key with this, so the two agree on a
+/// shared id and on a removed core id, which names no rule (`Catalog::rules_named`).
+pub(crate) fn bare_rule_key(rules: &Catalog, local: &str) -> bool {
+    rules.rules_named(local).len() == 1
+}
+
 /// The level that the config gives one rule, and whether a config `rules` entry named it.
 ///
 /// Only a `rules` entry from a config layer counts as naming the rule: a category entry, a
@@ -1777,7 +1784,7 @@ fn rule_level(
     shift: i64,
     floor: Option<&str>,
 ) -> RuleLevel {
-    let bare_rule = rules.rules_named(rule.id().local()).len() == 1;
+    let bare_rule = bare_rule_key(rules, rule.id().local());
     let Some(LayeredLevel { level, named, .. }) =
         layered_level(resolved, rule, category, bare_rule, shift, floor)
     else {
