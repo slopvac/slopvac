@@ -25,6 +25,8 @@ _spec.loader.exec_module(golden)
 REFERENCE = str(Path(sys.executable).parent / "slopvac")
 INPUTS = golden.load_inputs()
 IDS = [i["id"] for i in INPUTS]
+# The real ``deltas_for``, which the autouse fixture below wraps in a per-test cache.
+REAL_DELTAS_FOR = golden.deltas_for
 
 
 @pytest.fixture(autouse=True)
@@ -2195,3 +2197,68 @@ def test_deltas_for_accepts_a_rule_id_and_a_prefix_over_it_in_disjoint_modes(
         _rule_delta(rule_id="core:ab", set={"severity": "error"}),
         _case_document_delta(),
     ]
+
+
+# A case delta that names its finding badly, and the field its refusal names.
+BAD_FINDING_NAMES = [
+    pytest.param({"line": [3]}, "`line`", id="line-a-list"),
+    pytest.param({"line": True}, "`line`", id="line-a-bool"),
+    pytest.param({"line": "3"}, "`line`", id="line-a-string"),
+    pytest.param({"line": 0}, "`line`", id="line-zero"),
+    pytest.param({"line": None}, "`line`", id="no-line"),
+    pytest.param({"column": [1]}, "`column`", id="column-a-list"),
+    pytest.param({"column": False}, "`column`", id="column-a-bool"),
+    pytest.param({"column": 1.0}, "`column`", id="column-a-float"),
+    pytest.param({"column": None}, "`column`", id="no-column"),
+    pytest.param({"rule_id": ""}, "`rule_id`", id="rule-id-empty"),
+    pytest.param({"rule_id": ["core:a.b"]}, "`rule_id`", id="rule-id-a-list"),
+    pytest.param({"rule_id": None}, "`rule_id`", id="no-rule-id"),
+]
+
+
+@pytest.mark.parametrize("kind", ["removed", "changed"])
+@pytest.mark.parametrize(("fields", "error"), BAD_FINDING_NAMES)
+def test_deltas_for_refuses_a_badly_named_finding_in_an_inactive_mode(
+    monkeypatch, kind, fields, error
+):
+    """The finding a delta names becomes a set key, so a list there raised a TypeError."""
+    delta = _removed(kind=kind, modes=["parity"], **fields)
+    if kind == "changed":
+        delta["set"] = {"severity": "error"}
+    delta = {k: v for k, v in delta.items() if v is not None}
+    _mode_deltas(monkeypatch, delta)
+    with pytest.raises(ValueError, match=error):
+        golden.deltas_for("policy", "3x")
+
+
+def test_differences_validates_the_deltas_once_per_comparison(monkeypatch):
+    """Every case and run expectation of a comparison reads one validated selection."""
+    profile = golden.PROFILES[0]
+    inputs = golden.load_inputs()
+    # A binary that answers what the policy expects, built before the counting starts.
+    answers = (
+        {e["id"]: golden.expected("policy", profile, e["id"]) for e in inputs},
+        golden.expected_runs("policy", profile),
+    )
+    monkeypatch.setattr(golden, "run_binary", lambda *a: answers)
+    monkeypatch.setattr(golden, "deltas_for", REAL_DELTAS_FOR)
+    checked, probes = [], []
+    real_check, real_path = golden.check_delta, golden.golden_path
+
+    def check_delta(delta, input_ids):
+        checked.append(delta)
+        return real_check(delta, input_ids)
+
+    def golden_path(profile, input_id):
+        probes.append((profile, input_id))
+        return real_path(profile, input_id)
+
+    monkeypatch.setattr(golden, "check_delta", check_delta)
+    monkeypatch.setattr(golden, "golden_path", golden_path)
+    reviewed = golden.load_deltas()
+    case_deltas = [d for d in reviewed if d["kind"] != "rule"]
+    assert case_deltas, "deltas.toml holds case deltas"
+    assert golden.differences("policy", "x", only_profile=profile) == []
+    assert len(checked) == len(reviewed)
+    # One probe per case delta, and one read of each case's golden file.
+    assert len(probes) == len(case_deltas) + len(inputs)

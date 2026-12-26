@@ -772,6 +772,24 @@ def check_modes(delta: dict) -> None:
         raise ValueError(f"delta `modes` is not a nonempty list of {MODES}: {delta}")
 
 
+def check_finding_name(delta: dict) -> None:
+    """Refuse a removed or changed delta whose finding name is not a nonempty rule ID and
+    positive coordinates.
+
+    The name is a set key and is compared with recorded findings, so a list or a boolean
+    there would raise a ``TypeError`` or match the wrong finding.
+    """
+    if delta.get("kind") not in ("removed", "changed"):
+        return
+    rule_id = delta.get("rule_id")
+    if not isinstance(rule_id, str) or not rule_id:
+        raise ValueError(f"delta `rule_id` is not a nonempty string: {delta}")
+    for key in ("line", "column"):
+        value = delta.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"delta `{key}` is not a positive integer: {delta}")
+
+
 def check_delta(delta: dict, input_ids: set[str]) -> None:
     """Refuse a delta whose shape or target this harness cannot apply as written."""
     check_reason(delta)
@@ -790,6 +808,7 @@ def check_delta(delta: dict, input_ids: set[str]) -> None:
         raise ValueError(
             f"delta names unknown profile {delta.get('profile')!r}: {delta}"
         )
+    check_finding_name(delta)
     clear = delta.get("clear", [])
     if not isinstance(clear, list) or not all(isinstance(k, str) for k in clear):
         raise ValueError(f"delta key `clear` is not a list of strings: {delta}")
@@ -900,8 +919,12 @@ def expected(
     flavor: str = "3x",
     reviewed: list[dict] | None = None,
 ) -> dict:
+    return expected_with(profile, input_id, flavor, deltas_for(mode, flavor, reviewed))
+
+
+def expected_with(profile: str, input_id: str, flavor: str, deltas: list[dict]) -> dict:
+    """``expected`` with ``deltas`` already checked and selected by ``deltas_for``."""
     base = json.loads(golden_path(profile, input_id).read_text(encoding="utf-8"))
-    deltas = deltas_for(mode, flavor, reviewed)
     result = apply_deltas(base, profile, input_id, deltas)
     if flavor == "3x":
         recase_replacements(result)
@@ -954,8 +977,13 @@ def recase_replacements(result: dict) -> None:
 def expected_runs(
     mode: str, profile: str, flavor: str = "3x", reviewed: list[dict] | None = None
 ) -> dict:
+    return expected_runs_with(profile, deltas_for(mode, flavor, reviewed))
+
+
+def expected_runs_with(profile: str, deltas: list[dict]) -> dict:
+    """``expected_runs`` with ``deltas`` already checked and selected by ``deltas_for``."""
     base = json.loads(runs_path(profile).read_text(encoding="utf-8"))
-    return apply_run_deltas(base, profile, deltas_for(mode, flavor, reviewed))
+    return apply_run_deltas(base, profile, deltas)
 
 
 def apply_deltas(base: dict, profile: str, input_id: str, deltas: list[dict]) -> dict:
@@ -1294,13 +1322,15 @@ def differences(
 ) -> list[tuple[str, str]]:
     """Each check line with the fingerprint of the full difference it describes."""
     inputs = load_inputs()
+    # Checked and selected once: every case and run of the comparison reads the same set.
+    deltas = deltas_for(mode, flavor)
     problems: list[tuple[str, str]] = []
     for profile in PROFILES:
         if only_profile and profile != only_profile:
             continue
         results, runs = run_binary(command, mode, profile, inputs, flavor)
         for entry in inputs:
-            want = expected(mode, profile, entry["id"], flavor)
+            want = expected_with(profile, entry["id"], flavor, deltas)
             got = mask_unverified(want, results.get(entry["id"]))
             if got != want:
                 problems.append(
@@ -1310,7 +1340,7 @@ def differences(
                     )
                 )
         problems += run_differences(
-            f"{mode}/{profile}", expected_runs(mode, profile, flavor), runs
+            f"{mode}/{profile}", expected_runs_with(profile, deltas), runs
         )
     return problems
 
