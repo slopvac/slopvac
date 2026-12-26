@@ -381,6 +381,31 @@ fn a_version_fix_keeps_the_disjunction_of_a_go_comment() {
     assert_eq!(code, Some(gate_code(&report)));
 }
 
+/// A version fix in a Go comment never turns an "or newer" or "or older" into an "and"
+/// range: a digit before it need not be a version, and "shard 2 and earlier backups" says
+/// something else. The finding reports with no fix, and `--fix` leaves every byte.
+#[rstest]
+#[case::numbered(
+    "package a\n\n// On a cache miss, read from shard 2 or older backups.\nfunc F() {}\n"
+)]
+#[case::version("package a\n\n// Needs Node 18 or newer.\nfunc F() {}\n")]
+fn a_version_disjunction_in_a_go_comment_is_not_fixed(#[case] source: &str) {
+    let (_, report) = lint(CONFIG, "a.go", source);
+    let (findings, _) = findings_and_notices(&report);
+    let versions: Vec<_> = findings
+        .iter()
+        .filter(|(id, _)| id == "core:prose-craft.versions")
+        .collect();
+    assert_eq!(
+        versions,
+        [&("core:prose-craft.versions".to_owned(), false)],
+        "{findings:?}"
+    );
+    let (code, report, fixed) = fix_file("a.go", source);
+    assert_eq!(fixed, source);
+    assert_eq!(code, Some(gate_code(&report)));
+}
+
 /// The contrast: a Markdown file with the same prose still carries a suggestion.
 #[test]
 fn the_same_prose_in_markdown_carries_a_suggestion() {

@@ -491,30 +491,43 @@ fn shipped_versions() -> Engine {
 }
 
 /// A Go `Example` output group that holds an empty block comment is one group for `go test`,
-/// so its expected output `Node 18 or newer` is held: the shipped rule reports it with no fix
-/// and a fix run leaves the file byte for byte. With a blank line in place of `/**/`, Go
-/// reads two groups, and the same rule fixes the line that is no longer output.
+/// so its expected output `An older version` is held: the shipped rule reports it with
+/// no fix and a fix run leaves the file byte for byte. With a blank line in place of `/**/`,
+/// Go reads two groups, and the same rule fixes the line that is no longer output.
 #[rstest]
-#[case::one_group("\t/**/\n", "Node 18 or newer")]
-#[case::two_groups("\n", "Node 18 and later")]
+#[case::one_group("\t/**/\n", "An older version")]
+#[case::two_groups("\n", "An earlier version")]
 fn a_go_example_output_after_an_empty_block_comment_is_not_fixed(
     #[case] between: &str,
     #[case] want: &str,
 ) {
     let source = format!(
-        "package p\n\nimport \"fmt\"\n\nfunc ExampleF() {{\n\tfmt.Println(\"x\")\n\t// Output:\n{between}\t// Node 18 or newer\n}}\n"
+        "package p\n\nimport \"fmt\"\n\nfunc ExampleF() {{\n\tfmt.Println(\"x\")\n\t// Output:\n{between}\t// An older version\n}}\n"
     );
     let (text, applied, offered, found) = fix_with(&shipped_versions(), Language::Go, &source);
     assert_eq!(found, 1);
-    let fixed = want != "Node 18 or newer";
+    let fixed = want != "An older version";
     assert_eq!(
         (text, applied, offered),
         (
-            source.replace("Node 18 or newer", want),
+            source.replace("An older version", want),
             usize::from(fixed),
             usize::from(fixed)
         )
     );
+}
+
+/// The shipped versions rule turns no "or newer" or "or older" of a Go comment into an
+/// "and" range, in any case: a digit before it need not be a version. The finding is
+/// reported with no fix, and a fix run leaves the file byte for byte.
+#[rstest]
+#[case::numbered("// Read from shard 2 or older backups.")]
+#[case::version("// Needs Node 18 or newer.")]
+#[case::title("// Needs Node 18 Or Newer.")]
+fn a_version_disjunction_in_a_go_comment_is_not_fixed(#[case] comment: &str) {
+    let source = format!("package p\n\n{comment}\nfunc F() {{}}\n");
+    let (text, applied, offered, found) = fix_with(&shipped_versions(), Language::Go, &source);
+    assert_eq!((text, applied, offered, found), (source, 0, 0, 1));
 }
 
 /// A Rust comment lints but gets no fix: the check that reads a fixed file again uses the

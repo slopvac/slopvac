@@ -756,8 +756,9 @@ fn comment_fix_allowed(
 }
 
 /// Whether `edit` may apply in a source file: it lies inside one of the comment text `runs`,
-/// touches no comment text in `held`, writes no line break, and keeps the block comment
-/// delimiters as they were.
+/// touches no comment text in `held`, writes no line break, keeps the block comment
+/// delimiters as they were, and writes over no `or newer` or `or older`
+/// ([`rewrites_a_disjunction`]).
 fn comment_edit_allowed(
     source: &str,
     edit: &Edit,
@@ -768,6 +769,25 @@ fn comment_edit_allowed(
         && !held.overlaps(edit.span)
         && !edit.text.contains(['\n', '\r'])
         && keeps_delimiters(source, edit)
+        && !rewrites_a_disjunction(
+            source
+                .get(edit.span.start()..edit.span.end())
+                .unwrap_or_default(),
+        )
+}
+
+/// Whether `replaced`, the text an edit writes over, is an `or newer` or an `or older`, in
+/// any case. A version fix turns such an "or" into an "and" range, which in prose follows a
+/// version, but in a comment the number before it can name a shard or a count: "shard 2 or
+/// older backups" is not "shard 2 and earlier backups". The list is closed: a fix of
+/// `newer` or `older` alone, or of a longer span, still applies.
+fn rewrites_a_disjunction(replaced: &str) -> bool {
+    let mut words = replaced.split_whitespace();
+    let (Some(or), Some(order), None) = (words.next(), words.next(), words.next()) else {
+        return false;
+    };
+    or.eq_ignore_ascii_case("or")
+        && (order.eq_ignore_ascii_case("newer") || order.eq_ignore_ascii_case("older"))
 }
 
 /// Whether `edit` leaves the block comment delimiters `/*` and `*/` as they were, counting the
@@ -1274,6 +1294,27 @@ mod tests {
         assert_eq!((fitted.kept.len(), fitted.refused.len()), (199, 1));
         assert_eq!(fitted.refused[0][0].text, "x\ny");
         Ok(())
+    }
+
+    /// An edit that writes over exactly an "or" and `newer` or `older`, in any case, is a
+    /// disjunction rewrite; a single word, another pair or a longer span is not.
+    #[test]
+    fn a_comment_edit_writes_over_no_or_newer_or_or_older() {
+        for replaced in ["or newer", "or older", "Or Newer", "OR OLDER", "or  older"] {
+            assert!(rewrites_a_disjunction(replaced), "{replaced}");
+        }
+        for replaced in [
+            "newer",
+            "older version",
+            "and newer",
+            "color newer",
+            "or later",
+            "2 or older",
+            "read from shard 2 or older backups",
+            "",
+        ] {
+            assert!(!rewrites_a_disjunction(replaced), "{replaced}");
+        }
     }
 
     /// The core rules whose fixes apply in a code comment are the ones the lint report

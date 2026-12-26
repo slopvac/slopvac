@@ -84,7 +84,13 @@ An integer field of a report, such as a line, a column or a count, follows the [
   every comment group with an example output line (`Output:` or `Unordered output:`, in
   any case) and every comment before the last `"C"` in Go code, which can hold a cgo
   preamble. A fix that would make a directive or an example output line on its own is
-  dropped, even when another fix on the same line would hide it.
+  dropped, even when another fix on the same line would hide it. Slopvac reads the start
+  of each comment line for that check from its first 256 bytes. When those bytes cannot
+  settle where the line starts, as with a first word of 300 characters, every fix on that
+  line is dropped with no notice. The other lines of the file keep their fixes. A fix
+  also never writes over an `or newer` or `or older`, in any case, because a number before
+  it need not be a version: `shard 2 or older backups` keeps its words. A fix of `newer` or
+  `older` alone still applies.
   Slopvac reads the fixed file again and checks that the comments keep their places and
   shape, that the code bytes match, and that no directive or example output line is new
   or changed. A fix that
