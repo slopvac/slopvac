@@ -127,6 +127,22 @@ struct OpenCode {
     containers: Vec<Container>,
 }
 
+/// A comment between two spaces leaves no text, so the spaces would join into a double space
+/// that the source does not have. Drops the leading space of `text`, at `start` in `masked`,
+/// when `prose` ends in a comment that follows a space.
+fn after_comment_space<'t>(
+    prose: &ProseBuilder,
+    masked: &str,
+    start: usize,
+    text: &'t str,
+) -> (usize, &'t str) {
+    if prose.space_before_comment() && text.starts_with(' ') && masked.as_bytes()[start] == b' ' {
+        (start + 1, &text[1..])
+    } else {
+        (start, text)
+    }
+}
+
 struct Collector<'a> {
     source: &'a str,
     masked: &'a Masked,
@@ -278,6 +294,7 @@ impl<'a> Collector<'a> {
                     self.inline_range(&(start..range.end));
                     let (masked, coords) = (&self.masked.text, self.masked);
                     let open = self.prose();
+                    let (start, text) = after_comment_space(&open.prose, masked, start, text);
                     align(&mut open.prose, coords, masked, (start, range.end), text);
                 }
             }

@@ -607,3 +607,19 @@ fn a_large_data_expression_does_not_disturb_earlier_expressions() {
         &text[0][..20.min(text[0].len())]
     );
 }
+
+/// slopvac-8l4.6.22: a comment between two spaces left a double space in the prose that the
+/// source does not have, so `core:prose-craft.spacing` fired.
+#[test]
+fn a_comment_between_two_spaces_leaves_one_space_in_the_prose() {
+    let source = "One sentence. <!-- a note --> Next sentence.\n";
+    let doc = md(source);
+    assert_eq!(prose(&doc), ["One sentence. Next sentence."]);
+}
+
+/// A double space the author wrote stays, with no comment to blame.
+#[test]
+fn a_double_space_with_no_comment_stays_in_the_prose() {
+    let doc = md("One sentence.  Next sentence.\n");
+    assert_eq!(prose(&doc), ["One sentence.  Next sentence."]);
+}

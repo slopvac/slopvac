@@ -44,6 +44,15 @@ impl ProseBuilder {
             .push((TokenKind::Wrap, " ".to_owned(), Span::empty(at)));
     }
 
+    /// Whether the last token is a masked comment with no text and the text before it ends
+    /// in a space, so a space that follows would double it.
+    pub(crate) fn space_before_comment(&self) -> bool {
+        self.tokens
+            .last()
+            .is_some_and(|(kind, text, _)| *kind == TokenKind::Masked && text.is_empty())
+            && self.last_text().is_some_and(|text| text.ends_with(' '))
+    }
+
     /// Whether any token has projected text.
     pub(crate) fn has_text(&self) -> bool {
         self.last_text().is_some()
