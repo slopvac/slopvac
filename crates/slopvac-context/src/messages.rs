@@ -171,10 +171,12 @@ pub enum GenreSchemaError {
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
     static ENTRIES: OnceLock<Vec<Entry>> = OnceLock::new();
-    ENTRIES.get_or_init(|| [
+    ENTRIES.get_or_init(|| {
+        [
             ContextMessage::entries(),
             ContextPhrase::entries(),
             GenreSchemaError::entries(),
         ]
-        .concat())
+        .concat()
+    })
 }

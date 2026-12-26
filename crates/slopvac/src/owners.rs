@@ -16,10 +16,10 @@ use slopvac_messages::Catalog as _;
 use slopvac_terms::TermsError;
 
 use crate::cli_messages::IoMessage;
+use crate::engine::plugin_sets::PluginSets;
 use crate::errors::CliError;
 use crate::lint_settings::{DocumentLayers, Overrides};
 use crate::report::unattended::Channel;
-use crate::engine::plugin_sets::PluginSets;
 use crate::rule_catalog::RunPlugins;
 use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
