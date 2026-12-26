@@ -43,7 +43,7 @@ The file lists five 2.x rules that 3.0 drops. [`compat/removed-rules.toml`](comp
 
 A judgement rule produces no finding. In 2.x its tier decided whether the review checklist lists it and whether a failure blocks the verdict. Its category level and every `[rules]` entry were ignored. The level of a judgement rule in 3.0 is the review level: `error` blocks the review verdict, `suggestion` reports without blocking, and `off` skips the rule. Only a `rules` entry sets it. A `categories` entry does not.
 
-The checklist for a genre lists the judgement rules whose category recommends the genre and whose level is not `off`. This equals the 2.x selection at every profile.
+The checklist for a genre lists the judgement rules whose category recommends the genre and whose level is not `off`. Under a legacy style (`core:legacy-strict`, `core:legacy-normal` or `core:legacy-relaxed`) this equals the 2.x selection at every profile. A 3.x-only judgement rule, such as `docs-discipline.superseded-document-remainder`, has no 2.x counterpart, and every legacy style sets it `off`. Without a legacy style it reports at its shipped level, so the checklist can list a rule that 2.x never listed.
 
 ## 2. Thresholds
 
@@ -121,7 +121,7 @@ The reference for E1 to E6 is `tests/contract/preserve_expansion.py`. Its glob h
 | M3 | Compare thresholds and shift. | They equal the 2.x values, and the shift is 0. |
 | M4 | Validate each style against `style.schema.json`. | No errors. |
 | M5 | Run `profile_mapping.py --check` on current, stale and missing files. | Exit 0, then exit 1 with the file name and no rewrite. |
-| M6 | Select the review checklist for each genre and profile. | It equals the 2.x selection. |
+| M6 | Select the review checklist for each genre and profile under a legacy style. | It equals the 2.x selection. The legacy style sets each 3.x-only rule `off`. |
 | M7 | Expand each scenario config and resolve it for each sample file. | Levels, budgets and weights equal the 2.x engine. The scenarios cover a profile override, two profile overrides, and authored category, floor, rule and `off` settings. |
 
 The reference resolver and expansion are in `tests/contract/preserve_expansion.py`. The real resolver and `migrate` replace them and keep the same scenarios. M7 also covers the glob grammar, the region count for many blocks, and the generated guard lists against the gitignore matcher that 2.x used.

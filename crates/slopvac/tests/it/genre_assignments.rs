@@ -426,3 +426,79 @@ fn a_malformed_assign_glob_is_refused_by_position_not_text() {
         )
     );
 }
+
+/// The history and superseded-document findings of one document, as `(rule, severity)`.
+fn history_findings(document: &Value) -> Vec<(String, String)> {
+    document["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter_map(|f| {
+            let id = f["rule_id"]
+                .as_str()?
+                .strip_prefix("core:docs-discipline.")?;
+            (id.starts_with("history-") || id.starts_with("superseded-document-")).then(|| {
+                (
+                    id.to_owned(),
+                    f["severity"].as_str().expect("severity").to_owned(),
+                )
+            })
+        })
+        .collect()
+}
+
+/// A guide that declares `change-comms` in a `slopvac:` block turns the shipped history and
+/// superseded-document rules off. The same guide with a top-level `genre:` key, which the CLI
+/// ignores, stays a consumer document and keeps every rule at its shipped level.
+#[test]
+fn a_slopvac_block_change_comms_genre_turns_the_history_rules_off() {
+    const GUIDE: &str = "## Summary\n\nThe loader previously read every file. \
+        Timeouts apply to every call (PR 482). The old README described a different flag.\n\n\
+        ## Testing\n\nRun the unit tests.\n";
+    let dir = tempfile::tempdir().expect("tempdir");
+    fs::write(dir.path().join("slopvac.toml"), "schema_version = 3\n").expect("write config");
+    let docs = dir.path().join("docs");
+    fs::create_dir_all(&docs).expect("mkdir");
+    fs::write(
+        docs.join("declared.md"),
+        format!("---\nslopvac:\n  v: 3\n  genre: change-comms\n---\n{GUIDE}"),
+    )
+    .expect("write document");
+    fs::write(
+        docs.join("bare.md"),
+        format!("---\ngenre: change-comms\n---\n{GUIDE}"),
+    )
+    .expect("write document");
+    let out = slopvac()
+        .args(["lint", "--format", "json"])
+        .arg(dir.path())
+        .output()
+        .expect("run");
+    let report: Value = serde_json::from_slice(&out.stdout).expect("a JSON report");
+    let got: Vec<(String, String, Vec<(String, String)>)> = ["declared.md", "bare.md"]
+        .into_iter()
+        .map(|name| {
+            let doc = document(&report, name);
+            (
+                doc["genre"]["id"].as_str().expect("genre").to_owned(),
+                doc["genre"]["source"].as_str().expect("source").to_owned(),
+                history_findings(doc),
+            )
+        })
+        .collect();
+    let shipped = [
+        ("history-narration", "error"),
+        ("history-internal-reference", "warning"),
+        ("superseded-document-reference", "warning"),
+    ]
+    .map(|(r, s)| (r.to_owned(), s.to_owned()))
+    .to_vec();
+    assert_eq!(
+        got,
+        vec![
+            ("change-comms".to_owned(), "explicit".to_owned(), vec![]),
+            ("consumer".to_owned(), "default".to_owned(), shipped),
+        ],
+        "{report}"
+    );
+}

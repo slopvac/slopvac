@@ -132,6 +132,20 @@ Once a packet has landed in the release queue, the worker forwards it.
 <!-- silent: landed in a duration is not a version -->
 The response landed in 3.2 seconds.
 
+<!-- silent: landed in a list of durations is not a version (review finding) -->
+The response landed in 3.2, 3.4, or 3.6 seconds.
+
+<!-- silent: landed in a subnet is not a version (review finding) -->
+If a packet has landed in 192.0.2.0/24, forward it to the test sink.
+
+<!-- fires: landed in a v-prefixed version at the end of the clause -->
+<!-- matches: landed in -->
+The fix landed in v3.2.
+
+<!-- fires: landed in a named version -->
+<!-- matches: landed in -->
+The fix landed in version 3.2.
+
 <!-- silent: an architecture tag is not a tracker id -->
 Use the linux-x86.64 image.
 
