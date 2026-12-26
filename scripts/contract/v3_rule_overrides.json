@@ -490,7 +490,7 @@
           },
           {
             "bad": "Use newer versions of the loader.",
-            "good": "Use a later version of the loader."
+            "good": "Use later versions of the loader."
           },
           {
             "bad": "Node 18 or newer is required.",
