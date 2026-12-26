@@ -1194,9 +1194,9 @@ fn sync_reports_a_repaired_cache_file_by_plugin_and_without_a_path() {
 #[test]
 fn sync_keeps_its_verification_a_revoked_digest_stops_it_with_the_cause() {
     let f = Fixture::new();
-    let digest = in_place_project(&f);
-    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
-    f.revoke(&[&digest]);
+    // Only an OCI, archive or git digest is revocable; the list is checked before any fetch.
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
+    f.revoke(&[OTHER_HASH]);
     let err = f.run(&["sync"], true, |s| s).result.unwrap_err();
     assert_eq!(err.code(), "plugin-revoked");
     assert!(err.to_string().contains("revocation list"), "{err}");
@@ -2477,10 +2477,14 @@ impl PluginLoader for OutsideProgram {
 #[test]
 fn trust_refuses_a_locked_digest_that_the_revocation_list_names_even_when_the_loader_has_none() {
     let f = Fixture::new();
-    // The loader's plugin carries no manifest digest or key id, as a path or git source does.
+    // The loader's plugin carries no manifest digest or key id, as a git source does, so the
+    // list names the plugin only through the lock's digest.
     let mut loader = TreeLoader::new(f.base.path(), "fake");
     loader.manifest_digest = None;
-    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH)]);
+    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH).replace(
+        "source = \"plugins/fake\"",
+        &format!("source = \"git+https://example.invalid/fake.git@{}\"", "a".repeat(40)),
+    )]);
     f.revoke(&[OTHER_HASH]);
     let err = f
         .run(&["trust", "fake"], false, |s| s.loader(loader))
@@ -2501,9 +2505,9 @@ fn an_unsigned_oci_entry_stops_sync_with_sync_unsigned() {
 #[test]
 fn a_revoked_digest_stops_sync_with_plugin_revoked() {
     let f = Fixture::new();
-    let digest = in_place_project(&f);
-    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
-    f.revoke(&[&digest]);
+    // Only an OCI, archive or git digest is revocable; the list is checked before any fetch.
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
+    f.revoke(&[OTHER_HASH]);
     let err = f.run(&["sync"], true, |s| s).result.unwrap_err();
     assert_eq!(err.code(), "plugin-revoked");
 }
@@ -2641,9 +2645,9 @@ fn trait_codes(err: &RunError) -> [&'static str; 3] {
 #[test]
 fn a_failed_sync_reports_the_code_of_its_cause_through_every_lookup() {
     let f = Fixture::new();
-    let digest = in_place_project(&f);
-    f.write_lock(&[path_entry("style", "1.0.0", "plugins/style", &digest)]);
-    f.revoke(&[&digest]);
+    // Only an OCI, archive or git digest is revocable; the list is checked before any fetch.
+    f.write_lock(&[oci_entry("style", "data", "1.2.0", "r.example", OTHER_HASH)]);
+    f.revoke(&[OTHER_HASH]);
     let err = f.run(&["sync"], true, |s| s).result.unwrap_err();
     assert_eq!(err.code(), "plugin-revoked");
     assert_eq!(trait_codes(&err), ["plugin-revoked"; 3]);
