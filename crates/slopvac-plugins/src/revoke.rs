@@ -118,7 +118,8 @@ pub const MAX_LIST_BYTES: usize = 1 << 20;
 pub const STALE_AFTER_DAYS: i64 = 30;
 
 const DAY: i64 = 86_400;
-const CACHE_FILE: &str = "revocations.json";
+/// The file name of the cached list in the per-user state directory.
+pub const CACHE_FILE: &str = "revocations.json";
 const FLOOR_FILE: &str = "revocations.floor";
 const LOCK_FILE: &str = "revocations.lock";
 const MAX_CACHE_BYTES: u64 = 3 << 20;
