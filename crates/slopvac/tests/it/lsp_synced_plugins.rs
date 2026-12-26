@@ -1,6 +1,7 @@
-//! `slopvac lsp` with the plugins the project config lists: the language server loads them from
-//! the lock and the plugin store as `slopvac lint` does, and loads them again when the config or
-//! the lock changes (config.md, section 1.3.1).
+//! `slopvac lsp` with the plugins the configs list: the language server loads the plugins of each
+//! document's nearest config from the lock under that config's root and the plugin store, as
+//! `slopvac lint` does, and loads them again when the config or the lock changes (config.md,
+//! section 1.3.5).
 #![allow(
     clippy::expect_used,
     clippy::unwrap_used,
@@ -604,30 +605,102 @@ fn install_rulepack(sandbox: &Sandbox) {
     sandbox.write("doc.md", DOC);
 }
 
-/// A server started in a subdirectory of the project shows a refused plugin load on the root
-/// config, the config that lists the plugin, and not on a `slopvac.toml` in the directory it
-/// started in, which does not exist (config.md, section 2.2).
+/// A refused plugin load shows on the config of the open document, the config that lists the
+/// plugin, wherever the server runs: here in a folder outside the project that has no config.
+/// The document reads as not linted.
 #[test]
-fn a_refused_load_shows_on_the_root_config_when_the_server_starts_in_a_subdirectory() {
+fn a_refused_load_shows_on_the_config_of_the_open_document_wherever_the_server_runs() {
     let sandbox = Sandbox::new();
     sandbox.write("slopvac.toml", CONFIG);
     sandbox.write(
         ".slopvac/plugins.lock",
         "schema_version = 3\nplugins = []\n",
     );
-    fs::create_dir_all(sandbox.project().join("sub")).unwrap();
-    sandbox.write("sub/doc.md", DOC);
+    sandbox.write("doc.md", DOC);
+    let elsewhere = sandbox.base.join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
 
-    let mut session = Session::start_in(&sandbox, &sandbox.project().join("sub"));
-    let doc = sandbox.uri("sub/doc.md");
+    let mut session = Session::start_in(&sandbox, &elsewhere);
+    let doc = sandbox.uri("doc.md");
     session.open(&doc, DOC);
-    let published = session.published_until(&doc);
+    let on_doc = session.diagnostics(&doc);
+    // The failure of a config that linting found follows the document's diagnostics.
+    let on_config = session.diagnostics(&sandbox.uri("slopvac.toml"));
 
-    assert_eq!(
-        uris_with(&published, "plugin-not-locked"),
-        [sandbox.uri("slopvac.toml")],
-        "{published:?}"
+    assert_eq!(codes(&on_doc), ["lsp-lint-incomplete"], "{on_doc:?}");
+    assert_eq!(codes(&on_config), ["plugin-not-locked"], "{on_config:?}");
+    session.finish();
+}
+
+/// Two open documents under two configs each get the rules of their own config, whatever the
+/// folder the server runs in: the document under the config that lists `acme` gets its rule,
+/// and the one under a config that lists no plugin does not. An edit that takes `acme` out of
+/// its config's list takes the rule away on the next diagnostics, with no restart, and leaves
+/// the other document as it was.
+#[test]
+fn two_documents_under_two_configs_get_the_rules_of_each_config() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme();
+    let other = sandbox.base.join("other");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+    fs::write(other.join("doc.md"), DOC).unwrap();
+
+    let mut session = Session::start_in(&sandbox, &sandbox.base);
+    let doc = sandbox.uri("doc.md");
+    let other_doc = format!("file://{}", other.join("doc.md").display());
+    session.open(&doc, DOC);
+    let listed = session.diagnostics(&doc);
+    session.open(&other_doc, DOC);
+    let unlisted = session.diagnostics(&other_doc);
+    assert!(codes(&listed).contains(&"acme:c.hit"), "{listed:?}");
+    assert!(!codes(&unlisted).contains(&"acme:c.hit"), "{unlisted:?}");
+
+    sandbox.write("slopvac.toml", "schema_version = 3\n");
+    session.notify(
+        "textDocument/didSave",
+        &json!({"textDocument": {"uri": sandbox.uri("slopvac.toml")}}),
     );
+    let published = session.published_until(&doc);
+    let (_, after) = published.last().unwrap();
+    assert!(!codes(after).contains(&"acme:c.hit"), "{published:?}");
+    session.finish();
+}
+
+/// A nested config that does not extend the project config loads its own plugin set, as
+/// `slopvac lint` does for its files: the project config's `acme` reaches the document under
+/// the project config and not the one under the nested config, which lists no plugin.
+#[test]
+fn a_nested_config_takes_its_own_plugin_set_not_the_project_config_one() {
+    let sandbox = Sandbox::new();
+    sandbox.install_acme();
+    fs::create_dir_all(sandbox.project().join("sub")).unwrap();
+    sandbox.write("sub/slopvac.toml", "schema_version = 3\n");
+    sandbox.write("sub/doc.md", DOC);
+    let out = sandbox
+        .command()
+        .args(["lint", "--format", "json", "sub/doc.md"])
+        .output_fenced()
+        .unwrap();
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let lint_rules: Vec<&str> = report["documents"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|f| f["rule_id"].as_str())
+        .collect();
+    assert!(!lint_rules.contains(&"acme:c.hit"), "{report}");
+
+    let mut session = Session::start(&sandbox);
+    let top = sandbox.uri("doc.md");
+    let nested = sandbox.uri("sub/doc.md");
+    session.open(&top, DOC);
+    let on_top = session.diagnostics(&top);
+    session.open(&nested, DOC);
+    let on_nested = session.diagnostics(&nested);
+
+    assert!(codes(&on_top).contains(&"acme:c.hit"), "{on_top:?}");
+    assert!(!codes(&on_nested).contains(&"acme:c.hit"), "{on_nested:?}");
     session.finish();
 }
 

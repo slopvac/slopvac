@@ -1917,14 +1917,14 @@ impl Linter for Reloadable {
         Vec::new()
     }
 
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         let config = self.on_disk.lock().unwrap().clone();
         *self.active.lock().unwrap() = config.clone();
         Reloaded::new(
             self.notices.clone(),
             match config {
-                Config::Broken(failure) => Some(failure),
-                _ => None,
+                Config::Broken(failure) => vec![failure],
+                _ => Vec::new(),
             },
         )
     }
@@ -2199,7 +2199,7 @@ impl Linter for Growing {
         Vec::new()
     }
 
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         self.add(self.on_reload.as_ref());
         Reloaded::default()
     }
@@ -2400,7 +2400,7 @@ impl Linter for Swapping {
         Vec::new()
     }
 
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         *self.state.lock().unwrap() = "new";
         self.swapped.send(()).unwrap();
         self.proceed.recv_timeout(WAIT).unwrap();
@@ -2637,10 +2637,10 @@ impl Linter for Overtaken {
         Vec::new()
     }
 
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         *self.state.lock().unwrap() = "new";
         let notice = notice("config-unknown-rule", NoticeLevel::Warning, "reloaded");
-        Reloaded::new(vec![notice], None)
+        Reloaded::new(vec![notice], Vec::new())
     }
 }
 

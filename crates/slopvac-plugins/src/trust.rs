@@ -946,7 +946,10 @@ impl TrustStore {
         Self { dir: dir.into() }
     }
 
-    fn path(&self) -> PathBuf {
+    /// The file that holds the store's records, which a reader that caches what the records
+    /// decided watches.
+    #[must_use]
+    pub fn path(&self) -> PathBuf {
         self.dir.join(FILE_NAME)
     }
 

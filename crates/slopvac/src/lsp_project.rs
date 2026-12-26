@@ -1,29 +1,40 @@
-//! The language server's view of the project: the settings of each open document, and the
-//! reload when a config file changes.
+//! The language server's view of the project: the settings and the rules of each open
+//! document, and what a change to a config file, a plugin lock or the trust record drops.
 //!
 //! A document gets the settings `slopvac lint` would give it: the nearest `slopvac.toml`
 //! of its directory, with the `[[overrides]]` and `[[genres]]` blocks that match its path
 //! (see [`crate::engine::settings_for`]). A buffer with no config on its path gets the core
-//! defaults, as a file does in a lint run. One engine serves every document whose settings
-//! are equal.
+//! defaults, as a file does in a lint run. One engine serves every document whose config and
+//! settings are equal.
 //!
-//! The rules are those of a lint run in the project root: the core rules, the term-casing rules
-//! and the rules of the synced plugins that the project config lists.
+//! The rules of a document are the ones its nearest config gives it in a lint run (config.md,
+//! section 1.3.5): the core rules, the term-casing rules and the rules of the synced plugins
+//! that config lists, loaded through the lock under the config's root. The folder the server
+//! runs in chooses none of them. Each config has one catalogue, built when a document first
+//! needs it and shared by every document under that config. Every catalogue shares the
+//! built-in rules of one core catalogue.
 //!
-//! A reload throws away every loaded config, plugin and engine, reads the project config and the
-//! plugin lock again and reports what it found. A config or a plugin that cannot be loaded leaves
-//! no document looking checked: every document is reported as not linted, with the error as the
-//! reason, until a later reload succeeds. The earlier settings are not kept, because a result
-//! computed from them would pass for a result of the config on disk.
+//! A config or a plugin that cannot be loaded leaves only its own documents looking unchecked:
+//! each of them is reported as not linted, with the error as the reason, until a change lets
+//! the config load. Documents under other configs keep their findings. A result is never
+//! computed from earlier settings, because it would pass for a result of the config on disk.
 //!
-//! Every load counts an epoch. Work that began under an earlier epoch (a config read, an
-//! engine build) may finish after a reload, and its result must not enter the caches of the
-//! new one, so each insert names the epoch it began under and is dropped when that is no
-//! longer current.
+//! A change to a watched file drops what was built from it: the catalogue of each config that
+//! read it (a config file, a file it extends, or the plugin lock under its root), with every
+//! engine and probe built from that catalogue. A change to the trust record drops every
+//! catalogue that loaded a plugin. Each reload also drops every catalogue that failed, so the
+//! next lint tries it again, and it looks up the nearest config of each folder again. The
+//! other catalogues stay.
 //!
-//! The caches hold at most [`MAX_CONFIGS`] directories and [`MAX_ENGINES`] engines. A full
-//! cache drops its least recently used entry before a new key goes in. Every entry can be built again from disk,
-//! and a lint that holds an engine keeps it alive through its `Arc`.
+//! Every reload counts an epoch. Work that began under an earlier epoch (a config read, a
+//! catalogue or an engine build) may finish after a reload, and its result must not enter the
+//! caches of the new one, so each insert names the epoch it began under and is dropped when
+//! that is no longer current.
+//!
+//! The caches hold at most [`MAX_CATALOGS`] catalogues, [`MAX_CONFIGS`] directories and
+//! [`MAX_ENGINES`] engines. A full cache drops its least recently used entry before a new key
+//! goes in, and a dropped catalogue takes its engines and probes with it. Every entry can be
+//! built again from disk, and a lint that holds an engine keeps it alive through its `Arc`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -38,6 +49,7 @@ use slopvac_lsp::{
 use slopvac_model::{BomMode, ConfigSource, GenreResult, Notice, RuleId};
 
 use crate::bounded::Bounded;
+use crate::engine::plugin_sets::{ConfigKey, SetKey, config_file};
 use crate::engine::{
     config_error, declared_genre, probe_settings, read_block_under, rel_text, rst_roots,
     settings_for,
@@ -53,6 +65,11 @@ const MAX_CONFIGS: usize = 256;
 /// How many engines the engine cache holds. An engine owns its compiled rule sets, so this
 /// is the smaller bound.
 const MAX_ENGINES: usize = 16;
+/// How many catalogues the server holds, one for each config whose documents it lints. A
+/// catalogue holds the compiled rules of its config's plugins, so this is the smallest bound.
+/// The core defaults of a buffer under no config take the core catalogue, which is not
+/// counted.
+const MAX_CATALOGS: usize = 8;
 
 /// What the language server needs from the project: the linter, the config warnings and the
 /// extra checks it runs next to the engine. Term casing comes from the engine.
@@ -61,8 +78,8 @@ pub(crate) struct ProjectServer {
     pub linter: ProjectLinter,
     /// Warnings about the config.
     pub notices: Vec<Notice>,
-    /// Why the project config could not be loaded at startup.
-    pub failure: Option<ConfigFailure>,
+    /// The configs that could not be loaded at startup, and why.
+    pub failures: Vec<ConfigFailure>,
     /// Front-matter validation.
     pub checks: Vec<Arc<dyn Check>>,
 }
@@ -75,14 +92,14 @@ impl ProjectServer {
             .into_iter()
             .fold(Server::new(Arc::new(self.linter)), Server::with_check)
             .with_startup_notices(self.notices);
-        match self.failure {
-            Some(failure) => server.with_startup_failure(failure),
-            None => server,
-        }
+        self.failures
+            .into_iter()
+            .fold(server, Server::with_startup_failure)
     }
 }
 
-/// Why the project config could not be loaded, with where to show it.
+/// Why a config could not be loaded, with where to show it.
+#[derive(Debug, Clone)]
 struct LoadFailure {
     error: CliError,
     /// Absolute path of the file that failed.
@@ -93,38 +110,138 @@ struct LoadFailure {
 
 impl LoadFailure {
     /// The failure as the language server shows it on the file that failed.
-    fn shown(self) -> ConfigFailure {
-        let shown = ConfigFailure::new(self.error.code, self.error.message, self.path);
-        match self.position {
-            Some((text, offset)) => shown.at_offset(text, offset),
+    fn shown(&self) -> ConfigFailure {
+        let shown = ConfigFailure::new(
+            self.error.code,
+            self.error.message.clone(),
+            self.path.clone(),
+        );
+        match &self.position {
+            Some((text, offset)) => shown.at_offset(text.clone(), *offset),
             None => shown,
         }
     }
 }
 
-/// What a probe engine is built for: a config root and the RST roots of the buffer.
-type ProbeKey = (PathBuf, Vec<PathBuf>);
+/// What an engine is built for: the config, the plugin set of its catalogue, and its settings
+/// with the spelling allowlist and the RST roots.
+type EngineKey = (ConfigKey, Option<SetKey>, String);
+
+/// What a probe engine is built for: the config, the plugin set of its catalogue, and the RST
+/// roots of the buffer.
+type ProbeKey = (ConfigKey, Option<SetKey>, Vec<PathBuf>);
+
+/// A notice and the key that shows it once.
+type Keyed = ((String, String), Notice);
+
+/// The catalogue of one config, and what drops it.
+struct Built {
+    /// The rules, or why they did not load. A failure is kept until the next reload, so a
+    /// config that fails is not loaded again for every keystroke.
+    catalog: Result<Arc<Catalog>, Arc<LoadFailure>>,
+    /// The canonical config root and the digest of the lock its plugins loaded from; `None`
+    /// when the config lists no plugin.
+    set: Option<SetKey>,
+    /// The files whose change drops it: the config's own files, the files it extends, and the
+    /// plugin lock under its root, each under every name it has (see [`watch_all`]).
+    watched: BTreeSet<PathBuf>,
+    /// Whether the config lists a plugin, so a change of the trust record drops it.
+    plugins: bool,
+}
+
+impl Built {
+    /// The catalogue of the core defaults, which reads no file.
+    fn core(core: &Arc<Catalog>) -> Self {
+        Self {
+            catalog: Ok(Arc::clone(core)),
+            set: None,
+            watched: BTreeSet::new(),
+            plugins: false,
+        }
+    }
+}
 
 /// What a successful load of the project holds.
 struct Ready {
-    catalog: Catalog,
+    /// The built-in rules, which every catalogue shares.
+    core: Arc<Catalog>,
+    /// The catalogue of each config.
+    catalogs: Bounded<ConfigKey, Arc<Built>>,
     /// The nearest config of each directory, as `slopvac lint` finds it.
     configs: Bounded<PathBuf, Option<Arc<LoadedConfig>>>,
-    /// One engine for each distinct settings set and set of RST roots.
-    engines: Bounded<String, Arc<EngineLinter>>,
-    /// One engine for each config root and set of RST roots, built from the settings before
-    /// any genre layer. It reads a buffer and chooses its genre, which the settings of the
-    /// buffer then follow.
+    /// One engine for each config, distinct settings set and set of RST roots.
+    engines: Bounded<EngineKey, Arc<EngineLinter>>,
+    /// One engine for each config and set of RST roots, built from the settings before any
+    /// genre layer. It reads a buffer and chooses its genre, which the settings of the buffer
+    /// then follow.
     probes: Box<Bounded<ProbeKey, Arc<EngineLinter>>>,
     /// The warnings shown so far, so a config that several directories share warns once.
     notified: HashSet<(String, String)>,
     /// Warnings from configs that linting found, not yet handed to the server.
     pending: Vec<Notice>,
+    /// Failures of catalogues that linting built, not yet handed to the server.
+    failures: Vec<ConfigFailure>,
 }
 
-/// The result of the last load. A reload replaces all of it.
+impl Ready {
+    /// Nothing built yet, over the built-in rules of `core`.
+    fn new(core: Arc<Catalog>) -> Self {
+        Self {
+            core,
+            catalogs: Bounded::new(MAX_CATALOGS),
+            configs: Bounded::new(MAX_CONFIGS),
+            engines: Bounded::new(MAX_ENGINES),
+            probes: Box::new(Bounded::new(MAX_CONFIGS)),
+            notified: HashSet::new(),
+            pending: Vec::new(),
+            failures: Vec::new(),
+        }
+    }
+
+    /// Drop the catalogue of each config in `keys`, with every engine and probe built from
+    /// it.
+    fn forget(&mut self, keys: &BTreeSet<ConfigKey>) {
+        self.catalogs.retain(|key, _| !keys.contains(key));
+        self.engines.retain(|(key, ..), _| !keys.contains(key));
+        self.probes.retain(|(key, ..), _| !keys.contains(key));
+    }
+
+    /// Start a reload after the files `changed` changed: drop what they invalidate, every
+    /// catalogue that failed, and every directory's config. `trust` is the trust record.
+    /// With no file named, nothing built is kept but the core catalogue.
+    fn reset(&mut self, changed: &[PathBuf], trust: Option<&Path>) {
+        if changed.is_empty() {
+            *self = Self::new(Arc::clone(&self.core));
+            return;
+        }
+        let mut names = BTreeSet::new();
+        watch_all(&mut names, changed);
+        let names: BTreeSet<PathBuf> = names
+            .into_iter()
+            .map(|name| slopvac_fs::lexical_normalize(&name))
+            .collect();
+        let trust_changed = trust.is_some_and(|trust| names.contains(trust));
+        let stale: BTreeSet<ConfigKey> = self
+            .catalogs
+            .iter()
+            .filter(|(_, built)| {
+                built.catalog.is_err()
+                    || (built.plugins && trust_changed)
+                    || built.watched.iter().any(|file| names.contains(file))
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        self.forget(&stale);
+        self.configs = Bounded::new(MAX_CONFIGS);
+        self.notified.clear();
+        self.pending.clear();
+        self.failures.clear();
+    }
+}
+
+/// The result of the last load. A reload keeps what no change touched.
 enum State {
-    /// The project config could not be loaded. The text says why.
+    /// The built-in rules could not be loaded. The text says why.
     Failed(String),
     /// Boxed, because a loaded project is far larger than the failure text.
     Ready(Box<Ready>),
@@ -133,8 +250,8 @@ enum State {
 struct Loaded {
     /// Counts loads. Work that began under another value is stale.
     epoch: u64,
-    /// Every config file the active configs read or tried to read, and the plugin lock of the
-    /// project config, absolute and normalised: the files to watch.
+    /// Every config file the configs in use read or tried to read, the plugin lock under each
+    /// of their roots, and the trust record, absolute and normalised: the files to watch.
     dependencies: BTreeSet<PathBuf>,
     state: State,
 }
@@ -154,6 +271,9 @@ type Pause = Arc<dyn Fn(Stage) + Send + Sync>;
 
 struct Project {
     root: PathBuf,
+    /// The trust record, whose change drops every catalogue that loaded a plugin. `None`
+    /// when the per-user state directory cannot be resolved.
+    trust: Option<PathBuf>,
     loaded: Mutex<Loaded>,
     #[cfg(test)]
     pause: Mutex<Option<Pause>>,
@@ -179,6 +299,13 @@ struct Detected {
     preparsed: Option<Preparsed>,
 }
 
+/// The catalogue a document is linted under, with the keys of what is built from it.
+struct Scope {
+    key: ConfigKey,
+    set: Option<SetKey>,
+    catalog: Arc<Catalog>,
+}
+
 /// [`Linter`] over the whole project: it picks the engine of each document.
 pub(crate) struct ProjectLinter {
     project: Arc<Project>,
@@ -189,15 +316,24 @@ struct ProjectCheck {
     project: Arc<Project>,
 }
 
-/// The language server's linter for the project config found from `root`: the shipped
-/// rules, the term-casing pack, the synced plugins the config lists, the settings, the
-/// project's terms files and the blocklists, built the same way `slopvac lint` builds an
-/// engine. The notices are the warnings about the config, which the language server shows to
-/// the client. A config or a plugin that fails to load is the failure the server shows, and
-/// every document reads as not linted until a reload succeeds.
+/// The language server's linter for the documents under `root`, the directory the server runs
+/// in: each document takes the shipped rules, the term-casing pack, the synced plugins its
+/// nearest config lists, the settings, the project's terms files and the blocklists, built the
+/// same way `slopvac lint` builds an engine for it. The notices are the warnings about the
+/// config of `root`, which the language server shows to the client, and the failures are the
+/// configs of `root` that fail to load. A document under a config that fails reads as not
+/// linted until a reload lets that config load.
 pub(crate) fn project_linter(root: &Path) -> ProjectServer {
+    let trust = crate::run::plugin_dirs(&crate::env::SystemEnv, root.to_path_buf())
+        .ok()
+        .map(|dirs| {
+            slopvac_fs::lexical_normalize(
+                &slopvac_plugins::trust::TrustStore::open(&dirs.state_dir).path(),
+            )
+        });
     let project = Arc::new(Project {
         root: root.to_path_buf(),
+        trust,
         loaded: Mutex::new(Loaded {
             epoch: 0,
             dependencies: BTreeSet::new(),
@@ -209,16 +345,13 @@ pub(crate) fn project_linter(root: &Path) -> ProjectServer {
         #[cfg(test)]
         rst: Mutex::new(None),
     });
-    let (notices, failure) = match project.load(&[]) {
-        Ok(notices) => (notices, None),
-        Err(failure) => (Vec::new(), Some((*failure).shown())),
-    };
+    let (notices, failures) = project.load(&[], &[]);
     ProjectServer {
         linter: ProjectLinter {
             project: Arc::clone(&project),
         },
         notices,
-        failure,
+        failures,
         checks: vec![Arc::new(ProjectCheck { project })],
     }
 }
@@ -266,6 +399,22 @@ fn watch_all(watched: &mut BTreeSet<PathBuf>, files: &[PathBuf]) {
 
 fn notice_key(notice: &Notice) -> (String, String) {
     (notice.code.to_string(), notice.message.as_str().to_owned())
+}
+
+/// The notice that `config` names `[hooks]`, which the language server does not run, keyed to
+/// show once for each config.
+fn hooks_notice(config: &LoadedConfig) -> Option<Keyed> {
+    let message = slopvac_model::NoticeMessage::try_from_catalog(
+        &crate::rule_catalog::messages::RuleCatalogNotice::HooksNotInLsp,
+    )
+    .ok()?;
+    let notice = Notice::from_catalog(slopvac_model::NoticeLevel::Info, message);
+    let (code, message) = notice_key(&notice);
+    let key = (
+        code,
+        format!("{message}\u{0}{}", config_file(config).display()),
+    );
+    Some((key, notice))
 }
 
 impl Project {
@@ -317,124 +466,246 @@ impl Project {
         }
     }
 
-    /// Replace everything with a fresh read of the project config. `open` holds the paths of
-    /// the documents open now: the config of each one's folder is checked as well, so a break
-    /// in one of them fails the reload. The folders come from the open documents each time, so
-    /// a failed reload or a full cache forgets none, and a closed document leaves none behind.
-    fn load(&self, open: &[String]) -> Result<Vec<Notice>, Box<LoadFailure>> {
-        let mut dependencies = BTreeSet::new();
-        let active: BTreeSet<PathBuf> = open
+    /// Start a new epoch after the files `changed` changed, and drop what they invalidate
+    /// (see [`Ready::reset`]); with no file named, everything but the core catalogue. Then
+    /// check the config of the directory the server runs in and the config of the folder of
+    /// each path in `open`, the documents open now, and build the catalogue of each. The
+    /// folders come from the open documents each time, so a full cache forgets none, and a
+    /// closed document leaves none behind. It returns the warnings about those configs and
+    /// each one that fails.
+    fn load(&self, changed: &[PathBuf], open: &[String]) -> (Vec<Notice>, Vec<ConfigFailure>) {
+        let mut active: BTreeSet<PathBuf> = open
             .iter()
             .map(|path| self.locate(Path::new(path)).1)
             .collect();
-        let result = self.read(&mut dependencies, &active);
+        active.insert(self.root.clone());
+        let needs_core = !matches!(self.loaded().state, State::Ready(_));
+        let core = needs_core.then(|| Catalog::load_for(Purpose::Match));
+        let epoch = self.begin(changed, core);
+        let mut failures = Vec::new();
+        for dir in &active {
+            if let Err(failure) = self.load_dir(epoch, dir) {
+                failures.push(failure);
+            }
+        }
         let mut loaded = self.loaded();
-        let epoch = loaded.epoch + 1;
-        match result {
-            Ok((ready, notices)) => {
-                *loaded = Loaded {
-                    epoch,
-                    dependencies,
-                    state: State::Ready(Box::new(ready)),
-                };
-                Ok(notices)
+        match &mut loaded.state {
+            State::Ready(ready) => {
+                // Every catalogue this load built reported its failure there.
+                failures.append(&mut ready.failures);
+                (std::mem::take(&mut ready.pending), failures)
             }
-            Err(failure) => {
-                *loaded = Loaded {
-                    epoch,
-                    dependencies,
-                    state: State::Failed(failure.error.message.clone()),
-                };
-                Err(failure)
-            }
+            State::Failed(_) => (Vec::new(), failures),
         }
     }
 
-    fn read(
+    /// The first step of [`Self::load`]: a new epoch, with what `changed` leaves of the last
+    /// one. `core` is a fresh core catalogue, when the last load did not have one.
+    fn begin(&self, changed: &[PathBuf], core: Option<Result<Catalog, CliError>>) -> u64 {
+        let mut loaded = self.loaded();
+        let loaded = &mut *loaded;
+        loaded.epoch += 1;
+        let previous = std::mem::replace(&mut loaded.state, State::Failed(String::new()));
+        loaded.state = match (previous, core) {
+            (State::Ready(mut ready), _) => {
+                ready.reset(changed, self.trust.as_deref());
+                State::Ready(ready)
+            }
+            (State::Failed(_), Some(Ok(core))) => {
+                State::Ready(Box::new(Ready::new(Arc::new(core))))
+            }
+            (State::Failed(_), Some(Err(error))) => State::Failed(error.message),
+            (State::Failed(why), None) => State::Failed(why),
+        };
+        let mut dependencies: BTreeSet<PathBuf> = self.trust.iter().cloned().collect();
+        if let State::Ready(ready) = &loaded.state {
+            for (_, built) in ready.catalogs.iter() {
+                dependencies.extend(built.watched.iter().cloned());
+            }
+        }
+        loaded.dependencies = dependencies;
+        loaded.epoch
+    }
+
+    /// Read the config of `dir` under `epoch` and build its catalogue: the failure of either
+    /// to show, else nothing. A folder that is gone, with whatever was open in it, is no
+    /// failure, unless it is the one the server runs in.
+    fn load_dir(&self, epoch: u64, dir: &Path) -> Result<(), ConfigFailure> {
+        let found = match nearest(dir) {
+            Ok(found) => found,
+            Err(ConfigError::Io { file: None, .. }) if dir != self.root => return Ok(()),
+            Err(error) => {
+                self.remember(epoch, dir, Err(&error));
+                return Err(self.failure_of(&error).shown());
+            }
+        };
+        self.remember(epoch, dir, Ok(found.as_ref()));
+        // A catalogue that fails reports its failure through the state.
+        let _ = self.catalog(epoch, found.as_deref());
+        Ok(())
+    }
+
+    /// Keep what reading the config of `dir` found, unless a reload ran since `epoch`: the
+    /// config in the cache and its files on the watch list, or, for a read that failed, the
+    /// files it read.
+    fn remember(
         &self,
-        dependencies: &mut BTreeSet<PathBuf>,
-        active: &BTreeSet<PathBuf>,
-    ) -> Result<(Ready, Vec<Notice>), Box<LoadFailure>> {
-        let config = nearest(&self.root).map_err(|e| {
-            watch_all(dependencies, e.dependencies());
-            Box::new(self.failure_of(&e))
-        })?;
+        epoch: u64,
+        dir: &Path,
+        found: Result<Option<&Arc<LoadedConfig>>, &ConfigError>,
+    ) {
+        let Some(mut loaded) = self.current(epoch) else {
+            return;
+        };
+        let loaded = &mut *loaded;
+        match found {
+            Ok(config) => {
+                if let Some(config) = config {
+                    watch_all(&mut loaded.dependencies, config.dependencies());
+                }
+                if let State::Ready(ready) = &mut loaded.state {
+                    ready.configs.insert(dir.to_path_buf(), config.cloned());
+                }
+            }
+            Err(error) => watch_all(&mut loaded.dependencies, error.dependencies()),
+        }
+    }
+
+    /// The catalogue of `config`, built when the project has none for it: the core one for
+    /// the core defaults. A catalogue built under `epoch` joins the cache while that epoch is
+    /// current, its warnings and its failure are queued for the server, and its files join
+    /// the watch list.
+    ///
+    /// # Errors
+    /// Why the built-in rules did not load.
+    fn catalog(
+        &self,
+        epoch: u64,
+        config: Option<&LoadedConfig>,
+    ) -> Result<(ConfigKey, Arc<Built>), LintError> {
+        let key = ConfigKey::of(config);
+        let core = {
+            let loaded = self.loaded();
+            let ready = match &loaded.state {
+                State::Ready(ready) => ready,
+                State::Failed(why) => return Err(LintError(why.clone())),
+            };
+            if let Some(built) = ready.catalogs.get(&key) {
+                return Ok((key, Arc::clone(built)));
+            }
+            Arc::clone(&ready.core)
+        };
+        let Some(config) = config else {
+            return Ok((key, Arc::new(Built::core(&core))));
+        };
+        let (built, notices) = self.build(&core, config);
+        let built = Arc::new(built);
+        let Some(mut loaded) = self.current(epoch) else {
+            return Ok((key, built));
+        };
+        let loaded = &mut *loaded;
+        let State::Ready(ready) = &mut loaded.state else {
+            return Ok((key, built));
+        };
+        if let Some(existing) = ready.catalogs.get(&key) {
+            return Ok((key, Arc::clone(existing)));
+        }
+        loaded.dependencies.extend(built.watched.iter().cloned());
+        for (shown, notice) in notices {
+            if ready.notified.insert(shown) {
+                ready.pending.push(notice);
+            }
+        }
+        if let Err(failure) = &built.catalog {
+            ready.failures.push(failure.shown());
+        }
+        if let Some(evicted) = ready
+            .catalogs
+            .insert_evicting(key.clone(), Arc::clone(&built))
+        {
+            ready.forget(&BTreeSet::from([evicted]));
+        }
+        Ok((key, built))
+    }
+
+    /// The catalogue of `config` over the built-in rules of `core`, and its warnings.
+    fn build(&self, core: &Catalog, config: &LoadedConfig) -> (Built, Vec<Keyed>) {
+        let mut watched = BTreeSet::new();
+        watch_all(&mut watched, config.dependencies());
+        // The lock pins the plugins the config lists, so a change to it loads them again.
+        watch_all(
+            &mut watched,
+            &[config.root.join(slopvac_plugins::update::LOCK_PATH)],
+        );
+        let watched = watched
+            .iter()
+            .map(|file| slopvac_fs::lexical_normalize(file))
+            .collect();
+        let plugins = RunPlugins::of(Some(config)).is_ok_and(|plugins| !plugins.is_empty());
+        match self.load_catalog(core, config) {
+            Ok((catalog, set, notices)) => (
+                Built {
+                    catalog: Ok(Arc::new(catalog)),
+                    set,
+                    watched,
+                    plugins,
+                },
+                notices,
+            ),
+            Err(failure) => (
+                Built {
+                    catalog: Err(Arc::from(failure)),
+                    set: None,
+                    watched,
+                    plugins,
+                },
+                Vec::new(),
+            ),
+        }
+    }
+
+    /// The plugins of `config`, loaded through the lock, the store and the trust answers that
+    /// `slopvac lint` reads (config.md, section 1.3.5), over the built-in rules of `core`,
+    /// with the plugin set they came from and the warnings about `config`. The language
+    /// server ignores `[hooks]` in 3.0 and says so once for each config that names them
+    /// (config.md, section 1.3.4).
+    fn load_catalog(
+        &self,
+        core: &Catalog,
+        config: &LoadedConfig,
+    ) -> Result<(Catalog, Option<SetKey>, Vec<Keyed>), Box<LoadFailure>> {
         let fallback = |error: CliError| {
             Box::new(LoadFailure {
                 error,
-                path: self.plugins_file(config.as_deref()),
+                path: self.plugins_file(Some(config)),
                 position: None,
             })
         };
-        if let Some(config) = &config {
-            watch_all(dependencies, config.dependencies());
-            // The lock pins the plugins the config lists, so a change to it loads them again.
-            watch_all(
-                dependencies,
-                &[config.root.join(slopvac_plugins::update::LOCK_PATH)],
-            );
-        }
-        // The plugins of the project config, loaded through the lock, the store and the trust
-        // answers that `slopvac lint` reads (config.md, section 1.3.1).
-        // The language server ignores `[hooks]` in 3.0 and says so once per workspace
-        // (config.md, section 1.3.4).
-        let plugins = RunPlugins::of(config.as_deref()).map_err(fallback)?;
+        let plugins = RunPlugins::of(Some(config)).map_err(fallback)?;
         let names_hooks = plugins.has_hooks();
         let plugins = plugins.without_hooks();
-        let catalog = Catalog::load_with(
-            &plugins,
-            &lint_settings::declared_contexts(),
-            Purpose::Match,
-        )
-        .map_err(fallback)?;
-        let mut notices = match &config {
-            Some(config) => lint_settings::validate_located(config, &catalog)
-                .map_err(|located| Box::new(self.located_failure(config, *located)))?,
-            None => Vec::new(),
-        };
-        if names_hooks
-            && let Ok(message) = slopvac_model::NoticeMessage::try_from_catalog(
-                &crate::rule_catalog::messages::RuleCatalogNotice::HooksNotInLsp,
+        let (synced, lock) = plugins
+            .load_locked(
+                &lint_settings::declared_contexts(),
+                &core.built_in(),
+                Purpose::Match,
             )
-        {
-            notices.push(Notice::from_catalog(
-                slopvac_model::NoticeLevel::Info,
-                message,
-            ));
+            .map_err(|refused| fallback(*refused.error))?;
+        let set = lock.map(|lock| {
+            let root = std::fs::canonicalize(plugins.root())
+                .unwrap_or_else(|_| plugins.root().to_path_buf());
+            SetKey::of(root, &lock)
+        });
+        let catalog = core.share_core().with_synced(synced);
+        let mut notices: Vec<Keyed> = lint_settings::validate_located(config, &catalog)
+            .map_err(|located| Box::new(self.located_failure(config, *located)))?
+            .into_iter()
+            .map(|notice| (notice_key(&notice), notice))
+            .collect();
+        if names_hooks {
+            notices.extend(hooks_notice(config));
         }
-        let mut ready = Ready {
-            catalog,
-            configs: Bounded::new(MAX_CONFIGS),
-            engines: Bounded::new(MAX_ENGINES),
-            probes: Box::new(Bounded::new(MAX_CONFIGS)),
-            notified: notices.iter().map(notice_key).collect(),
-            pending: Vec::new(),
-        };
-        ready.configs.insert(self.root.clone(), config);
-        let discovery = Discovery::new(lint_settings::presets());
-        for dir in active.iter().filter(|dir| **dir != self.root) {
-            let found = match discovery.nearest(dir) {
-                Ok(found) => found,
-                // The folder is gone, and so is whatever was open in it.
-                Err(ConfigError::Io { file: None, .. }) => continue,
-                Err(error) => {
-                    watch_all(dependencies, error.dependencies());
-                    return Err(Box::new(self.failure_of(&error)));
-                }
-            };
-            if let Some(config) = &found {
-                watch_all(dependencies, config.dependencies());
-                let fresh = lint_settings::validate_located(config, &ready.catalog)
-                    .map_err(|located| Box::new(self.located_failure(config, *located)))?;
-                for notice in fresh {
-                    if ready.notified.insert(notice_key(&notice)) {
-                        notices.push(notice);
-                    }
-                }
-            }
-            ready.configs.insert(dir.clone(), found);
-        }
-        Ok((ready, notices))
+        Ok((catalog, set, notices))
     }
 
     /// Where a refused plugin load shows: on the file that sets `plugins`, which can be one
@@ -508,35 +779,9 @@ impl Project {
         let found = nearest(dir);
         #[cfg(test)]
         self.paused_at(Stage::ConfigRead);
-        let Some(mut loaded) = self.current(epoch) else {
-            // A reload ran meanwhile. The answer is for the old config: use it, keep nothing.
-            return found.map_err(|e| config_error(&e, &self.root));
-        };
-        let loaded = &mut *loaded;
-        match found {
-            Ok(config) => {
-                if let Some(config) = &config {
-                    watch_all(&mut loaded.dependencies, config.dependencies());
-                }
-                let State::Ready(ready) = &mut loaded.state else {
-                    return Ok(config);
-                };
-                // The same checks `slopvac lint` runs on each config it loads.
-                if let Some(config) = &config {
-                    for notice in lint_settings::validate(config, &ready.catalog)? {
-                        if ready.notified.insert(notice_key(&notice)) {
-                            ready.pending.push(notice);
-                        }
-                    }
-                }
-                ready.configs.insert(dir.to_path_buf(), config.clone());
-                Ok(config)
-            }
-            Err(error) => {
-                watch_all(&mut loaded.dependencies, error.dependencies());
-                Err(config_error(&error, &self.root))
-            }
-        }
+        // A reload that ran meanwhile keeps nothing of an answer for the old config.
+        self.remember(epoch, dir, found.as_ref().map(Option::as_ref));
+        found.map_err(|e| config_error(&e, &self.root))
     }
 
     /// Where the document at `path` sits: its canonical path, link resolved, and the directory
@@ -608,8 +853,8 @@ impl Project {
     fn detected_genre(
         &self,
         epoch: u64,
-        path: &str,
-        text: &str,
+        (path, text): (&str, &str),
+        scope: &Scope,
         config: &LoadedConfig,
         rel: &Path,
         roots: &[PathBuf],
@@ -619,7 +864,7 @@ impl Project {
             preparsed: None,
         };
         let kind = slopvac_lsp::buffer_kind(path);
-        let Some(probe) = self.probe(epoch, config, rel, roots) else {
+        let Some(probe) = self.probe(epoch, scope, config, rel, roots) else {
             return none;
         };
         let relative = rel_text(rel);
@@ -643,37 +888,26 @@ impl Project {
         }
     }
 
-    /// The probe engine of `config`, built once for each config root, set of RST roots and
-    /// load.
+    /// The probe engine of `config` under the catalogue of `scope`, built once for each
+    /// config, plugin set and set of RST roots.
     fn probe(
         &self,
         epoch: u64,
+        scope: &Scope,
         config: &LoadedConfig,
         rel: &Path,
         roots: &[PathBuf],
     ) -> Option<Arc<EngineLinter>> {
-        let key = (config.root.clone(), roots.to_vec());
-        // The probe shares the loaded catalogue: the settings and the rule-set handles are
-        // taken under the lock, and the engine is built outside it.
-        let (settings, sets, context) = {
-            let loaded = self.loaded();
-            match &loaded.state {
-                State::Ready(ready) => {
-                    if let Some(found) = ready.probes.get(&key) {
-                        return Some(Arc::clone(found));
-                    }
-                    let settings =
-                        probe_settings(&ready.catalog, config, rel, &Overrides::default()).ok()?;
-                    (
-                        settings,
-                        ready.catalog.shared_sets(),
-                        ready.catalog.context().cloned(),
-                    )
-                }
-                State::Failed(_) => return None,
-            }
-        };
-        let built = crate::rule_catalog::engine(context.as_ref(), sets, settings).ok()?;
+        let key = (scope.key.clone(), scope.set.clone(), roots.to_vec());
+        if let State::Ready(ready) = &self.loaded().state
+            && let Some(found) = ready.probes.get(&key)
+        {
+            return Some(Arc::clone(found));
+        }
+        let catalog = &scope.catalog;
+        let settings = probe_settings(catalog, config, rel, &Overrides::default()).ok()?;
+        let built =
+            crate::rule_catalog::engine(catalog.context(), catalog.shared_sets(), settings).ok()?;
         let built = self.rooted(built, roots.to_vec());
         let probe = Arc::new(EngineLinter::from_engine(built, HashMap::new()));
         let mut loaded = self.current(epoch)?;
@@ -689,6 +923,7 @@ impl Project {
         let (absolute, dir) = self.locate(file);
         let roots = self.rst_roots(file, &dir);
         let config = self.config_in(&dir, epoch).map_err(shown)?;
+        let scope = self.scope(epoch, config.as_deref())?;
         let none = LoadedConfig::without_files(self.root.clone());
         let (config_ref, rel) = match &config {
             Some(config) => (
@@ -699,104 +934,98 @@ impl Project {
             ),
             None => (&none, PathBuf::from(path)),
         };
-        // The catalog stays in the shared state, so take what the settings need under the
-        // lock and build the engine outside it.
-        // The buffer is read and its genre chosen before the lock: both take the lock
-        // themselves, and neither should hold it while it parses.
-        // The layers carry the path into their diagnostics and into the location of a
-        // refused value, so they get it relative to the root (policies.md, section 1.7).
+        // The buffer is read and its genre chosen first. The layers carry the path into their
+        // diagnostics and into the location of a refused value, so they get it relative to
+        // the root (policies.md, section 1.7).
         let shown_path = slopvac_fs::display_under_root(file, &self.root);
         let kind = slopvac_lsp::buffer_kind(path);
         let blocks = DocumentBlocks::read(text, &shown_path, kind, config.as_deref());
-        let detected = self.detected_genre(epoch, path, text, config_ref, &rel, &roots);
+        let detected = self.detected_genre(epoch, (path, text), &scope, config_ref, &rel, &roots);
         let layers = DocumentLayers::from_blocks(&blocks).with_detected_genre(detected.genre);
-        let (settings, terms, spelling, key, context) = {
-            let loaded = self.loaded();
-            let ready = match &loaded.state {
-                State::Ready(ready) => ready,
-                State::Failed(why) => return Err(LintError(why.clone())),
-            };
-            // A front matter name that lint refuses stops the document here too, as an unknown
-            // genre does. The notice of an unknown rule id has no place in an editor.
-            lint_settings::validate_front_matter(&blocks, &ready.catalog, &self.root)
-                .map_err(shown)?;
-            let (settings, terms, spelling, key) = settings_for(
-                &ready.catalog,
-                config_ref,
-                &rel,
-                &Overrides::default(),
-                &layers,
-            )
-            .map_err(shown)?;
-            (
-                settings,
-                terms,
-                spelling,
-                key,
-                ready.catalog.context().cloned(),
-            )
-        };
-        // The terms files are read outside the lock, and the declared single-word terms join
-        // the spelling rule as in `slopvac lint`. The words they add are part of the key, so a
-        // changed terms file never reuses an engine built for the old words.
-        let (spelling, entries) =
-            lint_terms::spelling_with_terms(&spelling, &terms, &self.root, &TermsFile::load)
-                .map_err(shown)?;
-        // The engine's RST adapter is told the roots, so they are part of its key.
-        let key = format!("{key}{:?}{roots:?}", spelling.allow());
-        let (cached, sets) = {
-            let loaded = self.loaded();
-            let ready = match &loaded.state {
-                State::Ready(ready) => ready,
-                State::Failed(why) => return Err(LintError(why.clone())),
-            };
-            let cached = ready.engines.get(&key).cloned();
-            // The rule-set handles are cloned only when an engine is to be built.
-            let sets = if cached.is_none() {
-                ready.catalog.sets_for(&spelling).map_err(shown)?
-            } else {
-                Vec::new()
-            };
-            (cached, sets)
-        };
-        let engine = if let Some(engine) = cached {
-            engine
-        } else {
-            let reasons = slopvac_lsp::exception_names(sets.iter().map(Arc::as_ref));
-            let built = lint_terms::build_with_entries(
-                context.as_ref(),
-                sets,
-                settings,
-                &terms,
-                entries,
-                &self.root,
-            )
-            .map_err(shown)?;
-            let built = self.rooted(built, roots);
-            let engine = Arc::new(EngineLinter::from_engine(built, reasons));
-            #[cfg(test)]
-            self.paused_at(Stage::EngineBuilt);
-            match self.current(epoch) {
-                Some(mut loaded) => match &mut loaded.state {
-                    State::Ready(ready) => {
-                        if let Some(existing) = ready.engines.get(&key) {
-                            Arc::clone(existing)
-                        } else {
-                            ready.engines.insert(key, Arc::clone(&engine));
-                            engine
-                        }
-                    }
-                    State::Failed(_) => engine,
-                },
-                None => engine,
-            }
-        };
+        // A front matter name that lint refuses stops the document here too, as an unknown
+        // genre does. The notice of an unknown rule id has no place in an editor.
+        lint_settings::validate_front_matter(&blocks, &scope.catalog, &self.root).map_err(shown)?;
+        let engine = self.engine(epoch, &scope, config_ref, &rel, &layers, roots)?;
         Ok(Resolved {
             engine,
             relative: config.as_ref().map(|_| rel_text(&rel)),
             genre: declared_genre(&read_block_under(text, path, kind, config.as_deref())),
             preparsed: detected.preparsed,
         })
+    }
+
+    /// The catalogue of `config`, or why it did not load.
+    fn scope(&self, epoch: u64, config: Option<&LoadedConfig>) -> Result<Scope, LintError> {
+        let (key, built) = self.catalog(epoch, config)?;
+        match &built.catalog {
+            Ok(catalog) => Ok(Scope {
+                key,
+                set: built.set.clone(),
+                catalog: Arc::clone(catalog),
+            }),
+            Err(failure) => Err(LintError(failure.error.message.clone())),
+        }
+    }
+
+    /// The engine for the settings that `config` and `layers` give the document at `rel`,
+    /// under the catalogue of `scope`, built once for each config, plugin set, settings,
+    /// spelling allowlist and set of RST `roots`.
+    fn engine(
+        &self,
+        epoch: u64,
+        scope: &Scope,
+        config: &LoadedConfig,
+        rel: &Path,
+        layers: &DocumentLayers,
+        roots: Vec<PathBuf>,
+    ) -> Result<Arc<EngineLinter>, LintError> {
+        let shown = |e: CliError| LintError(e.message);
+        let catalog = &scope.catalog;
+        let (settings, terms, spelling, key) =
+            settings_for(catalog, config, rel, &Overrides::default(), layers).map_err(shown)?;
+        // The terms files are read here, and the declared single-word terms join the spelling
+        // rule as in `slopvac lint`. The words they add are part of the key, so a changed
+        // terms file never reuses an engine built for the old words.
+        let (spelling, entries) =
+            lint_terms::spelling_with_terms(&spelling, &terms, &self.root, &TermsFile::load)
+                .map_err(shown)?;
+        // The engine's RST adapter is told the roots, so they are part of its key.
+        let key = (
+            scope.key.clone(),
+            scope.set.clone(),
+            format!("{key}{:?}{roots:?}", spelling.allow()),
+        );
+        if let State::Ready(ready) = &self.loaded().state
+            && let Some(engine) = ready.engines.get(&key)
+        {
+            return Ok(Arc::clone(engine));
+        }
+        let sets = catalog.sets_for(&spelling).map_err(shown)?;
+        let reasons = slopvac_lsp::exception_names(sets.iter().map(Arc::as_ref));
+        let built = lint_terms::build_with_entries(
+            catalog.context(),
+            sets,
+            settings,
+            &terms,
+            entries,
+            &self.root,
+        )
+        .map_err(shown)?;
+        let built = self.rooted(built, roots);
+        let engine = Arc::new(EngineLinter::from_engine(built, reasons));
+        #[cfg(test)]
+        self.paused_at(Stage::EngineBuilt);
+        let Some(mut loaded) = self.current(epoch) else {
+            return Ok(engine);
+        };
+        let State::Ready(ready) = &mut loaded.state else {
+            return Ok(engine);
+        };
+        if let Some(existing) = ready.engines.get(&key) {
+            return Ok(Arc::clone(existing));
+        }
+        ready.engines.insert(key, Arc::clone(&engine));
+        Ok(engine)
     }
 }
 
@@ -819,11 +1048,9 @@ impl Linter for ProjectLinter {
         )
     }
 
-    fn reload(&self, open: &[String]) -> Reloaded {
-        match self.project.load(open) {
-            Ok(notices) => Reloaded::new(notices, None),
-            Err(failure) => Reloaded::new(Vec::new(), Some((*failure).shown())),
-        }
+    fn reload(&self, changed: &[PathBuf], open: &[String]) -> Reloaded {
+        let (notices, failures) = self.project.load(changed, open);
+        Reloaded::new(notices, failures)
     }
 
     fn watched(&self) -> Vec<PathBuf> {
@@ -839,6 +1066,13 @@ impl Linter for ProjectLinter {
     fn take_notices(&self) -> Vec<Notice> {
         match &mut self.project.loaded().state {
             State::Ready(ready) => std::mem::take(&mut ready.pending),
+            State::Failed(_) => Vec::new(),
+        }
+    }
+
+    fn take_failures(&self) -> Vec<ConfigFailure> {
+        match &mut self.project.loaded().state {
+            State::Ready(ready) => std::mem::take(&mut ready.failures),
             State::Failed(_) => Vec::new(),
         }
     }
@@ -949,7 +1183,7 @@ mod tests {
         std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("config");
         std::fs::write(root.join("sub/slopvac.toml"), LEXICON_OFF).expect("nested config");
         let server = project_linter(&root);
-        assert!(server.failure.is_none(), "a project");
+        assert!(server.failures.is_empty(), "a project");
         (dir, root, server)
     }
 
@@ -993,8 +1227,8 @@ mod tests {
         let config = LoadedConfig::without_files(root.clone());
         let detected = project.detected_genre(
             epoch,
-            path,
-            "# Notes\n\nText.\n",
+            (path, "# Notes\n\nText.\n"),
+            &project.scope(epoch, None).expect("the core catalogue"),
             &config,
             Path::new(path),
             std::slice::from_ref(&root),
@@ -1071,8 +1305,8 @@ mod tests {
         let config = LoadedConfig::without_files(root.clone());
         let detected = project.detected_genre(
             epoch,
-            &path,
-            SLOPPY,
+            (&path, SLOPPY),
+            &project.scope(epoch, None).expect("the core catalogue"),
             &config,
             Path::new("a.rst"),
             std::slice::from_ref(&root),
@@ -1105,8 +1339,8 @@ mod tests {
         let config = LoadedConfig::without_files(root.clone());
         let detected = project.detected_genre(
             epoch,
-            "doc.MDX",
-            MDX_CHANGELOG,
+            ("doc.MDX", MDX_CHANGELOG),
+            &project.scope(epoch, None).expect("the core catalogue"),
             &config,
             Path::new("doc.MDX"),
             std::slice::from_ref(&root),
@@ -1130,8 +1364,8 @@ mod tests {
         let config = LoadedConfig::without_files(root.clone());
         let detected = project.detected_genre(
             epoch,
-            "doc.html",
-            HTML_CHANGELOG,
+            ("doc.html", HTML_CHANGELOG),
+            &project.scope(epoch, None).expect("the core catalogue"),
             &config,
             Path::new("doc.html"),
             std::slice::from_ref(&root),
@@ -1202,7 +1436,7 @@ mod tests {
             // The lookup has read the nested config and is about to cache it.
             reached.recv_timeout(WAIT).unwrap();
             std::fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").unwrap();
-            linter.reload(&[document.display().to_string()]);
+            linter.reload(&[], &[document.display().to_string()]);
             proceed.send(()).unwrap();
             // It read the config before the edit, so what it saw is out of date.
             assert!(!early.join().unwrap());
@@ -1221,7 +1455,7 @@ mod tests {
         std::thread::scope(|scope| {
             let early = scope.spawn(|| lexicon_found(&linter, &document));
             reached.recv_timeout(WAIT).unwrap();
-            linter.reload(&[]);
+            linter.reload(&[], &[]);
             proceed.send(()).unwrap();
             early.join().unwrap();
         });
@@ -1245,7 +1479,7 @@ mod tests {
         std::fs::write(root.join("slopvac.toml"), FIXTURE_CONFIG).expect("config");
         std::fs::write(root.join("terms.toml"), terms).expect("terms");
         let server = project_linter(&root);
-        assert!(server.failure.is_none(), "a project");
+        assert!(server.failures.is_empty(), "a project");
         (dir, root, server)
     }
 
@@ -1321,9 +1555,177 @@ mod tests {
         let State::Ready(ready) = &project.loaded().state else {
             panic!("the project is ready");
         };
-        let built = ready.catalog.built_spellings();
+        let built = ready.core.built_spellings();
         // The cap is 16, the one of the engine cache: 40 allowlists leave at most that many.
         assert!((1..=16).contains(&built), "{built} spelling sets held");
+    }
+
+    /// A root with a config in each of `dirs`, and its server.
+    fn configs_project(dirs: &[&str]) -> (tempfile::TempDir, PathBuf, ProjectServer) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical");
+        for sub in dirs {
+            std::fs::create_dir_all(root.join(sub)).expect("mkdir");
+            std::fs::write(root.join(sub).join("slopvac.toml"), "schema_version = 3\n")
+                .expect("config");
+        }
+        let server = project_linter(&root);
+        assert!(server.failures.is_empty(), "a project");
+        (dir, root, server)
+    }
+
+    /// The configs of the cached catalogues, and of the cached engines and probes, as sets.
+    fn cached_configs(
+        project: &Project,
+    ) -> (
+        BTreeSet<ConfigKey>,
+        BTreeSet<ConfigKey>,
+        BTreeSet<ConfigKey>,
+    ) {
+        let State::Ready(ready) = &project.loaded().state else {
+            panic!("the project is ready");
+        };
+        (
+            ready.catalogs.iter().map(|(key, _)| key.clone()).collect(),
+            ready
+                .engines
+                .iter()
+                .map(|((key, ..), _)| key.clone())
+                .collect(),
+            ready
+                .probes
+                .iter()
+                .map(|((key, ..), _)| key.clone())
+                .collect(),
+        )
+    }
+
+    fn config_key(root: &Path, dir: &str) -> ConfigKey {
+        ConfigKey::File(root.join(dir).join("slopvac.toml"))
+    }
+
+    /// Build the catalogue of the config of `dir` under `root`, as the lint of a document there
+    /// does first, without building an engine.
+    fn touch_catalogue(project: &Project, root: &Path, dir: &str) {
+        let epoch = project.epoch().expect("a loaded project");
+        let config = project.config_in(&root.join(dir), epoch).expect("a config");
+        project
+            .catalog(epoch, config.as_deref())
+            .expect("a catalogue");
+    }
+
+    /// Documents under more configs than the bound leave [`MAX_CATALOGS`] catalogues. A new
+    /// config evicts the catalogue whose last use is the oldest, with its engines and probes:
+    /// a catalogue used again survives configs that came after it.
+    #[test]
+    fn the_catalogue_cache_never_grows_past_its_bound() {
+        let dirs: Vec<String> = (0..MAX_CATALOGS + 2).map(|n| format!("d{n}")).collect();
+        let names: Vec<&str> = dirs.iter().map(String::as_str).collect();
+        let (_dir, root, server) = configs_project(&names);
+        let project = &server.linter.project;
+        // `d0` and `d1` get an engine and a probe, the next six only their catalogues, which
+        // fills the cache.
+        for name in &names[..2] {
+            lexicon_found(&server.linter, &root.join(name).join("a.md"));
+        }
+        for name in &names[2..MAX_CATALOGS] {
+            touch_catalogue(project, &root, name);
+        }
+        assert_eq!(cached_configs(project).0.len(), MAX_CATALOGS);
+        // `d0` is used again, so `d1` and then `d2` are the oldest when the last two arrive.
+        touch_catalogue(project, &root, names[0]);
+        for name in &names[MAX_CATALOGS..] {
+            touch_catalogue(project, &root, name);
+        }
+        let (catalogs, engines, probes) = cached_configs(project);
+        assert_eq!(catalogs.len(), MAX_CATALOGS);
+        let d0 = config_key(&root, "d0");
+        assert!(catalogs.contains(&d0), "{catalogs:?}");
+        assert!(engines.contains(&d0) && probes.contains(&d0), "{engines:?}");
+        for evicted in ["d1", "d2"] {
+            assert!(
+                !catalogs.contains(&config_key(&root, evicted)),
+                "{catalogs:?}"
+            );
+        }
+        assert!(engines.is_subset(&catalogs), "{engines:?}");
+        assert!(probes.is_subset(&catalogs), "{probes:?}");
+    }
+
+    /// A change drops the catalogue of each config that read the changed file, with its engines
+    /// and probes, and keeps the others: a config file drops its own, the plugin lock under a
+    /// root drops that root's, and a file that two configs extend drops both.
+    #[test]
+    fn a_change_drops_only_the_catalogues_built_from_the_changed_file() {
+        let (_dir, root, server) = configs_project(&["a", "b", "c"]);
+        std::fs::write(root.join("base.toml"), "schema_version = 3\n").expect("base");
+        for sub in ["b", "c"] {
+            std::fs::write(
+                root.join(sub).join("slopvac.toml"),
+                "schema_version = 3\nextends = [\"../base.toml\"]\n",
+            )
+            .expect("config");
+        }
+        let linter = &server.linter;
+        let lint_all = || {
+            for sub in ["a", "b", "c"] {
+                touch_catalogue(&linter.project, &root, sub);
+            }
+        };
+        let keys = |subs: &[&str]| -> BTreeSet<ConfigKey> {
+            subs.iter().map(|sub| config_key(&root, sub)).collect()
+        };
+        // The engine and the probe of `a` go with its catalogue.
+        lexicon_found(linter, &root.join("a/x.md"));
+        let changes: [(PathBuf, &[&str]); 3] = [
+            (root.join("a/slopvac.toml"), &["b", "c"]),
+            (
+                root.join("b").join(slopvac_plugins::update::LOCK_PATH),
+                &["a", "c"],
+            ),
+            (root.join("base.toml"), &["a"]),
+        ];
+        for (file, kept) in changes {
+            lint_all();
+            linter.reload(std::slice::from_ref(&file), &[]);
+            let (catalogs, engines, probes) = cached_configs(&linter.project);
+            assert_eq!(catalogs, keys(kept), "after a change of {}", file.display());
+            assert!(engines.is_subset(&catalogs), "{engines:?}");
+            assert!(probes.is_subset(&catalogs), "{probes:?}");
+        }
+    }
+
+    /// A change of the trust record drops every catalogue whose config lists a plugin, and
+    /// keeps the ones that list none.
+    #[test]
+    fn a_trust_record_change_drops_the_catalogues_that_list_plugins() {
+        let (_dir, root, server) = configs_project(&["a"]);
+        let project = &server.linter.project;
+        touch_catalogue(project, &root, "a");
+        let trust = root.join("state/trust.json");
+        let listed = config_key(&root, "listed");
+        {
+            let mut loaded = project.loaded();
+            let State::Ready(ready) = &mut loaded.state else {
+                panic!("the project is ready");
+            };
+            let mut built = Built::core(&ready.core);
+            built.plugins = true;
+            ready.catalogs.insert(listed.clone(), Arc::new(built));
+        }
+        let ready_reset = |changed: &Path| {
+            let mut loaded = project.loaded();
+            let State::Ready(ready) = &mut loaded.state else {
+                panic!("the project is ready");
+            };
+            ready.reset(&[changed.to_path_buf()], Some(&trust));
+        };
+        ready_reset(&root.join("unrelated.toml"));
+        let (catalogs, ..) = cached_configs(project);
+        assert!(catalogs.contains(&listed), "{catalogs:?}");
+        ready_reset(&trust);
+        let (catalogs, ..) = cached_configs(project);
+        assert_eq!(catalogs, BTreeSet::from([config_key(&root, "a")]));
     }
 
     /// Under cache pressure, a hot engine that is touched between cold misses is built once.

@@ -39,7 +39,7 @@ pub(crate) struct SetKey {
 impl SetKey {
     /// The key of the plugins under `root`, their canonical root, and `lock`, the lock that the
     /// bounded reader read there.
-    fn of(root: PathBuf, lock: &Lockfile) -> Self {
+    pub(crate) fn of(root: PathBuf, lock: &Lockfile) -> Self {
         Self {
             lock: slopvac_plugins::oci::Digest::of(lock.to_toml().as_bytes()).to_string(),
             root,

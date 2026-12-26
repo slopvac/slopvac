@@ -248,7 +248,7 @@ sv_run trusted o.out DLSP init initialized open=u.md wait=3 shutdown exit; grep 
 
 - **Expect:** `untrusted exit=0`, with `diagnostics slopvac.toml count=1 codes=plugin-untrusted` and `diagnostics u.md count=1 codes=lsp-lint-incomplete`, then `server-exit=0`: the server does not show a document as clean on a config whose plugin it may not load. `trust exit=0`. `trusted exit=0`, with one `diagnostics u.md count=3` line whose codes include `demo-data:words.utilize`, then `server-exit=0`.
 - **Expect (negative):** the untrusted session shows no finding of the plugin, and no session needs the network.
-- **Trace:** `crates/slopvac/src/lsp_project.rs:377-381` (the plugins of the project config, loaded through the lock, the store and the trust answers that `slopvac lint` reads), `docs/contract/plugins.md` section 8 (a data plugin loads only after the user trusts it), `docs/contract/config.md` section 2 (`lsp-lint-incomplete`). Behaviour of 3.0 after #1608.
+- **Trace:** `crates/slopvac/src/lsp_project.rs` (`Project::load_catalog`: the plugins of the document's nearest config, loaded through the lock, the store and the trust answers that `slopvac lint` reads), `docs/contract/plugins.md` section 8 (a data plugin loads only after the user trusts it), `docs/contract/config.md` section 2 (`lsp-lint-incomplete`). Behaviour of 3.0 after #1608.
 
 ### S13 -- Say once that the language server runs no code hook {#S13}
 
@@ -266,9 +266,9 @@ sv_run lint l.out "$DENY" "$SLOPVAC" lint u.md; grep -o '^error\[[a-z0-9-]*\]' l
 cp cfg.keep slopvac.toml
 ```
 
-- **Expect:** `hooks exit=0`, then the counts `1` and `1`: one `window/showMessage` in the whole session, across both opens, and it is the hook notice. The client prints the level and the text of each message. The hook notice is the one with the level `2` (warning, the level that the server gives every notice: `crates/slopvac-lsp/src/server.rs`, `show_warning`) whose text names the `[hooks]` table of the config. The notice code is not on the wire, so the step identifies the notice by that table name, not by its wording. After the counts come the lines `diagnostics u.md count=3` and `diagnostics b.md count=3`. The language server drops the `[hooks]` routes and says so once per workspace with the notice `hooks-not-in-lsp` (level 2 on the wire, naming `[hooks]`). It lints with the declarative rules of the plugin. `lint exit=2` with `error[config-hook-unclaimed]`, because `lint` checks every hook it may call before it lints.
+- **Expect:** `hooks exit=0`, then the counts `1` and `1`: one `window/showMessage` in the whole session, across both opens, and it is the hook notice. The client prints the level and the text of each message. The hook notice is the one with the level `2` (warning, the level that the server gives every notice: `crates/slopvac-lsp/src/server.rs`, `show_warning`) whose text names the `[hooks]` table of the config. The notice code is not on the wire, so the step identifies the notice by that table name, not by its wording. After the counts come the lines `diagnostics u.md count=3` and `diagnostics b.md count=3`. The language server drops the `[hooks]` routes and says so once for each config that names them with the notice `hooks-not-in-lsp` (level 2 on the wire, naming `[hooks]`). It lints with the declarative rules of the plugin. `lint exit=2` with `error[config-hook-unclaimed]`, because `lint` checks every hook it may call before it lints.
 - **Expect (negative):** the server starts no plugin process and sends the notice no more than once.
-- **Trace:** `docs/contract/policies.md` (the `hooks-not-in-lsp` row: the language server runs no code hook in 3.0, so its findings can differ from `slopvac lint`, and it reports the notice once per workspace), `crates/slopvac/src/lsp_project.rs:379-404`, `docs/contract/config.md` section 1.3.4. Behaviour of 3.0 after #1608.
+- **Trace:** `docs/contract/policies.md` (the `hooks-not-in-lsp` row: the language server runs no code hook in 3.0, so its findings can differ from `slopvac lint`, and it reports the notice once for each config that names `[hooks]`), `crates/slopvac/src/lsp_project.rs` (`hooks_notice`), `docs/contract/config.md` section 1.3.4. Behaviour of 3.0 after #1608.
 
 ### S14 -- Register the file watchers only for a client that supports it {#S14}
 
@@ -376,7 +376,7 @@ grep -E '^diagnostics' o.out | cut -d' ' -f1-4
 
 - **Expect:** `add exit=0`, `trust exit=0` and `lock exit=0`, and the lines: `diagnostics u.md count=3` (the plugin rule runs), then `diagnostics slopvac.toml count=1` and `diagnostics u.md count=1` for the lock that locks nothing, and `diagnostics slopvac.toml count=0` and `diagnostics u.md count=3` after the restore. The diagnostic on `slopvac.toml` has the code `plugins-lock-invalid` and the one on `u.md` has the code `lsp-lint-incomplete`.
 - **Expect (negative):** while the lock does not match the config, the document shows no finding of the plugin and no clean result.
-- **Trace:** `crates/slopvac/src/lsp_project.rs:359-364` (the lock pins the plugins the config lists, so a change to it loads them again), `docs/contract/plugins.md` section 8 (a data plugin loads only after the user trusts it, so the step needs `plugins trust` of a data plugin). Behaviour of 3.0 after #1608.
+- **Trace:** `crates/slopvac/src/lsp_project.rs` (`Project::build`: the lock pins the plugins the config lists, so a change to it loads them again), `docs/contract/plugins.md` section 8 (a data plugin loads only after the user trusts it, so the step needs `plugins trust` of a data plugin). Behaviour of 3.0 after #1608.
 
 ### S19 -- Refuse a ranged change and recover on a full change {#S19}
 

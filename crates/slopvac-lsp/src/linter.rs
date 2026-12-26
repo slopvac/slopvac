@@ -49,10 +49,12 @@ pub trait Linter: Send + Sync {
     fn allow_reasons(&self, path: &str, text: &str, site: usize, rule: &RuleId) -> Vec<String>;
 
     /// Read the config again. The server calls it after a config file was saved or changed
-    /// on disk, then lints every open buffer again. `open` holds the paths of the buffers that
-    /// are open now, so a reload checks the config of those folders and no others. The default
-    /// has no config to read.
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    /// on disk, then lints every open buffer again. `changed` holds the absolute paths of the
+    /// files whose change caused the reload, so a linter that caches what it built from each
+    /// file drops only what they touch. `open` holds the paths of the buffers that are open
+    /// now, so a reload checks the config of those folders and no others. The default has no
+    /// config to read.
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         Reloaded::default()
     }
 
@@ -70,6 +72,14 @@ pub trait Linter: Send + Sync {
     /// such as the config of a nested folder. The server shows each as a warning message.
     /// The default has none.
     fn take_notices(&self) -> Vec<Notice> {
+        Vec::new()
+    }
+
+    /// Config failures found since the last call, about configs the linter loaded while it
+    /// linted, such as a nested config whose plugins do not load. The server shows each on the
+    /// file that failed, beside the failures of the last reload, until the next reload. The
+    /// default has none.
+    fn take_failures(&self) -> Vec<ConfigFailure> {
         Vec::new()
     }
 
@@ -128,17 +138,17 @@ impl ConfigFailure {
 pub struct Reloaded {
     /// Warnings about the config that was read, such as an unknown rule id.
     pub notices: Vec<Notice>,
-    /// Set when the config could not be read. Until a later reload succeeds, the linter
-    /// reports every buffer as not linted.
-    pub failure: Option<ConfigFailure>,
+    /// Each config that could not be read. Until a later reload reads it, the linter reports
+    /// the buffers under it as not linted.
+    pub failures: Vec<ConfigFailure>,
 }
 
 impl Reloaded {
-    /// What a reload found: the config `notices`, and the `failure` when the config could
-    /// not be read.
+    /// What a reload found: the config `notices`, and the `failures` of the configs that
+    /// could not be read.
     #[must_use]
-    pub fn new(notices: Vec<Notice>, failure: Option<ConfigFailure>) -> Self {
-        Self { notices, failure }
+    pub fn new(notices: Vec<Notice>, failures: Vec<ConfigFailure>) -> Self {
+        Self { notices, failures }
     }
 }
 

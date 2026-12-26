@@ -140,7 +140,9 @@ impl Project {
         let root = self.root();
         self.run(after_snapshot, || {
             crate::lsp_project::project_linter(&root)
-                .failure
+                .failures
+                .into_iter()
+                .next()
                 .map(|f| f.code)
         })
     }

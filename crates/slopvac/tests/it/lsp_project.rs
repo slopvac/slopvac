@@ -249,13 +249,12 @@ fn a_reload_shows_an_unknown_rule_in_the_new_config() -> TestResult {
 }
 
 /// The language server ignores `[hooks]` in 3.0: a route it cannot run does not stop the load,
-/// and it says once that hooks are command-line only (config.md, section 1.3.4).
+/// and it says that hooks are command-line only once for each config that names them
+/// (config.md, section 1.3.4).
 #[test]
 fn a_config_that_names_hooks_loads_and_shows_that_hooks_are_cli_only() -> TestResult {
-    let dir = project(
-        "schema_version = 3\n\n[hooks]\ntaggers = [\"acme:sentinel\"]\n",
-        &[("top.md", SLOPPY)],
-    )?;
+    const HOOKS: &str = "schema_version = 3\n\n[hooks]\ntaggers = [\"acme:sentinel\"]\n";
+    let dir = project(HOOKS, &[("top.md", SLOPPY), ("sub/slopvac.toml", HOOKS)])?;
     let root = dir.path().canonicalize().expect("canonical");
     let mut session = Session::start(&root)?;
     session.open(&root, "top.md", SLOPPY)?;
@@ -266,6 +265,18 @@ fn a_config_that_names_hooks_loads_and_shows_that_hooks_are_cli_only() -> TestRe
     let message = shown["params"]["message"].as_str().expect("message");
     assert!(message.contains("only the command line runs"), "{message}");
     assert!(codes.iter().any(|c| c == LEXICON), "{codes:?}");
+
+    // The nested config names hooks too, and says so for its own documents.
+    session.open(&root, "sub/a.md", SLOPPY)?;
+    // The notice of a config that linting found follows the document's diagnostics.
+    let nested_codes = session.codes(&root, "sub/a.md")?;
+    let nested = session.wait_for(|m| m["method"] == "window/showMessage")?;
+    let message = nested["params"]["message"].as_str().expect("message");
+    assert!(message.contains("only the command line runs"), "{message}");
+    assert!(
+        nested_codes.iter().any(|c| c == LEXICON),
+        "{nested_codes:?}"
+    );
     session.finish()?;
     Ok(())
 }
@@ -532,8 +543,10 @@ fn a_category_error_in_an_external_extended_file_is_shown_on_that_file_at_the_ke
     Ok(())
 }
 
+/// A nested config that breaks leaves only its own documents unchecked: the document under the
+/// root config keeps its findings, and a fix restores the nested document's.
 #[test]
-fn a_nested_config_that_breaks_fails_the_reload_and_a_fix_restores_every_document() -> TestResult {
+fn a_nested_config_that_breaks_stops_only_its_documents_and_a_fix_restores_them() -> TestResult {
     let dir = project("schema_version = 3\n", &[])?;
     let root = dir.path().canonicalize().expect("canonical");
     fs::create_dir_all(root.join("sub")).expect("mkdir");
@@ -555,14 +568,16 @@ fn a_nested_config_that_breaks_fails_the_reload_and_a_fix_restores_every_documen
     )
     .expect("break");
     changed(&mut session, &nested)?;
-    let shown = diagnostics_on(&session, &nested)?;
-    assert_eq!(shown[0]["code"], "config-unknown-category", "{shown}");
-    // The document outside the nested folder is not left looking checked.
-    assert_eq!(session.codes(&root, "top.md")?, ["lsp-lint-incomplete"]);
+    let files = ["sub/slopvac.toml", "top.md", "sub/a.md"];
+    let broken = after_reload(&session, &root, &files)?;
+    assert_eq!(broken["sub/slopvac.toml"], ["config-unknown-category"]);
+    assert!(broken["top.md"].iter().any(|c| c == LEXICON), "{broken:?}");
+    assert_eq!(broken["sub/a.md"], ["lsp-lint-incomplete"]);
     fs::write(root.join("sub/slopvac.toml"), "schema_version = 3\n").expect("fix");
     changed(&mut session, &nested)?;
-    assert_eq!(diagnostics_on(&session, &nested)?, json!([]));
-    assert!(session.codes(&root, "top.md")?.iter().any(|c| c == LEXICON));
+    let fixed = after_reload(&session, &root, &files)?;
+    assert!(fixed["sub/slopvac.toml"].is_empty(), "{fixed:?}");
+    assert!(fixed["sub/a.md"].iter().any(|c| c == LEXICON), "{fixed:?}");
     session.finish()?;
     Ok(())
 }
@@ -591,7 +606,7 @@ fn after_reload(
 }
 
 #[test]
-fn a_second_reload_of_a_still_broken_nested_config_keeps_the_error_and_every_document_incomplete()
+fn a_second_reload_of_a_still_broken_nested_config_keeps_the_error_and_its_documents_incomplete()
 -> TestResult {
     let dir = project("schema_version = 3\n", &[])?;
     let root = dir.path().canonicalize().expect("canonical");
@@ -612,13 +627,13 @@ fn a_second_reload_of_a_still_broken_nested_config_keeps_the_error_and_every_doc
     let files = ["sub/slopvac.toml", "top.md", "sub/a.md"];
     let first = after_reload(&session, &root, &files)?;
     assert_eq!(first["sub/slopvac.toml"], ["config-unknown-category"]);
-    assert_eq!(first["top.md"], ["lsp-lint-incomplete"]);
+    assert!(first["top.md"].iter().any(|c| c == LEXICON), "{first:?}");
     assert_eq!(first["sub/a.md"], ["lsp-lint-incomplete"]);
     // The file is still broken: a second notification must not forget that.
     changed(&mut session, &nested)?;
     let again = after_reload(&session, &root, &files)?;
     assert_eq!(again["sub/slopvac.toml"], ["config-unknown-category"]);
-    assert_eq!(again["top.md"], ["lsp-lint-incomplete"]);
+    assert!(again["top.md"].iter().any(|c| c == LEXICON), "{again:?}");
     assert_eq!(again["sub/a.md"], ["lsp-lint-incomplete"]);
     session.finish()?;
     Ok(())
