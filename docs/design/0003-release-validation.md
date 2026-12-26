@@ -299,7 +299,7 @@ Each untrusted-input boundary maps to the crate and the public entry point that 
 | `--stdin` | `slopvac` | `lint --stdin --language <name>` | CLI proptest, and `lint_document` for the engine |
 | CLI arguments | `slopvac` | the clap command | Needs the `cli_args` proptest |
 
-`host::check_envelope` in `slopvac-plugins` is crate-private. The `plugin_frame` target calls the public parsers, or the crate exports the function under a `fuzzing` feature. The diagram PNG walker already has property tests in `crates/slopvac-diagrams/tests/png_props.rs`.
+`host::check_envelope` in `slopvac-plugins` is crate-private. The `plugin_frame` target calls the public parsers, or the crate exports the function under a `fuzzing` feature. The diagram PNG walker already has property tests in `crates/slopvac-diagrams/tests/it/png_props.rs`.
 
 `run` in `crates/slopvac-lsp/src/lib.rs` serves `Connection::stdio()`. Its reader thread calls `slopvac_lsp::frame::read_message` on standard input, which parses the headers and `Content-Length` and reads the body. `slopvac lsp` does not read standard input through the reader of `lsp-server`, because that reader's `read_line` and `resize` are unbounded. `Connection::memory` passes messages that are already decoded, so `lsp_session` never reaches that parser, and `lsp_wire` covers it.
 
@@ -340,7 +340,7 @@ Seed corpora come from these sources:
 
 - The eval corpus in `evals/corpus/`, and the cached derived documents and twins.
 - The golden inputs in `tests/golden/v3/inputs/`.
-- The crate fixtures under `crates/*/tests/fixtures/`, and the office fixtures in `crates/slopvac-office/tests/fixture/`.
+- The crate fixtures under `crates/*/tests/fixtures/`, and the office fixtures in `crates/slopvac-office/tests/it/fixture/`.
 - The plugin-protocol conformance corpus in `schemas/v3/conformance/plugin-protocol/`.
 - The diagram samples in `evals/diagrams-llm/samples/`.
 

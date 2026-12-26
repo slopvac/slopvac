@@ -183,7 +183,7 @@ EVERY_LEG = (
 # Known inputs of the selected tests that live outside their crates: a path prefix and the
 # packages whose tests read it. Only a leg that tests one of those packages runs.
 INPUTS = {
-    # core_rules reads both (crates/slopvac-rules/tests/core_rules.rs): the recorded 2.x rule YAML.
+    # core_rules reads the core rule pack (crates/slopvac-rules/tests/it/core_rules.rs).
     "docs/contract/compat/removed-rules.toml": ("slopvac-rules",),
     "tests/fixtures/rules-2x": ("slopvac-rules",),
     # The SDK tests of slopvac-plugins run the Python setup step (.config/nextest.toml), which
@@ -320,7 +320,26 @@ def workspace_targets() -> dict[str, list[str]]:
 # (`tests/it/<file>.rs`). A unit may still name the former file; its binary is `it` and its
 # tests sit under the file's module. A real cargo target of the crate, such as the harness-free
 # `launcher_installed` of slopvac-plugins, keeps its own name.
-CONSOLIDATED = frozenset({"slopvac", "slopvac-engine", "slopvac-plugins"})
+CONSOLIDATED = frozenset(
+    {
+        "slopvac",
+        "slopvac-agents",
+        "slopvac-comments",
+        "slopvac-config",
+        "slopvac-context",
+        "slopvac-diagrams",
+        "slopvac-engine",
+        "slopvac-migrate",
+        "slopvac-model",
+        "slopvac-office",
+        "slopvac-parse",
+        "slopvac-plugin-loader",
+        "slopvac-plugins",
+        "slopvac-report",
+        "slopvac-rules",
+        "slopvac-styles",
+    }
+)
 
 
 def cargo_target(package: str, target: str, real: Iterable[str] = ()) -> str:

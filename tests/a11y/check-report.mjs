@@ -13,10 +13,10 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { chromium } from "playwright";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const snapshots = path.join(here, "..", "..", "crates", "slopvac-report", "tests", "snapshots");
+const snapshots = path.join(here, "..", "..", "crates", "slopvac-report", "tests", "it", "snapshots");
 const DEFAULT_INPUTS = [
-  path.join(snapshots, "snapshots_all_formats__html.snap"),
-  path.join(snapshots, "snapshots_all_formats__binary_html.snap"),
+  path.join(snapshots, "it__snapshots_all_formats__html.snap"),
+  path.join(snapshots, "it__snapshots_all_formats__binary_html.snap"),
 ];
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"];
 const SCHEMES = ["light", "dark"];

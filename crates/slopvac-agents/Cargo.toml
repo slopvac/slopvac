@@ -9,6 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 # `Errno`, to tell a file system that refuses a name that is not UTF-8 in the journal tests.
+autotests = false
+
 [target.'cfg(unix)'.dev-dependencies]
 rustix.workspace = true
 
@@ -68,6 +70,10 @@ tempfile.workspace = true
 [[bench]]
 name = "claims"
 harness = false
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [lints]
 workspace = true

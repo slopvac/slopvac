@@ -119,7 +119,7 @@ def test_the_page_of_a_rule_sits_at_the_url_the_binary_prints(
 def test_rule_url_follows_the_report_crate_rule(
     category: str, local: str, path: str
 ) -> None:
-    # Expected paths come from crates/slopvac-report/tests/conformance.rs and the
+    # Expected paths come from crates/slopvac-report/tests/it/conformance.rs and the
     # rustdoc of `RenderOptions::rule_url`, not from the code under test.
     site = build_site.load_site()
     assert urlsplit(build_site.rule_url(category, local, site)).path.endswith(

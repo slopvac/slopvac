@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.workflow_expr import evaluate
+from tests.workflow_expr import evaluate, run_jobs
 from tests.workflow_expr import value as expression_value
 from tests.workflow_files import load
 
@@ -111,11 +111,11 @@ NEXTEST = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text(encoding="
 # here, not read from the step, so a selector dropped from both the step and the profile fails.
 SNAPSHOT_BINARIES = [
     ("slopvac-engine", "it"),
-    ("slopvac-rules", "core_rules"),
-    ("slopvac-rules", "token_spans"),
+    ("slopvac-rules", "it"),
 ]
 SNAPSHOT_FILTER = (
-    "binary_id(slopvac-rules::core_rules) | binary_id(slopvac-rules::token_spans) | "
+    "(binary_id(slopvac-rules::it) & test(/^core_rules::/)) | "
+    "(binary_id(slopvac-rules::it) & test(/^token_spans::/)) | "
     "(binary_id(slopvac-engine::it) & test(/^golden::/))"
 )
 
@@ -138,8 +138,8 @@ def test_the_snapshot_tier_selects_its_tests_through_a_nextest_profile():
     packages = [words[i + 1] for i, w in enumerate(words) if w == "-p"]
     binaries = [words[i + 1] for i, w in enumerate(words) if w == "--test"]
     assert sorted(packages) == sorted({package for package, _ in SNAPSHOT_BINARIES})
-    assert sorted(binaries) == sorted(binary for _, binary in SNAPSHOT_BINARIES)
-    # The engine's `it` binary holds more than the snapshot readers: only `golden::` reads one.
+    assert sorted(binaries) == sorted({binary for _, binary in SNAPSHOT_BINARIES})
+    # The `it` binaries hold more than the snapshot readers: only `golden::`, `core_rules::` and `token_spans::` read one.
     assert selection == SNAPSHOT_FILTER
 
 
@@ -273,6 +273,29 @@ def test_the_nightly_run_reads_the_last_green_nightly_first():
 def test_the_nightly_heavy_tier_skips_only_a_schedule_with_no_new_commit(event, changed, runs):
     context = {"github.event_name": event, "needs.since.outputs.changed": changed}
     assert evaluate(NIGHTLY["heavy"]["if"], context) is runs
+
+
+@pytest.mark.parametrize(
+    ("event", "changed", "failed", "heavy_runs"),
+    [
+        ("schedule", "true", (), True),
+        ("schedule", "false", (), False),
+        # A failed `since` job leaves no output: the heavy tier runs, and runs the ratchet.
+        ("schedule", "", ("since",), True),
+        ("workflow_dispatch", "false", (), True),
+        # A failed heavy tier reports the ratchet itself; the fallback stays skipped.
+        ("schedule", "true", ("heavy",), True),
+    ],
+)
+def test_the_nightly_accuracy_gate_runs_only_when_the_heavy_tier_is_skipped(
+    event, changed, failed, heavy_runs
+):
+    # heavy.yml's nightly tier runs the same accuracy ratchet, so a second build of it on the
+    # same night would repeat that work.
+    outputs = {} if "since" in failed else {"since": {"changed": changed}}
+    ran = run_jobs(NIGHTLY, {"github.event_name": event}, outputs, fail=frozenset(failed))
+    assert ("heavy" in ran) is heavy_runs
+    assert ("accuracy" in ran) is not heavy_runs
 
 
 FAKE_UV = """#!/usr/bin/env bash

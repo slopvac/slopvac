@@ -11,7 +11,9 @@ each profile (the `contracts` lane).
 
 from __future__ import annotations
 
+import importlib.util
 import re
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -22,6 +24,14 @@ from tests.workflow_files import load
 ROOT = Path(__file__).resolve().parents[1]
 PROFILES = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text())["profile"]
 STRESS = "(binary_id(slopvac-plugins::it) & test(/^runner_start::stress::/))"
+
+SPEC = importlib.util.spec_from_file_location("release_gate", ROOT / "scripts" / "release_gate.py")
+assert SPEC is not None and SPEC.loader is not None
+gate = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = gate
+SPEC.loader.exec_module(gate)
+# The release gate's `perf-budgets` selector: `perf_budget::` first, or after one module.
+PERF_BUDGET = gate.TRUSTED_COMMANDS["perf-budgets"][-1]
 
 
 def split(filterset: str) -> tuple[str, list[str]]:
@@ -78,9 +88,17 @@ def test_the_heavy_list_holds_the_stress_test_and_the_queue_list_names_exact_tes
 
 def test_the_manual_profiles_are_out_of_every_tier():
     base, _, _ = parts()
-    assert "not test(/^perf_budget::/)" in base
+    assert f"not {PERF_BUDGET}" in base
     assert "not binary_id(slopvac-plugin-node::conformance)" in base
     assert "not (binary_id(slopvac::it) & test(/^validation_plugins::/))" in base
+
+
+def test_the_perf_profile_and_the_serial_overrides_use_the_release_gate_selector():
+    assert PERF_BUDGET == "test(/^([a-z0-9_]+::)?perf_budget::/)"
+    assert PROFILES["perf"]["default-filter"] == PERF_BUDGET
+    serial = {"filter": PERF_BUDGET, "test-group": "perf-serial", "threads-required": "num-cpus"}
+    for name in ("default", "perf"):
+        assert serial in PROFILES[name]["overrides"], name
 
 
 def test_the_heavy_workflow_runs_the_nightly_tier_after_ci_on_every_leg():

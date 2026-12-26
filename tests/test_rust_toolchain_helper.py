@@ -289,6 +289,7 @@ _NO_RUST_GROUPS = {
         ("nightly-rerun.yml", "rerun"),
         ("publish-pypi.yml", "validate"),
         ("nightly.yml", "nightly-issue"),
+        ("nightly.yml", "upstream-schemas"),
         ("publish-plugin-sdk.yml", "release"),
         ("publish-plugin-sdk.yml", "build"),
         ("publish-plugin-sdk.yml", "collect"),

@@ -38,4 +38,4 @@ every word. The golden suite (slopvac-8l4.2.7) should expect the differences bel
 
 `tests/html_differential.rs` compares the prose with the text that html5ever's own parser renders, over a corpus and generated tag soup, with LF, CRLF and CR line endings. The extractor uses the same tree builder, so the test mostly checks the walk, the provenance of text, and the hand-off of tokens and tokenizer states. A document with a table may differ in word order, because a table pulls some text in front of itself and the extractor keeps source order. Those documents must still hold the same words.
 
-`cargo test --release -p slopvac-parse --test html_differential -- --ignored` runs 400,000 more documents.
+`cargo test --release -p slopvac-parse --test it html_differential:: -- --ignored` runs 400,000 more documents.

@@ -1,22 +1,23 @@
 """Check the MegaLinter and Trunk descriptors under integrations/.
 
-MegaLinter publishes a JSON schema for descriptors. The test downloads it from
-oxsecurity/megalinter at a pinned commit (the project is AGPL-3.0, so it is not copied
-into this repository) and skips offline. Trunk publishes no schema for plugin.yaml, so
-the Trunk checks are structural: they assert the fields that carry the exit code and
-output contract. Both descriptors' commands also run against the real CLI. Neither
-descriptor can install slopvac until a 3.0 release is on PyPI.
+MegaLinter publishes a JSON schema for descriptors, but it is AGPL-3.0 and cannot ship
+here. Required checks therefore assert the descriptor's own keys and the types of the
+fields MegaLinter reads: the top-level fields, and the per-linter fields that name the
+command, its config and its install step. The nightly workflow runs the `live_upstream`
+test, which validates the descriptor against the schema on the upstream default branch, so
+a schema change is caught there. Trunk publishes no schema for plugin.yaml, so the Trunk
+checks are structural too: they assert the fields that carry the exit code and output
+contract. Both descriptors' commands also run against the real CLI. Neither descriptor can
+install slopvac until a 3.0 release is on PyPI.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import shlex
 import shutil
 import subprocess
-import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -29,9 +30,8 @@ MEGALINTER = (
     ROOT
     / "integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml"
 )
-SCHEMA_URL = (
-    "https://raw.githubusercontent.com/oxsecurity/megalinter/"
-    "a2eaa251451345c7ec11801f125e154f60b9d30e/"
+LIVE_SCHEMA_URL = (
+    "https://raw.githubusercontent.com/oxsecurity/megalinter/main/"
     "megalinter/descriptors/schemas/megalinter-descriptor.jsonschema.json"
 )
 TRUNK = ROOT / "integrations/trunk/linters/slopvac/plugin.yaml"
@@ -59,33 +59,103 @@ def _megalinter_pin() -> str:
     return match.group(1)
 
 
-@pytest.fixture(scope="session")
-def megalinter_schema() -> dict:
-    """Download the descriptor schema at a pinned upstream commit.
-
-    MegaLinter is AGPL-3.0, so the schema is fetched at test time, not vendored.
-    Only a network failure outside CI skips. In CI any download error fails, and a
-    response that isn't JSON fails everywhere.
-    """
-    try:
-        with urllib.request.urlopen(SCHEMA_URL, timeout=30) as response:
-            body = response.read()
-    except urllib.error.HTTPError:
-        raise
-    except OSError as error:
-        if os.environ.get("CI"):
-            raise
-        pytest.skip(f"offline: cannot download the MegaLinter schema: {error}")
-    return json.loads(body)
-
-
-def test_megalinter_descriptor_matches_upstream_schema(megalinter_schema):
-    schema = megalinter_schema
+def _schema_errors(schema: dict) -> list[str]:
     errors = sorted(
         Draft7Validator(schema).iter_errors(_load(MEGALINTER)),
         key=lambda e: list(e.path),
     )
-    assert [e.message for e in errors] == []
+    return [e.message for e in errors]
+
+
+def test_megalinter_descriptor_has_the_keys_and_field_types_megalinter_reads():
+    assert _megalinter_contract_errors(_load(MEGALINTER)) == []
+
+
+def _megalinter_contract_errors(descriptor: dict) -> list[str]:
+    errors = []
+    top = {"descriptor_id", "descriptor_type", "descriptor_label", "linters"}
+    errors += [f"{key}: missing" for key in sorted(top - set(descriptor))]
+    errors += _type_errors("", descriptor, MEGALINTER_DESCRIPTOR_TYPES)
+    (linter,) = descriptor["linters"]
+    required = {
+        "linter_name", "name", "linter_url", "cli_lint_mode", "cli_lint_extra_args",
+        "cli_version_arg_name", "install",
+    }
+    errors += [f"linters[0].{key}: missing" for key in sorted(required - set(linter))]
+    errors += _type_errors("linters[0].", linter, MEGALINTER_LINTER_TYPES)
+    install = linter.get("install")
+    if not isinstance(install, dict) or not _has_type(install.get("dockerfile"), STRINGS):
+        errors.append(f"linters[0].install.dockerfile: not {STRINGS}")
+    if linter.get("cli_lint_mode") not in linter.get("supported_cli_lint_modes", []):
+        errors.append("linters[0].cli_lint_mode: not in supported_cli_lint_modes")
+    return errors
+
+
+# The type of each field that MegaLinter reads to select files and build the command, and that
+# the CLI smoke test below reads. The live upstream schema checks every field nightly; this
+# offline subset catches a malformed local edit first. MegaLinter passes a string field as one
+# argv element and spreads a list field, so a list where a string belongs still loads but runs
+# the wrong command.
+STRING, STRINGS, BOOLEAN = "a string", "a list of strings", "a boolean"
+MEGALINTER_DESCRIPTOR_TYPES = {
+    "descriptor_id": STRING,
+    "descriptor_type": STRING,
+    "descriptor_label": STRING,
+    "descriptor_flavors": STRINGS,
+    "file_extensions": STRINGS,
+}
+MEGALINTER_LINTER_TYPES = {
+    "linter_name": STRING,
+    "name": STRING,
+    "linter_url": STRING,
+    "config_file_name": STRING,
+    "cli_config_arg_name": STRING,
+    "cli_lint_mode": STRING,
+    "supported_cli_lint_modes": STRINGS,
+    "cli_lint_extra_args": STRINGS,
+    "cli_version_arg_name": STRING,
+    "cli_help_arg_name": STRING,
+    "can_output_sarif": BOOLEAN,
+    "cli_sarif_args": STRINGS,
+}
+
+
+def _has_type(value: object, kind: str) -> bool:
+    if kind == STRING:
+        return isinstance(value, str)
+    if kind == BOOLEAN:
+        return isinstance(value, bool)
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+def _type_errors(where: str, fields: dict, types: dict[str, str]) -> list[str]:
+    return [
+        f"{where}{key}: not {kind}"
+        for key, kind in types.items()
+        if key in fields and not _has_type(fields[key], kind)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("version_arg", "errors"),
+    [
+        ("--version", []),
+        # MegaLinter passes the field as one argv element, so a list runs the wrong command.
+        (["--version"], ["linters[0].cli_version_arg_name: not a string"]),
+    ],
+    ids=["scalar", "list"],
+)
+def test_the_offline_megalinter_check_rejects_a_list_where_a_string_belongs(version_arg, errors):
+    descriptor = _load(MEGALINTER)
+    descriptor["linters"][0]["cli_version_arg_name"] = version_arg
+    assert _megalinter_contract_errors(descriptor) == errors
+
+
+@pytest.mark.live_upstream
+def test_megalinter_descriptor_matches_the_live_upstream_schema():
+    with urllib.request.urlopen(LIVE_SCHEMA_URL, timeout=30) as response:
+        schema = json.loads(response.read())
+    assert _schema_errors(schema) == []
 
 
 def test_megalinter_plugin_location_follows_loader_rules():

@@ -39,7 +39,7 @@ COMMANDS = {
     ],
     "html-snapshots": [
         *NEXTEST,
-        "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
+        "package(slopvac-report) & binary(it) & test(/^snapshots_all_formats::(binary_)?html$/)",
     ],
     "conformance-contract": ["python3", "-m", "pytest", "-q", "tests/contract"],
     "migration-e2e": [*NEXTEST, module_tests("migration_e2e::")],

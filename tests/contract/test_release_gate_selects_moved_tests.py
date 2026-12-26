@@ -58,7 +58,7 @@ CASES = {
                 "conformance_log_paths::conformance::"
                 "log_records_label_a_path_relative_to_the_root_or_as_external",
             ),
-            ("slopvac-config::conformance", "conformance::invalid_configs_fail_at_the_listed_pointer"),
+            ("slopvac-config::it", "conformance::conformance::invalid_configs_fail_at_the_listed_pointer"),
         ],
         [],
     ),
@@ -88,8 +88,8 @@ CASES = {
         [
             ("slopvac::it", "perf_budget::perf_budget::markdown_lint_cost_grows_linearly_with_the_input"),
             (
-                "slopvac-agents::claims",
-                "perf_budget::comparing_a_long_repetitive_text_takes_linear_time::case_1_letter",
+                "slopvac-agents::it",
+                "claims::perf_budget::comparing_a_long_repetitive_text_takes_linear_time::case_1_letter",
             ),
         ],
         [],

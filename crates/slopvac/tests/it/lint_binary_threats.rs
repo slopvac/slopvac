@@ -11,7 +11,7 @@
     reason = "test code: a panic is a failed test"
 )]
 
-#[path = "../../../slopvac-office/tests/fixture/mod.rs"]
+#[path = "../../../slopvac-office/tests/it/fixture/mod.rs"]
 mod fixture;
 
 #[cfg(unix)]

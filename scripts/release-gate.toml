@@ -102,7 +102,7 @@ run = [
   "--workspace",
   "--no-tests=fail",
   "-E",
-  "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
+  "package(slopvac-report) & binary(it) & test(/^snapshots_all_formats::(binary_)?html$/)",
 ]
 
 [[command]]

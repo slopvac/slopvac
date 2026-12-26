@@ -113,6 +113,7 @@ repos:
             \.github/workflows/[^/]+\.yml|scripts/ci/install-rust-toolchain\.sh|
             scripts/ci/nightly_rerun\.py|
             tests/fixtures/nightly-51037264752-attempt1-unsuccessful-jobs\.jsonl|
+            scripts/release_gate\.py|
             tests/(test_nextest_tiers|test_ciwf_checkout|test_codspeed_profile|
               test_rust_toolchain_helper|test_install_channels|workflow_expr|
               test_workflow_write_permissions|test_nightly_rerun)\.py

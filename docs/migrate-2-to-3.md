@@ -1,4 +1,4 @@
-<!-- Generated from crates/slopvac-migrate/data/migrate-guide.md. Edit that file and run `UPDATE_DOCS=1 cargo test -p slopvac-migrate --test guide`. -->
+<!-- Generated from crates/slopvac-migrate/data/migrate-guide.md. Edit that file and run `UPDATE_DOCS=1 cargo test -p slopvac-migrate --test it guide::`. -->
 
 # Migrate from 2.x to 3.0
 

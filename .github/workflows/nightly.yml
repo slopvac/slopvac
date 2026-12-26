@@ -237,6 +237,39 @@ jobs:
           REPO: ${{ github.repository }}
         run: python3 scripts/release/latest_release.py "$REPO"
 
+  # The offline accuracy gate (accuracy.yml), which also runs on every push to main. heavy's
+  # nightly tier runs the same test, so this call is its fallback: it runs only on a night
+  # whose heavy tier is skipped, and a failure there still reaches the tracking issue.
+  accuracy:
+    needs: heavy
+    if: ${{ !cancelled() && needs.heavy.result == 'skipped' }}
+    uses: ./.github/workflows/accuracy.yml
+    permissions:
+      contents: read
+
+  # The live checks of upstream files that a required job records instead of fetching (no pull
+  # request depends on the network): the MegaLinter descriptor schema on its default branch.
+  upstream-schemas:
+    name: Descriptor schemas upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.14.0"
+          enable-cache: false
+
+      - name: Validate the MegaLinter descriptor against the upstream schema
+        run: uv run --frozen --extra dev pytest -m live_upstream tests/test_integration_descriptors.py
+
   # One tracking issue for a failed nightly: opened or commented with the failing jobs and the
   # run link, and closed by the next nightly that passes. The lead's pass turns each failure
   # into a bead. Only this job holds `issues: write`; it checks out nothing but the script.
@@ -249,6 +282,8 @@ jobs:
       - heavy
       - plugins-check
       - latest-release
+      - accuracy
+      - upstream-schemas
       - cache-generated
       - static-checks
       - sarif-supply-chain
