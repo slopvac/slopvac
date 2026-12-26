@@ -18,3 +18,136 @@ The importer skips bad rows, see issue #596.
 
 <!-- silent: the clean case of a former rule example -->
 Clients issue 100 requests per second.
+<!-- fires: example 1, bad, one finding for the commit pointer -->
+<!-- matches: commit 3f9a2c1 -->
+The retry loop landed in commit 3f9a2c1 after the outage.
+
+<!-- silent: example 1, good -->
+The retry loop waits between attempts.
+
+<!-- fires: example 2, bad -->
+Timeouts apply to every call (PR 482).
+
+<!-- silent: example 2, good -->
+Timeouts apply to every call.
+
+<!-- fires: example 3, bad -->
+The cache key changed because of PLAT-1042.
+
+<!-- silent: example 3, good -->
+The cache key includes the tenant ID.
+
+<!-- fires: example 4, bad -->
+We refactored the loader to read from the config table.
+
+<!-- silent: example 4, good -->
+The loader reads from the config table.
+
+<!-- fires: example 5, bad -->
+Bead slopvac-8l4.13.153 tracks the parser work.
+
+<!-- silent: example 5, good -->
+The parser reads one file at a time.
+
+<!-- fires: example 6, bad -->
+See issue abc-12.3 for the retry limit.
+
+<!-- silent: example 6, good -->
+The retry limit is five attempts.
+
+<!-- fires: example 7, bad -->
+Git blame shows the check came from the first port.
+
+<!-- silent: example 7, good -->
+The check rejects a file without a title.
+
+<!-- fires: example 8, bad -->
+The commit that added the cache also set its size.
+
+<!-- silent: example 8, good -->
+The cache holds 500 entries.
+
+<!-- fires: a lowercase tracker id with dotted children, owner probe -->
+<!-- matches: Bead slopvac-8l4.13.153 -->
+Bead slopvac-8l4.13.153 tracks this.
+
+<!-- fires: a bare lowercase tracker id -->
+<!-- matches: slopvac-sc49.3 -->
+The parser work is slopvac-sc49.3.
+
+<!-- fires: git log shows -->
+<!-- matches: Git log shows -->
+Git log shows the flag came first.
+
+<!-- fires: landed in before a pull request number, one finding for the pointer -->
+<!-- matches: PR 482 -->
+The fix landed in PR 482.
+
+<!-- fires: landed in, owner probe -->
+<!-- matches: landed in -->
+This landed in the third release.
+
+<!-- silent: a package version -->
+Install lxml-4.4.1 from the index.
+
+<!-- silent: a package version with a v -->
+Pin node-v20.1 in the image.
+
+<!-- silent: a candidate version -->
+Install foo-rc1.2 for the test.
+
+<!-- silent: a dotted reStructuredText label -->
+See the whats-new-3.1 section.
+
+<!-- silent: a platform build -->
+The image runs on macos-10.15 and later.
+
+<!-- silent: a lowercase id without a dotted child -->
+The record id is slopvac-8l4.
+
+<!-- silent: the commit that names a git object, not the history -->
+The commit that HEAD points to becomes the parent.
+
+<!-- fires: the commit that with a history verb -->
+<!-- matches: The commit that -->
+The commit that added the cache also set its size.
+
+<!-- silent: landed in a queue is not a release -->
+The first packet landed in the dead-letter queue.
+
+<!-- fires: landed in main at the end of the clause -->
+<!-- matches: landed in -->
+The flag landed in main.
+
+<!-- silent: landed in main before more words is not a branch -->
+The packet landed in main memory.
+
+<!-- fires: landed in a release number -->
+<!-- matches: landed in -->
+The fix landed in release 4.
+
+<!-- silent: landed in a release queue is not a release (review finding) -->
+Once a packet has landed in the release queue, the worker forwards it.
+
+<!-- silent: landed in a duration is not a version -->
+The response landed in 3.2 seconds.
+
+<!-- silent: landed in a list of durations is not a version (review finding) -->
+The response landed in 3.2, 3.4, or 3.6 seconds.
+
+<!-- silent: landed in a subnet is not a version (review finding) -->
+If a packet has landed in 192.0.2.0/24, forward it to the test sink.
+
+<!-- fires: landed in a v-prefixed version at the end of the clause -->
+<!-- matches: landed in -->
+The fix landed in v3.2.
+
+<!-- fires: landed in a named version -->
+<!-- matches: landed in -->
+The fix landed in version 3.2.
+
+<!-- silent: an architecture tag is not a tracker id -->
+Use the linux-x86.64 image.
+
+<!-- silent: an arm architecture tag is not a tracker id -->
+Use the linux-arm64.2 image.

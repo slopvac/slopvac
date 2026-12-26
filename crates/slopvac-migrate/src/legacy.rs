@@ -257,12 +257,22 @@ impl Legacy {
     /// When `qid` is neither: callers pass ids that came from the styles, the rule data or an
     /// authored rule that `read_layer` checked against `rules`.
     pub(crate) fn info(&self, qid: &str) -> &RuleInfo {
-        let key = if qid == SPELLING_RULE_EXPANDED {
+        &self.rules[Self::key(qid)]
+    }
+
+    /// What the rule data says about `qid`, or `None` for a rule that 2.x did not have. The
+    /// legacy styles set each such 3.x-only rule off.
+    pub(crate) fn get(&self, qid: &str) -> Option<&RuleInfo> {
+        self.rules.get(Self::key(qid))
+    }
+
+    /// The rule data key of `qid`: the spelling rule shares the row of its 2.x id.
+    fn key(qid: &str) -> &str {
+        if qid == SPELLING_RULE_EXPANDED {
             SPELLING_RULE_2X
         } else {
             qid
-        };
-        &self.rules[key]
+        }
     }
 
     /// The style layer of a profile.

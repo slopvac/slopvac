@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs" / "contract" / "compat" / "profiles"
 MAPPING_JSON = OUT / "mapping.json"
 REMOVED_RULES_FILE = ROOT / "docs" / "contract" / "compat" / "removed-rules.toml"
+# The core rules that 3.x ships and 2.x never had (scripts/contract/convert_rules_v2_to_v3.py).
+ADDED_RULES_FILE = ROOT / "scripts" / "contract" / "v3_added_rules.json"
 PROFILES = ("strict", "normal", "relaxed")
 THRESHOLD_KEYS = (
     "max_total_per_100_words",
@@ -37,6 +39,11 @@ def load_removed_rules(path: Path = REMOVED_RULES_FILE) -> dict[str, str]:
     """Map each removed 3.0 rule id to its decision source; a missing file raises."""
     entries = tomllib.loads(path.read_text(encoding="utf-8"))["rules"]
     return {entry["id"]: entry["source"] for entry in entries}
+
+
+def load_added_rules(path: Path = ADDED_RULES_FILE) -> list[str]:
+    """The ids of the 3.x-only core rules, sorted; a missing file raises."""
+    return sorted(json.loads(path.read_text(encoding="utf-8")))
 
 
 def style_name(profile: str) -> str:
@@ -149,6 +156,8 @@ def build_style(profile: str) -> dict:
             or rule.kind.value == "vocabulary"
         ):
             rules[rule_key] = want
+    # 2.x reported nothing for a rule it did not have, so each legacy style sets it off.
+    rules.update(dict.fromkeys(load_added_rules(), "off"))
     return {"id": style_name(profile), "categories": categories, "rules": rules}
 
 

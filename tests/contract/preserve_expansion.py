@@ -410,6 +410,8 @@ def expand(config2: dict, ruleset) -> dict:
         keys = set().union(*(st["rules"] for st in styles.values())) | set(
             config2.get("rules", {})
         )
+        # A 3.x-only rule: 2.x had none, and the legacy styles keep it off.
+        keys &= set(tier)
         sw_rules = {}
         for qid in sorted(keys):
             if qid in top_rules:

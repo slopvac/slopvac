@@ -33,7 +33,7 @@ On 2026-12-11 the corpus and the rule set have these counts, from `evals/manifes
 - 70 seeded-defect documents with 209 inserted defects, 70 clean controls, and 11 rewrite pairs with 39 planted edits (11 drop, 11 number, 9 negation, 8 entity).
 - 72 model-twin slots from 24 human parents, one slot for each of `anthropic`, `openai` and `google`. All 72 are `pending`.
 - 233 core rules in 26 categories. 69 are judgement rules, which produce no finding. The 164 finding rules ship at three severities: 50 `error`, 107 `warning` and 7 `suggestion`. Their `ai_signal` is `strong` for 4, `weak` for 48 and `none` for 112. The diagram pack (`crates/slopvac-diagrams/pack/diagram.json`) adds 8 rules: 5 finding rules (4 `warning`, 1 `suggestion`) and 3 judgement rules.
-- 2 built-in finding rules outside the category files, `core:terms.casing` and `core:ste-words.spelling`, both `warning`. `slopvac rules` lists 243 rules, and 171 of them are finding rules.
+- 2 built-in finding rules outside the category files, `core:terms.casing` and `core:ste-words.spelling`, both `warning`. `slopvac rules` listed 243 rules, and 171 of them were finding rules. The two superseded-document rules of 2026-12-24 (one finding rule, one judgement rule) raise the totals to 245 and 172.
 
 ## Decision
 

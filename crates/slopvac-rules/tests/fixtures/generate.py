@@ -37,7 +37,7 @@ from pathlib import Path
 
 import regex
 from slopvac.engine import rule_pattern
-from slopvac.model import Example, RuleKind
+from slopvac.model import Example, Rule, RuleKind
 from slopvac.rules import load_ruleset
 
 HERE = Path(__file__).resolve().parent
@@ -147,6 +147,9 @@ def override_update(override: dict) -> dict:
     return update
 
 
+LEXICAL = (RuleKind.TOKENS, RuleKind.PATTERN, RuleKind.SUBSTITUTION)
+
+
 def lexical_rules():
     """The lexical rules as 3.x ships them: 2.x rules, with each 3.x-only pattern swapped in.
 
@@ -158,13 +161,30 @@ def lexical_rules():
     rules = []
     for category in load_ruleset().categories.values():
         for rule in category.rules:
-            if rule.kind in (RuleKind.TOKENS, RuleKind.PATTERN, RuleKind.SUBSTITUTION):
+            if rule.kind in LEXICAL:
                 override = overrides.get(rule.qualified_id)
                 if override is not None:
                     rule = rule.model_copy(update=override_update(override))
                 rules.append(rule)
+    rules += [r for r in added_rules() if r.kind in LEXICAL]
     rules.sort(key=lambda r: r.qualified_id)
     return rules
+
+
+def added_rules() -> list[Rule]:
+    """The 3.x-only rules of ``v3_added_rules.json``, read by the 2.x rule model.
+
+    The model checks their 2.x shape, so the Python reference spans of an added rule come
+    from the same source as its converted catalogue entry.
+    """
+    converter = load_converter()
+    out = []
+    for key, entry in converter.ADDED_RULES.items():
+        source = {
+            k: v for k, v in entry["rule"].items() if k not in converter.ADDED_TEXT_FIELDS
+        }
+        out.append(Rule.model_validate({**source, "category": key.partition(".")[0]}))
+    return out
 
 
 def paragraphs(path: Path) -> list[str]:

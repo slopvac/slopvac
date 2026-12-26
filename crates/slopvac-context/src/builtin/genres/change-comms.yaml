@@ -10,3 +10,6 @@ detect:
     - { kind: heading, pattern: '^\W*(?:summary|test plan|checks|testing)\W*$', weight: 1.5 }
 rules:
   docs-discipline.history-internal-reference: 'off'
+  docs-discipline.history-narration: 'off'
+  docs-discipline.superseded-document-reference: 'off'
+  docs-discipline.superseded-document-remainder: 'off'

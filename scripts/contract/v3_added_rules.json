@@ -1,0 +1,90 @@
+{
+  "docs-discipline.superseded-document-reference": {
+    "why": "3.x only: the 2.x YAML is frozen. The owner asked for this rule in the rule review (owner request 2026-12-24, slopvac-sc49.3).",
+    "rule": {
+      "id": "superseded-document-reference",
+      "name": "Keep pointers to superseded documents out of a doc body",
+      "kind": "pattern",
+      "severity": "warning",
+      "message": "superseded document: {match} -- the reader has the current docs only and cannot check the old ones. State the current fact, and delete the pointer.",
+      "what": "Flags a pointer to an old, previous, outdated or past-release version of a document, such as the old README or the 2.x docs.",
+      "why": "The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.",
+      "scope": "prose",
+      "contexts": {
+        "skip": [
+          "structural-change-note"
+        ]
+      },
+      "pattern": "\\bthe (?:old|previous|outdated|former) (?:README|docs|documentation|design docs?|design documents?|wiki|manual)\\b|\\bthe (?:old|outdated) (?:pages?|guides?)\\b|\\bthe (?:v?\\d+\\.x|v\\d+) (?:docs|documentation|README|guides?|manual)\\b|\\ban? (?:earlier|older|previous|prior) (?:version|revision|draft) of this (?:page|doc|document|guide|README|section)\\b",
+      "ignore_case": true,
+      "exceptions": [
+        "quotation",
+        "versioned-change-note"
+      ],
+      "examples": [
+        {
+          "bad": "The old README described a different flag.",
+          "good": "The README lists each flag."
+        },
+        {
+          "bad": "The 2.x docs said to pin the version.",
+          "good": "Pin the version in the config file."
+        },
+        {
+          "bad": "The previous docs covered Linux only.",
+          "good": "The installer runs on Windows and Linux."
+        },
+        {
+          "bad": "The outdated manual lists a different port.",
+          "good": "The cache stores one file per path."
+        },
+        {
+          "bad": "An earlier version of this page listed the flags.",
+          "good": "The reference lists the flags."
+        }
+      ],
+      "fix": "State what is true now, and delete the pointer. A changelog or a migration guide carries the difference.",
+      "ai_signal": "none",
+      "ai_signal_source": "unmeasured",
+      "provenance": {
+        "source": "Owner rule review, 2026-12-24 (slopvac-sc49.3)",
+        "note": "Mechanised half. The pattern needs an age word before a document noun, so `the previous page` of a tutorial series and `the original documentation` of an upstream project stay silent. An archived document is one the reader can still open, so archived is not an age word: `Download the archived manual from the Support tab` stays silent. The judgement remainder docs-discipline.superseded-document-remainder asks about the other forms. The change-comms genre turns both off, because a changelog or migration guide compares versions by design. In other genres the rule skips the structural-change-note tag, a change-note heading or admonition such as Changed in v2.0. It does not skip a sentence that only names a version, so the v2 docs still reports."
+      }
+    }
+  },
+  "docs-discipline.superseded-document-remainder": {
+    "why": "3.x only: the 2.x YAML is frozen. The owner asked for this rule in the rule review (owner request 2026-12-24, slopvac-sc49.3).",
+    "rule": {
+      "id": "superseded-document-remainder",
+      "name": "Judge whether a sentence leans on a superseded document",
+      "kind": "judgement",
+      "severity": "suggestion",
+      "message": "superseded document -- the reader cannot open the version this sentence leans on. State the current fact.",
+      "what": "Asks the reviewer whether a sentence points to or compares with a replaced version of a document in a form the pattern rule does not catch.",
+      "why": "The reader cannot open the version the sentence points to, so the comparison leaves them unsure which text is right.",
+      "scope": "sentence",
+      "judgement_question": "Does the sentence point to, quote or compare with a replaced version of this or another document, such as a retired page, an earlier draft or the docs of a past release, that the reader cannot open? If so, state the current fact instead.",
+      "examples": [
+        {
+          "bad": "As the docs said before the rewrite, the cache is optional.",
+          "good": "The cache is optional."
+        },
+        {
+          "bad": "Readers of the first edition will find this chapter shorter.",
+          "good": "Install the tool with the package manager."
+        },
+        {
+          "bad": "These steps replace the ones on the retired wiki page.",
+          "good": "Run the installer, then sign in."
+        }
+      ],
+      "fix": "State the current fact, and delete the comparison. A changelog or a migration guide carries the difference.",
+      "ai_signal": "none",
+      "ai_signal_source": "unmeasured",
+      "provenance": {
+        "source": "Owner rule review, 2026-12-24 (slopvac-sc49.3)",
+        "note": "Judgement remainder of docs-discipline.superseded-document-reference."
+      }
+    }
+  }
+}

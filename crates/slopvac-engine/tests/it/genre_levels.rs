@@ -360,3 +360,88 @@ fn a_category_level_blocks_the_genre_for_its_own_plugin_only() -> Result<(), Box
     );
     Ok(())
 }
+
+/// The shipped core rules, as the binary loads them.
+fn core_rules() -> slopvac_rules::RuleSet {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../slopvac-plugin-loader/core/categories");
+    slopvac_rules::RuleSet::load_dir(
+        &slopvac_model::PackId::new("core").unwrap(),
+        &dir,
+        &slopvac_rules::CompileOptions {
+            trusted_patterns: true,
+            ..slopvac_rules::CompileOptions::default()
+        },
+    )
+    .unwrap()
+}
+
+/// The levels that the shipped history rules report in one Markdown document, with the genre
+/// the document got.
+fn history_levels(engine: &Engine, source: &str) -> (String, Vec<(String, Severity)>) {
+    let doc = engine.lint(&Input::markdown("docs/a.md", source)).unwrap();
+    let levels = doc
+        .findings
+        .iter()
+        .filter_map(|f| {
+            let id = f.rule_id().as_str();
+            [
+                "core:docs-discipline.history-narration",
+                "core:docs-discipline.history-internal-reference",
+            ]
+            .contains(&id)
+            .then(|| {
+                (
+                    id.trim_start_matches("core:docs-discipline.").to_owned(),
+                    f.severity(),
+                )
+            })
+        })
+        .collect();
+    (doc.genre.id.as_str().to_owned(), levels)
+}
+
+/// A PR description with a `Breaking changes` heading (weight 3) is detected as change-comms,
+/// which turns the shipped history rules off. `Summary` and `Testing` match one heading signal
+/// of weight 1.5, so a guide with those headings stays a consumer document and keeps both
+/// rules at their shipped levels. The CLI test `genre_assignments` covers a declared genre.
+#[test]
+fn the_shipped_history_rules_are_off_only_in_a_change_comms_document() {
+    const NARRATION: &str = "The loader previously read every file.";
+    const POINTER: &str = "Timeouts apply to every call (PR 482).";
+    let engine = Engine::new(vec![core_rules()], settings()).unwrap();
+    let both = |genre: &str, levels: Vec<(&str, Severity)>| {
+        (
+            genre.to_owned(),
+            levels
+                .into_iter()
+                .map(|(r, s)| (r.to_owned(), s))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let pr = format!(
+        "## Summary\n\n{NARRATION} {POINTER}\n\n## Breaking changes\n\nNone.\n\n## Testing\n\nThe unit tests pass.\n"
+    );
+    let guide =
+        format!("## Summary\n\n{NARRATION} {POINTER}\n\n## Testing\n\nRun the unit tests.\n");
+    let usage = format!("# Usage\n\n{NARRATION} {POINTER}\n");
+    let got = vec![
+        history_levels(&engine, &pr),
+        history_levels(&engine, &guide),
+        history_levels(&engine, &usage),
+    ];
+    let reported = || {
+        vec![
+            ("history-narration", Severity::Error),
+            ("history-internal-reference", Severity::Warning),
+        ]
+    };
+    assert_eq!(
+        got,
+        vec![
+            both("change-comms", vec![]),
+            both("consumer", reported()),
+            both("consumer", reported()),
+        ]
+    );
+}
