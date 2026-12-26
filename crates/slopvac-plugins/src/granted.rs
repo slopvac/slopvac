@@ -174,10 +174,13 @@ fn held_tail(granted: &[Granted], bytes: &[u8]) -> usize {
 /// found whole. [`RedactingWriter::finish`], or drop, passes on what it holds at the end of
 /// the stream.
 ///
-/// A failed write or flush of `inner` poisons the writer. `inner` may have taken a prefix of
-/// the failed bytes, and a retry could join that prefix and the replay into a value, so the
-/// writer drops what it holds. From then on every write, flush and `finish` fails with the
-/// kind of the first error, and drop writes nothing. The output then ends early.
+/// A failed write or flush of `inner` poisons the writer, and so does a panic in `inner`:
+/// the poison is set before each call into `inner` and cleared only when the call succeeds.
+/// `inner` may have taken a prefix of the failed bytes, and a retry could join that prefix
+/// and the replay into a value, so the writer never passes on the bytes it holds again.
+/// From then on every write, flush and `finish` fails with the kind of the first error
+/// (`Other` after a panic), and drop writes nothing. The output then ends early. An
+/// `Interrupted` write or flush is retried, so it never poisons the writer.
 pub struct RedactingWriter<W: Write> {
     inner: W,
     held: Vec<u8>,
@@ -194,24 +197,33 @@ impl<W: Write> RedactingWriter<W> {
         }
     }
 
-    /// Run `op` on `inner` unless the writer is poisoned, and poison it when `op` fails.
+    /// Run `op` on `inner` unless the writer is poisoned. The poison is armed before `op`
+    /// and cleared only when it succeeds, so a panic in `inner` leaves the writer poisoned
+    /// and unwinding, or drop, cannot replay the bytes.
     fn guard(&mut self, op: impl FnOnce(&mut Self) -> io::Result<()>) -> io::Result<()> {
         if let Some(kind) = self.poisoned {
-            return Err(io::Error::new(
-                kind,
-                "an earlier write of this output failed, so nothing more is written",
-            ));
+            return Err(kind.into());
         }
+        self.poisoned = Some(io::ErrorKind::Other);
         let done = op(self);
-        if let Err(err) = &done {
-            // `write_all` retries `Interrupted`, so a poisoned writer never reports it.
-            self.poisoned = Some(match err.kind() {
-                io::ErrorKind::Interrupted => io::ErrorKind::BrokenPipe,
-                kind => kind,
-            });
-            self.held = Vec::new();
+        match &done {
+            Ok(()) => self.poisoned = None,
+            Err(err) => {
+                self.poisoned = Some(err.kind());
+                self.held = Vec::new();
+            }
         }
         done
+    }
+
+    /// Flush `inner`, retrying `Interrupted` as `write_all` does for a write.
+    fn flush_inner(&mut self) -> io::Result<()> {
+        loop {
+            match self.inner.flush() {
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                done => return done,
+            }
+        }
     }
 
     /// Pass on the redacted output, keeping back a possible start of a value unless `all`.
@@ -241,7 +253,7 @@ impl<W: Write> RedactingWriter<W> {
     pub fn finish(&mut self) -> io::Result<()> {
         self.guard(|w| {
             w.pass_on(true)?;
-            w.inner.flush()
+            w.flush_inner()
         })
     }
 }
@@ -260,7 +272,7 @@ impl<W: Write> Write for RedactingWriter<W> {
     fn flush(&mut self) -> io::Result<()> {
         self.guard(|w| {
             w.pass_on(false)?;
-            w.inner.flush()
+            w.flush_inner()
         })
     }
 }
@@ -616,5 +628,130 @@ mod tests {
             w.write_all(b" after").unwrap();
         }
         assert_eq!(out, b"a [redacted:WHOLEV] b whole after");
+    }
+
+    /// A sink that takes `first` bytes of its first write and every later write whole,
+    /// panics on write number `panic_write` and on flush number `panic_flush`, and fails
+    /// flush number `interrupt_flush` with `Interrupted`. It counts every call.
+    #[derive(Default)]
+    struct Panicky {
+        got: Vec<u8>,
+        first: usize,
+        panic_write: usize,
+        panic_flush: usize,
+        interrupt_flush: usize,
+        writes: usize,
+        flushes: usize,
+    }
+
+    impl Write for Panicky {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.writes += 1;
+            assert_ne!(self.writes, self.panic_write, "sink write panics");
+            let n = if self.writes == 1 {
+                self.first.min(buf.len())
+            } else {
+                buf.len()
+            };
+            self.got.extend_from_slice(&buf[..n]);
+            Ok(n)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            self.flushes += 1;
+            assert_ne!(self.flushes, self.panic_flush, "sink flush panics");
+            if self.flushes == self.interrupt_flush {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            Ok(())
+        }
+    }
+
+    /// The writer state after `run` drives a redactor over `sink` for its whole lifetime:
+    /// whether a panic unwound out of it, the bytes the sink took, and its write and flush
+    /// counts.
+    fn unwind(
+        mut sink: Panicky,
+        run: impl FnOnce(&mut RedactingWriter<&mut Panicky>),
+    ) -> (bool, String, usize, usize) {
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut w = RedactingWriter::new(&mut sink);
+            run(&mut w);
+        }))
+        .is_err();
+        (
+            panicked,
+            String::from_utf8_lossy(&sink.got).into_owned(),
+            sink.writes,
+            sink.flushes,
+        )
+    }
+
+    /// A sink that takes a prefix of a write and then panics is never called again, so drop
+    /// cannot replay the held bytes and join the prefix and the replay into a value.
+    #[test]
+    fn a_panicking_write_is_never_replayed() {
+        register(&[("PANICV".to_owned(), EnvValue::from("abcabcde".to_owned()))]);
+        let sink = Panicky {
+            first: 3,
+            panic_write: 2,
+            ..Panicky::default()
+        };
+        let got = unwind(sink, |w| {
+            let _ = w.write_all(b"abcde");
+        });
+        assert_eq!(got, (true, "abc".to_owned(), 2, 0));
+    }
+
+    /// A sink whose flush panics is never called again: drop writes nothing more.
+    #[test]
+    fn a_panicking_flush_ends_the_output() {
+        register(&[("PANICV".to_owned(), EnvValue::from("abcabcde".to_owned()))]);
+        let sink = Panicky {
+            first: usize::MAX,
+            panic_flush: 1,
+            ..Panicky::default()
+        };
+        let got = unwind(sink, |w| {
+            w.write_all(b"xab").unwrap();
+            let _ = w.flush();
+        });
+        assert_eq!(got, (true, "x".to_owned(), 1, 1));
+    }
+
+    /// A sink that panics inside `finish` is never called again, so drop cannot replay what
+    /// `finish` was writing.
+    #[test]
+    fn a_panicking_finish_is_never_replayed() {
+        register(&[("PANICV".to_owned(), EnvValue::from("abcabcde".to_owned()))]);
+        let sink = Panicky {
+            first: 1,
+            panic_write: 2,
+            ..Panicky::default()
+        };
+        let got = unwind(sink, |w| {
+            w.write_all(b"ab").unwrap();
+            let _ = w.finish();
+        });
+        assert_eq!(got, (true, "a".to_owned(), 2, 0));
+    }
+
+    /// An `Interrupted` flush is retried, as `write_all` retries an `Interrupted` write, so
+    /// it neither fails nor poisons the writer.
+    #[test]
+    fn an_interrupted_flush_is_retried() {
+        register(&[("PANICV".to_owned(), EnvValue::from("abcabcde".to_owned()))]);
+        let sink = Panicky {
+            first: usize::MAX,
+            interrupt_flush: 1,
+            ..Panicky::default()
+        };
+        let got = unwind(sink, |w| {
+            w.write_all(b"one ").unwrap();
+            w.flush().unwrap();
+            w.write_all(b"two").unwrap();
+            w.finish().unwrap();
+        });
+        assert_eq!(got, (false, "one two".to_owned(), 2, 4));
     }
 }

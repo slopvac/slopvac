@@ -386,7 +386,9 @@ fn every_format_redacts_a_value_that_a_granted_plugin_echoes() {
             }
             args.extend(files);
             let mut cmd = world.slopvac();
-            cmd.env("SLOPVAC_LOG", "debug").env_remove("GITHUB_ACTIONS");
+            cmd.env("SLOPVAC_LOG", "debug")
+                .env_remove("GITHUB_ACTIONS")
+                .env_remove("SLOPVAC_STDERR_RELAYED");
             if let Some(value) = actions {
                 cmd.env("GITHUB_ACTIONS", value);
             }
@@ -427,12 +429,9 @@ fn every_format_redacts_a_value_that_a_granted_plugin_echoes() {
             }
         }
     }
+    let environ = world.plugin_environ().unwrap();
     assert_eq!(
-        world
-            .plugin_environ()
-            .unwrap()
-            .get(name)
-            .map(String::as_str),
+        environ.get(name).map(String::as_str),
         Some(HEADLINE_SECRET),
         "the plugin received the value"
     );
@@ -515,7 +514,8 @@ fn a_granted_binary_part_is_redacted_in_every_format(name: &str) {
                 .slopvac()
                 .env(name, HEADLINE_SECRET)
                 .env("SLOPVAC_LOG", "debug")
-                .env_remove("GITHUB_ACTIONS");
+                .env_remove("GITHUB_ACTIONS")
+                .env_remove("SLOPVAC_STDERR_RELAYED");
             if let Some(value) = actions {
                 cmd = cmd.env("GITHUB_ACTIONS", value);
             }
