@@ -864,7 +864,7 @@ pub fn installed_provides(
             });
         }
     };
-    let source = hash_and_keep(
+    let (_, source) = hash_and_keep(
         locked,
         &tree,
         #[cfg(feature = "test-support")]
@@ -875,6 +875,69 @@ pub fn installed_provides(
         LockKind::Code => Source::Plugin,
     };
     Ok(crate::expanded_provides(&source, origin)?)
+}
+
+/// Check the installed data plugin `locked` as a load checks it, short of the revocation,
+/// provenance, signature and trust checks that `plugins trust` makes itself: one pass reads the
+/// tree under [`PLUGIN_TREE_CAP`], the manifest is parsed and compared with the lock entry, and
+/// the pack's files are parsed and compiled from the bytes that pass kept. Nothing is run and
+/// no other plugin is loaded, so the requirements of the manifest on other plugins are not
+/// checked.
+///
+/// # Errors
+/// The refusals of a load of the tree: [`SyncedError::NotInstalled`],
+/// [`SyncedError::Tampered`], [`SyncedError::TooLarge`], [`SyncedError::StoreUnreadable`],
+/// [`SyncedError::ManifestMismatch`] and [`SyncedError::Pack`].
+pub fn check_installed_data(
+    locked: &LockedPack,
+    project_root: &Path,
+    store: &Store,
+) -> Result<(), SyncedError> {
+    let tree = installed(locked, project_root, store)?;
+    let (_, source) = hash_and_keep(
+        locked,
+        &tree,
+        #[cfg(feature = "test-support")]
+        None,
+    )?;
+    LoadedPack::load_checked(
+        &source,
+        Source::Pack,
+        &mut Budget::default(),
+        LoadFor::Run,
+        |m| check_manifest(locked, m),
+    )?;
+    Ok(())
+}
+
+/// The tree a load of `locked` reads, as [`Store::installed_tree`] resolves it, with each failure
+/// as the load reports it.
+fn installed(
+    locked: &LockedPack,
+    project_root: &Path,
+    store: &Store,
+) -> Result<VerifiedTree, SyncedError> {
+    let id = locked.id.to_string();
+    match store.installed_tree(project_root, locked, ExtractLimits::default()) {
+        Ok(Some(tree)) => Ok(tree),
+        Ok(None) => Err(SyncedError::NotInstalled { id }),
+        // The cached archive hashes to something other than the lock pins: a hash was
+        // computed and does not match.
+        Err(SyncError::DigestMismatch { .. }) => Err(SyncedError::Tampered { id }),
+        // The archive pass keeps only the manifest, under its 1 MiB cap.
+        Err(SyncError::Extract {
+            source: ExtractError::CaptureLimit { path, cap },
+            ..
+        }) => Err(SyncedError::TooLarge {
+            id,
+            part: too_large_part(true, &path),
+            cap,
+        }),
+        Err(source) => Err(SyncedError::StoreUnreadable {
+            id,
+            source: Box::new(source),
+        }),
+    }
 }
 
 /// Hash `tree` in one pass that keeps the files a load of `locked` can read, so the pack is read
@@ -888,7 +951,7 @@ fn hash_and_keep(
     locked: &LockedPack,
     tree: &VerifiedTree,
     #[cfg(feature = "test-support")] observer: Option<&mut Observer<'_>>,
-) -> Result<MemorySource, SyncedError> {
+) -> Result<(TreeHash, MemorySource), SyncedError> {
     let id = locked.id.to_string();
     #[cfg(feature = "test-support")]
     let opened = tree.opened.as_ref().map(OpenedDir::dir);
@@ -927,7 +990,8 @@ fn hash_and_keep(
         }
     };
     match hashed {
-        Ok((hash, source)) if hash == tree.hash => Ok(source),
+        // A tree read in place has no locked hash: the hash this pass computed is the tree's.
+        Ok((hash, source)) if tree.holds(&hash) => Ok((hash, source)),
         // Only a hash that was computed and differs is tampering.
         Ok(_) => Err(SyncedError::Tampered { id }),
         // A code plugin keeps its manifest under its own cap and lists any other file over its
@@ -1000,34 +1064,11 @@ fn load_inner(
         // The pin of the signing key decides whether the entry loads. The check runs before the
         // load reads a file.
         let signer = checked_signer(&locked, store, policy, trust.live_pins())?;
-        // The hash comes from the lock and the cached archive, or from the lock alone for a
-        // directory that sync used in place, never from a store record, and the tree must hash
-        // to it before any file is read (threat model E8).
-        let tree = match store.installed_tree(project_root, &locked, ExtractLimits::default()) {
-            Ok(Some(tree)) => tree,
-            Ok(None) => return Err(SyncedError::NotInstalled { id }),
-            // The cached archive hashes to something other than the lock pins: a hash was
-            // computed and does not match.
-            Err(SyncError::DigestMismatch { .. }) => return Err(SyncedError::Tampered { id }),
-            // The archive pass keeps only the manifest, under its 1 MiB cap.
-            Err(SyncError::Extract {
-                source: ExtractError::CaptureLimit { path, cap },
-                ..
-            }) => {
-                return Err(SyncedError::TooLarge {
-                    id,
-                    part: too_large_part(true, &path),
-                    cap,
-                });
-            }
-            Err(source) => {
-                return Err(SyncedError::StoreUnreadable {
-                    id,
-                    source: Box::new(source),
-                });
-            }
-        };
-        let source = hash_and_keep(
+        // The hash comes from the lock and the cached archive, never from a store record, and
+        // the tree must hash to it before any file is read (threat model E8). A directory that
+        // sync used in place pins no content: the one pass below gives its hash.
+        let tree = installed(&locked, project_root, store)?;
+        let (tree_hash, source) = hash_and_keep(
             &locked,
             &tree,
             #[cfg(feature = "test-support")]
@@ -1055,7 +1096,7 @@ fn load_inner(
                 &TrustSubject::new(
                     &locked,
                     &tree.dir,
-                    &tree.hash,
+                    &tree_hash,
                     manifest_bytes,
                     m,
                     signer.as_ref(),

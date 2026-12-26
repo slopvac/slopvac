@@ -49,8 +49,8 @@ pub use source_cause::{SourceCause, source_phrase_entries};
 #[cfg(feature = "test-support")]
 pub use synced::load_synced_observed;
 pub use synced::{
-    LivePins, SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, checked_signer,
-    installed_provides, load_synced, load_synced_within,
+    LivePins, SyncedError, Trust, TrustQuery, TrustQueryError, TrustSubject, check_installed_data,
+    checked_signer, installed_provides, load_synced, load_synced_within,
 };
 
 pub use manifest::{

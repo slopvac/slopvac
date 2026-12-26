@@ -211,6 +211,9 @@ impl<'a> InstalledPlugins<'a> {
         // before anything is parsed, and the parse reads only the kept bytes. A directory used
         // in place is hashed from the handle that resolved it.
         let (hash, manifest) = match tree.hash_capturing("slopvac-plugin.toml") {
+            Ok((hash, _)) if !tree.holds(&hash) => {
+                return Err(SyncedError::Tampered { id: name }.into());
+            }
             Ok(done) => done,
             Err(ExtractError::CaptureLimit { cap, .. }) => {
                 return Err(SyncedError::TooLarge {
@@ -235,15 +238,12 @@ impl<'a> InstalledPlugins<'a> {
         };
         let VerifiedTree {
             dir: root,
-            hash: expected,
             exec,
             opened,
             ..
         } = tree;
-        if hash != expected {
-            return Err(SyncedError::Tampered { id: name }.into());
-        }
-        let mut context = CodePluginContext::new(expected, PLUGIN_PATH).with_exec(exec);
+        // A directory read in place pins no content: this pass gives its hash.
+        let mut context = CodePluginContext::new(hash, PLUGIN_PATH).with_exec(exec);
         // A directory used in place is resolved again through handles when a spawn snapshots it.
         if let (Some(_), SourceKind::Path(rel)) = (opened, locked.source.kind()) {
             context = context.with_in_place(InPlace {
@@ -475,6 +475,22 @@ impl PluginLoader for InstalledPlugins<'_> {
                 _ => LoadError::from(refusal.to_string()),
             }
         })
+    }
+
+    /// The cause of a refusal is logged here, as a code and a plugin id only, as for
+    /// [`PluginLoader::load`].
+    fn check_data(&self, locked: &LockedPack) -> Result<(), LoadError> {
+        slopvac_plugin_loader::check_installed_data(locked, &self.project_root, &self.store)
+            .map_err(|refusal| {
+                tracing::debug!(code = ?refusal.code(), plugin = %locked.id, "data plugin check refused");
+                match refusal {
+                    SyncedError::StoreUnreadable { .. } => LoadError::store_unreadable(&locked.id),
+                    SyncedError::ManifestMismatch { field, .. } => {
+                        LoadError::manifest_mismatch(&locked.id, field)
+                    }
+                    _ => LoadError::from(refusal.to_string()),
+                }
+            })
     }
 }
 

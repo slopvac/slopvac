@@ -132,12 +132,21 @@ def path_digest(source: str) -> str:
     return "sha256:" + hashlib.sha256(f"slopvac-path-source:{source}".encode()).hexdigest()
 
 
+def portable_pin() -> str:
+    """The `SLOPVAC_TRUST` value of the directory plugin `terms` at `plugins/terms`.
+
+    The binary reads `plugins/terms` in place and never reads a lock digest for it, so the pin
+    hashes the path text alone, whatever digest a lock written by an older version still holds.
+    """
+    return trust_hash(path_digest(SOURCE))
+
+
 def tree_digest(lock_text: str) -> str:
+    """The tree value of the pin: the stand-in of the path source; a lock digest is ignored."""
     (entry,) = tomllib.loads(lock_text)["plugins"]
-    digest = entry.get("digest") or path_digest(SOURCE)
-    if entry["id"] != PLUGIN or not DIGEST.fullmatch(digest):
-        sys.exit(f"the lock does not hold one sha256 entry for {PLUGIN!r}")
-    return digest
+    if entry["id"] != PLUGIN or entry.get("source") != SOURCE:
+        sys.exit(f"the lock does not hold one entry for {PLUGIN!r} from {SOURCE}")
+    return path_digest(SOURCE)
 
 
 def main(argv: list[str] | None = None) -> int:

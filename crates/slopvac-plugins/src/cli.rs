@@ -157,6 +157,22 @@ pub trait PluginLoader {
     /// The reason the plugin cannot be loaded, as one sentence with no document text and no
     /// path outside the project, and the stable code of the refusal when it has one.
     fn load(&self, locked: &LockedPack) -> Result<(VerifiedPlugin, PluginSpec), LoadError>;
+
+    /// Check the installed data plugin `locked` as a load checks it, short of its revocation,
+    /// provenance, signature and trust, which `plugins trust` checks itself: one pass reads the
+    /// tree under the load's cap, and the manifest is parsed and compared with the lock entry
+    /// and the pack's files are read as a load reads them. `plugins trust` runs it for a project
+    /// directory read in place, whose lock pins no content, before it records trust.
+    ///
+    /// The default refuses, so a loader that cannot check a data plugin records no trust for
+    /// one.
+    ///
+    /// # Errors
+    /// As [`PluginLoader::load`].
+    fn check_data(&self, locked: &LockedPack) -> Result<(), LoadError> {
+        let _ = locked;
+        Err(LoadError::Refused)
+    }
 }
 
 /// Names the files that a pack provides, for `plugins list --format json`. The binary implements
@@ -1588,7 +1604,9 @@ fn revocation_failed(e: &RevocationError) -> RunError {
 
 fn revoked(runner: &Runner<'_>, pack: &LockedPack, list: &crate::revoke::RevocationList) -> bool {
     let _ = runner;
-    list.revokes_digest(pack.digest.as_str())
+    // The same rule as sync and the load: only an OCI, archive or git digest is matched.
+    pack.revocable_digest()
+        .is_some_and(|digest| list.revokes_digest(digest.as_str()))
         || pack
             .signature
             .as_ref()
@@ -3313,6 +3331,18 @@ fn run_trust_data(
     // the lock pins, from the cached archive or the project directory, never from a store
     // record (threat model E8). Trust that a load cannot verify is not recorded.
     let tree = verify_data_tree(runner, &pack)?;
+    // A project directory read in place pins no content, so what the store would record is a
+    // location whatever the tree holds: the tree is checked as a load checks it first, so no
+    // trust is recorded for a manifest the load refuses (cli.md, `plugins trust`).
+    if tree.hash.is_none() {
+        let loader = runner.loader.ok_or_else(|| RunError::TrustInputs {
+            id: line(id),
+            detail: render(&CliText::WhyNoLoader),
+        })?;
+        loader
+            .check_data(&pack)
+            .map_err(|e| load_refusal(id, e))?;
+    }
     let (kind, source) = provenance(&runner.dirs.project_root, &pack);
     let record = runner
         .trust_store()
@@ -3374,8 +3404,13 @@ fn verify_data_tree(
         Ok(None) | Err(SyncError::DigestMismatch { .. }) => return Err(not_installed()),
         Err(e) => return Err(failed(&e)),
     };
+    // A directory read in place has no hash to match: the loader's check reads it once, under
+    // the load's cap.
+    if tree.hash.is_none() {
+        return Ok(tree);
+    }
     match tree.hash_capturing(crate::pyenv::MANIFEST_FILE) {
-        Ok((hash, _)) if hash == tree.hash => Ok(tree),
+        Ok((hash, _)) if tree.holds(&hash) => Ok(tree),
         Ok(_) => Err(not_installed()),
         Err(source) => Err(failed(&SyncError::Extract {
             id: pack.id.clone(),
