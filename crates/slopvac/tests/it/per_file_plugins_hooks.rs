@@ -463,6 +463,52 @@ fn genre_under_an_offline_config_with_a_network_scorer_gives_its_genre() {
     assert_eq!(world.spawns(), 0);
 }
 
+/// `genre` calls no hook when a mapped file is among its inputs either. The config is offline
+/// and maps `.adoc` to the extractor of a plugin that declares `network = true`; `genre` still
+/// gives the genre of `x.md`, refuses `page.adoc` as a file it does not classify, and the plugin
+/// never starts.
+#[test]
+fn genre_refuses_a_mapped_input_and_calls_no_hook() {
+    let world = World::networked(
+        &[extractor("asciidoc", &[".adoc"])],
+        &config(
+            "",
+            "[network]\noffline = true\n\n[hooks.extractors]\n\".adoc\" = \"acme:asciidoc\"\n",
+        ),
+    );
+    world.trust();
+    world.script(&json!({"requires_network": true}));
+    world.write(
+        "x.md",
+        "---\nslopvac:\n  v: 3\n  genre: core:reference\n---\n# Title\n\nPlain words.\n",
+    );
+    world.write("page.adoc", "text\n");
+
+    let out = world
+        .slopvac()
+        .args(["genre", "x.md", "page.adoc"])
+        .output_fenced()
+        .expect("run");
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        (out.status.code(), stderr.as_ref()),
+        (
+            Some(2),
+            "error[input-unsupported]: page.adoc: genre classifies plain-text files only, and \
+             lint reads this one through an extractor\n"
+        ),
+        "{stdout}"
+    );
+    assert!(
+        stdout.starts_with("x.md: reference (explicit)\n"),
+        "{stdout}"
+    );
+    assert_eq!(world.spawns(), 0);
+    assert_eq!(world.requests("extractor/extract").len(), 0);
+}
+
 /// Run git with `args` in the project of `world`, with no user or system config and no `GIT_`
 /// variable of the test's own environment.
 fn git(world: &World, args: &[&str]) {

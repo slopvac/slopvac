@@ -473,12 +473,16 @@ pub(crate) fn genre(
     // The inputs are the ones `lint` selects, through the same discovery, kind table,
     // exclusions and read; an input that `lint` refuses is refused here with lint's error.
     // Each input keeps the config and the catalogue that selection read it under, so the
-    // run looks up no config of its own.
-    let selection = engine::select_inputs(&engine::LintRequest {
-        root: root.clone(),
-        targets: files,
-        ..engine::LintRequest::default()
-    })?;
+    // run looks up no config of its own. The catalogues hold the genres of each config only:
+    // `genre` preflights and calls no hook.
+    let selection = engine::select_inputs(
+        &engine::LintRequest {
+            root: root.clone(),
+            targets: files,
+            ..engine::LintRequest::default()
+        },
+        engine::Hooks::Declare,
+    )?;
     let run = GenreRun {
         sets: &selection.sets,
         root: &root,
@@ -1028,11 +1032,14 @@ mod tests {
         let file = dir.path().join("a.mdx");
         let src = "# T\n\n<Sentinelco>\n\nhi </Other>\n";
         std::fs::write(&file, src).unwrap();
-        let selection = engine::select_inputs(&engine::LintRequest {
-            root: dir.path().to_path_buf(),
-            targets: vec![file],
-            ..engine::LintRequest::default()
-        })
+        let selection = engine::select_inputs(
+            &engine::LintRequest {
+                root: dir.path().to_path_buf(),
+                targets: vec![file],
+                ..engine::LintRequest::default()
+            },
+            engine::Hooks::Declare,
+        )
         .unwrap();
         let [input] = selection.inputs.as_slice() else {
             panic!("one input is selected");
@@ -1073,11 +1080,14 @@ mod tests {
         let src = "# Title\n\nPlain words.\n";
         std::fs::write(root.join("x.md"), src).unwrap();
         std::fs::write(root.join("bad/y.md"), src).unwrap();
-        let selection = engine::select_inputs(&engine::LintRequest {
-            root: root.clone(),
-            targets: vec![root.join("bad/y.md"), root.join("x.md")],
-            ..engine::LintRequest::default()
-        })
+        let selection = engine::select_inputs(
+            &engine::LintRequest {
+                root: root.clone(),
+                targets: vec![root.join("bad/y.md"), root.join("x.md")],
+                ..engine::LintRequest::default()
+            },
+            engine::Hooks::Declare,
+        )
         .unwrap();
         let run = GenreRun {
             sets: &selection.sets,
@@ -1120,11 +1130,14 @@ mod tests {
         std::fs::create_dir(&nested).unwrap();
         std::fs::write(nested.join("a.rst"), "T\n").unwrap();
         let cwd = std::env::temp_dir();
-        let selection = engine::select_inputs(&engine::LintRequest {
-            root: cwd.clone(),
-            targets: vec![a, b, three.path().to_path_buf()],
-            ..engine::LintRequest::default()
-        })
+        let selection = engine::select_inputs(
+            &engine::LintRequest {
+                root: cwd.clone(),
+                targets: vec![a, b, three.path().to_path_buf()],
+                ..engine::LintRequest::default()
+            },
+            engine::Hooks::Declare,
+        )
         .unwrap();
         assert_eq!(selection.inputs.len(), 3);
         let roots = &selection.roots;

@@ -205,6 +205,9 @@ struct Item {
     /// The extractor hook that reads the file, when `[hooks.extractors]` maps its suffix. The
     /// file is read as text, and the hook splits it into the segments that are linted.
     extracted: Option<ExtractorRoute>,
+    /// A file whose suffix `[hooks.extractors]` maps, selected by a [`Hooks::Declare`] run,
+    /// which has no route to read it with. `text` is empty: the file is not read.
+    unrouted: bool,
 }
 
 /// A binary container to lint, as discovery found it.
@@ -240,6 +243,18 @@ impl Fingerprint {
     }
 }
 
+/// Whether a run calls the hooks that its configs route.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Hooks {
+    /// `lint`: each routed plugin is preflighted, and the run calls its hooks.
+    #[default]
+    Call,
+    /// `slopvac genre`: the catalogues hold the genres of each config and no route, so no
+    /// plugin is preflighted or started. A file of a mapped suffix is selected unread
+    /// ([`Item::unrouted`]).
+    Declare,
+}
+
 /// The run so far.
 #[derive(Default)]
 struct Run {
@@ -255,6 +270,8 @@ struct Run {
     refusal: Option<CliError>,
     /// The network policy of the run, once its participating configs are known.
     network: Option<crate::preflight::Network>,
+    /// Whether the run calls the hooks that its configs route.
+    hooks: Hooks,
     /// The notices and incomplete entries spliced in at collection slots so far, as
     /// `(notice slot, notices, incomplete slot, entries)`, so a later set's splice lands at
     /// its own place.
@@ -1094,8 +1111,14 @@ pub(crate) struct SelectedInputs {
 /// The inputs of `request` through the same [`prepare`] that `lint` runs: one discovery of
 /// each operand, the kind table, config exclusions and the UTF-8 read, before any command
 /// reads a document of its own.
-pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, CliError> {
-    let mut run = Run::default();
+pub(crate) fn select_inputs(
+    request: &LintRequest,
+    hooks: Hooks,
+) -> Result<SelectedInputs, CliError> {
+    let mut run = Run {
+        hooks,
+        ..Run::default()
+    };
     let (sets, items) = prepare(request, &mut run, Purpose::Match)?;
     let roots = project_roots(request, &items);
     Ok(SelectedInputs {
@@ -1106,7 +1129,9 @@ pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, Cli
                 text: item.text,
                 kind: item.kind,
                 operand: item.operand,
-                read_by_extractor: item.container.is_some() || item.extracted.is_some(),
+                read_by_extractor: item.container.is_some()
+                    || item.extracted.is_some()
+                    || item.unrouted,
                 config: item.config,
             })
             .collect(),
@@ -1217,8 +1242,12 @@ fn plugin_sets(
     }
     let reached = reached_configs(request, &found, configs);
     // Document hooks are offline when any participating config is (config.md, section 1.3.5).
-    let mut sets =
-        PluginSets::per_config(purpose, network.offline, request.upgrade.clone(), run_root)?;
+    let mut sets = match run.hooks {
+        Hooks::Call => {
+            PluginSets::per_config(purpose, network.offline, request.upgrade.clone(), run_root)?
+        }
+        Hooks::Declare => PluginSets::declarative(purpose, request.upgrade.clone())?,
+    };
     let shown = |path: &Path| redact::shown_path(path, &request.root);
     sets.prepare(None, &shown);
     for config in &reached {
@@ -1968,6 +1997,7 @@ fn collect_stdin(
                 operand: None,
                 container: None,
                 extracted: None,
+                unrouted: false,
             });
         }
         (Err(why), _) => run.skip_unsupported(shown, why),
@@ -2278,6 +2308,7 @@ fn binary_item(
             },
         }),
         extracted: None,
+        unrouted: false,
     })
 }
 
@@ -2292,6 +2323,9 @@ fn text_item(
     run: &mut Run,
 ) -> Option<Item> {
     let extracted = match file.kind {
+        FileKind::Extracted if run.hooks == Hooks::Declare => {
+            return unrouted_item(file, shown, config, canonical, run);
+        }
         FileKind::Extracted => Some(rules.extractor_for(&file_name(&file.path))?.clone()),
         _ => None,
     };
@@ -2317,6 +2351,34 @@ fn text_item(
         operand: Some(file.path.clone()),
         container: None,
         extracted,
+        unrouted: false,
+    })
+}
+
+/// The item of a mapped-suffix file in a [`Hooks::Declare`] run: checked as `lint` checks a
+/// document before it reads one, and not read.
+fn unrouted_item(
+    file: &DiscoveredFile,
+    shown: String,
+    config: ItemConfig,
+    canonical: PathBuf,
+    run: &mut Run,
+) -> Option<Item> {
+    if !check_document(&canonical, &shown, run) {
+        return None;
+    }
+    Some(Item {
+        shown,
+        text: String::new(),
+        // Unused: the file is not read.
+        kind: Kind::Markdown,
+        config,
+        dir: canonical.parent().map(Path::to_path_buf),
+        path: Some(canonical),
+        operand: Some(file.path.clone()),
+        container: None,
+        extracted: None,
+        unrouted: true,
     })
 }
 
@@ -4761,6 +4823,7 @@ mod fix_tests {
             operand: None,
             container: None,
             extracted: None,
+            unrouted: false,
         }];
         let request = LintRequest {
             root,

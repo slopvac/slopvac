@@ -345,7 +345,8 @@ fn explain_config_names_the_plugin_set_of_each_input() {
 
 /// `genre` takes the plugins of each file's own config (config.md, section 1.3.5), and its
 /// preflight reads no config: from a third directory whose own config does not parse, `a/x.md`
-/// and `b/y.md` each name a genre of their own plugin, and neither is refused.
+/// and `b/y.md` each name a genre of their own plugin, and neither is refused. Each file is
+/// shown as `lint` shows it, outside the working directory as `<external>/`.
 #[test]
 fn genre_takes_the_plugins_of_each_files_own_config() {
     let tree = Tree::new();
@@ -379,8 +380,8 @@ fn genre_takes_the_plugins_of_each_files_own_config() {
     assert_eq!(
         chosen,
         [
-            ("../a/x.md", "alpha:g (explicit)"),
-            ("../b/y.md", "beta:g (explicit)")
+            ("<external>/x.md", "alpha:g (explicit)"),
+            ("<external>/y.md", "beta:g (explicit)")
         ],
         "{}",
         run.text
