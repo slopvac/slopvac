@@ -208,16 +208,18 @@ fn a_nearest_config_that_fails_to_load_still_fails_lint_and_migrate(
     Ok(())
 }
 
-/// A migration root with no config of its own takes the run's root config from above it, as
-/// `slopvac lint` run from that root does, even when a child directory's config covers every
-/// document. A root config that fails to load fails that lint and stops the comparison, while
-/// the plan, which needs no root config, still selects the document. Lint run from outside the
-/// repository skips that config as an enclosing one.
+/// A migration root with no config of its own takes the run's root config from above it, even
+/// when a child directory's config covers every document, and a root config that fails to load
+/// stops the comparison, while the plan, which needs no root config, still selects the
+/// document. `slopvac lint` resolves the config of each input (config.md, section 2.2), so the
+/// same config stops only the inputs it governs: a document beside the config fails when lint
+/// runs from the package directory, and the document under the child config lints from the
+/// package directory and from outside the repository.
 #[rstest]
 #[case::oversized(oversized(), "config-too-large", true)]
 #[case::malformed(MALFORMED.to_owned(), "config-parse", false)]
 #[case::too_deep(too_deep(), "config-unknown-key", false)]
-fn a_run_root_config_above_a_configless_root_that_fails_to_load_fails_lint_and_migrate(
+fn a_run_root_config_above_a_configless_root_that_fails_to_load_stops_migrate_and_its_inputs(
     #[case] above: String,
     #[case] code: &str,
     #[case] too_large: bool,
@@ -227,20 +229,23 @@ fn a_run_root_config_above_a_configless_root_that_fails_to_load_fails_lint_and_m
     write(&repo, "slopvac.toml", &above)?;
     write(&repo, "pkg/sub/slopvac.toml", V3)?;
     write(&repo, "pkg/sub/doc.md", DOC)?;
+    write(&repo, "top.md", DOC)?;
     let root = repo.join("pkg");
     let doc = root.join("sub/doc.md");
     assert_eq!(
-        lint_in(&doc, Some(&root), &home)?,
+        lint_in(&repo.join("top.md"), Some(&root), &home)?,
         (
             Some(2),
             false,
             vec![(code.to_owned(), "<external>/slopvac.toml".to_owned())]
         )
     );
-    assert_eq!(
-        lint_in(&doc, Some(guard.path()), &home)?,
-        (Some(1), true, Vec::new())
-    );
+    for cwd in [&root, guard.path()] {
+        assert_eq!(
+            lint_in(&doc, Some(cwd), &home)?,
+            (Some(1), true, Vec::new())
+        );
+    }
     assert_eq!(planned(&root, &home)?, [PathBuf::from("sub/doc.md")]);
     for phase in [Phase::Before, Phase::After] {
         let failed = slop(&root, phase);
