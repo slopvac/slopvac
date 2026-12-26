@@ -23,3 +23,6 @@ This ADR describes the default format of these descriptor files.
 
 <!-- silent: fp, an all-caps word that holds the letters -->
 The ADDR register holds the address.
+
+<!-- silent: fn, the bare all-caps ADR in prose, which the all-caps filter drops; a known recall gap (slopvac-sc49.35) -->
+Write an ADR for it.
