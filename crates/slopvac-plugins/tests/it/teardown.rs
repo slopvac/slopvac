@@ -131,6 +131,7 @@ fn the_group_is_signalled_before_its_exited_leader_is_reaped() {
 /// group, so the table the walk reads shows a settled group and the number of reads does not
 /// depend on how fast a signal lands. Then log the leader's state: stopped during the walk
 /// of a teardown that stopped it, a zombie in the walk before its reap.
+#[cfg(target_os = "linux")]
 const LOG_SETTLED: &str = r#"d="$1"
 leader=$(cat "$d/pids.leader")
 state() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -c1; }
