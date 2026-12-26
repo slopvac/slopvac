@@ -61,9 +61,11 @@ pub struct Overrides {
     pub disable: Vec<String>,
     /// `--locale`: the spelling locale, above every layer.
     pub locale: Option<String>,
-    /// The mode of the run: `--mode`, else the `mode` of the root config, else prose. One value
-    /// for every file, so a nested config's `mode` is not read.
+    /// `--mode`: the mode of every input, over the `mode` key of each config.
     pub mode: Option<slopvac_engine::Mode>,
+    /// Whether an input that `--mode` does not set takes the `mode` key of its own config, as
+    /// `lint` does (config.md, section 1.3). Otherwise it is prose.
+    pub config_mode: bool,
     /// Whether the run checked each `--category` and `--disable` name against every catalogue
     /// of its plugin sets (`check_selection`). A name then selects nothing in a catalogue
     /// that does not define it, rather than stopping the run.
@@ -93,15 +95,16 @@ impl ModeOrigin {
     }
 }
 
-/// The mode of a run, read once: `--mode`, else the `mode` key of the root config, else prose.
-/// One value for every file, so a nested config's `mode` is not read.
+/// The mode of standard input, read once: `--mode`, else the `mode` key of the root config,
+/// else prose. A named or walked input takes the `mode` key of its own config
+/// ([`Overrides::config_mode`]).
 #[derive(Debug, Clone)]
 pub struct RunMode {
     /// The mode.
     pub mode: slopvac_engine::Mode,
     /// Where it came from.
     pub origin: ModeOrigin,
-    /// The `--explain-config` entry of the `mode` key for every input of the run.
+    /// The `--explain-config` entry of the `mode` key, which every input shows under `--mode`.
     entry: slopvac_config::Explained,
 }
 
@@ -149,10 +152,29 @@ impl RunMode {
         (mode, origin, entry)
     }
 
-    /// The `--explain-config` entry of `mode` that every input of the run shows, not the value
-    /// of the config nearest to the input.
+    /// The `--explain-config` entry of `mode` that every input shows under `--mode`, not the
+    /// value of the input's own config.
     pub(crate) fn entry(&self) -> &slopvac_config::Explained {
         &self.entry
+    }
+}
+
+/// The mode that the `mode` key of `config`, with its `extends`, sets: prose when no layer
+/// sets it.
+pub(crate) fn config_mode(config: &LoadedConfig) -> slopvac_engine::Mode {
+    mode_of(&resolve(
+        config,
+        Path::new(""),
+        &DocumentLayers::default(),
+        presets(),
+    ))
+}
+
+/// The mode that the `mode` key of `resolved` sets: prose when no layer sets it.
+fn mode_of(resolved: &Resolved) -> slopvac_engine::Mode {
+    match resolved.get(&["mode"]).and_then(Json::as_str) {
+        Some("code-comments") => slopvac_engine::Mode::CodeComments,
+        _ => slopvac_engine::Mode::Prose,
     }
 }
 
@@ -1535,6 +1557,8 @@ fn base_settings(
     settings.config_sources = sources;
     if let Some(mode) = cli.mode {
         settings.mode = mode;
+    } else if cli.config_mode {
+        settings.mode = mode_of(resolved);
     }
     settings.genre_settings = resolved.genre_settings();
     apply_thresholds(&mut settings, profile, resolved, cli);

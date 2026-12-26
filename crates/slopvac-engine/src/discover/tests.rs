@@ -118,7 +118,7 @@ fn files_of_a_directory_come_before_its_subdirectories() {
 }
 
 #[test]
-fn the_project_config_file_is_never_prose_or_both_but_is_comment_text() {
+fn the_project_config_file_is_never_prose_but_is_comment_text() {
     let dir = TempDir::new().unwrap();
     write(dir.path(), "slopvac.toml", "");
     write(dir.path(), ".slopvac.toml", "");
@@ -127,7 +127,11 @@ fn the_project_config_file_is_never_prose_or_both_but_is_comment_text() {
         rel(dir.path(), &run(dir.path(), Selection::Prose)),
         ["a.md"]
     );
-    assert_eq!(rel(dir.path(), &run(dir.path(), Selection::Both)), ["a.md"]);
+    // `Both` lists what either selection lists, for a caller that decides per file.
+    assert_eq!(
+        rel(dir.path(), &run(dir.path(), Selection::Both)),
+        [".slopvac.toml", "a.md", "slopvac.toml"]
+    );
     assert_eq!(
         rel(dir.path(), &run(dir.path(), Selection::CodeComments)),
         [".slopvac.toml", "slopvac.toml"]

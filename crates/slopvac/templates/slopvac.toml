@@ -6,8 +6,8 @@
 
 schema_version = 3
 
-# Input surface of the run: `prose` reads prose documents and `code-comments`
-# reads the comments of source files.
+# Input surface of the files under this config: `prose` reads prose documents
+# and `code-comments` reads the comments of source files.
 # mode = "prose"
 
 # Config files merged below this one, lowest first.

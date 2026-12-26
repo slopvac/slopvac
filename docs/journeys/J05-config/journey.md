@@ -284,28 +284,29 @@ h orphan-options '[hooks.options."acme:report"]\nlevel = 1\n'
 - **Expect (negative):** no refused run lints the document or starts a plugin process.
 - **Trace:** `docs/contract/config.md` section 1.3.4 (each value names one hook as `<plugin>:<hook>`; the extractor key rules; every hook is checked before the lint and a failure exits 2 before any spawn).
 
-### S12 -- Read the mode key once per run {#S12}
+### S12 -- Read the mode key of each file's own config {#S12}
 
-- **Do:** set `mode = "code-comments"` in the root config and `mode = "prose"` in a nested config. Lint a Python file and a Markdown file, lint the nested copy of the Python file, and ask for the mode of the nested copy. Then name `--mode prose` on the command line.
+- **Do:** set `mode = "code-comments"` in the root config and `mode = "prose"` in a nested config, with a Python file and a Markdown file in each directory. Lint the root Python file, the nested Markdown file and the whole tree, and ask for the mode of each input. Then lint the root Markdown file, and again with `--mode prose` on the command line.
 
 ```sh
 cd "$JROOT/work/j05"; rm -rf md; mkdir -p md/sub; cd md
 printf 'def f():\n    # We leverage a robust parser.\n    return 1\n' > m.py; cp m.py sub/m.py
-printf 'We leverage a robust parser.\n' > a.md
+printf 'We leverage a robust parser.\n' > a.md; cp a.md sub/a.md
 printf 'schema_version = 3\nmode = "code-comments"\n' > slopvac.toml
 printf 'schema_version = 3\nmode = "prose"\n' > sub/slopvac.toml
 pairs() { "$VENV/bin/python" -c 'import json,sys; d=json.load(open(sys.argv[1])); print([(x["path"], len(x["findings"])) for x in d["documents"]], [n["code"] for n in d["notices"]])' "$1"; }
 rc=0; "$SLOPVAC" lint m.py --json > k.json 2>/dev/null || rc=$?; echo "key exit=$rc"; pairs k.json
-rc=0; "$SLOPVAC" lint sub/m.py --json > n.json 2>/dev/null || rc=$?; echo "nested exit=$rc"; pairs n.json
-"$SLOPVAC" lint sub/m.py --explain-config --format json > x.json
-"$VENV/bin/python" -c 'import json; i = json.load(open("x.json"))["inputs"][0]; print([(s["value"], s["source"]["layer"], s["source"]["file"]) for s in i["settings"] if s["key"] == "mode"])'
+rc=0; "$SLOPVAC" lint sub/a.md --json > n.json 2>/dev/null || rc=$?; echo "nested exit=$rc"; pairs n.json
+rc=0; "$SLOPVAC" lint . --json > w.json 2>/dev/null || rc=$?; echo "walk exit=$rc"; pairs w.json
+"$SLOPVAC" lint . --explain-config --format json > x.json
+"$VENV/bin/python" -c 'import json; print([(i["path"], [(s["value"], s["source"]["layer"], i["config_root"]) for s in i["settings"] if s["key"] == "mode"]) for i in json.load(open("x.json"))["inputs"]])'
 rc=0; "$SLOPVAC" lint a.md --json > p.json 2>/dev/null || rc=$?; echo "markdown exit=$rc"; pairs p.json
 rc=0; "$SLOPVAC" lint a.md --mode prose --json > f.json 2>/dev/null || rc=$?; echo "flag exit=$rc"; pairs f.json
 ```
 
-- **Expect:** `key exit=1` and `[('m.py', 4)] []`: the key `mode` of the root config switches the run to code comments, as `--mode code-comments` does. `nested exit=1` and `[('sub/m.py', 4)] []`: the `mode = "prose"` of the nested config is ignored, with no notice. The mode of the nested copy is `[('code-comments', 'project', 'slopvac.toml')]`: the explanation names the root config for every input. `markdown exit=2` and `[] ['input-unreadable']`: the run reads no Markdown file in that mode. `flag exit=1` and `[('a.md', 4)] []`: `--mode` wins over the key.
-- **Expect (negative):** the run does not apply the mode of a nested config to the files under it, and the key does not change the mode of a run that names `--mode`.
-- **Trace:** `docs/contract/config.md` section 1.3 (`mode` is read once per run, from the root config, the `--config` file or else the config nearest the working directory; `--mode` wins; a nested `mode` is ignored without a notice; `--explain-config` shows the mode of the run for every input), PR #1700.
+- **Expect:** `key exit=1` and `[('m.py', 4)] []`: the key `mode` of the root config switches its files to code comments, as `--mode code-comments` does. `nested exit=1` and `[('sub/a.md', 4)] []`: the `mode = "prose"` of the nested config applies to the files under it. `walk exit=1` and `[('m.py', 4), ('slopvac.toml', 0), ('sub/a.md', 4)] []`: one run reads the comments of the root files, the root `slopvac.toml` included, and the prose of the nested files. The explanation gives `[('m.py', [('code-comments', 'project', '.')]), ('slopvac.toml', [('code-comments', 'project', '.')]), ('sub/a.md', [('prose', 'project', 'sub')])]`: each input shows the mode of its own config. `markdown exit=2` and `[] ['input-unreadable']`: a code-comments config reads no named Markdown file. `flag exit=1` and `[('a.md', 4)] []`: `--mode` wins over the key.
+- **Expect (negative):** the run does not apply the root config's mode to the files of a nested config, and the key does not change the mode of a run that names `--mode`.
+- **Trace:** `docs/contract/config.md` section 1.3 (each input takes `mode` from its own effective config; `--mode` wins; `--explain-config` shows the mode of each input), PR #1700 and the per-file mode change.
 
 ### S13 -- Report a named input that exclude covers {#S13}
 
@@ -450,7 +451,7 @@ PY
 - SC3: Step S9 refuses all 7 inputs over a cap or budget with exit 2, and accepts the 3 inputs at the cap.
 - SC4: Step S10 refuses 6 of the 7 invalid configs with exit 2, and accepts the unknown rule with a notice and exit 0.
 - SC5: Step S11 refuses all 4 invalid `[hooks]` tables and the orphan options table with exit 2 and a code, and accepts the empty table with exit 0.
-- SC6: Step S12 gives 1 mode for the run: the root config sets it for 2 of 2 Python files, and `--mode` overrides it. Step S13 gives 1 `input-excluded` notice for the named file and 0 for the walk. Step S14 refuses 1 `root` key and gives `strict`, `normal`, `strict` for the 3 `HOME` values.
+- SC6: Step S12 gives each file the mode of its own config: one walk reads 2 root files as code comments and 1 nested file as prose, and `--mode` overrides the key. Step S13 gives 1 `input-excluded` notice for the named file and 0 for the walk. Step S14 refuses 1 `root` key and gives `strict`, `normal`, `strict` for the 3 `HOME` values.
 - SC7: Step S15 lints 2 of 3 inputs and leaves out the 1 under the config that fails, and S16 fails the ceiling of 1 and passes the ceiling of 2 on the same 2 dashes.
 - SC8: Step S17, whose nested config has `exclude = []`, lints 2 documents in the walk and gives 1 notice for the named file. Step S18 shows 0 absolute paths in the origins.
 
@@ -477,7 +478,7 @@ PY
   A nested config that does not load leaves out only the inputs under it, and `thresholds.max_unicode_dashes` counts the dashes of the source, code spans and fences included.
   Evidence: PR #1679, `docs/contract/config.md` sections 1.3, 1.4.1 and 2 · by: journey-scribe (intent-gated)
 - **Δ3** 2026-12-24 · +S12, +S13, +S14 · behavior-change
-  The `mode` key is read once per run from the root config, and `--mode` wins. A named input that `exclude` covers gets an `input-excluded` info notice. A `root` key is refused, the walk up ends at an absolute `HOME`, and a configless file gets the core defaults.
+  Each file takes the `mode` key of its own config, and `--mode` wins. A named input that `exclude` covers gets an `input-excluded` info notice. A `root` key is refused, the walk up ends at an absolute `HOME`, and a configless file gets the core defaults.
   Evidence: PR #1700, PR #1690, PR #1694, `docs/contract/config.md` sections 1.3, 2 and 4 · by: journey-scribe (intent-gated)
 - **Δ2** 2026-12-22 · +S11 · behavior-change
   The config accepts a `[hooks]` table, and `lint` checks every listed route before it lints and refuses a route that no listed plugin claims with exit 2.
