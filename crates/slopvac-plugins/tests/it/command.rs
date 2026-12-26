@@ -2481,10 +2481,15 @@ fn trust_refuses_a_locked_digest_that_the_revocation_list_names_even_when_the_lo
     // list names the plugin only through the lock's digest.
     let mut loader = TreeLoader::new(f.base.path(), "fake");
     loader.manifest_digest = None;
-    f.write_lock(&[code_path_entry("fake", "plugins/fake", OTHER_HASH).replace(
-        "source = \"plugins/fake\"",
-        &format!("source = \"git+https://example.invalid/fake.git@{}\"", "a".repeat(40)),
-    )]);
+    f.write_lock(
+        &[code_path_entry("fake", "plugins/fake", OTHER_HASH).replace(
+            "source = \"plugins/fake\"",
+            &format!(
+                "source = \"git+https://example.invalid/fake.git@{}\"",
+                "a".repeat(40)
+            ),
+        )],
+    );
     f.revoke(&[OTHER_HASH]);
     let err = f
         .run(&["trust", "fake"], false, |s| s.loader(loader))

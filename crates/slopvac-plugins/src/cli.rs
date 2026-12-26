@@ -3339,9 +3339,7 @@ fn run_trust_data(
             id: line(id),
             detail: render(&CliText::WhyNoLoader),
         })?;
-        loader
-            .check_data(&pack)
-            .map_err(|e| load_refusal(id, e))?;
+        loader.check_data(&pack).map_err(|e| load_refusal(id, e))?;
     }
     let (kind, source) = provenance(&runner.dirs.project_root, &pack);
     let record = runner
