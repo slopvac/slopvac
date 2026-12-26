@@ -362,7 +362,8 @@ not (
     test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_3_diff) |
     test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_4_apply) |
     test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_5_apply_json) |
-    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted)
+    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted) |
+    test(=hooks_s5_paths::a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant)
   )) |
   (binary_id(slopvac-plugins::it) & (
     test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |
@@ -1055,7 +1056,8 @@ not
     test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_3_diff) |
     test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_4_apply) |
     test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_5_apply_json) |
-    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted)
+    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted) |
+    test(=hooks_s5_paths::a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant)
   )) |
   (binary_id(slopvac-plugins::it) & (
     test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |
@@ -1540,7 +1542,8 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_3_diff) |
     test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_4_apply) |
     test(=hooks_s5_paths::a_safe_path_that_holds_a_granted_value_is_refused_before_it_is_shown::case_5_apply_json) |
-    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted)
+    test(=hooks_s5_paths::a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted) |
+    test(=hooks_s5_paths::a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant)
   )) |
   (binary_id(slopvac-plugins::it) & (
     test(=pyenv::unix_only::a_managed_python_plugin_starts_with_the_baseline_and_the_granted_variables_only::case_1_nothing_granted) |

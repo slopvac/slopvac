@@ -128,11 +128,11 @@ fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
     hay.windows(needle.len()).position(|w| w == needle)
 }
 
-/// The length of the longest end of `bytes` that is a proper start of a registered value, so
-/// a value split across two writes is still found whole.
-fn partial_tail(granted: &[Granted], bytes: &[u8]) -> usize {
+/// The length of the longest end of `bytes` that is a proper start of a value of `granted`,
+/// so a value split across two writes is still found whole.
+fn partial_tail<'a>(granted: impl IntoIterator<Item = &'a Granted>, bytes: &[u8]) -> usize {
     granted
-        .iter()
+        .into_iter()
         .filter_map(|g| {
             (1..g.value.len().min(bytes.len() + 1))
                 .rev()
@@ -142,10 +142,34 @@ fn partial_tail(granted: &[Granted], bytes: &[u8]) -> usize {
         .unwrap_or(0)
 }
 
+/// The length of the end of `bytes` to hold back. It is the longest end that can start a
+/// value. A held end can still become a marker or [`MASK`], which starts with `[`, so while
+/// what precedes it ends with a proper start of a value that holds `[` after its first byte,
+/// that start is held too: no value can then begin in bytes already passed on.
+fn held_tail(granted: &[Granted], bytes: &[u8]) -> usize {
+    let mut keep = partial_tail(granted, bytes);
+    if keep == 0 {
+        return 0;
+    }
+    let joins = || {
+        granted
+            .iter()
+            .filter(|g| g.value.iter().skip(1).any(|&b| b == b'['))
+    };
+    loop {
+        let more = partial_tail(joins(), &bytes[..bytes.len() - keep]);
+        if more == 0 {
+            return keep;
+        }
+        keep += more;
+    }
+}
+
 /// A writer that redacts every registered value from the bytes it passes on.
 ///
 /// It is a streaming matcher: it holds back an end of the output that could start a value,
-/// until a later write shows whether it does. `flush` passes on only what cannot start a
+/// until a later write shows whether it does, and, before a held end, a start of a value
+/// that the marker replacing that end could complete ([`held_tail`]). `flush` passes on only what cannot start a
 /// value and keeps the rest, so a value split across writes with flushes between is still
 /// found whole. [`RedactingWriter::finish`], or drop, passes on what it holds at the end of
 /// the stream.
@@ -173,7 +197,7 @@ impl<W: Write> RedactingWriter<W> {
         let keep = if all {
             0
         } else {
-            partial_tail(&granted, &redacted)
+            held_tail(&granted, &redacted)
         };
         drop(granted);
         let (ready, rest) = redacted.split_at(redacted.len() - keep);
@@ -304,6 +328,62 @@ mod tests {
         w.finish().unwrap();
         drop(w);
         assert_eq!(out, b"patch-e");
+    }
+
+    /// A marker that replaces a held end can complete, with bytes before it, a second value
+    /// that holds `[` after its first byte. Those bytes are held until the end is settled, so
+    /// the output never holds either value, at every write split and with a flush after each
+    /// write. A value with a lone `[` or the word `redacted` is still granted and replaced.
+    #[test]
+    fn a_marker_never_completes_a_value_with_bytes_already_written() {
+        register(&[
+            ("ENDV".to_owned(), EnvValue::from("close-end\n".to_owned())),
+            (
+                "LEADV".to_owned(),
+                EnvValue::from("lead[redacted:ENDV]".to_owned()),
+            ),
+            ("BRACKV".to_owned(), EnvValue::from("abcdefg[".to_owned())),
+            (
+                "WORDV".to_owned(),
+                EnvValue::from("redacted-word".to_owned()),
+            ),
+        ]);
+        let leaked = |out: &[u8]| {
+            [
+                &b"close-end\n"[..],
+                b"lead[redacted:ENDV]",
+                b"abcdefg[",
+                b"redacted-word",
+            ]
+            .into_iter()
+            .filter(|v| find(out, v).is_some())
+            .map(|v| String::from_utf8_lossy(v).into_owned())
+            .collect::<Vec<_>>()
+        };
+        for text in [&b"leadclose-end\n"[..], b"abcdefgclose-end\n"] {
+            for cut in 1..text.len() {
+                let (a, b) = text.split_at(cut);
+                let mut out = Vec::new();
+                {
+                    let mut w = RedactingWriter::new(&mut out);
+                    w.write_all(a).unwrap();
+                    w.flush().unwrap();
+                    w.write_all(b).unwrap();
+                    w.flush().unwrap();
+                    w.finish().unwrap();
+                }
+                assert_eq!(
+                    leaked(&out),
+                    Vec::<String>::new(),
+                    "split at {cut}: {:?}",
+                    String::from_utf8_lossy(&out)
+                );
+            }
+        }
+        assert_eq!(
+            redact(b"x abcdefg[ redacted-word [ y").as_ref(),
+            b"x [redacted:BRACKV] [redacted:WORDV] [ y"
+        );
     }
 
     /// A value of exactly [`MIN_LEN`] bytes is registered; 7 bytes and an empty value are not.

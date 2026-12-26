@@ -716,3 +716,30 @@ fn a_granted_value_across_the_last_newline_of_a_diff_body_is_redacted() {
         run.stderr
     );
 }
+
+/// A marker that replaces the end of a `--diff` body can complete, with the bytes before it, a
+/// second granted value that holds `[` after its first byte. The redactor holds those bytes
+/// until the end is settled, so stdout holds neither value (config.md, section 1.3.1).
+#[test]
+fn a_marker_at_the_end_of_a_diff_body_never_completes_a_second_grant() {
+    let world = World::granted_all(&[("TOKEN", "patch-end\n"), ("LEAD", "lead[redacted:TOKEN]")]);
+    world.plan(&[write("docs/safe.md", "leadpatch-end")]);
+    let run = world.setup(&["--diff"]);
+    run.assert_ok();
+    assert!(
+        run.stdout.contains("--- docs/safe.md\n"),
+        "the body reached stdout: {:?}",
+        run.stdout
+    );
+    let shown: Vec<&str> = ["patch-end\n", "lead[redacted:TOKEN]"]
+        .into_iter()
+        .filter(|v| run.stdout.contains(v) || run.stderr.contains(v))
+        .collect();
+    assert_eq!(
+        shown,
+        Vec::<&str>::new(),
+        "{:?}{:?}",
+        run.stdout,
+        run.stderr
+    );
+}
