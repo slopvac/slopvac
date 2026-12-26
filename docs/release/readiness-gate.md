@@ -35,6 +35,7 @@ The reusable workflow `.github/workflows/release-gate.yml` runs this mode in the
 - Every 3.x job that signs, publishes, uploads, attests, hosts or announces waits for it, so an exit of 1 or 2 stops them. The 2.x job `publish-legacy-release` does not wait for it.
 
 The comparison with 2.x is a comparison with recorded data. The 2.x package is gone from the tree, so no run starts it: the golden, preserve and parity checks read the results recorded at the 2.x oracle commit `af28bb8735a57e119015caf877326eb151eeecf6`. The `slopvac-2x-oracle-final` tag is an alias for that commit. To record a result again, check out the commit in a worktree (see `tests/golden/v3/README.md`).
+
 - On a stable tag, each workflow's provenance job also waits for the other workflow's release gate job for the same push, so a gate that fails in either stops the publishing jobs of both.
 
 Full mode stays the promotion check. Before a candidate is promoted to stable, the maintainer checks out the candidate tag and runs `python3 scripts/release_gate.py --candidate rc/vX.Y.Z-rc.N`, which adds two groups of items to the command items:

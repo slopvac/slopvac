@@ -24,6 +24,7 @@ OTHER_NAMES = {
     "slopvac-extensible",  # schema keyword x-slopvac-extensible
     "slopvac-exec",  # `.slopvac-exec` archive entry
     "slopvac-installer",  # `slopvac-installer.sh` release asset
+    "slopvac-lint",  # the retired 2.x package, named in the contract's 2.x references
     "slopvac-revocations",  # revocation list OCI image name
 }
 
