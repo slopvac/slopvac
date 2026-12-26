@@ -162,9 +162,14 @@ pub(crate) fn shapes(source: &str, language: Language) -> Result<Vec<Shape>, Eng
 }
 
 /// The comment text of `source` that a fix must leave alone because a tool reads it, as
-/// source ranges:
+/// source ranges, from `shapes`, the comments of `source` ([`shapes`]):
 ///
 /// - in Go, a comment with a line that is a toolchain directive ([`go_directive`]);
+/// - in Go, every comment of a comment group with an example output line ([`output_line`]):
+///   `go test` compares the output of an `Example` function with the text of its last
+///   comment group when that group starts with `Output:` or `Unordered output:`, so each line
+///   of the group is an exact expectation. A group that holds such a line anywhere is held, so
+///   no edit above the line can make it the first;
 /// - in Go, the cgo preamble: every comment that starts before the last `"C"` in the code of
 ///   the file. The C compiler reads the comment right before an `import "C"`, in whatever
 ///   layout, and holding every comment before it holds that one. A `"C"` in a string only
@@ -173,19 +178,31 @@ pub(crate) fn shapes(source: &str, language: Language) -> Result<Vec<Shape>, Eng
 ///   as a doc test: only that line ([`code_line`]).
 ///
 /// # Errors
-/// Returns [`EngineError::Comments`] when a limit is hit.
-pub(crate) fn held(source: &str, language: Language) -> Result<Vec<Span>, EngineError> {
-    let shapes = shapes(source, language)?;
-    let preamble_end = if language == Language::Go {
-        last_code_c(source, &shapes)
+/// Returns [`EngineError::Comments`] when a span is out of range.
+pub(crate) fn held(
+    source: &str,
+    language: Language,
+    shapes: &[Shape],
+) -> Result<Vec<Span>, EngineError> {
+    let go = language == Language::Go;
+    let preamble_end = if go {
+        last_code_c(source, shapes)
     } else {
         None
     };
+    let output = if go {
+        output_groups(source, shapes)
+    } else {
+        Vec::new()
+    };
     let mut held = Vec::new();
-    for shape in &shapes {
+    for (at, shape) in shapes.iter().enumerate() {
         let text = source.get(shape.span.clone()).unwrap_or_default();
         let preamble = preamble_end.is_some_and(|end| shape.span.start < end);
-        if preamble || (language == Language::Go && text.lines().any(go_directive)) {
+        if preamble
+            || output.get(at).copied().unwrap_or(false)
+            || (go && text.lines().any(go_directive))
+        {
             held.push(model_span(shape.span.start, shape.span.end)?);
             continue;
         }
@@ -198,6 +215,188 @@ pub(crate) fn held(source: &str, language: Language) -> Result<Vec<Span>, Engine
         }
     }
     Ok(held)
+}
+
+/// For each comment of `shapes`, whether its comment group holds an example output line
+/// ([`output_line`]). A group is a run of comments with only blanks and at most one line end
+/// between each two, as `go/parser` groups them, joined wider: a comment after code on its
+/// line joins the group below it too.
+fn output_groups(source: &str, shapes: &[Shape]) -> Vec<bool> {
+    let mut marks = vec![false; shapes.len()];
+    let mut first = 0;
+    let mut found = false;
+    for (at, shape) in shapes.iter().enumerate() {
+        let joined = at > 0
+            && shapes.get(at - 1).is_some_and(|prev| {
+                source
+                    .get(prev.span.end..shape.span.start)
+                    .is_some_and(|gap| {
+                        gap.bytes()
+                            .all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+                            && gap.bytes().filter(|b| *b == b'\n').count() <= 1
+                    })
+            });
+        if !joined {
+            marks
+                .get_mut(first..at)
+                .into_iter()
+                .flatten()
+                .for_each(|m| *m = found);
+            (first, found) = (at, false);
+        }
+        let text = source.get(shape.span.clone()).unwrap_or_default();
+        found = found || text.lines().any(output_line);
+    }
+    marks
+        .get_mut(first..)
+        .into_iter()
+        .flatten()
+        .for_each(|m| *m = found);
+    marks
+}
+
+/// Whether a line of a Go comment reads as the start of an example output, as `go/doc` matches
+/// `(?i)^[[:space:]]*(unordered )?output:` against the text of a comment group, and wider: the
+/// comment marker and a `*` may come first, and any blank may stand between `unordered` and
+/// `output:`.
+pub(crate) fn output_line(line: &str) -> bool {
+    fn prefix<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+        text.get(..word.len())
+            .filter(|head| head.eq_ignore_ascii_case(word))
+            .and_then(|_| text.get(word.len()..))
+    }
+    let blank = |c: char| c.is_whitespace() || c == '\u{b}';
+    let line = line.trim_start_matches(blank);
+    let line = line
+        .strip_prefix("//")
+        .or_else(|| line.strip_prefix("/*"))
+        .unwrap_or(line)
+        .trim_start_matches(blank);
+    let line = line
+        .strip_prefix('*')
+        .unwrap_or(line)
+        .trim_start_matches(blank);
+    let line = prefix(line, "unordered").map_or(line, |rest| rest.trim_start_matches(blank));
+    prefix(line, "output:").is_some()
+}
+
+/// Whether a line of a Go comment is one a tool reads: a directive ([`go_directive`]) or an
+/// example output line ([`output_line`]).
+fn tool_line(line: &str) -> bool {
+    go_directive(line) || output_line(line)
+}
+
+/// How many bytes of a comment line [`tool_line`] may read: past the blanks, the comment
+/// marker, a `*`, a `+` and two words, and 24 bytes more. A byte past it cannot change what
+/// [`tool_line`] says of the line.
+fn head_reach(line: &str) -> usize {
+    let blank = |c: char| c.is_whitespace() || c == '\u{b}';
+    let rest = line.trim_start_matches(blank);
+    let rest = rest
+        .trim_start_matches(['/', '*', '#', '+'])
+        .trim_start_matches(blank);
+    let rest = rest
+        .trim_start_matches(['*', '+'])
+        .trim_start_matches(blank);
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+    let rest = rest.trim_start_matches(blank);
+    let rest = rest.trim_start_matches(|c: char| c.is_ascii_alphanumeric());
+    line.len() - rest.len() + 24
+}
+
+/// Where each line of the comments of a Go file starts as a tool reads it: the first line of
+/// a comment at the comment, another line at its line start. Built once for a file, so the
+/// check of one fix ([`Heads::makes_tool_line`]) costs a lookup and a read of the head of the
+/// lines it edits.
+pub(crate) struct Heads {
+    go: bool,
+    /// The offset of each line start, in order.
+    lines: Vec<usize>,
+    /// The start of each comment, in order.
+    comments: Vec<usize>,
+}
+
+impl Heads {
+    /// The heads of `source`, whose comments are `shapes`. A file in another language than Go
+    /// has none.
+    pub(crate) fn of(source: &str, language: Language, shapes: &[Shape]) -> Self {
+        let go = language == Language::Go;
+        if !go {
+            return Self {
+                go,
+                lines: Vec::new(),
+                comments: Vec::new(),
+            };
+        }
+        let lines = std::iter::once(0)
+            .chain(source.match_indices('\n').map(|(at, _)| at + 1))
+            .collect();
+        let comments = shapes.iter().map(|s| s.span.start).collect();
+        Self {
+            go,
+            lines,
+            comments,
+        }
+    }
+
+    /// The head of the line holding `at` and that line's end: the comment start when the
+    /// line holds it, the line start otherwise.
+    fn head(&self, source: &str, at: usize) -> (usize, usize) {
+        let line = self.lines.partition_point(|l| *l <= at).saturating_sub(1);
+        let start = self.lines.get(line).copied().unwrap_or(0);
+        let end = self
+            .lines
+            .get(line + 1)
+            .map_or(source.len(), |next| next - 1);
+        let comment = self.comments.partition_point(|c| *c <= at);
+        let head = comment
+            .checked_sub(1)
+            .and_then(|c| self.comments.get(c))
+            .copied()
+            .filter(|c| *c >= start)
+            .unwrap_or(start);
+        (head, end)
+    }
+
+    /// Whether `edits`, the edits of one fix applied on their own, make a line of a Go comment
+    /// that a tool reads ([`tool_line`]) where there was none. An edit past the head of its line
+    /// ([`head_reach`]) cannot, so only a line with an edit near its head is read whole.
+    pub(crate) fn makes_tool_line(&self, source: &str, edits: &[slopvac_model::Edit]) -> bool {
+        if !self.go {
+            return false;
+        }
+        let mut edits: Vec<&slopvac_model::Edit> = edits.iter().collect();
+        edits.sort_by_key(|e| e.span.start());
+        let mut at = 0;
+        while let Some(first) = edits.get(at) {
+            let (head, end) = self.head(source, first.span.start());
+            let on_line = edits
+                .get(at..)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|e| e.span.start() <= end)
+                .count();
+            let line_edits = edits.get(at..at + on_line).unwrap_or_default();
+            at += on_line.max(1);
+            let old = source.get(head..end).unwrap_or_default();
+            let reach = head + head_reach(old);
+            if line_edits.iter().all(|e| e.span.start() >= reach) {
+                continue;
+            }
+            let mut new = String::with_capacity(old.len());
+            let mut from = head;
+            for e in line_edits {
+                new.push_str(source.get(from..e.span.start()).unwrap_or_default());
+                new.push_str(&e.text);
+                from = e.span.end();
+            }
+            new.push_str(source.get(from..end.max(from)).unwrap_or_default());
+            if tool_line(&new) && !tool_line(old) {
+                return true;
+            }
+        }
+        false
+    }
 }
 
 /// The end of the last `"C"` in the code of a Go file: outside every comment of `shapes`,
@@ -220,14 +419,19 @@ fn last_code_c(source: &str, shapes: &[Shape]) -> Option<usize> {
 }
 
 /// Whether a line of a comment is a line of a code block in a doc comment, read leniently so
-/// that it holds more lines, not fewer. In Go, as `go doc` reads it: a `//` line whose text is
-/// indented by a tab or by more than one space, or a line inside a block comment that starts
-/// with a tab or two spaces. In Rust, as Markdown reads an indented code block under any
+/// that it holds more lines, not fewer. In Go, as `go doc` reads it: the text of a `//` line
+/// less one space, or a line inside a block comment, that starts with a space or a tab. In
+/// Rust, as Markdown reads an indented code block under any
 /// common indent that `rustdoc` strips: text indented by a tab or four spaces after the
 /// marker, or after the `*` of a block comment line.
 fn code_line(line: &str, language: Language) -> bool {
     let indented = |rest: &str, width: usize| {
         rest.starts_with('\t') || rest.bytes().take_while(|b| *b == b' ').count() >= width
+    };
+    let go_indented = |rest: &str| {
+        rest.strip_prefix(' ')
+            .unwrap_or(rest)
+            .starts_with([' ', '\t'])
     };
     let width = match language {
         Language::Go => 2,
@@ -238,13 +442,13 @@ fn code_line(line: &str, language: Language) -> bool {
         Some(rest) if language == Language::Rust => {
             indented(rest.trim_start_matches(['/', '!']), width)
         }
-        Some(rest) => indented(rest, width),
+        Some(rest) => go_indented(rest),
         None if line.trim_start().starts_with("/*") => false,
         None if language == Language::Rust => {
             let rest = line.trim_start_matches(' ');
             indented(rest.strip_prefix('*').unwrap_or(rest), width)
         }
-        None => indented(line, width),
+        None => go_indented(line),
     }
 }
 
@@ -279,7 +483,8 @@ pub(crate) fn go_directive(line: &str) -> bool {
             .is_some_and(|b| !b.is_ascii_whitespace())
 }
 
-/// The directive lines of the comments of a Go `source`, in order, for a check that a fix
+/// The lines of the comments of a Go `source` that a tool reads, in order: the directives
+/// ([`go_directive`]) and the example output lines ([`output_line`]), for a check that a fix
 /// neither made nor changed one. Empty for another language.
 ///
 /// # Errors
@@ -295,7 +500,7 @@ pub(crate) fn directive_lines(
         .iter()
         .filter_map(|s| source.get(s.span.clone()))
         .flat_map(str::lines)
-        .filter(|l| go_directive(l))
+        .filter(|l| tool_line(l))
         .map(str::to_owned)
         .collect())
 }

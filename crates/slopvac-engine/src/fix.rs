@@ -207,6 +207,8 @@ struct Guards {
     runs: Vec<std::ops::Range<usize>>,
     /// In a source file, the comments the toolchain reads, which no edit may touch.
     held: SpanSet,
+    /// In a Go file, where each comment line starts as a tool reads it.
+    heads: Option<comments::Heads>,
     /// Front matter, code and link targets.
     protected: SpanSet,
 }
@@ -232,12 +234,14 @@ impl Guards {
         // In a source file, the runs of comment text that an edit must stay inside.
         let mut runs = Vec::new();
         let mut held = SpanSet::default();
+        let mut heads = None;
         let protected = if refuse {
             SpanSet::default()
         } else if let Some(language) = language {
             let guards = CommentGuards::of(input.source, language)?;
             runs = guards.runs;
             held = guards.held;
+            heads = Some(guards.heads);
             guards.protected
         } else if input.kind != Kind::Rst {
             SpanSet::of(protected_spans(input)?)
@@ -260,6 +264,7 @@ impl Guards {
             refuse,
             runs,
             held,
+            heads,
             protected,
         })
     }
@@ -298,6 +303,7 @@ pub fn fix_document_with(
         refuse,
         runs,
         held,
+        heads,
         protected,
     } = Guards::of(engine, input, doc, !plugin.is_empty())?;
     let index = SourceIndex::new(input.source, input.bom);
@@ -363,7 +369,10 @@ pub fn fix_document_with(
         }
         if reason.is_none()
             && language.is_some()
-            && !comment_fix_allowed(input.source, finding, fix, &runs, &held)
+            && (!comment_fix_allowed(input.source, finding, fix, &runs, &held)
+                || heads
+                    .as_ref()
+                    .is_some_and(|h| h.makes_tool_line(input.source, fix.edits())))
         {
             reason = Some(SkipReason::Protected);
         }
@@ -603,6 +612,9 @@ struct CommentGuards {
     runs: Vec<std::ops::Range<usize>>,
     /// The comment text a tool reads, which no edit may touch.
     held: SpanSet,
+    /// Where each comment line starts as a tool reads it, for the check that one fix makes no
+    /// line a tool reads.
+    heads: comments::Heads,
     /// The links, addresses and code in the comments.
     protected: SpanSet,
 }
@@ -612,9 +624,11 @@ impl CommentGuards {
         let text = comments::read(source, language)?;
         let mut protected = comment_destinations(&text.parsed);
         protected.extend(comment_code(&text.parsed)?);
+        let shapes = comments::shapes(source, language)?;
         Ok(Self {
             runs: text.text,
-            held: SpanSet::of(comments::held(source, language)?),
+            held: SpanSet::of(comments::held(source, language, &shapes)?),
+            heads: comments::Heads::of(source, language, &shapes),
             protected: SpanSet::of(protected),
         })
     }
@@ -623,8 +637,10 @@ impl CommentGuards {
 /// Drop the fix of each comment finding of `source` that a fix run would refuse on its own,
 /// so a report carries only a fix that `--fix` applies: an edit that touches a link, an
 /// address, code or a comment a tool reads, leaves the comment text, breaks a line, changes a
-/// block comment delimiter, or changes the file beyond its comment text as
-/// [`Verifier::holds`] reads it. `language` is [`slopvac_comments::Language::fix_safe`].
+/// block comment delimiter, makes on its own a line a tool reads ([`comments::Heads`]), or
+/// changes the file beyond its comment text as [`Verifier::holds`] reads it. A batch check
+/// would miss the line a fix makes when another fix on that line hides it, so that check runs
+/// on each fix alone. `language` is [`slopvac_comments::Language::fix_safe`].
 ///
 /// The fixes that pass the local checks are checked in rounds of fixes that do not overlap,
 /// within [`MAX_FILE_CHECKS`] whole-file checks. Returns how many fixes were dropped because
@@ -667,7 +683,7 @@ fn withhold_comment_fixes_with(
             fix.edits().iter().all(|e| {
                 !guards.protected.overlaps(e.span)
                     && comment_edit_allowed(source, e, &guards.runs, &guards.held)
-            })
+            }) && !guards.heads.makes_tool_line(source, fix.edits())
         });
         match passes {
             Some(true) => pending.push(at),
@@ -675,8 +691,11 @@ fn withhold_comment_fixes_with(
             None => {}
         }
     }
+    // Each round costs at least one whole-file check, so the rounds stop within the budget: at
+    // the first round that the budget leaves unchecked, the fixes of the later rounds are
+    // cleared below in one pass and not split into more rounds.
     let mut unverified = 0;
-    while !pending.is_empty() {
+    while !pending.is_empty() && unverified == 0 {
         let round;
         (round, pending) = one_round(findings, pending);
         let fitted = verifier.fit(round, |(_, fix)| fix.edits());
@@ -1225,6 +1244,99 @@ mod tests {
             .filter_map(|l| l.split('`').nth(1))
             .collect();
         assert_eq!(listed, CORE_COMMENT_FIXES);
+        Ok(())
+    }
+
+    /// One fix of a plugin rule, `acme:cat.swap`, that writes `text` over `start..end`.
+    fn planted(
+        start: usize,
+        end: usize,
+        text: &str,
+    ) -> Result<Finding, Box<dyn std::error::Error>> {
+        use slopvac_model::{AiSignal, CategoryName, LineCol, NonEmptyString, PackId, Severity};
+        let finding = Finding::new(
+            RuleId::new("acme:cat.swap")?,
+            PackId::new("acme")?,
+            CategoryName::new("cat")?,
+            Severity::Warning,
+            NonEmptyString::new("m")?,
+            LineCol::new(1, 1)?,
+            AiSignal::Weak,
+        );
+        let fix = Fix::new(vec![Edit {
+            span: Span::new(start, end)?,
+            text: text.to_owned(),
+        }])?;
+        Ok(finding.with_fix(Some(fix))?)
+    }
+
+    /// The report of `source` linted by [`swap_engine`], with `findings` in place of its own.
+    fn report_of(
+        engine: &crate::Engine,
+        input: &crate::Input<'_>,
+        findings: Vec<Finding>,
+    ) -> Result<FixReport, Box<dyn std::error::Error>> {
+        let mut doc = engine.lint(input)?;
+        doc.findings = findings;
+        Ok(fix_document(engine, input, &doc, None)?)
+    }
+
+    /// Many fixes at one span cost one round each until the budget runs out; then the rest are
+    /// dropped in one pass, and none is offered or applied. A loop that kept splitting the
+    /// pending fixes into rounds after the budget ran out would scan them all once a round,
+    /// about four times the spans for twice the fixes.
+    #[test]
+    fn same_span_fixes_stop_at_the_first_unchecked_round() -> TestResult {
+        let source = "package p\n\n// leverage it\nfunc F() {}\n";
+        let start = source.find("leverage").ok_or("the source holds leverage")?;
+        let engine = swap_engine()?;
+        let input = crate::Input::comments("f.go", source, Language::Go);
+        let mut work = Vec::new();
+        for n in [100, 200] {
+            let mut findings = (0..n)
+                .map(|_| planted(start, start + 8, "use"))
+                .collect::<Result<Vec<_>, _>>()?;
+            let before = visits();
+            let unverified = withhold_comment_fixes_with(source, Language::Go, &mut findings, &[])?;
+            work.push(visits() - before);
+            let offered = findings.iter().filter(|f| f.fix().is_some()).count();
+            let report = report_of(&engine, &input, findings)?;
+            assert_eq!(
+                (offered, unverified, report.applied, report.text.as_str()),
+                (0, n, 0, source)
+            );
+        }
+        assert!(work[0] > 0, "{work:?}");
+        assert!(work[1] * 10 < work[0] * 25, "{work:?}");
+        Ok(())
+    }
+
+    /// A fix that makes a Go line directive on its own is neither offered nor applied, though a
+    /// second fix on its line, which drops the space after `line`, hides the directive when
+    /// the two are checked together. The second fix is safe alone and stays.
+    #[test]
+    fn a_directive_that_another_fix_hides_is_not_offered() -> TestResult {
+        let source = "package p\n\n//leverage f.go:5\nfunc F() {}\n";
+        let start = source.find("leverage").ok_or("the source holds leverage")?;
+        let fixes = || -> Result<Vec<Finding>, Box<dyn std::error::Error>> {
+            Ok(vec![
+                planted(start, start + 8, "line")?,
+                planted(start + 8, start + 9, "")?,
+            ])
+        };
+        let mut findings = fixes()?;
+        withhold_comment_fixes_with(source, Language::Go, &mut findings, &[])?;
+        let offered: Vec<bool> = findings.iter().map(|f| f.fix().is_some()).collect();
+        assert_eq!(offered, [false, true]);
+        let engine = swap_engine()?;
+        let input = crate::Input::comments("f.go", source, Language::Go);
+        let report = report_of(&engine, &input, fixes()?)?;
+        assert_eq!(
+            (report.applied, report.text.as_str()),
+            (1, "package p\n\n//leveragef.go:5\nfunc F() {}\n")
+        );
+        assert_eq!(report.skipped.len(), 1);
+        assert_eq!(report.skipped[0].reason, SkipReason::Protected);
         Ok(())
     }
 

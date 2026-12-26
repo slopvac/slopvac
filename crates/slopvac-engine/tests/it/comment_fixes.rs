@@ -109,6 +109,16 @@ fn planted(language: Language, source: &str, start: usize, end: usize, text: &st
     "// Package p does leverage.\n//\n//\tleverage()\n//   leverage()\npackage p\n",
     "// Package p does use.\n//\n//\tleverage()\n//   leverage()\npackage p\n"
 )]
+#[case::go_doc_beside_space_tab_code(
+    Language::Go,
+    "// Package p does leverage.\n//\n// \tleverage()\npackage p\n",
+    "// Package p does use.\n//\n// \tleverage()\npackage p\n"
+)]
+#[case::go_block_beside_space_tab_code(
+    Language::Go,
+    "/*\nPackage p does leverage.\n\n \tleverage()\n*/\npackage p\n",
+    "/*\nPackage p does use.\n\n \tleverage()\n*/\npackage p\n"
+)]
 #[case::go_backtick_string(
     Language::Go,
     "package p\n\nvar s = `// leverage\n/* leverage */`\n\n// leverage it\n",
@@ -221,6 +231,7 @@ fn a_finding_in_a_rust_comment_is_fixed_once_rust_fixes_return(
 #[rstest]
 #[case::go_inline_code("// Call `leverage()`.\npackage p\n")]
 #[case::go_indented_code("// Package p.\n//\n//\tleverage()\npackage p\n")]
+#[case::go_space_tab_code("// Package p.\n//\n// \tleverage()\npackage p\n")]
 #[case::go_block_code("/*\nPackage p.\n\n\tleverage()\n*/\npackage p\n")]
 fn code_in_a_doc_comment_is_not_fixed(#[case] source: &str) {
     reported_with_no_fix(&swaps(), Language::Go, source);
@@ -261,7 +272,8 @@ fn a_fix_that_crosses_a_comment_boundary_is_refused(
 }
 
 /// A Go comment the toolchain reads reports and gets no fix, and a fix a caller built in it is
-/// refused: a directive, and the cgo preamble, alone or in an import group.
+/// refused: a directive, the cgo preamble, alone or in an import group, and the output that
+/// `go test` expects of an example, every line of its comment group.
 #[rstest]
 #[case::go_generate("package p\n\n//go:generate leverage\n")]
 #[case::go_embed("package p\n\n//go:embed leverage.txt\nvar f string\n")]
@@ -292,6 +304,13 @@ fn a_fix_that_crosses_a_comment_boundary_is_refused(
 #[case::cgo_before_a_single_spec_group(
     "package p\n\n// int leverage(void);\nimport (\n\t\"C\"\n)\n"
 )]
+#[case::example_output("package p\n\nfunc ExampleF() {\n\t// Output: leverage\n}\n")]
+#[case::example_output_below("package p\n\nfunc ExampleF() {\n\t// Output:\n\t// leverage\n}\n")]
+#[case::example_output_lowercase("package p\n\nfunc ExampleF() {\n\t// output: leverage\n}\n")]
+#[case::example_unordered_output(
+    "package p\n\nfunc ExampleF() {\n\t// Unordered output:\n\t// a\n\t// leverage\n}\n"
+)]
+#[case::example_output_block("package p\n\nfunc ExampleF() {\n\t/*\nOutput: leverage\n*/\n}\n")]
 fn a_go_comment_the_toolchain_reads_is_not_fixed(#[case] source: &str) {
     reported_with_no_fix(&swaps(), Language::Go, source);
     let at = source.find("leverage").unwrap();
@@ -324,13 +343,18 @@ fn a_report_carries_no_fix_that_a_fix_run_refuses(
     assert_eq!((report.text.as_str(), report.applied), (source, 0));
 }
 
-/// A fix that would make a Go comment a directive, or change a comment's prefix, is not
-/// offered and not applied: the toolchain would read the new line as code.
+/// A fix that would make a Go comment a directive or an example output line, or change a
+/// comment's prefix, is not offered and not applied: the toolchain would read the new line.
 #[rstest]
 #[case::go_noinline("package p\n\n//leverage\nfunc F() {}\n", "go:noinline")]
 #[case::build_constraint("package p\n\n// leverage\n\nfunc F() {}\n", "+build ignore")]
 #[case::line_directive("package p\n\n//leverage\nvar x = 1\n", "line a.go:1")]
 #[case::export("package p\n\nimport \"C\"\n\n//leverage\nfunc F() {}\n", "export F")]
+#[case::example_output("package p\n\nfunc ExampleF() {\n\t// leverage: x\n}\n", "Output")]
+#[case::unordered_output(
+    "package p\n\nfunc ExampleF() {\n\t// leverage output: x\n}\n",
+    "unordered"
+)]
 fn a_fix_that_makes_a_go_directive_is_refused(#[case] source: &str, #[case] replacement: &str) {
     let e = engine(&[swap_rule(&json!({ "leverage": replacement }))]);
     reported_with_no_fix(&e, Language::Go, source);
@@ -492,22 +516,39 @@ fn a_rust_fix_edits_only_what_rustc_reads_as_a_comment(
     assert_eq!((text.as_str(), applied, offered), (expected, 1, 1));
 }
 
+/// `n` Go comments `// leverage harness x`, each before a `var`. Writing `unordered` over
+/// `leverage` or `output:` over `harness` passes every check of one fix alone, but the two
+/// together make the example output line `// unordered output: x`, which only the whole-file
+/// check of the pair sees: each pair fails together and costs checks to isolate.
+fn pairs(n: usize) -> String {
+    (0..n)
+        .map(|i| format!("// leverage harness x\nvar v{i} = {i}\n"))
+        .collect()
+}
+
 /// When the whole-file checks of a fix run on a Go file run out, the file keeps every byte:
-/// no fix applies, not even one that a check passed before the budget ran out. Every fix but
-/// the first makes a `//go:noinline` directive, which fails its check.
+/// no fix applies, not even the `utilize` fix, which holds on its own. Isolating the 200
+/// failing pairs ([`pairs`]) costs more checks than the budget.
 #[test]
 fn a_file_whose_checks_run_out_keeps_every_byte() {
-    let source = std::iter::once("package p\n\n// leverage\n".to_owned())
-        .chain((0..200).map(|i| format!("//harness\nvar v{i} = {i}\n")))
-        .collect::<String>();
-    let e = engine(&[swap_rule(&json!({"leverage": "use", "harness": "use"}))]);
+    let source = format!("package p\n\n// utilize\n{}", pairs(200));
+    let e = engine(&[swap_rule(&json!({
+        "utilize": "use", "leverage": "use", "harness": "use"
+    }))]);
     let input = Input::comments("f", &source, Language::Go);
     let mut doc = e.lint(&input).unwrap();
-    assert_eq!(doc.findings.len(), 201);
+    assert_eq!(doc.findings.len(), 401);
+    // The report path drops the failing pairs itself, so the fix run gets them as a caller
+    // builds them.
     for finding in &mut doc.findings[1..] {
         let edit = finding.fix().unwrap().edits()[0].clone();
+        let text = if finding.matched_text() == "leverage" {
+            "unordered"
+        } else {
+            "output:"
+        };
         let fix = Fix::new(vec![Edit {
-            text: "go:noinline".to_owned(),
+            text: text.to_owned(),
             ..edit
         }])
         .unwrap();
@@ -520,26 +561,27 @@ fn a_file_whose_checks_run_out_keeps_every_byte() {
 }
 
 /// The report drops every fix of a file whose checks run out, the ones of an earlier round
-/// too, so `--fix` keeps every byte. Two rules match each `harness`: the first rule's fixes
-/// pass in the first round, and the second rule's, which overlap them, make a directive and
-/// fail in the next round until the budget runs out.
+/// too, so `--fix` keeps every byte. Two rules match each word: the fixes of `a` write `use`
+/// and pass in one round, and those of `b`, which overlap them, fail in pairs ([`pairs`]) in
+/// the next round until the budget runs out.
 #[test]
 fn a_report_whose_checks_run_out_offers_no_fix() {
-    let source = std::iter::once("package p\n\n".to_owned())
-        .chain((0..200).map(|i| format!("//harness\nvar v{i} = {i}\n")))
-        .collect::<String>();
-    let swap = |id: &str, to: &str| {
+    let source = format!("package p\n\n{}", pairs(200));
+    let swap = |id: &str, substitutions: &Value| {
         rule(
             id,
-            &json!({"kind": "substitution", "substitutions": {"harness": to}}),
+            &json!({"kind": "substitution", "substitutions": substitutions}),
             &json!({}),
         )
     };
-    let e = engine(&[swap("a", "use"), swap("b", "go:noinline")]);
+    let e = engine(&[
+        swap("a", &json!({"leverage": "use", "harness": "use"})),
+        swap("b", &json!({"leverage": "unordered", "harness": "output:"})),
+    ]);
     let (text, applied, offered, found) = fix_with(&e, Language::Go, &source);
     assert_eq!(
         (text.as_str(), applied, offered, found),
-        (source.as_str(), 0, 0, 400)
+        (source.as_str(), 0, 0, 800)
     );
 }
 

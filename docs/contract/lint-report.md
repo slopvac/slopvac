@@ -80,10 +80,14 @@ An integer field of a report, such as a line, a column or a count, follows the [
   slopvac checks a fixed file by reading it again with the same lexer, so a lexer that is
   not total cannot catch its own errors, and the Rust lexer is not total. A fix applies
   only when it stays inside one run of comment text and writes no line break, `/*` or
-  `*/`. It must also leave alone inline code, code blocks, links, Go toolchain directives
-  and every comment before the last `"C"` in Go code, which can hold a cgo preamble.
+  `*/`. It must also leave alone inline code, code blocks, links, Go toolchain directives,
+  every comment group with an example output line (`Output:` or `Unordered output:`, in
+  any case) and every comment before the last `"C"` in Go code, which can hold a cgo
+  preamble. A fix that would make a directive or an example output line on its own is
+  dropped, even when another fix on the same line would hide it.
   Slopvac reads the fixed file again and checks that the comments keep their places and
-  shape, that the code bytes match, and that no directive is new or changed. A fix that
+  shape, that the code bytes match, and that no directive or example output line is new
+  or changed. A fix that
   fails is dropped. When a file holds a NUL or a carriage return outside a CRLF, when the Go
   grammar finds an error in it, such as an unclosed string, or when the checks pass their
   budget,

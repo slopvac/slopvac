@@ -337,6 +337,52 @@ fn a_file_that_does_not_read_cleanly_keeps_every_byte() {
     assert_eq!(code, Some(gate_code(&report)));
 }
 
+/// The output that `go test` expects of an example is not prose: `--fix` leaves both forms of
+/// it, on the `Output:` line and below it, and their findings carry no fix, while the doc
+/// comment of each example is fixed. The example prints `newer version`, so a fix of the
+/// expectation would fail it.
+#[test]
+fn the_expected_output_of_a_go_example_keeps_every_byte() {
+    let source = "package a\n\nimport \"fmt\"\n\n\
+        // ExampleF reads the older version.\nfunc ExampleF() {\n\
+        \tfmt.Println(\"newer version\")\n\t// Output: newer version\n}\n\n\
+        // ExampleG reads the older version.\nfunc ExampleG() {\n\
+        \tfmt.Println(\"newer version\")\n\t// Output:\n\t// newer version\n}\n";
+    let (code, report, fixed) = fix_file("a/example_test.go", source);
+    assert_eq!(
+        fixed,
+        source.replace("reads the older", "reads the earlier")
+    );
+    let (findings, notices) = findings_and_notices(&report);
+    let version = ("core:prose-craft.versions".to_owned(), false);
+    let versions: Vec<_> = findings.iter().filter(|(id, _)| *id == version.0).collect();
+    assert_eq!(versions, [&version, &version], "{findings:?}");
+    assert!(findings.iter().all(|(_, fix)| !fix), "{findings:?}");
+    assert_eq!(notices, Vec::<String>::new());
+    assert_eq!(code, Some(gate_code(&report)));
+}
+
+/// A version fix in a Go comment keeps an "or": "older or newer than go1.22" names both
+/// sides, and "and later" would say something else. It waits for the fix of the shipped
+/// `versions` data (slopvac-sc49.36).
+#[test]
+#[ignore = "slopvac-sc49.36"]
+fn a_version_fix_keeps_the_disjunction_of_a_go_comment() {
+    let source = "package a\n\n// Report whether older or newer than go1.22.\nfunc F() {}\n";
+    let (code, report, fixed) = fix_file("a.go", source);
+    let comment = fixed.lines().nth(2).unwrap_or_default();
+    assert!(
+        comment.starts_with("// Report whether ") && comment.contains(" or "),
+        "{fixed:?}"
+    );
+    assert!(!comment.contains(" and "), "{fixed:?}");
+    assert_eq!(
+        fixed.lines().filter(|l| *l != comment).collect::<Vec<_>>(),
+        ["package a", "", "func F() {}"]
+    );
+    assert_eq!(code, Some(gate_code(&report)));
+}
+
 /// The contrast: a Markdown file with the same prose still carries a suggestion.
 #[test]
 fn the_same_prose_in_markdown_carries_a_suggestion() {
