@@ -164,10 +164,14 @@ pub(crate) fn sync(root: &Path, e: &SyncError) -> Reported {
         | SyncError::LockMismatch(_)
         // The path is the source as the lock writes it, under the project root.
         | SyncError::PathLink { .. }
-        // Catalog sentences that name no path: the install hint, and the interpreter directory
-        // by its variable only.
+        // Catalog sentences that name no path: the install hint, the interpreter directory
+        // by its variable only, and the interpreter request, which `is_python_request`
+        // limited to a version specifier before any build ran.
         | SyncError::PythonEnv {
-            source: PyEnvError::UvNotFound | PyEnvError::PythonDirUntrusted(_),
+            source:
+                PyEnvError::UvNotFound
+                | PyEnvError::PythonDirUntrusted(_)
+                | PyEnvError::OfflinePythonMissing(_),
             ..
         } => e.to_string(),
         _ => withheld(e.code()),
@@ -327,6 +331,18 @@ pub(crate) fn store(root: &Path, e: &TrustError) -> Result<Reported, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_offline_run_without_the_interpreter_names_the_request_and_keeps_its_code() {
+        let e = SyncError::PythonEnv {
+            id: "demo".parse().unwrap(),
+            source: PyEnvError::OfflinePythonMissing("3.12".to_owned()),
+        };
+        let reported = sync(Path::new("/project"), &e);
+        assert_eq!(slopvac_messages::Catalog::code(&reported), "sync-failed");
+        assert_eq!(reported.to_string(), e.to_string());
+        assert_ne!(reported.to_string(), withheld("sync-failed"));
+    }
 
     #[test]
     fn a_fallback_variant_shows_its_own_code_beside_the_withheld_sentence() {
