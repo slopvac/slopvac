@@ -557,11 +557,19 @@ fn lint_gated(gate: &serde_json::Value, segments: Vec<Segment>) -> Document {
     engine.lint_binary(&input).unwrap().0
 }
 
-#[test]
-fn a_binary_document_counts_its_dashes_against_the_ceiling_not_its_findings() {
+/// Three dashes across two segments, with no dash rule loaded: a ceiling of 3 holds at the
+/// limit, and one of 2 fails with the count of the segments' text.
+#[rstest]
+#[case::at_the_limit(3, &[])]
+#[case::one_over(2, &["3 Unicode dash(es), limit 2"])]
+#[case::far_over(1, &["3 Unicode dash(es), limit 1"])]
+fn a_binary_document_counts_its_dashes_against_the_ceiling_not_its_findings(
+    #[case] limit: usize,
+    #[case] reasons: &[&str],
+) {
     // No rule is loaded, so there are no findings: only the count can trip the ceiling.
     let mut per_document = settings();
-    per_document.thresholds.max_unicode_dashes = Some(1);
+    per_document.thresholds.max_unicode_dashes = Some(limit);
     let engine = Engine::new(Vec::new(), per_document)
         .unwrap()
         .with_resolved_binary_extractor(
@@ -578,7 +586,7 @@ fn a_binary_document_counts_its_dashes_against_the_ceiling_not_its_findings() {
     let input = BinaryInput::new("a.docx", BYTES).with_format(BinaryFormat::Docx);
     let doc = engine.lint_binary(&input).unwrap().0;
     assert_eq!(doc.findings, []);
-    assert_eq!(doc.gate.reasons(), ["3 Unicode dash(es), limit 1"]);
+    assert_eq!(doc.gate.reasons(), reasons);
 }
 
 #[test]

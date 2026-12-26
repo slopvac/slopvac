@@ -73,8 +73,9 @@ impl PluginFixer {
     }
 
     /// The indexes of `findings` that this fixer takes: it lists the rule, nothing took the
-    /// finding yet, it has no built-in fix, and it has a span. A finding with no extent (a
-    /// metric finding) has nothing to authorize an edit, so it is never sent.
+    /// finding yet, it has no built-in fix, it has a span, and it is not a measurement. A
+    /// metric finding's extent locates the sentence or paragraph it measured and marks no text
+    /// to replace, so it is never sent; nor is a finding with no extent.
     fn select(&self, findings: &[Finding], taken: &[bool]) -> Vec<usize> {
         findings
             .iter()
@@ -83,6 +84,7 @@ impl PluginFixer {
                 !taken[*at]
                     && f.fix().is_none()
                     && f.extent().is_some()
+                    && !f.is_measured()
                     && self.lists(f.rule_id().as_str())
             })
             .map(|(at, _)| at)

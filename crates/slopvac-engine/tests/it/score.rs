@@ -254,3 +254,76 @@ fn findings_are_counted_by_ai_signal() {
     assert_eq!(s.prose.warnings, 1);
     assert_eq!(s.prose.per_100_words.get(), 1.0);
 }
+
+/// The gated weight is what the warning budget compares per 100 words: a warning counts 0.5,
+/// so one warning in 100 words against a budget of 0.5 passes at the limit.
+#[test]
+fn the_gated_weight_is_the_count_the_warning_budget_compares() {
+    let budget = Thresholds::default().with_max_total_per_100_words(Some(0.5));
+    let at_limit = one_category(&[finding("a", Severity::Warning)], 100, None, &budget);
+    assert_eq!(at_limit.gated_weight, 0.5);
+    assert!(at_limit.gate.is_passed());
+    let over = one_category(
+        &[
+            finding("a", Severity::Warning),
+            finding("a", Severity::Error),
+        ],
+        100,
+        None,
+        &budget,
+    );
+    assert_eq!(over.gated_weight, 1.5);
+    assert!(!over.gate.is_passed());
+}
+
+/// A suggestion never counts against the budget, so a suggestion-only document has none.
+#[test]
+fn suggestions_add_no_gated_weight() {
+    let budget = Thresholds::default().with_max_total_per_100_words(Some(0.5));
+    let s = one_category(
+        &[
+            finding("a", Severity::Suggestion),
+            finding("a", Severity::Suggestion),
+        ],
+        100,
+        None,
+        &budget,
+    );
+    assert_eq!(s.gated_weight, 0.0);
+    assert!(s.gate.is_passed());
+}
+
+/// A finding in a zero-weight category gates nothing, so it adds no weight while another
+/// category has one.
+#[test]
+fn a_zero_weight_category_adds_no_gated_weight() {
+    let categories = BTreeMap::from([
+        (
+            CategoryName::new("a").unwrap(),
+            CategoryInfo {
+                weight: 1.0,
+                budget: None,
+            },
+        ),
+        (
+            CategoryName::new("z").unwrap(),
+            CategoryInfo {
+                weight: 0.0,
+                budget: None,
+            },
+        ),
+    ]);
+    let budget = Thresholds::default().with_max_total_per_100_words(Some(0.5));
+    let s = score_document(
+        &[
+            finding("a", Severity::Warning),
+            finding("z", Severity::Error),
+        ],
+        100,
+        &categories,
+        &budget,
+        &[],
+    );
+    assert_eq!(s.gated_weight, 0.5);
+    assert!(s.gate.is_passed());
+}

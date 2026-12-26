@@ -427,6 +427,10 @@ pub struct Finding {
     provenance: Option<RuleProvenance>,
     /// Segment of a container document that holds the match, if any.
     origin: Option<Origin>,
+    /// A metric rule's measurement of a sentence, paragraph or document. Its extent shows
+    /// where the measured unit sits; it marks no text that a fix may replace, so a plugin
+    /// fixer never receives it. Not part of the wire format: a finding read back has `false`.
+    measured: bool,
 }
 
 // Build a finding with `Finding::new` and the `with_*` methods, and read it through the
@@ -463,6 +467,7 @@ impl Finding {
     ///     fix: None,
     ///     provenance: None,
     ///     origin: None,
+    ///     measured: false,
     /// };
     /// ```
     #[must_use]
@@ -491,7 +496,22 @@ impl Finding {
             fix: None,
             provenance: None,
             origin: None,
+            measured: false,
         }
+    }
+
+    /// Mark the finding as a metric rule's measurement, whose extent locates the measured unit
+    /// and authorizes no edit.
+    #[must_use]
+    pub fn measured(mut self) -> Self {
+        self.measured = true;
+        self
+    }
+
+    /// Whether the finding is a metric rule's measurement (see [`Finding::measured`]).
+    #[must_use]
+    pub fn is_measured(&self) -> bool {
+        self.measured
     }
 
     /// Set the byte range and end position; `None` makes a whole-document finding.
@@ -1241,6 +1261,13 @@ pub struct Document {
     #[serde(skip)]
     #[schemars(skip)]
     pub warning_budget: Option<f64>,
+    /// The weighted count of the findings the warning budget gates, unrounded: 1 for each error
+    /// and 0.5 for each warning in a category with a non-zero weight. The gate compares this
+    /// count per 100 words with `warning_budget`, and the text format's budget line shows the
+    /// same ratio. Never serialized, so a report read back from JSON has 0.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub gated_weight: f64,
 }
 
 /// The `slopvac lint --format json` payload. Spec: docs/contract/lint-report.md. Keys starting

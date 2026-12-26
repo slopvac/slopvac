@@ -377,6 +377,18 @@ fn built_finding(with_extent: bool) -> Finding {
     .unwrap()
 }
 
+/// The genre `internal`, detected from a path glob.
+fn detected_genre() -> GenreResult {
+    GenreResult {
+        id: GenreRef::new("internal").unwrap(),
+        source: GenreSource::Detected,
+        reasons: vec![slopvac_model::GenreReason {
+            signal: KebabName::new("path-glob").unwrap(),
+            detail: String::new(),
+        }],
+    }
+}
+
 fn built_report(p: &Params) -> Report {
     let Params {
         count,
@@ -426,14 +438,7 @@ fn built_report(p: &Params) -> Report {
         documents: vec![Document {
             path: NonEmptyString::new("a.md").unwrap(),
             profile: NonEmptyString::new("strict").unwrap(),
-            genre: GenreResult {
-                id: GenreRef::new("internal").unwrap(),
-                source: GenreSource::Detected,
-                reasons: vec![slopvac_model::GenreReason {
-                    signal: KebabName::new("path-glob").unwrap(),
-                    detail: String::new(),
-                }],
-            },
+            genre: detected_genre(),
             contexts_seen: Contexts::new(vec![ContextTag::new("prose").unwrap()]).unwrap(),
             config_sources: vec![ConfigSource {
                 layer,
@@ -475,6 +480,7 @@ fn built_report(p: &Params) -> Report {
             prose: summary(density, count),
             plugin_scores: None,
             warning_budget: None,
+            gated_weight: 0.0,
         }],
         notices: vec![],
     }

@@ -58,6 +58,10 @@ pub struct Scoring {
     pub ai_register: AiRegister,
     /// Findings with no `ai_signal`.
     pub prose: AiRegisterSummary,
+    /// The weighted count of the findings that `max_total_per_100_words` gates, unrounded:
+    /// errors and warnings in a category with a non-zero weight. Per 100 words, it is the
+    /// density that the gate compares with the budget.
+    pub gated_weight: f64,
 }
 
 fn weight_of(severity: Severity) -> f64 {
@@ -436,5 +440,6 @@ pub fn score_document_counting(
             weak: ai_summary(findings, words, AiSignal::Weak),
         },
         prose: ai_summary(findings, words, AiSignal::None),
+        gated_weight: gating_weight(&gated),
     }
 }

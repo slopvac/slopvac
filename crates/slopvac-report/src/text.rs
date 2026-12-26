@@ -104,7 +104,8 @@ fn lead(out: &mut String, report: &Report) {
             words: counted(Noun::Word, s.words),
         }
     );
-    let budget = run_budget(report).and_then(|b| budget_percent(s.per_100_words, s.words, b));
+    let gated: f64 = report.documents.iter().map(|d| d.gated_weight).sum();
+    let budget = run_budget(report).and_then(|b| budget_percent(gated, s.words, b));
     let second = match budget {
         Some(percent) => Line::TextBudget { percent },
         None => Line::PrettyScore {
@@ -123,13 +124,17 @@ fn run_budget(report: &Report) -> Option<f64> {
     budgets.all(|b| b == Some(first)).then_some(first)
 }
 
-/// The density as a whole percent of `budget`, rounded to the nearest. None when the text is
-/// too short to measure a density or the budget is zero, so the line shows the score.
-fn budget_percent(density: Density, words: usize, budget: f64) -> Option<u64> {
+/// The gated density of `gated`, the weighted count the warning budget gates, over `words`, as
+/// a whole percent of `budget`, rounded to the nearest: the ratio the gate compares with the
+/// budget, unrounded until here. None when the text is too short to measure a density or the
+/// budget is zero, so the line shows the score.
+fn budget_percent(gated: f64, words: usize, budget: f64) -> Option<u64> {
     if !density_measured(words) || budget <= 0.0 {
         return None;
     }
-    let percent = (density.get() / budget * 100.0).round();
+    #[allow(clippy::cast_precision_loss, reason = "a word count far below 2^52")]
+    let density = gated / words as f64 * 100.0;
+    let percent = (density / budget * 100.0).round();
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
@@ -155,7 +160,7 @@ fn document(out: &mut String, doc: &Document, verbose: bool) {
     );
     let second = match doc
         .warning_budget
-        .and_then(|b| budget_percent(doc.per_100_words, doc.words, b))
+        .and_then(|b| budget_percent(doc.gated_weight, doc.words, b))
     {
         Some(percent) => Line::TextDocumentBudget {
             path: path.clone(),

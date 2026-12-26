@@ -197,3 +197,33 @@ fn a_finding_outside_the_changed_lines_is_not_sent() {
     assert_eq!(world.sent_findings("acme").len(), 1, "{sent:?}");
     assert_eq!(sent[0]["documents"][0]["findings"][0]["span"]["start"], 28);
 }
+
+/// > it has a span ...
+///
+/// A metric finding reports where the sentence it measured sits, but that span marks no text to
+/// replace: a fixer that lists the metric rule receives no request, and the file stays as it was.
+#[test]
+fn a_metric_finding_with_a_span_is_not_sent() {
+    const SENTENCE_LENGTH: &str = "core:prose-craft.sentence-length";
+    let world = acme(&[SENTENCE_LENGTH], "");
+    let long = format!(
+        "# T\n\nWe {} now.\n",
+        ["read the long text"; 12].join(" and ")
+    );
+    world.write("a.md", &long);
+    world.script(
+        "acme",
+        &serde_json::json!({ "fix": { "edits": [{ "find": "long", "with": "short", "occurrence": "all" }] } }),
+    );
+    let run = world.fix("a.md", &[]);
+    let metric: Vec<&serde_json::Value> = run.report()["documents"][0]["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["rule_id"] == SENTENCE_LENGTH)
+        .collect();
+    assert_eq!(metric.len(), 1, "{}", run.report());
+    assert_eq!(metric[0]["span"]["start"], 5, "{}", metric[0]);
+    assert_eq!(world.fix_requests("acme"), Vec::<serde_json::Value>::new());
+    assert_eq!(world.text("a.md"), long);
+}

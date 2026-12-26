@@ -1831,6 +1831,7 @@ impl Engine {
             prose: scoring.prose,
             plugin_scores: None,
             warning_budget: self.settings.thresholds.max_total_per_100_words,
+            gated_weight: scoring.gated_weight,
         }
     }
 }
@@ -2636,6 +2637,7 @@ impl Run<'_> {
                     )
                     .with_extent(extent)
                     .with_matched_text(matched)
+                    .measured()
                     .with_provenance(Some(RuleProvenance {
                         pack: set.pack().clone(),
                         version: None,
