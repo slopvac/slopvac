@@ -12,14 +12,14 @@
 
 [[residue]]
 line = "strict/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "f704b05b4915b58db6742cba1ce93813281be954fd5a0f7d6e66e46ca95324d4"
+fingerprint = "849e40a11eb3ed34b6f7bcbe1e0e238be1c31da6a1a50619831c9996c9de1c4a"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47). lead ruling 2026-12-26 (8l4.24.54: metric findings report the span of their sentence or paragraph unit; 8l4.24.56: text output order; no rule or count change)"
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/rule-examples-prose-inflation: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'total_findings']; missing [('core:ste-words.noun-used-as-verb', 11, 14)], extra []"
-fingerprint = "3b77d617acf4ec9f372341c9eae3254f4e64f8f706694f613cd6193b4a708105"
+fingerprint = "2458f99c9df9920653a6163fd4996c4083a99f56b6df7e4c773b3f3131b2ad6f"
 class = "vale"
 reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 for noun-used-as-verb; the native 3.x matcher does not."
 modes = ["parity", "preserve"]
@@ -40,14 +40,14 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "normal/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "9f0c1c78b68e41ea1ffe56e8b64e8b070b6b277f8c66fa393922cb773076ba07"
+fingerprint = "4eb0f3ead32f10f1d31a804dbcada41c831b1cad5fddf8b453517605d0d26e13"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47). lead ruling 2026-12-26 (8l4.24.54: metric findings report the span of their sentence or paragraph unit; 8l4.24.56: text output order; no rule or count change)"
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "normal/rule-examples-prose-inflation: differs in ['categories', 'findings', 'gate', 'per_100_words', 'prose', 'total_findings', 'warnings']; missing [('core:ste-words.noun-used-as-verb', 11, 14)], extra []"
-fingerprint = "e37c494f22211f903144c52aa475698baa6af282d458dc9b54e80b1476018129"
+fingerprint = "96fe8e662555c857af43d084a8f8a5ad0f817273465bd6f4a8b481163bf4217a"
 class = "vale"
 reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 for noun-used-as-verb; the native 3.x matcher does not."
 modes = ["parity", "preserve"]
@@ -82,7 +82,7 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "319ca5eef66de8fa6c45f808d4138c9228de43fc3582a8797409c18e6dc6fd2b"
+fingerprint = "97ae0a426c29420b22d39a234e746fe1f95b1936d34f55e9480447178d1c9b42"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
 modes = ["policy"]
@@ -96,7 +96,7 @@ modes = ["policy"]
 
 [[residue]]
 line = "normal/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "b0661c623859ed55781e3a860d44d8fc38e5ec270a8fb8cc2516c2dd07d37cfc"
+fingerprint = "19c1a7496ffe4de5e82b80eb0187b3e90ae5f068fc4553b1ebc1d748d5ff6ca6"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
 modes = ["policy"]
@@ -110,7 +110,7 @@ modes = ["policy"]
 
 [[residue]]
 line = "relaxed/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "f52b04ddf4e7ac44358c6c33ea141bc57bcc36caba294e04e8aae66a199810f0"
+fingerprint = "83e7ae0843eda8497b592b1f9ade47b4570987d460ab0cd4f615812de2cd263c"
 class = "vale"
 reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
 modes = ["policy"]
@@ -124,56 +124,56 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "23bf9c443ff732083619d6668f6ae845391afac6eb96041baffdf2c190f1ebde"
+fingerprint = "443546a04c4bd41f5ed6710806342c9c4d942ed861465d6dac6b9479952ff457"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). lead ruling 2026-12-26 (8l4.24.54: metric findings report the span of their sentence or paragraph unit; 8l4.24.56: text output order; no rule or count change)"
 modes = ["policy"]
 
 [[residue]]
 line = "strict/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "63995e5bbbc43955a8c640f4da13a2c4ff2d23dcab84a44f88b549c9f1b25334"
+fingerprint = "ac74d002aa466e8eaad3099d3549c484fda210af3fcbf320481ebcc182b743b1"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "normal/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "96392f9c4ece4d79d45bdbcdbcf5929d7727d54cb46c338356a1327176381346"
+fingerprint = "9872d8abc2975c3b0295f12d331e2ffc3aab4935086318ff6c2560ae6ece49e3"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). lead ruling 2026-12-26 (8l4.24.54: metric findings report the span of their sentence or paragraph unit; 8l4.24.56: text output order; no rule or count change)"
 modes = ["policy"]
 
 [[residue]]
 line = "normal/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "1c5df413550951532f6f771500de59045e73527d085e233ad4efe503d9010bff"
+fingerprint = "985394b7484df4bc53e80f76ff261957451a63a6e17f801fd464c4ad32c2e3f0"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "relaxed/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44)]"
-fingerprint = "b35e4b7a757c1f57210f808aae2d93d5b1ec51676fa2b373f6243333e630b676"
+fingerprint = "8b112d3526cddd4417ebe7cc743d512b21671732a6eea9818bf7a40cda0965bc"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). lead ruling 2026-12-26 (8l4.24.54: metric findings report the span of their sentence or paragraph unit; 8l4.24.56: text output order; no rule or count change)"
 modes = ["policy"]
 
 [[residue]]
 line = "relaxed/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73)]"
-fingerprint = "ebecba17ca9f191c46dfb587bb1706e93ebdad75cb3e571cefd6d1a65a25dd04"
+fingerprint = "65303c5472a139c94389f328d6ac981eb4b8fbaccc1ee58c30fc1a7f408122ff"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
 modes = ["policy"]
 
 [[residue]]
 line = "strict/stacklok-before: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "b5d88704cd957e5d4f3a22917cb0a7c2daffb3ff34312e7190f1d20c265b314d"
+fingerprint = "8966582266c7a9fa1459628b0bdb3229abedd6035257408335d01ae40c14b62a"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. lead ruling 2026-12-26 (8l4.24.54: metric findings report the span of their sentence or paragraph unit; 8l4.24.56: text output order; no rule or count change)"
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/stacklok-after: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "855487912bd126452661eab00f8bbe9e9c297398f8d733e3a517792f22db1363"
+fingerprint = "861fb4798333d2170b215915370b975c9ac0d3a3700bb70aef2f21ba8576eff5"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. lead ruling 2026-12-26 (8l4.24.54: metric findings report the span of their sentence or paragraph unit; 8l4.24.56: text output order; no rule or count change)"
 modes = ["parity", "preserve"]
@@ -187,14 +187,14 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "normal/stacklok-before: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "61933ef7d585f9804c0b0411973b1667c2a7a499bf3d739b0ac6abc6205b437c"
+fingerprint = "2e7ff219de0bddc6c8d5577476338ab65252977c96ca28263ad1fe3f3cdf4160"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. lead ruling 2026-12-26 (8l4.24.54: metric findings report the span of their sentence or paragraph unit; 8l4.24.56: text output order; no rule or count change)"
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "normal/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "1d95a82066594efeb0070d69feeb8af0f600b3fb977dff1b212eed7dd261eebb"
+fingerprint = "9d977d20f0cebc192d404885aabf8bb8ec5984c012ec84c5612581e6de763ac9"
 class = ["vale", "block-position"]
 reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. lead ruling 2026-12-26 (8l4.24.54: metric findings report the span of their sentence or paragraph unit; 8l4.24.56: text output order; no rule or count change)"
 modes = ["parity", "preserve"]
