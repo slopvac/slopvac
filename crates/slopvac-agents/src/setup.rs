@@ -248,7 +248,7 @@ fn usage(message: impl Into<String>) -> AgentsError {
     AgentsError::usage(message)
 }
 
-pub(crate) struct Plan {
+struct Plan {
     project: Project,
     harness: Harness,
     steering: PathBuf,
@@ -259,28 +259,9 @@ pub(crate) struct Plan {
     agent_text: Option<String>,
     /// The reviewer agent is wanted but its model is unset.
     reviewer_model_unset: bool,
-    /// The name to report for a destination given as the path it resolved to, `(resolved,
-    /// named)`; empty when every destination is given as named.
-    names: Vec<(PathBuf, PathBuf)>,
 }
 
-impl Plan {
-    /// This plan with `names` to report for its resolved destinations.
-    pub(crate) fn named(mut self, names: Vec<(PathBuf, PathBuf)>) -> Self {
-        self.names = names;
-        self
-    }
-
-    /// The name to report for destination `path`.
-    fn name_of<'a>(&'a self, path: &'a Path) -> &'a Path {
-        self.names
-            .iter()
-            .find(|(resolved, _)| resolved == path)
-            .map_or(path, |(_, named)| named.as_path())
-    }
-}
-
-pub(crate) type Paths = (PathBuf, Option<PathBuf>, Option<PathBuf>);
+type Paths = (PathBuf, Option<PathBuf>, Option<PathBuf>);
 
 fn paths(h: &Harness, project: &Project) -> Result<Paths, AgentsError> {
     Ok((h.steering_path(project)?, h.skill_path()?, h.agent_path()?))
@@ -336,16 +317,19 @@ fn list(project: &Project) -> Result<Outcome, AgentsError> {
 }
 
 fn plan(opts: &Options) -> Result<Plan, AgentsError> {
-    let harness = checked(opts)?;
-    let project = Project::open(&opts.root)?;
-    let paths = paths(&harness, &project)?;
-    Ok(plan_at(opts, harness, project, paths))
-}
-
-/// The harness `opts` names, after every option check that needs no file.
-pub(crate) fn checked(opts: &Options) -> Result<Harness, AgentsError> {
-    let harness = chosen(opts)?;
-    let name = harness.name;
+    let name = opts
+        .harness
+        .as_deref()
+        .ok_or_else(|| usage(AgentsPhrase::HarnessRequired.as_static()))?;
+    let harness = harness::find(name).ok_or_else(|| {
+        usage(
+            AgentsText::HarnessUnknown {
+                name: quoted(name),
+                choices: harness::names().join(", "),
+            }
+            .to_string(),
+        )
+    })?;
     if opts.check && opts.remove {
         return Err(usage(AgentsPhrase::CheckRemove.as_static()));
     }
@@ -372,18 +356,14 @@ pub(crate) fn checked(opts: &Options) -> Result<Harness, AgentsError> {
             })?;
         }
     }
-    Ok(harness)
-}
-
-/// The plan of `harness` (checked by [`checked`]) for `opts`, writing to `paths` in `project`.
-pub(crate) fn plan_at(opts: &Options, harness: Harness, project: Project, paths: Paths) -> Plan {
     // `inherit` leaves the choice to the harness, which is the same as no model.
     let model = opts
         .reviewer_model
         .as_deref()
         .filter(|m| *m != content::INHERIT);
-    let (steering, skill, agent) = paths;
-    Plan {
+    let project = Project::open(&opts.root)?;
+    let (steering, skill, agent) = paths(&harness, &project)?;
+    Ok(Plan {
         project,
         steering,
         skill,
@@ -396,24 +376,6 @@ pub(crate) fn plan_at(opts: &Options, harness: Harness, project: Project, paths:
             .map(|fmt| content::reviewer_agent(fmt, model)),
         reviewer_model_unset: opts.agent && model.is_none(),
         harness,
-        names: Vec::new(),
-    }
-}
-
-/// The harness `opts` names, or the usage error for a missing or unknown one.
-fn chosen(opts: &Options) -> Result<Harness, AgentsError> {
-    let name = opts
-        .harness
-        .as_deref()
-        .ok_or_else(|| usage(AgentsPhrase::HarnessRequired.as_static()))?;
-    harness::find(name).ok_or_else(|| {
-        usage(
-            AgentsText::HarnessUnknown {
-                name: quoted(name),
-                choices: harness::names().join(", "),
-            }
-            .to_string(),
-        )
     })
 }
 
@@ -660,22 +622,14 @@ fn removal_row(project: &Project, path: &Path, changed: bool) -> (String, Builti
 
 /// Whether `install` removes managed files that this run did not ask for.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Unrequested {
+enum Unrequested {
     /// `setup` semantics: no skill or reviewer text means delete the managed file.
     Remove,
     /// `init` semantics: leave such files alone.
     Keep,
 }
 
-/// The managed files `install` writes besides the steering file.
-pub(crate) type Writes<'a> = (Option<&'a PathBuf>, Option<&'a PathBuf>);
-
-/// Check every target of `install` without writing, and return the skill and agent paths it
-/// writes. A refusal here leaves every file unchanged.
-pub(crate) fn preflight_install(
-    p: &Plan,
-    unrequested: Unrequested,
-) -> Result<Writes<'_>, AgentsError> {
+fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
     let project = &p.project;
     // An unrequested skill goes only when no other harness that shares it still uses it.
     let (skill, retained) = skill_split(p, unrequested)?;
@@ -683,6 +637,8 @@ pub(crate) fn preflight_install(
         .agent
         .as_ref()
         .filter(|_| p.agent_text.is_some() || unrequested == Unrequested::Remove);
+    // Check every target before writing any, so a refusal leaves every file unchanged. A write that
+    // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
     let mut all = vec![p.steering.as_path()];
     all.extend(skill.into_iter().chain(agent).map(PathBuf::as_path));
     distinct_destinations(project, &all)?;
@@ -693,14 +649,6 @@ pub(crate) fn preflight_install(
     for path in skill.into_iter().chain(agent) {
         managed::preflight(project, path)?;
     }
-    Ok((skill, agent))
-}
-
-pub(crate) fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, AgentsError> {
-    let project = &p.project;
-    // Check every target before writing any, so a refusal leaves every file unchanged. A write that
-    // fails after an earlier one succeeded, and a change by another writer, are not rolled back.
-    let (skill, agent) = preflight_install(p, unrequested)?;
     let preamble = if p.harness.name == "kiro" && !project.exists(&p.steering)? {
         "---\ninclusion: always\n---"
     } else {
@@ -713,9 +661,8 @@ pub(crate) fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, Age
                     expected: Option<&str>,
                     run: &dyn Fn() -> Result<bool, AgentsError>| match run() {
         Ok(changed) => {
-            let named = p.name_of(path);
             if changed {
-                changed_files.push(named.display().to_string());
+                changed_files.push(path.display().to_string());
             }
             // A managed file with no expected text is deleted, not written.
             let deleting = path != p.steering && expected.is_none();
@@ -724,14 +671,14 @@ pub(crate) fn install(p: &Plan, unrequested: Unrequested) -> Result<Outcome, Age
             } else {
                 Verb::Updated
             };
-            lines.push(status(project, verb, changed, named));
+            lines.push(status(project, verb, changed, path));
             files.push(BuiltinFile {
                 action: if deleting {
                     FileAction::Remove
                 } else {
                     file_action(p, path)
                 },
-                path: project.display(named),
+                path: project.display(path),
                 state: match (changed, deleting) {
                     (false, _) => FileState::Unchanged,
                     (true, true) => FileState::Removed,
@@ -816,8 +763,7 @@ pub fn execute(opts: &Options) -> Result<Outcome, AgentsError> {
 /// deletes an unrequested reviewer file, and an unrequested skill unless another harness
 /// that shares it still keeps a steering block (the skill then stays, and a layout where
 /// that skill is the steering file or another target is refused before any write).
-/// `slopvac init` installs the same way, through [`crate::init_plan::install`], so a re-run
-/// never removes files.
+/// `slopvac init` uses this form so a re-run never removes files.
 ///
 /// # Errors
 /// As [`execute`]; also a usage error when `list`, `remove` or `check` is set.

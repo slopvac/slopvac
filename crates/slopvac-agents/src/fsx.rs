@@ -138,12 +138,6 @@ pub(crate) fn retained_path_identity(root: &Path, rel: &Path) -> std::io::Result
     }
 }
 
-/// Whether `e` failed because a component of the path is a regular file, so the path names
-/// no file and holds no link after that component.
-pub(crate) fn under_a_file(e: &AgentsError) -> bool {
-    matches!(e, AgentsError::Io { source, .. } if source.kind() == ErrorKind::NotADirectory)
-}
-
 impl Project {
     /// Open the project root.
     pub fn open(root: &Path) -> Result<Self, AgentsError> {
@@ -186,96 +180,6 @@ impl Project {
     /// can do that can write `.git` directly, so for a same-user CLI the check is a
     /// guard against mistakes, not a sandbox.
     pub(crate) fn resolve(&self, rel: &Path) -> Result<PathBuf, AgentsError> {
-        let done = self.walk(rel, &mut |_| Ok(()))?;
-        if done.extension().and_then(|e| e.to_str()) != Some("md") {
-            return Err(AgentsError::UnsafeTarget(rel.display().to_string()));
-        }
-        Ok(done)
-    }
-
-    /// The first symlink on the way to `rel`, the destination included, whose target is
-    /// missing (or lies under a file that is no directory), as a path in the project with no
-    /// link before it. A link out of the project, absolute or climbing, is followed outside
-    /// the project as setup's retained lookup follows it, and counts when its missing target
-    /// lies in the project, where one of init's writes can create it. `None` when every link
-    /// on the way names a file or directory, and when the walk stops at a link that loops or
-    /// leaves the project to a missing file there: those are not dangling, and the write
-    /// checks refuse them where they matter.
-    ///
-    /// # Errors
-    /// An I/O failure while reading a component or a link.
-    pub(crate) fn dangling_link(&self, rel: &Path) -> Result<Option<PathBuf>, AgentsError> {
-        let mut found = None;
-        let walked = self.walk(rel, &mut |link| {
-            let missing = match self.dir.metadata(link) {
-                Ok(_) => false,
-                Err(e) => {
-                    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
-                        || self.dangles_into_project(link)
-                }
-            };
-            if missing && found.is_none() {
-                found = Some(link.to_owned());
-            }
-            Ok(())
-        });
-        match walked {
-            Ok(_) | Err(AgentsError::UnsafeTarget(_)) => Ok(found),
-            Err(e) if under_a_file(&e) => Ok(found),
-            Err(e) => Err(e),
-        }
-    }
-
-    /// Whether the symlink `link` (a path with no link before it), followed outside the
-    /// project's confinement, ends at a missing file whose nearest existing ancestor lies in
-    /// the project. Only a lookup that cap-std refuses gets here: a link that leaves the
-    /// project, absolute or climbing. A target under a regular file, a loop, and any other
-    /// failure count as no such file, since no write of init can create it.
-    fn dangles_into_project(&self, link: &Path) -> bool {
-        let Ok(root) = std::fs::canonicalize(&self.root) else {
-            return false;
-        };
-        let mut at = self.root.join(link);
-        for _ in 0..=MAX_LINKS {
-            match std::fs::symlink_metadata(&at) {
-                Err(e) if e.kind() == ErrorKind::NotFound => {
-                    return at
-                        .ancestors()
-                        .skip(1)
-                        .find_map(|a| std::fs::canonicalize(a).ok())
-                        .is_some_and(|a| a.starts_with(&root));
-                }
-                Ok(m) if m.file_type().is_symlink() => {
-                    let Ok(to) = std::fs::read_link(&at) else {
-                        return false;
-                    };
-                    at = at.parent().map_or_else(|| to.clone(), |dir| dir.join(&to));
-                }
-                // An existing file or directory, a target under a regular file, or a failure.
-                _ => return false,
-            }
-        }
-        false
-    }
-
-    /// Whether `candidate`, a path with no link before its last component, is a symlink.
-    fn is_link(&self, candidate: &Path) -> Result<bool, AgentsError> {
-        match self.dir.symlink_metadata(candidate) {
-            Ok(m) => Ok(m.file_type().is_symlink()),
-            Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
-            Err(e) => Err(Self::map(candidate, e)),
-        }
-    }
-
-    /// Follow every symlink in `rel` to a plain path in the project, calling `on_link` with
-    /// each link (as a path with no link before it) before it is followed. A `.git`
-    /// component, a climb above the root, an absolute link and a chain of more than
-    /// `MAX_LINKS` links fail with `UnsafeTarget`.
-    fn walk(
-        &self,
-        rel: &Path,
-        on_link: &mut dyn FnMut(&Path) -> Result<(), AgentsError>,
-    ) -> Result<PathBuf, AgentsError> {
         let bad = || AgentsError::UnsafeTarget(rel.display().to_string());
         let mut pending: VecDeque<Step> = steps(rel).ok_or_else(bad)?;
         let mut done = PathBuf::new();
@@ -294,7 +198,12 @@ impl Project {
                 return Err(bad());
             }
             let candidate = done.join(&name);
-            if !self.is_link(&candidate)? {
+            let is_link = match self.dir.symlink_metadata(&candidate) {
+                Ok(m) => m.file_type().is_symlink(),
+                Err(e) if e.kind() == ErrorKind::NotFound => false,
+                Err(e) => return Err(Self::map(&candidate, e)),
+            };
+            if !is_link {
                 done = candidate;
                 continue;
             }
@@ -302,7 +211,6 @@ impl Project {
             if hops > MAX_LINKS {
                 return Err(bad());
             }
-            on_link(&candidate)?;
             let link = self
                 .dir
                 .read_link_contents(&candidate)
@@ -310,6 +218,9 @@ impl Project {
             for step in steps(&link).ok_or_else(bad)?.into_iter().rev() {
                 pending.push_front(step);
             }
+        }
+        if done.extension().and_then(|e| e.to_str()) != Some("md") {
+            return Err(bad());
         }
         Ok(done)
     }

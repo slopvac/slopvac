@@ -44,24 +44,14 @@ impl Harness {
     /// The steering file, relative to the project. Codex prefers a non-empty
     /// `AGENTS.override.md`.
     pub fn steering_path(&self, project: &Project) -> Result<PathBuf, AgentsError> {
-        let over = override_path()?;
-        let chosen = self.reads_override()
-            && project
+        if self.name == "codex" {
+            let over = target("AGENTS.override.md")?;
+            if project
                 .read(&over)?
-                .is_some_and(|b| !b.trim_ascii().is_empty());
-        self.steering_given(chosen)
-    }
-
-    /// Whether the steering file depends on `AGENTS.override.md` (Codex).
-    pub(crate) fn reads_override(&self) -> bool {
-        self.name == "codex"
-    }
-
-    /// The steering file when `override_nonempty` says whether `AGENTS.override.md` holds
-    /// text, so a planner can choose it for a tree that does not exist yet.
-    pub(crate) fn steering_given(&self, override_nonempty: bool) -> Result<PathBuf, AgentsError> {
-        if self.reads_override() && override_nonempty {
-            return override_path();
+                .is_some_and(|b| !b.trim_ascii().is_empty())
+            {
+                return Ok(over);
+            }
         }
         target(self.steering)
     }
@@ -148,11 +138,6 @@ pub fn is_alias(name: &str) -> bool {
 #[must_use]
 pub fn find(name: &str) -> Option<Harness> {
     HARNESSES.iter().copied().find(|h| h.name == name)
-}
-
-/// The file Codex prefers as its steering file when it holds text.
-pub(crate) fn override_path() -> Result<PathBuf, AgentsError> {
-    target("AGENTS.override.md")
 }
 
 /// The harness names, in order.

@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::ArgMatches;
-use slopvac_agents::{harness, init_plan, setup};
+use slopvac_agents::{harness, setup};
 
 use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
@@ -117,92 +117,9 @@ fn publish_with(
     }
     match temp.persist_noclobber(path) {
         Ok(_) => Ok(Published::Wrote),
-        // A directory that appeared since the check is no config to keep.
-        Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists && path.is_dir() => {
-            Err(std::io::ErrorKind::IsADirectory.into())
-        }
         Err(e) if e.error.kind() == std::io::ErrorKind::AlreadyExists => Ok(Published::Kept),
         Err(e) => Err(e.error),
     }
-}
-
-/// Plan every harness of `harnesses` next to the config (`config`, spelled `path` by the
-/// user) and check the config with every file the harnesses write as one set, resolved
-/// through links, before the config or any steering file is written. A refusal that the tree
-/// or the layout of those files predicts leaves nothing behind and is a usage error when the
-/// layout is at fault. A project directory that does not exist yet holds nothing to refuse,
-/// and publishing creates it. What another writer changes after these checks can still fail
-/// a later write; the config and the files written before that failure stay, and nothing is
-/// rolled back.
-fn planned(
-    path: &Path,
-    config: &Path,
-    force: bool,
-    harnesses: &[setup::Options],
-) -> Result<init_plan::InitPlan, CliError> {
-    let project = config.parent().unwrap_or_else(|| Path::new("."));
-    let name = config.file_name().map_or_else(PathBuf::new, PathBuf::from);
-    let config = init_plan::Config {
-        name: &name,
-        written: force || !config.exists(),
-    };
-    // Spelled next to the config as the user named it, without resolving a link on the way:
-    // the plan already did, and a dangling link has no physical path to show.
-    let beside = |rel: &Path| {
-        let rel = slopvac_sanitize::line(&rel.display().to_string());
-        match path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            Some(parent) => format!("{}/{rel}", shown(parent)),
-            None => rel,
-        }
-    };
-    let shown_rel = |d: &init_plan::Destination| {
-        if d.role == init_plan::Role::Config {
-            return shown(path);
-        }
-        beside(&d.path)
-    };
-    let error = match init_plan::plan(project, config, harnesses) {
-        Ok(plan) => return Ok(plan),
-        Err(init_plan::PlanError::Setup(err)) => {
-            return Err(crate::owners::agents_error(&err, project));
-        }
-        Err(init_plan::PlanError::Same { first, second }) => {
-            match (first.harness, second.harness) {
-                (None, Some(harness)) | (Some(harness), None) => InitText::ConfigIsHarnessFile {
-                    path: shown(path),
-                    harness: harness.to_owned(),
-                },
-                (first_harness, second_harness) => InitText::RoleConflict {
-                    path: shown_rel(&first),
-                    harness: first_harness.unwrap_or_default().to_owned(),
-                    role: role_word(first.role),
-                    other: shown_rel(&second),
-                    other_harness: second_harness.unwrap_or_default().to_owned(),
-                    other_role: role_word(second.role),
-                },
-            }
-        }
-        Err(init_plan::PlanError::Dangling { link, path }) => InitText::DanglingLink {
-            link: beside(&link),
-            path: beside(&path),
-        },
-        Err(init_plan::PlanError::Under { file, inside }) => InitText::LayoutConflict {
-            path: shown_rel(&file),
-            harness: inside.harness.unwrap_or_default().to_owned(),
-            target: shown_rel(&inside),
-        },
-    };
-    Err(CliError::new("usage", text(&error)))
-}
-
-/// How a refusal names what a harness file is for.
-fn role_word(role: init_plan::Role) -> String {
-    text(&match role {
-        init_plan::Role::Config => InitText::RoleConfig,
-        init_plan::Role::Steering => InitText::RoleSteering,
-        init_plan::Role::Skill => InitText::RoleSkill,
-        init_plan::Role::Agent => InitText::RoleAgent,
-    })
 }
 
 /// Write one output line.
@@ -215,20 +132,6 @@ fn say(out: &mut dyn Write, line: &str) -> Result<(), CliError> {
             }),
         )
     })
-}
-
-/// The requested harnesses without repeats, or the default one when none is named.
-fn chosen_harnesses(requested: Vec<String>) -> Vec<String> {
-    let mut chosen: Vec<String> = Vec::new();
-    for h in requested {
-        if !chosen.contains(&h) {
-            chosen.push(h);
-        }
-    }
-    if chosen.is_empty() {
-        chosen.push(DEFAULT_HARNESS.to_owned());
-    }
-    chosen
 }
 
 fn io_error(path: &Path, err: &std::io::Error) -> CliError {
@@ -280,35 +183,16 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             text(&InitText::DirectoryPath { path: shown(&path) }),
         ));
     }
+    match publish(&target.path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {
+        Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
+        Published::Kept => say(out, &text(&InitText::Kept { path: shown(&path) }))?,
+    }
     // The resolved path, not the spelling: `missing/../slopvac.toml` writes to the working
     // directory, but its parent as spelled does not exist.
     let project = target
         .path
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-    let chosen = chosen_harnesses(harnesses);
-    let options = |name: &str| setup::Options {
-        harness: Some(name.to_owned()),
-        list: false,
-        remove: false,
-        check: false,
-        root: project.clone(),
-        block: slopvac_agents::content::BlockKind::Standard,
-        no_skill: no_skills,
-        agent: false,
-        reviewer_model: None,
-    };
-    let force = m.get_flag("force");
-    let plan = if skip_agents {
-        None
-    } else {
-        let requested: Vec<_> = chosen.iter().map(|name| options(name)).collect();
-        Some(planned(&path, &target.path, force, &requested)?)
-    };
-    match publish(&target.path, TEMPLATE, force).map_err(|e| io_error(&path, &e))? {
-        Published::Wrote => say(out, &text(&InitText::Wrote { path: shown(&path) }))?,
-        Published::Kept => say(out, &text(&InitText::Kept { path: shown(&path) }))?,
-    }
     let detection = slopvac_styles::detect_house_styles(&project);
     for found in &detection.suggestions {
         say(
@@ -325,7 +209,16 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
         let notice = slopvac_report::render_notice(&skipped.notice(&label));
         say(out, &notice)?;
     }
-    if let Some(plan) = &plan {
+    if !skip_agents {
+        let mut chosen: Vec<String> = Vec::new();
+        for h in harnesses {
+            if !chosen.contains(&h) {
+                chosen.push(h);
+            }
+        }
+        if chosen.is_empty() {
+            chosen.push(DEFAULT_HARNESS.to_owned());
+        }
         say(
             out,
             &text(&InitText::Harnesses {
@@ -333,10 +226,19 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
             }),
         )?;
         let root = project.clone();
-        // The checked plan, not a new lookup: publishing the config must not change a target.
-        for harness in &plan.harnesses {
-            let outcome = init_plan::install(harness)
-                .map_err(|err| crate::owners::agents_error(&err, &root))?;
+        for name in chosen {
+            let outcome = setup::install_keeping_unrequested(&setup::Options {
+                harness: Some(name),
+                list: false,
+                remove: false,
+                check: false,
+                root: root.clone(),
+                block: slopvac_agents::content::BlockKind::Standard,
+                no_skill: no_skills,
+                agent: false,
+                reviewer_model: None,
+            })
+            .map_err(|err| crate::owners::agents_error(&err, &root))?;
             for line in outcome.lines {
                 say(
                     out,
@@ -422,44 +324,5 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["slopvac.toml"]);
-    }
-
-    /// Every entry under `dir`, with `/` after a directory, so an empty directory or a
-    /// leftover temporary file shows.
-    fn entries(dir: &Path) -> Vec<String> {
-        let mut out: Vec<String> = std::fs::read_dir(dir)
-            .unwrap()
-            .map(|e| {
-                let e = e.unwrap();
-                let name = e.file_name().to_string_lossy().into_owned();
-                if e.file_type().unwrap().is_dir() {
-                    format!("{name}/")
-                } else {
-                    name
-                }
-            })
-            .collect();
-        out.sort();
-        out
-    }
-
-    #[test]
-    fn a_directory_that_appears_before_publishing_fails_and_leaves_no_temporary_file() {
-        for force in [false, true] {
-            let dir = tempfile::tempdir().unwrap();
-            let file = dir.path().join(".omp");
-            let racer = file.clone();
-            let err = publish_with(&file, "ours\n", force, &|| {
-                std::fs::create_dir(&racer).unwrap();
-            })
-            .unwrap_err();
-            assert_eq!(
-                err.kind(),
-                std::io::ErrorKind::IsADirectory,
-                "force={force}"
-            );
-            assert_eq!(entries(dir.path()), [".omp/"], "force={force}");
-            assert!(entries(&file).is_empty(), "force={force}");
-        }
     }
 }
