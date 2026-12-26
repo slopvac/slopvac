@@ -148,25 +148,23 @@ fn a_madr_document_is_a_decision_record_only_on_a_record_path() {
 /// Known misses, kept on purpose: a record outside `adr/`, `adrs/`, `decisions/` and
 /// `decision-records/` is not detected, whatever its file name or headings. Each row names
 /// the genre it gets instead; front matter or a `[[genres]]` block picks the record genre.
-#[test]
-fn a_record_outside_the_record_paths_is_a_known_miss() {
-    let status = "# T\n\n## Status\n\nAccepted.\n\n## Decision Outcome\n\nChosen.\n";
-    for (path, src) in [
-        ("docs/ADR-0003.MD", status),
-        ("docs/adr-0003.md", status),
-        ("0001_x.md", MADR),
-        ("2020-10-10-use-x.md", MADR),
-        ("docs/adr-notes/use-x.md", MADR),
-    ] {
-        let r = resolve(path, src);
-        assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
-        assert!(
-            (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
-            "{path}: {:?}",
-            r.scores
-        );
-    }
+#[rstest::rstest]
+#[case::upper_case_adr_file("docs/ADR-0003.MD", STATUS_DECISION)]
+#[case::lower_case_adr_file("docs/adr-0003.md", STATUS_DECISION)]
+#[case::underscore_numbered_file("0001_x.md", MADR)]
+#[case::dated_file("2020-10-10-use-x.md", MADR)]
+#[case::adr_prefixed_directory("docs/adr-notes/use-x.md", MADR)]
+fn a_record_outside_the_record_paths_is_a_known_miss(#[case] path: &str, #[case] src: &str) {
+    let r = resolve(path, src);
+    assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
+    assert!(
+        (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
+        "{path}: {:?}",
+        r.scores
+    );
 }
+
+const STATUS_DECISION: &str = "# T\n\n## Status\n\nAccepted.\n\n## Decision Outcome\n\nChosen.\n";
 
 /// Numbered non-records with MADR headings keep their own genre: the release note stays a
 /// change communication, which keeps `internal-refs`, and none of them becomes a record.
@@ -182,25 +180,27 @@ fn a_numbered_non_record_with_madr_headings_keeps_its_genre() {
         r.scores
     );
     assert!((score(&r, "decision-record") - 1.5).abs() < f64::EPSILON);
-    for (path, headings) in [
-        ("pr/0007-drop-v1.md", ["Summary", "Decision Outcome"]),
-        ("rfcs/0021-switch.md", ["Motivation", "Decision Drivers"]),
-        (
-            "docs/design/0081-cache.md",
-            ["Quick Start", "Decision Outcome"],
-        ),
-        ("postmortems/20261225-db.md", ["Impact", "Decision Drivers"]),
-    ] {
-        let src: String = std::iter::once("# T\n\n".to_string())
-            .chain(headings.iter().map(|h| format!("## {h}\n\nA.\n\n")))
-            .collect();
-        let r = resolve(path, &src);
-        assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
-        assert!(
-            (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
-            "{path}"
-        );
-    }
+}
+
+/// Numbered non-records with two MADR-style headings are no decision record either.
+#[rstest::rstest]
+#[case::pull_request("pr/0007-drop-v1.md", ["Summary", "Decision Outcome"])]
+#[case::rfc("rfcs/0021-switch.md", ["Motivation", "Decision Drivers"])]
+#[case::design_doc("docs/design/0081-cache.md", ["Quick Start", "Decision Outcome"])]
+#[case::postmortem("postmortems/20261225-db.md", ["Impact", "Decision Drivers"])]
+fn a_numbered_non_record_with_madr_headings_is_no_record(
+    #[case] path: &str,
+    #[case] headings: [&str; 2],
+) {
+    let src: String = std::iter::once("# T\n\n".to_string())
+        .chain(headings.iter().map(|h| format!("## {h}\n\nA.\n\n")))
+        .collect();
+    let r = resolve(path, &src);
+    assert_ne!(r.id, "decision-record", "{path}: {:?}", r.scores);
+    assert!(
+        (score(&r, "decision-record") - 1.5).abs() < f64::EPSILON,
+        "{path}"
+    );
 }
 
 /// A breaking-change PR write-up with every MADR heading but `Context and Problem Statement`
