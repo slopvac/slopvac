@@ -3259,13 +3259,12 @@ impl Run<'_> {
                 .filter_map(|e| e.detector.as_ref().map(slopvac_rules::Slug::as_str))
                 .collect()
         });
+        // The matched text is borrowed until the hit survives the filters, so a hit they drop
+        // copies nothing: an allowlisted paragraph beside many diagrams is not copied once each.
         let matched = hit
             .matched
-            .clone()
-            .unwrap_or_else(|| self.input.source[span.start()..span.end()].to_owned());
-        if hit.span.start > self.input.source.len() {
-            count_prose_finding_bytes(matched.len());
-        }
+            .as_deref()
+            .unwrap_or_else(|| &self.input.source[span.start()..span.end()]);
         if let Some(rule) = rule
             && rule.text_type != TextType::Any
             && !prose_at(&hit.span, nearby).is_some_and(|(prose, from)| {
@@ -3288,7 +3287,7 @@ impl Run<'_> {
                 .entry((id, prose.block.span.start()))
                 .or_insert_with(|| Allowlist::new(l, prose.projection.text()))
                 .holds(&(from..hit.span.end - prose.base)),
-            _ => allowlisted(l, &matched, &(0..matched.len())),
+            _ => allowlisted(l, matched, &(0..matched.len())),
         });
         if allowed || skips.get(&hit.rule).is_some_and(|skip| skip.hides(span)) {
             return Ok(None);
@@ -3315,8 +3314,11 @@ impl Run<'_> {
         let rule_id = hit.rule.clone();
         let message = rule.map_or_else(
             || hit.message.clone(),
-            |r| format_message(r.message.as_str(), &matched, ""),
+            |r| format_message(r.message.as_str(), matched, ""),
         );
+        if hit.span.start > self.input.source.len() {
+            count_prose_finding_bytes(matched.len());
+        }
         self.finding(Candidate {
             rule_id: &rule_id,
             pack: &pack,
@@ -3324,7 +3326,7 @@ impl Run<'_> {
             severity: active.severity,
             message,
             span,
-            matched_text: matched,
+            matched_text: matched.to_owned(),
             why: rule.and_then(|r| r.why.as_ref()),
             ai_signal: rule.map_or(AiSignal::None, |r| r.ai_signal),
             fix: None,

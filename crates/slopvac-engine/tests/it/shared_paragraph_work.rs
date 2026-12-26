@@ -219,23 +219,44 @@ fn a_paragraph_between_two_fences_with_different_labels_is_reported_once() {
     );
 }
 
+/// An engine whose one diagram rule, `core:diagram.r`, is the restatement check with
+/// `allowlisted` on its allowlist.
+fn restatement_only(allowlisted: &str) -> Engine {
+    let rule = common::rule(
+        "r",
+        &json!({"kind": "structure", "check": "diagram-prose-restates-labels"}),
+        &json!({"scope": "prose", "allowlist": [allowlisted]}),
+    );
+    Engine::new(
+        vec![ruleset(vec![category("diagram", &[rule])])],
+        settings(),
+    )
+    .unwrap()
+}
+
 /// The paragraph is reported once only by a finding that is reported: when the allowlist
 /// drops the first diagram's quote, the second diagram's different quote is still reported.
 #[test]
 fn an_allowlisted_first_quote_does_not_hide_the_second_diagrams_quote() {
-    let rule = common::rule(
-        "r",
-        &json!({"kind": "structure", "check": "diagram-prose-restates-labels"}),
-        &json!({"scope": "prose", "allowlist": [FIRST_QUOTE]}),
-    );
-    let listed = Engine::new(
-        vec![ruleset(vec![category("diagram", &[rule])])],
-        settings(),
-    )
-    .unwrap();
     assert_eq!(
-        restatements_between_two_fences(&listed, "core:diagram.r"),
+        restatements_between_two_fences(&restatement_only(FIRST_QUOTE), "core:diagram.r"),
         [SECOND_QUOTE]
+    );
+}
+
+/// A hit the allowlist drops builds no matched text: an allowlisted paragraph beside
+/// [`FENCES`] fences is not copied once for each fence it is checked against.
+#[test]
+fn an_allowlisted_paragraph_beside_many_fences_builds_no_finding_text() {
+    let source = document();
+    let built_before = prose_finding_bytes();
+    let findings = restatement_only(PARAGRAPH)
+        .lint(&Input::markdown("a.md", &source))
+        .unwrap()
+        .findings;
+    assert_eq!(
+        (findings.len(), prose_finding_bytes() - built_before),
+        (0, 0)
     );
 }
 
