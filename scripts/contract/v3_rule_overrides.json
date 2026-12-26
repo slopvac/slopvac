@@ -820,7 +820,7 @@
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a hedge wrapped around a vague quantifier, and `in some cases` unless a bracket that opens with `e.g.`, `such as`, `when` or `if` names the cases."
+        "value": "Flags a hedge wrapped around a vague quantifier, and `in some cases` unless a bracket that opens with `e.g.`, `i.e.`, `for example`, `for instance`, `such as`, `namely`, `when`, `where` or `if` names the cases."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
