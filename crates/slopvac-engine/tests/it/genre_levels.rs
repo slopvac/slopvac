@@ -398,7 +398,12 @@ fn history_levels(
                 "core:docs-discipline.history-internal-reference",
             ]
             .contains(&id)
-            .then(|| (id.trim_start_matches("core:docs-discipline.").to_owned(), f.severity()))
+            .then(|| {
+                (
+                    id.trim_start_matches("core:docs-discipline.").to_owned(),
+                    f.severity(),
+                )
+            })
         })
         .collect();
     (doc.genre.id.as_str().to_owned(), levels)
