@@ -78,7 +78,7 @@ def test_a_crate_manifest_change_selects_everything(manifest):
 # generated name), so each one runs every test, alone or beside a source change.
 OUTSIDE_SOURCES = [
     # The crate's own tests, fixtures, benches, examples, data and build script.
-    "crates/slopvac-agents/tests/review.rs",
+    "crates/slopvac-agents/tests/it/review.rs",
     "crates/slopvac-engine/tests/fixtures/x.json",
     "crates/slopvac-engine/benches/lint.rs",
     "crates/slopvac-engine/examples/tag_density.rs",
@@ -130,7 +130,7 @@ def test_every_path_outside_the_crate_sources_selects_everything(path):
 
 def test_a_schema_source_change_beside_the_contract_it_documents_selects_everything():
     # slopvac-agents' tests read docs/contract/lint-report.md and check its keys
-    # (crates/slopvac-agents/tests/review.rs), an edge cargo's graph does not show.
+    # (crates/slopvac-agents/tests/it/review.rs), an edge cargo's graph does not show.
     paths = ["crates/slopvac-schemas/src/lib.rs", "docs/contract/lint-report.md"]
     assert pick(paths) == ALL
 

@@ -77,7 +77,7 @@ Each heading names the crate or edge that a rule covers.
 
 #### slopvac-agents to slopvac-plugin-loader
 
-`slopvac-agents` depends on `slopvac-plugin-loader` for `Packs`, and `slopvac-plugin-loader` depends on `slopvac-config`, so the edges run agents, then packs, then config. `Guidance::load` builds `Packs::core()` to read the project's `slopvac.toml`. Tests that need real packs live in `slopvac-agents`, because `slopvac-config` cannot depend on the loader above it. Its `tests/pack_presets.rs` checks the layer stack against the embedded core plugin. `slopvac prime` builds `Packs::core()` once, so the guidance loader keeps no cache of it. Source: [`guidance.rs`](../crates/slopvac-agents/src/guidance.rs), [`pack_presets.rs`](../crates/slopvac-agents/tests/pack_presets.rs).
+`slopvac-agents` depends on `slopvac-plugin-loader` for `Packs`, and `slopvac-plugin-loader` depends on `slopvac-config`, so the edges run agents, then packs, then config. `Guidance::load` builds `Packs::core()` to read the project's `slopvac.toml`. Tests that need real packs live in `slopvac-agents`, because `slopvac-config` cannot depend on the loader above it. Its `tests/pack_presets.rs` checks the layer stack against the embedded core plugin. `slopvac prime` builds `Packs::core()` once, so the guidance loader keeps no cache of it. Source: [`guidance.rs`](../crates/slopvac-agents/src/guidance.rs), [`pack_presets.rs`](../crates/slopvac-agents/tests/it/pack_presets.rs).
 
 #### slopvac-lsp to slopvac-fs
 
@@ -370,7 +370,7 @@ The command preflight in the `slopvac` crate resolves the configuration once for
 - The messages that name the schema version take it from `SUPPORTED` as a named parameter.
 - The relative-path pattern (`REL_PATH_PATTERN`) has one reader, `validate_style`, and its property test and the published-pattern cases in `schema/patterns.rs` bind the two, including the line-feed gap in the published pattern.
 - `slopvac-schemas` has `slopvac-styles` as a dev-dependency, so `tests/style_agreement.rs` runs the style corpus through `validate_style`, `Style::parse` and the schema.
-- Source: [`wire.rs`](../crates/slopvac-config/src/wire.rs), [`schema_agreement.rs`](../crates/slopvac-config/tests/schema_agreement.rs), [`style_agreement.rs`](../crates/slopvac-schemas/tests/style_agreement.rs), [`level.rs`](../crates/slopvac-config/tests/level.rs).
+- Source: [`wire.rs`](../crates/slopvac-config/src/wire.rs), [`schema_agreement.rs`](../crates/slopvac-config/tests/it/schema_agreement.rs), [`style_agreement.rs`](../crates/slopvac-schemas/tests/style_agreement.rs), [`level.rs`](../crates/slopvac-config/tests/it/level.rs).
 
 #### slopvac and caseless
 
@@ -414,7 +414,7 @@ The command preflight in the `slopvac` crate resolves the configuration once for
 - `slopvac-schemas/tests/genre_agreement.rs` runs the conformance corpus through the reader and through the generated and committed schemas.
 - `slopvac-context` already depends on `slopvac-config` and `slopvac-model`, and the change makes `serde_json` (a workspace dependency, a dev-dependency before) a normal dependency, because `GenreSchemaError` types its conversion cause as `serde_json::Error`.
 - It adds no edge between crates.
-- Source: [`wire.rs`](../crates/slopvac-context/src/wire.rs), [`patterns.rs`](../crates/slopvac-context/src/schema/patterns.rs), [`shared_values.rs`](../crates/slopvac-context/tests/shared_values.rs), [`genre_yaml_forms.rs`](../crates/slopvac-context/tests/genre_yaml_forms.rs), [`genre_agreement.rs`](../crates/slopvac-schemas/tests/genre_agreement.rs).
+- Source: [`wire.rs`](../crates/slopvac-context/src/wire.rs), [`patterns.rs`](../crates/slopvac-context/src/schema/patterns.rs), [`shared_values.rs`](../crates/slopvac-context/tests/it/shared_values.rs), [`genre_yaml_forms.rs`](../crates/slopvac-context/tests/it/genre_yaml_forms.rs), [`genre_agreement.rs`](../crates/slopvac-schemas/tests/genre_agreement.rs).
 
 #### The plugins command group
 
@@ -562,7 +562,7 @@ The `slopvac-plugins` crate takes `slopvac-engine` and `zip` as dev-dependencies
 - The property is the bytes that any code on the path allocates, and a counter on one function would miss a new allocation elsewhere.
 - The test binary holds one test, so no sibling test changes the count.
 - These edges point downward or to external crates and add no cycle.
-- Sources: [`png.rs`](../crates/slopvac-diagrams/src/png.rs), [`drawio.rs`](../crates/slopvac-diagrams/src/drawio.rs), [`label_allocation.rs`](../crates/slopvac-diagrams/tests/label_allocation.rs).
+- Sources: [`png.rs`](../crates/slopvac-diagrams/src/png.rs), [`drawio.rs`](../crates/slopvac-diagrams/src/drawio.rs), [`label_allocation.rs`](../crates/slopvac-diagrams/tests/it/label_allocation.rs).
 
 #### slopvac-plugins and slopvac-plugin-loader self dev-dependency
 
@@ -578,7 +578,7 @@ The crates `slopvac-plugins` and `slopvac-plugin-loader` each list themselves as
 
 #### slopvac-migrate and slopvac-plugin-loader
 
-`slopvac-migrate` has `slopvac-plugin-loader` as a dev-dependency only. The test `tests/preserve_2x.rs`, contract test M1, loads the core plugin through `Packs::core` to resolve each file under every genre of that plugin, with its real genre chains. The crate `slopvac-plugin-loader` does not depend on `slopvac-migrate`, so the edge points downward and forms no cycle. Source: [`preserve_2x.rs`](../crates/slopvac-migrate/tests/preserve_2x.rs).
+`slopvac-migrate` has `slopvac-plugin-loader` as a dev-dependency only. The test `tests/preserve_2x.rs`, contract test M1, loads the core plugin through `Packs::core` to resolve each file under every genre of that plugin, with its real genre chains. The crate `slopvac-plugin-loader` does not depend on `slopvac-migrate`, so the edge points downward and forms no cycle. Source: [`preserve_2x.rs`](../crates/slopvac-migrate/tests/it/preserve_2x.rs).
 
 #### slopvac-migrate and slopvac-agents to slopvac-parse
 
@@ -1461,7 +1461,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Residual risk: once the CLI prints the code, the user sees it twice.
   - Revisit when the CLI wires the plugin loader (step 4 of the plugin loader), which removes the prefix and updates the tests in the same change.
   - Scope: `RegistryError::Ambiguous`.
-- Source: [`messages.rs`](../crates/slopvac-plugin-loader/src/messages.rs), [`registry.rs`](../crates/slopvac-plugin-loader/tests/registry.rs)
+- Source: [`messages.rs`](../crates/slopvac-plugin-loader/src/messages.rs), [`registry.rs`](../crates/slopvac-plugin-loader/tests/it/registry.rs)
 
 ### Spawning ls to detect a macOS ACL in slopvac-engine
 
@@ -1522,7 +1522,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Bounds: shared constants, the name proptests, the corpus agreement test and its `SHAPE_ONLY` list.
   - Revisit when the layer stack can deserialize with spans, or when `Shape` is retired.
   - Scope: `slopvac.toml`, front matter and style presets only.
-- Source: [`wire.rs`](../crates/slopvac-config/src/wire.rs), [`schema_agreement.rs`](../crates/slopvac-config/tests/schema_agreement.rs)
+- Source: [`wire.rs`](../crates/slopvac-config/src/wire.rs), [`schema_agreement.rs`](../crates/slopvac-config/tests/it/schema_agreement.rs)
 
 ### Hand-written binary-extractor request types
 
@@ -1845,7 +1845,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
 
 ### File-wide clippy allow in test code
 
-- Departure: A file-wide `#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is a failed test")]` that already exists in an integration-test binary under `crates/*/tests/`, for example `crates/slopvac-context/tests/qualified_genres.rs` and `crates/slopvac-plugin-loader/tests/synced.rs`
+- Departure: A file-wide `#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "test code: a panic is a failed test")]` that already exists in an integration-test binary under `crates/*/tests/`, for example `crates/slopvac-context/tests/it/qualified_genres.rs` and `crates/slopvac-plugin-loader/tests/it/synced.rs`
 - Standard: "Use a module-level `#![allow(...)]` only in test-support modules" ([Panics and lints](#panics-and-lints)), and test exemptions through `clippy.toml` with a scoped `#[expect]` on helpers
 - Reason:
   - `clippy.toml` sets `allow-unwrap-in-tests`, `allow-expect-in-tests` and `allow-panic-in-tests`, but clippy applies them only under `#[test]` or under a `#[cfg(test)]` ancestor, a helper function included.
@@ -1859,7 +1859,7 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - It appears in a test binary only, never in a library or binary source file, and is never marked temporary.
   - Residual risk: a new helper can call `unwrap()` without a finding, and the allow hides an `unwrap` that belongs in production code if the file is later moved to `src/`.
   - Revisit if clippy gains an exemption for a whole integration-test crate, or when a scheduled migration to scoped `#[expect]` is taken up.
-- Source: [`clippy.toml`](../clippy.toml), [`qualified_genres.rs`](../crates/slopvac-context/tests/qualified_genres.rs), [`synced.rs`](../crates/slopvac-plugin-loader/tests/synced.rs), bead `slopvac-8l4.9.83`
+- Source: [`clippy.toml`](../clippy.toml), [`qualified_genres.rs`](../crates/slopvac-context/tests/it/qualified_genres.rs), [`synced.rs`](../crates/slopvac-plugin-loader/tests/it/synced.rs), bead `slopvac-8l4.9.83`
 
 ### Refused plugins update line tested through the library
 

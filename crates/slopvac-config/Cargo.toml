@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+autotests = false
 
 [dependencies]
 annotate-snippets.workspace = true
@@ -32,6 +33,10 @@ jsonschema.workspace = true
 proptest.workspace = true
 rstest.workspace = true
 tempfile.workspace = true
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [lints]
 workspace = true

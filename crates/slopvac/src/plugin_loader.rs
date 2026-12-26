@@ -474,8 +474,7 @@ pub(crate) mod signed_fixture;
 
 /// The cases every trust answer gives alike, shared with the packs test suite.
 #[cfg(test)]
-#[allow(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
-#[path = "../../slopvac-plugin-loader/tests/trust_conformance/mod.rs"]
+#[path = "../../slopvac-plugin-loader/tests/it/trust_conformance/mod.rs"]
 mod trust_conformance;
 
 #[cfg(test)]

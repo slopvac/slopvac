@@ -73,4 +73,4 @@ Until more results exist, these points help you choose:
 
 When a run is ready to publish, `python -m evals models recommend models-result.json --out crates/slopvac-agents/data/model-evals.json --publish` writes its rows. `--rescored DATE` records the rescore date, and `--separated TYPE:HIGHER>LOWER` records the gaps that a paired resample separates. The rate of each row counts only the candidates that every reviewer of its review type reviewed. A row whose reviewers share no candidate is marked `comparable: false` and is not ranked.
 
-Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test models`. A test fails when the committed file differs from the output of the generator, so a page that drifts from the data fails the test suite.
+Then regenerate the recommendations page with `SLOPVAC_BLESS=1 cargo nextest run -p slopvac-agents --test it models::`. A test fails when the committed file differs from the output of the generator, so a page that drifts from the data fails the test suite.

@@ -208,7 +208,7 @@ def test_a_deleted_benchmark_input_selects_its_family():
     "path",
     [
         "crates/slopvac-engine/tests/it/main.rs",
-        "crates/slopvac-agents/tests/claims.rs",
+        "crates/slopvac-agents/tests/it/claims.rs",
         "crates/slopvac/tests/it/lint.rs",
         "crates/slopvac-model/tests/fixtures/x.json",
     ],

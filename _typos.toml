@@ -36,7 +36,7 @@ extend-exclude = [
   "tests/golden/v3/",
   # The golden and span snapshots quote the matched text of those defects.
   "crates/slopvac-engine/tests/it/snapshots/",
-  "crates/slopvac-rules/tests/snapshots/",
+  "crates/slopvac-rules/tests/it/snapshots/",
   # Texts taken from pattern-parity.json (tests/fixtures/derive_token_cover.py).
   "crates/slopvac-rules/tests/fixtures/token-cover.json",
 ]

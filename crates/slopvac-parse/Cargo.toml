@@ -7,6 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+autotests = false
 
 [features]
 # Counts the projection tokens visited to map text to source, for tests that check the
@@ -29,6 +30,10 @@ rstest = { workspace = true }
 serde_json = { workspace = true }
 # The CDATA lookup test counts the ranges the fix view looks at.
 slopvac-parse = { path = ".", features = ["test-counters"] }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
 
 [lints]
 workspace = true

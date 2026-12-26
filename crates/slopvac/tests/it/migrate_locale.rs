@@ -30,7 +30,7 @@ fn migrate(config: &str) -> (tempfile::TempDir, snapbox::cmd::OutputAssert) {
 const SECRET_URL: &str = "https://user:s3cret@example.com/x";
 
 /// Tests of row V10 of policies.md section 4 for the locale rows of the mapping table (config.md,
-/// section 5.2). The other dispositions are in `crates/slopvac-migrate/tests/conformance_v10.rs`.
+/// section 5.2). The other dispositions are in `crates/slopvac-migrate/tests/it/conformance_v10.rs`.
 mod conformance {
     use super::*;
 

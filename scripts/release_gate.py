@@ -105,7 +105,7 @@ TRUSTED_COMMANDS: dict[str, tuple[str, ...]] = {
     _SDK_CONFORMANCE: (*_PYTEST, "-m", "conformance", "packages/slopvac-plugin/tests"),
     "html-snapshots": (
         *_NEXTEST,
-        "package(slopvac-report) & binary(snapshots_all_formats) & test(/^(binary_)?html$/)",
+        "package(slopvac-report) & binary(it) & test(/^snapshots_all_formats::(binary_)?html$/)",
     ),
     "conformance-contract": (*_PYTEST, "tests/contract"),
     "migration-e2e": (*_NEXTEST, _module_tests("migration_e2e::")),

@@ -12,7 +12,7 @@ use crate::messages::MigrateText;
 const GUIDE: &str = include_str!("../data/migrate-guide.md");
 
 const DOC_NOTICE: &str = "<!-- Generated from crates/slopvac-migrate/data/migrate-guide.md. \
-Edit that file and run `UPDATE_DOCS=1 cargo test -p slopvac-migrate --test guide`. -->\n\n";
+Edit that file and run `UPDATE_DOCS=1 cargo test -p slopvac-migrate --test it guide::`. -->\n\n";
 
 const DOC_URL: &str = "https://github.com/slopvac/slopvac/blob/main/docs/migrate-2-to-3.md";
 

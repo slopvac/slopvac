@@ -111,11 +111,11 @@ NEXTEST = tomllib.loads((ROOT / ".config" / "nextest.toml").read_text(encoding="
 # here, not read from the step, so a selector dropped from both the step and the profile fails.
 SNAPSHOT_BINARIES = [
     ("slopvac-engine", "it"),
-    ("slopvac-rules", "core_rules"),
-    ("slopvac-rules", "token_spans"),
+    ("slopvac-rules", "it"),
 ]
 SNAPSHOT_FILTER = (
-    "binary_id(slopvac-rules::core_rules) | binary_id(slopvac-rules::token_spans) | "
+    "(binary_id(slopvac-rules::it) & test(/^core_rules::/)) | "
+    "(binary_id(slopvac-rules::it) & test(/^token_spans::/)) | "
     "(binary_id(slopvac-engine::it) & test(/^golden::/))"
 )
 
@@ -138,8 +138,8 @@ def test_the_snapshot_tier_selects_its_tests_through_a_nextest_profile():
     packages = [words[i + 1] for i, w in enumerate(words) if w == "-p"]
     binaries = [words[i + 1] for i, w in enumerate(words) if w == "--test"]
     assert sorted(packages) == sorted({package for package, _ in SNAPSHOT_BINARIES})
-    assert sorted(binaries) == sorted(binary for _, binary in SNAPSHOT_BINARIES)
-    # The engine's `it` binary holds more than the snapshot readers: only `golden::` reads one.
+    assert sorted(binaries) == sorted({binary for _, binary in SNAPSHOT_BINARIES})
+    # The `it` binaries hold more than the snapshot readers: only `golden::`, `core_rules::` and `token_spans::` read one.
     assert selection == SNAPSHOT_FILTER
 
 

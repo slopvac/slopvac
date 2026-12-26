@@ -238,7 +238,7 @@ jobs:
           cargo insta test --check --unreferenced=reject --test-runner nextest
           --nextest-profile snapshots
           -p slopvac-engine -p slopvac-rules
-          --test it --test core_rules --test token_spans
+          --test it
 
       - name: Upload JUnit report
         if: always()

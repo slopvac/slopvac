@@ -584,7 +584,7 @@ fn a_config_with_removed_names_loads_after_migration() {
 }
 
 /// `slopvac lint` selects exactly the documents that `migrate` selects for the same project
-/// in its 3.0 form (`crates/slopvac-migrate/tests/extends_bounds.rs` pins the same list for
+/// in its 3.0 form (`crates/slopvac-migrate/tests/it/extends_bounds.rs` pins the same list for
 /// the comparison): the root config excludes `fixtures/`, and `sub/` has a nearer config that
 /// excludes nothing. Lint, unlike `migrate`, enters a nested repository, so the project holds
 /// none.
