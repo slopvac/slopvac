@@ -491,47 +491,53 @@ fn meta_references(text: &str) -> Vec<Range<usize>> {
     out
 }
 
-/// Paragraph analyses made so far in this process.
 #[cfg(feature = "test-counters")]
-static PROSE_ANALYSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Paragraph analyses made so far on this thread.
+    static PROSE_ANALYSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-/// The number of paragraphs the prose signals have analysed so far in this process. A test
+/// The number of paragraphs the prose signals have analysed so far on this thread. A test
 /// that lints many diagrams around one paragraph and reads the difference shows whether the
 /// paragraph is analysed once or once per diagram.
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 #[must_use]
 pub fn prose_analyses() -> usize {
-    PROSE_ANALYSES.load(std::sync::atomic::Ordering::Relaxed)
+    PROSE_ANALYSES.with(std::cell::Cell::get)
 }
 
 #[cfg(feature = "test-counters")]
 fn count_prose_analysis() {
-    PROSE_ANALYSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    PROSE_ANALYSES.with(|count| count.set(count.get() + 1));
 }
 
 #[cfg(not(feature = "test-counters"))]
 fn count_prose_analysis() {}
 
-/// Paragraphs split into words so far in this process.
 #[cfg(feature = "test-counters")]
-static PARAGRAPH_SPLITS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Paragraphs split into words so far on this thread.
+    static PARAGRAPH_SPLITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-/// The number of times the prose signals have split a paragraph into words so far in this
-/// process. A test that lints many diagrams around one paragraph and reads the difference shows
+/// The number of times the prose signals have split a paragraph into words so far on this
+/// thread. A test that lints many diagrams around one paragraph and reads the difference shows
 /// whether the paragraph's words are found once or once per diagram.
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 #[must_use]
 pub fn paragraph_splits() -> usize {
-    PARAGRAPH_SPLITS.load(std::sync::atomic::Ordering::Relaxed)
+    PARAGRAPH_SPLITS.with(std::cell::Cell::get)
 }
 
-/// Words read so far in this process to find the span a restatement quotes.
 #[cfg(feature = "test-counters")]
-static LABEL_WORD_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Words read so far on this thread to find the span a restatement quotes.
+    static LABEL_WORD_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-/// The number of paragraph words the restatement check has read so far in this process to find
+/// The number of paragraph words the restatement check has read so far on this thread to find
 /// the first and last label word it quotes. A test that lints many diagrams beside one long
 /// paragraph and reads the difference shows whether each diagram reads the paragraph's words
 /// or only its own label words.
@@ -539,13 +545,13 @@ static LABEL_WORD_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::Ato
 #[doc(hidden)]
 #[must_use]
 pub fn label_word_reads() -> usize {
-    LABEL_WORD_READS.load(std::sync::atomic::Ordering::Relaxed)
+    LABEL_WORD_READS.with(std::cell::Cell::get)
 }
 
 /// Count one word read by the restatement span: a paragraph word or a label word looked up.
 #[cfg(feature = "test-counters")]
 fn count_label_word_read() {
-    LABEL_WORD_READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    LABEL_WORD_READS.with(|count| count.set(count.get() + 1));
 }
 
 #[cfg(not(feature = "test-counters"))]
@@ -554,7 +560,7 @@ fn count_label_word_read() {}
 /// The words of a paragraph with their byte ranges: [`spans`], counted.
 fn paragraph_words(text: &str) -> Vec<(Range<usize>, String)> {
     #[cfg(feature = "test-counters")]
-    PARAGRAPH_SPLITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    PARAGRAPH_SPLITS.with(|count| count.set(count.get() + 1));
     spans(text)
 }
 

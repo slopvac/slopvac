@@ -2238,23 +2238,25 @@ fn count_heading_visit() {
 #[cfg(not(feature = "test-counters"))]
 const fn count_heading_visit() {}
 
-/// Bytes of matched text built for diagram findings on a paragraph in this process.
 #[cfg(feature = "test-counters")]
-static PROSE_FINDING_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Bytes of matched text built for diagram findings on a paragraph on this thread.
+    static PROSE_FINDING_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-/// The number of matched-text bytes built so far in this process for diagram findings on a
+/// The number of matched-text bytes built so far on this thread for diagram findings on a
 /// paragraph. A test that lints many diagrams around one paragraph and reads the difference
 /// shows whether the paragraph is copied once or once per diagram.
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 #[must_use]
 pub fn prose_finding_bytes() -> usize {
-    PROSE_FINDING_BYTES.load(std::sync::atomic::Ordering::Relaxed)
+    PROSE_FINDING_BYTES.with(std::cell::Cell::get)
 }
 
 #[cfg(feature = "test-counters")]
 fn count_prose_finding_bytes(bytes: usize) {
-    PROSE_FINDING_BYTES.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+    PROSE_FINDING_BYTES.with(|count| count.set(count.get() + bytes));
 }
 
 #[cfg(not(feature = "test-counters"))]
