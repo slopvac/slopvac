@@ -2619,7 +2619,7 @@ BUILD_TREE_BINARIES = {
     ("slopvac-engine", "it"),
     ("slopvac-terms", "reference_example"),
     ("slopvac-messages", "ui"),
-    ("slopvac-comments", "scanners"),
+    ("slopvac-comments", "it"),
     ("slopvac-plugin", "conformance"),
     ("slopvac-plugin-py", "conformance"),
     ("slopvac-plugins", "it"),
@@ -2704,6 +2704,19 @@ def test_build_tree_binaries_match_the_filter_and_exist():
         assert (tests / f"{test}.rs").is_file() or (tests / test / "main.rs").is_file()
 
 
+def test_build_tree_modules_are_declared_in_their_binary():
+    # A term that narrows a binary to a module, `binary_id(P::T) & test(/^M::/)` or
+    # `test(=M::...)`, selects nothing once M moves: the binary's root must declare `mod M;`.
+    scoped = re.findall(
+        r"binary_id\(([^:)]+)::([^)]+)\)\s*&\s*test\((?:=|/\^)(\w+)::",
+        TEST["env"]["BUILD_TREE_TESTS"],
+    )
+    assert ("slopvac-comments", "it", "scanners") in scoped
+    for package, test, module in scoped:
+        root = (ROOT / "crates" / package / "tests" / test / "main.rs").read_text()
+        assert re.search(rf"^mod {module};$", root, re.MULTILINE), (package, test, module)
+
+
 @pytest.mark.parametrize(
     ("affected", "expected"),
     [
@@ -2714,7 +2727,7 @@ def test_build_tree_binaries_match_the_filter_and_exist():
         ),
         (
             "-p slopvac-messages -p slopvac-comments -p slopvac-cli",
-            {("slopvac-messages", "ui"), ("slopvac-comments", "scanners")},
+            {("slopvac-messages", "ui"), ("slopvac-comments", "it")},
         ),
     ],
 )

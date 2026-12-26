@@ -63,7 +63,7 @@ env:
     (binary_id(slopvac-engine::it) & test(/^diagram_eval_example::/)) |
     binary_id(slopvac-terms::reference_example) |
     binary_id(slopvac-messages::ui) |
-    binary_id(slopvac-comments::scanners) |
+    (binary_id(slopvac-comments::it) & test(/^scanners::/)) |
     (binary_id(slopvac-plugins::it) & test(/^core_driver_edge::/)) |
     binary_id(slopvac-plugin::conformance) |
     binary_id(slopvac-plugin-py::conformance) |
