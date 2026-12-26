@@ -109,9 +109,11 @@ These keys have no 2.x counterpart.
 - Finding `help_url`, optional: the rule's documentation page, the address that SARIF
   reports as `helpUri`. A finding of a rule in the built-in plugin `core` carries it. A
   finding of another plugin's rule does not, and a build with no docs address omits it.
-  A rule id has one link in every format: the category of the rule's first finding in the
-  report decides it. A stored report that repeats an id in another category still gets one
-  address, the one SARIF gives as `helpUri`.
+  A rule id has one link in the JSON report and in SARIF: the category of the rule's first
+  finding in the report decides it. A stored report that repeats an id in another category
+  still gets one address in those two formats, the one SARIF gives as `helpUri`. The
+  `rdjsonl` format builds its link for each finding from that finding's own category, so a
+  stored report with a repeated id can show two addresses there.
   Adding it is an additive change within schema 3.
 
 ## Notice data

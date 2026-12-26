@@ -718,7 +718,8 @@ struct FindingWire {
     #[schemars(transform = absent_not_null)]
     why: Option<NonEmptyString>,
     /// The rule's documentation page, the address SARIF reports as `helpUri`. Present for a
-    /// rule of the built-in plugin `core`, and absent for a rule of another plugin.
+    /// rule of the built-in plugin `core` when the build has a docs address, and absent for a
+    /// rule of another plugin or a build without one.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",

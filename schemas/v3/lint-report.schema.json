@@ -436,7 +436,7 @@
           "description": "Suggested fix."
         },
         "help_url": {
-          "description": "The rule's documentation page, the address SARIF reports as `helpUri`. Present for a rule of the built-in plugin `core`, and absent for a rule of another plugin.",
+          "description": "The rule's documentation page, the address SARIF reports as `helpUri`. Present for a rule of the built-in plugin `core` when the build has a docs address, and absent for a rule of another plugin or a build without one.",
           "minLength": 1,
           "type": "string"
         },
