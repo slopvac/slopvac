@@ -3,7 +3,8 @@
 
 use rstest::rstest;
 use slopvac_terms::{
-    Blocklist, EntryProblem, ParseProblem, Pos, TermEntry, TermSet, TermsError, TermsFile,
+    Blocklist, EntryProblem, MAX_TERM_PATTERNS, ParseProblem, Pos, TermEntry, TermPattern, TermSet,
+    TermsError, TermsFile,
 };
 
 fn term(t: &str) -> TermEntry {
@@ -1003,4 +1004,62 @@ fn a_json_error_at_the_end_of_input_is_never_column_zero() {
         );
         assert!(!e.to_string().contains("column 0"), "{e}");
     }
+}
+
+#[test]
+fn a_terms_file_reads_its_patterns_in_file_order() {
+    let text = "schema_version = 3\nterms = []\n\n[[patterns]]\npattern = 'ACME-\\d+'\ndescription = \"Acme standards\"\n\n[[patterns]]\npattern = 'OPS-\\d+'\n";
+    let file = TermsFile::parse("t.toml", text).unwrap();
+    assert_eq!(
+        file.patterns,
+        [
+            TermPattern {
+                pattern: r"ACME-\d+".into(),
+                description: Some("Acme standards".into()),
+            },
+            TermPattern {
+                pattern: r"OPS-\d+".into(),
+                description: None,
+            },
+        ]
+    );
+}
+
+#[rstest]
+#[case::blank("[[patterns]]\npattern = ' '\n", 1, EntryProblem::PatternEmpty)]
+#[case::repeated(
+    "[[patterns]]\npattern = 'A-1'\n[[patterns]]\npattern = 'A-1'\n",
+    2,
+    EntryProblem::PatternDuplicate
+)]
+fn a_bad_pattern_entry_is_refused_by_its_place(
+    #[case] patterns: &str,
+    #[case] number: usize,
+    #[case] problem: EntryProblem,
+) {
+    let text = format!("schema_version = 3\nterms = []\n{patterns}");
+    let e = TermsFile::parse("t.toml", &text).unwrap_err();
+    assert_eq!(entry_problem(&e), Some((number, problem)));
+}
+
+#[test]
+fn a_file_with_more_patterns_than_the_cap_is_refused_at_the_first_past_it() {
+    let text: String = std::iter::once("schema_version = 3\nterms = []\n".to_owned())
+        .chain((0..=MAX_TERM_PATTERNS).map(|i| format!("[[patterns]]\npattern = 'A-{i}'\n")))
+        .collect();
+    let e = TermsFile::parse("t.toml", &text).unwrap_err();
+    assert_eq!(
+        entry_problem(&e),
+        Some((MAX_TERM_PATTERNS + 1, EntryProblem::PatternLimit))
+    );
+}
+
+#[test]
+fn an_unknown_key_of_a_pattern_names_its_entry() {
+    let text = "schema_version = 3\nterms = []\n[[patterns]]\npattern = 'A-1'\nflags = 'i'\n";
+    let e = TermsFile::parse("t.toml", text).unwrap_err();
+    assert!(
+        matches!(e, TermsError::UnknownKey { key, parent: Some(p), .. }
+        if key == "patterns[1].flags" && p == "patterns[1]")
+    );
 }

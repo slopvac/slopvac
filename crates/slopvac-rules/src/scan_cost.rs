@@ -146,7 +146,8 @@ enum Escape {
 /// The refusal of `pattern`, if any: the first construct that scans a long run inside one
 /// counted step ([`LoadErrorKind::UnboundedScan`]), or the first syntax the check does not
 /// model ([`LoadErrorKind::UncheckedSyntax`]).
-pub(crate) fn scan_refusal(pattern: &str) -> Option<LoadErrorKind> {
+#[must_use]
+pub fn scan_refusal(pattern: &str) -> Option<LoadErrorKind> {
     let bytes = pattern.as_bytes();
     let mut stack = vec![Open {
         kind: Group::Plain,

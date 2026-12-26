@@ -1,5 +1,29 @@
 {
   "$defs": {
+    "Pattern": {
+      "additionalProperties": false,
+      "description": "One pattern. Matching is case-sensitive. A host refuses, at load, a pattern that does not compile, is longer than 8192 bytes, can match an empty string, or holds a repeat whose cost the PCRE2 match limit does not bound. A match that consumes no text exempts nothing.",
+      "patternProperties": {
+        "^x-": true
+      },
+      "properties": {
+        "description": {
+          "description": "What the pattern matches, for people.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "pattern": {
+          "description": "A PCRE2 pattern. A finding of a lexical rule that lies wholly inside one of its matches, within one block, is dropped. Patterns in one file are unique.",
+          "minLength": 1,
+          "pattern": "[^\\u0009-\\u000D \\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern"
+      ],
+      "type": "object"
+    },
     "Term": {
       "additionalProperties": false,
       "description": "One term. Only `term` is required. The canonical spelling is `term`. A listed variant is a wrong spelling that a check may flag and fix to the canonical one.",
@@ -66,6 +90,14 @@
     "^x-": true
   },
   "properties": {
+    "patterns": {
+      "description": "Patterns whose matches exempt their span from the lexical rules, as an occurrence of a term does, so a project can declare its own identifiers. At most 64 in one file.",
+      "items": {
+        "$ref": "#/$defs/Pattern"
+      },
+      "maxItems": 64,
+      "type": "array"
+    },
     "schema_version": {
       "$ref": "common.schema.json#/$defs/SchemaVersion"
     },

@@ -358,6 +358,14 @@ impl Regex {
         self.code.compiled_size()
     }
 
+    /// Whether the pattern might match an empty string, as `PCRE2_INFO_MATCHEMPTY` reports
+    /// it; true when PCRE2 does not answer. A pattern that `\K` ends can still give an empty
+    /// match when this is false.
+    #[must_use]
+    pub fn may_match_empty(&self) -> bool {
+        self.code.may_match_empty()
+    }
+
     /// Whether the pattern has JIT code (false on targets without a JIT).
     #[must_use]
     pub fn is_jit(&self) -> bool {

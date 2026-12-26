@@ -152,6 +152,13 @@ impl Pattern {
     pub fn is_match(&self, text: &str) -> Result<bool, TextError> {
         Ok(self.0.is_match(text)?)
     }
+
+    /// Whether the pattern might match an empty string, as PCRE2 reports it. A pattern that
+    /// `\K` ends can still give an empty match when this is false.
+    #[must_use]
+    pub fn may_match_empty(&self) -> bool {
+        self.0.may_match_empty()
+    }
 }
 
 /// Byte ranges of every non-overlapping match.

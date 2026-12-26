@@ -19,7 +19,9 @@ use slopvac_messages::Catalog as _;
 use slopvac_model::{PackId, SchemaVersion};
 use slopvac_plugin_loader::LoadedPack;
 use slopvac_rules::RuleSet;
-use slopvac_terms::{Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermSet, TermsError, TermsFile};
+use slopvac_terms::{
+    Blocklist, MAX_TERMS_FILE_BYTES, TermEntry, TermPattern, TermSet, TermsError, TermsFile,
+};
 
 use crate::errors::CliError;
 use crate::spelling::Spelling;
@@ -67,15 +69,61 @@ impl TermInputs {
     }
 }
 
-/// The entries of the terms files of the plugins that the root config lists, in the order the
-/// config lists the plugins, then in `provides` order. A run reads and checks them once, when
-/// it loads its plugins. The debug form gives only the count, so an engine key or a log line
-/// carries no term.
+/// What terms files declare: the terms, and the patterns whose matches exempt their span.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct PluginTerms(Arc<Vec<TermEntry>>);
+pub struct TermDecls {
+    /// The terms, in rank order.
+    pub terms: Vec<TermEntry>,
+    /// The patterns, in rank order. Each passed [`slopvac_engine::check_term_pattern`].
+    pub patterns: Vec<TermPattern>,
+}
+
+impl TermDecls {
+    /// Whether the files declare nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.terms.is_empty() && self.patterns.is_empty()
+    }
+
+    /// Add the declarations of `file`, shown as `shown`, after checking each pattern as the
+    /// engine compiles it.
+    ///
+    /// # Errors
+    /// What `refuse` makes of the refusal of the first pattern the engine refuses.
+    fn extend_checked(
+        &mut self,
+        shown: &str,
+        file: TermsFile,
+        refuse: impl Fn(&TermsError) -> CliError,
+    ) -> Result<(), CliError> {
+        check_patterns(shown, &file).map_err(|e| refuse(&e))?;
+        self.terms.extend(file.terms);
+        self.patterns.extend(file.patterns);
+        Ok(())
+    }
+}
+
+/// Check each pattern of `file`, shown as `shown`, as the engine compiles it.
+///
+/// # Errors
+/// The refusal of the first pattern the engine refuses, by its place in `patterns`.
+fn check_patterns(shown: &str, file: &TermsFile) -> Result<(), TermsError> {
+    for (i, p) in file.patterns.iter().enumerate() {
+        slopvac_engine::check_term_pattern(&p.pattern)
+            .map_err(|problem| TermsError::pattern(shown, i + 1, problem))?;
+    }
+    Ok(())
+}
+
+/// The declarations of the terms files of the plugins that the root config lists, in the order
+/// the config lists the plugins, then in `provides` order. A run reads and checks them once,
+/// when it loads its plugins. The debug form gives only the counts, so an engine key or a log
+/// line carries no term and no pattern.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct PluginTerms(Arc<TermDecls>);
 
 impl PluginTerms {
-    /// Whether no listed plugin supplies a term.
+    /// Whether no listed plugin supplies a term or a pattern.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
@@ -84,7 +132,10 @@ impl PluginTerms {
 
 impl std::fmt::Debug for PluginTerms {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("PluginTerms").field(&self.0.len()).finish()
+        f.debug_tuple("PluginTerms")
+            .field(&self.0.terms.len())
+            .field(&self.0.patterns.len())
+            .finish()
     }
 }
 
@@ -100,7 +151,7 @@ pub(crate) fn plugin_terms(
     packs: &[LoadedPack],
     upgrade: &UpgradeHelp,
 ) -> Result<PluginTerms, CliError> {
-    let mut entries = Vec::new();
+    let mut entries = TermDecls::default();
     for id in listed {
         let Some(pack) = packs.iter().find(|p| &p.manifest().id == id) else {
             continue;
@@ -116,9 +167,11 @@ pub(crate) fn plugin_terms(
                 };
                 return Err(failed_as(shown, &what, &error, upgrade));
             }
-            let file =
-                TermsFile::parse(&shown, text).map_err(|e| failed_as(shown, &what, &e, upgrade))?;
-            entries.extend(file.terms);
+            let file = TermsFile::parse(&shown, text)
+                .map_err(|e| failed_as(shown.clone(), &what, &e, upgrade))?;
+            entries.extend_checked(&shown, file, |e| {
+                failed_as(shown.clone(), &what, e, upgrade)
+            })?;
         }
     }
     Ok(PluginTerms(Arc::new(entries)))
@@ -305,7 +358,9 @@ pub(crate) fn check_file(
     let (what, loaded) = if blocklist {
         (TermsMessage::LoadBlocklist, Blocklist::load(path).map(drop))
     } else {
-        (TermsMessage::LoadTermsFile, TermsFile::load(path).map(drop))
+        let shown = path.display().to_string();
+        let loaded = TermsFile::load(path).and_then(|file| check_patterns(&shown, &file));
+        (TermsMessage::LoadTermsFile, loaded)
     };
     loaded.map_err(|e| {
         if read_refused(&e) {
@@ -346,16 +401,20 @@ pub(crate) fn read_entries(
     terms: &TermInputs,
     cwd: &Path,
     read_terms: &ReadTerms<'_>,
-) -> Result<Vec<TermEntry>, CliError> {
-    let mut entries = Vec::new();
+) -> Result<TermDecls, CliError> {
+    let mut entries = TermDecls::default();
+    let what = TermsMessage::LoadTermsFile;
     for file in &terms.files {
-        let loaded = read_terms(file)
-            .map_err(|e| failed(file, &TermsMessage::LoadTermsFile, &e, cwd, &terms.upgrade))?;
-        entries.extend(loaded.terms);
+        let refuse = |e: &TermsError| failed(file, &what, e, cwd, &terms.upgrade);
+        let loaded = read_terms(file).map_err(|e| refuse(&e))?;
+        entries.extend_checked(&file.display().to_string(), loaded, refuse)?;
     }
     // The plugins' entries come after the project's, so a project term wins over a plugin term
     // with the same text, and both win over the built-in list.
-    entries.extend(terms.plugins.0.iter().cloned());
+    entries.terms.extend(terms.plugins.0.terms.iter().cloned());
+    entries
+        .patterns
+        .extend(terms.plugins.0.patterns.iter().cloned());
     Ok(entries)
 }
 
@@ -371,9 +430,9 @@ pub(crate) fn spelling_with_terms(
     terms: &TermInputs,
     cwd: &Path,
     read_terms: &ReadTerms<'_>,
-) -> Result<(Spelling, Vec<TermEntry>), CliError> {
+) -> Result<(Spelling, TermDecls), CliError> {
     let entries = read_entries(terms, cwd, read_terms)?;
-    let spelling = spelling.with_terms(&TermSet::new(entries.iter().cloned()));
+    let spelling = spelling.with_terms(&TermSet::new(entries.terms.iter().cloned()));
     Ok((spelling, entries))
 }
 
@@ -384,7 +443,7 @@ pub(crate) fn build_with_entries(
     sets: Vec<Arc<RuleSet>>,
     settings: Settings,
     terms: &TermInputs,
-    entries: Vec<TermEntry>,
+    entries: TermDecls,
     cwd: &Path,
 ) -> Result<Engine, CliError> {
     build_reading(context, sets, settings, terms, entries, cwd, &|file| {
@@ -402,7 +461,7 @@ pub(crate) fn build_reading(
     sets: Vec<Arc<RuleSet>>,
     settings: Settings,
     terms: &TermInputs,
-    entries: Vec<TermEntry>,
+    entries: TermDecls,
     cwd: &Path,
     read_blocklist: &ReadBlocklist<'_>,
 ) -> Result<Engine, CliError> {
@@ -415,7 +474,10 @@ pub(crate) fn build_reading(
     let unavailable = |e: slopvac_engine::EngineError| engine_unavailable(e.to_string());
     let mut engine = crate::rule_catalog::engine(context, sets, settings).map_err(unavailable)?;
     if !terms.files.is_empty() || !terms.plugins.is_empty() {
-        engine = engine.with_term_entries(entries);
+        engine = engine
+            .with_term_entries(entries.terms)
+            .with_term_patterns(&entries.patterns)
+            .map_err(unavailable)?;
     }
     if !blocklist.is_empty() {
         // The engine's message can quote a word of the blocklist, so it is not forwarded.

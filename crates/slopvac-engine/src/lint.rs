@@ -461,6 +461,8 @@ pub struct Engine {
     casing_rules: Vec<Active>,
     /// The terms the casing rules enforce. Their occurrences also exempt lexical matches.
     pub(crate) terms: TermSet,
+    /// The `patterns` of the terms files. Their matches also exempt lexical matches.
+    pub(crate) term_patterns: crate::term_patterns::TermPatterns,
     /// The project, plugin and style term spellings that exempt nothing, trimmed and sorted.
     refused_terms: BTreeSet<String>,
     /// Metric rules that run.
@@ -544,9 +546,17 @@ struct DiagramResult {
 struct TermIndex {
     starts: Vec<usize>,
     max_ends: Vec<usize>,
+    /// The match error of a terms pattern, when the scan of the text did not complete.
+    failed: Option<slopvac_text::TextError>,
 }
 
 impl TermIndex {
+    /// Whether the scan that built the index completed. A pattern that failed to match, as at
+    /// a match limit, leaves exemptions unknown, so the caller must not read the index.
+    fn complete(&self) -> Result<(), slopvac_text::TextError> {
+        self.failed.clone().map_or(Ok(()), Err)
+    }
+
     fn new(mut spans: Vec<Range<usize>>) -> Self {
         spans.sort_unstable_by_key(|r| r.start);
         let max_ends = spans
@@ -559,6 +569,7 @@ impl TermIndex {
         Self {
             starts: spans.iter().map(|r| r.start).collect(),
             max_ends,
+            failed: None,
         }
     }
 
@@ -840,6 +851,7 @@ impl Engine {
             vocabulary: Vocabulary::default(),
             casing_rules: Vec::new(),
             terms: TermSet::default(),
+            term_patterns: crate::term_patterns::TermPatterns::default(),
             refused_terms: BTreeSet::new(),
             metrics: Vec::new(),
             structure: Vec::new(),
@@ -919,6 +931,26 @@ impl Engine {
         self.terms = TermSet::new(entries);
         self.detectors.with_terms(&self.terms);
         self
+    }
+
+    /// Set the `patterns` of the terms files, whose matches exempt their span from the lexical
+    /// rules as an occurrence of a term does. The caller has checked each with
+    /// [`check_term_pattern`](crate::check_term_pattern), so a refusal here is a caller bug.
+    ///
+    /// # Errors
+    /// [`EngineError::Terms`] naming the first refused pattern by its place and problem.
+    pub fn with_term_patterns(
+        mut self,
+        patterns: &[slopvac_terms::TermPattern],
+    ) -> Result<Self, EngineError> {
+        self.term_patterns = crate::term_patterns::TermPatterns::compile(patterns).map_err(
+            |(number, problem)| {
+                EngineError::Terms(
+                    slopvac_terms::TermsError::pattern("terms", number, problem).to_string(),
+                )
+            },
+        )?;
+        Ok(self)
     }
 
     /// The project, plugin and style term spellings that exempt no span, because each is a
@@ -2376,12 +2408,13 @@ impl Run<'_> {
                 if ranges.is_empty() {
                     continue;
                 }
-                let terms = term_spans.entry(unit.frame()).or_insert_with(|| {
-                    let spans = self
-                        .prepared
-                        .block_ranges(unit.frame(), |text| engine.terms.exempt_spans(text));
-                    TermIndex::new(spans)
-                });
+                let terms = term_spans
+                    .entry(unit.frame())
+                    .or_insert_with(|| self.term_index(unit.frame()));
+                terms.complete().map_err(|source| EngineError::RuleMatch {
+                    rule: loaded.id().clone(),
+                    source,
+                })?;
                 for range in ranges {
                     if let Some(c) = self.candidate(
                         active,
@@ -2401,6 +2434,27 @@ impl Run<'_> {
             }
         }
         Ok(out)
+    }
+
+    /// The term occurrences and terms-pattern matches in the text that `frame` is cut from,
+    /// each found within one block. A pattern that fails to match marks the index incomplete.
+    fn term_index(&self, frame: Frame) -> TermIndex {
+        let engine = self.engine;
+        let failed = std::cell::RefCell::new(None);
+        let spans = self.prepared.block_ranges(frame, |text| {
+            let mut spans = engine.terms.exempt_spans(text);
+            match engine.term_patterns.spans(text) {
+                Ok(found) => spans.extend(found),
+                Err(e) => {
+                    failed.borrow_mut().get_or_insert(e);
+                }
+            }
+            spans
+        });
+        TermIndex {
+            failed: failed.into_inner(),
+            ..TermIndex::new(spans)
+        }
     }
 
     /// What each active diagram rule must not report in, as [`Self::rule_skip`] builds it for

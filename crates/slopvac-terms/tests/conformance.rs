@@ -81,7 +81,7 @@ mod conformance {
     /// Files the loader turns away while parsing, before its own checks, carry the parser's
     /// position. That includes `no-version.toml`: unlike a blocklist, a terms file with no
     /// `schema_version` gets a generic parse error, not a "missing `schema_version`" refusal.
-    const TERMS_REASONS: [(&str, Fault<'static>); 9] = [
+    const TERMS_REASONS: [(&str, Fault<'static>); 12] = [
         (
             "blank-term.toml",
             Fault::Entry(1, EntryProblem::MissingTerm),
@@ -104,6 +104,15 @@ mod conformance {
             Fault::Entry(1, EntryProblem::BadKind),
         ),
         ("no-version.toml", Fault::ParseAt(1, 1)),
+        (
+            "pattern-blank.toml",
+            Fault::Entry(1, EntryProblem::PatternEmpty),
+        ),
+        ("pattern-missing.toml", Fault::ParseAt(4, 1)),
+        (
+            "pattern-unknown-key.toml",
+            Fault::UnknownKey("patterns[1].ignore_case"),
+        ),
         ("term-missing.toml", Fault::ParseAt(3, 1)),
         ("unknown-key.toml", Fault::UnknownKey("terms[1].case")),
     ];
@@ -147,6 +156,7 @@ mod conformance {
         let casing = load("casing.toml");
         assert!(casing.terms.iter().any(|t| t.ignore_case));
         assert!(casing.terms.iter().any(|t| t.case_sensitive));
+        assert_eq!(load("patterns.toml").patterns.len(), 2);
     }
 
     /// Each invalid blocklist file and the fault its refusal names. `invalid/cases.toml`

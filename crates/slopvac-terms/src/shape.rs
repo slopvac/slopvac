@@ -92,6 +92,21 @@ impl TermEntry {
     }
 }
 
+/// One entry of `patterns`: a PCRE2 pattern whose matches exempt their span from the lexical
+/// rules, as an occurrence of a term does, so a project can declare its own identifiers.
+/// The reader checks only that it is not blank and not repeated; the host compiles and bounds
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermPattern {
+    /// The pattern, case-sensitive.
+    pub pattern: String,
+    /// What the pattern matches, for people.
+    pub description: Option<String>,
+}
+
+/// The most entries of `patterns` in one terms file.
+pub const MAX_TERM_PATTERNS: usize = 64;
+
 /// A parsed terms file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TermsFile {
@@ -99,6 +114,8 @@ pub struct TermsFile {
     pub schema_version: u32,
     /// The terms, in file order.
     pub terms: Vec<TermEntry>,
+    /// The patterns, in file order.
+    pub patterns: Vec<TermPattern>,
 }
 
 /// The only `schema_version` of a terms file this crate reads.
@@ -155,6 +172,16 @@ pub(crate) fn default_casing() -> bool {
 struct RawFile {
     schema_version: u32,
     terms: Option<Vec<RawTerm>>,
+    patterns: Option<Vec<RawPattern>>,
+    #[serde(flatten)]
+    extra: BTreeMap<String, toml::Value>,
+}
+
+#[derive(Deserialize)]
+struct RawPattern {
+    pattern: String,
+    #[serde(default)]
+    description: Option<String>,
     #[serde(flatten)]
     extra: BTreeMap<String, toml::Value>,
 }
@@ -179,6 +206,41 @@ fn is_kebab_label(kind: &str) -> bool {
     let mut chars = kind.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// Check the `patterns` entries: no unknown key, no blank or repeated pattern, and at most
+/// [`MAX_TERM_PATTERNS`]. An error names the entry by its place in `patterns`.
+fn parse_patterns(path: &str, raw: Vec<RawPattern>) -> Result<Vec<TermPattern>, TermsError> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::with_capacity(raw.len().min(MAX_TERM_PATTERNS));
+    for (i, p) in raw.into_iter().enumerate() {
+        let number = i + 1;
+        if let Some(key) = p.extra.keys().find(|k| !k.starts_with("x-")) {
+            let parent = format!("patterns[{number}]");
+            return Err(TermsError::UnknownKey {
+                path: path.to_owned(),
+                key: format!("{parent}.{key}"),
+                parent: Some(parent),
+            });
+        }
+        let problem = if number > MAX_TERM_PATTERNS {
+            Some(EntryProblem::PatternLimit)
+        } else if p.pattern.trim().is_empty() {
+            Some(EntryProblem::PatternEmpty)
+        } else if !seen.insert(p.pattern.clone()) {
+            Some(EntryProblem::PatternDuplicate)
+        } else {
+            None
+        };
+        if let Some(problem) = problem {
+            return Err(TermsError::pattern(path, number, problem));
+        }
+        out.push(TermPattern {
+            pattern: p.pattern,
+            description: p.description,
+        });
+    }
+    Ok(out)
 }
 
 impl TermsFile {
@@ -263,9 +325,11 @@ impl TermsFile {
             }
             terms.push(entry);
         }
+        let patterns = parse_patterns(path, raw.patterns.unwrap_or_default())?;
         Ok(Self {
             schema_version: raw.schema_version,
             terms,
+            patterns,
         })
     }
 

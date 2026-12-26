@@ -121,6 +121,17 @@ A spelling exempts only when, with leading and trailing white space trimmed, it 
 
 A lowercase single-word spelling, one that holds no white space, still drives casing but exempts no span from lexical rules. Unless its term is `case_sensitive`, it also joins the allowlist of the spelling rule in `slopvac lint`, `slopvac rules`, `slopvac explain` and the language server, so the spelling rule no longer flags it. The allowlist ignores case, so the spellings of a `case_sensitive` term stay out of it. A hyphenated spelling such as `well-architected` counts as single-word. When a project, plugin or style terms file declares one, the run raises one `term-exemption-refused` info notice that lists it (policies.md, section 3.5). The notice leaves out built-in terms such as `npm`.
 
+A terms file may also hold `patterns`, a list of at most 64 entries (`[[patterns]]` in TOML). Each entry has a PCRE2 `pattern` and an optional `description`, and a project declares its own identifiers with it, such as `\bACME-STD-\d+\b`. A pattern exempts its matches as an occurrence of a term does. A lint run drops a finding of a lexical rule when the match lies wholly inside one match of a pattern within one block. The same rules are exempt and not exempt as for a term. Matching is case-sensitive, and a match that consumes no text exempts nothing. A pattern does not drive the casing check and is not a declared term of the `declared-term` detector.
+
+The reader refuses a blank pattern, a pattern that the file already lists, and a list of more than 64 entries. Every command that reads the terms files for a lint also compiles each pattern as the engine does, and so does `slopvac validate`. It refuses a pattern at load with `terms-invalid` and exit 2 when the pattern does any of these:
+
+- It is longer than 8192 bytes.
+- It does not compile.
+- It holds a repeat whose scan the match limit does not bound, or syntax that the check of such repeats does not read, as for an authored plugin pattern (threat-model.md, X1).
+- It can match an empty string, as PCRE2 reports it.
+
+The refusal names the file and the entry by its place in `patterns`, never the pattern text. A pattern that reaches a PCRE2 match limit at lint time stops the run with the rule's match error, so an exemption is never assumed.
+
 `slopvac terms suggest` reads the files and directories that it is given. It walks a directory as `slopvac lint` does. The exclude lists of each file's config and of the configs that enclose it apply. It selects only the built-in prose types: Markdown, MDX, HTML, reStructuredText and plain text. It does not select a binary container such as `.docx`, or a file of an extension that a config maps to an extractor, which `lint` reads. A directory that holds only such files yields no suggestions.
 
 The project file `.slopvac/terms.toml` and the terms files from plugins and styles merge. A term from the project file wins over a plugin term with the same text, and a plugin term wins over a built-in term with the same text.

@@ -332,6 +332,37 @@ pub(crate) enum TermsPhrase {
     #[code("terms-problem-other")]
     #[text("is not valid")]
     ProblemOther,
+    /// A `patterns` entry has an empty or blank pattern.
+    #[code("terms-problem-pattern-empty")]
+    #[text("of `patterns` has an empty pattern")]
+    ProblemPatternEmpty,
+    /// A `patterns` entry repeats an earlier pattern of the file.
+    #[code("terms-problem-pattern-duplicate")]
+    #[text("of `patterns` repeats an earlier pattern")]
+    ProblemPatternDuplicate,
+    /// A file holds more patterns than the cap.
+    #[code("terms-problem-pattern-limit")]
+    #[text("of `patterns` is past the limit of 64 patterns in one file")]
+    ProblemPatternLimit,
+    /// A `patterns` entry is longer than the cap of an authored pattern.
+    #[code("terms-problem-pattern-too-long")]
+    #[text("of `patterns` is longer than 8192 bytes")]
+    ProblemPatternTooLong,
+    /// A `patterns` entry is not a valid PCRE2 pattern.
+    #[code("terms-problem-pattern-invalid")]
+    #[text("of `patterns` is not a valid PCRE2 pattern")]
+    ProblemPatternInvalid,
+    /// A `patterns` entry has a repeat whose scan the match limit does not bound, or syntax
+    /// that the check of such repeats does not read.
+    #[code("terms-problem-pattern-unbounded")]
+    #[text(
+        "of `patterns` has a repeat whose cost the match limit does not bound, or syntax that the check does not read"
+    )]
+    ProblemPatternUnbounded,
+    /// A `patterns` entry can match an empty string.
+    #[code("terms-problem-pattern-empty-match")]
+    #[text("of `patterns` can match an empty string")]
+    ProblemPatternEmptyMatch,
     /// A file that its parser rejected. The parser's message can quote the file, so it is
     /// dropped.
     #[code("terms-parse-invalid")]

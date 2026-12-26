@@ -5,7 +5,8 @@
 //! differ from the canonical spelling and from every declared variant.
 //! Plurals and possessives need no declaration. [`TermSet::exempt_spans`] gives the
 //! occurrences that exempt their span from lexical rules. Blocklists use `[[entries]]`
-//! tables of word, part of speech and reason, under `schema_version = 3`.
+//! tables of word, part of speech and reason, under `schema_version = 3`. A terms file may
+//! also hold `[[patterns]]`, PCRE2 patterns whose matches exempt their span as a term does.
 //! [`propernoun`] infers candidate names from body prose, for `terms suggest`
 //! and heading checks.
 
@@ -32,5 +33,5 @@ pub use messages::{
 };
 pub use read::MAX_TERMS_FILE_BYTES;
 pub use reference::reference_pages;
-pub use shape::{TERMS_SCHEMA_VERSION, TermEntry, TermsFile};
+pub use shape::{MAX_TERM_PATTERNS, TERMS_SCHEMA_VERSION, TermEntry, TermPattern, TermsFile};
 pub use wire::{blocklist_schema, terms_schema};

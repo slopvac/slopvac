@@ -20,15 +20,15 @@ use std::ptr::{self, NonNull};
 
 use pcre2_sys::{
     PCRE2_CONFIG_JIT, PCRE2_CONFIG_VERSION, PCRE2_INFO_DEPTHLIMIT, PCRE2_INFO_HEAPLIMIT,
-    PCRE2_INFO_JITSIZE, PCRE2_INFO_SIZE, PCRE2_JIT_COMPLETE, PCRE2_NO_JIT, PCRE2_NO_UTF_CHECK,
-    PCRE2_NOTEMPTY_ATSTART, PCRE2_UNSET, pcre2_code_8, pcre2_code_free_8, pcre2_compile_8,
-    pcre2_compile_context_8, pcre2_compile_context_create_8, pcre2_compile_context_free_8,
-    pcre2_config_8, pcre2_get_error_message_8, pcre2_get_ovector_count_8,
-    pcre2_get_ovector_pointer_8, pcre2_jit_compile_8, pcre2_jit_stack_8, pcre2_jit_stack_assign_8,
-    pcre2_jit_stack_create_8, pcre2_jit_stack_free_8, pcre2_match_8, pcre2_match_context_8,
-    pcre2_match_context_create_8, pcre2_match_context_free_8, pcre2_match_data_8,
-    pcre2_match_data_create_from_pattern_8, pcre2_match_data_free_8, pcre2_pattern_info_8,
-    pcre2_set_depth_limit_8, pcre2_set_heap_limit_8, pcre2_set_match_limit_8,
+    PCRE2_INFO_JITSIZE, PCRE2_INFO_MATCHEMPTY, PCRE2_INFO_SIZE, PCRE2_JIT_COMPLETE, PCRE2_NO_JIT,
+    PCRE2_NO_UTF_CHECK, PCRE2_NOTEMPTY_ATSTART, PCRE2_UNSET, pcre2_code_8, pcre2_code_free_8,
+    pcre2_compile_8, pcre2_compile_context_8, pcre2_compile_context_create_8,
+    pcre2_compile_context_free_8, pcre2_config_8, pcre2_get_error_message_8,
+    pcre2_get_ovector_count_8, pcre2_get_ovector_pointer_8, pcre2_jit_compile_8, pcre2_jit_stack_8,
+    pcre2_jit_stack_assign_8, pcre2_jit_stack_create_8, pcre2_jit_stack_free_8, pcre2_match_8,
+    pcre2_match_context_8, pcre2_match_context_create_8, pcre2_match_context_free_8,
+    pcre2_match_data_8, pcre2_match_data_create_from_pattern_8, pcre2_match_data_free_8,
+    pcre2_pattern_info_8, pcre2_set_depth_limit_8, pcre2_set_heap_limit_8, pcre2_set_match_limit_8,
     pcre2_set_max_pattern_length_8, pcre2_set_max_varlookbehind_8, pcre2_set_parens_nest_limit_8,
 };
 
@@ -158,6 +158,22 @@ impl Code {
             pcre2_pattern_info_8(self.ptr.as_ptr(), what, (&raw mut limit).cast::<c_void>())
         };
         rc != pcre2_sys::PCRE2_ERROR_UNSET
+    }
+
+    /// Whether PCRE2 reports that the pattern might match an empty string. An answer other
+    /// than success counts as might, so a doubt refuses the pattern.
+    pub(crate) fn may_match_empty(&self) -> bool {
+        let mut flag = 1_u32;
+        // SAFETY: `self.ptr` is a live compiled pattern; `PCRE2_INFO_MATCHEMPTY` writes one
+        // `u32` to `where`, which is valid for it.
+        let rc = unsafe {
+            pcre2_pattern_info_8(
+                self.ptr.as_ptr(),
+                PCRE2_INFO_MATCHEMPTY,
+                (&raw mut flag).cast::<c_void>(),
+            )
+        };
+        rc != 0 || flag != 0
     }
 
     /// Size in bytes of the JIT code, or zero if there is none.

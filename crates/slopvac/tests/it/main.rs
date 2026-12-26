@@ -138,6 +138,7 @@ mod lint_style_conflict;
 mod lint_summary_passed;
 mod lint_synced_plugins;
 mod lint_table_cell_sentences;
+mod lint_term_patterns;
 mod lint_text_html;
 mod lint_verbose;
 mod lsp_document_cap;

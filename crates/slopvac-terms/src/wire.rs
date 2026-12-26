@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use slopvac_model::{SchemaVersion, absent_not_null, schema_settings, x_extensions};
 
 use crate::blocklist::{NON_BLANK_PATTERN, pos_names};
-use crate::shape::{KIND_PATTERN, MIN_TEXT_LEN, TERM_PATTERN, default_casing};
+use crate::shape::{KIND_PATTERN, MAX_TERM_PATTERNS, MIN_TEXT_LEN, TERM_PATTERN, default_casing};
 
 /// The generator both schemas use: the shared v3 settings, for what a reader accepts. Every
 /// member is absent or a real value, never `null`, so each `Option` loses the `null`
@@ -64,6 +64,27 @@ pub(crate) struct TermText;
 pub(crate) struct TermsDocument {
     schema_version: SchemaVersion,
     terms: Vec<Term>,
+    /// Patterns whose matches exempt their span from the lexical rules, as an occurrence of a
+    /// term does, so a project can declare its own identifiers. At most 64 in one file.
+    #[schemars(extend("maxItems" = MAX_TERM_PATTERNS))]
+    patterns: Option<Vec<Pattern>>,
+}
+
+/// One pattern. Matching is case-sensitive. A host refuses, at load, a pattern that does not
+/// compile, is longer than 8192 bytes, can match an empty string, or holds a repeat whose cost
+/// the PCRE2 match limit does not bound. A match that consumes no text exempts nothing.
+#[derive(JsonSchema)]
+#[schemars(transform = x_extensions)]
+#[expect(
+    dead_code,
+    reason = "schema only: the derive reads the fields and no code reads a value"
+)]
+pub(crate) struct Pattern {
+    /// A PCRE2 pattern. A finding of a lexical rule that lies wholly inside one of its matches,
+    /// within one block, is dropped. Patterns in one file are unique.
+    pattern: TermText,
+    /// What the pattern matches, for people.
+    description: Option<Text>,
 }
 
 /// One term. Only `term` is required. The canonical spelling is `term`. A listed variant is a

@@ -61,6 +61,7 @@ mod tag_build_budget;
 mod tag_lookup_budget;
 mod tag_spans;
 mod tagging_work;
+mod term_patterns;
 mod terms;
 mod terms_exempt;
 mod terms_rule;

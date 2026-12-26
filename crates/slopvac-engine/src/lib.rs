@@ -81,6 +81,7 @@ mod settings;
 mod skip;
 mod structure;
 mod tagging;
+mod term_patterns;
 mod terms;
 
 pub use binary::{BinaryExtractor, BinaryInput, BinaryRead, HookFailure, builtin_binary_extractor};
@@ -134,6 +135,7 @@ pub use skip::{SkipRanges, skip_ranges};
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 pub use tagging::take_split_visits;
+pub use term_patterns::check_term_pattern;
 pub use terms::terms_rule_set;
 
 /// The pack id of the built-in core rules, the prefix of every built-in rule id: the term-casing
