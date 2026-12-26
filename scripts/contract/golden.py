@@ -682,46 +682,100 @@ def check_reason(delta: dict) -> None:
 
 
 def _targets(delta: dict) -> list[tuple]:
-    """What a delta moves that no other delta may also move.
+    """The finding of one case a case delta moves, which no other delta may also move.
 
-    A rule selector in one profile, or one finding of one case. Document and run values
+    Rule deltas have their own check (``_check_rule_overlaps``). Document and run values
     are not targets: each removal carries the document values it moves, and the deltas
     of one case stack on them in file order.
     """
-    if delta["kind"] == "rule":
-        selector = "rule_id" if "rule_id" in delta else "rule_prefix"
-        action = "removed" if "removed" in delta else "set"
-        return [("rule", delta["profile"], selector, delta[selector], action)]
+    if delta["kind"] in ("rule", "document"):
+        return []
     case = ("case", delta["input"], delta["profile"])
     if delta["kind"] == "added":
         return [(*case, "added", json.dumps(delta["finding"], sort_keys=True))]
-    if delta["kind"] == "document":
-        return []
     return [(*case, delta["rule_id"], delta.get("line"), delta.get("column"))]
+
+
+def _modes(delta: dict) -> set[str]:
+    return set(delta.get("modes", DEFAULT_DELTA_MODES))
+
+
+def _rule_selectors_overlap(a: dict, b: dict) -> bool:
+    """Whether some rule ID matches the selectors of both rule deltas.
+
+    Two rule IDs overlap when they are equal, a rule ID and a prefix when the prefix
+    starts the ID, and two prefixes when one starts the other.
+    """
+    first, second = (d["rule_id"] if "rule_id" in d else d["rule_prefix"] for d in (a, b))
+    if "rule_id" in a and "rule_id" in b:
+        return first == second
+    if "rule_id" in a:
+        return first.startswith(second)
+    if "rule_id" in b:
+        return second.startswith(first)
+    return first.startswith(second) or second.startswith(first)
+
+
+def _check_repeats(deltas: list[dict]) -> None:
+    seen: set[str] = set()
+    for delta in deltas:
+        key = json.dumps(delta, sort_keys=True)
+        if key in seen:
+            raise ValueError(f"duplicate delta: {delta}")
+        seen.add(key)
+
+
+def _check_case_conflicts(deltas: list[dict]) -> None:
+    seen: dict[tuple, list[dict]] = {}
+    for delta in deltas:
+        for target in _targets(delta):
+            for other in seen.get(target, []):
+                if _modes(delta) & _modes(other):
+                    raise ValueError(f"conflicting deltas: {other} and {delta}")
+            seen.setdefault(target, []).append(delta)
+
+
+def _check_rule_overlaps(deltas: list[dict]) -> None:
+    groups: dict[tuple, list[dict]] = {}
+    for delta in (d for d in deltas if d["kind"] == "rule"):
+        action = "removed" if "removed" in delta else "set"
+        group = groups.setdefault((delta["profile"], action), [])
+        for other in group:
+            if _modes(delta) & _modes(other) and _rule_selectors_overlap(delta, other):
+                raise ValueError(f"conflicting deltas: {other} and {delta}")
+        group.append(delta)
 
 
 def check_delta_set(deltas: list[dict]) -> None:
     """Refuse two deltas that repeat each other or fight over one target.
 
-    A repeat is the same delta twice. A conflict is two different deltas on one target
-    (one finding of one case, or one action on one rule selector in one profile)
-    that apply in a common mode. Each reads as valid alone and one of them silently wins.
+    A repeat is the same delta twice, of any kind. A conflict is two different deltas
+    that apply in a common mode to one finding of one case, or that take one action
+    in one profile with rule selectors that match a common rule ID. Each reads as
+    valid alone and one of them silently wins.
     """
-    seen: dict[tuple, list[dict]] = {}
-    for delta in deltas:
-        modes = set(delta.get("modes", DEFAULT_DELTA_MODES))
-        for target in _targets(delta):
-            for other in seen.get(target, []):
-                if delta == other:
-                    raise ValueError(f"duplicate delta: {delta}")
-                if modes & set(other.get("modes", DEFAULT_DELTA_MODES)):
-                    raise ValueError(f"conflicting deltas: {other} and {delta}")
-            seen.setdefault(target, []).append(delta)
+    _check_repeats(deltas)
+    _check_case_conflicts(deltas)
+    _check_rule_overlaps(deltas)
+
+
+def check_modes(delta: dict) -> None:
+    """Refuse a `modes` that is not a nonempty list of known mode names."""
+    if "modes" not in delta:
+        return
+    modes = delta["modes"]
+    if (
+        not isinstance(modes, list)
+        or not modes
+        or not all(isinstance(m, str) and m in MODES for m in modes)
+    ):
+        raise ValueError(f"delta `modes` is not a nonempty list of {MODES}: {delta}")
 
 
 def check_delta(delta: dict, input_ids: set[str]) -> None:
     """Refuse a delta whose shape or target this harness cannot apply as written."""
     check_reason(delta)
+    check_modes(delta)
     kind = delta.get("kind")
     if kind == "rule":
         return check_rule_delta(delta)

@@ -2091,6 +2091,17 @@ def _removed(**kw):
     return _delta(input="issue-254", **kw)
 
 
+def _case_document_delta(**kw):
+    return {
+        "input": "issue-254",
+        "profile": "normal",
+        "kind": "document",
+        "reason": "r",
+        "exit_code": 1,
+        **kw,
+    }
+
+
 @pytest.mark.parametrize(
     ("deltas", "error"),
     [
@@ -2115,6 +2126,31 @@ def _removed(**kw):
             "conflicting",
             id="two-severities-for-one-rule",
         ),
+        pytest.param(
+            [_case_document_delta(), _case_document_delta()],
+            "duplicate",
+            id="duplicate-document",
+        ),
+        pytest.param(
+            [
+                _rule_delta(rule_id="core:a.b", set={"severity": "error"}),
+                _rule_delta(rule_prefix="core:a.", set={"severity": "warning"}),
+            ],
+            "conflicting",
+            id="rule-id-inside-a-prefix",
+        ),
+        pytest.param(
+            [
+                _rule_delta(rule_prefix="core:a.", removed=True),
+                _rule_delta(rule_prefix="core:a", removed=True),
+            ],
+            "conflicting",
+            id="prefix-inside-a-prefix",
+        ),
+        pytest.param([_removed(modes=[["policy"]])], "modes", id="nested-modes"),
+        pytest.param([_removed(modes="policy")], "modes", id="modes-a-string"),
+        pytest.param([_removed(modes=["nope"])], "modes", id="unknown-mode"),
+        pytest.param([_removed(modes=[])], "modes", id="no-modes"),
     ],
 )
 def test_deltas_for_refuses_a_malformed_delta_set(monkeypatch, deltas, error):
@@ -2133,11 +2169,29 @@ def test_deltas_for_refuses_a_delta_for_a_case_with_no_golden_file(monkeypatch):
 def test_deltas_for_accepts_deltas_that_share_no_mode_or_move_one_rule_two_ways(
     monkeypatch,
 ):
-    _mode_deltas(
-        monkeypatch,
-        _removed(modes=["parity"]),
+    kept = [
         _removed(kind="changed", set={"severity": "error"}, modes=["policy"]),
         _rule_delta(rule_id="a", set={"severity": "error"}),
         _rule_delta(rule_id="a", removed=True),
+    ]
+    _mode_deltas(monkeypatch, _removed(modes=["parity"]), *kept)
+    assert golden.deltas_for("policy", "3x") == kept
+
+
+def test_deltas_for_accepts_a_rule_id_and_a_prefix_over_it_in_disjoint_modes(
+    monkeypatch,
+):
+    prefix = _rule_delta(rule_prefix="core:a.", set={"severity": "warning"})
+    _mode_deltas(
+        monkeypatch,
+        _rule_delta(rule_id="core:a.b", set={"severity": "error"}, modes=["parity"]),
+        prefix,
+        _rule_delta(rule_id="core:ab", set={"severity": "error"}),
+        _case_document_delta(),
+        _case_document_delta(exit_code=0, modes=["parity"]),
     )
-    assert len(golden.deltas_for("policy", "3x")) == 3
+    assert golden.deltas_for("policy", "3x") == [
+        prefix,
+        _rule_delta(rule_id="core:ab", set={"severity": "error"}),
+        _case_document_delta(),
+    ]
