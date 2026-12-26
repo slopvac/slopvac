@@ -21,7 +21,7 @@
       "scope": "prose",
       "match": {
         "kind": "pattern",
-        "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:(?![\\w'-]+,)[^,;.!?\\n]{1,60},\\s+but\\b|(?:a|an)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+(?:a|an)|\\.\\s+(?-i:A|An))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?])|the\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+the|\\.\\s+(?-i:The))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?]))",
+        "pattern": "\\b(?:it's|it is|this isn't|this is not|that's not|it's not|it isn't)\\s+(?:not|less about)\\b[^.!?]{1,80}\\b(?:it's|it is|and more about|but rather)\\b|(?:^|(?<=\\n)|(?<=[.!?:]\\s)|(?<=[.!?:][\"'”’)]\\s))(?-i:Not)\\s+(?!(?:all|every|each|many|much|most|always|everything|everyone|necessarily|only|just|applicable|available|required|needed|supported|allowed|possible|set|used)\\b)(?:(?:speed|performance|scale|size|power|features|flexibility|cleverness|complexity|perfection|quantity|volume|magic|luck|hype|theory|hope|guesswork|opinion|talent|effort|tools|tooling|technology)\\b(?:,\\s+but\\b|,\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?=[.!?])|\\.\\s+(?-i:[A-Z])[\\w'-]*(?:\\s+[\\w'-]+){0,2}(?=[.!?]))|(?![\\w'-]+,)[^,;.!?\\n]{1,60},\\s+but\\b|(?:a|an)\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+(?:a|an)|\\.\\s+(?-i:A|An))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?])|the\\s+[\\w'-]+(?:\\s+[\\w'-]+){0,2}(?:,\\s+the|\\.\\s+(?-i:The))\\s+[\\w'-]+(?:\\s+[\\w'-]+)?(?=[.!?]))",
         "ignore_case": true
       },
       "examples": [
@@ -36,15 +36,28 @@
         {
           "bad": "It's not a rewrite, it's a port.",
           "good": "The port keeps the public API and replaces the internals."
+        },
+        {
+          "bad": "Not a linter, but a review partner.",
+          "good": "The tool reviews each change and explains every finding."
+        },
+        {
+          "bad": "Not speed, determinism.",
+          "good": "Two runs over the same files report the same findings."
+        },
+        {
+          "bad": "It's not a YAML parser, it's a JSON parser.",
+          "good": "The parser reads JSON only.",
+          "note": "When readers would expect YAML support, the limit stays as a plain fact."
         }
       ],
-      "fix": "Delete the negated half and state what the thing is.",
+      "fix": "Delete the negated half and state what the thing is. If the negated half is a real limit, state it as a fact in the form that fits: `The parser reads JSON only.`, `YAML input fails with exit 2.` or `Convert YAML files to JSON before you run the parser.`",
       "ai_signal": "strong",
       "ai_signal_source": "measured",
       "citation": {
         "source": "AI tells catalog — structure.md (\"Contrastive inversion\")",
         "url": "https://gc.ai/blog/ai-writing-pattern-to-know-contrastive-negation",
-        "note": "The mechanizable core of the single most-cited current tell. The appositive form lives in ai-tells-structure.contrastive-appositive. Judgement remainder in ai-tells-structure.contrastive-inversion-remainder, which covers the forms that carry no fixed frame. Upstream Vale ai-tells.ContrastiveNegation and ai-tells.ContrastiveFormulas cover overlapping ground and stay enabled, so expect duplicate findings until one side is disabled."
+        "note": "The mechanizable core of the single most-cited current tell. The appositive form lives in ai-tells-structure.contrastive-appositive. Judgement remainder in ai-tells-structure.contrastive-inversion-remainder, which covers the forms that carry no fixed frame. Upstream Vale ai-tells.ContrastiveNegation and ai-tells.ContrastiveFormulas cover overlapping ground and stay enabled, so expect duplicate findings until one side is disabled. A leading negation fires in four shapes: `Not X, but` with a phrase before the comma; `Not a X, a Y.` and `Not the X, the Y.` with a determiner on both sides, or split into two fragments; and a bare noun from a closed list of the abstractions the tell contrasts (speed, performance, scale, features, magic, hype, tools and the like) before `, but`, a comma and a short fragment, or a full stop and a short fragment (`Not speed, determinism.`). A bare word outside that list stays silent, because `Not found, retrying.` and `Not ready, retry later.` are status fragments with the same shape."
       }
     },
     {
@@ -78,15 +91,19 @@
         },
         {
           "bad": "The parser reads JSON, it does not read YAML.",
-          "good": "The parser reads JSON. It doesn't read YAML files.",
-          "note": "Keep the limit as its own sentence only if readers would expect YAML support."
+          "good": "Only JSON input is supported.",
+          "note": "Keep a limit only if readers would expect YAML support."
         },
         {
           "bad": "The client supports HTTP, it does not support FTP.",
-          "good": "The client supports HTTP."
+          "good": "The client speaks HTTP and HTTPS. For FTP, use the sync tool."
+        },
+        {
+          "bad": "The importer accepts JSON, not YAML.",
+          "good": "The importer accepts JSON. YAML input fails with exit 2."
         }
       ],
-      "fix": "If a reader would assume the negated thing, state the limit as its own sentence. Otherwise, delete it.",
+      "fix": "If a reader would assume the negated thing, state the limit in the form that fits it: the scope (`The parser reads JSON only.`), the outcome (`YAML input fails with exit 2.`) or the way around it (`For FTP, use the sync tool.`). Otherwise, delete it.",
       "ai_signal": "weak",
       "ai_signal_source": "measured",
       "citation": {
@@ -117,12 +134,12 @@
         },
         {
           "bad": "The parser reads JSON, not YAML.",
-          "good": "The parser reads JSON. It doesn't read YAML files.",
+          "good": "Convert YAML files to JSON before you run the parser.",
           "note": "When readers expect YAML support."
         },
         {
           "bad": "Choose SHA-256, not MD5.",
-          "good": "Choose SHA-256. MD5 is broken for signatures."
+          "good": "Use SHA-256, because MD5 is broken for signatures."
         }
       ],
       "ai_signal": "strong",
@@ -132,7 +149,7 @@
         "url": "https://gc.ai/blog/ai-writing-pattern-to-know-contrastive-negation",
         "note": "Judgement remainder of ai-tells-structure.contrastive-inversion-frames. The remainder needs a reader who knows whether the alternative exists, which no pattern can supply. Also absorbs the catalog's \"Strawman antithesis\" row, whose \"While other gates struggle, X ...\" shape is the same defect."
       },
-      "fix": "Decide whether a reader would assume the alternative. If so, state it as its own sentence, a limit with its reason. If not, delete it and state what the thing is or does."
+      "fix": "Decide whether a reader would assume the alternative. If so, state the limit in the form that fits it: the scope (`The parser reads JSON only.`), the outcome (`YAML input fails with exit 2.`), the way around it (`For FTP, use the sync tool.`) or the reason (`Use SHA-256, because MD5 is broken for signatures.`). If not, delete it and state what the thing is or does."
     },
     {
       "id": "definitional-negation-pair",
@@ -192,9 +209,13 @@
         {
           "good": "The lock is a lease. It is not a mutex.",
           "bad": "Security is not a checkbox. It is a process."
+        },
+        {
+          "bad": "The cache is a speedup. It is not a guarantee of freshness.",
+          "good": "Cached entries can be up to 5 minutes old."
         }
       ],
-      "fix": "Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states an independent fact a reader would otherwise assume.",
+      "fix": "Keep the sentence that says what the thing is. Delete the one that says what it isn't, unless it states a limit a reader would otherwise miss. State that limit as a fact in the form that fits it, such as `Cached entries can be up to 5 minutes old.` or `The client speaks HTTP and HTTPS. For FTP, use the sync tool.`",
       "ai_signal": "weak",
       "ai_signal_source": "catalog",
       "citation": {

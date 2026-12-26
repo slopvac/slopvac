@@ -17,14 +17,16 @@ Not found, but the cache has a copy.
 <!-- silent: fp, a lone participle before but -->
 Not loaded, but cached.
 
-<!-- silent: known gap, a bare noun before but reads like a status fragment -->
+<!-- fires: tp, a bare noun from the closed list before but (owner 2026-12-24, slopvac-sc49.4) -->
+<!-- matches: Not speed, but -->
 Not speed, but determinism.
 
 <!-- fires: tp, a leading negation with a bare comma and a determiner on each side -->
 <!-- matches: Not a linter, a review partner -->
 Not a linter, a review partner.
 
-<!-- silent: known gap, a bare noun before a bare comma reads like a status fragment -->
+<!-- fires: tp, a bare noun from the closed list before a bare comma (slopvac-sc49.4) -->
+<!-- matches: Not speed, determinism -->
 Not speed, determinism.
 
 <!-- silent: fp, an irregular participle and a follow-up step after a bare comma -->
@@ -48,7 +50,8 @@ Not loaded, both ranges printed.
 <!-- matches: Not a linter. A review partner -->
 Not a linter. A review partner.
 
-<!-- silent: known gap, two one-word fragments read like a status and an instruction -->
+<!-- fires: tp, a bare noun from the closed list split into two fragments (slopvac-sc49.4) -->
+<!-- matches: Not speed. Determinism -->
 The design goal? Not speed. Determinism.
 
 <!-- silent: fp, a status and an instruction (PR #1720 review) -->
@@ -82,3 +85,19 @@ The parser does not read YAML, but it reads JSON.
 
 <!-- silent: fp, a status word before a real alternative -->
 Not required, but recommended for large trees.
+
+<!-- fires: tp, another abstraction from the closed list, with a two-word answer -->
+<!-- matches: Not features, fewer surprises -->
+Not features, fewer surprises.
+
+<!-- silent: fp, a bare word outside the closed list before a bare comma -->
+Not cached, fetched again.
+
+<!-- silent: fp, a noun from the closed list used as a modifier -->
+Not performance tuned, so expect a slow first run.
+
+<!-- silent: fp, a full sentence follows the fragment of a listed noun -->
+Not luck. The retry loop handles a dropped connection.
+
+<!-- silent: fp, a hyphenated word that starts with a listed noun -->
+Not speed-tested, retry later.

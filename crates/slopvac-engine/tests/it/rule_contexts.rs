@@ -332,9 +332,7 @@ fn the_appositive_message_keeps_a_negation_only_as_a_limit() {
     );
     let (_, fix) = what_and_fix("core:ai-tells-structure.contrastive-appositive");
     assert!(
-        fix.starts_with(
-            "If a reader would assume the negated thing, state the limit as its own sentence."
-        ),
+        fix.starts_with("If a reader would assume the negated thing, state the limit"),
         "{fix}"
     );
 }
