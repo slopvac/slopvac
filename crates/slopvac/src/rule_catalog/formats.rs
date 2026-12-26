@@ -685,11 +685,20 @@ impl crate::doctor::RouteProbe for ConfigRoutes {
         let Some(config) = self.config.as_deref() else {
             return Vec::new();
         };
-        FormatMap::of(Some(config))
-            .routes()
+        let map = FormatMap::of(Some(config));
+        // A run checks the plugin-hosts limit from the config alone, before any route, and
+        // refuses every route it would call past it.
+        let over_limit =
+            crate::engine::plugin_sets::check_live_hosts(Some(config), map.lint_hosts())
+                .err()
+                .map(|e| plugin_host::RouteStatus::Refused(e.code));
+        map.routes()
             .iter()
             .map(|route| {
-                let status = plugin_host::route_status(route, Some(config), self.offline);
+                let status = match over_limit {
+                    Some(refused) if route.kind.lint_calls() => refused,
+                    _ => plugin_host::route_status(route, Some(config), self.offline),
+                };
                 crate::doctor::RouteLine {
                     kind: route.kind.manifest_kind(),
                     hook: route.label(),

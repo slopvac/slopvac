@@ -1083,27 +1083,42 @@ mod tests {
     use super::*;
     use crate::env::MapEnv;
 
-    struct Fixed(Option<(String, u64)>);
+    struct Fixed {
+        cached_latest: Option<(String, u64)>,
+        disabled_by: Option<&'static str>,
+    }
 
     impl UpdateProbe for Fixed {
         fn facts(&self, _: &dyn Env, _: bool, _: Option<bool>, _: Option<&Path>) -> UpdateFacts {
             UpdateFacts {
                 install_method: "homebrew",
                 upgrade_command: Some("brew upgrade slopvac/tap/slopvac".into()),
-                disabled_by: None,
-                cached_latest: self.0.clone(),
+                disabled_by: self.disabled_by,
+                cached_latest: self.cached_latest.clone(),
             }
         }
     }
 
     fn report(version: &str, cached: Option<&str>) -> Report {
+        report_with_checks(version, cached, None)
+    }
+
+    /// As [`report`], with update checks turned off by `disabled_by`.
+    fn report_with_checks(
+        version: &str,
+        cached: Option<&str>,
+        disabled_by: Option<&'static str>,
+    ) -> Report {
         let env = MapEnv::default();
         build(&Inputs {
             env: &env,
             cwd: Path::new("/nonexistent-cwd"),
             offline_flag: false,
             version,
-            update: &Fixed(cached.map(|v| (v.to_owned(), 7))),
+            update: &Fixed {
+                cached_latest: cached.map(|v| (v.to_owned(), 7)),
+                disabled_by,
+            },
             config: &ConfigScan::default(),
             dirs: &dirs::SharedDirs,
             walk_limit: WALK_LIMIT,
@@ -1243,7 +1258,10 @@ mod tests {
             cwd: Path::new("/nonexistent-cwd"),
             offline_flag: false,
             version: "3.0.0",
-            update: &Fixed(None),
+            update: &Fixed {
+                cached_latest: None,
+                disabled_by: None,
+            },
             config: &ConfigScan::default(),
             dirs: &Dirs(dir.to_owned()),
             walk_limit,
@@ -1274,13 +1292,39 @@ mod tests {
         assert_eq!(end(3), "exists, 6 bytes+)");
     }
 
-    #[test]
-    fn the_text_summary_says_when_the_cached_release_is_not_newer() {
-        let text = report("3.1.0", Some("3.0.0")).to_text();
-        assert!(
-            text.contains("update: up to date (latest known 3.0.0)\n"),
-            "{text}"
-        );
+    /// The cache line claims no fresh check: with update checks off, the cached answer is only
+    /// what the last check found, and the next line says the checks are off.
+    #[rstest::rstest]
+    #[case::checks_on_cached(
+        Some("3.0.0"),
+        None,
+        &["update: no newer release known (last check found 3.0.0)"]
+    )]
+    #[case::checks_off_cached(
+        Some("3.0.0"),
+        Some("config"),
+        &[
+            "update: no newer release known (last check found 3.0.0)",
+            "update checks: off (config)",
+        ]
+    )]
+    #[case::checks_on_no_cache(None, None, &["update: no cached check"])]
+    #[case::checks_off_no_cache(
+        None,
+        Some("config"),
+        &["update: no cached check", "update checks: off (config)"]
+    )]
+    fn the_text_summary_update_lines_hold_for_each_check_and_cache_state(
+        #[case] cached: Option<&str>,
+        #[case] disabled_by: Option<&'static str>,
+        #[case] expected: &[&str],
+    ) {
+        let text = report_with_checks("3.1.0", cached, disabled_by).to_text();
+        let lines: Vec<&str> = text.lines().collect();
+        // From the first update line to the last, so the lines are pinned as neighbours.
+        let first = lines.iter().position(|l| l.starts_with("update")).unwrap();
+        let last = lines.iter().rposition(|l| l.starts_with("update")).unwrap();
+        assert_eq!(&lines[first..=last], expected, "{text}");
     }
 
     #[test]

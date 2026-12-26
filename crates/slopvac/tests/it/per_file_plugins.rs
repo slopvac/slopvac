@@ -957,6 +957,50 @@ fn explain_config_checks_the_plugin_hosts_limit_for_a_mapped_binary_input() {
     );
 }
 
+/// The route preflight of `slopvac doctor` checks the plugin-hosts limit as `lint` does: past
+/// it, each route that `lint` calls is `refused` with `config-budget-exceeded`. The limit counts
+/// plugins, not routes: at the limit, 8 plugins with 9 routes stay `not-installed`, since none
+/// of the plugins is locked.
+#[rstest::rstest]
+#[case::past_the_limit(9, None, "refused", Some("config-budget-exceeded"))]
+#[case::at_the_limit(8, Some("p0:u"), "not-installed", None)]
+fn doctor_checks_the_plugin_hosts_limit_as_lint_does(
+    #[case] plugins: usize,
+    #[case] second_hook: Option<&str>,
+    #[case] status: &str,
+    #[case] code: Option<&str>,
+) {
+    let hooks: Vec<String> = (0..plugins)
+        .map(|i| format!("p{i}:t"))
+        .chain(second_hook.map(str::to_owned))
+        .collect();
+    let tree = Tree::new();
+    tree.write(
+        "slopvac.toml",
+        &routed_config(
+            plugins,
+            &format!("taggers = {}\n", serde_json::json!(hooks)),
+        ),
+    );
+
+    let run = tree.run(".", &["doctor", "--format", "json"]);
+
+    assert_eq!(run.code, Some(2), "{}", run.text);
+    assert_eq!(run.report["ok"], false, "{}", run.report);
+    let expected: Vec<Value> = hooks
+        .iter()
+        .map(|hook| {
+            serde_json::json!({"kind": "tagger", "hook": hook, "status": status, "code": code})
+        })
+        .collect();
+    assert_eq!(
+        run.report["routes"],
+        Value::from(expected),
+        "{}",
+        run.report
+    );
+}
+
 /// The codes of `run`: the notices of its report, or else the code of each `error[<code>]` line
 /// on standard error, which a run without a JSON report writes.
 fn run_codes(run: &Run) -> Vec<String> {
