@@ -2238,23 +2238,25 @@ fn count_heading_visit() {
 #[cfg(not(feature = "test-counters"))]
 const fn count_heading_visit() {}
 
-/// Bytes of matched text built for diagram findings on a paragraph in this process.
 #[cfg(feature = "test-counters")]
-static PROSE_FINDING_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Bytes of matched text built for diagram findings on a paragraph on this thread.
+    static PROSE_FINDING_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-/// The number of matched-text bytes built so far in this process for diagram findings on a
+/// The number of matched-text bytes built so far on this thread for diagram findings on a
 /// paragraph. A test that lints many diagrams around one paragraph and reads the difference
 /// shows whether the paragraph is copied once or once per diagram.
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 #[must_use]
 pub fn prose_finding_bytes() -> usize {
-    PROSE_FINDING_BYTES.load(std::sync::atomic::Ordering::Relaxed)
+    PROSE_FINDING_BYTES.with(std::cell::Cell::get)
 }
 
 #[cfg(feature = "test-counters")]
 fn count_prose_finding_bytes(bytes: usize) {
-    PROSE_FINDING_BYTES.fetch_add(bytes, std::sync::atomic::Ordering::Relaxed);
+    PROSE_FINDING_BYTES.with(|count| count.set(count.get() + bytes));
 }
 
 #[cfg(not(feature = "test-counters"))]
@@ -2941,12 +2943,13 @@ impl Run<'_> {
                 for hit in checker.check(&input) {
                     // A hit on a paragraph belongs to the paragraph, not to the diagram that
                     // found it, so the paragraphs shared by adjacent diagrams report once.
-                    // Decide that from the rule and the mapped span, before any finding with
-                    // the paragraph's text is built.
-                    if hit.span.start > self.input.source.len()
-                        && !reported
-                            .insert((hit.rule.to_string(), self.source_span(&hit.span, nearby)?))
-                    {
+                    // Decide that from the rule and the mapped paragraph (or span, for a hit
+                    // reported per span), before any finding with the paragraph's text is
+                    // built. The paragraph counts as reported only once a finding for it
+                    // survives the rule's filters: a hit its allowlist drops leaves the next
+                    // diagram's hit on the paragraph to be reported.
+                    let key = self.prose_hit_key(&hit, nearby)?;
+                    if key.as_ref().is_some_and(|k| reported.contains(k)) {
                         continue;
                     }
                     let Some(finding) =
@@ -2954,6 +2957,7 @@ impl Run<'_> {
                     else {
                         continue;
                     };
+                    reported.extend(key);
                     out.push(finding);
                 }
             }
@@ -3103,6 +3107,24 @@ impl Run<'_> {
 
     /// The source span of a checker's hit: a source range as it is, or a range in the
     /// projected prose mapped back to source bytes.
+    /// The key that identifies a hit on nearby prose across the diagrams beside it: the rule
+    /// and the source span of the hit's paragraph (or of its span, for a hit reported per
+    /// span). `None` for a hit in the diagram itself, which no other diagram can report.
+    fn prose_hit_key(
+        &self,
+        hit: &DiagramHit,
+        nearby: &[NearbyProse<'_>],
+    ) -> Result<Option<(String, Span)>, EngineError> {
+        if hit.span.start <= self.input.source.len() {
+            return Ok(None);
+        }
+        let identity = hit.paragraph.as_ref().unwrap_or(&hit.span);
+        Ok(Some((
+            hit.rule.to_string(),
+            self.source_span(identity, nearby)?,
+        )))
+    }
+
     fn source_span(
         &self,
         hit: &Range<usize>,

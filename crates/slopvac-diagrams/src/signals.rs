@@ -26,7 +26,7 @@
 //! and turns a [`SignalHit`] into a finding, so suppression and severity follow its
 //! configuration.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::OnceLock;
 
@@ -100,6 +100,10 @@ pub struct SignalHit {
     /// The text the hit is about, when the span does not show it: a label decoded from a
     /// compressed page has a span over the payload.
     pub matched: Option<String>,
+    /// The paragraph the hit belongs to, when it is reported once per paragraph: the diagrams
+    /// that share the paragraph report it once, whatever part of it each one's span quotes.
+    /// `None` means the span alone identifies the hit.
+    pub paragraph: Option<Range<usize>>,
 }
 
 /// A paragraph of prose next to a diagram.
@@ -362,6 +366,7 @@ pub fn check_labels(source: &str, fragments: &[Fragment], format: Format) -> Vec
             span: f.span.clone(),
             message,
             matched: f.text.clone(),
+            paragraph: None,
         };
         match f.role {
             Role::Note => {
@@ -486,33 +491,89 @@ fn meta_references(text: &str) -> Vec<Range<usize>> {
     out
 }
 
-/// Paragraph analyses made so far in this process.
 #[cfg(feature = "test-counters")]
-static PROSE_ANALYSES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Paragraph analyses made so far on this thread.
+    static PROSE_ANALYSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
-/// The number of paragraphs the prose signals have analysed so far in this process. A test
+/// The number of paragraphs the prose signals have analysed so far on this thread. A test
 /// that lints many diagrams around one paragraph and reads the difference shows whether the
 /// paragraph is analysed once or once per diagram.
 #[cfg(feature = "test-counters")]
 #[doc(hidden)]
 #[must_use]
 pub fn prose_analyses() -> usize {
-    PROSE_ANALYSES.load(std::sync::atomic::Ordering::Relaxed)
+    PROSE_ANALYSES.with(std::cell::Cell::get)
 }
 
 #[cfg(feature = "test-counters")]
 fn count_prose_analysis() {
-    PROSE_ANALYSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    PROSE_ANALYSES.with(|count| count.set(count.get() + 1));
 }
 
 #[cfg(not(feature = "test-counters"))]
 fn count_prose_analysis() {}
 
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Paragraphs split into words so far on this thread.
+    static PARAGRAPH_SPLITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The number of times the prose signals have split a paragraph into words so far on this
+/// thread. A test that lints many diagrams around one paragraph and reads the difference shows
+/// whether the paragraph's words are found once or once per diagram.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn paragraph_splits() -> usize {
+    PARAGRAPH_SPLITS.with(std::cell::Cell::get)
+}
+
+#[cfg(feature = "test-counters")]
+thread_local! {
+    /// Words read so far on this thread to find the span a restatement quotes.
+    static LABEL_WORD_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The number of paragraph words the restatement check has read so far on this thread to find
+/// the first and last label word it quotes. A test that lints many diagrams beside one long
+/// paragraph and reads the difference shows whether each diagram reads the paragraph's words
+/// or only its own label words.
+#[cfg(feature = "test-counters")]
+#[doc(hidden)]
+#[must_use]
+pub fn label_word_reads() -> usize {
+    LABEL_WORD_READS.with(std::cell::Cell::get)
+}
+
+/// Count one word read by the restatement span: a paragraph word or a label word looked up.
+#[cfg(feature = "test-counters")]
+fn count_label_word_read() {
+    LABEL_WORD_READS.with(|count| count.set(count.get() + 1));
+}
+
+#[cfg(not(feature = "test-counters"))]
+fn count_label_word_read() {}
+
+/// The words of a paragraph with their byte ranges: [`spans`], counted.
+fn paragraph_words(text: &str) -> Vec<(Range<usize>, String)> {
+    #[cfg(feature = "test-counters")]
+    PARAGRAPH_SPLITS.with(|count| count.set(count.get() + 1));
+    spans(text)
+}
+
+/// Whether a lower-cased word carries content: it is not a stopword.
+fn is_content(word: &str) -> bool {
+    !STOPWORDS.contains(&word)
+}
+
 fn content_tokens(text: &str) -> Vec<String> {
     spans(text)
         .into_iter()
         .map(|(_, w)| w)
-        .filter(|w| !STOPWORDS.contains(&w.as_str()))
+        .filter(|w| is_content(w))
         .collect()
 }
 
@@ -538,7 +599,9 @@ struct Read {
     words: usize,
     /// Byte ranges in the paragraph text.
     meta: Vec<Range<usize>>,
-    tokens: HashSet<String>,
+    /// Each content word of the paragraph, lower-cased, with the byte range in the paragraph
+    /// text from the start of its first occurrence to the end of its last one.
+    tokens: HashMap<String, Range<usize>>,
 }
 
 impl<'a> ProseAnalysis<'a> {
@@ -554,10 +617,19 @@ impl<'a> ProseAnalysis<'a> {
     fn read(&self) -> &Read {
         self.read.get_or_init(|| {
             count_prose_analysis();
+            let mut tokens: HashMap<String, Range<usize>> = HashMap::new();
+            for (span, word) in paragraph_words(self.text) {
+                if is_content(&word) {
+                    tokens
+                        .entry(word)
+                        .and_modify(|seen| seen.end = span.end)
+                        .or_insert(span);
+                }
+            }
             Read {
                 words: word_count(self.text, false),
                 meta: meta_references(self.text),
-                tokens: content_tokens(self.text).into_iter().collect(),
+                tokens,
             }
         })
     }
@@ -566,8 +638,8 @@ impl<'a> ProseAnalysis<'a> {
 /// Check the prose next to one diagram.
 ///
 /// `prose` holds the nearest paragraph before and after the diagram. A meta
-/// reference is reported per phrase. A restatement is reported once, on the
-/// first paragraph.
+/// reference is reported per phrase. A restatement is reported once, over the
+/// label words in the first paragraph that holds one: from the first label word to the last.
 ///
 /// Label text is split into words the way [`check_labels`] splits it, so a line break in a
 /// label written in `format` separates two words and is not a word itself.
@@ -607,6 +679,7 @@ pub fn check_prose_analysed(
                 span: block.span.start + span.start..block.span.start + span.end,
                 matched: None,
                 message: DiagramMessage::MetaReference.to_string(),
+                paragraph: None,
             });
         }
     }
@@ -620,22 +693,30 @@ pub fn check_prose_analysed(
         && labels.len() >= MIN_LABELS
         && prose_words >= MIN_PROSE_WORDS
     {
-        let known = |t: &String| analyses.iter().any(|a| a.read().tokens.contains(t));
-        let mentioned = labels
+        let known = |t: &String| analyses.iter().any(|a| a.read().tokens.contains_key(t));
+        let mentioned: Vec<&Vec<String>> = labels
             .iter()
             .filter(|tokens| {
                 !tokens.is_empty()
                     && count_f64(tokens.iter().filter(|t| known(t)).count())
                         >= MENTION_SHARE * count_f64(tokens.len())
             })
-            .count();
-        if count_f64(mentioned) >= COVERAGE * count_f64(labels.len()) {
+            .collect();
+        if count_f64(mentioned.len()) >= COVERAGE * count_f64(labels.len()) {
+            let words: HashSet<&str> = mentioned
+                .iter()
+                .flat_map(|tokens| tokens.iter())
+                .map(String::as_str)
+                .collect();
+            let (paragraph, span) = label_word_span(prose, analyses, &words)
+                .unwrap_or_else(|| (first.span.clone(), first.span.clone()));
             out.push(SignalHit {
                 signal: Signal::ProseRestatesLabels,
-                span: first.span.clone(),
+                span,
+                paragraph: Some(paragraph),
                 matched: None,
                 message: DiagramMessage::ProseRestatesLabels {
-                    mentioned,
+                    mentioned: mentioned.len(),
                     labels: labels.len(),
                 }
                 .to_string(),
@@ -643,6 +724,34 @@ pub fn check_prose_analysed(
         }
     }
     out
+}
+
+/// The first paragraph that holds a word of a mentioned label, and the source span from the
+/// first such word in it to the last: the overlap the restatement check measured. `None` when
+/// no paragraph holds a label word. It looks up each label word in the first and last
+/// occurrences cached with each paragraph's analysis, so a diagram beside a long paragraph
+/// reads its own label words, not the paragraph's.
+fn label_word_span(
+    prose: &[ProseBlock<'_>],
+    analyses: &[&ProseAnalysis<'_>],
+    words: &HashSet<&str>,
+) -> Option<(Range<usize>, Range<usize>)> {
+    prose.iter().zip(analyses).find_map(|(block, analysis)| {
+        let tokens = &analysis.read().tokens;
+        let quoted = words
+            .iter()
+            .filter_map(|w| {
+                count_label_word_read();
+                tokens.get(*w)
+            })
+            .fold(None, |acc: Option<Range<usize>>, r| {
+                Some(acc.map_or_else(|| r.clone(), |a| a.start.min(r.start)..a.end.max(r.end)))
+            })?;
+        Some((
+            block.span.clone(),
+            block.span.start + quoted.start..block.span.start + quoted.end,
+        ))
+    })
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -1005,7 +1114,11 @@ mod tests {
         let found = prose_rules(LABELS, &labels, RESTATING);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].signal, Signal::ProseRestatesLabels);
-        assert_eq!(found[0].span, 100..100 + RESTATING.len());
+        // The span runs from the first label word in the paragraph to the last one, so the
+        // sentence before the first label word and the tail after the last are left out.
+        let start = RESTATING.find("load balancer").unwrap();
+        let end = RESTATING.rfind("user").unwrap() + "user".len();
+        assert_eq!(found[0].span, 100 + start..100 + end);
     }
 
     #[test]
@@ -1063,12 +1176,11 @@ mod tests {
         #[case] brk: &str,
     ) {
         let newline = restatements(format, &broken_labels("\n"), NAMES_TWO_WORDS);
+        let start = NAMES_TWO_WORDS.find("load balancer").unwrap();
+        let end = NAMES_TWO_WORDS.rfind("gateway").unwrap() + "gateway".len();
         assert_eq!(
             newline,
-            [(
-                Signal::ProseRestatesLabels,
-                100..100 + NAMES_TWO_WORDS.len()
-            )]
+            [(Signal::ProseRestatesLabels, 100 + start..100 + end)]
         );
         assert_eq!(
             restatements(format, &broken_labels(brk), NAMES_TWO_WORDS),

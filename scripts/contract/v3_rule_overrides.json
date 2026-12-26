@@ -3253,7 +3253,27 @@
     }
   },
   "ste-practices.false-friend-term": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 49) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the 2.x YAML is frozen. \"eventual consistency\" mapped to itself and \"realize\" is wrong for most senses, so both leave the list (slopvac-sc49.12). The owner's rule review (2026-12-24, rule 49) sets the rule text and this matching change.",
+    "source_note_sha256": "123d4ac13e2126f223f09fe65b0a22994a1966e80423dab46255317ba7dbdad5",
+    "note": "New in Issue 9. The pair list is ours, chosen for words that mislead a reader whose first language is Romance or Germanic. Two of these collide with software terms of art where the misleading sense is the correct one, so the allowlist keeps \"eventual consistency\", \"eventually consistent\", \"actual value\" and \"actual result\" silent; the pair list holds no entry that maps a phrase to itself. \"realize\" is not on the list: in most senses (notice, understand) the only safe rewrite depends on the sentence. Advisory at normal tier because these words are not wrong in English, only risky in translation.",
+    "match_fields": {
+      "substitutions": {
+        "source_sha256": "db02ba72d75db1ec42ed74c043f232637209b7fb906305855c3ee0d0be4b0aff",
+        "value": {
+          "eventual": "possible",
+          "eventually": "later",
+          "actual": "current",
+          "actually": "in fact",
+          "sensible": "noticeable",
+          "comprehensive": "complete",
+          "pretend": "claim",
+          "assist to": "help",
+          "individuate": "identify",
+          "exigency": "requirement",
+          "argument list": "parameter list"
+        }
+      }
+    },
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",

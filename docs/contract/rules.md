@@ -178,7 +178,12 @@ A `diagram-meta-reference` rule drops a hit in three places:
 
 Any rule drops a hit whose matched text is in its `allowlist`.
 
-A `diagram-prose-restates-labels` rule counts the words of both paragraphs next to a diagram and reports on a whole paragraph.
+A `diagram-prose-restates-labels` rule counts the words of both paragraphs next to a diagram.
+It reports on the first of the two paragraphs that holds a word of a label the text names: the span runs from the first such word to the last.
+When neither paragraph holds one, the span is the whole first paragraph.
+The allowlist drops the hit only when an allowlisted phrase holds that whole span; a phrase inside the span or beside it does not.
+The hit belongs to its paragraph, so diagrams that share the paragraph report it once, with the span of the first diagram in the document whose hit the allowlist keeps.
+When the allowlist drops the first diagram's hit, the next diagram's hit on the paragraph is still reported.
 A block or a sentence cannot limit that count.
 Loading therefore fails for such a rule that sets `exclude_blocks` or a `text_type` other than `any`, and of those filter fields only `allowlist` applies.
 Its `contexts`, its exception detectors and the directives still apply, as they do for any rule.
