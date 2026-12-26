@@ -136,12 +136,22 @@ fn runs(source: &str) -> Vec<Range<usize>> {
 }
 
 /// Byte ranges of the tags in `html`, from `<` to the closing `>` with quoted values
-/// skipped over, so an attribute value is inside the range.
+/// skipped over, so an attribute value is inside the range. A comment runs from `<!--` to
+/// its `-->`, or to the end of `html` when it is not closed, so a `>` in it ends nothing.
 fn tags(html: &str) -> Vec<Range<usize>> {
     let bytes = html.as_bytes();
     let mut found = Vec::new();
     let mut i = 0;
     while i < bytes.len() {
+        if bytes[i..].starts_with(b"<!--") {
+            let end = bytes[i + 4..]
+                .windows(3)
+                .position(|w| w == b"-->")
+                .map_or(bytes.len(), |at| i + 4 + at + 3);
+            found.push(i..end);
+            i = end;
+            continue;
+        }
         let opens = bytes[i] == b'<'
             && bytes
                 .get(i + 1)

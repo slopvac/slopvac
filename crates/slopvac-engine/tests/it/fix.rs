@@ -160,6 +160,48 @@ fn a_match_that_spans_inline_code_is_not_fixed() {
     assert_eq!(report.skipped[0].reason, SkipReason::Protected);
 }
 
+/// slopvac-8l4.6.23: a match that ends on the space before an HTML comment spans the
+/// comment, so a fix of it would delete the comment. The comment survives byte for byte and
+/// the finding is still reported.
+#[rstest]
+#[case::mid_line(r"(?<=\w)\. ", "One. <!-- a note --> Next sentence.\n")]
+#[case::crlf(
+    r"(?<=\w)\. ",
+    "One. <!-- a note --> Next.\r\nTwo. <!-- b --> Last.\r\n"
+)]
+#[case::line_start(r"(?<=\w)\. ", "<!-- a note --> One. <!-- b --> Next.\n")]
+#[case::line_start_crlf(
+    r"(?<=\w)\. ",
+    "Text.\r\n\r\n<!-- a note --> One. <!-- b --> Next.\r\n"
+)]
+fn a_fix_whose_span_covers_an_html_comment_is_not_applied(
+    #[case] pattern: &str,
+    #[case] text: &str,
+) {
+    let e = engine(&[rule(
+        "stop",
+        &json!({"kind": "substitution", "substitutions": {pattern: "; "}}),
+        &json!({}),
+    )]);
+    let input = Input::markdown("doc.md", text);
+    let doc = e.lint(&input).unwrap();
+    // The lint run reports each finding that spans a comment and offers no fix for it.
+    let covering: Vec<bool> = doc
+        .findings
+        .iter()
+        .filter(|f| {
+            let span = f.extent().unwrap().span;
+            text[span.start()..span.end()].contains("<!--")
+        })
+        .map(|f| f.fix().is_some())
+        .collect();
+    assert!(!covering.is_empty(), "a finding spans a comment");
+    assert!(covering.iter().all(|offered| !offered), "{covering:?}");
+    let report = fix_document(&e, &input, &doc, None).unwrap();
+    assert_eq!(report.text, text);
+    assert_eq!(report.applied, 0);
+}
+
 #[test]
 fn unified_diff_has_headers_hunks_and_context() {
     let diff = unified_diff("doc.md", "a\nb\nc\n", "a\nB\nc\n");

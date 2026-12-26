@@ -219,6 +219,55 @@ fn a_fix_that_changes_a_protected_region_is_skipped() {
     assert_eq!(out.result.report.skipped[0].reason, SkipReason::Protected);
 }
 
+/// slopvac-8l4.6.23: a plugin fix for the finding before an HTML comment must not delete the
+/// comment. The comment is masked out of the prose, so no edit may touch it.
+#[rstest::rstest]
+#[case::mid_line("We say robust. <!-- a note --> Next.\n", 13, 31)]
+#[case::crlf("We say robust. <!-- a note --> Next.\r\nMore.\r\n", 13, 31)]
+#[case::line_start("<!-- a note --> We say robust. <!-- b --> Next.\n", 29, 42)]
+#[case::line_start_crlf("<!-- a note --> We say robust.\r\n", 0, 16)]
+#[case::inner_gt("We say robust. <!-- a > b --> Next.\n", 23, 30)]
+#[case::inner_gt_crlf("<!-- a -> b -->\r\nWe say robust.\r\n", 7, 15)]
+#[case::inner_gt_multibyte("We say robust. <!-- é > b --> Next.\n", 25, 31)]
+fn a_plugin_fix_that_covers_an_html_comment_is_skipped(
+    #[case] text: &str,
+    #[case] start: usize,
+    #[case] end: usize,
+) {
+    assert!(
+        text[start..end].contains("-->"),
+        "the edit covers a comment"
+    );
+    let out = run(
+        text,
+        false,
+        None,
+        &[fix(0, vec![edit(start, end, " ")])],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, text);
+    assert_eq!(out.result.report.applied, 0);
+    let reasons: Vec<SkipReason> = out.result.report.skipped.iter().map(|s| s.reason).collect();
+    assert_eq!(reasons, [SkipReason::Protected]);
+    assert_eq!(
+        out.result.document.findings.len(),
+        1,
+        "the finding is still reported"
+    );
+    // Control: a fix of the word beside the comment applies and keeps the comment.
+    let word = text.find("robust").unwrap();
+    let out = run(
+        text,
+        false,
+        None,
+        &[fix(0, vec![edit(word, word + 6, "firm")])],
+        None,
+    )
+    .unwrap();
+    assert_eq!(out.on_disk, text.replacen("robust", "firm", 1));
+}
+
 #[test]
 fn an_unsafe_replacement_is_skipped() {
     let out = run(
