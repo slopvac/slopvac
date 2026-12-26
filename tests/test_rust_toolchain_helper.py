@@ -320,6 +320,8 @@ _NO_RUST_GROUPS = {
         ("codspeed.yml", "plan"),
         # Python and git only: it classifies the changed files for the TypeScript SDK jobs.
         ("ts-sdk.yml", "changes"),
+        # pinact-action and the cache actions only: it saves aqua's registry on main.
+        ("aqua-registry-cache.yml", "warm-registry"),
     ],
     "handles released artifacts, git or the API only; builds nothing": [
         ("publish-pypi.yml", "sign"),
@@ -385,7 +387,7 @@ def _is_bootstrap(file: str, name: str, step: dict) -> bool:
 
 # pinact's aqua registry cache in the Fast checks job, which restores before the pin check.
 AQUA_CACHE_JOB = ("test.yml", "fast-checks")
-AQUA_CACHE_ACTION = "actions/cache"
+AQUA_CACHE_ACTION = "actions/cache/restore"
 AQUA_CACHE_PATH = "~/.local/share/aquaproj-aqua/registries"
 
 

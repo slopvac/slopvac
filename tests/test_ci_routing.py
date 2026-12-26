@@ -1010,7 +1010,7 @@ def run_fallback_build(script: str, tmp: Path) -> Path:
 
 
 def fallback_builds() -> list:
-    """The three fallback build steps, each with the one restore step of its job."""
+    """The three fallback build steps, each with the binary restore step of its job."""
     jobs = [
         (JOBS["fast-checks"]["steps"], "docs: build the slopvac binary"),
         (load("markdown-audit.yml")["jobs"]["warm-cache"]["steps"], "Build the slopvac binary"),
@@ -1022,8 +1022,12 @@ def fallback_builds() -> list:
     found = []
     for position, (steps, build_name) in enumerate(jobs):
         (build,) = [s for s in steps if s.get("name") == build_name]
+        # fast-checks also restores pinact's aqua registry (tests/test_aqua_registry_cache.py).
         (restore,) = [
-            s for s in steps if s.get("uses", "").startswith("actions/cache/restore@")
+            s
+            for s in steps
+            if s.get("uses", "").startswith("actions/cache/restore@")
+            and "slopvac-bin" in s["with"]["path"]
         ]
         found.append(pytest.param(build, restore, id=f"build-{position}"))
     return found

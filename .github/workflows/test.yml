@@ -413,8 +413,10 @@ jobs:
       # not.
       # pinact-action bootstraps aqua, which fetches its package registry from
       # raw.githubusercontent.com. A failed fetch there failed the whole gate once, and a job
-      # retry is not allowed, so keep the registry in the cache. The version in the key is the
-      # registry version in the pinned action's aqua/aqua.yaml: change it with the action pin.
+      # retry is not allowed, so keep the registry in the cache. aqua-registry-cache.yml saves
+      # it on main under the same key and path; a pull request and the queue only restore it.
+      # The version in the key is the registry version in the pinned action's aqua/aqua.yaml:
+      # change it with the action pin, here and in aqua-registry-cache.yml.
       # A miss only costs the fetch; a stale directory holds a file for another version.
       - name: "pinact: restore the aqua registry"
         if: >-
@@ -422,7 +424,7 @@ jobs:
           (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.lint == 'true') &&
           (needs.changes.outputs.force_all == 'true' || needs.changes.outputs.ci == 'true' ||
           needs.changes.outputs.action == 'true') }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.local/share/aquaproj-aqua/registries
           key: aqua-registry-${{ runner.os }}-v4.581.0

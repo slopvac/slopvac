@@ -53,10 +53,22 @@ LYCHEE_INSTALL = find("cargo binstall lychee")
 LYCHEE = find("lychee --config")
 MARKDOWNLINT = find("markdownlint-cli2")
 PINACT = find("suzuki-shunsuke/pinact-action@")
+(AQUA_RESTORE,) = [
+    i
+    for i, step in enumerate(STEPS)
+    if step.get("uses", "").startswith("actions/cache/restore@")
+    and "aquaproj-aqua" in step["with"]["path"]
+]
 COMPLEXITY = find("uvx lizard")
 SHELLCHECK = find("shellcheck --severity")
 PROSE_SCOPE = find("docs_scope.py")
-PROSE_RESTORE = find("actions/cache/restore@")
+# The job's other restore is pinact's aqua registry (tests/test_aqua_registry_cache.py).
+(PROSE_RESTORE,) = [
+    i
+    for i, step in enumerate(STEPS)
+    if step.get("uses", "").startswith("actions/cache/restore@")
+    and "slopvac-bin" in step["with"]["path"]
+]
 # The job's other cargo cache, "Plugins: Cache cargo artifacts", belongs to the plugin checks.
 (PROSE_CACHE,) = [
     i
@@ -192,7 +204,9 @@ def test_the_prose_gate_never_runs_without_a_binary():
 
 def test_pinact_follows_the_checkout_before_any_script_from_it():
     # A script from the checkout can rewrite the worktree pinact reads, so it inspects the
-    # checked-out revision first: only the tree scan and the dependency review, which run no
-    # code from the checkout, come between them.
-    assert [CHECKOUT, TREE_SCAN, DEPENDENCY_REVIEW, PINACT] == list(range(CHECKOUT, CHECKOUT + 4))
+    # checked-out revision first: only the tree scan, the dependency review and the restore of
+    # aqua's registry outside the checkout, which run no code from it, come between them.
+    order = [CHECKOUT, TREE_SCAN, DEPENDENCY_REVIEW, AQUA_RESTORE, PINACT]
+    assert order == list(range(CHECKOUT, CHECKOUT + 5))
+    assert STEPS[AQUA_RESTORE]["with"]["path"] == "~/.local/share/aquaproj-aqua/registries"
     assert STEPS[PINACT]["with"]["fix"] == "false"
