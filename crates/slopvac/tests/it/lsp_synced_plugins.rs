@@ -614,18 +614,23 @@ fn a_trust_record_change_under_its_real_path_reloads() {
     session.finish();
 }
 
-/// With the trust record itself a link to a file elsewhere, deleting that file, reported under
-/// its real path, reloads: the server watched that name, and the open document reads as not
-/// linted, with no config saved.
+/// With the trust record itself a relative link out of a linked state directory, deleting the
+/// file it points to, reported under its real path, reloads: the server watched that name, and
+/// the open document reads as not linted, with no config saved. The link points from the
+/// directory it is in on disk, so `..` leaves the real state directory, not the link.
 #[test]
 fn a_deleted_target_of_a_linked_trust_record_reloads() {
     let sandbox = Sandbox::new();
     install_rulepack(&sandbox);
-    let record = sandbox.home().join("state/slopvac/trust.json");
-    let target = sandbox.base.join("elsewhere/trust.json");
-    fs::create_dir_all(target.parent().unwrap()).unwrap();
-    fs::rename(&record, &target).unwrap();
-    std::os::unix::fs::symlink(&target, &record).unwrap();
+    let state = sandbox.home().join("state/slopvac");
+    let real = sandbox.base.join("real/slopvac");
+    fs::create_dir_all(real.parent().unwrap()).unwrap();
+    fs::rename(&state, &real).unwrap();
+    std::os::unix::fs::symlink(&real, &state).unwrap();
+    let target = sandbox.base.join("real/pins.json");
+    fs::rename(real.join("trust.json"), &target).unwrap();
+    std::os::unix::fs::symlink("../pins.json", real.join("trust.json")).unwrap();
+    assert!(state.join("trust.json").is_file(), "the link resolves");
     let mut session = Session::start(&sandbox);
     let doc = sandbox.uri("doc.md");
     session.open(&doc, DOC);

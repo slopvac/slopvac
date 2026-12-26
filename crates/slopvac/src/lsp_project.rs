@@ -184,7 +184,8 @@ struct Ready {
     /// Warnings from configs that linting found, not yet handed to the server, each with the
     /// config whose catalogue gave it and the key it is marked under in `notified`.
     pending: Vec<(ConfigKey, Keyed)>,
-    /// Failures of catalogues that linting built, not yet handed to the server.
+    /// Failures of catalogues that linting built, not yet handed to the server, one for each
+    /// file that failed.
     failures: Vec<ConfigFailure>,
 }
 
@@ -216,11 +217,19 @@ impl Ready {
     }
 
     /// Drop the catalogue of each config in `keys`, with every engine and probe built from
-    /// it.
+    /// it, and every warning it queued that the server has not taken, with its mark, so the
+    /// catalogue built again warns again when the warning still holds.
     fn forget(&mut self, keys: &BTreeSet<ConfigKey>) {
         self.catalogs.retain(|key, _| !keys.contains(key));
         self.engines.retain(|(key, ..), _| !keys.contains(key));
         self.probes.retain(|(key, ..), _| !keys.contains(key));
+        let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|(key, _)| keys.contains(key));
+        for (_, (shown, _)) in gone {
+            self.notified.remove(&shown);
+        }
+        self.pending = kept;
     }
 
     /// Start a reload after the files `changed` changed: drop what they invalidate, every
@@ -453,7 +462,8 @@ fn watch_all(watched: &mut BTreeSet<PathBuf>, files: &[PathBuf]) {
 /// The names of `file`: the one given, each file a link there points to, also once that file
 /// is gone, so recreating it is still a change of the record, and the file of each of those
 /// names in the directory the parent's links lead to, so a record under a linked state
-/// directory is known by its real path too, also before it exists.
+/// directory is known by its real path too, also before it exists. A relative link points
+/// from the directory it is in on disk.
 fn names_of(file: &Path) -> BTreeSet<PathBuf> {
     // As many links as a path lookup follows, so a loop of links ends.
     const MAX_LINKS: usize = 40;
@@ -470,7 +480,11 @@ fn names_of(file: &Path) -> BTreeSet<PathBuf> {
             names.insert(real.join(base));
         }
         next = std::fs::read_link(&name).ok().map(|target| {
-            slopvac_fs::lexical_normalize(&name.parent().unwrap_or(Path::new("")).join(target))
+            // A relative target starts in the directory the link is in on disk: through a
+            // linked parent, `..` leaves the real directory, not the link.
+            let parent = name.parent().unwrap_or(Path::new(""));
+            let parent = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+            slopvac_fs::lexical_normalize(&parent.join(target))
         });
     }
     if let Ok(real) = std::fs::canonicalize(file) {
@@ -747,7 +761,11 @@ impl Project {
                 ready.pending.push((key.clone(), (shown, notice)));
             }
         }
-        if let Err(failure) = &built.catalog {
+        if let Err(failure) = &built.catalog
+            && !ready.failures.iter().any(|f| f.path == failure.path)
+        {
+            // One failure for each file: configs that extend one broken file queue its text
+            // once, checked before the text is copied.
             ready.failures.push(failure.shown());
         }
         if let Some(evicted) = ready
@@ -2063,6 +2081,96 @@ mod tests {
         assert_eq!(shown, [("unknown-style", config.as_path(), Some(19))]);
     }
 
+    /// The failure queue keeps one failure for each file: nine configs that extend one config
+    /// of 64 KiB, whose validation fails at a key, queue its text once, though the catalogue
+    /// cache holds eight of them, and one drain shows it at its position. The queue length is
+    /// asserted, so the file need not be near the size cap.
+    #[test]
+    fn configs_that_extend_one_failing_file_queue_its_failure_once() {
+        let subs: Vec<String> = (0..=MAX_CATALOGS).map(|n| format!("c{n}")).collect();
+        let subs: Vec<&str> = subs.iter().map(String::as_str).collect();
+        let (_dir, root, server) = configs_project(&subs);
+        let head = "schema_version = 3\nstyles = [\"no-such-style\"]\n# ";
+        let base = root.join("base.toml");
+        let padding = "x".repeat(64 * 1024);
+        std::fs::write(&base, format!("{head}{padding}\n")).expect("base");
+        for sub in &subs {
+            std::fs::write(
+                root.join(sub).join("slopvac.toml"),
+                "schema_version = 3\nextends = [\"../base.toml\"]\n",
+            )
+            .expect("config");
+        }
+        let project = &server.linter.project;
+        for sub in &subs {
+            touch_catalogue(project, &root, sub);
+        }
+        let queued = {
+            let State::Ready(ready) = &project.loaded().state else {
+                panic!("the project is ready");
+            };
+            ready.failures.len()
+        };
+        let drained = server.linter.take_failures();
+        let shown: Vec<(&str, &Path, Option<usize>)> = drained
+            .failures
+            .iter()
+            .map(|f| {
+                (
+                    f.code.as_str(),
+                    f.path.as_path(),
+                    f.position.as_ref().map(|p| p.1),
+                )
+            })
+            .collect();
+        assert_eq!(
+            (queued, shown),
+            (1, vec![("unknown-style", base.as_path(), Some(19))])
+        );
+    }
+
+    /// A hooks notice that a lint queued goes with its catalogue when a ninth config evicts
+    /// it: once the hooks are gone, the reload shows no notice, and while they stay, the
+    /// catalogue built again shows one.
+    #[rstest::rstest]
+    #[case::hooks_removed("schema_version = 3\n", 0)]
+    #[case::hooks_kept(HOOKS_CONFIG, 1)]
+    fn a_queued_hooks_notice_goes_with_its_evicted_catalogue(
+        #[case] edited: &str,
+        #[case] expected: usize,
+    ) {
+        let others: Vec<String> = (0..MAX_CATALOGS).map(|n| format!("o{n}")).collect();
+        let mut subs: Vec<&str> = others.iter().map(String::as_str).collect();
+        subs.push("sub");
+        let (_dir, root, server) = configs_project(&subs);
+        let config = root.join("sub/slopvac.toml");
+        std::fs::write(&config, HOOKS_CONFIG).expect("hooks");
+        let linter = &server.linter;
+        let document = root.join("sub/a.md");
+        assert!(lexicon_found(linter, &document), "a linted document");
+        for other in &others {
+            touch_catalogue(&linter.project, &root, other);
+        }
+        assert!(
+            !cached_configs(&linter.project)
+                .0
+                .contains(&config_key(&root, "sub")),
+            "the catalogue of `sub` is evicted"
+        );
+        std::fs::write(&config, edited).expect("edit");
+        let reloaded = linter.reload(
+            std::slice::from_ref(&config),
+            &[document.display().to_string()],
+        );
+        let taken = linter.take_notices();
+        assert_eq!(
+            (hooks_notices(&reloaded.notices), hooks_notices(&taken)),
+            (expected, 0),
+            "{:?} {taken:?}",
+            reloaded.notices
+        );
+    }
+
     /// A trust record that links to a file keeps the name of that file while the file is gone,
     /// so recreating it is a change of the record.
     #[cfg(unix)]
@@ -2080,5 +2188,25 @@ mod tests {
         let names = names_of(&record);
         assert!(names.contains(&target), "{names:?}");
         assert!(names.contains(&record), "{names:?}");
+    }
+
+    /// A relative link in a linked state directory points from the directory the link is in on
+    /// disk: `state -> real/state` with `trust.json -> ../pins.json` names `real/pins.json`,
+    /// also once that file is gone.
+    #[cfg(unix)]
+    #[test]
+    fn a_relative_trust_link_in_a_linked_state_directory_names_its_real_target() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonical");
+        std::fs::create_dir_all(root.join("real/state")).expect("mkdir");
+        std::os::unix::fs::symlink(root.join("real/state"), root.join("state")).expect("link");
+        let target = root.join("real/pins.json");
+        std::fs::write(&target, "{}").expect("target");
+        let record = root.join("state/trust.json");
+        std::os::unix::fs::symlink("../pins.json", &record).expect("link");
+        std::fs::remove_file(&target).expect("delete");
+        let names = names_of(&record);
+        assert!(names.contains(&target), "{names:?}");
+        assert!(!names.contains(&root.join("pins.json")), "{names:?}");
     }
 }
