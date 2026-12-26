@@ -97,7 +97,7 @@ An integer field of a report, such as a line, a column or a count, follows the [
     every comment before the last `"C"` in Go code, which can hold a cgo preamble, and
     every comment with a generated-file marker, a line that matches
     `^// Code generated .* DO NOT EDIT\.$` as `ast.IsGenerated` reads it;
-  - edits no comment line that starts with `// Code generated `, before or after the fix,
+  - edits no comment line that starts with `// Code generated` and a space, before or after the fix,
     so a fix neither changes nor makes a generated-file marker.
 
   A fix that would make a directive or an example output line on its own is dropped, even
