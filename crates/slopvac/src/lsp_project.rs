@@ -463,10 +463,11 @@ fn watch_all(watched: &mut BTreeSet<PathBuf>, files: &[PathBuf]) {
 }
 
 /// The names of `file`: the one given, each file a link there points to, also once that file
-/// is gone, so recreating it is still a change of the record, and the file of each of those
-/// names in the directory the parent's links lead to, so a record under a linked state
-/// directory is known by its real path too, also before it exists. A relative link points
-/// from the directory it is in on disk.
+/// is gone, so recreating it is still a change of the record, each link that the target of
+/// such a link goes through, and the file of each of those names in the directory the
+/// parent's links lead to, so a record under a linked state directory is known by its real
+/// path too, also before it exists. A relative link points from the directory it is in on
+/// disk.
 fn names_of(file: &Path) -> BTreeSet<PathBuf> {
     // As many links as a path lookup follows, so a loop of links ends.
     const MAX_LINKS: usize = 40;
@@ -487,12 +488,16 @@ fn names_of(file: &Path) -> BTreeSet<PathBuf> {
             // on the way is followed before a `..` after it applies, as the kernel resolves
             // the path: through a linked parent, or a link inside the target, `..` leaves the
             // real directory, not the link. The last component is not followed here; the
-            // next turn of the loop reads it.
+            // next turn of the loop reads it. Each link on the way is a name too: pointing
+            // one elsewhere changes the file the record is.
             let joined = name.parent().unwrap_or(Path::new("")).join(&target);
-            slopvac_fs::resolve_stepwise(Path::new("/"), &joined)
-                .ok()
-                .filter(|_| joined.is_absolute())
-                .map_or_else(|| slopvac_fs::lexical_normalize(&joined), |s| s.path)
+            match slopvac_fs::resolve_stepwise(Path::new("/"), &joined) {
+                Ok(stepwise) if joined.is_absolute() => {
+                    names.extend(stepwise.followed);
+                    stepwise.path
+                }
+                _ => slopvac_fs::lexical_normalize(&joined),
+            }
         });
     }
     if let Ok(real) = std::fs::canonicalize(file) {
