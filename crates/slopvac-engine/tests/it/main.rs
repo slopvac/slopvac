@@ -65,6 +65,7 @@ mod terms;
 mod terms_exempt;
 mod terms_rule;
 mod unsafe_fix;
+mod versions_fix;
 mod vocabulary;
 mod vocabulary_cases;
 mod vocabulary_work;

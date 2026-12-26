@@ -1094,10 +1094,12 @@
       "match": {
         "kind": "substitution",
         "substitutions": {
-          "(?:and|or) newer": "and later",
-          "(?:and|or) older": "and earlier",
-          "newer versions?": "later version",
-          "older versions?": "earlier version"
+          "(?<![\\w-])(?:and|or) newer(?![\\w-]|\\s{1,16}than\\b)": "and later",
+          "(?<![\\w-])(?:and|or) older(?![\\w-]|\\s{1,16}than\\b)": "and earlier",
+          "newer versions": "later versions",
+          "newer version": "later version",
+          "older versions": "earlier versions",
+          "older version": "earlier version"
         },
         "ignore_case": true
       },
@@ -1112,7 +1114,7 @@
         },
         {
           "bad": "Use newer versions of the loader.",
-          "good": "Use a later version of the loader."
+          "good": "Use later versions of the loader."
         },
         {
           "bad": "Node 18 or newer is required.",
