@@ -6,6 +6,8 @@ Run it on the built site after rustdoc is copied in. It reads ``docs/site.toml``
 and changes only the directory it is given:
 
 - ``CNAME`` names the host of ``site_url``, so the artifact carries the custom domain.
+- ``api/index.html`` lists the crates under ``api/``, because rustdoc writes an index per
+  crate and none for the directory, so ``/api/`` would answer 404.
 - Under the base path of ``legacy_url`` (``/slopvac/``, the base before the move), each schema and
   each ``llms`` text file is a byte-for-byte copy, and each HTML page is a small page
   that redirects to the same page under ``site_url``. GitHub Pages has no server
@@ -21,9 +23,12 @@ strictly below the directory it is given.
 from __future__ import annotations
 
 import argparse
+import errno
 import html
 import json
+import os
 import posixpath
+import secrets
 import shutil
 import sys
 from collections.abc import Iterable, Sequence
@@ -151,9 +156,120 @@ def legacy_dir(dist: Path, site: Site) -> Path | None:
     return target
 
 
+# Directories that rustdoc and the Python reference put under ``api/`` that are not crates.
+_API_SKIP = frozenset(
+    {"python", "src", "static.files", "implementors", "trait.impl", "type.impl"}
+)
+
+
+def api_index(api: Path) -> str | None:
+    """A page that links each crate below ``api``, or None when ``api`` has no crate."""
+    crates = sorted(
+        d.name
+        for d in api.iterdir()
+        if d.is_dir() and d.name not in _API_SKIP and (d / "index.html").is_file()
+    )
+    if not crates:
+        return None
+    items = [
+        f'<li><a href="{html.escape(c, quote=True)}/">{html.escape(c)}</a></li>'
+        for c in crates
+    ]
+    if (api / "python" / "index.html").is_file():
+        items.append('<li><a href="python/">Python plugin SDK</a></li>')
+    return (
+        "<!doctype html>\n"
+        '<html lang="en">\n'
+        '<head><meta charset="utf-8"><title>API reference</title></head>\n'
+        "<body><h1>API reference</h1>\n"
+        "<p>Rustdoc for the workspace crates, and the Python plugin SDK.</p>\n"
+        f"<ul>\n{chr(10).join(items)}\n</ul></body>\n"
+        "</html>\n"
+    )
+
+
+def check_api_unlinked(dist: Path) -> None:
+    """Refuse a linked ``api`` directory or ``api/index.html``: a write would leave ``dist``."""
+    for path in (dist / "api", dist / "api" / "index.html"):
+        if path.is_symlink():
+            raise SystemExit(f"{path} is a link; the API index is written only inside {dist}")
+
+
+_NO_HARD_LINK = frozenset({errno.EXDEV, errno.EPERM, errno.ENOTSUP, errno.EMLINK})
+
+
+def staging_files(api: Path) -> list[str]:
+    """Names of staging files left in ``api``; none may ship."""
+    return sorted(p.name for p in api.iterdir() if p.name.endswith(".tmp"))
+
+
+def _stage(api: Path, page: str) -> Path:
+    """Write ``page`` to a new hidden file inside ``api``, so it shares ``api``'s mount."""
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW
+    staged = api / f".index.html.{os.getpid()}.{secrets.token_hex(8)}.tmp"
+    fd = os.open(staged, flags, 0o644)
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write(page)
+            out.flush()
+            os.fsync(out.fileno())
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+    return staged
+
+
+def publish_api_index(dist: Path, page: str) -> None:
+    """Write ``api/index.html`` whole or not at all, and never replace an existing page.
+
+    The page goes to a hidden file inside ``api`` itself, created by this call alone, so
+    the file is on the same mount as its destination by construction. A hard link
+    publishes it without replacing a page that appeared meanwhile. A rename cannot do
+    that atomically, so a filesystem without hard links fails the build here, before the
+    old tree is touched. The staging file is removed on every path, so it never ships.
+    """
+    api = dist / "api"
+    staged = _stage(api, page)
+    try:
+        try:
+            os.link(staged, api / "index.html")
+        except FileExistsError:
+            pass
+        except OSError as err:
+            if err.errno not in _NO_HARD_LINK:
+                raise
+            raise SystemExit(
+                f"{api} does not support hard links ({err.strerror}); the API index is "
+                "published by link so it never replaces a page written meanwhile. "
+                "Build on a filesystem with hard links."
+            ) from err
+    finally:
+        staged.unlink(missing_ok=True)
+
+
+def ensure_api_index(dist: Path) -> None:
+    """Give ``api`` an index when it has none, and refuse a staging file before and after."""
+    api = dist / "api"
+    if not api.is_dir():
+        return
+    if left := staging_files(api):
+        raise SystemExit(f"{api} holds staging files {left}; remove them before finishing")
+    page = None if (api / "index.html").exists() else api_index(api)
+    if page is not None:
+        publish_api_index(dist, page)
+    if left := staging_files(api):
+        raise SystemExit(f"{api} holds staging files {left} after publication")
+
+
 def finish(dist: Path, site: Site) -> dict[str, Entry]:
-    """Write ``CNAME`` and the legacy tree into ``dist``; return the legacy plan."""
+    """Write ``CNAME``, the API index and the legacy tree into ``dist``; return the legacy plan.
+
+    The new index is staged and published before the old-base tree is deleted, so a
+    failed publication leaves the old URLs in place.
+    """
+    check_api_unlinked(dist)
     legacy = legacy_dir(dist, site)
+    ensure_api_index(dist)
     if legacy is not None and legacy.exists():
         shutil.rmtree(legacy)
     plan = legacy_plan(files_below(dist), site)

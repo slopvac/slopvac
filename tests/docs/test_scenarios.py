@@ -101,6 +101,12 @@ def _one_step(files: dict[str, str] | None = None) -> scenarios.Scenario:
     return scenarios.Scenario("x", "t", "", False, (), files or {}, (step,))
 
 
+def test_a_prose_input_is_fenced_to_wrap_and_a_data_input_is_not() -> None:
+    scenario = _one_step({"note.md": "One long line.\n", "slopvac.toml": "a = 1\n"})
+    fences = [line for line in scenarios.render_inputs(scenario).splitlines() if line.startswith("```")]
+    assert fences[0::2] == ["```markdown wrap", "```toml"]
+
+
 def test_a_step_launches_under_a_network_namespace_with_the_allowlisted_env(
     launches: _Launches, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -448,7 +448,11 @@ def _input_lines(scenario: Scenario) -> list[str]:
         lines += [f"Input file `{name}` (binary, {size} bytes, checked in as `{fixture}`).", ""]
     for name, text in scenario.files.items():
         mark = " (executable)" if name in scenario.executable else ""
-        lines += [f"Input file `{name}`{mark}:", "", *_fence(text, _lang(name, text)), ""]
+        lang = _lang(name, text)
+        # A prose input is one long line; `wrap` makes Expressive Code wrap it, so the
+        # whole sentence shows without a sideways scroll.
+        info = f"{lang} wrap" if lang == "markdown" else lang
+        lines += [f"Input file `{name}`{mark}:", "", *_fence(text, info), ""]
     return lines
 
 

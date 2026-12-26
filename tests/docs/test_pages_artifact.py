@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -108,6 +110,194 @@ def test_the_artifact_carries_cname_for_the_site_host(dist: Path) -> None:
     assert (dist / "CNAME").read_text().strip() == urlsplit(SITE.url).hostname == "slopvac.dev"
 
 
+class _Links(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.hrefs: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "a":
+            self.hrefs.append(dict(attrs).get("href") or "")
+
+
+def test_the_api_directory_has_an_index_that_links_each_crate(dist: Path) -> None:
+    (dist / "api/python").mkdir()
+    (dist / "api/python/index.html").write_text("<html>py</html>")
+    (dist / "api/static.files").mkdir()
+    (dist / "api/static.files/index.html").write_text("x")
+    pages_artifact.finish(dist, SITE)
+    links = _Links()
+    links.feed((dist / "api/index.html").read_text())
+    assert links.hrefs == ["slopvac/", "python/"]
+
+
+def test_an_api_index_from_rustdoc_is_kept(dist: Path) -> None:
+    (dist / "api/index.html").write_text("<html>mine</html>")
+    pages_artifact.finish(dist, SITE)
+    assert (dist / "api/index.html").read_text() == "<html>mine</html>"
+
+
+def test_a_linked_api_directory_is_refused_before_anything_changes(tmp_path: Path) -> None:
+    dist = _write_site(tmp_path / "dist")
+    outside = tmp_path / "outside"
+    (outside / "slopvac").mkdir(parents=True)
+    (outside / "slopvac/index.html").write_text("<html>crate</html>")
+    shutil.rmtree(dist / "api")
+    (dist / "api").symlink_to(outside, target_is_directory=True)
+    before = _files(tmp_path)
+    with pytest.raises(SystemExit, match="link"):
+        pages_artifact.finish(dist, SITE)
+    assert _files(tmp_path) == before
+    assert not (dist / "CNAME").exists()
+
+
+def test_a_dangling_api_index_link_is_refused_and_its_target_is_not_created(
+    tmp_path: Path,
+) -> None:
+    dist = _write_site(tmp_path / "dist")
+    (dist / "api/index.html").symlink_to(tmp_path / "outside.html")
+    with pytest.raises(SystemExit, match="link"):
+        pages_artifact.finish(dist, SITE)
+    assert not (tmp_path / "outside.html").exists()
+    assert not (dist / "CNAME").exists()
+
+
+def _index_links(dist: Path) -> list[str]:
+    links = _Links()
+    links.feed((dist / "api/index.html").read_text())
+    return links.hrefs
+
+
+def test_an_interrupted_api_index_publication_leaves_nothing_and_a_retry_completes(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupted(src: object, dst: object) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(pages_artifact.os, "link", interrupted)
+        with pytest.raises(KeyboardInterrupt):
+            pages_artifact.finish(dist, SITE)
+    assert sorted(p.name for p in (dist / "api").iterdir()) == ["slopvac"]
+    pages_artifact.finish(dist, SITE)
+    assert _index_links(dist) == ["slopvac/"]
+
+
+def test_two_publishers_that_interleave_leave_a_complete_index(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = os.link
+    rival = "<html>rival page, complete</html>"
+    nested: list[bool] = []
+
+    def interleaved(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        if not nested:
+            nested.append(True)
+            # A second publisher runs from staging to publication before the first links.
+            pages_artifact.publish_api_index(dist, rival)
+        link(src, dst)
+
+    monkeypatch.setattr(pages_artifact.os, "link", interleaved)
+    pages_artifact.publish_api_index(dist, "<html>first page, complete</html>")
+    assert (dist / "api/index.html").read_text() == rival
+    assert sorted(p.name for p in (dist / "api").iterdir()) == ["index.html", "slopvac"]
+
+
+KILL_AFTER_LINK = """
+import os, signal, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+import pages_artifact
+
+link = os.link
+
+def link_then_die(src, dst):
+    link(src, dst)
+    os.kill(os.getpid(), signal.SIGKILL)
+
+os.link = link_then_die
+pages_artifact.finish(Path(sys.argv[1]), pages_artifact.load_site())
+"""
+
+
+def test_a_run_killed_right_after_the_link_is_refused_until_its_staging_file_is_removed(
+    dist: Path,
+) -> None:
+    script = ROOT / "scripts" / "docs"
+    done = subprocess.run(
+        [sys.executable, "-c", KILL_AFTER_LINK, str(dist), str(script)], check=False
+    )
+    assert done.returncode == -signal.SIGKILL
+    written = (dist / "api/index.html").read_bytes()
+    left = [p for p in (dist / "api").iterdir() if p.name.endswith(".tmp")]
+    assert len(left) == 1
+    with pytest.raises(SystemExit, match="staging"):
+        pages_artifact.finish(dist, SITE)
+    assert not (dist / "CNAME").exists()
+    left[0].unlink()
+    pages_artifact.finish(dist, SITE)
+    assert (dist / "api/index.html").read_bytes() == written
+    assert _index_links(dist) == ["slopvac/"]
+    assert sorted(p for p in _files(dist) if p.startswith("api/")) == [
+        "api/index.html",
+        "api/slopvac/index.html",
+        "api/slopvac/struct.Thing.html",
+    ]
+
+
+def _populate_legacy(dist: Path) -> None:
+    (dist / "slopvac/old.html").write_text("old page")
+
+
+@pytest.mark.parametrize("code", [errno.EXDEV, errno.EPERM])
+def test_a_filesystem_without_hard_links_fails_before_the_old_tree_is_touched(
+    dist: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    _populate_legacy(dist)
+    before = _files(dist)
+
+    def no_link(src: object, dst: object) -> None:
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(pages_artifact.os, "link", no_link)
+    with pytest.raises(SystemExit, match="hard links"):
+        pages_artifact.finish(dist, SITE)
+    assert _files(dist) == before
+    assert (dist / "slopvac/old.html").read_text() == "old page"
+    assert not (dist / "CNAME").exists()
+
+
+def test_a_link_failure_for_another_reason_leaves_the_old_tree_and_no_staging_file(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _populate_legacy(dist)
+    before = _files(dist)
+
+    def broken(src: object, dst: object) -> None:
+        raise OSError(errno.EIO, "I/O error")
+
+    monkeypatch.setattr(pages_artifact.os, "link", broken)
+    with pytest.raises(OSError, match="I/O"):
+        pages_artifact.finish(dist, SITE)
+    assert _files(dist) == before
+    assert not (dist / "CNAME").exists()
+
+
+def test_the_link_never_overwrites_an_index_created_after_staging(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = os.link
+
+    def rival_first(src: str | os.PathLike[str], dst: str | os.PathLike[str]) -> None:
+        Path(dst).write_text("rival")
+        link(src, dst)
+
+    monkeypatch.setattr(pages_artifact.os, "link", rival_first)
+    pages_artifact.publish_api_index(dist, "<html>mine</html>")
+    assert (dist / "api/index.html").read_text() == "rival"
+    assert not [p for p in _files(dist) if p.endswith(".tmp")]
+
+
 def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> None:
     pages_artifact.finish(dist, SITE)
     copies = {
@@ -117,6 +307,7 @@ def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> 
     }
     redirects = {
         "slopvac/index.html": "https://slopvac.dev/",
+        "slopvac/api/index.html": "https://slopvac.dev/api/",
         "slopvac/api/slopvac/index.html": "https://slopvac.dev/api/slopvac/",
         "slopvac/api/slopvac/struct.Thing.html": "https://slopvac.dev/api/slopvac/struct.Thing.html",
         "slopvac/v3/rules/ai-residue/chat-leakage/index.html": (
@@ -132,12 +323,17 @@ def test_the_old_base_serves_identical_bytes_and_redirects_pages(dist: Path) -> 
         assert head.refresh == head.canonical == target, path
 
 
-def test_a_site_without_a_legacy_url_gets_only_cname(dist: Path) -> None:
+def test_a_site_without_a_legacy_url_gets_cname_and_the_api_index(dist: Path) -> None:
     site = build_site.Site(url=SITE.url, api_version="v3", schema_base=SITE.schema_base)
     before = {p: (dist / p).read_bytes() for p in _files(dist)}
     pages_artifact.finish(dist, site)
     after = {p: (dist / p).read_bytes() for p in _files(dist)}
-    assert after == {**before, "CNAME": b"slopvac.dev\n"}
+    assert set(after) - set(before) == {"CNAME", "api/index.html"}
+    assert after["CNAME"] == b"slopvac.dev\n"
+    links = _Links()
+    links.feed(after["api/index.html"].decode())
+    assert links.hrefs == ["slopvac/"]
+    assert {p: after[p] for p in before} == before
 
 
 @pytest.mark.parametrize("base", ["/../outside/", "/a/../../outside/", "/./", "/a/../"])

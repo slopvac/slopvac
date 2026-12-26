@@ -1,0 +1,262 @@
+id = "configuration"
+title = "Configure strictness, rules and files"
+summary = "A project config sets the profile, the locale, a threshold, a category level, a rule level and the excluded files. A nested config extends it and relaxes its own profile."
+example = true
+hooks = ["built-in core rules"]
+
+[files]
+"slopvac.toml" = """
+schema_version = 3
+profile = "strict"
+locale = "en-GB"
+exclude = [
+  "**/node_modules/**",
+  "**/apm_modules/**",
+  "**/.venv/**",
+  "**/dist/**",
+  "**/build/**",
+  "**/CHANGELOG.md",
+  "**/.git/**",
+  "drafts/**",
+]
+
+[thresholds]
+min_score = 80
+
+[categories]
+"core:prose-inflation" = "warning"
+
+[rules]
+"core:prose-craft.first-person-plural" = "off"
+
+[terms]
+allow = ["slopvac"]
+"""
+"docs/guide.md" = "We leverage a robust parser that reads every file.\n"
+"drafts/old.md" = "We leverage a robust parser that reads every file.\n"
+"docs/nested/slopvac.toml" = """
+schema_version = 3
+extends = ["../../slopvac.toml"]
+profile = "relaxed"
+"""
+"docs/nested/page.md" = "We leverage a robust parser that reads every file.\n"
+"docs/nested/build/generated.md" = "We leverage a robust parser that reads every file.\n"
+
+[[steps]]
+name = "Check the config"
+argv = ["validate"]
+exit = 0
+
+[[steps]]
+name = "Lint the project"
+argv = ["lint", ".", "--format", "json"]
+exit = 1
+parse = "json"
+rule_ids = [
+  "core:orwell.unsupported-evaluative",
+  "core:prose-inflation.slop-lexicon",
+]
+[steps.expect]
+"summary.documents" = 2
+"documents.0.path" = "docs/guide.md"
+"documents.0.profile" = "strict"
+"documents.1.path" = "docs/nested/page.md"
+"documents.1.profile" = "relaxed"
+
+[[steps]]
+name = "Explain the profile of a nested file"
+argv = ["lint", "docs/nested/page.md", "--explain-config", "--format", "json"]
+exit = 0
+parse = "json"
+[steps.expect]
+"inputs.0.config_root" = "docs/nested"
+"inputs.0.profile" = "relaxed"
+"inputs.0.config_sources.1.layer" = "extends"
+"inputs.0.config_sources.2.layer" = "project"
+"inputs.0.settings.10.key" = "exclude"
+"inputs.0.settings.10.source.layer" = "extends"
+"inputs.0.settings.18.key" = "locale"
+"inputs.0.settings.18.value" = "en-GB"
+"inputs.0.settings.18.source.layer" = "extends"
+"inputs.0.settings.18.source.line" = 3
+"inputs.0.settings.22.key" = "profile.name"
+"inputs.0.settings.22.value" = "relaxed"
+"inputs.0.settings.22.source.layer" = "project"
+"inputs.0.settings.22.source.file" = "slopvac.toml"
+"inputs.0.settings.22.replaced.0.value" = "strict"
+"inputs.0.settings.22.replaced.0.source.layer" = "extends"
+"inputs.0.settings.30.key" = "thresholds.min_score"
+"inputs.0.settings.30.value" = 80
+"inputs.0.settings.30.source.layer" = "extends"
+
+[[steps]]
+name = "Name a file in a default-excluded directory"
+argv = ["lint", "docs/nested/build/generated.md", "--format", "json"]
+exit = 0
+parse = "json"
+notice_codes = ["input-excluded"]
+[steps.expect]
+"summary.documents" = 0
+"notices.0.path" = "docs/nested/build/generated.md"
+
+[[steps]]
+name = "A broken nested config"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"docs/broken/slopvac.toml" = "schema_version = 3\nbogus = 1\n"
+"docs/broken/page.md" = "We use plain words.\n"
+[steps.expect]
+"summary.documents" = 2
+"notices.0.code" = "config-unknown-key"
+"notices.0.path" = "docs/broken/slopvac.toml"
+
+[[steps]]
+name = "Two blocks with one scope"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"slopvac.toml" = """
+schema_version = 3
+[[overrides]]
+files = ["docs/a/**", "docs/b/**"]
+profile = "relaxed"
+[[overrides]]
+files = [" docs/b/** ", "docs/a/**"]
+profile = "strict"
+"""
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "config-duplicate-scope"
+
+[[steps]]
+name = "A genre block and an override block with one scope"
+argv = ["lint", "docs/a/page.md", "--explain-config", "--format", "json"]
+exit = 0
+parse = "json"
+[steps.write]
+"docs/a/page.md" = "We use plain words.\n"
+"slopvac.toml" = """
+schema_version = 3
+[[overrides]]
+files = ["docs/a/**"]
+locale = "en-GB"
+[[genres]]
+files = ["docs/a/**"]
+genre = "tutorial"
+"""
+[steps.expect]
+"inputs.0.genre.id" = "tutorial"
+"inputs.0.settings.12.key" = "genre"
+"inputs.0.settings.12.value" = "tutorial"
+"inputs.0.settings.12.source.layer" = "override"
+"inputs.0.settings.12.source.line" = 7
+"inputs.0.settings.18.key" = "locale"
+"inputs.0.settings.18.value" = "en-GB"
+"inputs.0.settings.18.source.layer" = "override"
+"inputs.0.settings.18.source.line" = 4
+
+[[steps]]
+name = "The config file of --config supplies the plugins"
+argv = ["lint", "docs/a/page.md", "--config", "other.toml", "--format", "json"]
+exit = 2
+parse = "json"
+notice_codes = ["plugin-not-locked"]
+[steps.write]
+"other.toml" = """
+schema_version = 3
+[[plugins]]
+id = "acme"
+source = "./plugins/acme"
+"""
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "plugin-not-locked"
+
+[[steps]]
+name = "The config of the working directory lists no plugin"
+argv = ["lint", "docs/a/page.md", "--format", "json"]
+exit = 0
+parse = "json"
+[steps.expect]
+"summary.documents" = 1
+
+[[steps]]
+name = "A route in a reached child config switches the run to the root plugins"
+argv = ["lint", "routed/page.md", "--format", "json"]
+exit = 0
+parse = "json"
+[steps.write]
+"slopvac.toml" = "schema_version = 3\n"
+"routed/page.md" = "We use plain words.\n"
+"routed/slopvac.toml" = """
+schema_version = 3
+[[plugins]]
+id = "acme"
+source = "./plugins/acme"
+[hooks]
+extractors = { ".acme" = "acme:ex" }
+"""
+[steps.expect]
+"summary.documents" = 1
+
+[[steps]]
+name = "Without the route the nearest config supplies the unlocked plugin"
+argv = ["lint", "routed/page.md", "--format", "json"]
+exit = 2
+parse = "json"
+notice_codes = ["plugin-not-locked"]
+[steps.write]
+"routed/slopvac.toml" = """
+schema_version = 3
+[[plugins]]
+id = "acme"
+source = "./plugins/acme"
+"""
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "plugin-not-locked"
+
+[[steps]]
+name = "An x- key under categories"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"slopvac.toml" = """
+schema_version = 3
+[categories]
+"x-note" = "off"
+"""
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "config-unknown-category"
+
+[[steps]]
+name = "A broken config in the working directory"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"slopvac.toml" = "schema_version = 3\nbogus = 1\n"
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "config-unknown-key"
+
+[[steps]]
+name = "A 2.x config rejects lint"
+argv = ["lint", ".", "--format", "json"]
+exit = 2
+parse = "json"
+[steps.write]
+"slopvac.toml" = "schema_version = 2\n"
+[steps.expect]
+"summary.documents" = 0
+"notices.0.code" = "config-legacy-version"
+
+[[steps]]
+name = "A 2.x config keeps help and version"
+argv = ["--version"]
+exit = 0
