@@ -428,10 +428,18 @@ fn genre_of(
     let resolved = std::fs::canonicalize(&absolute).unwrap_or(absolute);
     // A path has a parent once joined to the working directory; `root` is lint's fallback too.
     let dir = resolved.parent().unwrap_or(root);
-    // The config is the one of the resolved file, as `lint` finds it.
-    let config = discovery
-        .nearest(dir)
-        .map_err(|err| engine::config_error(&err, root))?;
+    // The config is the one of the resolved file, as `lint` finds it. A config that does not
+    // load refuses only its own files (config.md, section 2.2), and, as in `lint`, makes the
+    // run offline with no update check.
+    let config = match discovery.nearest(dir) {
+        Ok(config) => config,
+        Err(err) => {
+            failures.push(engine::config_error(&err, root));
+            sets.network.offline = true;
+            sets.network.update_check = Some(false);
+            return Ok(None);
+        }
+    };
     let shown = shown(path);
     // A config whose plugins do not load refuses its files only, and the run goes on.
     let rules = match sets.of(config.as_deref(), root) {
@@ -822,6 +830,53 @@ mod tests {
             !failures[0].message.contains(SENTINEL),
             "the refusal quotes the document"
         );
+    }
+
+    /// Review r3, P2: a file under a config that does not parse is refused alone, and that
+    /// config folds into the run's network policy as one that does not load: offline, with no
+    /// update check. A file under a config that loads, read after it, still gets its genre.
+    #[test]
+    fn a_config_that_does_not_parse_refuses_its_file_and_makes_the_run_offline() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("bad")).unwrap();
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        std::fs::write(
+            root.join("bad/slopvac.toml"),
+            "schema_version = 3\nbogus = [\n",
+        )
+        .unwrap();
+        let src = "# Title\n\nPlain words.\n";
+        std::fs::write(root.join("x.md"), src).unwrap();
+        std::fs::write(root.join("bad/y.md"), src).unwrap();
+        let discovery = Discovery::new(crate::lint_settings::presets());
+        let mut sets = GenreSets {
+            sets: crate::engine::plugin_sets::PluginSets::declarative(
+                Purpose::Match,
+                UpgradeHelp::default(),
+            )
+            .unwrap(),
+            network: crate::preflight::Network::default(),
+        };
+        let files = ["bad/y.md".to_owned(), "x.md".to_owned()];
+        let run = GenreRun {
+            discovery: &discovery,
+            root: &root,
+            extra: &[],
+            roots: genre_roots(&root, &files),
+        };
+        let mut failures = Vec::new();
+
+        let broken = genre_of(&run, &mut sets, ("bad/y.md", src), &mut failures).unwrap();
+        let healthy = genre_of(&run, &mut sets, ("x.md", src), &mut failures).unwrap();
+
+        assert!(broken.is_none());
+        assert!(healthy.is_some());
+        let codes: Vec<_> = failures.iter().map(|f| f.code).collect();
+        assert_eq!(codes, ["config-parse"]);
+        assert!(sets.network.offline);
+        assert_eq!(sets.network.update_check, Some(false));
     }
 
     /// Every probe of a run excludes the directory of every input, as `lint` does, not only

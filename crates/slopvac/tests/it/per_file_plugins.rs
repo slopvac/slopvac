@@ -383,6 +383,42 @@ fn genre_takes_the_plugins_of_each_files_own_config() {
     );
 }
 
+/// Review r3, P2: a nearest config that does not parse stops only the files under it
+/// (config.md, section 2.2). `ok/x.md` sits under a config that loads and `bad/y.md` under one
+/// that does not; in either operand order `genre` prints the genre of `ok/x.md`, reports the
+/// parse failure of `bad/` once on standard error, and exits 2.
+#[rstest::rstest]
+#[case::healthy_first(&["x.md", "../bad/y.md"])]
+#[case::broken_first(&["../bad/y.md", "x.md"])]
+fn genre_reports_a_healthy_file_beside_a_file_under_a_broken_config(#[case] files: &[&str]) {
+    let tree = Tree::new();
+    tree.write("ok/slopvac.toml", "schema_version = 3\n");
+    tree.write("ok/x.md", "# Title\n\nPlain words.\n");
+    tree.write("bad/slopvac.toml", "schema_version = 3\nbogus = [\n");
+    tree.write("bad/y.md", "# Title\n\nPlain words.\n");
+
+    let run = tree.run("ok", &[&["genre"][..], files].concat());
+
+    assert_eq!(run.code, Some(2), "{}\n{}", run.text, run.stderr);
+    let stdout = run
+        .text
+        .strip_suffix(run.stderr.as_str())
+        .unwrap_or(&run.text);
+    let chosen: Vec<&str> = stdout
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .filter_map(|line| line.split_once(": ").map(|(path, _)| path))
+        .collect();
+    assert_eq!(chosen, ["x.md"], "{}", run.text);
+    let errors: Vec<&str> = run
+        .stderr
+        .lines()
+        .filter_map(|line| line.strip_prefix("error["))
+        .filter_map(|rest| rest.split_once(']').map(|(code, _)| code))
+        .collect();
+    assert_eq!(errors, ["config-parse"], "{}", run.stderr);
+}
+
 /// `validate` checks each document's genre against the plugins of its own config: from a
 /// third directory, `a/x.md` and `b/y.md` each name a genre of their own plugin, and neither
 /// is refused. With `--config a/slopvac.toml`, `b/y.md` takes `a/`'s plugins, and its genre is

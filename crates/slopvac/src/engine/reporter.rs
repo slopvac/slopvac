@@ -46,33 +46,45 @@ impl Participant {
 
 /// The participating configs of the run, each once, in the order of its first contributor:
 /// standard input, then for each operand in order its discovery failure, its files and its
-/// skipped named files, then each directory that the run validates.
+/// skipped named files, then each directory that the run validates. Each comes with whether it
+/// counts under the diff scope of the run: under `--diff-base` or `--diff-working-tree` a config
+/// counts for the network policy only through an input that the scope keeps (config.md,
+/// section 1.3.5), and a named file that the scope drops, or a directory that the run only
+/// validates, does not make it count. Without a scope every participant counts.
 pub(super) fn participating(
     request: &LintRequest,
     found: &Discovered,
     configs: &Configs<'_>,
-) -> Vec<Participant> {
+) -> Vec<(Participant, bool)> {
     let mut list = List::default();
     if request.stdin.is_some() {
-        list.add_dir(configs, &request.root, true);
+        list.add_dir(configs, &request.root, (true, true));
     }
     for (target, result) in request.targets.iter().zip(&found.targets) {
         let Ok(files) = result else {
-            list.add_dir(configs, &config_dir(&request.root, target), true);
+            list.add_dir(configs, &config_dir(&request.root, target), (true, true));
             continue;
         };
         for (file, resolved) in &files.files {
             let dir = config_dir(&request.root, &resolved.path);
-            if file.named || kept(request, configs, &resolved.path) {
-                list.add_dir(configs, &dir, true);
+            if kept(request, configs, &resolved.path) {
+                list.add_dir(configs, &dir, (true, true));
+            } else if file.named {
+                let scoped = crate::diff_scope::in_scope(request, &resolved.path);
+                list.add_dir(configs, &dir, (true, scoped));
             }
         }
         for (_, resolved) in &files.skipped {
-            list.add_dir(configs, &config_dir(&request.root, &resolved.path), true);
+            let scoped = crate::diff_scope::in_scope(request, &resolved.path);
+            list.add_dir(
+                configs,
+                &config_dir(&request.root, &resolved.path),
+                (true, scoped),
+            );
         }
     }
     for dir in found.dirs.keys() {
-        list.add_dir(configs, dir, false);
+        list.add_dir(configs, dir, (false, request.diff_scope.is_none()));
     }
     list.0
 }
@@ -87,14 +99,16 @@ fn kept(request: &LintRequest, configs: &Configs<'_>, path: &Path) -> bool {
     included && crate::diff_scope::in_scope(request, path)
 }
 
-/// The participants found so far, each once.
+/// The participants found so far, each once, with whether any of its contributors counts
+/// under the diff scope.
 #[derive(Default)]
-struct List(Vec<Participant>);
+struct List(Vec<(Participant, bool)>);
 
 impl List {
     /// Add the config of the files in `dir`. A directory under no config adds the core
     /// defaults when `input` holds an input; a validated directory under no config adds none.
-    fn add_dir(&mut self, configs: &Configs<'_>, dir: &Path, input: bool) {
+    /// `scoped` says whether this contributor counts under the diff scope.
+    fn add_dir(&mut self, configs: &Configs<'_>, dir: &Path, (input, scoped): (bool, bool)) {
         let participant = match configs.of(dir) {
             Ok(Some(config)) => Participant::File(config),
             Ok(None) if input => Participant::Core,
@@ -111,8 +125,9 @@ impl List {
             }
         };
         let key = participant.key();
-        if !self.0.iter().any(|p| p.key() == key) {
-            self.0.push(participant);
+        match self.0.iter_mut().find(|(p, _)| p.key() == key) {
+            Some((_, counts)) => *counts |= scoped,
+            None => self.0.push((participant, scoped)),
         }
     }
 }
@@ -125,9 +140,10 @@ impl List {
 /// the one config when it does not load.
 pub(super) fn config(
     request: &LintRequest,
-    mut list: Vec<Participant>,
+    list: Vec<(Participant, bool)>,
     configs: &Configs<'_>,
 ) -> Result<Option<Arc<LoadedConfig>>, CliError> {
+    let mut list: Vec<Participant> = list.into_iter().map(|(p, _)| p).collect();
     if let Some(explicit) = &configs.explicit {
         return Ok(Some(Arc::clone(explicit)));
     }
@@ -142,14 +158,15 @@ pub(super) fn config(
 }
 
 /// The network policy of the run's own network actions, the update check and the reporter
-/// (config.md, section 1.3.5): offline when the run is, or when any of `list` is offline or did
-/// not load; no update check when any of them sets `update_check = false` or did not load.
-pub(super) fn network(request: &LintRequest, list: &[Participant]) -> Network {
+/// (config.md, section 1.3.5): offline when the run is, or when any of `list` that counts under
+/// the diff scope is offline or did not load; no update check when any of them sets
+/// `update_check = false` or did not load.
+pub(super) fn network(request: &LintRequest, list: &[(Participant, bool)]) -> Network {
     let mut network = Network {
         offline: request.offline,
         ..Network::default()
     };
-    for participant in list {
+    for (participant, _) in list.iter().filter(|(_, counts)| *counts) {
         match participant {
             Participant::Core => {}
             Participant::File(config) => {

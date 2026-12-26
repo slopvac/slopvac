@@ -15,6 +15,8 @@
 )]
 
 use crate::hooks_s2_support;
+use crate::support;
+use slopvac_fs::fork_fence::FencedCommand as _;
 
 use hooks_s2_support::{World, config, extractor, scorer};
 use serde_json::json;
@@ -458,5 +460,120 @@ fn genre_under_an_offline_config_with_a_network_scorer_gives_its_genre() {
         .splitn(2, ": ")
         .collect();
     assert_eq!(first, ["x.md", "reference (explicit)"], "{stdout}");
+    assert_eq!(world.spawns(), 0);
+}
+
+/// Run git with `args` in the project of `world`, with no user or system config and no `GIT_`
+/// variable of the test's own environment.
+fn git(world: &World, args: &[&str]) {
+    let mut command = std::process::Command::new("git");
+    support::git::remove_git_variables(&mut command, std::env::vars_os().map(|(name, _)| name));
+    let status = command
+        .current_dir(world.project())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args(args)
+        .status_fenced()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+/// A repository whose online root config routes the scorer of a plugin that declares
+/// `network = true`, and whose `off/` has the config `off_config` and the file `off/y.md`. Both
+/// are committed unchanged; `x.md` at the root gains a line.
+fn diff_world(off_config: &str) -> World {
+    let world = World::networked(
+        &[scorer("quality")],
+        &config("", "[[hooks.scorers]]\nhook = \"acme:quality\"\n"),
+    );
+    world.trust();
+    world.script(&json!({
+        "requires_network": true,
+        "hooks": {"quality": {"default": {"score": 42.5}}}
+    }));
+    world.write("off/slopvac.toml", off_config);
+    world.write("off/y.md", "# Title\n\nPlain words.\n");
+    world.write("x.md", "# Title\n\nPlain words.\n");
+    git(&world, &["init", "-q"]);
+    git(&world, &["add", "."]);
+    git(
+        &world,
+        &[
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "user.name=T",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "base",
+        ],
+    );
+    world.write("x.md", "# Title\n\nPlain words.\n\nA new line.\n");
+    world
+}
+
+/// `slopvac lint --format json --diff-working-tree <operands>` in the project of `world`.
+fn diff_lint(world: &World, operands: &[&str]) -> hooks_s2_support::Run {
+    let mut command = world.slopvac();
+    support::git::remove_git_variables(&mut command, std::env::vars_os().map(|(name, _)| name));
+    let out = command
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args(["lint", "--format", "json", "--diff-working-tree"])
+        .args(operands)
+        .output_fenced()
+        .unwrap();
+    hooks_s2_support::Run::of(&out)
+}
+
+/// Review r3, P2: under `--diff-working-tree` a config counts for the network policy only
+/// through the inputs that the diff scope keeps (config.md, section 1.3.5). `off/` is offline
+/// and its file is unchanged; whether it is named as a file or as a directory, the run stays
+/// online, and the network scorer of the root config scores the changed `x.md`.
+#[rstest::rstest]
+#[case::file_after(&["x.md", "off/y.md"])]
+#[case::file_before(&["off/y.md", "x.md"])]
+#[case::directory(&["x.md", "off"])]
+fn an_unchanged_offline_operand_leaves_a_diff_scoped_run_online(#[case] operands: &[&str]) {
+    let world = diff_world("schema_version = 3\n\n[network]\noffline = true\n");
+
+    let run = diff_lint(&world, operands);
+
+    assert_eq!(run.code, Some(0), "{}\n{}", run.report, run.stderr);
+    assert_eq!(documents(&run), ["x.md"], "{}", run.report);
+    assert_eq!(
+        run.doc("x.md")["plugin_scores"],
+        json!([{"hook": "acme:quality", "score": 42.5, "status": "scored"}]),
+        "{}\n{}",
+        run.report,
+        run.stderr
+    );
+    assert_eq!(world.requests("scorer/score").len(), 1);
+}
+
+/// The unchanged offline config of [`an_unchanged_offline_operand_leaves_a_diff_scoped_run_online`]
+/// still has its `core:` keys checked: its unknown category `core:nope` stops the run with
+/// `config-unknown-category` before any plugin starts.
+#[rstest::rstest]
+#[case::file(&["x.md", "off/y.md"])]
+#[case::directory(&["x.md", "off"])]
+fn an_unchanged_offline_operand_keeps_its_core_keys_checked(#[case] operands: &[&str]) {
+    let world = diff_world(
+        "schema_version = 3\n\n[network]\noffline = true\n\n[categories]\n\"core:nope\" = \"off\"\n",
+    );
+
+    let run = diff_lint(&world, operands);
+
+    assert_eq!(run.code, Some(2), "{}\n{}", run.report, run.stderr);
+    let codes: Vec<&str> = run.report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["code"].as_str())
+        .collect();
+    assert_eq!(codes, ["config-unknown-category"], "{}", run.report);
     assert_eq!(world.spawns(), 0);
 }

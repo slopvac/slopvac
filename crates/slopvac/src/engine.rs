@@ -789,12 +789,13 @@ impl Linter for EngineLinter {
         // `lint` (config.md, section 1.3.5).
         let mut detected = vec![None; items.len()];
         let mut unreadable = vec![false; items.len()];
+        let roots = project_roots(request, &items);
         for (catalog, part) in set_parts(&items, &sets) {
-            let mut reads = preparse(request, &items, part.as_deref(), &sets);
+            let mut reads = preparse((request, &roots), &items, part.as_deref(), &sets);
             reads.skip_unreadable(&items, &mut run);
             for &index in members(part.as_deref(), items.len()).iter() {
                 unreadable[index] = reads.unreadable(index);
-                detected[index] = reads.detected[index].take();
+                detected[index] = reads.take_detected(index);
             }
             drop(reads);
             if part.is_some() {
@@ -2376,14 +2377,22 @@ enum Probed {
     Unreadable { too_large: bool },
 }
 
-/// What reading the items once gives, for each item: its read, and the genre the engine
-/// chooses for it. Both are `None` for a document that cannot be read. A binary container
-/// has what its probe gave instead of a text read. The probe keeps no extraction: each one
-/// would hold up to the extractor's output cap until the lint of its group.
+/// What reading one item gives: its read, and the genre the engine chooses for it. Both are
+/// `None` for a document that cannot be read. A binary container has what its probe gave
+/// instead of a text read.
+#[derive(Default)]
+struct ItemRead {
+    preparsed: Option<Preparsed>,
+    binary: Option<Probed>,
+    detected: Option<slopvac_model::GenreResult>,
+}
+
+/// What reading the items of one set once gives, for each of them by its index. An item
+/// outside the set has no slot, so a set holds only what its own inputs need. The probe keeps
+/// no extraction: each one would hold up to the extractor's output cap until the lint of its
+/// group.
 struct Reads {
-    preparsed: Vec<Option<Preparsed>>,
-    binary: Vec<Option<Probed>>,
-    detected: Vec<Option<slopvac_model::GenreResult>>,
+    of: BTreeMap<usize, ItemRead>,
     /// The probe engine of each config that has a binary container.
     probes: Vec<Engine>,
 }
@@ -2391,7 +2400,27 @@ struct Reads {
 impl Reads {
     /// Whether the probe could not read item `i`.
     fn unreadable(&self, i: usize) -> bool {
-        matches!(self.binary[i], Some(Probed::Unreadable { .. }))
+        matches!(self.binary(i), Some(Probed::Unreadable { .. }))
+    }
+
+    /// What the probe gave for the binary container `i`.
+    fn binary(&self, i: usize) -> Option<&Probed> {
+        self.of.get(&i).and_then(|read| read.binary.as_ref())
+    }
+
+    /// The text read of item `i`.
+    fn preparsed(&self, i: usize) -> Option<&Preparsed> {
+        self.of.get(&i).and_then(|read| read.preparsed.as_ref())
+    }
+
+    /// Take the genre that the engine chose for item `i`.
+    fn take_detected(&mut self, i: usize) -> Option<slopvac_model::GenreResult> {
+        self.of.get_mut(&i).and_then(|read| read.detected.take())
+    }
+
+    /// The slot of item `i`, a member of the set.
+    fn at(&mut self, i: usize) -> &mut ItemRead {
+        self.of.entry(i).or_default()
     }
 
     /// Record the skip of each container that the probe could not read, at the place where
@@ -2399,9 +2428,10 @@ impl Reads {
     fn skip_unreadable(&self, items: &[Item], run: &mut Run) {
         let mut added = Vec::new();
         // From the last item back, so that each insertion leaves the earlier places valid.
-        for (item, probed) in items.iter().zip(&self.binary).rev() {
+        for (&i, read) in self.of.iter().rev() {
+            let item = &items[i];
             let (Some(Probed::Unreadable { too_large }), Some(container)) =
-                (probed, &item.container)
+                (&read.binary, &item.container)
             else {
                 continue;
             };
@@ -2442,8 +2472,11 @@ impl Reads {
 /// before any genre layer, which decide neither the genres nor the parse. The run parses each
 /// text document once, here, and the engines of the groups take these reads. The lint reads
 /// each binary container from disk again and asks its probe to extract it again.
+///
+/// `roots` are the project roots of the run, which [`project_roots`] enumerates once for
+/// every set.
 fn preparse(
-    request: &LintRequest,
+    (request, roots): (&LintRequest, &[PathBuf]),
     items: &[Item],
     part: Option<&[usize]>,
     sets: &PluginSets,
@@ -2451,16 +2484,14 @@ fn preparse(
     #[cfg(test)]
     around_probe::run(around_probe::Point::Before);
     let none = LoadedConfig::without_files(request.root.clone());
-    let roots = project_roots(request, items);
     let mut reads = Reads {
-        preparsed: items.iter().map(|_| None).collect(),
-        binary: items.iter().map(|_| None).collect(),
-        detected: vec![None; items.len()],
+        of: BTreeMap::new(),
         probes: Vec::new(),
     };
     let overrides = sets.overrides(&request.overrides);
     let mut by_config: BTreeMap<Option<usize>, Vec<usize>> = BTreeMap::new();
     for &index in members(part, items.len()).iter() {
+        reads.at(index);
         let item = &items[index];
         let key = item.config.as_ref().map(|(c, _)| Arc::as_ptr(c) as usize);
         by_config.entry(key).or_default().push(index);
@@ -2480,7 +2511,7 @@ fn preparse(
             .and_then(|settings| {
                 crate::rule_catalog::engine(rules.context(), rules.shared_sets(), settings)
                     .ok()
-                    .map(|engine| engine.with_project_roots(roots.clone()))
+                    .map(|engine| engine.with_project_roots(roots.to_vec()))
             });
         let Some(probe) = probe else {
             continue;
@@ -2517,14 +2548,17 @@ fn preparse(
             .collect();
         for ((&i, input), read) in indexes.iter().zip(&inputs).zip(probe.preparse_all(&inputs)) {
             if let Ok(pre) = read {
-                reads.detected[i] = probe.detect_genre(input, &pre).ok().flatten();
-                reads.preparsed[i] = Some(pre);
+                let read = reads.at(i);
+                read.detected = probe.detect_genre(input, &pre).ok().flatten();
+                read.preparsed = Some(pre);
             }
         }
         if !containers.is_empty() {
             reads.probes.push(probe);
         }
     }
+    #[cfg(test)]
+    probe_tally::slots(reads.of.len());
     #[cfg(test)]
     around_probe::run(around_probe::Point::After);
     reads
@@ -2555,28 +2589,28 @@ fn read_containers(
         let held = match read_regular(path) {
             Ok(bytes) => Held::new(bytes),
             Err(e) => {
-                reads.binary[i] = Some(Probed::Unreadable {
+                reads.at(i).binary = Some(Probed::Unreadable {
                     too_large: is_too_large(&e),
                 });
                 continue;
             }
         };
         let fingerprint = Fingerprint::of(&held.0);
-        reads.binary[i] = Some(Probed::Read(index, fingerprint));
+        reads.at(i).binary = Some(Probed::Read(index, fingerprint));
         let rel = item.config.as_ref().map(|(_, rel)| rel_text(rel));
         let input = binary_input(item, container, &held.0, rel.as_deref(), clock);
         let extraction = probe.read_binary(&input);
         if let Ok(read) = &extraction {
-            reads.detected[i] = probe.detect_binary_genre(&input, read).ok();
+            reads.at(i).detected = probe.detect_binary_genre(&input, read).ok();
         }
         // A read without segments holds no extraction, so the probe keeps it for the lint.
         if extraction.as_ref().is_ok_and(BinaryRead::ended) {
-            reads.binary[i] = Some(Probed::Ended(Box::new(extraction), fingerprint));
+            reads.at(i).binary = Some(Probed::Ended(Box::new(extraction), fingerprint));
             continue;
         }
         let extraction = Held::new(extraction);
         if let Err(err) = &extraction.0 {
-            reads.binary[i] = Some(Probed::Failed(err.clone(), fingerprint));
+            reads.at(i).binary = Some(Probed::Failed(err.clone(), fingerprint));
         }
     }
 }
@@ -2603,7 +2637,7 @@ fn binary_input<'a>(
 /// Group the items by their settings: one engine per distinct settings. The probe reads each
 /// item to choose the genre its settings follow, and the reads come back for the engines.
 fn group_by_settings(
-    request: &LintRequest,
+    (request, roots): (&LintRequest, &[PathBuf]),
     items: &[Item],
     part: Option<&[usize]>,
     sets: &PluginSets,
@@ -2611,7 +2645,7 @@ fn group_by_settings(
 ) -> Result<(Groups, Reads), CliError> {
     let mut groups = Groups::new();
     let none = LoadedConfig::without_files(request.root.clone());
-    let reads = preparse(request, items, part, sets);
+    let mut reads = preparse((request, roots), items, part, sets);
     reads.skip_unreadable(items, run);
     let overrides = sets.overrides(&request.overrides);
     for &index in members(part, items.len()).iter() {
@@ -2637,7 +2671,7 @@ fn group_by_settings(
             }
         }
         let layers =
-            DocumentLayers::from_blocks(&blocks).with_detected_genre(reads.detected[index].clone());
+            DocumentLayers::from_blocks(&blocks).with_detected_genre(reads.take_detected(index));
         let resolved = lint_settings::resolve(config, &rel, &layers, rules.presets());
         // A document whose genre no registry holds is not linted, and the run goes on. Its
         // other block errors are still reported, as a linted document's are.
@@ -2692,6 +2726,8 @@ fn settings_for_resolved(
 /// A repository outside the working directory is untrusted code, and a `python` it ships on
 /// `PATH` must not run.
 fn project_roots(request: &LintRequest, items: &[Item]) -> Vec<PathBuf> {
+    #[cfg(test)]
+    probe_tally::roots();
     let mut starts: Vec<PathBuf> = items.iter().filter_map(|i| i.dir.clone()).collect();
     for target in &request.targets {
         let absolute = request.root.join(target);
@@ -2927,11 +2963,13 @@ fn lint_items(
     let mut documents: Vec<Option<Document>> = vec![None; items.len()];
     // The term spellings that exempt nothing, joined over the groups for one run notice.
     let mut refused_terms = std::collections::BTreeSet::new();
+    let roots = project_roots(request, &items);
     // The plugin sets run one after another, in the order of their first input, and the hosts
     // of a set end before the next set reads its first input (config.md, section 1.3.5).
     for (catalog, part) in set_parts(&items, sets) {
         let mut lint = SetLint {
             request,
+            roots: &roots,
             root,
             changed: &changed,
             sets,
@@ -2987,6 +3025,8 @@ fn members(part: Option<&[usize]>, len: usize) -> std::borrow::Cow<'_, [usize]> 
 /// The lint of the inputs of one plugin set.
 struct SetLint<'a> {
     request: &'a LintRequest,
+    /// The project roots of the run, enumerated once for every set.
+    roots: &'a [PathBuf],
     root: Option<&'a std::io::Result<Root>>,
     changed: &'a crate::diff_scope::ItemRanges,
     sets: &'a PluginSets,
@@ -3003,21 +3043,25 @@ impl SetLint<'_> {
         documents: &mut [Option<Document>],
         run: &mut Run,
     ) -> Result<(), CliError> {
-        let (groups, mut parsed) = group_by_settings(self.request, items, part, self.sets, run)?;
+        let (groups, mut parsed) =
+            group_by_settings((self.request, self.roots), items, part, self.sets, run)?;
         // A fix changes the text, so what was read of it no longer holds. A fix leaves a binary
         // container as it is, so what its probe chose still holds.
         if self.root.is_some() {
-            parsed.preparsed.fill_with(|| None);
+            for read in parsed.of.values_mut() {
+                read.preparsed = None;
+            }
         }
         let pass = LintPass {
             request: self.request,
+            roots: self.roots,
             root: self.root,
             changed: self.changed,
             parsed: &parsed,
         };
         for ((_, catalog), (settings, terms, spelling, indexes)) in groups {
             let rules = self.sets.get(catalog);
-            let engine = pass.engine_of_group(rules, items, settings, terms, &spelling)?;
+            let engine = pass.engine_of_group(rules, settings, terms, &spelling)?;
             self.refused.extend(engine.refused_terms().iter().cloned());
             pass.lint_set(rules, &engine, indexes, items, documents, run);
         }
@@ -3028,6 +3072,8 @@ impl SetLint<'_> {
 /// What the lint of every settings group reads.
 struct LintPass<'a> {
     request: &'a LintRequest,
+    /// The project roots of the run.
+    roots: &'a [PathBuf],
     /// The root handle of a `--fix` run.
     root: Option<&'a std::io::Result<Root>>,
     changed: &'a crate::diff_scope::ItemRanges,
@@ -3041,14 +3087,13 @@ impl LintPass<'_> {
     fn engine_of_group(
         &self,
         rules: &Catalog,
-        items: &[Item],
         settings: slopvac_engine::Settings,
         terms: TermInputs,
         spelling: &Spelling,
     ) -> Result<Engine, CliError> {
         let terms = terms.with_upgrade(self.request.upgrade.clone());
         let engine = rules.engine_for(spelling, settings, &terms, &self.request.root)?;
-        Ok(engine.with_project_roots(project_roots(self.request, items)))
+        Ok(engine.with_project_roots(self.roots.to_vec()))
     }
 
     /// Fix, when the run fixes, and lint the items `indexes` of one settings group with
@@ -3157,7 +3202,7 @@ impl LintPass<'_> {
             let input = self
                 .changed
                 .scoped(i, input_of(item, rel.as_deref(), genre.as_deref()));
-            inputs.push(match &self.parsed.preparsed[i] {
+            inputs.push(match self.parsed.preparsed(i) {
                 Some(pre) => input.with_preparsed(pre),
                 None => input,
             });
@@ -3320,7 +3365,7 @@ fn lint_container(
     let held = Held::new(read_document(item.path.as_deref()?, &item.shown, run)?);
     // The settings follow what the probe read, so a file that changed since then is skipped.
     if let Some(Probed::Read(_, probed) | Probed::Failed(_, probed) | Probed::Ended(_, probed)) =
-        &parsed.binary[i]
+        parsed.binary(i)
         && *probed != Fingerprint::of(&held.0)
     {
         let changed = IoMessage::InputChanged {
@@ -3329,7 +3374,7 @@ fn lint_container(
         run.skip_unreadable(&item.shown, changed.text());
         return None;
     }
-    let extraction: Option<Held<Extraction>> = match &parsed.binary[i] {
+    let extraction: Option<Held<Extraction>> = match parsed.binary(i) {
         Some(Probed::Read(probe, _)) => {
             let input = binary_input(item, container, &held.0, rel, clock);
             Some(Held::new(parsed.probes[*probe].read_binary(&input)))
@@ -3337,7 +3382,7 @@ fn lint_container(
         Some(Probed::Failed(err, _)) => Some(Held::new(Err(err.clone()))),
         Some(Probed::Ended(..) | Probed::Unreadable { .. }) | None => None,
     };
-    let read = match &parsed.binary[i] {
+    let read = match parsed.binary(i) {
         Some(Probed::Ended(read, _)) => Some(&**read),
         _ => extraction.as_ref().map(|held| &held.0),
     };
@@ -3463,6 +3508,31 @@ mod before_validation {
 }
 
 /// A test hook that runs on this thread before or after the probe reads the items.
+/// The tally of the whole-run work of the probe, for the tests: the project-root
+/// enumerations, and the read slots each set's probe holds.
+#[cfg(test)]
+mod probe_tally {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ROOTS: Cell<usize> = const { Cell::new(0) };
+        static SLOTS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn roots() {
+        ROOTS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn slots(count: usize) {
+        SLOTS.with(|c| c.set(c.get() + count));
+    }
+
+    /// The enumerations and the slots since the last take, which resets both.
+    pub(super) fn take() -> (usize, usize) {
+        (ROOTS.take(), SLOTS.take())
+    }
+}
+
 #[cfg(test)]
 mod around_probe {
     use std::cell::RefCell;
@@ -4787,5 +4857,48 @@ mod explain_budget_tests {
             slopvac_model::NoticeData::config_budget_exceeded("plugin-hosts", 8, "slopvac.toml");
         assert_eq!(budgets, [Some(&want)], "{:?}", outcome.incomplete);
         assert!(outcome.inputs.is_empty());
+    }
+
+    /// Review r3, P1: per-set execution reads only the inputs of the set. `N` inputs under `N`
+    /// configs whose `[formats]` maps a built-in extractor make `N` sets, which the plugin-set
+    /// limit does not cap, as no plugin loads. The run enumerates the project roots once and
+    /// holds `N` probe slots over all its sets, for `lint --explain-config` and for `lint`; a
+    /// rescan of the whole run per set gives `N` enumerations and `N * N` slots.
+    #[test]
+    fn per_set_execution_reads_only_the_inputs_of_each_set() {
+        const N: usize = 8;
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = std::fs::canonicalize(dir.path()).expect("canonical root");
+        std::fs::create_dir_all(root.join(".git")).expect("ceiling");
+        std::fs::write(root.join("slopvac.toml"), "schema_version = 3\n").expect("root config");
+        let mut targets = Vec::new();
+        for i in 0..N {
+            let sub = root.join(format!("d{i:02}"));
+            std::fs::create_dir_all(&sub).expect("dir");
+            std::fs::write(
+                sub.join("slopvac.toml"),
+                "schema_version = 3\n\n[formats]\ndocx = \"core:office\"\n",
+            )
+            .expect("config");
+            std::fs::write(sub.join("a.md"), "Plain text.\n").expect("input");
+            targets.push(sub.join("a.md"));
+        }
+        let request = LintRequest {
+            root: root.clone(),
+            targets,
+            ..LintRequest::default()
+        };
+        probe_tally::take();
+
+        let explained = EngineLinter.explain_config(&request);
+        let explain_tally = probe_tally::take();
+        let linted = EngineLinter.lint(&request);
+        let lint_tally = probe_tally::take();
+
+        assert!(explained.refusal.is_none(), "{:?}", explained.incomplete);
+        assert_eq!(explained.inputs.len(), N, "{:?}", explained.incomplete);
+        assert_eq!(explain_tally, (1, N));
+        assert_eq!(linted.documents, N, "{:?}", linted.incomplete);
+        assert_eq!(lint_tally, (1, N));
     }
 }

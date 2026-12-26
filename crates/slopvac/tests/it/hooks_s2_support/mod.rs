@@ -405,7 +405,8 @@ impl World {
 }
 
 impl Run {
-    fn of(out: &Output) -> Self {
+    /// The run of `out`.
+    pub fn of(out: &Output) -> Self {
         Self {
             code: out.status.code(),
             report: serde_json::from_slice(&out.stdout).unwrap_or(Value::Null),
