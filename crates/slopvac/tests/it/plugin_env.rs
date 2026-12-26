@@ -317,27 +317,23 @@ fn a_secret_that_the_plugin_echoes_reaches_no_output() {
 /// A synthetic 32-byte secret in hex, generated once, that only this test grants.
 const HEADLINE_SECRET: &str = "9f3c2a7d51e84b06c9a1f27e3d8b5c40a6e19d72f04b3c8e5a17d29b6f0c3e84";
 
-/// Every format `lint --format` takes.
-const FORMATS: [&str; 12] = [
-    "text",
-    "pretty",
-    "full",
-    "json",
-    "github",
-    "sarif",
-    "rdjsonl",
-    "codeclimate",
-    "junit",
-    "checkstyle",
-    "markdown",
-    "html",
-];
+/// Every format `lint --format` takes, from the one list the CLI takes them from.
+fn formats() -> impl Iterator<Item = &'static str> {
+    slopvac_report::Format::ALL
+        .into_iter()
+        .map(slopvac_report::Format::name)
+}
+
+/// The two stderr modes: plain, and escaped for the job log under GitHub Actions, whose
+/// escaped bytes are checked again.
+const MODES: [(&str, Option<&str>); 2] = [("plain", None), ("actions", Some("true"))];
 
 /// The headline guarantee (config.md, section 1.3.1): a plugin granted `SLOPVAC_TEST_SECRET`
 /// echoes it into every field it answers with (the converted text of an extracted segment, the
 /// evidence of a tag, the message of a per-document error), and the exact value reaches neither
 /// standard output, standard error with the debug log on, nor a report file `--out` writes,
-/// in any format. The JSON report shows the redaction marker, so the value did reach the host.
+/// in any format, with stderr plain or escaped for GitHub Actions. The JSON report shows the
+/// redaction marker, so the value did reach the host.
 #[test]
 fn every_format_redacts_a_value_that_a_granted_plugin_echoes() {
     use hooks_s2_support::{FREE, extractor};
@@ -382,19 +378,19 @@ fn every_format_redacts_a_value_that_a_granted_plugin_echoes() {
     world.sync();
     world.trust();
     let files = ["guide.adoc", "tagged.md", "failed.md"];
-    for format in FORMATS {
-        for out in [None, Some(format!("report.{format}"))] {
+    for (format, (mode, actions)) in formats().flat_map(|f| MODES.map(|m| (f, m))) {
+        for out in [None, Some(format!("report.{mode}.{format}"))] {
             let mut args = vec!["lint", "--format", format];
             if let Some(path) = &out {
                 args.extend(["--out", path.as_str()]);
             }
             args.extend(files);
-            let run = world
-                .slopvac()
-                .env("SLOPVAC_LOG", "debug")
-                .args(&args)
-                .output_fenced()
-                .expect("run");
+            let mut cmd = world.slopvac();
+            cmd.env("SLOPVAC_LOG", "debug").env_remove("GITHUB_ACTIONS");
+            if let Some(value) = actions {
+                cmd.env("GITHUB_ACTIONS", value);
+            }
+            let run = cmd.args(&args).output_fenced().expect("run");
             let written = out.as_ref().map(|p| {
                 std::fs::read(world.project().join(p)).expect("the report file is written")
             });
@@ -406,10 +402,10 @@ fn every_format_redacts_a_value_that_a_granted_plugin_echoes() {
                 let text = String::from_utf8_lossy(bytes);
                 assert!(
                     !text.contains(HEADLINE_SECRET),
-                    "{format} {out:?}: the value is in {stream}: {text}"
+                    "{format} {mode} {out:?}: the value is in {stream}: {text}"
                 );
             }
-            if format == "json" && out.is_none() {
+            if format == "json" && out.is_none() && actions.is_none() {
                 let report: serde_json::Value = serde_json::from_slice(&run.stdout)
                     .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&run.stdout)));
                 // Each echoed field reached the host: the segment was linted, the tag was
@@ -444,21 +440,28 @@ fn every_format_redacts_a_value_that_a_granted_plugin_echoes() {
     a_granted_recipe_path_is_shown_and_written_nowhere();
 }
 
-/// Every file below `dir` whose name or bytes hold `secret`.
+/// Every file below `dir` whose name or bytes hold `secret`. A directory or file that cannot
+/// be read fails the test, so no unread file passes as clean.
 fn files_holding(dir: &std::path::Path, secret: &str) -> Vec<std::path::PathBuf> {
     let mut found = Vec::new();
-    let Ok(read) = std::fs::read_dir(dir) else {
+    if !dir.exists() {
         return found;
-    };
-    for e in read.flatten() {
-        let path = e.path();
+    }
+    let read = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+    for e in read {
+        let path = e
+            .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+            .path();
         if path.to_string_lossy().contains(secret) {
             found.push(path.clone());
         }
         if path.is_dir() {
             found.extend(files_holding(&path, secret));
-        } else if std::fs::read(&path).is_ok_and(|b| String::from_utf8_lossy(&b).contains(secret)) {
-            found.push(path);
+        } else {
+            let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            if String::from_utf8_lossy(&bytes).contains(secret) {
+                found.push(path);
+            }
         }
     }
     found
@@ -499,12 +502,17 @@ fn a_granted_binary_part_is_redacted_in_every_format(name: &str) {
         ]),
     )
     .unwrap();
-    for format in FORMATS {
-        let out_file = format!("binary.{format}");
-        let run = world
+    for (format, (mode, actions)) in formats().flat_map(|f| MODES.map(|m| (f, m))) {
+        let out_file = format!("binary.{mode}.{format}");
+        let mut cmd = world
             .slopvac()
             .env(name, HEADLINE_SECRET)
             .env("SLOPVAC_LOG", "debug")
+            .env_remove("GITHUB_ACTIONS");
+        if let Some(value) = actions {
+            cmd = cmd.env("GITHUB_ACTIONS", value);
+        }
+        let run = cmd
             .args([
                 "lint",
                 "--format",
@@ -515,6 +523,8 @@ fn a_granted_binary_part_is_redacted_in_every_format(name: &str) {
             ])
             .output()
             .expect("run");
+        let written = std::fs::read(world.project().join(&out_file))
+            .unwrap_or_else(|e| panic!("binary {format} {mode}: {out_file}: {e}"));
         let plain = world
             .slopvac()
             .env(name, HEADLINE_SECRET)
@@ -526,13 +536,19 @@ fn a_granted_binary_part_is_redacted_in_every_format(name: &str) {
             ("stdout", &plain.stdout),
             ("stderr", &run.stderr),
             ("stderr", &plain.stderr),
+            ("file", &written),
         ] {
             let text = String::from_utf8_lossy(bytes);
             assert!(
                 !text.contains(HEADLINE_SECRET),
-                "binary {format}: the value is in {stream}: {text}"
+                "binary {format} {mode}: the value is in {stream}: {text}"
             );
         }
+        assert!(
+            written.windows(9).any(|w| w == b"[redacted"),
+            "binary {format} {mode}: the part reached the report file, redacted: {}",
+            String::from_utf8_lossy(&written)
+        );
         assert!(
             plain.stdout.windows(9).any(|w| w == b"[redacted"),
             "binary {format}: the part reached the report, redacted: {}",

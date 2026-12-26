@@ -95,16 +95,29 @@ impl<W: Write> Drop for LineEscaper<W> {
     }
 }
 
-/// The log writer for one event: stderr, redacted and escaped. The log layer writes each event whole,
-/// so its lines end before the writer drops.
+/// The stderr writer under GitHub Actions over `inner`: redacted, escaped, then redacted again.
+///
+/// The first pass keeps a value out of the escaper. The second checks the bytes written:
+/// escaping can form a registered value from text that held none, as `%` before text becomes
+/// `%25` before it (config.md, section 1.3.1). A marker holds only `[`, `]`, `:` and a
+/// variable name, which the escaper leaves as they are.
+pub type Escaped<W> = RedactingWriter<LineEscaper<RedactingWriter<W>>>;
+
+/// [`Escaped`] over `inner`.
+pub const fn escaped<W: Write>(inner: W) -> Escaped<W> {
+    RedactingWriter::new(LineEscaper::new(RedactingWriter::new(inner)))
+}
+
+/// The log writer for one event: stderr through [`escaped`]. The log layer writes each event
+/// whole, so its lines end before the writer drops.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct EscapedStderr;
 
 impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for EscapedStderr {
-    type Writer = RedactingWriter<LineEscaper<io::Stderr>>;
+    type Writer = Escaped<io::Stderr>;
 
     fn make_writer(&'a self) -> Self::Writer {
-        RedactingWriter::new(LineEscaper::new(io::stderr()))
+        escaped(io::stderr())
     }
 }
 
@@ -146,10 +159,17 @@ pub fn panic_report(
     out
 }
 
-/// Report a panic through the escaper, with the diagnostics of the default hook: the
-/// default hook writes the message, which can hold a path, straight to stderr.
-pub fn install_panic_hook() {
-    std::panic::set_hook(Box::new(|info| {
+/// Report each panic with the diagnostics of the default hook, redacted, and under GitHub
+/// Actions ([`enabled`]) also escaped: the default hook writes the message, which can hold a
+/// path or a value granted to a plugin, straight to stderr.
+pub fn install_redacting_panic_hook(env: &dyn Env) {
+    install_panic_hook(enabled(env));
+}
+
+/// Report each panic through a redactor of stderr, and through [`escaped`] when `escape`, with
+/// the diagnostics of the default hook.
+pub fn install_panic_hook(escape: bool) {
+    std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current();
         let report = panic_report(
             thread.name().unwrap_or("<unnamed>"),
@@ -157,7 +177,11 @@ pub fn install_panic_hook() {
             info.payload_as_str().unwrap_or("Box<dyn Any>"),
             &Backtrace::capture(),
         );
-        let mut err = RedactingWriter::new(LineEscaper::new(io::stderr()));
+        let mut err: Box<dyn Write> = if escape {
+            Box::new(escaped(io::stderr()))
+        } else {
+            Box::new(RedactingWriter::new(io::stderr()))
+        };
         let _ = err.write_all(report.as_bytes());
     }));
 }
@@ -208,6 +232,22 @@ mod tests {
     fn the_rest_without_a_newline_is_written_as_a_last_line() {
         assert_eq!(escaped(&[b"done %"]), "done %25\n");
         assert_eq!(escaped(&[]), "");
+    }
+
+    /// [`escaped`] checks the escaped bytes: a value that the escape of `%` forms is replaced.
+    #[test]
+    fn the_escaped_bytes_are_redacted() {
+        slopvac_plugins::granted::register(&[(
+            "UNITV".to_owned(),
+            slopvac_plugins::EnvValue::from("%25zq-unit-grant-9".to_owned()),
+        )]);
+        let mut out = Vec::new();
+        {
+            let mut w = super::escaped(&mut out);
+            w.write_all(b"a %zq-unit-grant-9 b\n")
+                .unwrap_or_else(|e| panic!("{e}"));
+        }
+        assert_eq!(out.as_slice(), b"a [redacted:UNITV] b\n");
     }
 
     #[test]

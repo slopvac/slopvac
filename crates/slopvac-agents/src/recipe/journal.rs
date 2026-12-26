@@ -218,6 +218,14 @@ impl Journal {
         }
     }
 
+    /// Whether the written form of the journal holds a value granted to a plugin of this
+    /// process.
+    pub(crate) fn discloses_granted(&self) -> bool {
+        serde_json::to_string_pretty(self).map_or(true, |text| {
+            slopvac_plugins::granted::name_in(&text).is_some()
+        })
+    }
+
     /// The index of the entry of `path`.
     pub(crate) fn find(&self, path: &str) -> Option<usize> {
         self.entries.iter().position(|e| e.path == path)
@@ -376,10 +384,16 @@ pub(crate) fn open(state_dir: &Path, root: &RootId) -> Result<(Held, Journal), A
 }
 
 impl Held {
-    /// Write `journal` in place of the journal file, synced before this returns.
+    /// Write `journal` in place of the journal file, synced before this returns. A journal
+    /// whose bytes hold a value granted to a plugin of this process is not written: the
+    /// command refuses one before any change ([`Journal::discloses_granted`]), so this is the
+    /// last check of the bytes that reach the disk.
     pub(crate) fn save(&self, journal: &Journal) -> Result<(), AgentsError> {
         let bytes = serde_json::to_vec_pretty(journal)
             .map_err(|_| invalid(&self.name, AgentsPhrase::RecipeJournalWhyMalformed))?;
+        if slopvac_plugins::granted::name_in(&String::from_utf8_lossy(&bytes)).is_some() {
+            return Err(invalid(&self.name, AgentsPhrase::RecipeWhyGranted));
+        }
         slopvac_fs::write_atomic(
             &self.dir,
             Path::new(&self.name),

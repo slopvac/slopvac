@@ -110,13 +110,14 @@ where
     T: Into<OsString>,
 {
     // The one choke point of the run's standard streams: every byte of both passes through a
-    // redactor of the values granted to plugins (config.md, section 1.3.1), before the escaper
-    // sees it. A command writes only to `out` and `err_out`.
+    // redactor of the values granted to plugins (config.md, section 1.3.1). A command writes
+    // only to `out` and `err_out`.
     let mut out = RedactingWriter::new(out);
-    // Under GitHub Actions each stderr line is escaped for the job log (TM-13). The escaper
-    // drops at the end of the run and writes a last line that has no newline.
+    // Under GitHub Actions each stderr line is escaped for the job log (TM-13), and the escaped
+    // bytes are redacted again ([`workflow_stderr::escaped`]). The escaper drops at the end of
+    // the run and writes a last line that has no newline.
     if workflow_stderr::enabled(env) {
-        let mut escaped = RedactingWriter::new(workflow_stderr::LineEscaper::new(err_out));
+        let mut escaped = workflow_stderr::escaped(err_out);
         run_io(args, env, &mut out, &mut escaped)
     } else {
         run_io(args, env, &mut out, &mut RedactingWriter::new(err_out))

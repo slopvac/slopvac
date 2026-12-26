@@ -578,8 +578,30 @@ impl Recipe {
         self.finish(report, false)
     }
 
+    /// Open the journal, refused before any change when it could carry a value granted to a
+    /// plugin of this process (config.md, section 1.3.1): the project root path or the owner
+    /// that every entry records, or a journal read that already holds one. The journal keeps
+    /// the root path as the identity that recovery and removal compare, so a value in it is
+    /// refused, not replaced.
     fn open(&self) -> Result<(Held, Journal), AgentsError> {
-        journal::open(&self.state_dir, &self.root_id()?)
+        let root = self.root_id()?;
+        let owner = [
+            &root.path,
+            &self.owner.plugin,
+            &self.owner.harness,
+            &self.owner.trust_hash,
+        ];
+        if owner
+            .iter()
+            .any(|text| slopvac_plugins::granted::name_in(text).is_some())
+        {
+            return Err(refused(".", Refusal::Granted));
+        }
+        let (held, journal) = journal::open(&self.state_dir, &root)?;
+        if journal.discloses_granted() {
+            return Err(refused(".", Refusal::Granted));
+        }
+        Ok((held, journal))
     }
 
     /// Validate the whole plan against the tree and the journal, before any write.

@@ -73,25 +73,44 @@ pub fn redact(bytes: &[u8]) -> Cow<'_, [u8]> {
     redact_with(&granted, bytes)
 }
 
-/// [`redact`] over the values `granted`.
+/// The mask that replaces a value that a marker, or a marker with the text beside it, still
+/// holds. It is shorter than [`MIN_LEN`], so it holds no value, and each pass that writes it
+/// shortens the text, so the passes end.
+const MASK: &[u8] = b"[*]";
+
+/// [`redact`] over the values `granted`. Each value becomes its marker; then, while the result
+/// still holds a value, because a marker or a marker beside the text around it forms one, that
+/// value becomes [`MASK`].
 fn redact_with<'a>(granted: &[Granted], bytes: &'a [u8]) -> Cow<'a, [u8]> {
     let mut out = Cow::Borrowed(bytes);
     for g in granted {
-        if find(&out, &g.value).is_none() {
-            continue;
+        if find(&out, &g.value).is_some() {
+            let marker = format!("[redacted:{}]", g.name);
+            out = Cow::Owned(replace_all(&out, &g.value, marker.as_bytes()));
         }
-        let marker = format!("[redacted:{}]", g.name);
-        let mut next = Vec::with_capacity(out.len());
-        let mut rest: &[u8] = &out;
-        while let Some(at) = find(rest, &g.value) {
-            next.extend_from_slice(&rest[..at]);
-            next.extend_from_slice(marker.as_bytes());
-            rest = &rest[at + g.value.len()..];
-        }
-        next.extend_from_slice(rest);
-        out = Cow::Owned(next);
     }
-    out
+    loop {
+        let Some(g) = granted
+            .iter()
+            .find(|g| g.value.len() > MASK.len() && find(&out, &g.value).is_some())
+        else {
+            return out;
+        };
+        out = Cow::Owned(replace_all(&out, &g.value, MASK));
+    }
+}
+
+/// `bytes` with each occurrence of `needle` replaced by `with`.
+fn replace_all(bytes: &[u8], needle: &[u8], with: &[u8]) -> Vec<u8> {
+    let mut next = Vec::with_capacity(bytes.len());
+    let mut rest = bytes;
+    while let Some(at) = find(rest, needle) {
+        next.extend_from_slice(&rest[..at]);
+        next.extend_from_slice(with);
+        rest = &rest[at + needle.len()..];
+    }
+    next.extend_from_slice(rest);
+    next
 }
 
 /// The offset of the first `needle` in `hay`.
@@ -227,6 +246,82 @@ mod tests {
             w.write_all(b"ends with tailval").unwrap();
         }
         assert_eq!(out, b"ends with tailval");
+    }
+
+    /// A value of exactly [`MIN_LEN`] bytes is registered; 7 bytes and an empty value are not.
+    #[test]
+    fn the_floor_is_eight_bytes() {
+        register(&[
+            ("EMPTYV".to_owned(), EnvValue::from(String::new())),
+            ("SEVENV".to_owned(), EnvValue::from("7bytes!".to_owned())),
+            ("EIGHTV".to_owned(), EnvValue::from("8bytes!!".to_owned())),
+        ]);
+        assert_eq!(
+            redact(b"a 7bytes! 8bytes!! b").as_ref(),
+            b"a 7bytes! [redacted:EIGHTV] b"
+        );
+        assert_eq!(redact(b"").as_ref(), b"");
+    }
+
+    /// The match is case-sensitive: another case of a value is not the value.
+    #[test]
+    fn the_match_is_case_sensitive() {
+        register(&[("CASEV".to_owned(), EnvValue::from("MixedCase42".to_owned()))]);
+        assert_eq!(
+            redact(b"mixedcase42 MixedCase42").as_ref(),
+            b"mixedcase42 [redacted:CASEV]"
+        );
+    }
+
+    /// Two launches of one process add up: the values of both are redacted.
+    #[test]
+    fn the_values_of_every_launch_are_kept() {
+        register(&[(
+            "FIRSTV".to_owned(),
+            EnvValue::from("first-launch-1".to_owned()),
+        )]);
+        register(&[(
+            "SECONDV".to_owned(),
+            EnvValue::from("second-launch-2".to_owned()),
+        )]);
+        assert_eq!(
+            redact(b"first-launch-1 second-launch-2").as_ref(),
+            b"[redacted:FIRSTV] [redacted:SECONDV]"
+        );
+    }
+
+    /// Of two values that overlap in the text, neither is left whole, and a value that holds
+    /// another is replaced as a whole.
+    #[test]
+    fn overlapping_values_leave_neither_whole() {
+        let g = granted(&[("LEFTV", "abcdefgh12"), ("RIGHTV", "gh12zzzzzz")]);
+        let out = redact_with(&g, b"<abcdefgh12zzzzzz>").into_owned();
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            !text.contains("abcdefgh12") && !text.contains("gh12zzzzzz"),
+            "{text}"
+        );
+        let g = granted(&[("OUTERV", "outer-inner-value"), ("INNERV", "inner-value")]);
+        assert_eq!(
+            redact_with(&g, b"outer-inner-value").as_ref(),
+            b"[redacted:OUTERV]"
+        );
+    }
+
+    /// A marker that holds a value, alone or with the text beside it, is masked, so the output
+    /// never holds the value.
+    #[test]
+    fn a_marker_that_holds_a_value_is_masked() {
+        let g = granted(&[("MARKV", "[redacted:MARKV]")]);
+        assert_eq!(
+            redact_with(&g, b"x [redacted:MARKV] y").as_ref(),
+            b"x [*] y"
+        );
+        let g = granted(&[("NAMEV", "acted:NAMEV")]);
+        assert_eq!(redact_with(&g, b"acted:NAMEV").as_ref(), b"[red[*]]");
+        let g = granted(&[("JOINV", "B]tail-xx"), ("B", "bbbbbbbb")]);
+        let out = redact_with(&g, b"bbbbbbbbtail-xx").into_owned();
+        assert!(find(&out, b"B]tail-xx").is_none(), "{out:?}");
     }
 
     /// A value under 8 bytes is not registered, so it is never replaced.

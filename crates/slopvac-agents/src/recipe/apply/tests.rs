@@ -336,3 +336,103 @@ fn a_withholding_recipe_keeps_the_code_and_drops_the_path_of_every_error() {
         }
     }
 }
+
+/// Every file under `dir`, read whole; a read error fails the test.
+fn every_file(dir: &Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut out = Vec::new();
+    if !dir.exists() {
+        return out;
+    }
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(every_file(&path));
+        } else {
+            let bytes = std::fs::read(&path).unwrap();
+            out.push((path, bytes));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The journal records the canonical project root as the identity that recovery and removal
+/// compare, so a root whose path holds a granted value is refused before any change: `--apply`
+/// and `--remove` stage nothing, create no file and publish no journal. A journal that already
+/// holds a value granted later is refused the same way and left as it was. The control root
+/// applies and removes a safe path.
+#[test]
+fn a_journal_that_would_hold_a_granted_value_is_refused_before_any_change() {
+    const VALUE: &str = "synthetic-root-grant-4c7e";
+    const LATER: &str = "synthetic-later-grant-0a9f";
+    slopvac_plugins::granted::register(&[(
+        "ROOTV".to_owned(),
+        slopvac_plugins::EnvValue::from(VALUE.to_owned()),
+    )]);
+    let owner = || Owner {
+        plugin: "acme".into(),
+        harness: "zed".into(),
+        trust_hash: "sha256:00".into(),
+    };
+    let plan = [write("AGENTS.md", "x\n")];
+    let scratch = tempfile::tempdir().unwrap();
+    let state = scratch.path().join("state");
+
+    let root = scratch.path().join(format!("project-{VALUE}"));
+    std::fs::create_dir(&root).unwrap();
+    let recipe = Recipe::new(&root, &state, owner(), Policy::default()).unwrap();
+    for report in [recipe.apply(&plan), recipe.remove()] {
+        assert_eq!(
+            (report.exit, codes(&report)),
+            (2, vec!["recipe-path-refused"]),
+            "{report:?}"
+        );
+        assert!(!format!("{report:?}").contains(VALUE), "{report:?}");
+    }
+    assert!(!root.join("AGENTS.md").exists());
+    for (path, bytes) in every_file(&state) {
+        assert!(
+            !String::from_utf8_lossy(&bytes).contains(VALUE),
+            "{} holds the value",
+            path.display()
+        );
+    }
+
+    let safe = scratch.path().join("project");
+    std::fs::create_dir(&safe).unwrap();
+    let recipe = Recipe::new(&safe, &state, owner(), Policy::default()).unwrap();
+    let later = [write(&format!("{LATER}.md"), "x\n")];
+    assert_eq!(codes(&recipe.apply(&later)), Vec::<&str>::new());
+    assert_eq!(codes(&recipe.remove()), Vec::<&str>::new());
+    assert!(!safe.join(format!("{LATER}.md")).exists());
+    assert_eq!(codes(&recipe.apply(&plan)), Vec::<&str>::new());
+    assert_eq!(
+        std::fs::read_to_string(safe.join("AGENTS.md")).unwrap(),
+        "x\n"
+    );
+    assert_eq!(codes(&recipe.apply(&later)), Vec::<&str>::new());
+    let before = every_file(&state);
+    assert!(
+        before
+            .iter()
+            .any(|(_, b)| String::from_utf8_lossy(b).contains(LATER)),
+        "the journal records the later path"
+    );
+
+    slopvac_plugins::granted::register(&[(
+        "LATERV".to_owned(),
+        slopvac_plugins::EnvValue::from(LATER.to_owned()),
+    )]);
+    for report in [recipe.apply(&plan), recipe.remove()] {
+        assert_eq!(
+            (report.exit, codes(&report)),
+            (2, vec!["recipe-path-refused"]),
+            "{report:?}"
+        );
+    }
+    assert_eq!(every_file(&state), before, "the journal changed");
+    assert_eq!(
+        std::fs::read_to_string(safe.join("AGENTS.md")).unwrap(),
+        "x\n"
+    );
+}
