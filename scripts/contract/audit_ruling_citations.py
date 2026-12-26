@@ -135,7 +135,11 @@ def main() -> int:
     parser.add_argument("--base", default="origin/main")
     parser.add_argument("--cite", default="rule 134")
     args = parser.parse_args()
-    head = transitions(golden.DELTAS_TOML.read_text(encoding="utf-8"))
+    try:
+        head = transitions(golden.DELTAS_TOML.read_text(encoding="utf-8"))
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
     rows = audit(base_transitions(args.base), head, args.cite)
     cited = sum(args.cite in d.get("reason", "") for d, _ in head.values())
     for row in rows:

@@ -78,20 +78,35 @@ fn lint_levels(dir: &Path, rule: &str) -> Vec<String> {
 const SUGGESTION_RULE: &str = "acme:c.hit";
 
 /// Install data plugin `acme`, whose category `c` defines [`SUGGESTION_RULE`] at `suggestion`,
-/// in the project `dir`: list it in the config, lock it by its tree hash and sync it into the
-/// project's own data directory.
+/// in the project `dir`.
 fn install_suggestion_plugin(dir: &Path) {
-    let plugin = dir.join("plugins/acme");
+    install_data_plugin(
+        dir,
+        "acme",
+        "c",
+        r#"{"id":"hit","name":"N","message":"Found {match}.","severity":"suggestion","match":{"kind":"tokens","tokens":["Merge"]},"citation":{"source":"s"}}"#,
+    );
+}
+
+/// Install data plugin `id`, whose category `category` defines the one rule `rule`, in the
+/// project `dir`: list it in the config, lock it by its tree hash and sync it into the
+/// project's own data directory.
+fn install_data_plugin(dir: &Path, id: &str, category: &str, rule: &str) {
+    let plugin = dir.join("plugins").join(id);
     fs::create_dir_all(plugin.join("categories")).expect("plugin dir");
     fs::write(
         plugin.join("slopvac-plugin.toml"),
-        "schema_version = 3\nid = \"acme\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n\
-         [provides]\ncategories = [\"categories/c.json\"]\n",
+        format!(
+            "schema_version = 3\nid = \"{id}\"\nversion = \"1.0.0\"\nslopvac_api = 1\nkind = \"data\"\n\n\
+             [provides]\ncategories = [\"categories/{category}.json\"]\n"
+        ),
     )
     .expect("manifest");
     fs::write(
-        plugin.join("categories/c.json"),
-        r#"{"schema_version":3,"id":"c","title":"T","description":"D","rules":[{"id":"hit","name":"N","message":"Found {match}.","severity":"suggestion","match":{"kind":"tokens","tokens":["Merge"]},"citation":{"source":"s"}}]}"#,
+        plugin.join(format!("categories/{category}.json")),
+        format!(
+            r#"{{"schema_version":3,"id":"{category}","title":"T","description":"D","rules":[{rule}]}}"#
+        ),
     )
     .expect("category");
     let digest = slopvac_plugins::extract::tree_hash_as(
@@ -100,15 +115,17 @@ fn install_suggestion_plugin(dir: &Path) {
     )
     .expect("tree hash");
     let config = dir.join("slopvac.toml");
-    let mut text = fs::read_to_string(&config).expect("config");
-    text.push_str("\n[[plugins]]\nid = \"acme\"\nsource = \"plugins/acme\"\n");
+    let text = format!(
+        "{}\n[[plugins]]\nid = \"{id}\"\nsource = \"plugins/{id}\"\n",
+        fs::read_to_string(&config).expect("config")
+    );
     fs::write(&config, text).expect("config");
     fs::create_dir_all(dir.join(".slopvac")).expect("lock dir");
     fs::write(
         dir.join(".slopvac/plugins.lock"),
         format!(
-            "schema_version = 3\n\n[[plugins]]\nid = \"acme\"\nkind = \"data\"\n\
-             version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/acme\"\n\
+            "schema_version = 3\n\n[[plugins]]\nid = \"{id}\"\nkind = \"data\"\n\
+             version = \"1.0.0\"\nslopvac_api = 1\nsource = \"plugins/{id}\"\n\
              digest = \"{digest}\"\n"
         ),
     )
@@ -119,7 +136,7 @@ fn install_suggestion_plugin(dir: &Path) {
         .success();
     // A data plugin's content changes lint results, so the user trusts it, as for code.
     slopvac(dir)
-        .args(["--offline", "plugins", "trust", "acme"])
+        .args(["--offline", "plugins", "trust", id])
         .assert()
         .success();
 }
@@ -1684,4 +1701,41 @@ fn a_nested_config_with_a_profile_shift_gives_every_command_one_level() {
     assert_eq!(linted, ["error"], "lint");
     assert_eq!(rules_level(&sub, RULE), "error", "rules");
     assert_eq!(explain_level(&sub, RULE), "error", "explain");
+}
+
+/// The rule of plugin `alpha` whose local id is the one the removed core rule 134 had.
+const REMOVED_ID_RULE: &str = "alpha:spelling.locale-variant";
+
+// config.md, section 4: a bare key that names the removed core rule 134 names no plugin rule,
+// so `lint` warns about the unknown key and runs the plugin rule at its shipped level, and
+// `rules` and `explain` show that level. The qualified key sets the level for all three.
+#[rstest]
+#[case::bare("spelling.locale-variant", "warning", &["spelling.locale-variant"])]
+#[case::qualified(REMOVED_ID_RULE, "error", &[])]
+fn every_command_gives_a_plugin_rule_of_a_removed_core_id_one_level(
+    #[case] key: &str,
+    #[case] level: &str,
+    #[case] unknown: &[&str],
+) {
+    let dir = project(&format!(
+        "schema_version = 3\n\n[rules]\n\"{key}\" = \"error\"\n"
+    ));
+    install_data_plugin(
+        dir.path(),
+        "alpha",
+        "spelling",
+        r#"{"id":"locale-variant","name":"N","message":"Found {match}.","severity":"warning","match":{"kind":"tokens","tokens":["Merge"]},"citation":{"source":"s"}}"#,
+    );
+    let report = json_stdout(dir.path(), &["lint", "--format", "json", "doc.md"]);
+    let reported: Vec<&str> = report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .filter(|n| n["code"] == "config-unknown-rule")
+        .map(|n| n["data"]["rule"].as_str().expect("rule"))
+        .collect();
+    assert_eq!(reported, unknown, "lint notices");
+    assert_eq!(lint_levels(dir.path(), REMOVED_ID_RULE), [level], "lint");
+    assert_eq!(rules_level(dir.path(), REMOVED_ID_RULE), level, "rules");
+    assert_eq!(explain_level(dir.path(), REMOVED_ID_RULE), level, "explain");
 }
