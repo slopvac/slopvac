@@ -44,6 +44,8 @@ Three consequences follow:
 
 To see which setting came from where, run `slopvac lint <file> --explain-config`. Each line ends with a source such as `[project slopvac.toml:3:1]`, `[extends ../slopvac.toml:4:1]`, `[front-matter docs/a.md:4:3]` or `[genre plugin:core/genres/consumer.yaml:4:1]`.
 
+Give the path as you would to `lint`, relative to the directory you run the command in, not to the config. A path that does not exist is an error. For a file that the config's `exclude` covers, the command prints one line, `<path>: not checked, the config's `exclude` pattern `<pattern>` covers it`, then exits 0 with no settings.
+
 ## Set the strictness
 
 `profile` is `strict`, `normal` or `relaxed`. A profile sets the gate thresholds and shifts severities, and nothing else. The example sets `profile = "strict"` and `locale = "en-GB"`.
