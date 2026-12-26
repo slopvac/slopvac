@@ -84,7 +84,7 @@ fn a_protected_path_is_withheld_from_any_working_directory(
 /// root config's.
 #[test]
 fn the_nearest_config_of_the_fixed_file_is_protected() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.nested("sub");
     let config = world.text("sub/slopvac.toml").replacen(
         "schema_version = 3\n",
@@ -92,9 +92,9 @@ fn the_nearest_config_of_the_fixed_file_is_protected() {
         1,
     );
     world.write("sub/slopvac.toml", &config);
-    let base = "schema_version = 3\n\n# It is robust.\n";
+    let base = "schema_version = 3\n\n# It is effortless.\n";
     world.write("sub/base.md", base);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     control(&world);
 
     let run = world.fix("sub/base.md", &[]);

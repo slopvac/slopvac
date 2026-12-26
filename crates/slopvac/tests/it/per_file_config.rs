@@ -461,7 +461,7 @@ fn standard_input_takes_the_mode_of_its_stdin_filename_config() {
         (with.join().unwrap(), without.join().unwrap())
     });
     assert_eq!(with.code, Some(1), "{}", with.report);
-    assert!(rules(&with.report).contains(&EVALUATIVE), "{}", with.report);
+    assert!(rules(&with.report).contains(&SLOP), "{}", with.report);
     assert_eq!(without.code, Some(2), "{}", without.stderr);
     assert_eq!(without.report, Value::Null);
     assert!(
