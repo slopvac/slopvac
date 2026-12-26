@@ -243,7 +243,10 @@ fn a_document_metric_reports_on_the_first_line() {
 )]
 #[case::prose_after_an_item_label("- **Note:** a beautiful migration.\n", "1.00")]
 #[case::prose_after_a_colon_outside_the_label("- **Note**: a beautiful migration.\n", "1.00")]
-#[case::prose_after_a_colon_inside_the_label("**Build: careful:** a beautiful migration.\n", "1.00")]
+#[case::prose_after_a_colon_inside_the_label(
+    "**Build: careful:** a beautiful migration.\n",
+    "1.00"
+)]
 #[case::prose_after_a_paragraph_label(
     "**Expect:** beautiful migration, careful validation.\n",
     "1.00"
