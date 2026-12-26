@@ -195,9 +195,9 @@ impl Project {
     }
 
     /// The identity of the file that a write to `rel` reaches, for telling whether two
-    /// targets are one file. A file that exists is identified by device and inode, taken
-    /// from the resolved path's metadata, so two spellings of one file are equal on a
-    /// case-insensitive filesystem too. A path with no file yet, and every path on a
+    /// targets are one file. On Unix, a file that exists is identified by device and
+    /// inode, taken from the resolved path's metadata, so two spellings of one file are equal
+    /// on a case-insensitive filesystem too. A path with no file yet, and every path on a
     /// platform without inodes, is identified by its resolved path. That comparison is by
     /// spelling: known limit, two case aliases of a destination that does not exist yet are
     /// unequal on a case-insensitive volume, so setup, which compares before it writes (see

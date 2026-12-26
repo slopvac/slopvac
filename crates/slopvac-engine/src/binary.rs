@@ -469,8 +469,9 @@ impl BinaryExtractor for DiagramPng {
                     .iter_mut()
                     .map(|s| std::mem::take(&mut s.locator))
                     .collect();
-                let Some(locators) = unique_locators(&names) else {
-                    return Reply::Failed(Failure::Malformed);
+                let locators = match unique_locators(&names, LOCATOR_CHARS) {
+                    Ok(locators) => locators,
+                    Err(error) => return Reply::Failed(error.failure()),
                 };
                 for (segment, locator) in segments.iter_mut().zip(locators) {
                     segment.locator = locator;
@@ -567,9 +568,10 @@ const LOCATOR_CHARS: usize = MAX_LOCATOR_CHARS as usize;
 /// generated suffix never takes a name that a later label holds. Each later label of a name
 /// then takes, in reading order, the first free suffix `[n]` from `[2]` on. When the name
 /// and its suffix pass the locator limit, the function cuts the name at a character
-/// boundary to make room. The result is `None` when a label finds no room for a suffix,
-/// which a diagram under the fragment cap cannot cause.
-fn unique_locators(names: &[String]) -> Option<Vec<String>> {
+/// boundary to make room. The result is an error when a label finds no room for a suffix
+/// within `limit`, or when an ordinal overflows: a diagram under the fragment cap causes
+/// neither.
+fn unique_locators(names: &[String], limit: usize) -> Result<Vec<String>, LocatorError> {
     let mut locators = Locators {
         taken: names.iter().cloned().collect(),
         next: HashMap::new(),
@@ -579,23 +581,51 @@ fn unique_locators(names: &[String]) -> Option<Vec<String>> {
         .iter()
         .map(|name| {
             if firsts.insert(name) {
-                Some(name.clone())
+                Ok(name.clone())
             } else {
-                locators.repeat(name, LOCATOR_CHARS)
+                locators.repeat(name, limit)
             }
         })
         .collect()
 }
 
+/// Why no locator was found for a repeated label name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LocatorError {
+    /// The suffix does not fit the locator limit: a limit was exceeded.
+    NoRoom,
+    /// An ordinal passed `u64`. The fragment cap makes this unreachable, so it means a
+    /// broken invariant of this function, not a property of the file.
+    OrdinalOverflow,
+}
+
+impl LocatorError {
+    /// The failure the extractor reports. A suffix past the limit is the `locator` budget
+    /// (plugin-protocol.md section 5.5.5), not malformed bytes. An ordinal overflow has no
+    /// budget to name, so it is reported as malformed; the error carries no label text.
+    fn failure(self) -> Failure {
+        match self {
+            Self::NoRoom => Failure::Budget {
+                budget: BudgetName::Locator,
+                limit: MAX_LOCATOR_CHARS,
+            },
+            Self::OrdinalOverflow => Failure::Malformed,
+        }
+    }
+}
+
 /// The room for the ordinals of `digits` digits, which run from `low`: the first ordinal
 /// past them, and the characters left of `limit` for the name once `[` and `]` and the
-/// digits take theirs. `None` when the first ordinal past them overflows `u64` or the
-/// suffix does not fit `limit`.
-fn width(digits: usize, low: u64, limit: usize) -> Option<(u64, usize)> {
-    Some((
-        low.checked_mul(10)?,
-        limit.checked_sub(digits.checked_add(2)?)?,
-    ))
+/// digits take theirs. An error when the first ordinal past them overflows `u64`
+/// ([`LocatorError::OrdinalOverflow`]) or the suffix does not fit `limit`
+/// ([`LocatorError::NoRoom`]).
+fn width(digits: usize, low: u64, limit: usize) -> Result<(u64, usize), LocatorError> {
+    let room = digits
+        .checked_add(2)
+        .and_then(|suffix| limit.checked_sub(suffix))
+        .ok_or(LocatorError::NoRoom)?;
+    let top = low.checked_mul(10).ok_or(LocatorError::OrdinalOverflow)?;
+    Ok((top, room))
 }
 
 /// The locators taken in one diagram, and where the search for a free suffix resumes.
@@ -612,13 +642,15 @@ struct Locators {
 impl Locators {
     /// The locator of a later label named `name`: the name with the first free suffix `[n]`
     /// from `[2]` on, cut to fit the locator limit.
-    fn repeat(&mut self, name: &str, limit: usize) -> Option<String> {
+    fn repeat(&mut self, name: &str, limit: usize) -> Result<String, LocatorError> {
         // The ordinals of `digits` digits run from `low` (at least 2) to `10 * low - 1`.
         // The search ends, because there are fewer labels than ordinals: a diagram keeps at
         // most `MAX_FRAGMENTS` (100,000) fragments, so no label needs an ordinal past six
         // digits. The arithmetic is exact. A width that overflows `u64`, or that leaves no
-        // room in `limit`, cannot occur under that cap, and is refused with `None`: a
-        // wrapped or clamped suffix could repeat a locator already taken.
+        // room in `limit`, cannot occur under that cap, and is refused with an error: a
+        // wrapped or clamped suffix could repeat a locator already taken. (The merge base
+        // never returned a taken locator, because it returned only after `insert` succeeded;
+        // its failure modes were an over-limit locator and an invalid ordinal progression.)
         let mut digits: usize = 1;
         let mut low: u64 = 1;
         loop {
@@ -634,7 +666,7 @@ impl Locators {
                 let locator = format!("{stem}[{next}]");
                 *next += 1;
                 if self.taken.insert(locator.clone()) {
-                    return Some(locator);
+                    return Ok(locator);
                 }
             }
             digits += 1;
@@ -1536,7 +1568,7 @@ mod tests {
 
     /// The locators [`unique_locators`] gives `names`, in order.
     fn give_all(names: &[String]) -> Vec<String> {
-        unique_locators(names).expect("every test name has room for a suffix")
+        unique_locators(names, LOCATOR_CHARS).expect("every test name has room for a suffix")
     }
 
     /// A fresh [`Locators`] that holds `names` as taken.
@@ -1548,32 +1580,61 @@ mod tests {
     }
 
     #[rstest::rstest]
-    #[case::the_suffix_just_fits(3, Some("[2]"))]
-    #[case::the_suffix_does_not_fit(2, None)]
+    #[case::the_suffix_just_fits(3, Ok("[2]"))]
+    #[case::the_suffix_does_not_fit(2, Err(LocatorError::NoRoom))]
     fn a_suffix_wider_than_the_limit_is_refused_not_clamped(
         #[case] limit: usize,
-        #[case] expected: Option<&str>,
+        #[case] expected: Result<&str, LocatorError>,
     ) {
         let mut locators = locators_holding(&["x"]);
-        assert_eq!(locators.repeat("x", limit).as_deref(), expected);
+        assert_eq!(
+            locators.repeat("x", limit).as_deref().map_err(|e| *e),
+            expected
+        );
     }
 
     #[rstest::rstest]
-    #[case::one_digit(1, 1, Some((10, 1021)))]
-    #[case::last_width_that_fits_u64(19, 1_000_000_000_000_000_000, Some((10_000_000_000_000_000_000, 1003)))]
-    #[case::first_width_that_overflows_u64(20, 10_000_000_000_000_000_000, None)]
+    #[case::the_suffix_just_fits(3, Ok(vec!["", "[2]"]))]
+    #[case::the_suffix_does_not_fit(2, Err(LocatorError::NoRoom))]
+    fn the_pure_function_reports_a_suffix_that_does_not_fit_the_injected_limit(
+        #[case] limit: usize,
+        #[case] expected: Result<Vec<&str>, LocatorError>,
+    ) {
+        let names = vec![String::new(), String::new()];
+        let expected = expected.map(|v| v.into_iter().map(str::to_owned).collect::<Vec<_>>());
+        assert_eq!(unique_locators(&names, limit), expected);
+    }
+
+    #[rstest::rstest]
+    #[case::no_room(LocatorError::NoRoom, Failure::Budget { budget: BudgetName::Locator, limit: MAX_LOCATOR_CHARS })]
+    #[case::ordinal_overflow(LocatorError::OrdinalOverflow, Failure::Malformed)]
+    fn a_locator_error_maps_to_a_failure_that_tells_a_limit_from_malformed_bytes(
+        #[case] error: LocatorError,
+        #[case] expected: Failure,
+    ) {
+        assert_eq!(error.failure(), expected);
+    }
+
+    #[rstest::rstest]
+    #[case::one_digit(1, 1, Ok((10, 1021)))]
+    #[case::last_width_that_fits_u64(19, 1_000_000_000_000_000_000, Ok((10_000_000_000_000_000_000, 1003)))]
+    #[case::first_width_that_overflows_u64(
+        20,
+        10_000_000_000_000_000_000,
+        Err(LocatorError::OrdinalOverflow)
+    )]
     fn the_width_of_an_ordinal_run_is_exact(
         #[case] digits: usize,
         #[case] low: u64,
-        #[case] expected: Option<(u64, usize)>,
+        #[case] expected: Result<(u64, usize), LocatorError>,
     ) {
         assert_eq!(width(digits, low, LOCATOR_CHARS), expected);
     }
 
     #[test]
     fn a_width_past_the_limit_has_no_room() {
-        assert_eq!(width(usize::MAX, 1, usize::MAX), None);
-        assert_eq!(width(1, 1, 2), None);
+        assert_eq!(width(usize::MAX, 1, usize::MAX), Err(LocatorError::NoRoom));
+        assert_eq!(width(1, 1, 2), Err(LocatorError::NoRoom));
     }
 
     #[test]
