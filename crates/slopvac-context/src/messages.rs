@@ -125,6 +125,17 @@ pub(crate) enum ContextMessage {
     },
 }
 
+/// The fixed help text of `slopvac genre`. Each reads as a `&'static str` for clap.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Catalog)]
+pub(crate) enum ContextPhrase {
+    /// Help for the `FILE` operands of `genre`, which classifies plain text only.
+    #[code("context-genre-files-help")]
+    #[text(
+        "Plain-text files. A file that lint reads through an extractor, such as a DOCX or a mapped suffix, is refused with input-unsupported"
+    )]
+    FilesHelp,
+}
+
 /// Why the genre schema could not be generated.
 #[derive(Debug, Catalog)]
 #[non_exhaustive]
@@ -160,5 +171,10 @@ pub enum GenreSchemaError {
 #[must_use]
 pub fn message_entries() -> &'static [Entry] {
     static ENTRIES: OnceLock<Vec<Entry>> = OnceLock::new();
-    ENTRIES.get_or_init(|| [ContextMessage::entries(), GenreSchemaError::entries()].concat())
+    ENTRIES.get_or_init(|| [
+            ContextMessage::entries(),
+            ContextPhrase::entries(),
+            GenreSchemaError::entries(),
+        ]
+        .concat())
 }

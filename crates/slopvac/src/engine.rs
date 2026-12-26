@@ -942,14 +942,20 @@ pub(crate) struct SelectedInput {
     /// Whether `lint` reads the input through a reader of its own: a binary container's
     /// extractor, or the extractor hook of a mapped suffix. `text` is then not what it lints.
     pub(crate) read_by_extractor: bool,
+    /// The config `lint` read the file under, and the file's path relative to the config
+    /// root, as the one lookup of the run found them. `None` under no config.
+    pub(crate) config: Option<(Arc<LoadedConfig>, PathBuf)>,
 }
 
 /// What `lint` selects for a request: the inputs it reads, the errors of the inputs it
-/// refuses, and the notices of the run, in run order.
+/// refuses, the notices of the run, in run order, and the catalogue of each input's config.
 pub(crate) struct SelectedInputs {
     pub(crate) inputs: Vec<SelectedInput>,
     pub(crate) refused: Vec<CliError>,
     pub(crate) notices: Vec<Notice>,
+    /// The catalogues the run built: [`PluginSets::of`] the config of an input gives the
+    /// catalogue `lint` reads it with.
+    pub(crate) sets: PluginSets,
 }
 
 /// The inputs of `request` through the same [`prepare`] that `lint` runs: one discovery of
@@ -957,7 +963,7 @@ pub(crate) struct SelectedInputs {
 /// reads a document of its own.
 pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, CliError> {
     let mut run = Run::default();
-    let (_, items) = prepare(request, &mut run, Purpose::Match)?;
+    let (sets, items) = prepare(request, &mut run, Purpose::Match)?;
     Ok(SelectedInputs {
         inputs: items
             .into_iter()
@@ -968,10 +974,12 @@ pub(crate) fn select_inputs(request: &LintRequest) -> Result<SelectedInputs, Cli
                 path: item.path,
                 operand: item.operand,
                 read_by_extractor: item.container.is_some() || item.extracted.is_some(),
+                config: item.config,
             })
             .collect(),
         refused: run.incomplete,
         notices: run.notices,
+        sets,
     })
 }
 

@@ -19,7 +19,8 @@ use crate::cli_messages::IoMessage;
 use crate::errors::CliError;
 use crate::lint_settings::{DocumentLayers, Overrides};
 use crate::report::unattended::Channel;
-use crate::rule_catalog::{Catalog, Purpose, RunPlugins};
+use crate::engine::plugin_sets::PluginSets;
+use crate::rule_catalog::RunPlugins;
 use crate::severity::messages::SeverityMessage;
 use crate::{cli, engine, exit, redact};
 
@@ -238,7 +239,6 @@ pub fn terms(m: &ArgMatches, upgrade: &UpgradeHelp, out: &mut dyn Write) -> Resu
 /// engine, with the scores of every genre.
 pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Result<u8, CliError> {
     let root = cwd();
-    let discovery = Discovery::new(crate::lint_settings::presets());
     let extra: Vec<Assigned> = slopvac_context::assignments(m)
         .map_err(|e| genre_error(m, e))
         .and_then(|blocks| {
@@ -248,17 +248,6 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
                 .map(|(index, block)| Assigned::new(index + 1, block))
                 .collect::<Result<Vec<_>, _>>()
         })?;
-    // One plugin set for the run, from the nearest config of the working directory, as `lint`
-    // takes it.
-    let root_config = discovery
-        .nearest(&root)
-        .map_err(|err| engine::config_error(&err, &root))?;
-    let plugins = RunPlugins::of(root_config.as_deref())?;
-    let rules = Catalog::load_with(
-        &plugins,
-        &crate::lint_settings::declared_contexts(),
-        Purpose::Match,
-    )?;
     let files: Vec<PathBuf> = m
         .get_many::<String>("files")
         .into_iter()
@@ -267,14 +256,15 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
         .collect();
     // The inputs are the ones `lint` selects, through the same discovery, kind table,
     // exclusions and read; an input that `lint` refuses is refused here with lint's error.
+    // Each input keeps the config and the catalogue that selection read it under, so the
+    // run looks up no config of its own.
     let selection = engine::select_inputs(&engine::LintRequest {
         root: root.clone(),
         targets: files,
         ..engine::LintRequest::default()
     })?;
     let run = GenreRun {
-        rules: &rules,
-        discovery: &discovery,
+        sets: &selection.sets,
         root: &root,
         extra: &extra,
         roots: genre_roots(&root, &selection.inputs),
@@ -320,8 +310,8 @@ pub fn genre(m: &ArgMatches, out: &mut dyn Write, err_out: &mut dyn Write) -> Re
 
 /// What every file of one `slopvac genre` run shares.
 struct GenreRun<'a> {
-    rules: &'a Catalog,
-    discovery: &'a Discovery<'a>,
+    /// The catalogues of the run's selection, one for each config.
+    sets: &'a PluginSets,
     /// The working directory.
     root: &'a Path,
     /// The `--assign` blocks, which follow the config's `[[genres]]` blocks.
@@ -407,48 +397,42 @@ fn assign_path(path: &str, root: &Path) -> String {
     engine::rel_text(&relative)
 }
 
-/// The genre of the document `src` at `path`, from the probe engine of its config, as `lint`
-/// chooses it. The front matter is read under the project's policy: the nearest config of the
-/// directory of the resolved file. Its block errors are added to `failures`, and so is the
-/// refusal of a block or a genre that `lint` refuses, which gives `None`.
+/// The genre of `input`, from the probe engine of its config, as `lint` chooses it. The front
+/// matter is read under the config and the catalogue that `lint` selected the file under. Its
+/// block errors are added to `failures`, and so is the refusal of a block or a genre that `lint`
+/// refuses, which gives `None`.
 fn genre_of(
     run: &GenreRun<'_>,
     input: &engine::SelectedInput,
     failures: &mut Vec<CliError>,
 ) -> Result<Option<slopvac_context::GenreResult>, CliError> {
     let GenreRun {
-        rules,
-        discovery,
+        sets,
         root,
         extra,
         roots,
     } = run;
-    let (rules, root) = (*rules, *root);
+    let root = *root;
     let (src, kind, shown) = (input.text.as_str(), input.kind, input.shown.clone());
-    // The file `lint` read, canonical; its directory names its config, as in `lint`.
-    let resolved = input
-        .path
-        .clone()
-        .unwrap_or_else(|| root.join(&input.shown));
-    // A path has a parent once joined to the working directory; `root` is lint's fallback too.
-    let dir = resolved.parent().unwrap_or(root);
-    let config = discovery
-        .nearest(dir)
-        .map_err(|err| engine::config_error(&err, root))?;
-    let blocks = engine::read_block_under(src, &shown, kind, config.as_deref());
+    let config = input.config.as_ref().map(|(config, _)| config.as_ref());
+    // Selection reads no input whose config's catalogue failed; one that has none is refused
+    // rather than classified under another config's rules.
+    let rules = match sets.of(config) {
+        Ok((_, rules)) => rules,
+        Err(refused) => {
+            failures.push(refused);
+            return Ok(None);
+        }
+    };
+    let blocks = engine::read_block_under(src, &shown, kind, config);
     failures.extend(
         engine::block_errors(&shown, src, &blocks)
             .iter()
             .map(|e| CliError::new(e.code, &e.escaped)),
     );
     let none = LoadedConfig::without_files(root.to_path_buf());
-    let (loaded, rel) = match &config {
-        Some(config) => (
-            config.as_ref(),
-            resolved
-                .strip_prefix(&config.root)
-                .map_or_else(|_| resolved.clone(), Path::to_path_buf),
-        ),
+    let (loaded, rel) = match &input.config {
+        Some((config, rel)) => (config.as_ref(), rel.clone()),
         None => (&none, PathBuf::from(&shown)),
     };
     // A block that lint refuses is refused first, then a genre that no registry holds, at
@@ -490,7 +474,7 @@ fn genre_of(
     };
     // The engine input is the one `lint` builds: the config's blocks match the path relative
     // to the config root, and without a config the engine reads the shown path.
-    let relative = config.as_ref().map(|_| engine::rel_text(&rel));
+    let relative = input.config.as_ref().map(|_| engine::rel_text(&rel));
     let mut input = Input::new(&shown, src).with_kind(kind);
     if let Some(relative) = &relative {
         input = input.with_relative_path(relative);
@@ -805,31 +789,24 @@ mod tests {
         let file = dir.path().join("a.mdx");
         let src = "# T\n\n<Sentinelco>\n\nhi </Other>\n";
         std::fs::write(&file, src).unwrap();
-        let input = engine::SelectedInput {
-            shown: "a.mdx".to_owned(),
-            text: src.to_owned(),
-            kind: slopvac_engine::Kind::Mdx,
-            path: Some(std::fs::canonicalize(&file).unwrap()),
-            operand: Some(file.clone()),
-            read_by_extractor: false,
-        };
-        let discovery = Discovery::new(crate::lint_settings::presets());
-        let plugins = RunPlugins::of(None).unwrap();
-        let rules = Catalog::load_with(
-            &plugins,
-            &crate::lint_settings::declared_contexts(),
-            Purpose::Match,
-        )
+        let selection = engine::select_inputs(&engine::LintRequest {
+            root: dir.path().to_path_buf(),
+            targets: vec![file],
+            ..engine::LintRequest::default()
+        })
         .unwrap();
+        let [input] = selection.inputs.as_slice() else {
+            panic!("one input is selected");
+        };
+        assert_eq!(input.text, src);
         let run = GenreRun {
-            rules: &rules,
-            discovery: &discovery,
+            sets: &selection.sets,
             root: dir.path(),
             extra: &[],
-            roots: genre_roots(dir.path(), std::slice::from_ref(&input)),
+            roots: genre_roots(dir.path(), std::slice::from_ref(input)),
         };
         let mut failures = Vec::new();
-        let chosen = genre_of(&run, &input, &mut failures).unwrap();
+        let chosen = genre_of(&run, input, &mut failures).unwrap();
         assert!(chosen.is_none());
         let codes: Vec<_> = failures.iter().map(|f| f.code).collect();
         assert_eq!(codes, ["genre-failed"]);

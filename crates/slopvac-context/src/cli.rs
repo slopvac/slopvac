@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use slopvac_sanitize::line;
 
+use crate::messages::ContextPhrase;
 use crate::{Error, GenreAssignment, GenreResult, GenreSource};
 
 /// The `genre` subcommand.
@@ -21,10 +22,7 @@ pub fn command() -> Command {
                 .num_args(1..)
                 .required(true)
                 .value_name("FILE")
-                .help(
-                    "Plain-text files. A file that lint reads through an extractor, such as a \
-                     DOCX or a mapped suffix, is refused with input-unsupported",
-                ),
+                .help(ContextPhrase::FilesHelp.as_static()),
         )
         .arg(
             Arg::new("assign")

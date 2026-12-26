@@ -552,6 +552,7 @@ context-data-invalid text
 context-declared-genre-unknown text
 context-file-too-large text
 context-file-unreadable text
+context-genre-files-help text
 context-genre-schema-definition-invalid error
 context-genre-schema-definition-missing error
 context-genre-schema-invalid error

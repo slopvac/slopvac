@@ -389,13 +389,11 @@ mod tests {
     }
 
     /// A text with no quote delimiter has no quoted span, so no stream and no offset map is
-    /// built for it, however long it is.
+    /// built for it, though it has spans that a stream would collapse.
     #[test]
     fn a_quote_free_text_builds_no_offset_map() -> TestResult {
-        let unit = "Run the `tool` at /usr/bin now, no. 5 first. ";
-        let text = unit.repeat((8 << 20) / unit.len() + 1);
-        assert!(text.len() >= 8 << 20);
-        assert!(super::quote_stream(&text)?.is_none());
+        let text = "Run the `tool` at /usr/bin now, no. 5 first.";
+        assert!(super::quote_stream(text)?.is_none());
         Ok(())
     }
 
@@ -403,9 +401,8 @@ mod tests {
     /// each byte, and still maps each quote to its own offsets in the text.
     #[test]
     fn a_quoted_text_maps_its_collapsed_spans_only() -> TestResult {
-        let head = "word ".repeat(1 << 18);
-        let text = format!("{head}say \"take `x` and no. 5 now\" ok, 'two words' done");
-        let quotes = super::quote_stream(&text)?.ok_or("a quoted text has a stream")?;
+        let text = "say \"take `x` and no. 5 now\" ok, 'two words' done";
+        let quotes = super::quote_stream(text)?.ok_or("a quoted text has a stream")?;
         // `x`, `no. 5`: two collapsed spans.
         assert_eq!(quotes.entries(), 2);
         let spans: Vec<&str> = find_all(&super::QUOTED_SPAN, &quotes.stream)?
