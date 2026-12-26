@@ -66,6 +66,27 @@ Not tooling. Run it.
 <!-- silent: fp, a listed noun and a three-word instruction -->
 Not hope. Replug the cable.
 
+<!-- silent: fp, a listed noun and a one-word imperative with an exclamation mark (PR review r2) -->
+Is it a power issue? Not power. Focus!
+
+<!-- silent: fp, a listed noun and an answer word that is also a verb -->
+Not tooling. Practice!
+
+<!-- silent: fp, a listed noun and a one-word imperative that is also a noun -->
+Not luck. Design.
+
+<!-- silent: fp, a listed noun and a one-word imperative -->
+Not hope. Trust.
+
+<!-- silent: fp, a listed noun and an instruction after a bare comma (PR review r2) -->
+Not power, try another cable.
+
+<!-- silent: fp, a listed noun and a one-word imperative after a bare comma -->
+Not power, focus!
+
+<!-- silent: fp, a listed noun and a two-word instruction after a bare comma -->
+Not speed, process it.
+
 <!-- silent: fp, a status and an instruction (PR #1720 review) -->
 Not loaded. Retry.
 
