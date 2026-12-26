@@ -4045,3 +4045,12 @@ from = '["**/node_modules/**", "**/apm_modules/**", "**/.venv/**", "**/dist/**",
 to = '["**/node_modules/**", "**/apm_modules/**", "**/.venv/**", "**/venv/**", "**/dist/**", "**/build/**", "**/vendor/**", "**/target/**", "**/__pycache__/**", "**/CHANGELOG.md", "**/.git/**"]'
 reason = "The default annotation lists the built-in skip list that lint applies when a config sets no exclude. The list now holds the directories that a hard-coded skip list held before (venv, vendor, target, __pycache__), so it shows what the walk skips. It changes no instance's validity."
 approved_by = "lead (2026-12-25), per the owner's decision kjzt.11 (dogfood item 9: visible default excludes)"
+
+[[allow]]
+file = "plugin-manifest.schema.json"
+pointer = "/properties/homepage/pattern"
+kind = "pattern-changed"
+from = '"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)"'
+to = '"^[A-Za-z][A-Za-z0-9+.-]*:(?!((?!//)[^\\n])*//[^/?#]*@)[^\\x00-\\x20\\x7F-\\xA0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000]*(?![\\s\\S])"'
+reason = "The manifest homepage pattern now refuses white space and control characters, which the loader already refuses: the schema catches up with the loader so a manifest the schema accepts is one the loader accepts. No published plugin carries such a homepage."
+approved_by = "lead (bead slopvac-8l4.9.196, PR 1771)"
