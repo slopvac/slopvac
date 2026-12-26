@@ -1,15 +1,14 @@
 """Check the MegaLinter and Trunk descriptors under integrations/.
 
-MegaLinter publishes a JSON schema for descriptors. The required checks validate the
-descriptor against a recorded copy of that schema, so they need no network. The copy is
-tests/fixtures/megalinter-descriptor.jsonschema.json, taken from oxsecurity/megalinter at
-a2eaa251451345c7ec11801f125e154f60b9d30e (the first commit after release v10.2.0), URL in
-SCHEMA_URL below. MegaLinter is AGPL-3.0: the file is a test fixture and is not shipped.
-The nightly workflow runs the `live_upstream` test, which validates the descriptor against
-the schema on the upstream default branch, so a schema change is caught there. Trunk
-publishes no schema for plugin.yaml, so the Trunk checks are structural: they assert the
-fields that carry the exit code and output contract. Both descriptors' commands also run
-against the real CLI. Neither descriptor can install slopvac until a 3.0 release is on PyPI.
+MegaLinter publishes a JSON schema for descriptors, but it is AGPL-3.0 and cannot ship
+here. Required checks therefore assert the descriptor's own keys: the top-level fields
+MegaLinter reads, and the per-linter fields that name the command, its config and its
+install step. The nightly workflow runs the `live_upstream` test, which validates the
+descriptor against the schema on the upstream default branch, so a schema change is
+caught there. Trunk publishes no schema for plugin.yaml, so the Trunk checks are
+structural too: they assert the fields that carry the exit code and output contract. Both
+descriptors' commands also run against the real CLI. Neither descriptor can install
+slopvac until a 3.0 release is on PyPI.
 """
 
 from __future__ import annotations
@@ -31,13 +30,10 @@ MEGALINTER = (
     ROOT
     / "integrations/megalinter/mega-linter-plugin-slopvac/slopvac.megalinter-descriptor.yml"
 )
-SCHEMA_URL = (
-    "https://raw.githubusercontent.com/oxsecurity/megalinter/"
-    "a2eaa251451345c7ec11801f125e154f60b9d30e/"
+LIVE_SCHEMA_URL = (
+    "https://raw.githubusercontent.com/oxsecurity/megalinter/main/"
     "megalinter/descriptors/schemas/megalinter-descriptor.jsonschema.json"
 )
-RECORDED_SCHEMA = ROOT / "tests/fixtures/megalinter-descriptor.jsonschema.json"
-LIVE_SCHEMA_URL = SCHEMA_URL.replace("a2eaa251451345c7ec11801f125e154f60b9d30e", "main")
 TRUNK = ROOT / "integrations/trunk/linters/slopvac/plugin.yaml"
 SEMVER_PIN = re.compile(r"slopvac==(\d+\.\d+\.\d+)(?![\w.])")
 
@@ -71,8 +67,16 @@ def _schema_errors(schema: dict) -> list[str]:
     return [e.message for e in errors]
 
 
-def test_megalinter_descriptor_matches_the_recorded_schema():
-    assert _schema_errors(json.loads(RECORDED_SCHEMA.read_text(encoding="utf-8"))) == []
+def test_megalinter_descriptor_has_the_keys_megalinter_reads():
+    descriptor = _load(MEGALINTER)
+    assert {"descriptor_id", "descriptor_type", "descriptor_label", "linters"} <= set(descriptor)
+    linter = _megalinter_linter()
+    required = {
+        "linter_name", "name", "linter_url", "cli_lint_mode", "cli_lint_extra_args",
+        "cli_version_arg_name", "install",
+    }
+    assert required <= set(linter)
+    assert linter["cli_lint_mode"] in linter["supported_cli_lint_modes"]
 
 
 @pytest.mark.live_upstream
