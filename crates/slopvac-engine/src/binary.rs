@@ -599,12 +599,21 @@ impl Locators {
     /// from `[2]` on, cut to fit the locator limit.
     fn repeat(&mut self, name: &str) -> String {
         // The ordinals of `digits` digits run from `low` (at least 2) to `10 * low - 1`.
-        // The search ends, because there are fewer labels than ordinals.
+        // The search ends, because there are fewer labels than ordinals: a diagram keeps at
+        // most `MAX_FRAGMENTS` (100,000) fragments, so no label needs an ordinal past six
+        // digits. The arithmetic is exact. A width that overflows `u64`, or that leaves no
+        // room in the locator limit, cannot occur under that cap, and is refused by returning
+        // the name cut to the limit rather than a wrapped or clamped suffix.
         let mut digits: usize = 1;
         let mut low: u64 = 1;
         loop {
-            let high = low.saturating_mul(10).saturating_sub(1);
-            let stem = cut(name, LOCATOR_CHARS.saturating_sub(digits + 2));
+            let (Some(top), Some(room)) =
+                (low.checked_mul(10), LOCATOR_CHARS.checked_sub(digits + 2))
+            else {
+                return cut(name, LOCATOR_CHARS).to_owned();
+            };
+            let high = top - 1;
+            let stem = cut(name, room);
             let next = self
                 .next
                 .entry((stem.to_owned(), digits))
@@ -618,7 +627,7 @@ impl Locators {
                 }
             }
             digits += 1;
-            low = low.saturating_mul(10);
+            low = top;
         }
     }
 }
