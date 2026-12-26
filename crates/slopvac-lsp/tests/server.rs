@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -19,8 +19,8 @@ use serde_json::{Value, json};
 use slopvac_config::frontmatter::Policy;
 use slopvac_engine::{CORE_PACK, Settings, diagram_rule_set, terms_rule_set};
 use slopvac_lsp::{
-    Check, ConfigFailure, EngineLinter, Exit, FrontMatterCheck, LintError, Linted, Linter, Problem,
-    Reloaded, Server, ServerError,
+    Check, ConfigFailure, Drained, EngineLinter, Exit, FrontMatterCheck, LintError, Linted, Linter,
+    Problem, Reloaded, Server, ServerError,
 };
 use slopvac_model::{
     GenreRef, GenreResult, GenreSource, KebabName, NonEmptyString, Notice, NoticeLevel,
@@ -1917,14 +1917,14 @@ impl Linter for Reloadable {
         Vec::new()
     }
 
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         let config = self.on_disk.lock().unwrap().clone();
         *self.active.lock().unwrap() = config.clone();
         Reloaded::new(
             self.notices.clone(),
             match config {
-                Config::Broken(failure) => Some(failure),
-                _ => None,
+                Config::Broken(failure) => vec![failure],
+                _ => Vec::new(),
             },
         )
     }
@@ -2199,7 +2199,7 @@ impl Linter for Growing {
         Vec::new()
     }
 
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         self.add(self.on_reload.as_ref());
         Reloaded::default()
     }
@@ -2400,7 +2400,7 @@ impl Linter for Swapping {
         Vec::new()
     }
 
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         *self.state.lock().unwrap() = "new";
         self.swapped.send(()).unwrap();
         self.proceed.recv_timeout(WAIT).unwrap();
@@ -2483,6 +2483,264 @@ fn a_warning_found_while_linting_reaches_the_client_once() {
         shown.params,
         json!({"type": 2, "message": "sub/slopvac.toml:2:1: unknown rule \"a.b\""})
     );
+    client.finish().unwrap();
+}
+
+/// A linter whose config fails while a document is linted: the first drain of its failures
+/// takes the failure, reports that on `drained` and waits for `release` before it hands it
+/// over. A reload loads the config, repaired, with no failure.
+struct DrainsBeforeReload {
+    failure: Mutex<Option<ConfigFailure>>,
+    load: AtomicU64,
+    drained: crossbeam_channel::Sender<()>,
+    release: crossbeam_channel::Receiver<()>,
+}
+
+impl Linter for DrainsBeforeReload {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
+        Reloaded::default().at_load(self.load.fetch_add(1, Ordering::SeqCst) + 1)
+    }
+
+    fn take_failures(&self) -> Drained {
+        let load = self.load.load(Ordering::SeqCst);
+        let Some(failure) = self.failure.lock().unwrap().take() else {
+            return Drained::new(load, Vec::new());
+        };
+        self.drained.send(()).unwrap();
+        self.release.recv_timeout(WAIT).unwrap();
+        Drained::new(load, vec![failure])
+    }
+}
+
+/// A config failure that the worker took before a reload repaired the config is not shown
+/// after that reload: the repaired config does not read as broken.
+#[test]
+fn a_config_failure_taken_before_a_good_reload_is_not_shown_after_it() {
+    let (drained_tx, drained) = crossbeam_channel::unbounded();
+    let (release, release_rx) = crossbeam_channel::unbounded();
+    let linter = DrainsBeforeReload {
+        failure: Mutex::new(Some(ConfigFailure::new(
+            "config-invalid",
+            "bad value for `profile`",
+            "/work/sub/slopvac.toml",
+        ))),
+        load: AtomicU64::new(0),
+        drained: drained_tx,
+        release: release_rx,
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open_at(URI, "Plain.\n");
+    assert_eq!(client.diagnostics()["uri"], URI);
+    // The worker holds the failure. The config is repaired and the reload finishes.
+    drained.recv_timeout(WAIT).unwrap();
+    save(&client, CONFIG_URI);
+    client.barrier();
+    release.send(()).unwrap();
+    // The reload lints the document again, after the worker handled the failure.
+    let mut uris = Vec::new();
+    loop {
+        let uri = client.diagnostics()["uri"].as_str().unwrap().to_owned();
+        let done = uri == URI;
+        uris.push(uri);
+        if done {
+            break;
+        }
+    }
+    assert_eq!(uris, [URI]);
+    client.finish().unwrap();
+}
+
+/// A linter whose second config fails the first time a document under it is linted. The
+/// first drain of its failures reports on `paused` and waits for `release` before it takes
+/// any, so a reload and a lint can run while the worker waits to drain.
+struct PausesBeforeDrain {
+    queued: Mutex<Vec<ConfigFailure>>,
+    paused: crossbeam_channel::Sender<()>,
+    release: crossbeam_channel::Receiver<()>,
+    first: AtomicBool,
+    load: AtomicU64,
+}
+
+/// The config of the documents under `/work/b/`, which fails.
+const BROKEN_CONFIG: &str = "/work/b/slopvac.toml";
+
+impl Linter for PausesBeforeDrain {
+    fn lint(&self, path: &str, _text: &str) -> Result<Linted, LintError> {
+        if path.starts_with("/work/b/") {
+            self.queued.lock().unwrap().push(ConfigFailure::new(
+                "config-invalid",
+                "bad value for `profile`",
+                BROKEN_CONFIG,
+            ));
+            return Err(LintError("config failed".to_owned()));
+        }
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
+        let mut queued = self.queued.lock().unwrap();
+        queued.clear();
+        Reloaded::default().at_load(self.load.fetch_add(1, Ordering::SeqCst) + 1)
+    }
+
+    fn take_failures(&self) -> Drained {
+        if self.first.swap(false, Ordering::SeqCst) {
+            self.paused.send(()).unwrap();
+            self.release.recv_timeout(WAIT).unwrap();
+        }
+        // The load and the failures are taken together, as a reload changes both.
+        let mut queued = self.queued.lock().unwrap();
+        Drained::new(
+            self.load.load(Ordering::SeqCst),
+            std::mem::take(&mut *queued),
+        )
+    }
+}
+
+/// A config failure found after a reload finished reaches the client even when the worker
+/// began its drain before that reload: here a hover lints a document under a broken config
+/// while the worker waits to drain, and the worker's lint of it reuses that result.
+#[test]
+fn a_config_failure_found_after_a_reload_is_shown_when_the_drain_began_before_it() {
+    let (paused_tx, paused) = crossbeam_channel::unbounded();
+    let (release, release_rx) = crossbeam_channel::unbounded();
+    let linter = PausesBeforeDrain {
+        queued: Mutex::new(Vec::new()),
+        paused: paused_tx,
+        release: release_rx,
+        first: AtomicBool::new(true),
+        load: AtomicU64::new(0),
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    client.open_at(URI, "Plain.\n");
+    assert_eq!(client.diagnostics()["uri"], URI);
+    paused.recv_timeout(WAIT).unwrap();
+    // A good reload finishes while the worker waits to drain.
+    save(&client, CONFIG_URI);
+    client.barrier();
+    // A document under the broken config opens, and a hover lints it.
+    let broken = "file:///work/b/doc.md";
+    client.open_at(broken, "Plain.\n");
+    client.request(
+        "textDocument/hover",
+        &json!({"textDocument": {"uri": broken}, "position": {"line": 0, "character": 0}}),
+    );
+    release.send(()).unwrap();
+    // A later document marks the end: the worker handles it after the drain it waited in.
+    // A document opened once it shows marks the drain of its batch, which follows its
+    // publication, so a second publication of the failure would come before that one.
+    let last = "file:///work/last.md";
+    let after = "file:///work/after.md";
+    client.open_at(last, "Plain.\n");
+    let mut config = Vec::new();
+    let mut document = None;
+    let mut seen_after = false;
+    while !seen_after || document.is_none() {
+        let published = client.diagnostics();
+        let uri = published["uri"].as_str().unwrap().to_owned();
+        let codes: Vec<String> = published["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["code"].as_str().unwrap_or_default().to_owned())
+            .collect();
+        match uri.as_str() {
+            "file:///work/b/slopvac.toml" => config.push(codes),
+            "file:///work/b/doc.md" => document = Some(codes),
+            "file:///work/last.md" => client.open_at(after, "Plain.\n"),
+            "file:///work/after.md" => seen_after = true,
+            _ => {}
+        }
+    }
+    assert_eq!(config, [vec!["config-invalid".to_owned()]]);
+    assert_eq!(document, Some(vec!["lsp-lint-incomplete".to_owned()]));
+    client.finish().unwrap();
+}
+
+/// A linter whose reload reports a config failure and queues the same failure again under
+/// the same load, as a catalogue that the worker builds again after an eviction does.
+struct FailsAgainUnderTheSameLoad {
+    queued: Mutex<Vec<ConfigFailure>>,
+    load: AtomicU64,
+}
+
+fn invalid_profile() -> ConfigFailure {
+    ConfigFailure::new("config-invalid", "bad value for `profile`", BROKEN_CONFIG)
+}
+
+impl Linter for FailsAgainUnderTheSameLoad {
+    fn lint(&self, _path: &str, _text: &str) -> Result<Linted, LintError> {
+        Ok(Linted::default())
+    }
+
+    fn allow_reasons(&self, _path: &str, _text: &str, _site: usize, _rule: &RuleId) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
+        let mut queued = self.queued.lock().unwrap();
+        *queued = vec![invalid_profile()];
+        let load = self.load.fetch_add(1, Ordering::SeqCst) + 1;
+        Reloaded::new(Vec::new(), vec![invalid_profile()]).at_load(load)
+    }
+
+    fn take_failures(&self) -> Drained {
+        let mut queued = self.queued.lock().unwrap();
+        Drained::new(
+            self.load.load(Ordering::SeqCst),
+            std::mem::take(&mut *queued),
+        )
+    }
+}
+
+/// A failure that a reload shows, and that the worker drains again under the same load, is
+/// published once: the client sees no repeat of a diagnostic it shows already.
+#[test]
+fn a_config_failure_drained_again_under_the_load_that_showed_it_is_not_shown_twice() {
+    let linter = FailsAgainUnderTheSameLoad {
+        queued: Mutex::new(Vec::new()),
+        load: AtomicU64::new(0),
+    };
+    let mut client = Client::start(Server::new(Arc::new(linter)), None);
+    // The batch of a document that shows after the first one has drained the first one's.
+    let marker = "file:///work/marker.md";
+    client.open_at(URI, "Plain.\n");
+    assert_eq!(client.diagnostics()["uri"], URI);
+    client.open_at(marker, "Plain.\n");
+    assert_eq!(client.diagnostics()["uri"], marker);
+    save(&client, CONFIG_URI);
+    let after = "file:///work/after.md";
+    let mut config = Vec::new();
+    let mut relinted = std::collections::BTreeSet::new();
+    let mut seen_after = false;
+    while !seen_after {
+        let published = client.diagnostics();
+        let uri = published["uri"].as_str().unwrap().to_owned();
+        match uri.as_str() {
+            "file:///work/b/slopvac.toml" => config.push(published["diagnostics"].clone()),
+            "file:///work/after.md" => seen_after = true,
+            _ => {
+                // Once both documents are linted again, their drains are done.
+                if relinted.insert(uri) && relinted.len() == 2 {
+                    client.open_at(after, "Plain.\n");
+                }
+            }
+        }
+    }
+    assert_eq!(config.len(), 1, "{config:?}");
+    assert_eq!(config[0][0]["code"], "config-invalid");
     client.finish().unwrap();
 }
 
@@ -2637,10 +2895,10 @@ impl Linter for Overtaken {
         Vec::new()
     }
 
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         *self.state.lock().unwrap() = "new";
         let notice = notice("config-unknown-rule", NoticeLevel::Warning, "reloaded");
-        Reloaded::new(vec![notice], None)
+        Reloaded::new(vec![notice], Vec::new())
     }
 }
 

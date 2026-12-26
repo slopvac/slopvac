@@ -9,9 +9,9 @@
 //! holds. Positions are derived from that text with the negotiated encoding every time they
 //! are needed and are never stored across versions (`docs/contract/positions.md`).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -22,7 +22,7 @@ use lsp_types::{
     CodeAction, CodeActionKind, CodeActionOrCommand, CodeActionParams,
     CodeActionProviderCapability, Diagnostic, DiagnosticSeverity, DidChangeTextDocumentParams,
     DidChangeWatchedFilesParams, DidChangeWatchedFilesRegistrationOptions,
-    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+    DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams, FileEvent,
     FileSystemWatcher, GlobPattern, Hover, HoverContents, HoverParams, HoverProviderCapability,
     InitializeParams, InitializeResult, MarkupContent, MarkupKind, MessageType, NumberOrString,
     Position, PositionEncodingKind, PublishDiagnosticsParams, Range, Registration,
@@ -64,7 +64,7 @@ pub struct Server {
     checks: Vec<Arc<dyn Check>>,
     hook: Option<PublishHook>,
     startup: Vec<Notice>,
-    startup_failure: Option<ConfigFailure>,
+    startup_failures: Vec<ConfigFailure>,
 }
 
 /// Called with the document uri while the document lock is held, after a diagnostics
@@ -80,16 +80,16 @@ impl Server {
             checks: Vec::new(),
             hook: None,
             startup: Vec::new(),
-            startup_failure: None,
+            startup_failures: Vec::new(),
         }
     }
 
     /// Show `failure` right after the handshake, the way a reload that fails shows it: on the
-    /// file that failed, until a later reload succeeds. It is the failure of the config the
-    /// linter was built from.
+    /// file that failed, until a later reload no longer finds it. It is a failure of a config
+    /// the linter read at startup. Each call adds one failure.
     #[must_use]
     pub fn with_startup_failure(mut self, failure: ConfigFailure) -> Self {
-        self.startup_failure = Some(failure);
+        self.startup_failures.push(failure);
         self
     }
 
@@ -155,7 +155,7 @@ impl Server {
             docs: Mutex::new(HashMap::new()),
             next_generation: AtomicU64::new(1),
             hook: self.hook,
-            config_shown: Mutex::new(None),
+            config_shown: Mutex::new(ConfigShown::default()),
             epoch: AtomicU64::new(0),
             can_watch,
             watch: Mutex::new(Watch::default()),
@@ -198,7 +198,12 @@ impl Server {
         for notice in &self.startup {
             show_warning(&queue_tx, notice);
         }
-        show_config_failure(&shared, self.startup_failure.as_ref(), &queue_tx);
+        show_config_failures(
+            &shared,
+            &self.startup_failures,
+            Shown::Replace(None),
+            &queue_tx,
+        );
         sync_watch(&shared, &queue_tx);
         let result = main_loop(&shared, connection, &jobs_tx, &queue_tx);
         drop(jobs_tx);
@@ -270,8 +275,8 @@ struct Shared {
     docs: Mutex<HashMap<String, Doc>>,
     next_generation: AtomicU64,
     hook: Option<PublishHook>,
-    /// The uri that carries the config failure diagnostic, while one is shown.
-    config_shown: Mutex<Option<String>>,
+    /// The config failures shown, and the reload that replaces them.
+    config_shown: Mutex<ConfigShown>,
     /// Counts config reloads. It is odd while a reload runs and even otherwise. An analysis
     /// is kept and published only when the epoch it began under is even and still current,
     /// so a lint never straddles a reload: one that began before the reload, or while it
@@ -281,6 +286,23 @@ struct Shared {
     can_watch: bool,
     /// The watcher registration the client holds.
     watch: Mutex<Watch>,
+}
+
+/// The config failures shown, and how a failure that the worker drained joins them. A
+/// failure carries the load of the linter it was drained under (see [`crate::Reloaded::load`]), so
+/// whatever the worker and a reload interleave, one taken before a reload began is dropped and
+/// one taken after is shown: no lock is held across a call to the linter.
+#[derive(Default)]
+struct ConfigShown {
+    /// The uris that carry a config failure diagnostic, while one is shown, with it.
+    uris: BTreeMap<String, Diagnostic>,
+    /// The load of the last reload that replaced the failures shown, once one did.
+    applied: Option<u64>,
+    /// Whether a reload runs whose failures are not shown yet.
+    reloading: bool,
+    /// Failures drained while a reload ran, with the load each was drained under. The reload
+    /// shows those of its own load beside its own failures, and drops the rest as stale.
+    held: Vec<(u64, ConfigFailure)>,
 }
 
 /// The file watchers registered with the client.
@@ -520,17 +542,30 @@ fn watch_id(n: u64) -> String {
     format!("slopvac-watch-config-{n}")
 }
 
-/// Read the config again, show what that found, and lint every open document again.
-fn reload(shared: &Shared, jobs: &Sender<String>, out: &Sender<Message>) {
+/// Read the config again after the files `changed` changed, show what that found, and lint
+/// every open document again.
+fn reload(shared: &Shared, changed: &[PathBuf], jobs: &Sender<String>, out: &Sender<Message>) {
+    // Before the linter begins its new load, so a failure drained under that load is held for
+    // this reload to show.
+    shared
+        .config_shown
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .reloading = true;
     shared.begin_reload();
     let open = shared.open_paths();
-    let reloaded = shared.linter.reload(&open);
+    let reloaded = shared.linter.reload(changed, &open);
     // Every open document starts over before anything of the reload is shown.
     let open = shared.end_reload();
     for notice in &reloaded.notices {
         show_warning(out, notice);
     }
-    show_config_failure(shared, reloaded.failure.as_ref(), out);
+    show_config_failures(
+        shared,
+        &reloaded.failures,
+        Shown::Replace(Some(reloaded.load)),
+        out,
+    );
     sync_watch(shared, out);
     for uri in open {
         let _ = jobs.send(uri);
@@ -558,48 +593,117 @@ fn show_warning(out: &Sender<Message>, notice: &Notice) {
     );
 }
 
-/// Publish the config failure on the file that failed, and clear the one shown before.
-fn show_config_failure(shared: &Shared, failure: Option<&ConfigFailure>, out: &Sender<Message>) {
+/// How config failures relate to the ones shown.
+#[derive(Clone, Copy)]
+enum Shown {
+    /// They are all there are: a file that showed one before and has none now is cleared.
+    /// They are the failures of the reload that began the load it names, or of the startup.
+    Replace(Option<u64>),
+    /// They join the ones shown. They were drained under the load it names: one drained
+    /// before the last reload began is stale, and one drained while a reload runs waits for
+    /// that reload.
+    Join(u64),
+}
+
+/// Publish each config failure on the file that failed, the first one for each file, as
+/// `how` says. The publication is one step under the lock of the failures shown, which a
+/// reload takes to mark that it runs and to replace them, so a stale failure never follows
+/// the reload's, and a fresh one never goes before the reload's and is cleared by it.
+fn show_config_failures(
+    shared: &Shared,
+    failures: &[ConfigFailure],
+    how: Shown,
+    out: &Sender<Message>,
+) {
     let mut shown = shared
         .config_shown
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let uri = failure.map(|f| file_uri(&f.path));
-    if let Some(old) = shown.take()
-        && uri.as_ref() != Some(&old)
-    {
-        publish(out, &old, None, Vec::new());
+    let shown = &mut *shown;
+    let mut failures: Vec<&ConfigFailure> = failures.iter().collect();
+    let held = std::mem::take(&mut shown.held);
+    match how {
+        Shown::Join(load) => {
+            shown.held = held;
+            if shown.reloading {
+                shown
+                    .held
+                    .extend(failures.into_iter().map(|f| (load, f.clone())));
+                return;
+            }
+            if shown.applied.is_some_and(|applied| load < applied) {
+                return;
+            }
+        }
+        Shown::Replace(load) => {
+            failures.extend(
+                held.iter()
+                    .filter(|(at, _)| Some(*at) == load)
+                    .map(|(_, f)| f),
+            );
+            if load.is_some() {
+                shown.applied = load;
+                shown.reloading = false;
+            }
+        }
     }
-    let (Some(failure), Some(uri)) = (failure, uri) else {
-        return;
-    };
-    let at = failure_position(failure, shared.encoding);
-    publish(
-        out,
-        &uri,
-        None,
-        vec![Diagnostic {
-            range: Range::new(at, at),
-            severity: Some(DiagnosticSeverity::ERROR),
-            code: Some(NumberOrString::String(failure.code.clone())),
-            source: Some("slopvac".to_owned()),
-            message: failure.message.clone(),
-            ..Diagnostic::default()
-        }],
-    );
-    *shown = Some(uri);
+    publish_failures(shown, &failures, how, shared.encoding, out);
+}
+
+/// Publish `failures` on their files and record them in `shown`, as `how` says: see
+/// [`show_config_failures`].
+fn publish_failures(
+    shown: &mut ConfigShown,
+    failures: &[&ConfigFailure],
+    how: Shown,
+    encoding: PositionEncoding,
+    out: &Sender<Message>,
+) {
+    let mut now = BTreeMap::new();
+    for &failure in failures {
+        let uri = file_uri(&failure.path);
+        if now.contains_key(&uri) {
+            continue;
+        }
+        let diagnostic = failure_diagnostic(failure, encoding);
+        // A catalogue that the worker builds again under the same load fails the same way:
+        // a joining failure that is shown already is not shown twice.
+        let repeat = matches!(how, Shown::Join(_)) && shown.uris.get(&uri) == Some(&diagnostic);
+        if !repeat {
+            publish(out, &uri, None, vec![diagnostic.clone()]);
+        }
+        now.insert(uri, diagnostic);
+    }
+    if matches!(how, Shown::Replace(_)) {
+        for old in shown.uris.keys().filter(|old| !now.contains_key(*old)) {
+            publish(out, old, None, Vec::new());
+        }
+        shown.uris = now;
+    } else {
+        shown.uris.extend(now);
+    }
+}
+
+/// The diagnostic that shows `failure` on its file.
+fn failure_diagnostic(failure: &ConfigFailure, encoding: PositionEncoding) -> Diagnostic {
+    let at = failure_position(failure, encoding);
+    Diagnostic {
+        range: Range::new(at, at),
+        severity: Some(DiagnosticSeverity::ERROR),
+        code: Some(NumberOrString::String(failure.code.clone())),
+        source: Some("slopvac".to_owned()),
+        message: failure.message.clone(),
+        ..Diagnostic::default()
+    }
 }
 
 /// Where the failure is in its file, in the unit the client negotiated. The file start when
 /// the failure has no position, or one the text cannot hold.
 fn failure_position(failure: &ConfigFailure, encoding: PositionEncoding) -> Position {
-    let Some((text, offset)) = &failure.position else {
-        return Position::new(0, 0);
-    };
-    SourceIndex::buffer(text)
-        .lsp_position(*offset, encoding)
-        .ok()
-        .and_then(|(line, character)| {
+    failure
+        .position
+        .and_then(|position| {
+            let (line, character) = position.lsp(encoding);
             Some(Position::new(
                 u32::try_from(line).ok()?,
                 u32::try_from(character).ok()?,
@@ -656,12 +760,31 @@ fn worker(shared: &Shared, jobs: &Receiver<String>, out: &Sender<Message>) {
                 publish(out, &uri, Some(analysis.version), diagnostics);
             }
         }
-        // Linting finds the nested configs of the documents, their warnings and their files.
-        for notice in shared.linter.take_notices() {
-            show_warning(out, &notice);
-        }
-        sync_watch(shared, out);
+        show_found(shared, out);
     }
+}
+
+/// Show what linting found about the configs of the documents: their warnings, the configs
+/// that fail, and the files to watch.
+fn show_found(shared: &Shared, out: &Sender<Message>) {
+    for notice in shared.linter.take_notices() {
+        show_warning(out, &notice);
+    }
+    let drained = shared.linter.take_failures();
+    if !drained.failures.is_empty() {
+        show_config_failures(shared, &drained.failures, Shown::Join(drained.load), out);
+    }
+    sync_watch(shared, out);
+}
+
+/// The paths of the config files among `changes`, or `None` when no change concerns one.
+fn config_changes(shared: &Shared, changes: &[FileEvent]) -> Option<Vec<PathBuf>> {
+    let paths: Vec<PathBuf> = changes
+        .iter()
+        .filter(|c| shared.is_config(c.uri.as_str()))
+        .filter_map(|c| file_path(c.uri.as_str()))
+        .collect();
+    (!paths.is_empty()).then_some(paths)
 }
 
 fn main_loop(
@@ -757,7 +880,12 @@ fn handle_notification(
             if let Ok(p) = serde_json::from_value::<DidSaveTextDocumentParams>(note.params) {
                 let uri = p.text_document.uri.as_str().to_owned();
                 if shared.is_config(&uri) {
-                    reload(shared, jobs, out);
+                    reload(
+                        shared,
+                        &file_path(&uri).into_iter().collect::<Vec<_>>(),
+                        jobs,
+                        out,
+                    );
                     return;
                 }
                 // Saving relints even when the text did not change, so a changed config or
@@ -768,9 +896,9 @@ fn handle_notification(
         }
         "workspace/didChangeWatchedFiles" => {
             if let Ok(p) = serde_json::from_value::<DidChangeWatchedFilesParams>(note.params)
-                && p.changes.iter().any(|c| shared.is_config(c.uri.as_str()))
+                && let Some(changed) = config_changes(shared, &p.changes)
             {
-                reload(shared, jobs, out);
+                reload(shared, &changed, jobs, out);
             }
         }
         "textDocument/didClose" => {

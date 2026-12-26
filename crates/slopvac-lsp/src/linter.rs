@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use frontmatter_spans::detect;
 use slopvac_engine::discover::FileKind;
 use slopvac_engine::{Engine, EngineError, Input, Kind, Preparsed, Settings};
-use slopvac_model::{BomMode, Finding, Notice, RuleId, Span};
+use slopvac_model::{BomMode, Finding, Notice, PositionEncoding, RuleId, SourceIndex, Span};
 use slopvac_parse::{BlockKind, parse_markdown};
 use slopvac_rules::RuleSet;
 
@@ -49,10 +49,12 @@ pub trait Linter: Send + Sync {
     fn allow_reasons(&self, path: &str, text: &str, site: usize, rule: &RuleId) -> Vec<String>;
 
     /// Read the config again. The server calls it after a config file was saved or changed
-    /// on disk, then lints every open buffer again. `open` holds the paths of the buffers that
-    /// are open now, so a reload checks the config of those folders and no others. The default
-    /// has no config to read.
-    fn reload(&self, _open: &[String]) -> Reloaded {
+    /// on disk, then lints every open buffer again. `changed` holds the absolute paths of the
+    /// files whose change caused the reload, so a linter that caches what it built from each
+    /// file drops only what they touch. `open` holds the paths of the buffers that are open
+    /// now, so a reload checks the config of those folders and no others. The default has no
+    /// config to read.
+    fn reload(&self, _changed: &[PathBuf], _open: &[String]) -> Reloaded {
         Reloaded::default()
     }
 
@@ -71,6 +73,14 @@ pub trait Linter: Send + Sync {
     /// The default has none.
     fn take_notices(&self) -> Vec<Notice> {
         Vec::new()
+    }
+
+    /// Config failures found since the last call, about configs the linter loaded while it
+    /// linted, such as a nested config whose plugins do not load, with the load they belong
+    /// to (see [`Reloaded::load`]). The server shows each on the file that failed, beside the
+    /// failures of the last reload, until the next reload. The default has none.
+    fn take_failures(&self) -> Drained {
+        Drained::default()
     }
 
     /// Whether a change to the file at `path`, an absolute path as the client names it,
@@ -92,10 +102,49 @@ pub struct ConfigFailure {
     pub message: String,
     /// The config file that failed, as an absolute path. It is not always text.
     pub path: PathBuf,
-    /// The text of that file and the byte offset in it where the error is, when it has a
-    /// position. The server converts the offset to a line and column in the encoding the
-    /// client negotiated.
-    pub position: Option<(String, usize)>,
+    /// Where the error is in that file, when it has a position, in each encoding a client can
+    /// negotiate. It holds no text of the file, so a queued failure stays small.
+    pub position: Option<FailurePosition>,
+}
+
+/// A zero-based position in a config file, with its column counted in each encoding a client
+/// can negotiate, computed once from the text of the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FailurePosition {
+    line: usize,
+    utf8: usize,
+    utf16: usize,
+    utf32: usize,
+}
+
+impl FailurePosition {
+    /// The position of byte `offset` of `text`; `None` when the offset is not a character
+    /// boundary of the text.
+    #[must_use]
+    pub fn of(text: &str, offset: usize) -> Option<Self> {
+        let index = SourceIndex::buffer(text);
+        let at = |encoding| index.lsp_position(offset, encoding).ok();
+        let (line, utf8) = at(PositionEncoding::Utf8)?;
+        let (_, utf16) = at(PositionEncoding::Utf16)?;
+        let (_, utf32) = at(PositionEncoding::Utf32)?;
+        Some(Self {
+            line,
+            utf8,
+            utf16,
+            utf32,
+        })
+    }
+
+    /// The zero-based line and the column in `encoding`.
+    #[must_use]
+    pub const fn lsp(&self, encoding: PositionEncoding) -> (usize, usize) {
+        let column = match encoding {
+            PositionEncoding::Utf8 => self.utf8,
+            PositionEncoding::Utf16 => self.utf16,
+            PositionEncoding::Utf32 => self.utf32,
+        };
+        (self.line, column)
+    }
 }
 
 impl ConfigFailure {
@@ -114,10 +163,17 @@ impl ConfigFailure {
         }
     }
 
-    /// The same failure at byte `offset` of `text`, the text of the file.
+    /// The same failure at byte `offset` of `text`, the text of the file. Only the position
+    /// is kept, not the text.
     #[must_use]
-    pub fn at_offset(mut self, text: impl Into<String>, offset: usize) -> Self {
-        self.position = Some((text.into(), offset));
+    pub fn at_offset(self, text: &str, offset: usize) -> Self {
+        self.at(FailurePosition::of(text, offset))
+    }
+
+    /// The same failure at `position`.
+    #[must_use]
+    pub const fn at(mut self, position: Option<FailurePosition>) -> Self {
+        self.position = position;
         self
     }
 }
@@ -128,17 +184,51 @@ impl ConfigFailure {
 pub struct Reloaded {
     /// Warnings about the config that was read, such as an unknown rule id.
     pub notices: Vec<Notice>,
-    /// Set when the config could not be read. Until a later reload succeeds, the linter
-    /// reports every buffer as not linted.
-    pub failure: Option<ConfigFailure>,
+    /// Each config that could not be read. Until a later reload reads it, the linter reports
+    /// the buffers under it as not linted.
+    pub failures: Vec<ConfigFailure>,
+    /// The load this reload began, which counts the loads of the linter. Each
+    /// [`Linter::take_failures`] names the load it drained under, and a failure drained under
+    /// an earlier load than the last reload is stale. Zero for a linter that does not count.
+    pub load: u64,
 }
 
 impl Reloaded {
-    /// What a reload found: the config `notices`, and the `failure` when the config could
-    /// not be read.
+    /// What a reload found: the config `notices`, and the `failures` of the configs that
+    /// could not be read, at load zero.
     #[must_use]
-    pub fn new(notices: Vec<Notice>, failure: Option<ConfigFailure>) -> Self {
-        Self { notices, failure }
+    pub fn new(notices: Vec<Notice>, failures: Vec<ConfigFailure>) -> Self {
+        Self {
+            notices,
+            failures,
+            load: 0,
+        }
+    }
+
+    /// The same result, of the reload that began `load`.
+    #[must_use]
+    pub const fn at_load(mut self, load: u64) -> Self {
+        self.load = load;
+        self
+    }
+}
+
+/// What a [`Linter::take_failures`] took: the config `failures` found since the last call, and
+/// the `load` of the linter they were taken under (see [`Reloaded::load`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Drained {
+    /// The load the failures were taken under.
+    pub load: u64,
+    /// The failures, about configs the linter loaded while it linted.
+    pub failures: Vec<ConfigFailure>,
+}
+
+impl Drained {
+    /// The `failures` taken under `load`.
+    #[must_use]
+    pub const fn new(load: u64, failures: Vec<ConfigFailure>) -> Self {
+        Self { load, failures }
     }
 }
 

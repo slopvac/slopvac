@@ -14,7 +14,8 @@
 //! A [`Linter`] can read its config again: the server calls [`Linter::reload`] when a config
 //! file is saved or changes on disk, shows the config warnings, shows a config that fails to
 //! load on the file that failed, and lints every open document again. A config that fails
-//! to load at startup is shown the same way ([`Server::with_startup_failure`]). It asks the
+//! to load at startup is shown the same way ([`Server::with_startup_failure`]), and so is one
+//! that fails while a document is linted ([`Linter::take_failures`]). It asks the
 //! client to watch the config files when the client can.
 //!
 //! [`command`] and [`run`] are the `slopvac lsp` subcommand.
@@ -38,8 +39,8 @@ use messages::LspMessage;
 pub use checks::FrontMatterCheck;
 pub use frame::{FrameError, read_message};
 pub use linter::{
-    Check, ConfigFailure, EngineLinter, LintError, Linted, Linter, Problem, Reloaded, buffer_kind,
-    exception_names,
+    Check, ConfigFailure, Drained, EngineLinter, FailurePosition, LintError, Linted, Linter,
+    Problem, Reloaded, buffer_kind, exception_names,
 };
 pub use messages::{RunError, ServerError, entries as message_entries};
 pub use server::{Exit, Server};
