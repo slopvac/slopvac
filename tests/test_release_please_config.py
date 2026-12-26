@@ -216,23 +216,22 @@ def test_a_plugin_release_pr_title_has_single_spaces(path):
     assert "  " not in title
 
 
-# Port of `generateMatchPattern` from release-please 17.6.0,
-# src/util/pull-request-title.ts (tag v17.6.0), which `PullRequestTitle.parse`
+# Port of `generateMatchPattern` from release-please 17.13.1,
+# src/util/pull-request-title.ts (tag v17.13.1), which `PullRequestTitle.parse`
 # uses to match a release PR title. The regex fragments are copied verbatim from
-# upstream, with `String.replace` replacing the first occurrence only. The two
-# changes: `(?<name>` is `(?P<name>` in Python, and the `-` in `[\w-./]` is
-# escaped because Python rejects `\w-.` as a range. Bumping release-please in
-# this repository needs this port re-checked against the new tag.
+# upstream. The brackets and parentheses are escaped everywhere (a global regex
+# since 17.6.0's first-occurrence `String.replace`), the placeholders at their first
+# occurrence. The two changes: `(?<name>` is `(?P<name>` in Python, and the `-` in
+# `[\w-./]` is escaped because Python rejects `\w-.` as a range. Bumping
+# release-please in this repository needs this port re-checked against the new tag.
 def _title_match_pattern(pattern: str) -> re.Pattern[str]:
     def sub(text: str, old: str, new: str) -> str:
         return text.replace(old, new, 1)
 
     text = pattern
+    for old, new in (("[", "\\["), ("]", "\\]"), ("(", "\\("), (")", "\\)")):
+        text = text.replace(old, new)
     for old, new in (
-        ("[", "\\["),
-        ("]", "\\]"),
-        ("(", "\\("),
-        (")", "\\)"),
         ("${scope}", "(\\((?P<branch>[\\w\\-./]+)\\))?"),
         ("${component}", " ?(?P<component>@?[\\w\\-./]*)?"),
         ("${version}", "v?(?P<version>[0-9].*)"),
@@ -255,7 +254,7 @@ _DOUBLE_SPACE = "chore: release  {component} 0.1.0"
 
 @pytest.mark.parametrize("path", PLUGIN_PATHS)
 def test_release_please_parses_the_single_space_plugin_title(path):
-    """Match the plugin titles with the ported 17.6.0 ``PullRequestTitle`` parser.
+    """Match the plugin titles with the ported 17.13.1 ``PullRequestTitle`` parser.
 
     The old double-space form must not parse: release-please leaves the title
     of an open release PR alone when its body is unchanged, so #1019 and #1028

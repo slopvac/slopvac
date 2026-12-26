@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 GUIDE = ROOT / "crates/slopvac-migrate/data/migrate-guide.md"
 FOOTER = ROOT / "docs/release/3.0.0-unpinned-action-footer.txt"
 INTRO = "Old Action tags are immutable, so they cannot warn you. For the root Action:"
-# release-please 17.6.0 (pinned in .github/workflows/release-please.yml) reads commit
+# release-please 17.13.1 (pinned in .github/workflows/release-please.yml) reads commit
 # messages with @conventional-commits/parser 0.4.1. A later line shaped like
 # "Token: value" would start a second footer, so the warning stays one line.
 # The 2.1.0 boundary is the first release whose Action passes --no-vale.

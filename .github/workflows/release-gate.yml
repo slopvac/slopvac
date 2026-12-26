@@ -164,12 +164,13 @@ jobs:
       - name: Run the release gate (command items)
         env:
           GATE_TAG: ${{ inputs.tag }}
-          # The nightly check reads the public run list of this repository.
+          # The nightly check reads the public run list of this repository, and the latest
+          # release check its `releases/latest`.
           GH_TOKEN: ${{ github.token }}
           GATE_REPO: ${{ github.repository }}
         run: >-
           uv run --no-sync python scripts/release_gate.py --commands-only
-          ${GATE_TAG:+--tag "$GATE_TAG" --nightly-repo "$GATE_REPO"}
+          ${GATE_TAG:+--tag "$GATE_TAG" --nightly-repo "$GATE_REPO" --release-repo "$GATE_REPO"}
 
   # Row H1 of policies.md section 4 needs axe-core, which no command item runs. The same
   # reusable workflow as test.yml's `a11y` job, so a failed axe run fails this workflow and

@@ -4,6 +4,18 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>sjors-agentic/ci-workflows//renovate/default"],
   "platformAutomerge": true,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The ci-workflows commit that the uvx steps and the Taskfile install the ciwf tools from: `CIWF_REF: <sha> # vX.Y.Z`. The tag names the release, the sha pins it, and the shared ci-workflows group bumps it with the `uses:` pins.",
+      "managerFilePatterns": ["/^\\.github/workflows/[^/]+\\.ya?ml$/", "/^Taskfile\\.ya?ml$/"],
+      "matchStrings": [
+        "CIWF_REF: (?<currentDigest>[0-9a-f]{40}) # (?<currentValue>v\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "sjors-agentic/ci-workflows",
+      "datasourceTemplate": "github-tags"
+    }
+  ],
   "packageRules": [
     {
       "description": "The Playwright image of the a11y workflow and the playwright npm pin move together (tests/test_a11y_pins.py checks they agree). Stable versions only, and not vulnerability fixes: a group takes its labels, approval and automerge policy from all its members.",

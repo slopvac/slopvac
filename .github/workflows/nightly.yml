@@ -214,6 +214,29 @@ jobs:
     with:
       languages: '["actions", "python", "rust"]'
 
+  # GitHub's latest release must be a stable app release, vX.Y.Z. The install docs and older
+  # `slopvac self update` builds read `releases/latest`, so a plugin or SDK release marked as
+  # latest breaks them (slopvac-8l4.13.177). The release gate runs the same check.
+  latest-release:
+    name: Latest release is an app release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/release/latest_release.py
+          sparse-checkout-cone-mode: false
+
+      - name: Check releases/latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python3 scripts/release/latest_release.py "$REPO"
+
   # One tracking issue for a failed nightly: opened or commented with the failing jobs and the
   # run link, and closed by the next nightly that passes. The lead's pass turns each failure
   # into a bead. Only this job holds `issues: write`; it checks out nothing but the script.
@@ -225,6 +248,7 @@ jobs:
       - since
       - heavy
       - plugins-check
+      - latest-release
       - cache-generated
       - static-checks
       - sarif-supply-chain

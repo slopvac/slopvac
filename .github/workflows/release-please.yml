@@ -63,7 +63,10 @@ jobs:
 
       - name: Run release-please
         id: release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        # The SDK and plugin packages set `make-latest: false` (release-please 17.12 and later),
+        # so GitHub's latest release stays the app release vX.Y.Z that `self update` and the
+        # install docs read (slopvac-8l4.13.177).
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json

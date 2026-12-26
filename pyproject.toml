@@ -71,7 +71,7 @@ profile = [
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
-extraPaths = ["scripts/docs", "scripts", "scripts/ci"]
+extraPaths = ["scripts/docs", "scripts", "scripts/ci", "scripts/release"]
 # The SDK's native module `slopvac_plugin._core` exists only once maturin has built it; its
 # stub `_core.pyi` sits beside the sources. Naming the sources as a stub path lets the stub
 # stand for the module in a clean checkout, and pyright still checks every use against it.

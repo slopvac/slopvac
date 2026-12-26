@@ -14,6 +14,7 @@ use slopvac_update::verify::{
 };
 
 const LATEST: &str = "https://api.github.com/repos/slopvac/slopvac/releases/latest";
+const RELEASES: &str = "https://api.github.com/repos/slopvac/slopvac/releases?per_page=100";
 const BASE: &str = "https://example.test/dl";
 /// The variable that locates the per-user config directory (receipts) on this platform.
 const CONFIG_HOME_VAR: &str = if cfg!(windows) {
@@ -64,7 +65,8 @@ fn server(latest: &str) -> Arc<Server> {
         files: HashMap::from([
             (
                 LATEST.to_owned(),
-                format!(r#"{{"tag_name":"v{latest}"}}"#).into_bytes(),
+                format!(r#"{{"tag_name":"v{latest}","draft":false,"prerelease":false}}"#)
+                    .into_bytes(),
             ),
             (format!("{url}.minisig"), b"sig".to_vec()),
             (url, archive(b"new binary")),
@@ -326,7 +328,10 @@ fn signed_server_bytes(archive_bytes: &[u8], signature: &str) -> Arc<Server> {
     let url = format!("{BASE}/v3.1.0/slopvac-{TARGET}.tar.gz");
     Arc::new(Server {
         files: HashMap::from([
-            (LATEST.to_owned(), br#"{"tag_name":"v3.1.0"}"#.to_vec()),
+            (
+                LATEST.to_owned(),
+                br#"{"tag_name":"v3.1.0","draft":false,"prerelease":false}"#.to_vec(),
+            ),
             (format!("{url}.minisig"), signature.as_bytes().to_vec()),
             (url, archive_bytes.to_vec()),
         ]),
@@ -506,7 +511,7 @@ fn tm32_bad_signature_leaves_binary_and_its_directory_untouched(#[case] build: B
 }
 
 #[test]
-fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
+fn a_validly_signed_next_minor_candidate_as_latest_is_skipped_before_any_download() {
     const LINUX: &str = "x86_64-unknown-linux-gnu";
     let name = format!("slopvac-{LINUX}.tar.gz");
     let archive_bytes = include_bytes!("fixtures/slopvac-x86_64-unknown-linux-gnu.tar.gz");
@@ -525,7 +530,17 @@ fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
     let url = format!("{BASE}/v3.2.0-rc.1/{name}");
     let srv = Arc::new(Server {
         files: HashMap::from([
-            (LATEST.to_owned(), br#"{"tag_name":"v3.2.0-rc.1"}"#.to_vec()),
+            // Not marked as a draft or prerelease, so only its version keeps it out.
+            (
+                LATEST.to_owned(),
+                br#"{"tag_name":"v3.2.0-rc.1","draft":false,"prerelease":false}"#.to_vec(),
+            ),
+            (
+                RELEASES.to_owned(),
+                br#"[{"tag_name":"v3.2.0-rc.1","draft":false,"prerelease":false},
+                     {"tag_name":"v3.0.0","draft":false,"prerelease":false}]"#
+                    .to_vec(),
+            ),
             (format!("{url}.minisig"), rc_sig.to_vec()),
             (url, archive_bytes.to_vec()),
         ]),
@@ -534,14 +549,51 @@ fn a_validly_signed_next_minor_candidate_is_refused_before_any_download() {
     let fx = installed();
     let mut rt = runtime(&fx, Arc::clone(&srv), Box::new(verifier));
     rt.target = Some(LINUX);
-    let err = update(&rt).unwrap_err();
-    assert_eq!(err.code, "update-prerelease-refused");
+    assert_eq!(update(&rt).unwrap(), "slopvac 3.0.0 is up to date.\n");
     assert_eq!(
         srv.hits.load(Ordering::SeqCst),
-        1,
-        "only the version lookup"
+        2,
+        "only the version lookup and the release list"
     );
     assert_eq!(content(&fx.exe), b"old binary");
+}
+
+/// An incomplete `/releases/latest` reply is no evidence that `v9.0.0` is published and stable,
+/// so the lookup lists the releases and selects the valid `v3.0.0` there.
+#[test]
+fn a_latest_reply_without_two_boolean_flags_falls_back_to_the_release_list() {
+    let bad_flags = [
+        r#""x":0"#,
+        r#""draft":false"#,
+        r#""prerelease":false"#,
+        r#""draft":null,"prerelease":false"#,
+        r#""draft":false,"prerelease":null"#,
+        r#""draft":"false","prerelease":false"#,
+        r#""draft":false,"prerelease":"false""#,
+    ];
+    for flags in bad_flags {
+        let srv = Arc::new(Server {
+            files: HashMap::from([
+                (
+                    LATEST.to_owned(),
+                    format!(r#"{{"tag_name":"v9.0.0",{flags}}}"#).into_bytes(),
+                ),
+                (
+                    RELEASES.to_owned(),
+                    br#"[{"tag_name":"v3.0.0","draft":false,"prerelease":false}]"#.to_vec(),
+                ),
+            ]),
+            hits: AtomicUsize::new(0),
+        });
+        let fx = installed();
+        let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
+        assert_eq!(
+            update(&rt).unwrap(),
+            "slopvac 3.0.0 is up to date.\n",
+            "{flags}"
+        );
+        assert_eq!(srv.hits.load(Ordering::SeqCst), 2, "{flags}: list lookup");
+    }
 }
 
 #[test]
@@ -733,7 +785,8 @@ fn signed_release(keys: &minisign::KeyPair, version: &str, binary: &[u8]) -> Ser
         files: HashMap::from([
             (
                 LATEST.to_owned(),
-                format!(r#"{{"tag_name":"v{version}"}}"#).into_bytes(),
+                format!(r#"{{"tag_name":"v{version}","draft":false,"prerelease":false}}"#)
+                    .into_bytes(),
             ),
             (format!("{url}.minisig"), sig.into_bytes()),
             (url, bytes),

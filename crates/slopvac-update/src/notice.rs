@@ -28,7 +28,11 @@ pub const CACHE_TTL_SECS: u64 = 24 * 60 * 60;
 /// Longest a refresh may delay a command.
 pub const REFRESH_DEADLINE: Duration = Duration::from_millis(1500);
 const MAX_REGISTRY_BYTES: u64 = 4 * 1024 * 1024;
+/// A release with its asset list is up to about 100 KiB, and the list holds 100 of them.
+const MAX_RELEASE_LIST_BYTES: u64 = 16 * 1024 * 1024;
 const GITHUB_LATEST: &str = "https://api.github.com/repos/slopvac/slopvac/releases/latest";
+/// The newest releases, for when the latest release is not a stable app release.
+const GITHUB_RELEASES: &str = "https://api.github.com/repos/slopvac/slopvac/releases?per_page=100";
 const PYPI_JSON: &str = "https://pypi.org/pypi/slopvac/json";
 
 /// Reads an environment variable as `std::env::var` does, so a value that is not UTF-8 stays
@@ -293,26 +297,59 @@ pub enum RegistryError {
 
 /// Ask the registry for the newest stable version.
 ///
-/// `PyPI` answers for wheel installs. GitHub's latest release answers for every other channel; it
-/// skips drafts and pre-releases.
+/// `PyPI` answers for wheel installs. GitHub answers for every other channel. Its latest release
+/// counts only when its tag is a stable app tag, `vX.Y.Z`: GitHub can mark a plugin or SDK
+/// release as latest (slopvac-8l4.13.177). Otherwise the newest 100 releases are listed, and the
+/// highest `vX.Y.Z` among them that is neither a draft nor a prerelease answers.
 ///
-/// Unknown fields: ignored. The reply decodes to a `serde_json::Value`, and only `tag_name`
-/// (GitHub) or `info.version` (`PyPI`) is read, so the registries may add or drop any other field.
+/// Unknown fields: ignored. The replies decode to a `serde_json::Value`, and only `tag_name`,
+/// `draft` and `prerelease` (GitHub) or `info.version` (`PyPI`) are read, so the registries may
+/// add or drop any other field.
 pub fn latest_version(fetcher: &dyn Fetcher, pypi: bool) -> Result<String, RegistryError> {
-    let url = if pypi { PYPI_JSON } else { GITHUB_LATEST };
-    let body = fetcher.get(url, MAX_REGISTRY_BYTES)?;
-    let json: serde_json::Value =
-        serde_json::from_slice(&body).map_err(|_| RegistryError::Shape)?;
-    let raw = if pypi {
-        json.pointer("/info/version")
-    } else {
-        json.get("tag_name")
+    if pypi {
+        let json = registry_json(fetcher, PYPI_JSON, MAX_REGISTRY_BYTES)?;
+        let raw = json
+            .pointer("/info/version")
+            .and_then(serde_json::Value::as_str)
+            .ok_or(RegistryError::Shape)?;
+        let version = raw.strip_prefix('v').unwrap_or(raw);
+        Version::parse(version).map_err(|_| RegistryError::Shape)?;
+        return Ok(version.to_owned());
     }
-    .and_then(serde_json::Value::as_str)
-    .ok_or(RegistryError::Shape)?;
-    let version = raw.strip_prefix('v').unwrap_or(raw);
-    Version::parse(version).map_err(|_| RegistryError::Shape)?;
-    Ok(version.to_owned())
+    let latest = registry_json(fetcher, GITHUB_LATEST, MAX_REGISTRY_BYTES)?;
+    if let Some(version) = stable_app_release(&latest) {
+        return Ok(version.to_string());
+    }
+    let list = registry_json(fetcher, GITHUB_RELEASES, MAX_RELEASE_LIST_BYTES)?;
+    list.as_array()
+        .ok_or(RegistryError::Shape)?
+        .iter()
+        .filter_map(stable_app_release)
+        .max()
+        .map(|version| version.to_string())
+        .ok_or(RegistryError::Shape)
+}
+
+fn registry_json(
+    fetcher: &dyn Fetcher,
+    url: &str,
+    limit: u64,
+) -> Result<serde_json::Value, RegistryError> {
+    let body = fetcher.get(url, limit)?;
+    serde_json::from_slice(&body).map_err(|_| RegistryError::Shape)
+}
+
+/// The version of a GitHub release whose tag is `vX.Y.Z` with no prerelease or build part, and
+/// whose `draft` and `prerelease` flags are both the boolean `false`. A missing, null or wrongly
+/// typed flag is no evidence that the release is published and stable.
+fn stable_app_release(release: &serde_json::Value) -> Option<Version> {
+    let unmarked = |key: &str| release.get(key).and_then(serde_json::Value::as_bool) == Some(false);
+    if !unmarked("draft") || !unmarked("prerelease") {
+        return None;
+    }
+    let tag = release.get("tag_name")?.as_str()?;
+    let version = Version::parse(tag.strip_prefix('v')?).ok()?;
+    (version.pre.is_empty() && version.build.is_empty()).then_some(version)
 }
 
 /// Everything the notice decision needs.
@@ -418,7 +455,7 @@ mod tests {
         }
     }
 
-    const GH: &str = r#"{"tag_name":"v3.1.0"}"#;
+    const GH: &str = r#"{"tag_name":"v3.1.0","draft":false,"prerelease":false}"#;
     const NO_ENV: VarFn<'static> = &|_| None;
     const T0: u64 = 1_000_000;
 
@@ -696,7 +733,109 @@ mod tests {
     fn a_recorded_github_latest_release_gives_its_tag_without_the_v() {
         let f = Canned::new(RECORDED_GH);
         assert_eq!(latest_version(&*f, false).unwrap(), "2.18.1");
-        assert_eq!(f.urls.lock().unwrap()[0], GITHUB_LATEST);
+        assert_eq!(*f.urls.lock().unwrap(), [GITHUB_LATEST]);
+    }
+
+    /// Answers each URL from a table, and 404 for any other.
+    struct Routes {
+        bodies: Vec<(&'static str, String)>,
+        urls: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl Routes {
+        fn new(bodies: &[(&'static str, &str)]) -> Self {
+            Self {
+                bodies: bodies
+                    .iter()
+                    .map(|(url, body)| (*url, (*body).to_owned()))
+                    .collect(),
+                urls: std::sync::Mutex::default(),
+            }
+        }
+    }
+
+    impl Fetcher for Routes {
+        fn get(&self, url: &str, _limit: u64) -> Result<Vec<u8>, FetchError> {
+            self.urls.lock().unwrap().push(url.to_owned());
+            self.bodies
+                .iter()
+                .find(|(at, _)| *at == url)
+                .map(|(_, body)| body.as_bytes().to_vec())
+                .ok_or_else(|| FetchError::Network(format!("404 {url}")))
+        }
+    }
+
+    // Recorded 2026-12-26 without a token, redacted as above, with the assets cut and the list
+    // cut to its ten newest entries. The SDK release is the reply `releases/latest` gave on
+    // 2026-12-25, when GitHub marked it as the latest release (slopvac-8l4.13.177).
+    const RECORDED_GH_SDK: &str =
+        include_str!("../tests/fixtures/recorded/github-release-latest-sdk.json");
+    const RECORDED_GH_LIST: &str = include_str!("../tests/fixtures/recorded/github-releases.json");
+
+    #[test]
+    fn a_recorded_sdk_release_as_latest_falls_back_to_the_highest_stable_app_release() {
+        let f = Routes::new(&[
+            (GITHUB_LATEST, RECORDED_GH_SDK),
+            (GITHUB_RELEASES, RECORDED_GH_LIST),
+        ]);
+        assert_eq!(latest_version(&f, false).unwrap(), "2.18.1");
+        assert_eq!(*f.urls.lock().unwrap(), [GITHUB_LATEST, GITHUB_RELEASES]);
+    }
+
+    const STABLE_3_0_0: &str = r#"{"tag_name":"v3.0.0","draft":false,"prerelease":false}"#;
+
+    #[rstest::rstest]
+    #[case::sdk_tag(r#"{"tag_name":"slopvac-plugin-v9.0.0","draft":false,"prerelease":false}"#)]
+    #[case::plugin_tag(r#"{"tag_name":"plugin-terms-v9.0.0","draft":false,"prerelease":false}"#)]
+    #[case::candidate_tag(r#"{"tag_name":"rc/v9.0.0-rc.1","draft":false,"prerelease":false}"#)]
+    #[case::prerelease_version(r#"{"tag_name":"v9.0.0-rc.1","draft":false,"prerelease":false}"#)]
+    #[case::no_v(r#"{"tag_name":"9.0.0","draft":false,"prerelease":false}"#)]
+    #[case::draft(r#"{"tag_name":"v9.0.0","draft":true,"prerelease":false}"#)]
+    #[case::marked_prerelease(r#"{"tag_name":"v9.0.0","draft":false,"prerelease":true}"#)]
+    #[case::missing_draft(r#"{"tag_name":"v9.0.0","prerelease":false}"#)]
+    #[case::missing_prerelease(r#"{"tag_name":"v9.0.0","draft":false}"#)]
+    #[case::null_draft(r#"{"tag_name":"v9.0.0","draft":null,"prerelease":false}"#)]
+    #[case::null_prerelease(r#"{"tag_name":"v9.0.0","draft":false,"prerelease":null}"#)]
+    #[case::string_draft(r#"{"tag_name":"v9.0.0","draft":"false","prerelease":false}"#)]
+    #[case::string_prerelease(r#"{"tag_name":"v9.0.0","draft":false,"prerelease":"false"}"#)]
+    fn the_fallback_skips_every_release_that_is_not_a_stable_app_release(
+        #[case] other: &'static str,
+    ) {
+        let list = format!("[{other},{STABLE_3_0_0}]");
+        let f = Routes::new(&[
+            (GITHUB_LATEST, r#"{"tag_name":"slopvac-plugin-v0.2.1"}"#),
+            (GITHUB_RELEASES, &list),
+        ]);
+        assert_eq!(latest_version(&f, false).unwrap(), "3.0.0");
+    }
+
+    #[test]
+    fn the_fallback_takes_the_highest_version_not_the_newest_entry() {
+        let f = Routes::new(&[
+            (GITHUB_LATEST, r#"{"tag_name":"v3.2.0-rc.1"}"#),
+            (
+                GITHUB_RELEASES,
+                r#"[{"tag_name":"v3.0.2","draft":false,"prerelease":false},
+                    {"tag_name":"v3.1.0","draft":false,"prerelease":false},
+                    {"tag_name":"v3.0.10","draft":false,"prerelease":false}]"#,
+            ),
+        ]);
+        assert_eq!(latest_version(&f, false).unwrap(), "3.1.0");
+    }
+
+    #[rstest::rstest]
+    #[case::no_stable_release(r#"[{"tag_name":"rc/v3.0.0-rc.1","draft":false,"prerelease":true}]"#)]
+    #[case::not_a_list(r#"{"tag_name":"v3.0.0"}"#)]
+    #[case::not_json("<html>")]
+    fn a_fallback_without_a_stable_app_release_is_a_shape_error(#[case] list: &'static str) {
+        let f = Routes::new(&[
+            (GITHUB_LATEST, r#"{"tag_name":"slopvac-plugin-v0.2.1"}"#),
+            (GITHUB_RELEASES, list),
+        ]);
+        assert!(matches!(
+            latest_version(&f, false),
+            Err(RegistryError::Shape)
+        ));
     }
 
     #[test]
@@ -749,7 +888,7 @@ mod tests {
         if let Some(cached) = &cached {
             cache.write(cached).unwrap();
         }
-        let f = Canned::new(r#"{"tag_name":"v2.18.1"}"#);
+        let f = Canned::new(r#"{"tag_name":"v2.18.1","draft":false,"prerelease":false}"#);
         let mut c = ctx(Some("lint"), NO_ENV, T0);
         c.current = "0.0.0";
         assert_eq!(run(&c, &cache, &f), None);

@@ -393,6 +393,7 @@
       "changelog-path": "CHANGELOG.md",
       "draft": true,
       "force-tag-creation": true,
+      "make-latest": false,
       "pull-request-title-pattern": "chore: release${component} ${version}",
       "extra-files": [
         {
@@ -417,7 +418,8 @@
           "jsonpath": "$.version"
         }
       ],
-      "initial-version": "0.1.0"
+      "initial-version": "0.1.0",
+      "make-latest": false
     }
   }
 }

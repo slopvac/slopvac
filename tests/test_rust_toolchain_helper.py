@@ -307,6 +307,8 @@ _NO_RUST_GROUPS = {
         ("release-smoke-homebrew.yml", "resolve"),
         # Node and Chromium only: axe-core runs on the committed report snapshots.
         ("a11y.yml", "a11y"),
+        # Node only: it packs the addons that the `addon` job built and checks the tarballs.
+        ("ts-sdk.yml", "contents"),
         # Node and Chromium only: the theme test runs on the built site artifact.
         ("docs-site.yml", "theme"),
         ("release.yml", "route"),
@@ -335,6 +337,8 @@ _NO_RUST_GROUPS = {
         ("revocations.yml", "push"),
         ("tag-roots.yml", "tag-roots"),
         ("trunk-dev-stale-branches.yml", "stale-bead-branches"),
+        # Python and the GitHub API only: it reads `releases/latest`.
+        ("nightly.yml", "latest-release"),
         # Python and the GitHub API only: they select the release PRs and commit the pin files.
         ("release-please.yml", "trust-pin-select"),
         ("release-please.yml", "trust-pin-publish"),

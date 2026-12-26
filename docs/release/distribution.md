@@ -109,8 +109,8 @@ When `slopvac self update` refuses or fails, it exits 2, leaves the installed bi
 | --- | --- |
 | `self-update-unmanaged` | The binary was not installed by the slopvac shell installer. The message names the upgrade command for a known install method. Cargo-style installs and unknown ones get the releases page, because slopvac is not published on crates.io. |
 | `offline-network-needed` | Offline mode is on. Self update needs the network. |
-| `update-check-failed` | The latest-release lookup failed. |
-| `update-prerelease-refused` | The latest release is a candidate (`X.Y.Z-rc.N`). Self update installs stable releases only. |
+| `update-check-failed` | The version lookup failed, or neither GitHub's latest release nor the newest 100 releases hold a stable `vX.Y.Z`. |
+| `update-prerelease-refused` | The version found is a candidate (`X.Y.Z-rc.N`). Self update installs stable releases only. The lookup already skips candidates, so this refusal is a second guard. |
 | `update-verification-failed` | The signature does not parse, does not verify against the embedded key, or names another file or version. |
 | `update-in-progress` | Another `self update` held the update lock for the whole 60-second wait. Run it again when the other update finishes. |
 | `update-lock-unsafe` | The lock file `slopvac.update.lock` beside the binary is a symbolic link, has more than one hard link, belongs to another user, or has a mode looser than `0600`. Nothing is written through it. Remove the file after you check why it is there, then run the update again. |
@@ -118,7 +118,9 @@ When `slopvac self update` refuses or fails, it exits 2, leaves the installed bi
 | `update-version-unknown` | No update record vouches for the installed binary, the binary is not the one that is running the update, and it did not report a version when run with `--offline --version --json` (it failed, printed something else, or took longer than 10 seconds). The update refuses to install over a binary of unknown version. Check that the installed `slopvac` runs, then run the update again. |
 | `self-update-failed` | The download of the archive or its `.minisig` failed (a missing signature lands here), or extraction or replacement failed, or the platform has no self-update support. It is also the refusal when `SLOPVAC_CACHE_DIR`, `XDG_CACHE_HOME` or `HOME` names the cache directory and is set but not valid UTF-8. The message names the variable, and nothing is fetched. |
 
-If the latest release is not newer than the running binary, `slopvac self update` reports that it is up to date and exits 0.
+The lookup reads GitHub's latest release first, and uses it only when its tag is a stable app tag, `vX.Y.Z`, and its `draft` and `prerelease` flags are both present as the boolean `false`. GitHub can mark another release as latest, such as an SDK release `slopvac-plugin-vX.Y.Z` or a plugin release `plugin-<name>-vX.Y.Z`. Then the lookup lists the newest 100 releases and takes the highest `vX.Y.Z` whose `draft` and `prerelease` flags are both the boolean `false`. A missing, null or non-boolean flag on either endpoint disqualifies the release. The update notice of `lint`, `doctor` and `prime` uses the same lookup. Installs from a wheel read PyPI instead.
+
+If the release found is not newer than the running binary, `slopvac self update` reports that it is up to date and exits 0.
 
 Before it replaces the binary, the update takes the lock `slopvac.update.lock` beside it and works out which version is installed there. The running version counts only while the file on disk still has the same SHA-256 as the running binary. A file that another installer replaced since the process started therefore cannot be overwritten with an older release. The update uses the highest version that the file's fingerprint vouches for: a matching record in the lock file, or the running version. When nothing vouches for the file, the update runs it with `--offline --version --json` and reads the version from the output. It refuses when that fails.
 
