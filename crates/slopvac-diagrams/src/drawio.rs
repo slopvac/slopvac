@@ -1076,19 +1076,6 @@ mod limit_tests {
     }
 
     #[test]
-    fn stripping_a_tag_inside_a_rejected_br_opener_leaves_no_break() {
-        // The inner `<b>` is stripped, which would join `<br ` and `>` into a tag the
-        // signal scanner reads as a break, so the raw and converted labels would disagree.
-        let text = html_to_text(r#"two<br <b class="x_y">>three"#);
-        let breaks: Vec<usize> = text
-            .char_indices()
-            .filter(|&(at, _)| crate::signals::br_tag_len(&text[at..]).is_some())
-            .map(|(at, _)| at)
-            .collect();
-        assert_eq!(breaks, Vec::<usize>::new(), "converted text: {text:?}");
-    }
-
-    #[test]
     fn unmatched_markup_openers_examine_a_linear_number_of_bytes() {
         for unit in ["<1 ", "<a ", "&x", "&amp", "</", "<a>&"] {
             let html = unit.repeat(20_000);

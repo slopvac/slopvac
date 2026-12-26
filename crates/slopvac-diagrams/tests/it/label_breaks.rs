@@ -94,6 +94,9 @@ fn a_br_tag_and_a_newline_in_a_joined_block_report_alike(
 #[case::nested_opener("one two three{b}four five six seven", "<br <br>", &[Signal::LabelRunOn])]
 #[case::unclosed_at_end("one two three four five six seven{b}", "<br", &[Signal::LabelRunOn])]
 #[case::unclosed_in_middle("one two three{b}four five six seven", "<br ", &[Signal::LabelRunOn])]
+// A tag inside the opener: stripping `<b>` must not join `<br ` and `>` into a break. The `br`
+// of the opener is a word, so the converted label has seven words; the raw label also counts `b`.
+#[case::tag_inside_opener("one two three{b}four five six", "<br <b>>", &[Signal::LabelRunOn])]
 fn a_malformed_br_opener_is_text_in_every_form(
     #[case] template: &str,
     #[case] tag_text: &str,

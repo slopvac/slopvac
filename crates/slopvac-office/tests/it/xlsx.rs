@@ -1345,6 +1345,10 @@ const PLANTED: &str = "<c:extLst><c:ext uri=\"{x}\"><c:strRef><c:f>Sheet1!$A$9</
 #[case::reference_extension(chart_xml(&ref_title("Sheet1!$A$1", "Cached").replace("</c:strCache>", "</c:strCache><c:extLst><c:ext uri=\"{x}\"><c:v>Planted prose.</c:v></c:ext></c:extLst>")))]
 #[case::data_label(chart_xml(&plot_area("<c:dLbls><c:dLbl><c:idx val=\"0\"/><c:tx><c:rich><a:p><a:r><a:t>Planted prose.</a:t></a:r></a:p></c:rich></c:tx></c:dLbl></c:dLbls>", "", "")))]
 #[case::literal_series_name(chart_xml(&plot_area("<c:tx><c:v>Planted prose.</c:v></c:tx>", "", "")))]
+#[case::title_reference_without_formula(chart_xml(&ref_title("", "Planted prose.")))]
+#[case::title_reference_with_blank_formula(chart_xml(&ref_title(" ", "Planted prose.")))]
+#[case::series_reference_without_formula(chart_xml(&plot_area("", "", "").replace("<c:f>Sheet1!$B$1</c:f>", "").replace("Sales", "Planted prose.")))]
+#[case::unknown_element_in_a_cache(chart_xml(&ref_title("Sheet1!$A$1", "Cached").replace("<c:strCache>", "<c:strCache><c:note>Planted prose.</c:note>")))]
 fn text_the_reader_does_not_account_for_leaves_the_chart_reported(#[case] chart: String) {
     let xlsx = drawn(
         DRAWING,

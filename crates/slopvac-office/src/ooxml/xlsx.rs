@@ -64,7 +64,8 @@
 //! reference (`c:tx/c:strRef`) is formula-backed and skipped. The rest of a chart, such as
 //! its data labels and literal series names, is not read. A chart part counts as read when
 //! its only other text is the cell references of its titles and of the data of its series
-//! (`c:ser`); text anywhere else, a `c:extLst` included, leaves it reported as
+//! (`c:ser`), each with a formula (`c:f`) that is not blank, in their formula and cache; text
+//! anywhere else, a `c:extLst` or a reference without a formula included, leaves it reported as
 //! unsupported. An external drawing or chart is never followed. A drawing counts as read
 //! only when it holds nothing else. Text outside what the reader reads, such as a linked
 //! shape's cached text, alternate text (`descr`, `title`) or a tooltip, a graphic frame
@@ -1473,10 +1474,15 @@ enum Place {
     Series,
     /// A child of a series that holds data: `c:tx`, `c:cat`, `c:val` and the like.
     SeriesData,
-    /// A reference to cells (`c:strRef`, `c:numRef`, `c:multiLvlStrRef`) in a title or series.
-    /// Its cached text is a copy of cells that the reader reads, or skips as it skips a
-    /// formula cell, so it is a value, not prose. A `c:extLst` inside it is not.
+    /// A reference to cells (`c:strRef`, `c:numRef`, `c:multiLvlStrRef`) in a title or series,
+    /// with a formula (`c:f`) that is not blank. Only its formula and its cache hold a value.
     Reference,
+    /// The cache of such a reference (`c:strCache`, `c:numCache`, `c:multiLvlStrCache`) or a
+    /// `c:lvl` of a multi-level cache.
+    Cache,
+    /// A `c:pt` of such a cache, whose `c:v` holds a copy of a cell. The reader reads that cell,
+    /// or skips it as it skips a formula cell, so the copy is a value, not prose.
+    Point,
 }
 
 /// The place of the `DrawingML` text element `e` inside `at`, on the path that
@@ -1492,7 +1498,7 @@ fn text_path(at: Place, e: Element<'_>) -> Option<Place> {
 
 /// Whether the drawing `root` holds only what the reader read: every text run that
 /// is not blank sits in an element whose place, as `step` gives it from its parent's, is
-/// [`Place::Text`], [`Place::Value`] or [`Place::Reference`], no element holds a non-blank attribute of
+/// [`Place::Text`] or [`Place::Value`], no element holds a non-blank attribute of
 /// [`PROSE_ATTRIBUTES`], and `step` refuses no element (`None`). The walk keeps its own
 /// stack, so it visits each node once and does not recurse.
 fn whole(root: Element<'_>, step: impl Fn(Place, Element<'_>) -> Option<Place>) -> bool {
@@ -1510,8 +1516,7 @@ fn whole(root: Element<'_>, step: impl Fn(Place, Element<'_>) -> Option<Place>) 
         for node in e.children() {
             match node {
                 Node::Text(run) => {
-                    let value = matches!(at, Place::Text | Place::Value | Place::Reference);
-                    if !value && !run.text().trim().is_empty() {
+                    if !matches!(at, Place::Text | Place::Value) && !run.text().trim().is_empty() {
                         return false;
                     }
                 }
@@ -1719,9 +1724,10 @@ const AXES: &[&str] = &["catAx", "valAx", "dateAx", "serAx"];
 const SERIES_DATA: &[&str] = &["tx", "cat", "val", "xVal", "yVal", "bubbleSize"];
 
 /// The place of the chart element `e` inside `at`, for [`whole`]. Only what [`read_chart`]
-/// read (`read`, by start offset), and the references to cells in a title or a series, hold
-/// text that is accounted for. Everything else, a `c:extLst` included, is [`Place::Other`],
-/// so text there leaves the chart part reported.
+/// read (`read`, by start offset), and the formula and cache of a cell reference in a title or a
+/// series, hold text that is accounted for. A reference without a formula is not a reference.
+/// Everything else, a `c:extLst` included, is [`Place::Other`], so text there leaves the chart
+/// part reported.
 fn chart_place(at: Place, e: Element<'_>, read: &HashSet<usize>) -> Place {
     let local = e.local_name();
     if e.namespace() != Some(C) {
@@ -1738,12 +1744,28 @@ fn chart_place(at: Place, e: Element<'_>, read: &HashSet<usize>) -> Place {
         (Place::TitleText, "rich") if known => Place::Body,
         (Place::Family, "ser") => Place::Series,
         (Place::Series, name) if SERIES_DATA.contains(&name) => Place::SeriesData,
-        (Place::Reference, "extLst") => Place::Other,
         (Place::TitleText, "strRef")
         | (Place::SeriesData, "strRef" | "numRef" | "multiLvlStrRef")
-        | (Place::Reference, _) => Place::Reference,
+            if has_formula(e) =>
+        {
+            Place::Reference
+        }
+        (Place::Reference, "f") | (Place::Cache, "formatCode") | (Place::Point, "v") => {
+            Place::Value
+        }
+        (Place::Reference, "strCache" | "numCache" | "multiLvlStrCache")
+        | (Place::Cache, "lvl") => Place::Cache,
+        (Place::Cache, "pt") => Place::Point,
         _ => text_path(at, e).unwrap_or(Place::Other),
     }
+}
+
+/// Whether the cell reference `e` holds a `c:f` whose text is not blank.
+fn has_formula(e: Element<'_>) -> bool {
+    elements(e).filter(|f| f.has_name(Some(C), "f")).any(|f| {
+        f.children()
+            .any(|n| matches!(n, Node::Text(run) if !run.text().trim().is_empty()))
+    })
 }
 
 /// Read the first title of `e`: one segment of `role` per paragraph of its rich text, with a
@@ -1809,7 +1831,9 @@ fn read_axes(
 /// the chart, such as its data labels, literal series names and extensions, is not read.
 /// The part counts as read when [`whole`] finds no text outside the titles and the cell
 /// references of the titles and of the series data (`c:ser`), so one that holds only those is
-/// not reported as unsupported. A cached text in a `c:extLst` leaves it reported.
+/// not reported as unsupported. A reference counts only with a formula that is not blank, and
+/// only its formula and cache. Cached text in a `c:extLst` or in a reference without a formula
+/// leaves the part reported.
 fn read_chart(opc: &mut Opc<'_>, name: &str, out: &mut Output) -> Result<(), Failure> {
     let part = opc.peek(name, CHART_TYPE)?;
     Output::check_part(&part.name)?;

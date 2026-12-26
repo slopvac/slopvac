@@ -104,20 +104,18 @@ fn a_named_bare_png_is_read_for_its_embedded_source() {
     assert_rule_with_origin(run.document("figure.png"));
 }
 
-/// The labels of a diagram PNG are prose segments: with the `diagram` category on, the prose
-/// rules still read them, the diagram rules do not run, and no `diagram-unchecked` entry is
-/// added for the source itself (docs/contract/policies.md, section 3.5).
-#[test]
-fn a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules() {
-    let png = drawio_png(
-        "We leverage the service that handles the request and then passes it on to the next worker",
-    );
+/// The labels of a diagram PNG are prose segments: with the `diagram` category on or off, the
+/// prose rules still read them, the diagram rules do not run, and no `diagram-unchecked` entry
+/// is added for the source itself (docs/contract/policies.md, section 3.5). The label has seven
+/// words, the `diagram.label-run-on` threshold, so a diagram rule that read it would fire.
+#[rstest]
+#[case::category_on("schema_version = 3\n\n[categories]\ndiagram = \"warning\"\n")]
+#[case::category_off("schema_version = 3\n\n[categories]\ndiagram = \"off\"\n")]
+fn a_diagram_png_is_read_by_the_prose_rules_and_not_the_diagram_rules(#[case] config: &str) {
+    let png = drawio_png("We leverage the service that handles requests");
     let run = lint(
         &[
-            (
-                "slopvac.toml",
-                b"schema_version = 3\n\n[categories]\ndiagram = \"warning\"\n",
-            ),
+            ("slopvac.toml", config.as_bytes()),
             ("flow.drawio.png", &png),
         ],
         &["flow.drawio.png"],

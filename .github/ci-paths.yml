@@ -235,6 +235,8 @@ rust:
   - 'docs/contract/lint-report.md'
   - 'docs/contract/plugin-protocol.md'
   - 'docs/contract/policies.md'
+  # slopvac-diagrams::signals pins its thresholds section to the rule data.
+  - 'docs/guides/diagram-rules.md'
   - 'docs/reference/cli.md'
   - 'docs/reference/rules.md'
   - 'docs/site.toml'
