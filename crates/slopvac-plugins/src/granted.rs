@@ -169,7 +169,7 @@ fn held_tail(granted: &[Granted], bytes: &[u8]) -> usize {
 ///
 /// It is a streaming matcher: it holds back an end of the output that could start a value,
 /// until a later write shows whether it does, and, before a held end, a start of a value
-/// that the marker replacing that end could complete ([`held_tail`]). `flush` passes on only what cannot start a
+/// that the marker replacing that end could complete (`held_tail`). `flush` passes on only what cannot start a
 /// value and keeps the rest, so a value split across writes with flushes between is still
 /// found whole. [`RedactingWriter::finish`], or drop, passes on what it holds at the end of
 /// the stream.

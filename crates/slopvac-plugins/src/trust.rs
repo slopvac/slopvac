@@ -1572,7 +1572,7 @@ pub(crate) fn is_host_set_env_name(name: &str) -> bool {
 }
 
 /// The most bytes that the variables passed to one plugin take together in the launcher's
-/// environment, each counted as [`crate::launch::encoded_env_len`] counts it.
+/// environment, each counted as `crate::launch::encoded_env_len` counts it.
 pub const MAX_PLUGIN_ENV_BYTES: usize = 256 << 10;
 
 /// Why the variables of `spec` may not reach the plugin, or `None` when they may: a bad,
