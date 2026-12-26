@@ -2,7 +2,7 @@
 
 # 2.x compatibility matrix
 
-Totals: migrate 3, preserve 104, remove 39, 146 rows.
+Totals: migrate 3, preserve 104, remove 42, 149 rows.
 
 | Row | Disposition | 3.0 note | Owner | Test |
 | --- | --- | --- | --- | --- |
@@ -56,10 +56,13 @@ Totals: migrate 3, preserve 104, remove 39, 146 rows.
 | `behavior:reference-write` | preserve | reference --write regenerates the rules reference. | slopvac-8l4.12.10 | crates/slopvac/tests/it/reference.rs::compat::preserve::write_names_the_file_and_the_number_of_rules |
 | `behavior:report-out-open` | preserve | --out writes the report; --open shows it. | slopvac-8l4.12.2 | crates/slopvac/tests/it/open.rs::compat::preserve::open_with_out_opens_the_written_file |
 | `behavior:rst-linting` | preserve | reStructuredText lints through a bundled docutils adapter. | slopvac-8l4.3.21 | pending |
+| `behavior:rule:orwell.unsupported-evaluative` | remove | Merged into `prose-inflation.slop-lexicon` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:orwell.unsupported-evaluative` is read as `core:prose-inflation.slop-lexicon`, with the notice `config-renamed-rule`. | slopvac-sc49.19 | n/a |
 | `behavior:rule:ste-practices.inconsistent-wording-for-same-step` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
+| `behavior:rule:ste-practices.word-sense-incorrect` | remove | Merged into `ste-words.word-used-outside-permitted-sense` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:ste-practices.word-sense-incorrect` is read as `core:ste-words.word-used-outside-permitted-sense`, with the notice `config-renamed-rule`. | slopvac-sc49.19 | n/a |
 | `behavior:rule:ste-safety.safety-block-missing-consequence` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
 | `behavior:rule:ste-sentences.vertical-list-item-punctuation` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
 | `behavior:rule:ste-sentences.vertical-list-lead-in-missing-colon` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
+| `behavior:rule:ste-verbs.nominalized-action` | remove | Merged into `prose-inflation.nominalized-verb` in 3.0 (owner rule review 2026-12-25). `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. A 3.x config that names `core:ste-verbs.nominalized-action` is read as `core:prose-inflation.nominalized-verb`, with the notice `config-renamed-rule`. | slopvac-sc49.19 | n/a |
 | `behavior:rule:ste-words.inconsistent-term-for-same-thing` | remove | Removed in 3.0. `slopvac migrate` drops its config entries and `slopvac-allow` directives, and reports each drop as an info notice with the code `migrate-rule-removed` that points to `removed-rules.toml`. The run exits 0. | slopvac-8l4.3.43 | n/a |
 | `behavior:setup-list-remove-check` | preserve | setup --list, --remove and --check; remove deletes only what setup wrote. | slopvac-8l4.11.2 | pending |
 | `behavior:setup-root` | preserve | setup --root targets another directory. | slopvac-8l4.11.2 | pending |

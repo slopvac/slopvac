@@ -50,7 +50,7 @@ COVER_SCRIPT = SCRIPT.with_name("derive_token_cover.py")
 
 
 def test_a_token_that_only_full_case_folding_matches_gets_a_probe(tmp_path) -> None:
-    """PCRE2's caseless match does not equate `ß` and `ss`, so `seamleß` needs its own probe."""
+    """PCRE2's caseless match does not equate `ß` and `ss`, so `effortleß` needs its own probe."""
     import importlib.util
     import json
     import shutil
@@ -61,21 +61,21 @@ def test_a_token_that_only_full_case_folding_matches_gets_a_probe(tmp_path) -> N
     spec.loader.exec_module(module)
     categories = tmp_path / "categories"
     shutil.copytree(module.CORE, categories)
-    orwell = categories / "orwell.json"
-    data = json.loads(orwell.read_text(encoding="utf-8"))
-    rule = next(r for r in data["rules"] if r["id"] == "unsupported-evaluative")
-    assert "seamless" in rule["match"]["tokens"]
-    rule["match"]["tokens"].append("seamleß")
-    orwell.write_text(json.dumps(data), encoding="utf-8")
+    discipline = categories / "prose-discipline.json"
+    data = json.loads(discipline.read_text(encoding="utf-8"))
+    rule = next(r for r in data["rules"] if r["id"] == "marketing-lexicon")
+    assert "effortless" in rule["match"]["tokens"]
+    rule["match"]["tokens"].append("effortleß")
+    discipline.write_text(json.dumps(data), encoding="utf-8")
     module.CORE = categories
 
     cover, _, declared = module.derive()
     committed = json.loads(module.OUT.read_text(encoding="utf-8"))["texts"]
 
-    assert ("orwell.unsupported-evaluative", "seamleß", False) in declared
-    assert "Probe: seamleß." in cover
+    assert ("prose-discipline.marketing-lexicon", "effortleß", False) in declared
+    assert "Probe: effortleß." in cover
     assert module.uncovered_tokens(committed, declared) == [
-        "orwell.unsupported-evaluative: 'seamleß'"
+        "prose-discipline.marketing-lexicon: 'effortleß'"
     ]
 
 

@@ -10,13 +10,13 @@ use rstest::rstest;
 use serde_json::Value;
 use snapbox::cmd::{Command, cargo_bin};
 
-/// Two findings under the core defaults: `orwell.unsupported-evaluative` and
+/// Two errors under the core defaults: `prose-inflation.business-jargon` and
 /// `prose-inflation.slop-lexicon`. It also miscases the terms `HPE Synergy` and `Acme`.
 const DOC: &str = "# Title\n\nIt is robust. We run hpe synergy from ACME here.\n";
 const BROKEN: &str = "schema_version = 3\nbogus = 1\n";
 const CASING: &str = "core:terms.casing";
 const SLOP: &str = "core:prose-inflation.slop-lexicon";
-const EVALUATIVE: &str = "core:orwell.unsupported-evaluative";
+const JARGON: &str = "core:prose-inflation.business-jargon";
 
 #[expect(clippy::unwrap_used, reason = "test helper: a panic is a failed test")]
 fn write(root: &Path, name: &str, text: &str) {
@@ -341,7 +341,7 @@ fn a_relative_home_is_no_ceiling_from_any_working_directory() {
         // the suppressed one absent.
         assert_eq!(run.report["documents"].as_array().map(Vec::len), Some(1));
         assert_eq!(run.code, Some(1), "{}", run.report);
-        assert!(rules(&run.report).contains(&EVALUATIVE), "{}", run.report);
+        assert!(rules(&run.report).contains(&JARGON), "{}", run.report);
         assert!(!rules(&run.report).contains(&SLOP), "{}", run.report);
     }
     assert_eq!(rules(&one.report), rules(&two.report), "{}", one.report);

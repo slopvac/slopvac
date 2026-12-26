@@ -128,7 +128,7 @@ fn text_default_output_has_no_table() {
 fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case] format: &str) {
     let (code, out) = lint(&["--format", format, "--verbose"]);
     assert_eq!(code, Some(1));
-    let bad = out.find("bad.md  9 findings").expect("bad header");
+    let bad = out.find("bad.md  7 findings").expect("bad header");
     let ok = out.find("ok.md  0 findings").expect("ok header");
     assert!(bad < ok, "{out}");
     let (first, second) = out.split_at(ok);
@@ -148,7 +148,7 @@ fn pretty_and_full_verbose_print_each_documents_table_under_its_findings(#[case]
         "{out}"
     );
     assert!(
-        line_of(first, "terms ") < line_of(first, "7 error(s)"),
+        line_of(first, "terms ") < line_of(first, "5 error(s)"),
         "{out}"
     );
     assert!(
@@ -201,7 +201,8 @@ const NOTICE: &str = "m.md: UNCHECKED [diagram-unchecked] no diagram rule ran on
 fn findings_and_unchecked_notices_precede_their_documents_first_table_row(#[case] format: &str) {
     let mermaid = "# T\n\nThe cat sat.\n\n```mermaid\nflowchart TD\n  A[Start] --> B[End]\n```\n";
     let (_, out) = lint_files(
-        &["--format", format, "--verbose"],
+        // The diagram rules ship on: with them disabled, the fence is `diagram-unchecked`.
+        &["--format", format, "--verbose", "--disable", "diagram"],
         &[("bad.md", SLOPPY), ("m.md", mermaid)],
     );
     let lines: Vec<&str> = out.lines().collect();
@@ -247,7 +248,7 @@ fn findings_and_unchecked_notices_precede_their_documents_first_table_row(#[case
     assert!(notices[0] < first_row("m.md"), "{out}");
     assert_eq!(
         finding_count(&lines, "bad.md:"),
-        if format == "text" { 9 } else { 0 },
+        if format == "text" { 7 } else { 0 },
         "{out}"
     );
 }

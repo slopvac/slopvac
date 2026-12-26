@@ -262,7 +262,7 @@
       },
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "Flags a clause that promises what a component never does, with nothing named in that sentence or the next that enforces it."
+        "value": "Flags a promise about what a component never does, with nothing named that enforces it."
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2032,7 +2032,7 @@
     }
   },
   "ste-words.word-used-outside-permitted-sense": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 11) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 11) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds ste-practices.word-sense-incorrect (rule 43) into this rule, with all three of its example pairs.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -2063,6 +2063,20 @@
             "bad": "The service drops the connection after one minute.",
             "good": "The service closes the connection after one minute.",
             "note": "\"Drop\" means \"fall\"."
+          },
+          {
+            "bad": "The parser fires an event for each tag.",
+            "good": "The parser sends an event for each tag.",
+            "note": "\"Fire\" means \"start to burn\"."
+          },
+          {
+            "bad": "When the load goes down, the autoscaler removes a replica.",
+            "good": "When the load decreases, the autoscaler removes a replica.",
+            "note": "\"Go\" means \"move\"."
+          },
+          {
+            "bad": "The build runs into an error.",
+            "good": "The build fails with an error."
           }
         ]
       }
@@ -3888,7 +3902,7 @@
     }
   },
   "prose-inflation.slop-lexicon": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 70) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 70) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds orwell.unsupported-evaluative (rule 125) and its extra words into this rule.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -3916,10 +3930,16 @@
           {
             "bad": "A cutting-edge scheduler.",
             "good": "The scheduler places 10,000 pods a minute."
+          },
+          {
+            "bad": "An industry-leading, enterprise-grade cache.",
+            "good": "The cache serves 90% of reads from memory."
           }
         ]
       }
-    }
+    },
+    "source_pattern_sha256": "3fe674f8bfddd901a464854372fff58c1fc48303e107bb413fea7345588bcee3",
+    "pattern": "\\b(seamless(ly)?|effortless(ly)?|blazing(ly)?([- ]fast)?|cutting[- ]edge|state[- ]of[- ]the[- ]art|game[- ]chang\\w+|revolutioni[sz]\\w+|supercharg\\w+|unleash\\w*|empower\\w*|delve\\w*|elevat(e|ing) your|robust|powerful|comprehensive|best[- ]in[- ]class|world[- ]class|lightning[- ]fast|enterprise[- ]grade|industry[- ]leading|battle[- ]tested|production[- ]grade|feature[- ]rich|rich set of|leverag(e|es|ed|ing)|elegant(ly)?|streamlin\\w+|turbocharg\\w+|next[- ]generation|next[- ]gen)\\b"
   },
   "prose-inflation.business-jargon": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 71) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -4126,7 +4146,7 @@
     }
   },
   "prose-inflation.nominalized-verb": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 78) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 78) sets the rule text, which the frozen 2.x YAML does not carry. The owner's rule review (2026-12-25, slopvac-sc49.19) folds ste-verbs.nominalized-action (rule 31) and its light verbs into this rule. Rule 31's own pattern is kept whole as an alternative, so its al and ing endings and carry\\s+out still match (review r1).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -4154,10 +4174,18 @@
           {
             "bad": "The team conducted an investigation of the outage.",
             "good": "The team investigated the outage."
+          },
+          {
+            "bad": "Do a verification of the checksum after the download.",
+            "good": "Verify the checksum after the download."
           }
         ]
       }
-    }
+    },
+    "source_pattern_sha256": "9b7498eace8df80bc47e2946df31cdff9e24b22e6f52df6f796e1aeba7d6d847",
+    "pattern": "\\b(?:perform|performs|performed|conduct|conducts|conducted|carry out|carries out|carried out|undertake|undertakes|undertook|effect|effects|effected|achieve|achieves|achieved|do|does|did|make|makes|provide|provides|give|gives|take|takes)\\s+(?:a|an|the|any|some)?\\s*\\w*(?:tion|tions|ment|ments|ance|ence|sion|sions|ysis|yses)\\b|\\b(?:make|makes|made) (?:a|the) (?:decision|choice|selection|determination|comparison|attempt|request|change)\\b|\\b(?:take|takes|took) (?:a|the) (?:look|decision|measurement)\\b|\\b(?:provide|provides|provided) support for\\b|\\b(?:is|are|was|were) (?:responsible for|in charge of) \\w+ing\\b|\\b(?:do|does|did|perform[s]?|make[s]?|carry\\s+out|conduct[s]?|provide[s]?|give[s]?|take[s]?)\\s+(?:a|an|the)?\\s*(?:\\w+(?:tion|sion|ment|ance|ence|al)|(?!(?:ceil|morn|even|cloth|sibl|pudd|wedd)ing\\b)\\w{4,}ing)\\b",
+    "source_note_sha256": "446acff09829ba3f5754a153248d98a4439b3810699c5dd4144bd6c24972152a",
+    "note": "SLOP AXIS on a measured base rate: 0.9 hits per 10k words across 147,473 words of human-written technical documentation, against a slop-axis median of 0.8. From Openly's VerbingNouns, widened past its perform/do/run trio to the full light-verb set and anchored so a real noun phrase (\"the validation step\") stays clean. `do`, `make`, `provide`, `give` and `take` count as light verbs only before a noun with a nominalising suffix, which came with the ste-verbs rule that the owner's rule review (2026-12-25) folded into this rule: \"do a verification\" fires, and \"make a backup\" names a real action on a real object and stays clean. `run` is not a light verb: \"run the migration\" names a real action. This is the register prose-density.passive-density measures in aggregate, caught one phrase at a time. Advisory at relaxed: formal-report register is a genre."
   },
   "prose-inflation.document-preamble": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 79) sets the rule text, which the frozen 2.x YAML does not carry.",
@@ -8069,7 +8097,7 @@
     }
   },
   "ai-tells-register.anthropomorphised-justification-core": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 221) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 221) sets the rule text, which the frozen 2.x YAML does not carry. \"Earns its keep\" stays with ai-tells-register.figurative-verb-verdict-core (rule 214) alone (owner rule review 2026-12-25, slopvac-sc49.19).",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -8077,7 +8105,7 @@
       },
       "why": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
-        "value": "`Load-bearing` and `earns its keep` give a component merit with no evidence. The reader gets a verdict where a measured property belongs."
+        "value": "`Load-bearing` and `pulls its weight` give a component merit with no evidence. The reader gets a verdict where a measured property belongs."
       },
       "message": {
         "source_sha256": "13e91566fc04f06eb14d04fc12594905856a1c22ad0d037e432ad26e16dbfc3c",
@@ -8091,17 +8119,32 @@
             "good": "Removing the lookbehind adds five false positives per README."
           },
           {
-            "bad": "The cache earns its keep.",
-            "good": "The cache serves 90% of reads."
-          },
-          {
             "bad": "This abstraction pulls its weight.",
             "good": "The abstraction replaces three near-duplicate functions."
           },
           {
             "bad": "The retry loop proves its worth.",
             "good": "The retry loop recovered 40 failed runs."
+          },
+          {
+            "bad": "The cache justifies itself.",
+            "good": "The cache serves 90% of reads."
           }
+        ]
+      }
+    },
+    "match_fields": {
+      "tokens": {
+        "source_sha256": "e7fd4b9df68fc1c1772cfdaa1be02299f595c1cf992bbc7e50e56e77ece0ffc4",
+        "value": [
+          "pulls its weight",
+          "load-bearing",
+          "deserves a closer look",
+          "settles the debate",
+          "deserves better",
+          "has earned",
+          "proves its worth",
+          "justifies itself"
         ]
       }
     }

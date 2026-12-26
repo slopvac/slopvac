@@ -191,7 +191,9 @@ def test_seeded_defects_have_minimal_pair_controls():
         ]
 
 
-V1_SEEDED_DIGEST = "6f30f164c60060a6ee92c5f0f2ea843b0f20146637369a4db0d5851b34688a9d"
+# Rule 125 retired into rule 70 (slopvac-sc49.19): its defect-bank cases moved, so build_derived
+# drew the v1 seeded and control documents again. A variant change must still leave them as is.
+V1_SEEDED_DIGEST = "189c381d4d969999b23ffc99a9c319730e96d381cd15663e2264858d3f128c76"
 
 
 def _is_variant(doc):

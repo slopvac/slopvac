@@ -283,14 +283,15 @@ fn observed(tags: Result<Vec<Tag>, Error>) -> Observed {
 }
 
 /// What a sentence's own text tags: the old algorithm's output. The new taggers also tag a
-/// sentence from its neighbour (`next sentence`, `first paragraph of the section`) and a line
-/// under an `Expect` label; `builtin.rs` pins those with explicit spans.
+/// sentence from its neighbour (`next sentence`, `previous sentence`, `first paragraph of the
+/// section`) and a line under an `Expect` label; `builtin.rs` pins those with explicit spans.
 fn own(tags: Result<Vec<Tag>, Error>) -> Observed {
     observed(tags)
         .into_iter()
         .filter(|(kind, _, _, evidence)| {
             kind != "expectation"
                 && !evidence.ends_with("(next sentence)")
+                && !evidence.ends_with("(previous sentence)")
                 && !evidence.ends_with("(first paragraph of the section)")
         })
         .collect()

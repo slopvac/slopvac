@@ -9,10 +9,10 @@
 
 use crate::hooks_s4;
 
-use hooks_s4::{EVALUATIVE, INFLATION, Plugin, STE_ON, World, acme, fixer_entry};
+use hooks_s4::{INFLATION, MARKETING, Plugin, STE_ON, World, acme, fixer_entry};
 use serde_json::json;
 
-const DOC: &str = "# T\n\nIt is robust.\n";
+const DOC: &str = "# T\n\nIt is effortless.\n";
 
 fn two_fixers(first_rule: &str, second_rule: &str) -> World {
     let config = format!(
@@ -45,11 +45,11 @@ fn a_plugin_edit_that_overlaps_a_built_in_edit_is_skipped() {
 /// A plugin edit elsewhere applies beside the built-in one.
 #[test]
 fn a_plugin_edit_and_a_built_in_edit_apply_together() {
-    let world = acme(&[EVALUATIVE], STE_ON);
-    world.write("a.md", "# T\n\nWe leverage it.\n\nIt is robust.\n");
+    let world = acme(&[MARKETING], STE_ON);
+    world.write("a.md", "# T\n\nWe leverage it.\n\nIt is effortless.\n");
     world.script(
         "acme",
-        &json!({ "fix": { "edits": [{ "find": "robust", "with": "acmefixed" }] } }),
+        &json!({ "fix": { "edits": [{ "find": "effortless", "with": "acmefixed" }] } }),
     );
     world.fix("a.md", &[]);
     assert_eq!(
@@ -63,13 +63,13 @@ fn a_plugin_edit_and_a_built_in_edit_apply_together() {
 /// Both fixers edit the same word; the first in config order wins.
 #[test]
 fn the_first_fixer_in_config_order_wins_an_overlap() {
-    let world = two_fixers(EVALUATIVE, INFLATION);
+    let world = two_fixers(MARKETING, INFLATION);
     world.write("a.md", DOC);
     world.script(
         "acme",
         &json!({
-            "one": { "edits": [{ "find": "robust", "with": "first" }] },
-            "two": { "edits": [{ "find": "robust", "with": "second" }] },
+            "one": { "edits": [{ "find": "effortless", "with": "first" }] },
+            "two": { "edits": [{ "find": "effortless", "with": "second" }] },
         }),
     );
     world.fix("a.md", &[]);
@@ -79,13 +79,13 @@ fn the_first_fixer_in_config_order_wins_an_overlap() {
 /// > ... in config order: the same two fixers, listed the other way round.
 #[test]
 fn swapping_the_config_order_swaps_the_winner() {
-    let world = two_fixers(INFLATION, EVALUATIVE);
+    let world = two_fixers(INFLATION, MARKETING);
     world.write("a.md", DOC);
     world.script(
         "acme",
         &json!({
-            "one": { "edits": [{ "find": "robust", "with": "first" }] },
-            "two": { "edits": [{ "find": "robust", "with": "second" }] },
+            "one": { "edits": [{ "find": "effortless", "with": "first" }] },
+            "two": { "edits": [{ "find": "effortless", "with": "second" }] },
         }),
     );
     world.fix("a.md", &[]);
@@ -98,37 +98,38 @@ fn swapping_the_config_order_swaps_the_winner() {
 /// The second fixer's fix has two edits. One overlaps the accepted edit, so neither applies.
 #[test]
 fn a_fix_with_one_overlapping_edit_is_skipped_whole() {
-    let world = two_fixers(EVALUATIVE, INFLATION);
+    let world = two_fixers(MARKETING, INFLATION);
     world.write("a.md", DOC);
-    // `robust` is at 11..17. The first fixer takes `ust`; the second wants `rob` and `ust`.
+    // `effortless` is at 11..21. The first fixer takes `ess`; the second wants `effortl` and
+    // `ess`.
     world.script(
         "acme",
         &json!({
-            "one": { "edits": [{ "span": [14, 17], "with": "A" }] },
+            "one": { "edits": [{ "span": [18, 21], "with": "A" }] },
             "two": { "groups": [[
-                { "span": [11, 14], "with": "B", "rule": INFLATION },
-                { "span": [14, 17], "with": "C", "rule": INFLATION },
+                { "span": [11, 18], "with": "B", "rule": INFLATION },
+                { "span": [18, 21], "with": "C", "rule": INFLATION },
             ]] },
         }),
     );
     world.fix("a.md", &[]);
-    assert_eq!(world.text("a.md"), "# T\n\nIt is robA.\n");
+    assert_eq!(world.text("a.md"), "# T\n\nIt is effortlA.\n");
 }
 
 /// > Two insertions at one offset overlap, and the later one is skipped as `Overlap`.
 #[test]
 fn two_insertions_at_one_offset_keep_only_the_first() {
-    let world = two_fixers(EVALUATIVE, INFLATION);
+    let world = two_fixers(MARKETING, INFLATION);
     world.write("a.md", DOC);
     world.script(
         "acme",
         &json!({
-            "one": { "edits": [{ "find": "robust", "side": "end", "with": "A" }] },
-            "two": { "edits": [{ "find": "robust", "side": "end", "with": "B" }] },
+            "one": { "edits": [{ "find": "effortless", "side": "end", "with": "A" }] },
+            "two": { "edits": [{ "find": "effortless", "side": "end", "with": "B" }] },
         }),
     );
     world.fix("a.md", &[]);
-    assert_eq!(world.text("a.md"), "# T\n\nIt is robustA.\n");
+    assert_eq!(world.text("a.md"), "# T\n\nIt is effortlessA.\n");
 }
 
 /// > An insertion at the start or end of an accepted replacement does not overlap, and it
@@ -137,13 +138,13 @@ fn two_insertions_at_one_offset_keep_only_the_first() {
 /// Start of the replacement.
 #[test]
 fn an_insertion_at_the_start_of_an_accepted_replacement_applies_before_it() {
-    let world = two_fixers(EVALUATIVE, INFLATION);
+    let world = two_fixers(MARKETING, INFLATION);
     world.write("a.md", DOC);
     world.script(
         "acme",
         &json!({
-            "one": { "edits": [{ "find": "robust", "with": "acmefixed" }] },
-            "two": { "edits": [{ "find": "robust", "side": "start", "with": "B" }] },
+            "one": { "edits": [{ "find": "effortless", "with": "acmefixed" }] },
+            "two": { "edits": [{ "find": "effortless", "side": "start", "with": "B" }] },
         }),
     );
     world.fix("a.md", &[]);
@@ -155,13 +156,13 @@ fn an_insertion_at_the_start_of_an_accepted_replacement_applies_before_it() {
 /// End of the replacement: the insertion lands after the replaced span, at its own offset.
 #[test]
 fn an_insertion_at_the_end_of_an_accepted_replacement_does_not_overlap() {
-    let world = two_fixers(EVALUATIVE, INFLATION);
+    let world = two_fixers(MARKETING, INFLATION);
     world.write("a.md", DOC);
     world.script(
         "acme",
         &json!({
-            "one": { "edits": [{ "find": "robust", "with": "acmefixed" }] },
-            "two": { "edits": [{ "find": "robust", "side": "end", "with": "B" }] },
+            "one": { "edits": [{ "find": "effortless", "with": "acmefixed" }] },
+            "two": { "edits": [{ "find": "effortless", "side": "end", "with": "B" }] },
         }),
     );
     world.fix("a.md", &[]);

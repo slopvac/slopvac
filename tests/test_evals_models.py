@@ -83,8 +83,8 @@ def corpus(tmp_path_factory):
 
 def test_task_building_is_deterministic_and_covers_every_type(corpus):
     manifest, cache = corpus
-    a = models.build_tasks(manifest, cache, per_type=4)
-    assert a == models.build_tasks(manifest, cache, per_type=4)
+    a = models.build_tasks(manifest, cache)
+    assert a == models.build_tasks(manifest, cache)
     kinds = {(t["type"], t["role"]) for t in a}
     assert kinds == {
         ("mechanical", "author"),

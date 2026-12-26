@@ -1,6 +1,5 @@
 # Config for `python -m evals run --config evals/eval.toml`, read by the 3.x engine only.
-# The diagram category ships off. Without it, each diagram fence adds a
-# `diagram-unchecked` entry and the document counts as incomplete.
+# The diagram category runs at `warning`, the level the eval baselines were recorded at.
 # The vocabulary sweep owner is on, with the smoke-test blocklist beside this file. The
 # vocabulary rules share one sweep and only its owner reports, so the others stay off.
 schema_version = 3

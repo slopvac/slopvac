@@ -1,9 +1,9 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 0,
+  "errors": 1,
   "findings": [
     {
       "column": 88,
@@ -895,8 +895,8 @@ expression: project(&doc)
       "fix": null,
       "line": 512,
       "matched_text": "take precedence",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "error",
       "span": {
         "end": 23594,
         "start": 23579
@@ -926,13 +926,13 @@ expression: project(&doc)
     }
   ],
   "gate": {
-    "passed": true,
-    "reason_count": 0
+    "passed": false,
+    "reason_count": 1
   },
   "paragraphs": 83,
-  "score": 93.1,
+  "score": 92.9,
   "sentences": 351,
-  "suggestions": 39,
+  "suggestions": 38,
   "total_findings": 68,
   "warnings": 29,
   "words": 3514

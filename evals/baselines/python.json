@@ -1,6 +1,6 @@
 {
  "corpus": {
-  "manifest_sha256": "d90a7cbe73384fad113ff7b2460fd8888f5700bd9625f186bca775ccbbb79571"
+  "manifest_sha256": "c32a6b5b1ea3dd0882dc997ee7d64347b4d4d3f927b4c03408481b3241b4ba32"
  },
  "documents": [
   "adrs.adr-madr.docs-decisions-0010-support-categories-md.3047de",
@@ -475,9 +475,6 @@
   "control.m5.product.pydantic-pydantic.docs-usage-exporting-models-md.a4439e",
   "control.m5.product.pydantic-pydantic.docs-usage-schema-md.5f8858",
   "control.m5.product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186",
-  "control.m5.readmes.burntsushi-ripgrep.readme-md.42fa31",
-  "control.m5.readmes.caddyserver-caddy.readme-md.cd8d58",
-  "control.m5.readmes.fastapi-fastapi.readme-md.d8fe65",
   "control.product.cert-manager-website.content-v0-15-docs-tutorials-acme-http-validatio.5bb8f9",
   "control.product.cert-manager-website.content-v0-16-docs-configuration-acme-dns01-rfc2.6abee4",
   "control.product.cert-manager-website.content-v1-7-docs-usage-gateway-md.34f5d1",
@@ -1002,9 +999,6 @@
   "seeded.m5.product.pydantic-pydantic.docs-usage-exporting-models-md.a4439e",
   "seeded.m5.product.pydantic-pydantic.docs-usage-schema-md.5f8858",
   "seeded.m5.product.reactjs-reactjs-org.content-docs-rendering-elements-md.228186",
-  "seeded.m5.readmes.burntsushi-ripgrep.readme-md.42fa31",
-  "seeded.m5.readmes.caddyserver-caddy.readme-md.cd8d58",
-  "seeded.m5.readmes.fastapi-fastapi.readme-md.d8fe65",
   "seeded.product.cert-manager-website.content-v0-15-docs-tutorials-acme-http-validatio.5bb8f9",
   "seeded.product.cert-manager-website.content-v0-16-docs-configuration-acme-dns01-rfc2.6abee4",
   "seeded.product.cert-manager-website.content-v1-7-docs-usage-gateway-md.34f5d1",
@@ -1497,23 +1491,12 @@
     "ai-tells-figurative.figurative-falls": {
      "control_fpr": {
       "hits": 0,
-      "n": 1
+      "n": 2
      },
      "human_findings": 0,
      "recall": {
-      "hits": 1,
-      "n": 1
-     }
-    },
-    "ai-tells-figurative.figurative-lends": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 1
-     },
-     "human_findings": 0,
-     "recall": {
-      "hits": 1,
-      "n": 1
+      "hits": 2,
+      "n": 2
      }
     },
     "ai-tells-figurative.figurative-loud": {
@@ -1525,6 +1508,28 @@
      "recall": {
       "hits": 3,
       "n": 3
+     }
+    },
+    "ai-tells-figurative.figurative-rides": {
+     "control_fpr": {
+      "hits": 0,
+      "n": 1
+     },
+     "human_findings": 0,
+     "recall": {
+      "hits": 1,
+      "n": 1
+     }
+    },
+    "ai-tells-figurative.figurative-runs": {
+     "control_fpr": {
+      "hits": 0,
+      "n": 1
+     },
+     "human_findings": 0,
+     "recall": {
+      "hits": 1,
+      "n": 1
      }
     },
     "ai-tells-figurative.figurative-sits": {
@@ -1541,49 +1546,38 @@
     "ai-tells-figurative.figurative-strikes": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 1
      },
      "human_findings": 0,
      "recall": {
-      "hits": 2,
-      "n": 2
+      "hits": 1,
+      "n": 1
      }
     },
     "ai-tells-figurative.figurative-wins": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 1
      },
      "human_findings": 0,
      "recall": {
-      "hits": 2,
-      "n": 2
+      "hits": 1,
+      "n": 1
      }
     },
     "ai-tells-figurative.resonate-overuse": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 3
      },
      "human_findings": 0,
      "recall": {
-      "hits": 2,
-      "n": 2
+      "hits": 3,
+      "n": 3
      }
     },
     "ai-tells-formatting.bold-spray": {
      "human_findings": 5
-    },
-    "ai-tells-formatting.cross-reference-signposting": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 2
-     },
-     "human_findings": 0,
-     "recall": {
-      "hits": 2,
-      "n": 2
-     }
     },
     "ai-tells-formatting.em-dash-density": {
      "human_findings": 5
@@ -1615,7 +1609,15 @@
      }
     },
     "ai-tells-register.corporate-analytic-filler-core": {
-     "human_findings": 0
+     "control_fpr": {
+      "hits": 0,
+      "n": 1
+     },
+     "human_findings": 0,
+     "recall": {
+      "hits": 1,
+      "n": 1
+     }
     },
     "ai-tells-register.disclaimed-claim-core": {
      "control_fpr": {
@@ -1653,6 +1655,17 @@
       "n": 1
      }
     },
+    "ai-tells-register.sycophantic-meta-residue": {
+     "control_fpr": {
+      "hits": 0,
+      "n": 1
+     },
+     "human_findings": 0,
+     "recall": {
+      "hits": 1,
+      "n": 1
+     }
+    },
     "ai-tells-register.urgency-inflation-core": {
      "control_fpr": {
       "hits": 0,
@@ -1665,7 +1678,15 @@
      }
     },
     "ai-tells-structure.absolute-assertion-core": {
-     "human_findings": 2
+     "control_fpr": {
+      "hits": 0,
+      "n": 1
+     },
+     "human_findings": 2,
+     "recall": {
+      "hits": 1,
+      "n": 1
+     }
     },
     "ai-tells-structure.audience-straddle-core": {
      "control_fpr": {
@@ -1681,23 +1702,23 @@
     "ai-tells-structure.cataphoric-lead-in-core": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 1
      },
      "human_findings": 3,
      "recall": {
-      "hits": 2,
-      "n": 2
+      "hits": 1,
+      "n": 1
      }
     },
     "ai-tells-structure.contrastive-inversion-frames": {
      "control_fpr": {
       "hits": 0,
-      "n": 1
+      "n": 2
      },
      "human_findings": 0,
      "recall": {
-      "hits": 1,
-      "n": 1
+      "hits": 2,
+      "n": 2
      }
     },
     "ai-tells-structure.false-suspense-frames": {
@@ -1806,78 +1827,59 @@
     "orwell.stale-figure": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 1
      },
      "human_findings": 0,
      "recall": {
-      "hits": 2,
-      "n": 2
+      "hits": 1,
+      "n": 1
      }
     },
     "orwell.unsupported-evaluative": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 2
-     },
-     "human_findings": 5,
-     "recall": {
-      "hits": 2,
-      "n": 2
-     }
+     "human_findings": 5
     },
     "prose-agency.agentless-passive": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 1
      },
      "human_findings": 0,
      "recall": {
-      "hits": 2,
-      "n": 2
+      "hits": 1,
+      "n": 1
      }
     },
     "prose-agency.anthropomorphism": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 1
      },
      "human_findings": 0,
      "recall": {
-      "hits": 2,
-      "n": 2
-     }
-    },
-    "prose-agency.narrator-distance": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 3
-     },
-     "human_findings": 0,
-     "recall": {
-      "hits": 3,
-      "n": 3
+      "hits": 1,
+      "n": 1
      }
     },
     "prose-agency.unattributed-recommendation": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 4
      },
      "human_findings": 2,
      "recall": {
-      "hits": 2,
-      "n": 2
+      "hits": 4,
+      "n": 4
      }
     },
     "prose-craft.ambiguity": {
      "control_fpr": {
       "hits": 0,
-      "n": 1
+      "n": 3
      },
      "human_findings": 8,
      "recall": {
-      "hits": 1,
-      "n": 1
+      "hits": 3,
+      "n": 3
      }
     },
     "prose-craft.articles": {
@@ -1886,12 +1888,12 @@
     "prose-craft.dead-opener": {
      "control_fpr": {
       "hits": 0,
-      "n": 3
+      "n": 1
      },
      "human_findings": 37,
      "recall": {
-      "hits": 3,
-      "n": 3
+      "hits": 1,
+      "n": 1
      }
     },
     "prose-craft.directional-ref": {
@@ -1901,7 +1903,15 @@
      "human_findings": 281
     },
     "prose-craft.future-tense": {
-     "human_findings": 297
+     "control_fpr": {
+      "hits": 0,
+      "n": 1
+     },
+     "human_findings": 297,
+     "recall": {
+      "hits": 1,
+      "n": 1
+     }
     },
     "prose-craft.gerund-heading": {
      "human_findings": 3
@@ -1909,29 +1919,18 @@
     "prose-craft.hyphens": {
      "human_findings": 6
     },
-    "prose-craft.latinisms": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 2
-     },
-     "human_findings": 0,
-     "recall": {
-      "hits": 0,
-      "n": 2
-     }
-    },
     "prose-craft.link-text": {
      "human_findings": 23
     },
     "prose-craft.negative-requirement": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 1
      },
      "human_findings": 3,
      "recall": {
-      "hits": 2,
-      "n": 2
+      "hits": 1,
+      "n": 1
      }
     },
     "prose-craft.optional-plural": {
@@ -1968,24 +1967,16 @@
     "prose-craft.relative-date": {
      "control_fpr": {
       "hits": 0,
-      "n": 1
+      "n": 2
      },
      "human_findings": 19,
      "recall": {
-      "hits": 1,
-      "n": 1
+      "hits": 2,
+      "n": 2
      }
     },
     "prose-craft.self-reference": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 1
-     },
-     "human_findings": 13,
-     "recall": {
-      "hits": 1,
-      "n": 1
-     }
+     "human_findings": 13
     },
     "prose-craft.sentence-length": {
      "human_findings": 54
@@ -2016,23 +2007,23 @@
     "prose-discipline.frozen-verb": {
      "control_fpr": {
       "hits": 0,
-      "n": 3
+      "n": 2
      },
      "human_findings": 3,
      "recall": {
-      "hits": 3,
-      "n": 3
+      "hits": 2,
+      "n": 2
      }
     },
     "prose-discipline.hedged-hedge": {
      "control_fpr": {
       "hits": 0,
-      "n": 1
+      "n": 2
      },
      "human_findings": 6,
      "recall": {
-      "hits": 1,
-      "n": 1
+      "hits": 2,
+      "n": 2
      }
     },
     "prose-discipline.marketing-lexicon": {
@@ -2047,37 +2038,26 @@
     "prose-format.prose-block": {
      "human_findings": 0
     },
-    "prose-inclusive.ableist": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 1
-     },
-     "human_findings": 0,
-     "recall": {
-      "hits": 0,
-      "n": 1
-     }
-    },
     "prose-inclusive.exclusive": {
      "control_fpr": {
       "hits": 0,
-      "n": 1
+      "n": 2
      },
      "human_findings": 0,
      "recall": {
       "hits": 0,
-      "n": 1
+      "n": 2
      }
     },
     "prose-inflation.additive-hedge": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
+      "n": 1
      },
      "human_findings": 0,
      "recall": {
-      "hits": 2,
-      "n": 2
+      "hits": 1,
+      "n": 1
      }
     },
     "prose-inflation.apologizing": {
@@ -2094,38 +2074,46 @@
     "prose-inflation.borderline-hype": {
      "control_fpr": {
       "hits": 0,
-      "n": 2
-     },
-     "human_findings": 12,
-     "recall": {
-      "hits": 2,
-      "n": 2
-     }
-    },
-    "prose-inflation.business-jargon": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 2
-     },
-     "human_findings": 1,
-     "recall": {
-      "hits": 2,
-      "n": 2
-     }
-    },
-    "prose-inflation.document-preamble": {
-     "control_fpr": {
-      "hits": 0,
       "n": 1
      },
-     "human_findings": 2,
+     "human_findings": 12,
      "recall": {
       "hits": 1,
       "n": 1
      }
     },
+    "prose-inflation.business-jargon": {
+     "control_fpr": {
+      "hits": 0,
+      "n": 1
+     },
+     "human_findings": 1,
+     "recall": {
+      "hits": 1,
+      "n": 1
+     }
+    },
+    "prose-inflation.document-preamble": {
+     "control_fpr": {
+      "hits": 0,
+      "n": 2
+     },
+     "human_findings": 2,
+     "recall": {
+      "hits": 2,
+      "n": 2
+     }
+    },
     "prose-inflation.hedge-stack": {
-     "human_findings": 2
+     "control_fpr": {
+      "hits": 0,
+      "n": 2
+     },
+     "human_findings": 2,
+     "recall": {
+      "hits": 2,
+      "n": 2
+     }
     },
     "prose-inflation.intensifier": {
      "human_findings": 14
@@ -2133,23 +2121,23 @@
     "prose-inflation.nominalized-verb": {
      "control_fpr": {
       "hits": 0,
-      "n": 4
+      "n": 2
      },
      "human_findings": 5,
      "recall": {
-      "hits": 4,
-      "n": 4
+      "hits": 2,
+      "n": 2
      }
     },
     "prose-inflation.slop-lexicon": {
      "control_fpr": {
       "hits": 0,
-      "n": 1
+      "n": 4
      },
      "human_findings": 7,
      "recall": {
-      "hits": 1,
-      "n": 1
+      "hits": 4,
+      "n": 4
      }
     },
     "prose-inflation.uncomparables": {
@@ -2159,7 +2147,15 @@
      "human_findings": 41
     },
     "prose-promotion.promotional-adjective-noun": {
-     "human_findings": 0
+     "control_fpr": {
+      "hits": 0,
+      "n": 1
+     },
+     "human_findings": 0,
+     "recall": {
+      "hits": 1,
+      "n": 1
+     }
     },
     "prose-promotion.promotional-puffery": {
      "control_fpr": {
@@ -2229,15 +2225,7 @@
      "human_findings": 163
     },
     "ste-practices.false-friend-term": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 1
-     },
-     "human_findings": 20,
-     "recall": {
-      "hits": 1,
-      "n": 1
-     }
+     "human_findings": 20
     },
     "ste-practices.gendered-or-exclusionary-language": {
      "control_fpr": {
@@ -2267,12 +2255,12 @@
     "ste-practices.possessive-form-unclear": {
      "control_fpr": {
       "hits": 0,
-      "n": 1
+      "n": 3
      },
      "human_findings": 7,
      "recall": {
-      "hits": 1,
-      "n": 1
+      "hits": 3,
+      "n": 3
      }
     },
     "ste-procedural.condition-after-command": {
@@ -2291,7 +2279,15 @@
      "human_findings": 26
     },
     "ste-punctuation.hyphen-group-too-long": {
-     "human_findings": 33
+     "control_fpr": {
+      "hits": 0,
+      "n": 3
+     },
+     "human_findings": 33,
+     "recall": {
+      "hits": 3,
+      "n": 3
+     }
     },
     "ste-punctuation.hyphen-missing-in-compound-modifier": {
      "control_fpr": {
@@ -2305,15 +2301,7 @@
      }
     },
     "ste-punctuation.semicolon-used": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 1
-     },
-     "human_findings": 50,
-     "recall": {
-      "hits": 1,
-      "n": 1
-     }
+     "human_findings": 50
     },
     "ste-safety.safety-block-does-not-start-with-command": {
      "human_findings": 2
@@ -2367,12 +2355,12 @@
     "ste-words.slang-or-jargon-term": {
      "control_fpr": {
       "hits": 0,
-      "n": 1
+      "n": 2
      },
      "human_findings": 0,
      "recall": {
-      "hits": 1,
-      "n": 1
+      "hits": 2,
+      "n": 2
      }
     },
     "ste-words.spelling": {
@@ -2411,12 +2399,12 @@
     "ai-tells-content-shape.durable-vocabulary-habits": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 11
      },
      "human_findings": 22,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 11,
+      "n": 11
      }
     },
     "ai-tells-content-shape.fabricated-citations-core": {
@@ -2472,23 +2460,23 @@
     "ai-tells-figurative.figurative-falls": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 8
      },
      "human_findings": 6,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 8,
+      "n": 8
      }
     },
     "ai-tells-figurative.figurative-lends": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 10
      },
      "human_findings": 1,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 10,
+      "n": 10
      }
     },
     "ai-tells-figurative.figurative-loud": {
@@ -2505,23 +2493,23 @@
     "ai-tells-figurative.figurative-rides": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 9
      },
      "human_findings": 0,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 9,
+      "n": 9
      }
     },
     "ai-tells-figurative.figurative-runs": {
      "control_fpr": {
       "hits": 0,
-      "n": 11
+      "n": 9
      },
      "human_findings": 0,
      "recall": {
-      "hits": 11,
-      "n": 11
+      "hits": 9,
+      "n": 9
      }
     },
     "ai-tells-figurative.figurative-sits": {
@@ -2538,34 +2526,34 @@
     "ai-tells-figurative.figurative-strikes": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 10
      },
      "human_findings": 0,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 10,
+      "n": 10
      }
     },
     "ai-tells-figurative.figurative-wins": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 10
      },
      "human_findings": 0,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 10,
+      "n": 10
      }
     },
     "ai-tells-figurative.resonate-overuse": {
      "control_fpr": {
       "hits": 0,
-      "n": 8
+      "n": 7
      },
      "human_findings": 0,
      "recall": {
-      "hits": 8,
-      "n": 8
+      "hits": 7,
+      "n": 7
      }
     },
     "ai-tells-formatting.bold-spray": {
@@ -2574,12 +2562,12 @@
     "ai-tells-formatting.cross-reference-signposting": {
      "control_fpr": {
       "hits": 0,
-      "n": 8
+      "n": 10
      },
      "human_findings": 1,
      "recall": {
-      "hits": 8,
-      "n": 8
+      "hits": 10,
+      "n": 10
      }
     },
     "ai-tells-formatting.em-dash-density": {
@@ -2614,12 +2602,12 @@
     "ai-tells-register.corporate-analytic-filler-core": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 9
      },
      "human_findings": 5,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 9,
+      "n": 9
      }
     },
     "ai-tells-register.disclaimed-claim-core": {
@@ -2680,12 +2668,12 @@
     "ai-tells-register.sycophantic-meta-residue": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 9
      },
      "human_findings": 0,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 9,
+      "n": 9
      }
     },
     "ai-tells-register.urgency-inflation-core": {
@@ -2702,12 +2690,12 @@
     "ai-tells-structure.absolute-assertion-core": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 9
      },
      "human_findings": 3,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 9,
+      "n": 9
      }
     },
     "ai-tells-structure.audience-straddle-core": {
@@ -2724,23 +2712,23 @@
     "ai-tells-structure.cataphoric-lead-in-core": {
      "control_fpr": {
       "hits": 0,
-      "n": 8
+      "n": 9
      },
      "human_findings": 13,
      "recall": {
-      "hits": 8,
-      "n": 8
+      "hits": 9,
+      "n": 9
      }
     },
     "ai-tells-structure.contrastive-inversion-frames": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 8
      },
      "human_findings": 6,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 8,
+      "n": 8
      }
     },
     "ai-tells-structure.definitional-negation-pair": {
@@ -2879,89 +2867,81 @@
     "orwell.stale-figure": {
      "control_fpr": {
       "hits": 0,
-      "n": 8
+      "n": 9
      },
      "human_findings": 1,
      "recall": {
-      "hits": 8,
-      "n": 8
+      "hits": 9,
+      "n": 9
      }
     },
     "orwell.unsupported-evaluative": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 8
-     },
-     "human_findings": 36,
-     "recall": {
-      "hits": 8,
-      "n": 8
-     }
+     "human_findings": 36
     },
     "prose-agency.agentless-passive": {
      "control_fpr": {
       "hits": 0,
-      "n": 11
-     },
-     "human_findings": 1,
-     "recall": {
-      "hits": 11,
-      "n": 11
-     }
-    },
-    "prose-agency.anthropomorphism": {
-     "control_fpr": {
-      "hits": 0,
-      "n": 8
-     },
-     "human_findings": 2,
-     "recall": {
-      "hits": 8,
-      "n": 8
-     }
-    },
-    "prose-agency.false-agency": {
-     "control_fpr": {
-      "hits": 0,
       "n": 12
      },
-     "human_findings": 0,
+     "human_findings": 1,
      "recall": {
       "hits": 12,
       "n": 12
      }
     },
-    "prose-agency.narrator-distance": {
+    "prose-agency.anthropomorphism": {
      "control_fpr": {
       "hits": 0,
-      "n": 7
+      "n": 9
+     },
+     "human_findings": 2,
+     "recall": {
+      "hits": 9,
+      "n": 9
+     }
+    },
+    "prose-agency.false-agency": {
+     "control_fpr": {
+      "hits": 0,
+      "n": 10
      },
      "human_findings": 0,
      "recall": {
-      "hits": 7,
-      "n": 7
+      "hits": 10,
+      "n": 10
+     }
+    },
+    "prose-agency.narrator-distance": {
+     "control_fpr": {
+      "hits": 0,
+      "n": 11
+     },
+     "human_findings": 0,
+     "recall": {
+      "hits": 11,
+      "n": 11
      }
     },
     "prose-agency.unattributed-recommendation": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 7
      },
      "human_findings": 19,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 7,
+      "n": 7
      }
     },
     "prose-craft.ambiguity": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 7
      },
      "human_findings": 19,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 7,
+      "n": 7
      }
     },
     "prose-craft.articles": {
@@ -2973,12 +2953,12 @@
     "prose-craft.dead-opener": {
      "control_fpr": {
       "hits": 0,
-      "n": 7
+      "n": 10
      },
      "human_findings": 116,
      "recall": {
-      "hits": 7,
-      "n": 7
+      "hits": 10,
+      "n": 10
      }
     },
     "prose-craft.directional-ref": {
@@ -2990,12 +2970,12 @@
     "prose-craft.future-tense": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 9
      },
      "human_findings": 1171,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 9,
+      "n": 9
      }
     },
     "prose-craft.gerund-heading": {
@@ -3007,12 +2987,12 @@
     "prose-craft.latinisms": {
      "control_fpr": {
       "hits": 0,
-      "n": 8
+      "n": 10
      },
      "human_findings": 0,
      "recall": {
       "hits": 0,
-      "n": 8
+      "n": 10
      }
     },
     "prose-craft.link-text": {
@@ -3024,12 +3004,12 @@
     "prose-craft.negative-requirement": {
      "control_fpr": {
       "hits": 0,
-      "n": 8
+      "n": 9
      },
      "human_findings": 10,
      "recall": {
-      "hits": 8,
-      "n": 8
+      "hits": 9,
+      "n": 9
      }
     },
     "prose-craft.optional-plural": {
@@ -3038,12 +3018,12 @@
     "prose-craft.ordinals": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 8
      },
      "human_findings": 11,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 8,
+      "n": 8
      }
     },
     "prose-craft.plural-abbreviation": {
@@ -3066,23 +3046,23 @@
     "prose-craft.relative-date": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 8
      },
      "human_findings": 62,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 8,
+      "n": 8
      }
     },
     "prose-craft.self-reference": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 11
      },
      "human_findings": 46,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 11,
+      "n": 11
      }
     },
     "prose-craft.sentence-length": {
@@ -3114,45 +3094,45 @@
     "prose-discipline.frozen-verb": {
      "control_fpr": {
       "hits": 0,
-      "n": 8
-     },
-     "human_findings": 21,
-     "recall": {
-      "hits": 8,
-      "n": 8
-     }
-    },
-    "prose-discipline.hedged-hedge": {
-     "control_fpr": {
-      "hits": 0,
       "n": 10
      },
-     "human_findings": 51,
+     "human_findings": 21,
      "recall": {
       "hits": 10,
       "n": 10
      }
     },
+    "prose-discipline.hedged-hedge": {
+     "control_fpr": {
+      "hits": 0,
+      "n": 8
+     },
+     "human_findings": 51,
+     "recall": {
+      "hits": 8,
+      "n": 8
+     }
+    },
     "prose-discipline.marketing-lexicon": {
      "control_fpr": {
       "hits": 0,
-      "n": 11
+      "n": 10
      },
      "human_findings": 15,
      "recall": {
-      "hits": 11,
-      "n": 11
+      "hits": 10,
+      "n": 10
      }
     },
     "prose-discipline.phrasal-verb": {
      "control_fpr": {
       "hits": 0,
-      "n": 11
+      "n": 12
      },
      "human_findings": 10,
      "recall": {
-      "hits": 11,
-      "n": 11
+      "hits": 12,
+      "n": 12
      }
     },
     "prose-discipline.run-on": {
@@ -3170,34 +3150,34 @@
     "prose-inclusive.ableist": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 11
      },
      "human_findings": 0,
      "recall": {
       "hits": 0,
-      "n": 10
+      "n": 11
      }
     },
     "prose-inclusive.exclusive": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 10
      },
      "human_findings": 0,
      "recall": {
       "hits": 0,
-      "n": 9
+      "n": 10
      }
     },
     "prose-inflation.additive-hedge": {
      "control_fpr": {
       "hits": 0,
-      "n": 8
+      "n": 9
      },
      "human_findings": 3,
      "recall": {
-      "hits": 8,
-      "n": 8
+      "hits": 9,
+      "n": 9
      }
     },
     "prose-inflation.apologizing": {
@@ -3214,12 +3194,12 @@
     "prose-inflation.borderline-hype": {
      "control_fpr": {
       "hits": 0,
-      "n": 8
+      "n": 9
      },
      "human_findings": 116,
      "recall": {
-      "hits": 8,
-      "n": 8
+      "hits": 9,
+      "n": 9
      }
     },
     "prose-inflation.business-jargon": {
@@ -3236,23 +3216,23 @@
     "prose-inflation.document-preamble": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 8
      },
      "human_findings": 19,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 8,
+      "n": 8
      }
     },
     "prose-inflation.hedge-stack": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 9
      },
      "human_findings": 18,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 9,
+      "n": 9
      }
     },
     "prose-inflation.intensifier": {
@@ -3261,23 +3241,23 @@
     "prose-inflation.nominalized-verb": {
      "control_fpr": {
       "hits": 0,
-      "n": 6
+      "n": 8
      },
      "human_findings": 25,
      "recall": {
-      "hits": 6,
-      "n": 6
+      "hits": 8,
+      "n": 8
      }
     },
     "prose-inflation.slop-lexicon": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 6
      },
      "human_findings": 61,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 6,
+      "n": 6
      }
     },
     "prose-inflation.uncomparables": {
@@ -3300,12 +3280,12 @@
     "prose-promotion.promotional-adjective-noun": {
      "control_fpr": {
       "hits": 0,
-      "n": 11
+      "n": 10
      },
      "human_findings": 6,
      "recall": {
-      "hits": 11,
-      "n": 11
+      "hits": 10,
+      "n": 10
      }
     },
     "prose-promotion.promotional-puffery": {
@@ -3381,12 +3361,12 @@
     "ste-practices.false-friend-term": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 10
      },
      "human_findings": 107,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 10,
+      "n": 10
      }
     },
     "ste-practices.gendered-or-exclusionary-language": {
@@ -3436,12 +3416,12 @@
     "ste-practices.possessive-form-unclear": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 7
      },
      "human_findings": 17,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 7,
+      "n": 7
      }
     },
     "ste-procedural.condition-after-command": {
@@ -3465,12 +3445,12 @@
     "ste-punctuation.hyphen-group-too-long": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 7
      },
      "human_findings": 89,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 7,
+      "n": 7
      }
     },
     "ste-punctuation.hyphen-missing-in-compound-modifier": {
@@ -3487,12 +3467,12 @@
     "ste-punctuation.semicolon-used": {
      "control_fpr": {
       "hits": 0,
-      "n": 10
+      "n": 11
      },
      "human_findings": 216,
      "recall": {
-      "hits": 10,
-      "n": 10
+      "hits": 11,
+      "n": 11
      }
     },
     "ste-sentences.complex-text-not-in-vertical-list": {
@@ -3555,12 +3535,12 @@
     "ste-words.slang-or-jargon-term": {
      "control_fpr": {
       "hits": 0,
-      "n": 9
+      "n": 8
      },
      "human_findings": 2,
      "recall": {
-      "hits": 9,
-      "n": 9
+      "hits": 8,
+      "n": 8
      }
     },
     "ste-words.spelling": {

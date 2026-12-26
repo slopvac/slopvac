@@ -1,24 +1,10 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 20,
+  "errors": 18,
   "findings": [
-    {
-      "column": 3,
-      "end_column": 9,
-      "end_line": 1,
-      "fix": null,
-      "line": 1,
-      "matched_text": "robust",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 8,
-        "start": 2
-      }
-    },
     {
       "column": 3,
       "end_column": 9,
@@ -31,20 +17,6 @@ expression: project(&doc)
       "span": {
         "end": 8,
         "start": 2
-      }
-    },
-    {
-      "column": 11,
-      "end_column": 24,
-      "end_line": 1,
-      "fix": null,
-      "line": 1,
-      "matched_text": "comprehensive",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 23,
-        "start": 10
       }
     },
     {
@@ -372,20 +344,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 10,
-      "end_column": 29,
-      "end_line": 37,
-      "fix": null,
-      "line": 37,
-      "matched_text": "performs validation",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "suggestion",
-      "span": {
-        "end": 704,
-        "start": 685
-      }
-    },
-    {
       "column": 12,
       "end_column": 32,
       "end_line": 41,
@@ -472,13 +430,13 @@ expression: project(&doc)
   ],
   "gate": {
     "passed": false,
-    "reason_count": 6
+    "reason_count": 5
   },
   "paragraphs": 28,
   "score": 0.0,
   "sentences": 28,
-  "suggestions": 9,
-  "total_findings": 31,
+  "suggestions": 8,
+  "total_findings": 28,
   "warnings": 2,
   "words": 169
 }

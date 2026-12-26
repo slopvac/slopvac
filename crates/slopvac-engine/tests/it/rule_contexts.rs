@@ -281,8 +281,9 @@ fn what_and_fix(rule: &str) -> (String, String) {
     )
 }
 
-/// The matcher does not see enforcement in the sentence before the match. Here that sentence
-/// states it, so the guidance must ask for enforcement only where the text names none.
+/// The guidance asks for enforcement only where the text names none, and the what line is the
+/// owner's card. "SET handlers are always terminal" names no enforcement verb, so the rule
+/// still reports the second sentence (a known gap of the context fixture).
 #[test]
 fn the_negative_guarantee_guidance_does_not_ask_again_for_enforcement_already_stated() {
     let (matched, message) = only_finding(
@@ -295,9 +296,9 @@ fn the_negative_guarantee_guidance_does_not_ask_again_for_enforcement_already_st
         "{message}"
     );
     let (what, fix) = what_and_fix(NEGATIVE_GUARANTEE);
-    assert!(
-        what.ends_with("with nothing named in that sentence or the next that enforces it."),
-        "{what}"
+    assert_eq!(
+        what,
+        "Flags a promise about what a component never does, with nothing named that enforces it."
     );
     assert!(
         fix.contains("Where the limit matters and the text names nothing that enforces it"),
@@ -314,8 +315,6 @@ fn the_negative_guarantee_matches_the_clause_after_a_positive_one() {
     );
     assert!(matched.starts_with("it never deletes"), "{matched:?}");
     assert!(message.contains(&matched), "{message}");
-    let (what, _) = what_and_fix(NEGATIVE_GUARANTEE);
-    assert!(what.starts_with("Flags a clause "), "{what}");
 }
 
 /// For "A, not B" the message keeps the negation only where it limits the reader.

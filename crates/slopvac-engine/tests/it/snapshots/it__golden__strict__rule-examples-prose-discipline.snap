@@ -1,9 +1,9 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 28,
+  "errors": 27,
   "findings": [
     {
       "column": 12,
@@ -62,20 +62,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 1,
-      "end_column": 25,
-      "end_line": 5,
-      "fix": null,
-      "line": 5,
-      "matched_text": "Conduct an investigation",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "error",
-      "span": {
-        "end": 123,
-        "start": 99
-      }
-    },
-    {
       "column": 10,
       "end_column": 29,
       "end_line": 9,
@@ -96,7 +82,7 @@ expression: project(&doc)
       "fix": null,
       "line": 9,
       "matched_text": "provides validation",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 207,
@@ -124,7 +110,7 @@ expression: project(&doc)
       "fix": null,
       "line": 13,
       "matched_text": "provide an explanation",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 289,
@@ -138,7 +124,7 @@ expression: project(&doc)
       "fix": null,
       "line": 15,
       "matched_text": "provide migration",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 375,
@@ -166,7 +152,7 @@ expression: project(&doc)
       "fix": null,
       "line": 17,
       "matched_text": "make a recommendation",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 415,
@@ -180,7 +166,7 @@ expression: project(&doc)
       "fix": null,
       "line": 17,
       "matched_text": "provide guidance",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 438,
@@ -194,7 +180,7 @@ expression: project(&doc)
       "fix": null,
       "line": 19,
       "matched_text": "provide guidance",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 503,
@@ -560,13 +546,13 @@ expression: project(&doc)
   ],
   "gate": {
     "passed": false,
-    "reason_count": 7
+    "reason_count": 6
   },
   "paragraphs": 28,
   "score": 0.0,
   "sentences": 30,
   "suggestions": 2,
-  "total_findings": 37,
+  "total_findings": 36,
   "warnings": 7,
   "words": 269
 }

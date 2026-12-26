@@ -15,9 +15,9 @@ use std::fs;
 
 use crate::hooks_s4;
 
-use hooks_s4::{EVALUATIVE, Plugin, World, fixer_entry};
+use hooks_s4::{MARKETING, Plugin, World, fixer_entry};
 
-const DOC: &str = "# T\n\nIt is robust.\n";
+const DOC: &str = "# T\n\nIt is effortless.\n";
 
 /// Lock A pins the reporter `acme:html` at `plugins/acme`. Lock B pins another trusted,
 /// launchable version of `acme` from `plugins/acme-b`, whose manifest claims the reporter
@@ -30,7 +30,7 @@ const DOC: &str = "# T\n\nIt is robust.\n";
 fn a_lock_swapped_after_the_catalogue_load_refuses_the_reporter_start_as_changed() {
     let config = format!(
         "[hooks]\nreporters = [\"acme:html\"]\n\n{}",
-        fixer_entry("p2:fix", &[EVALUATIVE])
+        fixer_entry("p2:fix", &[MARKETING])
     );
     let world = World::new(
         &[

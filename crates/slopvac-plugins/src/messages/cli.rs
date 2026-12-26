@@ -80,7 +80,7 @@ pub(crate) enum CliText {
     ArgSource,
     /// Help for the `--namespace` option of `add`.
     #[code("plugins-help-arg-add-namespace")]
-    #[text("Take the listing in this namespace, when the indexes list the id in several.")]
+    #[text("Read the listing in this namespace, when the indexes list the id in several.")]
     ArgAddNamespace,
     /// Help for the `--version` option of `add`.
     #[code("plugins-help-arg-version")]

@@ -11,13 +11,13 @@
 
 use crate::hooks_s4;
 
-use hooks_s4::{EVALUATIVE, FIRST_PERSON, Plugin, World, acme, fixer_entry, robust_lines};
+use hooks_s4::{FIRST_PERSON, MARKETING, Plugin, World, acme, effortless_lines, fixer_entry};
 use serde_json::json;
 
 fn two_fixers() -> World {
     let config = format!(
         "{}{}",
-        fixer_entry("acme:one", &[EVALUATIVE]),
+        fixer_entry("acme:one", &[MARKETING]),
         fixer_entry("acme:two", &[FIRST_PERSON])
     );
     let world = World::new(&[Plugin::fixers("acme", &["one", "two"])], &config);
@@ -25,11 +25,11 @@ fn two_fixers() -> World {
     world
 }
 
-/// A document with `robust` lines and `We` lines.
-fn mixed(robust: usize, we: usize) -> String {
+/// A document with `effortless` lines and `We` lines.
+fn mixed(effortless: usize, we: usize) -> String {
     format!(
         "# T\n\n{}{}",
-        robust_lines(robust),
+        effortless_lines(effortless),
         "We read it.\n\n".repeat(we)
     )
 }
@@ -39,14 +39,14 @@ fn mixed(robust: usize, we: usize) -> String {
 /// Boundary: exactly 1,000 edits apply.
 #[test]
 fn a_result_of_exactly_1000_edits_applies() {
-    let world = acme(&[EVALUATIVE], "");
-    world.write("a.md", &format!("# T\n\n{}", robust_lines(1000)));
+    let world = acme(&[MARKETING], "");
+    world.write("a.md", &format!("# T\n\n{}", effortless_lines(1000)));
     world.script(
         "acme",
-        &json!({ "fix": { "edits": [{ "find": "robust", "with": "ok", "occurrence": "all" }] } }),
+        &json!({ "fix": { "edits": [{ "find": "effortless", "with": "ok", "occurrence": "all" }] } }),
     );
     world.fix("a.md", &[]);
-    assert!(!world.text("a.md").contains("robust"));
+    assert!(!world.text("a.md").contains("effortless"));
     assert_eq!(world.text("a.md").matches("It is ok.").count(), 1000);
 }
 
@@ -55,12 +55,12 @@ fn a_result_of_exactly_1000_edits_applies() {
 /// 1,001 edits: the document is left as it was.
 #[test]
 fn a_result_of_1001_edits_is_plugin_output_invalid() {
-    let world = acme(&[EVALUATIVE], "");
-    let doc = format!("# T\n\n{}", robust_lines(1001));
+    let world = acme(&[MARKETING], "");
+    let doc = format!("# T\n\n{}", effortless_lines(1001));
     world.write("a.md", &doc);
     world.script(
         "acme",
-        &json!({ "fix": { "edits": [{ "find": "robust", "with": "ok", "occurrence": "all" }] } }),
+        &json!({ "fix": { "edits": [{ "find": "effortless", "with": "ok", "occurrence": "all" }] } }),
     );
     let run = world.fix("a.md", &[]);
     assert_eq!(run.code(), Some(2), "{}", run.stderr());
@@ -82,13 +82,13 @@ fn two_fixers_with_1000_edits_in_all_both_apply() {
     world.script(
         "acme",
         &json!({
-            "one": { "edits": [{ "find": "robust", "with": "ok", "occurrence": "all" }] },
+            "one": { "edits": [{ "find": "effortless", "with": "ok", "occurrence": "all" }] },
             "two": { "edits": [{ "find": "We", "with": "I", "occurrence": "all" }] },
         }),
     );
     world.fix("a.md", &[]);
     let text = world.text("a.md");
-    assert!(!text.contains("robust") && !text.contains("We read"));
+    assert!(!text.contains("effortless") && !text.contains("We read"));
     assert!(world.fix_requests("acme").len() >= 2);
 }
 
@@ -103,13 +103,16 @@ fn a_second_fixer_that_pushes_the_edit_total_over_1000_is_dropped_whole() {
     world.script(
         "acme",
         &json!({
-            "one": { "edits": [{ "find": "robust", "with": "ok", "occurrence": "all" }] },
+            "one": { "edits": [{ "find": "effortless", "with": "ok", "occurrence": "all" }] },
             "two": { "edits": [{ "find": "We", "with": "I", "occurrence": "all" }] },
         }),
     );
     let run = world.fix("a.md", &[]);
     let text = world.text("a.md");
-    assert!(!text.contains("robust"), "the first fixer's edits apply");
+    assert!(
+        !text.contains("effortless"),
+        "the first fixer's edits apply"
+    );
     assert_eq!(
         text.matches("We read").count(),
         501,

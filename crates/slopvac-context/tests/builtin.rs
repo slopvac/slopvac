@@ -381,7 +381,8 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     assert_eq!(has(&kinds, "enforced-invariant"), want, "{kinds:?}");
 }
 
-/// F5: the mechanism may come in the next sentence of the same paragraph, and a heading counts
+/// F5: the mechanism may come in the next sentence of the same paragraph, or in the sentence
+/// before when its enforcement covers the guaranteed action and object, and a heading counts
 /// only when the first paragraph of its section names it.
 #[rstest]
 #[case::next_sentence(
@@ -437,6 +438,66 @@ fn enforced_invariant_reads_the_cleaned_sentence(#[case] sentence: &str, #[case]
     "The agent never edits the lockfile.",
     "enforced-invariant",
     true
+)]
+#[case::previous_sentence_names_the_same_object(
+    "# T\n\nA hook rejects every edit to the lockfile. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    true
+)]
+#[case::previous_sentence_unrelated_enforcement(
+    "# T\n\nThe UI validates theme names. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_enforces_the_action_on_another_object(
+    "# T\n\nA hook rejects edits to the cache. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_prevents_the_same_short_action_on_the_same_object(
+    "# T\n\nA policy prevents logging tokens. The agent never logs tokens.\n",
+    "The agent never logs tokens.",
+    "enforced-invariant",
+    true
+)]
+#[case::previous_sentence_quantifier_on_the_target_is_not_a_determiner(
+    "# T\n\nA policy prevents logging any IP. The agent never logs an IP.\n",
+    "The agent never logs an IP.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_coordinated_target_is_not_one_target(
+    "# T\n\nA hook rejects edits to the staging and release manifests. The agent never edits staging credentials.\n",
+    "The agent never edits staging credentials.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_names_the_same_target_explicitly(
+    "# T\n\nA hook rejects edits to staging credentials. The agent never edits staging credentials.\n",
+    "The agent never edits staging credentials.",
+    "enforced-invariant",
+    true
+)]
+#[case::previous_sentence_conditional_enforcement(
+    "# T\n\nA hook rejects edits to the release manifest if it is signed. The agent never edits the release manifest.\n",
+    "The agent never edits the release manifest.",
+    "enforced-invariant",
+    false
+)]
+#[case::previous_sentence_unconditional_enforcement(
+    "# T\n\nA hook rejects edits to the release manifest. The agent never edits the release manifest.\n",
+    "The agent never edits the release manifest.",
+    "enforced-invariant",
+    true
+)]
+#[case::a_pronoun_in_the_previous_sentence_does_not_point_ahead(
+    "# T\n\nA hook rejects it. The agent never edits the lockfile.\n",
+    "The agent never edits the lockfile.",
+    "enforced-invariant",
+    false
 )]
 #[case::next_sentence_demonstrative_names_a_new_noun(
     "# T\n\nThe agent never edits the lockfile. This validator rejects malformed themes.\n",

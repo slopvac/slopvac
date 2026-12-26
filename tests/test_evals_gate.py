@@ -347,6 +347,19 @@ def test_committed_baseline_belongs_to_the_current_manifest():
     assert baseline["corpus"]["manifest_sha256"] == runner.manifest_digest(manifest), (
         "the corpus changed: rebuild evals/baselines/python.json with `task eval-baseline`"
     )
+    readable_twins = {
+        d["id"]
+        for d in manifest["documents"]
+        if d["origin"] == "model-twin"
+        and d["status"] == "generated"
+        and d["format"] not in runner.PYTHON_UNSUPPORTED
+    }
+    assert readable_twins, "the manifest has no generated twin the Python engine reads"
+    missing = sorted(readable_twins - set(baseline["documents"]))
+    assert missing == [], (
+        f"{len(missing)} generated twins are not in the baseline: record it from the full "
+        "twin cache, without --available"
+    )
 
 
 OTHER = "cat.other"

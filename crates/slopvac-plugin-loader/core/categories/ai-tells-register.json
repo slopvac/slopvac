@@ -656,7 +656,7 @@
       "ai_signal_source": "measured",
       "citation": {
         "source": "AI tells catalog — register.md (\"False agency\")",
-        "note": "Judgement remainder of prose-agency.false-agency, which mechanises the seven named subject-verb bands. This rule carries the open case, because the catalog's own definition -- \"an abstraction promoted to actor\" -- is productive: any abstract noun can occupy the subject slot, so no closed list finishes the job. The catalog distinguishes it from the two entries around it: those grant a component desert (\"earns its keep\", ai-tells-register.anthropomorphised-justification-core) or self-causation (\"falls out naturally\", ai-tells-register.organic-consequence-core). An artifact that disclaims a claim (\"this change makes no claim about...\") is ai-tells-register.disclaimed-claim-core, not this rule."
+        "note": "Judgement remainder of prose-agency.false-agency, which mechanises the seven named subject-verb bands. This rule carries the open case, because the catalog's own definition -- \"an abstraction promoted to actor\" -- is productive: any abstract noun can occupy the subject slot, so no closed list finishes the job. The catalog distinguishes it from the two entries around it: those grant a component desert (\"pulls its weight\", ai-tells-register.anthropomorphised-justification-core) or self-causation (\"falls out naturally\", ai-tells-register.organic-consequence-core). An artifact that disclaims a claim (\"this change makes no claim about...\") is ai-tells-register.disclaimed-claim-core, not this rule."
       }
     },
     {
@@ -664,13 +664,12 @@
       "name": "State the measured property, not the desert",
       "message": "anthropomorphised justification: {match} -- merit with no evidence. State the measured property that justifies it.",
       "what": "Flags a merit claim about a component with no measurement.",
-      "why": "`Load-bearing` and `earns its keep` give a component merit with no evidence. The reader gets a verdict where a measured property belongs.",
+      "why": "`Load-bearing` and `pulls its weight` give a component merit with no evidence. The reader gets a verdict where a measured property belongs.",
       "severity": "error",
       "scope": "prose",
       "match": {
         "kind": "tokens",
         "tokens": [
-          "earns its keep",
           "pulls its weight",
           "load-bearing",
           "deserves a closer look",
@@ -694,16 +693,16 @@
           "good": "Removing the lookbehind adds five false positives per README."
         },
         {
-          "bad": "The cache earns its keep.",
-          "good": "The cache serves 90% of reads."
-        },
-        {
           "bad": "This abstraction pulls its weight.",
           "good": "The abstraction replaces three near-duplicate functions."
         },
         {
           "bad": "The retry loop proves its worth.",
           "good": "The retry loop recovered 40 failed runs."
+        },
+        {
+          "bad": "The cache justifies itself.",
+          "good": "The cache serves 90% of reads."
         }
       ],
       "fix": "State the measured property that would justify the claim.",

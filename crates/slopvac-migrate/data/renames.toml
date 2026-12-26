@@ -107,7 +107,6 @@
 "orwell.concrete-floor" = "core:orwell.concrete-floor"
 "orwell.not-un" = "core:orwell.not-un"
 "orwell.stale-figure" = "core:orwell.stale-figure"
-"orwell.unsupported-evaluative" = "core:orwell.unsupported-evaluative"
 "prose-agency.agentless-passive" = "core:prose-agency.agentless-passive"
 "prose-agency.anthropomorphism" = "core:prose-agency.anthropomorphism"
 "prose-agency.false-agency" = "core:prose-agency.false-agency"
@@ -199,7 +198,6 @@
 "ste-practices.possessive-form-unclear" = "core:ste-practices.possessive-form-unclear"
 "ste-practices.unclear-demonstrative-this" = "core:ste-practices.unclear-demonstrative-this"
 "ste-practices.unclear-pronoun" = "core:ste-practices.unclear-pronoun"
-"ste-practices.word-sense-incorrect" = "core:ste-practices.word-sense-incorrect"
 "ste-practices.word-swap-insufficient" = "core:ste-practices.word-swap-insufficient"
 "ste-procedural.condition-after-command" = "core:ste-procedural.condition-after-command"
 "ste-procedural.instruction-not-imperative" = "core:ste-procedural.instruction-not-imperative"
@@ -221,7 +219,6 @@
 "ste-verbs.auxiliary-stacking" = "core:ste-verbs.auxiliary-stacking"
 "ste-verbs.complex-tense" = "core:ste-verbs.complex-tense"
 "ste-verbs.gerund-outside-noun-use" = "core:ste-verbs.gerund-outside-noun-use"
-"ste-verbs.nominalized-action" = "core:ste-verbs.nominalized-action"
 "ste-verbs.passive-voice" = "core:ste-verbs.passive-voice"
 "ste-verbs.past-participle-not-adjectival" = "core:ste-verbs.past-participle-not-adjectival"
 "ste-verbs.verb-form-not-listed" = "core:ste-verbs.verb-form-not-listed"
@@ -271,10 +268,13 @@
 
 [removed]
 rules = [
+  "orwell.unsupported-evaluative",
   "ste-practices.inconsistent-wording-for-same-step",
+  "ste-practices.word-sense-incorrect",
   "ste-safety.safety-block-missing-consequence",
   "ste-sentences.vertical-list-item-punctuation",
   "ste-sentences.vertical-list-lead-in-missing-colon",
+  "ste-verbs.nominalized-action",
   "ste-words.inconsistent-term-for-same-thing",
 ]
 categories = ["meta", "orwell-voice", "prose-density", "ste-vocabulary"]

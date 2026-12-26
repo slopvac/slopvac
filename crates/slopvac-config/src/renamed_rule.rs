@@ -212,6 +212,48 @@ mod tests {
         }
     }
 
+    /// The rules merged by the owner's rule review (2026-12-25) are read as the rule that
+    /// holds their check now. Beside the survivor in one table, the survivor's own entry wins
+    /// in either order, so the merged rule's level never decides.
+    #[test]
+    fn a_merged_rule_reads_as_its_survivor_and_loses_to_the_survivors_own_entry() {
+        for (old, new) in [
+            (
+                "ste-practices.word-sense-incorrect",
+                "core:ste-words.word-used-outside-permitted-sense",
+            ),
+            (
+                "ste-verbs.nominalized-action",
+                "core:prose-inflation.nominalized-verb",
+            ),
+            (
+                "orwell.unsupported-evaluative",
+                "core:prose-inflation.slop-lexicon",
+            ),
+        ] {
+            let alone = read(
+                &format!("[rules]\n\"core:{old}\" = \"off\"\n"),
+                ConfigLayer::Project,
+            );
+            assert_eq!(alone[0].path, ["rules", new], "{old}");
+            assert_eq!(renamed_rules(&alone)[0].renamed_to(), new, "{old}");
+            let merged = format!("\"core:{old}\" = \"off\"\n");
+            let survivor = format!("\"{new}\" = \"error\"\n");
+            for text in [
+                format!("[rules]\n{merged}{survivor}"),
+                format!("[rules]\n{survivor}{merged}"),
+            ] {
+                let settings = read(&text, ConfigLayer::Project);
+                let applied: Vec<_> = settings
+                    .iter()
+                    .filter(|s| s.renamed.as_ref().is_none_or(|r| r.lost_to.is_none()))
+                    .map(|s| (s.path[1].as_str(), s.value.clone()))
+                    .collect();
+                assert_eq!(applied, [(new, json!("error"))], "{text}");
+            }
+        }
+    }
+
     #[test]
     fn the_qualified_old_id_beats_the_bare_one_when_the_new_id_is_absent() {
         let text =

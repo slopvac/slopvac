@@ -149,7 +149,30 @@ def build_style(profile: str) -> dict:
             or rule.kind.value == "vocabulary"
         ):
             rules[rule_key] = want
+    # A category level does not turn a judgement rule off (docs/contract/policies.md, section
+    # 3.5), so the `off` above leaves the judgement rules of a 3.0 category on at their shipped
+    # level. 2.x listed none of them in a review checklist, so each gets an explicit `off`.
+    rules.update(dict.fromkeys(added_judgement_rules(), "off"))
     return {"id": style_name(profile), "categories": categories, "rules": rules}
+
+
+# The packs of the ADDED_IN_3 categories that ship judgement rules. `terms` ships none.
+ADDED_IN_3_PACKS = (ROOT / "crates/slopvac-diagrams/pack/diagram.json",)
+
+
+def added_judgement_rules() -> list[str]:
+    """The judgement rules of the categories that 3.0 added, as `<category>.<rule>` ids."""
+    ids = []
+    for path in ADDED_IN_3_PACKS:
+        pack = json.loads(path.read_text(encoding="utf-8"))
+        if pack["id"] not in ADDED_IN_3:
+            raise SystemExit(f"{path}: category {pack['id']} is not one 3.0 added")
+        ids += [
+            f"{pack['id']}.{rule['id']}"
+            for rule in pack["rules"]
+            if rule["match"]["kind"] == "judgement"
+        ]
+    return ids
 
 
 def vocabulary_levels(profile: str) -> dict[str, str]:

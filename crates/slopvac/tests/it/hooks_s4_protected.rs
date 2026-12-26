@@ -12,11 +12,11 @@
 
 use crate::hooks_s4;
 
-use hooks_s4::{EVALUATIVE, Plugin, STE_ON, World, acme, fixer_entry, replace_robust};
+use hooks_s4::{MARKETING, Plugin, STE_ON, World, acme, fixer_entry, replace_effortless};
 use rstest::rstest;
 use std::io::Write;
 
-const DOC: &str = "# T\n\nIt is robust.\n";
+const DOC: &str = "# T\n\nIt is effortless.\n";
 
 /// A positive control: the fixer works on an ordinary Markdown file of this world. Without it, a
 /// test that expects "no fix" would pass on a build that has no plugin fixer at all.
@@ -35,9 +35,9 @@ fn control(world: &World) {
 #[case::env_star(".env.md")]
 #[case::github_workflows(".github/workflows/notes.md")]
 fn plugin_edits_are_withheld_for_a_protected_path(#[case] path: &str) {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.write(path, DOC);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     let run = world.fix(path, &[]);
     assert_eq!(world.text(path), DOC, "{}", run.stderr());
     let notices = run.notices("fix-plugin-protected");
@@ -55,10 +55,10 @@ fn a_protected_path_is_withheld_from_any_working_directory(
     #[case] cwd: &str,
     #[case] target: &str,
 ) {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     let path = ".github/workflows/notes.md";
     world.write(path, DOC);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     let out = world
         .slopvac()
         .current_dir(world.project().join(cwd))
@@ -82,22 +82,22 @@ fn a_protected_path_is_withheld_from_any_working_directory(
 /// In a protected file the built-in substitution still applies, and the plugin edit does not.
 #[test]
 fn a_built_in_fix_still_applies_in_a_protected_file() {
-    let world = acme(&[EVALUATIVE], STE_ON);
-    world.write(".env.md", "# T\n\nWe leverage it.\n\nIt is robust.\n");
-    world.script("acme", &replace_robust());
+    let world = acme(&[MARKETING], STE_ON);
+    world.write(".env.md", "# T\n\nWe leverage it.\n\nIt is effortless.\n");
+    world.script("acme", &replace_effortless());
     world.fix(".env.md", &[]);
     assert_eq!(
         world.text(".env.md"),
-        "# T\n\nWe use it.\n\nIt is robust.\n"
+        "# T\n\nWe use it.\n\nIt is effortless.\n"
     );
 }
 
 /// > Absence case: an ordinary path is not protected.
 #[test]
 fn an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.write("docs/notes.md", DOC);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     let run = world.fix("docs/notes.md", &[]);
     assert_eq!(world.text("docs/notes.md"), "# T\n\nIt is acmefixed.\n");
     assert_eq!(
@@ -109,14 +109,14 @@ fn an_ordinary_path_gets_the_plugin_fix_and_no_protected_notice() {
 /// > When that file is ... in the `extends` graph, plugin edits are withheld.
 #[test]
 fn a_file_in_the_extends_graph_gets_no_plugin_edit() {
-    let world = acme(&[EVALUATIVE], "");
-    world.write("shared.md", "schema_version = 3\n# It is robust.\n");
+    let world = acme(&[MARKETING], "");
+    world.write("shared.md", "schema_version = 3\n# It is effortless.\n");
     let config = format!("extends = [\"shared.md\"]\n{}", world.text("slopvac.toml"));
     world.write_config(&config.replace(
         "extends = [\"shared.md\"]\n",
         "extends = [\"./shared.md\"]\n",
     ));
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     control(&world);
     let before = world.text("shared.md");
     let run = world.fix("shared.md", &[]);
@@ -134,7 +134,7 @@ fn a_file_in_the_extends_graph_gets_no_plugin_edit() {
 /// A Word document: no fixer request, and the bytes stay.
 #[test]
 fn a_binary_host_gets_no_plugin_fix() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     let mut bytes = Vec::new();
     {
         let mut zip = zip::ZipWriter::new(std::io::Cursor::new(&mut bytes));
@@ -144,11 +144,11 @@ fn a_binary_host_gets_no_plugin_fix() {
         zip.start_file("_rels/.rels", opts).unwrap();
         zip.write_all(b"<?xml version=\"1.0\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>").unwrap();
         zip.start_file("word/document.xml", opts).unwrap();
-        zip.write_all(b"<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>It is robust.</w:t></w:r></w:p></w:body></w:document>").unwrap();
+        zip.write_all(b"<?xml version=\"1.0\"?><w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body><w:p><w:r><w:t>It is effortless.</w:t></w:r></w:p></w:body></w:document>").unwrap();
         zip.finish().unwrap();
     }
     std::fs::write(world.project().join("a.docx"), &bytes).unwrap();
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     control(&world);
     let sent = world.fix_requests("acme").len();
     world.fix("a.docx", &[]);
@@ -161,10 +161,10 @@ fn a_binary_host_gets_no_plugin_fix() {
 /// A source file read in `code-comments` mode.
 #[test]
 fn a_source_file_gets_no_plugin_fix() {
-    let world = acme(&[EVALUATIVE], "");
-    let src = "// It is robust.\nfn main() {}\n";
+    let world = acme(&[MARKETING], "");
+    let src = "// It is effortless.\nfn main() {}\n";
     world.write("main.rs", src);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     control(&world);
     let sent = world.fix_requests("acme").len();
     world.fix("main.rs", &["--mode", "code-comments"]);
@@ -181,16 +181,16 @@ fn an_extracted_file_gets_no_fixer_request() {
     };
     let config = format!(
         "{}[hooks.extractors]\n\".adoc\" = \"acme:adoc\"\n",
-        fixer_entry("acme:fix", &[EVALUATIVE])
+        fixer_entry("acme:fix", &[MARKETING])
     );
     let world = World::new(&[plugin], &config);
     world.trust();
-    world.write("n.adoc", "It is robust.\n");
-    world.script("acme", &replace_robust());
+    world.write("n.adoc", "It is effortless.\n");
+    world.script("acme", &replace_effortless());
     let run = world.fix("n.adoc", &[]);
     assert_eq!(world.extract_requests("acme").len(), 1, "{}", run.stderr());
     assert_eq!(world.fix_requests("acme"), Vec::<serde_json::Value>::new());
-    assert_eq!(world.text("n.adoc"), "It is robust.\n");
+    assert_eq!(world.text("n.adoc"), "It is effortless.\n");
 }
 
 /// > A dry run, an unchanged text and a standalone HTML file still reach no write step.
@@ -198,10 +198,10 @@ fn an_extracted_file_gets_no_fixer_request() {
 /// A standalone HTML file keeps its bytes, and its mtime shows no write.
 #[test]
 fn a_standalone_html_file_is_not_written_by_a_plugin_fix() {
-    let world = acme(&[EVALUATIVE], "");
-    let html = "<html><body><p>It is robust.</p></body></html>";
+    let world = acme(&[MARKETING], "");
+    let html = "<html><body><p>It is effortless.</p></body></html>";
     world.write("p.html", html);
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     control(&world);
     let before = world.mtime("p.html");
     world.fix("p.html", &[]);

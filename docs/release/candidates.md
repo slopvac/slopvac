@@ -186,7 +186,7 @@ To recover:
 
 Each workflow also checks the conditions above with its own provenance job. In `release.yml`, a failure there stops the archives and the GitHub release as well. In `publish-pypi.yml`, `provenance` is a separate job beside `wheels`, so the wheels may still build and stay files of the run, but nothing reaches PyPI. The upload job needs `provenance`, and it checks again that the tag still points at the built commit. The wheels come from the tagged commit, the one the gate checked.
 
-Stable runs build no archives and make no minisign signatures, because the cargo-dist workflow owns those. The PyPI upload still attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default. The upload does not skip an existing version, so a repeated run fails. The cargo-dist workflow does not start on candidate tags, so a candidate cannot publish through it. A stable tag below major 3 does nothing in `publish-pypi.yml`.
+Stable runs build no archives and make no minisign signatures, because the cargo-dist workflow owns those. The PyPI upload still attaches PEP 740 attestations through Trusted Publishing, which `pypa/gh-action-pypi-publish` does by default. The upload does not skip an existing version, so a repeated run fails. The cargo-dist workflow does not start on candidate tags, so a candidate cannot publish through it. `publish-pypi.yml` ignores a stable tag below major 3.
 
 `tests/test_publish_pypi_workflow.py` checks that the workflow file, its trigger and its tag filter match what the gate looks up.
 

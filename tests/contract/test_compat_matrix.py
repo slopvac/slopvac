@@ -28,7 +28,7 @@ def _load(name: str) -> ModuleType:
 rust_markers = _load("rust_markers")
 compat = _load("compat_matrix")
 
-OWNER = re.compile(r"^slopvac-8l4(\.\d+)+$")
+OWNER = re.compile(r"^slopvac-[a-z0-9]+(\.\d+)+$")
 
 
 @pytest.fixture(scope="module")

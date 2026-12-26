@@ -96,8 +96,7 @@ pub fn core(purpose: Purpose) -> Result<RuleSet, CliError> {
     Ok(set)
 }
 
-/// The experimental diagram rules, as the core category `diagram`. They ship off
-/// ([`Catalog::off_by_default`]).
+/// The diagram rules, as the core category `diagram`. They ship on at each rule's level.
 ///
 /// # Errors
 /// `rules-unavailable` when the shipped pack fails to load.
@@ -148,8 +147,7 @@ struct SpellingSlot {
     built: Arc<Mutex<Bounded<Spelling, Arc<RuleSet>>>>,
 }
 
-/// Every rule set a run knows: the core rules, the term-casing rules, the experimental
-/// diagram rules, the spelling rule of the default locale and the rules of the synced plugins
+/// Every rule set a run knows: the core rules, the term-casing rules, the diagram rules, the spelling rule of the default locale and the rules of the synced plugins
 /// the run's config lists. Config
 /// validation, the effective-severity commands and the engine all read the same catalogue,
 /// and every engine of a run shares its sets. An engine whose documents use another locale or
@@ -300,9 +298,9 @@ pub(crate) fn engine(
 }
 
 impl Catalog {
-    /// Load the core and term-casing rules, the experimental diagram rules and the spelling
-    /// rule of the default locale, for a command that describes rules
-    /// ([`Purpose::Describe`]). The diagram rules and the spelling rule ship off.
+    /// Load the core and term-casing rules, the diagram rules and the spelling rule of the
+    /// default locale, for a command that describes rules ([`Purpose::Describe`]). The
+    /// spelling rule ships off.
     ///
     /// # Errors
     /// `rules-unavailable` when an embedded file, the diagram pack or the spelling rule fails
@@ -323,17 +321,14 @@ impl Catalog {
         let choice = Spelling::default();
         let spelling = spelling_set(&core, &choice, purpose)?;
         let diagrams = diagrams(core.pack())?;
-        // The diagram rules and the spelling rule ship off: a `rules` or `categories` entry
-        // turns them on.
-        let off_by_default = diagrams
-            .categories()
+        // The spelling rule ships off: a `rules` or `categories` entry turns it on.
+        let off_by_default = spelling
             .iter()
-            .map(|c| CategoryName::of(diagrams.pack(), c.id()))
-            .chain(spelling.iter().flat_map(|set| {
+            .flat_map(|set| {
                 set.categories()
                     .iter()
                     .map(|c| CategoryName::of(set.pack(), c.id()))
-            }))
+            })
             .collect();
         let mut sets = vec![
             Arc::new(core),
@@ -479,7 +474,7 @@ impl Catalog {
         self
     }
 
-    /// The categories whose rules ship off: the experimental diagram rules. Only a config
+    /// The categories whose rules ship off: the spelling rule. Only a config
     /// `categories` or `rules` entry turns one on.
     #[must_use]
     pub fn off_by_default(&self) -> &BTreeSet<CategoryName> {

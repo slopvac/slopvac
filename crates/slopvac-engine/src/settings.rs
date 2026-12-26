@@ -180,7 +180,7 @@ pub struct Settings {
     /// Dials per category, keyed as a report names the category: the bare id for a `core`
     /// category and `<plugin>:<category>` for another plugin's.
     pub categories: BTreeMap<CategoryName, CategoryDials>,
-    /// Categories whose rules ship off, such as the experimental diagram rules. A rule of one
+    /// Categories whose rules ship off, such as the spelling rule's. A rule of one
     /// of them that no rule level, category level or genre level names does not run: the
     /// level of its definition is `off`.
     pub off_by_default: BTreeSet<CategoryName>,

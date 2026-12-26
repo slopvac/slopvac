@@ -1,5 +1,6 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
+assertion_line: 187
 expression: project(&doc)
 ---
 {
@@ -253,7 +254,7 @@ expression: project(&doc)
       "fix": null,
       "line": 33,
       "matched_text": "performs the following",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 1543,
@@ -263,7 +264,7 @@ expression: project(&doc)
   ],
   "gate": {
     "passed": false,
-    "reason_count": 10
+    "reason_count": 11
   },
   "paragraphs": 3,
   "score": 0.0,

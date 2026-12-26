@@ -1,24 +1,10 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 11,
+  "errors": 9,
   "findings": [
-    {
-      "column": 3,
-      "end_column": 9,
-      "end_line": 5,
-      "fix": null,
-      "line": 5,
-      "matched_text": "robust",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 68,
-        "start": 62
-      }
-    },
     {
       "column": 3,
       "end_column": 9,
@@ -31,20 +17,6 @@ expression: project(&doc)
       "span": {
         "end": 68,
         "start": 62
-      }
-    },
-    {
-      "column": 11,
-      "end_column": 24,
-      "end_line": 5,
-      "fix": null,
-      "line": 5,
-      "matched_text": "comprehensive",
-      "rule_id": "core:orwell.unsupported-evaluative",
-      "severity": "error",
-      "span": {
-        "end": 83,
-        "start": 70
       }
     },
     {
@@ -230,7 +202,7 @@ expression: project(&doc)
   "score": 0.0,
   "sentences": 7,
   "suggestions": 0,
-  "total_findings": 14,
+  "total_findings": 12,
   "warnings": 3,
   "words": 41
 }

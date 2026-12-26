@@ -1,9 +1,9 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
-  "errors": 33,
+  "errors": 32,
   "findings": [
     {
       "column": 12,
@@ -454,20 +454,6 @@ expression: project(&doc)
       }
     },
     {
-      "column": 14,
-      "end_column": 35,
-      "end_line": 49,
-      "fix": null,
-      "line": 49,
-      "matched_text": "performs a validation",
-      "rule_id": "core:ste-verbs.nominalized-action",
-      "severity": "error",
-      "span": {
-        "end": 1219,
-        "start": 1198
-      }
-    },
-    {
       "column": 1,
       "end_column": 18,
       "end_line": 53,
@@ -488,7 +474,7 @@ expression: project(&doc)
       "fix": null,
       "line": 53,
       "matched_text": "Do a verification",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 1339,
@@ -516,7 +502,7 @@ expression: project(&doc)
       "fix": null,
       "line": 57,
       "matched_text": "provides protection",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 1446,
@@ -532,7 +518,7 @@ expression: project(&doc)
   "score": 0.0,
   "sentences": 30,
   "suggestions": 0,
-  "total_findings": 37,
+  "total_findings": 36,
   "warnings": 4,
   "words": 249
 }

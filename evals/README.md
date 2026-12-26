@@ -236,7 +236,7 @@ The runner records batch membership from the files it submitted, and rejects a r
 
 The manifest digest does not cover these fields, so a schema 2 file passes the same corpus check as a schema 1 file.
 
-`evals/eval.toml` turns on the `diagram` category, which ships off. Without it, each diagram fence adds a `diagram-unchecked` entry and the document is incomplete. It also turns on `ste-words.word-outside-controlled-vocabulary` with the smoke-test blocklist `evals/eval-blocklist.toml` (see Seeded variants). Pass it to the 3.x engine:
+`evals/eval.toml` sets the `diagram` category to `warning`, the level the eval baselines were recorded at. It also turns on `ste-words.word-outside-controlled-vocabulary` with the smoke-test blocklist `evals/eval-blocklist.toml` (see Seeded variants). Pass it to the 3.x engine:
 
 ```sh
 python -m evals run --engine ./target/release/slopvac --config evals/eval.toml --out rust.json
@@ -369,7 +369,7 @@ A rule needs 20 adjudicated true positives before the precision gate trusts it. 
 
 ## Ratchet
 
-The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted: `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. The file lists the 1,417 document ids it scored in `documents`.
+The ratchet stops a rule change from making a rule worse. `evals/baselines/python.json` holds the counts per rule and split: recall, precision, false positives on clean controls, and findings on human text. The baseline records no local paths. The committed baseline comes from the last 2.x release, `slopvac==2.18.1` with `docutils==0.21.2`, so rst is linted: `uv run --no-project --with slopvac==2.18.1 --with docutils==0.21.2 --with pyyaml python -m evals run --engine python --skip-format json --skip-format ini --skip-format drawio --cache <cache> --out results.json`, then `python -m evals baseline results.json --out evals/baselines/python.json`. The cache was complete, so the run does not use `--available`. The file lists the 1,411 document ids it scored in `documents`.
 
 ```sh
 task eval-ratchet            # run the reference engine, compare with the baseline, report only

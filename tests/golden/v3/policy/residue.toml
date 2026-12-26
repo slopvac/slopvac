@@ -11,17 +11,17 @@
 #   modes = ["parity", "preserve"]
 
 [[residue]]
-line = "strict/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "5d252d35b72347c8f7f98607f992fd55e7968654da881205007ec9ac33bfdee9"
+line = "strict/rule-examples-ai-tells-structure: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'total_findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
+fingerprint = "fc743117a4e7a005dc098ce71232adb4b20eb9a1dc211a1ba5da1de04428e453"
 class = "vale"
-reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
+reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/rule-examples-prose-inflation: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'total_findings']; missing [('core:ste-words.noun-used-as-verb', 11, 14)], extra []"
-fingerprint = "3b77d617acf4ec9f372341c9eae3254f4e64f8f706694f613cd6193b4a708105"
+fingerprint = "7a40861aa84a81fc50114e5ad5b9f6b86cfe3cb4807fdd92ab55290acb862698"
 class = "vale"
-reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 for noun-used-as-verb; the native 3.x matcher does not."
+reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 for noun-used-as-verb; the native 3.x matcher does not. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
@@ -39,17 +39,17 @@ reason = "Block.position sentence-start move (sentence-too-long-descriptive 16:1
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "f7d2e8c771f2557a8bd99858ee13e846d21f31ff2ba129f8674ffad2d1a29d75"
+line = "normal/rule-examples-ai-tells-structure: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'total_findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
+fingerprint = "2e042999fcc330c88371bbe791f71ba21777478c0be83d67b4eca2a20703e95e"
 class = "vale"
-reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
+reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal/rule-examples-prose-inflation: differs in ['categories', 'findings', 'gate', 'per_100_words', 'prose', 'total_findings', 'warnings']; missing [('core:ste-words.noun-used-as-verb', 11, 14)], extra []"
-fingerprint = "e37c494f22211f903144c52aa475698baa6af282d458dc9b54e80b1476018129"
+line = "normal/rule-examples-prose-inflation: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'suggestions', 'total_findings', 'warnings']; missing [('core:ste-words.noun-used-as-verb', 11, 14)], extra []"
+fingerprint = "06cb5e126551faabd12f9c5f278a1ed62001773bf99d8c1842c2927f0d72360e"
 class = "vale"
-reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 for noun-used-as-verb; the native 3.x matcher does not."
+reason = "Vale `\\b` case: the 2.x Vale swap key matches `Architected` at 11:14 for noun-used-as-verb; the native 3.x matcher does not. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
@@ -68,23 +68,23 @@ modes = ["parity", "preserve"]
 
 [[residue]]
 line = "relaxed: run prose:markdown summary differs in ['ai_register', 'categories', 'findings', 'per_100_words', 'prose', 'suggestions']"
-fingerprint = "ac4604080d4ba859eabf0f1c8a70a3fa0c26cf520f35d5df0147065a82cb4f7c"
+fingerprint = "25f3f3b9db038e95e130e77de2ea643830d6bbafc42ac9e7036136dd0da4cdfa"
 class = ["vale", "block-position"]
-reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The relaxed summary matched only while the removed stacklok run deltas held the enforced-invariant tag (slopvac-8l4.5.66)."
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The relaxed summary matched only while the removed stacklok run deltas held the enforced-invariant tag (slopvac-8l4.5.66). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "relaxed/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "44d2f8ffc40979ee7edde11b6449fc56326afda9e7587ed2ad971d0c9c6cbb46"
+line = "relaxed/rule-examples-ai-tells-structure: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'total_findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
+fingerprint = "136991c2c3a4f92e65f8d131b4fd20516377114e4dad3b2adb8e24c57278d52d"
 class = "vale"
-reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
+reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "319ca5eef66de8fa6c45f808d4138c9228de43fc3582a8797409c18e6dc6fd2b"
+fingerprint = "199a1c0e9624eea13acc9cc586e13a8351f4e8121111e3711279d2171a0a4eed"
 class = "vale"
-reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
+reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["policy"]
 
 [[residue]]
@@ -96,9 +96,9 @@ modes = ["policy"]
 
 [[residue]]
 line = "normal/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "b0661c623859ed55781e3a860d44d8fc38e5ec270a8fb8cc2516c2dd07d37cfc"
+fingerprint = "5bbe3b0cc78dfcb9b6e06dfc2ddf35624f1b6e8ed05ce536625bee25549cc198"
 class = "vale"
-reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
+reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["policy"]
 
 [[residue]]
@@ -110,105 +110,105 @@ modes = ["policy"]
 
 [[residue]]
 line = "relaxed/rule-examples-ai-tells-structure: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 152, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 151, 47)]"
-fingerprint = "f52b04ddf4e7ac44358c6c33ea141bc57bcc36caba294e04e8aae66a199810f0"
+fingerprint = "c6280d83748ca2d857714a7e8ce7d94e437e68b708464ab27dd22b336c67e98d"
 class = "vale"
-reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47)."
+reason = "Vale cross-line match: 2.x reports negative-guarantee-core at the start of the next line (152:1), 3.x at the match start (151:47). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["policy"]
 
 [[residue]]
-line = "relaxed/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose', 'sentences']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 22, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:ste-sentences.complex-text-not-in-vertical-list', 21, 1)]"
-fingerprint = "56aaa782803bc9b87470608233a161928713814f88e6c220d7da1190653fb752"
+line = "relaxed/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 22, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:ste-sentences.complex-text-not-in-vertical-list', 21, 1)]"
+fingerprint = "3e4a292183f216e84e8bf2e9e1e7bf5652eec942aa9a47ecedefe8b931d06c06"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "2a6e27ee5639728abd460672032d2e6185d548406dc6c1553d6139b83b4d02c4"
+fingerprint = "1738bdd0cf8c7fa9cfab47a07abea3aead3eeb9ad8c71c0bd7361bdc5f316abb"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["policy"]
 
 [[residue]]
 line = "strict/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "63995e5bbbc43955a8c640f4da13a2c4ff2d23dcab84a44f88b549c9f1b25334"
+fingerprint = "d899be3f70b453a4cd438e046268c3eef39c95bbb510508d080108eb99db38c3"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["policy"]
 
 [[residue]]
 line = "normal/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "06bc688d313cffdc393c075539aa43c4a63f39aee43e68d59cbaf37345dd4aa6"
+fingerprint = "f43263782d08fd448eb800e1e248cf76d011b1357fdd648e2f5704752f38d059"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["policy"]
 
 [[residue]]
 line = "normal/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "1c5df413550951532f6f771500de59045e73527d085e233ad4efe503d9010bff"
+fingerprint = "19c4a8c5d8075e122b2153fe05bb5ea5d0ed7b8a54b683415ebbabaede50b065"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["policy"]
 
 [[residue]]
 line = "relaxed/stacklok-before: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44)]"
-fingerprint = "04f1dd7c7a5aa73a59b2403afa5bec003bb93be6fc459f68deb27911682c79f4"
+fingerprint = "5e9166a37352a67777526ca7a9b7d58ad0c2f9eea71d2f3ffc423a2f1087610e"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text)."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["policy"]
 
 [[residue]]
 line = "relaxed/stacklok-after: differs in ['findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73)]"
-fingerprint = "ebecba17ca9f191c46dfb587bb1706e93ebdad75cb3e571cefd6d1a65a25dd04"
+fingerprint = "b32fddbc7beafdeeca33b09d4aa0212bcf13c866227b2fdfc0af0da1b2ee8ee4"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text)."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["policy"]
 
 [[residue]]
 line = "strict/stacklok-before: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "261806ded0889db0b58fdacdffcca873556b65d6c61fd5de72f2175b1b005166"
+fingerprint = "f5c34ce2e493dc15623516f973747860a0e7d12c97d3b806a0af782fe5f52944"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict/stacklok-after: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "bd74c0b954932e25cdb0777bef4e02596b7e72062b6140cf7fc9b35c9250bfa4"
+fingerprint = "1d40fd539a8d1ed9dc58a59010916887f42de8a4f3cb5ec5c028dcd67c17cf8f"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "strict: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'warnings']"
-fingerprint = "c4010858c9d8aa4ac88b2d07561af16eb3a25f996cf9a83b80fab6a4c01b1f28"
+fingerprint = "baf4751858f5b7ee5b552b5b04a046089a8494741d3b6b90ccc6b96f68e651eb"
 class = ["vale", "block-position"]
-reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal/stacklok-before: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
-fingerprint = "e5857dbd4954c79cb5a392195c6c40592960ca1f9d2e78d95e688e1cfcd85496"
+line = "normal/stacklok-before: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:prose-craft.sentence-length', 142, 1), ('core:ste-descriptive.sentence-too-long-descriptive', 142, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:docs-discipline.status-language', 178, 78), ('core:prose-craft.negative-requirement', 189, 62)]"
+fingerprint = "7a6f64f7b493afeec8267226b0e4b2037363c32ab406fd981789889669d57ab6"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "normal/stacklok-after: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
-fingerprint = "b8a95e687331205c6b3e54a7f3cb709589b12037897c955ec3e4e27afdcb7c06"
+line = "normal/stacklok-after: differs in ['categories', 'errors', 'findings', 'gate', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings', 'warnings']; missing [('core:ai-tells-structure.negative-guarantee-core', 347, 1), ('core:ai-tells-structure.negative-guarantee-core', 474, 1), ('core:ste-nouns.multiword-noun-too-long', 474, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 346, 1), ('core:ai-tells-structure.negative-guarantee-core', 470, 73), ('core:docs-discipline.status-language', 229, 78)]"
+fingerprint = "79202a22e77602d1ce483774b26840744dd78e9ff58e732c5845ac111edfecdd"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-too-long, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
 line = "normal: run prose:markdown summary differs in ['ai_register', 'categories', 'errors', 'findings', 'per_100_words', 'prose', 'score', 'suggestions', 'warnings']"
-fingerprint = "9e76ff6184f985105a72a2469037ed047bb06440bc450d86acab3d180f513e43"
+fingerprint = "85568f1cd0299447874e9f963d9aeed77ba42456c4fea308995e53c1872f9f7c"
 class = ["vale", "block-position"]
-reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above."
+reason = "The run summary sums the documents, so it follows from the Vale and Block.position residue above. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]
 
 [[residue]]
-line = "relaxed/stacklok-before: differs in ['findings', 'sentences']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 32, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 65, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:ste-sentences.complex-text-not-in-vertical-list', 29, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 63, 1)]"
-fingerprint = "3af17040555bfa2b4ad6163bff0536f7f8b2b5f125aa27c3a5e79e09281ea694"
+line = "relaxed/stacklok-before: differs in ['categories', 'findings', 'per_100_words', 'prose', 'score', 'sentences', 'suggestions', 'total_findings']; missing [('core:ai-tells-structure.negative-guarantee-core', 333, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 32, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 65, 1)], extra [('core:ai-tells-structure.negative-guarantee-core', 331, 44), ('core:ste-sentences.complex-text-not-in-vertical-list', 29, 1), ('core:ste-sentences.complex-text-not-in-vertical-list', 63, 1)]"
+fingerprint = "b3082fd1d399fd2e568adf5c01306b239c9f1fe96f96d8032ffcffbb6b13044b"
 class = ["vale", "block-position"]
-reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs."
+reason = "Vale cross-line matches (negative-guarantee-core, status-language and the folded cross-line text) and Block.position sentence-start lines (sentence-length, complex-text). F1 (owner: 'F1: fix please'): 3.x splits a table cell into sentences and counts each; the 2.x reference counts a multi-sentence cell as one, so the sentence tally differs. The document values also carry the counts that this PR's rule changes move (rule 78's added findings and the retired rules 31 and 125) (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
 modes = ["parity", "preserve"]

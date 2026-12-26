@@ -30951,6 +30951,1036 @@ approved_by = "owner rule review 2026-12-24 (rule 243)"
 modes = ["parity", "preserve", "policy"]
 set = { message = "chat-session leakage: I cannot browse -- it is residue of the generating session and shows the page was not read. Delete it, then re-read the surrounding prose." }
 
+# --- rule decisions bundle (PR #1763; beads slopvac-sc49.18, slopvac-sc49.19, slopvac-sc49.21)
+# Rules 31 and 125 retire into rules 78 and 70, rule 78 takes rule 31's light verbs, and
+# ai-tells-register.anthropomorphised-justification-core drops `earns its keep`. Rule 114's matcher
+# change moves no golden finding. Finding values come from the 3.0 binary; against origin/main's
+# binary only these rules move.
+
+[[delta]]
+input = "rule-examples-ai-tells-register"
+profile = "strict"
+kind = "removed"
+rule_id = "core:ai-tells-register.anthropomorphised-justification-core"
+line = 17
+column = 17
+reason = "the owner rule review drops `earns its keep` from this rule's tokens (slopvac-sc49.19): the 3.0 binary no longer reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 9, column = 10, end_line = 9, end_column = 29, span = { start = 188, end = 207 }, matched_text = "provides validation", message = "nominalisation: provides validation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 13, column = 10, end_line = 13, end_column = 32, span = { start = 267, end = 289 }, matched_text = "provide an explanation", message = "nominalisation: provide an explanation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 15, column = 32, end_line = 15, end_column = 49, span = { start = 358, end = 375 }, matched_text = "provide migration", message = "nominalisation: provide migration -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 17, column = 11, end_line = 17, end_column = 32, span = { start = 394, end = 415 }, matched_text = "make a recommendation", message = "nominalisation: make a recommendation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 17, column = 39, end_line = 17, end_column = 55, span = { start = 422, end = 438 }, matched_text = "provide guidance", message = "nominalisation: provide guidance -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 19, column = 36, end_line = 19, end_column = 52, span = { start = 487, end = 503 }, matched_text = "provide guidance", message = "nominalisation: provide guidance -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 53, column = 1, end_line = 53, end_column = 18, span = { start = 1322, end = 1339 }, matched_text = "Do a verification", message = "nominalisation: Do a verification -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 57, column = 10, end_line = 57, end_column = 29, span = { start = 1427, end = 1446 }, matched_text = "provides protection", message = "nominalisation: provides protection -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 500, column = 25, end_line = 500, end_column = 40, span = { start = 24338, end = 24353 }, matched_text = "take precedence", message = "nominalisation: take precedence -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 512, column = 74, end_line = 512, end_column = 89, span = { start = 23579, end = 23594 }, matched_text = "take precedence", message = "nominalisation: take precedence -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "strict"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 33, column = 24, end_line = 33, end_column = 46, span = { start = 1521, end = 1543 }, matched_text = "performs the following", message = "nominalisation: performs the following -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ai-tells-register"
+profile = "normal"
+kind = "removed"
+rule_id = "core:ai-tells-register.anthropomorphised-justification-core"
+line = 17
+column = 17
+reason = "the owner rule review drops `earns its keep` from this rule's tokens (slopvac-sc49.19): the 3.0 binary no longer reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 9, column = 10, end_line = 9, end_column = 29, span = { start = 188, end = 207 }, matched_text = "provides validation", message = "nominalisation: provides validation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 13, column = 10, end_line = 13, end_column = 32, span = { start = 267, end = 289 }, matched_text = "provide an explanation", message = "nominalisation: provide an explanation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 15, column = 32, end_line = 15, end_column = 49, span = { start = 358, end = 375 }, matched_text = "provide migration", message = "nominalisation: provide migration -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 17, column = 11, end_line = 17, end_column = 32, span = { start = 394, end = 415 }, matched_text = "make a recommendation", message = "nominalisation: make a recommendation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 17, column = 39, end_line = 17, end_column = 55, span = { start = 422, end = 438 }, matched_text = "provide guidance", message = "nominalisation: provide guidance -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 19, column = 36, end_line = 19, end_column = 52, span = { start = 487, end = 503 }, matched_text = "provide guidance", message = "nominalisation: provide guidance -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 53, column = 1, end_line = 53, end_column = 18, span = { start = 1322, end = 1339 }, matched_text = "Do a verification", message = "nominalisation: Do a verification -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 57, column = 10, end_line = 57, end_column = 29, span = { start = 1427, end = 1446 }, matched_text = "provides protection", message = "nominalisation: provides protection -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 500, column = 25, end_line = 500, end_column = 40, span = { start = 24338, end = 24353 }, matched_text = "take precedence", message = "nominalisation: take precedence -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 512, column = 74, end_line = 512, end_column = 89, span = { start = 23579, end = 23594 }, matched_text = "take precedence", message = "nominalisation: take precedence -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "normal"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 33, column = 24, end_line = 33, end_column = 46, span = { start = 1521, end = 1543 }, matched_text = "performs the following", message = "nominalisation: performs the following -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ai-tells-register"
+profile = "relaxed"
+kind = "removed"
+rule_id = "core:ai-tells-register.anthropomorphised-justification-core"
+line = 17
+column = 17
+reason = "the owner rule review drops `earns its keep` from this rule's tokens (slopvac-sc49.19): the 3.0 binary no longer reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 9, column = 10, end_line = 9, end_column = 29, span = { start = 188, end = 207 }, matched_text = "provides validation", message = "nominalisation: provides validation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 13, column = 10, end_line = 13, end_column = 32, span = { start = 267, end = 289 }, matched_text = "provide an explanation", message = "nominalisation: provide an explanation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 15, column = 32, end_line = 15, end_column = 49, span = { start = 358, end = 375 }, matched_text = "provide migration", message = "nominalisation: provide migration -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 17, column = 11, end_line = 17, end_column = 32, span = { start = 394, end = 415 }, matched_text = "make a recommendation", message = "nominalisation: make a recommendation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 17, column = 39, end_line = 17, end_column = 55, span = { start = 422, end = 438 }, matched_text = "provide guidance", message = "nominalisation: provide guidance -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 19, column = 36, end_line = 19, end_column = 52, span = { start = 487, end = 503 }, matched_text = "provide guidance", message = "nominalisation: provide guidance -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 53, column = 1, end_line = 53, end_column = 18, span = { start = 1322, end = 1339 }, matched_text = "Do a verification", message = "nominalisation: Do a verification -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 57, column = 10, end_line = 57, end_column = 29, span = { start = 1427, end = 1446 }, matched_text = "provides protection", message = "nominalisation: provides protection -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 500, column = 25, end_line = 500, end_column = 40, span = { start = 24338, end = 24353 }, matched_text = "take precedence", message = "nominalisation: take precedence -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 512, column = 74, end_line = 512, end_column = 89, span = { start = 23579, end = 23594 }, matched_text = "take precedence", message = "nominalisation: take precedence -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "suggestion", line = 33, column = 24, end_line = 33, end_column = 46, span = { start = 1521, end = 1543 }, matched_text = "performs the following", message = "nominalisation: performs the following -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 9, column = 10, end_line = 9, end_column = 29, span = { start = 188, end = 207 }, matched_text = "provides validation", message = "nominalisation: provides validation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 13, column = 10, end_line = 13, end_column = 32, span = { start = 267, end = 289 }, matched_text = "provide an explanation", message = "nominalisation: provide an explanation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 15, column = 32, end_line = 15, end_column = 49, span = { start = 358, end = 375 }, matched_text = "provide migration", message = "nominalisation: provide migration -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 17, column = 11, end_line = 17, end_column = 32, span = { start = 394, end = 415 }, matched_text = "make a recommendation", message = "nominalisation: make a recommendation -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 17, column = 39, end_line = 17, end_column = 55, span = { start = 422, end = 438 }, matched_text = "provide guidance", message = "nominalisation: provide guidance -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 19, column = 36, end_line = 19, end_column = 52, span = { start = 487, end = 503 }, matched_text = "provide guidance", message = "nominalisation: provide guidance -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 53, column = 1, end_line = 53, end_column = 18, span = { start = 1322, end = 1339 }, matched_text = "Do a verification", message = "nominalisation: Do a verification -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 57, column = 10, end_line = 57, end_column = 29, span = { start = 1427, end = 1446 }, matched_text = "provides protection", message = "nominalisation: provides protection -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-before"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 500, column = 25, end_line = 500, end_column = 40, span = { start = 24338, end = 24353 }, matched_text = "take precedence", message = "nominalisation: take precedence -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "stacklok-after"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 512, column = 74, end_line = 512, end_column = 89, span = { start = 23579, end = 23594 }, matched_text = "take precedence", message = "nominalisation: take precedence -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "relaxed"
+kind = "added"
+reason = "rule 78 takes rule 31's light verbs (slopvac-sc49.19): the 3.0 binary reports this finding (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+finding = { rule_id = "core:prose-inflation.nominalized-verb", category = "prose-inflation", severity = "error", line = 33, column = 24, end_line = 33, end_column = 46, span = { start = 1521, end = 1543 }, matched_text = "performs the following", message = "nominalisation: performs the following -- it buries the action in a noun. Use the verb", ai_signal = "none" }
+clear = ["replacement"]
+
+[[delta]]
+profile = "normal"
+kind = "rule"
+rule_id = "core:orwell.unsupported-evaluative"
+removed = true
+reason = "Retired by the owner rule review 2026-12-25 (slopvac-sc49.19): `core:orwell.unsupported-evaluative` merged into its survivor, so the 3.0 binary reports none of its findings (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+profile = "normal"
+kind = "rule"
+rule_id = "core:ste-verbs.nominalized-action"
+removed = true
+reason = "Retired by the owner rule review 2026-12-25 (slopvac-sc49.19): `core:ste-verbs.nominalized-action` merged into its survivor, so the 3.0 binary reports none of its findings (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+
+[[delta]]
+profile = "relaxed"
+kind = "rule"
+rule_id = "core:orwell.unsupported-evaluative"
+removed = true
+reason = "Retired by the owner rule review 2026-12-25 (slopvac-sc49.19): `core:orwell.unsupported-evaluative` merged into its survivor, so the 3.0 binary reports none of its findings (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+profile = "strict"
+kind = "rule"
+rule_id = "core:orwell.unsupported-evaluative"
+removed = true
+reason = "Retired by the owner rule review 2026-12-25 (slopvac-sc49.19): `core:orwell.unsupported-evaluative` merged into its survivor, so the 3.0 binary reports none of its findings (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve", "policy"]
+
+[[delta]]
+profile = "strict"
+kind = "rule"
+rule_id = "core:ste-verbs.nominalized-action"
+removed = true
+reason = "Retired by the owner rule review 2026-12-25 (slopvac-sc49.19): `core:ste-verbs.nominalized-action` merged into its survivor, so the 3.0 binary reports none of its findings (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+
+[[delta]]
+input = "rule-examples-ai-tells-register"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { ai_register = { strong = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.488 }, weak = { findings = 13, errors = 12, warnings = 1, per_100_words = 6.341 } }, categories = { ai-tells-register = { errors = 13, findings = 13, gating_per_100_words = 6.341, per_100_words = 6.341 } }, errors = 14, gate = { passed = false, reasons = [
+  "14 error(s), limit 0",
+  "7.32 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "ai-tells-register at 6.34 severity-weighted findings per 100 words, budget 0.3",
+  "ste-verbs at 0.49 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 7.805, total_findings = 16 }
+
+[[delta]]
+input = "rule-examples-orwell"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 4, findings = 4, gating_per_100_words = 4.598, per_100_words = 4.598 } }, errors = 13, gate = { passed = false, reasons = [
+  "13 error(s), limit 0",
+  "17.24 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "orwell at 4.60 severity-weighted findings per 100 words, budget 0.4",
+  "prose-craft at 1.15 severity-weighted findings per 100 words, budget 0.8",
+  "prose-inflation at 5.75 severity-weighted findings per 100 words, budget 0.3",
+  "ste-practices at 0.57 severity-weighted findings per 100 words, budget 0.5",
+  "ste-punctuation at 0.57 severity-weighted findings per 100 words, budget 0.5",
+  "ste-verbs at 3.45 severity-weighted findings per 100 words, budget 0.4",
+  "ste-words at 1.15 severity-weighted findings per 100 words, budget 0.5",
+] }, per_100_words = 19.54, prose = { findings = 17, errors = 13, warnings = 4, per_100_words = 19.54 }, total_findings = 17 }
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { errors = 9, findings = 9, gating_per_100_words = 3.346, per_100_words = 3.346, score = 0.0 }, ste-verbs = { errors = 0, findings = 0, gating_per_100_words = -0.0, over_budget = false, per_100_words = 0.0, score = 100.0 } }, errors = 27, gate = { passed = false, reasons = [
+  "27 error(s), limit 0",
+  "11.34 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.4",
+  "prose-inflation at 3.35 severity-weighted findings per 100 words, budget 0.3",
+  "prose-scope at 0.37 severity-weighted findings per 100 words, budget 0.3",
+] }, per_100_words = 13.383, prose = { findings = 36, errors = 27, warnings = 7, per_100_words = 13.383 }, total_findings = 36 }
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { errors = 3, findings = 3, gating_per_100_words = 1.205, per_100_words = 1.205, score = 0.0 }, ste-verbs = { errors = 23, findings = 23, gating_per_100_words = 9.237, per_100_words = 9.237 } }, errors = 32, gate = { passed = false, reasons = [
+  "32 error(s), limit 0",
+  "13.65 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "prose-craft at 0.80 severity-weighted findings per 100 words, budget 0.8",
+  "prose-discipline at 1.21 severity-weighted findings per 100 words, budget 0.4",
+  "prose-inflation at 1.21 severity-weighted findings per 100 words, budget 0.3",
+  "ste-procedural at 1.21 severity-weighted findings per 100 words, budget 0.4",
+  "ste-verbs at 9.24 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 14.458, prose = { findings = 36, errors = 32, warnings = 4, per_100_words = 14.458 }, total_findings = 36 }
+
+[[delta]]
+input = "format-mdx"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 9, gate = { passed = false, reasons = [
+  "9 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 0.0 }, total_findings = 12 }
+
+[[delta]]
+input = "format-html"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 9, gate = { passed = false, reasons = [
+  "9 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 13, errors = 9, warnings = 3, per_100_words = 0.0 }, total_findings = 13 }
+
+[[delta]]
+input = "format-rst"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 9, gate = { passed = false, reasons = [
+  "9 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 0.0 }, total_findings = 12 }
+
+[[delta]]
+input = "format-python-comments"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.552, over_budget = true, per_100_words = 0.552, score = 50.4 }, ste-verbs = { errors = 1, findings = 1, gating_per_100_words = 0.552, per_100_words = 0.552, score = 61.1 } }, gate = { passed = false, reasons = [
+  "10 error(s), limit 0",
+  "4 Unicode dash(es), limit 0",
+  "6.35 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "docs-discipline at 0.55 severity-weighted findings per 100 words, budget 0.2",
+  "prose-craft at 0.83 severity-weighted findings per 100 words, budget 0.8",
+  "prose-format at 2.21 severity-weighted findings per 100 words, budget 0.2",
+  "prose-inflation at 0.55 severity-weighted findings per 100 words, budget 0.3",
+  "ste-nouns at 0.55 severity-weighted findings per 100 words, budget 0.3",
+  "ste-verbs at 0.55 severity-weighted findings per 100 words, budget 0.4",
+  "ste-words at 1.10 severity-weighted findings per 100 words, budget 0.5",
+] } }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "code-comments:javascript", summary = { categories = { orwell = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 6, findings = 8, per_100_words = 23.529, prose = { findings = 8, errors = 6, warnings = 1, per_100_words = 23.529 } } }
+
+[[delta]]
+input = "format-python-comments"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "code-comments:python", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 3.03, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 33.333, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 33.333 } } }
+
+[[delta]]
+input = "format-html"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "prose:html", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.632, score = 80.0 } }, errors = 9, findings = 13, per_100_words = 34.211, prose = { findings = 13, errors = 9, warnings = 3, per_100_words = 34.211 } } }
+
+[[delta]]
+input = "format-mdx"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "prose:mdx", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 9, findings = 12, per_100_words = 29.268, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 29.268 } } }
+
+[[delta]]
+input = "format-rst"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "prose:rst", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 9, findings = 12, per_100_words = 29.268, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 29.268 } } }
+
+[[delta]]
+input = "rule-examples-ai-tells-register"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { ai_register = { strong = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.488 }, weak = { findings = 13, errors = 12, warnings = 1, per_100_words = 6.341 } }, categories = { ai-tells-register = { errors = 13, findings = 13, gating_per_100_words = 6.341, per_100_words = 6.341 } }, errors = 13, gate = { passed = false, reasons = [
+  "13 error(s), limit 0",
+  "6.59 severity-weighted findings per 100 words, budget 3.0",
+  "score 39.7, minimum 70.0",
+  "ai-tells-register at 6.34 severity-weighted findings per 100 words, budget 0.6",
+] }, per_100_words = 7.805, score = 39.7, total_findings = 16 }
+
+[[delta]]
+input = "rule-examples-orwell"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 3, findings = 4, gating_per_100_words = 4.023, per_100_words = 4.598 } }, errors = 8, gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "11.49 severity-weighted findings per 100 words, budget 3.0",
+  "score 0.0, minimum 70.0",
+  "orwell at 4.02 severity-weighted findings per 100 words, budget 0.8",
+  "prose-inflation at 5.75 severity-weighted findings per 100 words, budget 0.6",
+] }, per_100_words = 19.54, prose = { findings = 17, errors = 8, warnings = 4, per_100_words = 19.54 }, total_findings = 17 }
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { errors = 9, findings = 9, gating_per_100_words = 3.346, per_100_words = 3.346, score = 0.0 }, ste-verbs = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, errors = 25, gate = { passed = false, reasons = [
+  "25 error(s), limit 0",
+  "9.67 severity-weighted findings per 100 words, budget 3.0",
+  "score 10.7, minimum 70.0",
+  "prose-discipline at 5.95 severity-weighted findings per 100 words, budget 0.8",
+  "prose-inflation at 3.35 severity-weighted findings per 100 words, budget 0.6",
+] }, per_100_words = 13.011, prose = { findings = 35, errors = 25, warnings = 2, per_100_words = 13.011 }, score = 10.7, suggestions = 8, total_findings = 35 }
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { errors = 3, findings = 3, gating_per_100_words = 1.205, over_budget = true, per_100_words = 1.205, score = 46.5 }, ste-verbs = { findings = 23, per_100_words = 9.237, suggestions = 23 } }, errors = 6, gate = { passed = false, reasons = [
+  "6 error(s), limit 0",
+  "3.41 severity-weighted findings per 100 words, budget 3.0",
+  "score 51.8, minimum 70.0",
+  "prose-discipline at 1.21 severity-weighted findings per 100 words, budget 0.8",
+  "prose-inflation at 1.21 severity-weighted findings per 100 words, budget 0.6",
+] }, per_100_words = 14.458, prose = { findings = 36, errors = 6, warnings = 5, per_100_words = 14.458 }, score = 51.8, suggestions = 25, total_findings = 36 }
+
+[[delta]]
+input = "format-mdx"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 9, gate = { passed = false, reasons = [
+  "9 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 12, errors = 9, warnings = 0, per_100_words = 0.0 }, total_findings = 12 }
+
+[[delta]]
+input = "format-html"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 9, gate = { passed = false, reasons = [
+  "9 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 12, errors = 9, warnings = 0, per_100_words = 0.0 }, total_findings = 12 }
+
+[[delta]]
+input = "format-rst"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 9, gate = { passed = false, reasons = [
+  "9 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 12, errors = 9, warnings = 0, per_100_words = 0.0 }, total_findings = 12 }
+
+[[delta]]
+input = "format-python-comments"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 11, errors = 8, warnings = 0, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 0, findings = 0, score = 100.0 } }, errors = 6, gate = { passed = false, reasons = [
+  "6 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 7, errors = 6, warnings = 0, per_100_words = 0.0 }, total_findings = 7 }
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.552, per_100_words = 0.552, score = 72.4 }, ste-verbs = { findings = 1, per_100_words = 0.552, score = 98.6, suggestions = 1 } }, errors = 5, gate = { passed = false, reasons = [
+  "5 error(s), limit 0",
+  "4 Unicode dash(es), limit 0",
+  "3.31 severity-weighted findings per 100 words, budget 3.0",
+  "score 53.7, minimum 70.0",
+  "prose-format at 2.21 severity-weighted findings per 100 words, budget 0.4",
+] }, prose = { findings = 13, errors = 5, warnings = 2, per_100_words = 7.182 }, score = 53.7, suggestions = 10 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "code-comments:javascript", summary = { categories = { orwell = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 6, findings = 7, per_100_words = 20.588, prose = { findings = 7, errors = 6, warnings = 0, per_100_words = 20.588 } } }
+
+[[delta]]
+input = "format-python-comments"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "code-comments:python", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 3.03, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 33.333, prose = { findings = 11, errors = 8, warnings = 0, per_100_words = 33.333 } } }
+
+[[delta]]
+input = "format-html"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "prose:html", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.632, score = 80.0 } }, errors = 9, findings = 12, per_100_words = 31.579, prose = { findings = 12, errors = 9, warnings = 0, per_100_words = 31.579 } } }
+
+[[delta]]
+input = "format-mdx"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "prose:mdx", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 9, findings = 12, per_100_words = 29.268, prose = { findings = 12, errors = 9, warnings = 0, per_100_words = 29.268 } } }
+
+[[delta]]
+input = "format-rst"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "prose:rst", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 9, findings = 12, per_100_words = 29.268, prose = { findings = 12, errors = 9, warnings = 0, per_100_words = 29.268 } } }
+
+[[delta]]
+input = "rule-examples-ai-tells-register"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { ai_register = { strong = { findings = 1, errors = 0, warnings = 0, per_100_words = 0.488 }, weak = { findings = 13, errors = 0, warnings = 3, per_100_words = 6.341 } }, categories = { ai-tells-register = { findings = 13, per_100_words = 6.341, score = 73.2, suggestions = 10 } }, per_100_words = 6.829, score = 83.8, suggestions = 11, total_findings = 14 }
+
+[[delta]]
+input = "rule-examples-orwell"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { findings = 2, per_100_words = 2.299, score = 94.3, suggestions = 2 } }, per_100_words = 8.046, prose = { findings = 7, errors = 0, warnings = 5, per_100_words = 8.046 }, score = 83.5, suggestions = 2, total_findings = 7 }
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { findings = 9, per_100_words = 3.346, score = 91.6, suggestions = 9 } }, per_100_words = 9.294, prose = { findings = 25, errors = 0, warnings = 0, per_100_words = 9.294 }, suggestions = 25, total_findings = 25 }
+
+[[delta]]
+input = "rule-examples-prose-inflation"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { findings = 1, per_100_words = 0.592, score = 98.5, suggestions = 1 } }, per_100_words = 10.059, prose = { findings = 17, errors = 0, warnings = 9, per_100_words = 10.059 }, score = 78.2, suggestions = 8, total_findings = 17 }
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { findings = 3, per_100_words = 1.205, score = 97.0, suggestions = 3 } }, per_100_words = 2.41, prose = { findings = 6, errors = 0, warnings = 0, per_100_words = 2.41 }, score = 94.0, suggestions = 6, total_findings = 6 }
+
+[[delta]]
+input = "format-mdx"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { findings = 1, score = 97.5, suggestions = 1 } }, prose = { findings = 9, errors = 1, warnings = 5, per_100_words = 0.0 }, score = 22.5, suggestions = 3, total_findings = 9 }
+
+[[delta]]
+input = "format-html"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { findings = 1, score = 97.5, suggestions = 1 } }, prose = { findings = 9, errors = 2, warnings = 4, per_100_words = 0.0 }, score = 12.5, suggestions = 3, total_findings = 9 }
+
+[[delta]]
+input = "format-rst"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { findings = 1, score = 97.5, suggestions = 1 } }, prose = { findings = 9, errors = 1, warnings = 5, per_100_words = 0.0 }, score = 22.5, suggestions = 3, total_findings = 9 }
+
+[[delta]]
+input = "format-python-comments"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { findings = 1, score = 97.5, suggestions = 1 } }, prose = { findings = 8, errors = 1, warnings = 4, per_100_words = 0.0 }, score = 32.5, suggestions = 3, total_findings = 8 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { findings = 0, score = 100.0, suggestions = 0 } }, prose = { findings = 6, errors = 2, warnings = 3, per_100_words = 0.0 }, score = 27.5, suggestions = 1, total_findings = 6 }
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { prose-inflation = { findings = 1, per_100_words = 0.552, score = 98.6, suggestions = 1 } }, per_100_words = 2.762, prose = { findings = 5, errors = 0, warnings = 0, per_100_words = 2.762 }, score = 93.1, suggestions = 5, total_findings = 5 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "code-comments:javascript", summary = { categories = { orwell = { findings = 0, per_100_words = 0.0, score = 100.0, suggestions = 0 } }, findings = 6, per_100_words = 17.647, prose = { findings = 6, errors = 2, warnings = 3, per_100_words = 17.647 }, score = 27.5, suggestions = 1 } }
+
+[[delta]]
+input = "format-python-comments"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "code-comments:python", summary = { categories = { orwell = { findings = 1, per_100_words = 3.03, score = 97.5, suggestions = 1 } }, findings = 8, per_100_words = 24.242, prose = { findings = 8, errors = 1, warnings = 4, per_100_words = 24.242 }, score = 32.5, suggestions = 3 } }
+
+[[delta]]
+input = "format-html"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "prose:html", summary = { categories = { orwell = { findings = 1, per_100_words = 2.632, score = 97.5, suggestions = 1 } }, findings = 9, per_100_words = 23.684, prose = { findings = 9, errors = 2, warnings = 4, per_100_words = 23.684 }, score = 12.5, suggestions = 3 } }
+
+[[delta]]
+input = "format-mdx"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "prose:mdx", summary = { categories = { orwell = { findings = 1, per_100_words = 2.439, score = 97.5, suggestions = 1 } }, findings = 9, per_100_words = 21.951, prose = { findings = 9, errors = 1, warnings = 5, per_100_words = 21.951 }, score = 22.5, suggestions = 3 } }
+
+[[delta]]
+input = "format-rst"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+run = { group = "prose:rst", summary = { categories = { orwell = { findings = 1, per_100_words = 2.439, score = 97.5, suggestions = 1 } }, findings = 9, per_100_words = 21.951, prose = { findings = 9, errors = 1, warnings = 5, per_100_words = 21.951 }, score = 22.5, suggestions = 3 } }
+
 # --- derived by `golden.py derive`: rewritten on each run, review before commit
 
 [[delta]]
@@ -32718,7 +33748,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-python-comments"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32756,14 +33786,14 @@ document = { categories = { ai-residue = { clear = [
   "9 error(s), limit 0",
   "score 0.0, minimum 85.0",
 ] }, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 0.0 }, total_findings = 12, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ] }
 
 [[delta]]
 input = "format-javascript-comments"
 profile = "strict"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -32798,7 +33828,7 @@ document = { categories = { ai-residue = { clear = [
 ] }, prose-scope = { clear = [
   "budget",
 ] }, ste-descriptive = { budget = 1.0 }, ste-nouns = { budget = 0.5 }, ste-practices = { budget = 1.0, findings = 0, score = 100.0, suggestions = 0, warnings = 0 }, ste-procedural = { budget = 1.0 }, ste-punctuation = { budget = 1.0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 1.0 }, ste-verbs = { budget = 0.5 } }, prose = { findings = 8, errors = 8, warnings = 0, per_100_words = 0.0 }, suggestions = 0, total_findings = 8, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ], warnings = 0 }
 
 [[delta]]
@@ -34988,7 +36018,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-python-comments"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35026,14 +36056,14 @@ document = { categories = { ai-residue = { clear = [
   "9 error(s), limit 0",
   "score 0.0, minimum 70.0",
 ] }, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 0.0 }, suggestions = 0, total_findings = 12, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ], warnings = 3 }
 
 [[delta]]
 input = "format-javascript-comments"
 profile = "normal"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -35068,7 +36098,7 @@ document = { categories = { ai-residue = { clear = [
 ] }, prose-scope = { clear = [
   "budget",
 ] }, ste-descriptive = { budget = 1.5 }, ste-practices = { budget = 2.0, findings = 0, score = 100.0, suggestions = 0 }, ste-procedural = { budget = 2.0 }, ste-safety = { budget = 0.5 }, ste-sentences = { budget = 2.0 }, ste-verbs = { budget = 1.5 } }, prose = { findings = 8, errors = 8, warnings = 0, per_100_words = 0.0 }, suggestions = 0, total_findings = 8, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ] }
 
 [[delta]]
@@ -36865,7 +37895,7 @@ document = { categories = { ai-residue = { clear = [
 input = "format-python-comments"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36892,14 +37922,14 @@ document = { categories = { ai-residue = { clear = [
 ] }, ste-sentences = { clear = [
   "budget",
 ] } }, errors = 9, prose = { findings = 12, errors = 9, warnings = 3, per_100_words = 0.0 }, score = 0.0, suggestions = 0, total_findings = 12, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ], warnings = 3 }
 
 [[delta]]
 input = "format-javascript-comments"
 profile = "relaxed"
 kind = "document"
-reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move."
+reason = "Derived by `golden.py derive` from the candidate: the counts, scores, gates, unchecked notes and exit status that the rule and finding deltas above move, with the five diagram signal rules that ship on since the owner rule review 2026-12-25 (slopvac-sc49.21), lead ruling 2026-12-25 19:25Z (golden policy deltas)."
 approved_by = "lead"
 document = { categories = { ai-residue = { clear = [
   "budget",
@@ -36926,7 +37956,7 @@ document = { categories = { ai-residue = { clear = [
 ] }, ste-sentences = { clear = [
   "budget",
 ] } }, errors = 8, prose = { findings = 8, errors = 8, warnings = 0, per_100_words = 0.0 }, score = 0.0, suggestions = 0, unchecked = [
-  "9 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
+  "14 active rule(s) do not run on code comments, which only the tokens, pattern, substitution and capitalization rules read: core:ai-tells-content-shape.adjective-per-noun-spray, core:ai-tells-formatting.bold-spray, core:ai-tells-formatting.em-dash-density, core:ai-tells-formatting.heading-hierarchy, core:ai-tells-formatting.inline-header-list, core:diagram.label-run-on, core:diagram.label-title-plus-gloss, core:diagram.meta-reference, core:diagram.note-long, core:diagram.prose-restates-labels, core:prose-craft.sentence-length, core:prose-discipline.run-on, core:prose-format.prose-block, core:terms.casing",
 ], warnings = 0 }
 
 [[delta]]
@@ -38184,3 +39214,671 @@ reason = "Departure from 2.x by lead ruling 2026-12-24 (owner, dogfood thread): 
 approved_by = "maintainer 2026-12-24"
 modes = ["parity", "preserve", "policy"]
 set = { message = "negative guarantee: Later chat assent never starts -- the clause states an action the component never takes, which reads as generated prose; say what it does, fold the limit into a condition, or name what enforces it if that is not already clear" }
+
+# --- rule decisions bundle (PR #1763): policy document and run values after the finding deltas
+# above, appended after the derived block so its older values do not win.
+
+# Policy document and run values.
+
+[[delta]]
+input = "rule-examples-ai-tells-register"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { ai_register = { strong = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.488 }, weak = { findings = 13, errors = 8, warnings = 5, per_100_words = 6.341 } }, categories = { ai-tells-register = { errors = 9, findings = 13, gating_per_100_words = 5.366, per_100_words = 6.341, score = 46.3 } }, errors = 9, gate = { passed = false, reasons = [
+  "9 error(s), limit 0",
+  "5.85 severity-weighted findings per 100 words, budget 1.5",
+  "score 2.3, minimum 85.0",
+] }, per_100_words = 7.317, score = 2.3, total_findings = 15 }
+
+[[delta]]
+input = "rule-examples-orwell"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 2, findings = 4, gating_per_100_words = 3.448, per_100_words = 4.598, score = 65.5 } }, errors = 7, gate = { passed = false, reasons = [
+  "7 error(s), limit 0",
+  "10.34 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+] }, per_100_words = 12.644, prose = { findings = 11, errors = 7, warnings = 4, per_100_words = 12.644 }, total_findings = 11 }
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 9, findings = 9, gating_per_100_words = 3.346, per_100_words = 3.346, score = 66.5 } }, errors = 15, gate = { passed = false, reasons = [
+  "15 error(s), limit 0",
+  "8.36 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "prose-discipline at 3.90 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 11.152, prose = { findings = 30, errors = 15, warnings = 15, per_100_words = 11.152 }, total_findings = 30 }
+
+[[delta]]
+input = "rule-examples-prose-inflation"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, gating_per_100_words = 0.592, per_100_words = 0.592, score = 94.1 } }, errors = 17, gate = { passed = false, reasons = [
+  "17 error(s), limit 0",
+  "12.43 severity-weighted findings per 100 words, budget 1.5",
+  "score 0.0, minimum 85.0",
+  "prose-discipline at 0.89 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 14.793, prose = { findings = 25, errors = 17, warnings = 8, per_100_words = 14.793 }, total_findings = 25 }
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 3, findings = 3, gating_per_100_words = 1.205, per_100_words = 1.205, score = 88.0 } }, errors = 6, gate = { passed = false, reasons = [
+  "6 error(s), limit 0",
+  "3.21 severity-weighted findings per 100 words, budget 1.5",
+  "score 43.4, minimum 85.0",
+  "prose-discipline at 1.21 severity-weighted findings per 100 words, budget 0.4",
+] }, per_100_words = 4.016, prose = { findings = 10, errors = 6, warnings = 4, per_100_words = 4.016 }, score = 43.4, total_findings = 10 }
+
+[[delta]]
+input = "format-mdx"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "format-html"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "format-rst"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.552, per_100_words = 0.552, score = 94.5 } }, errors = 6, gate = { passed = false, reasons = [
+  "6 error(s), limit 0",
+  "4 Unicode dash(es), limit 0",
+  "5.25 severity-weighted findings per 100 words, budget 1.5",
+  "score 11.7, minimum 85.0",
+] }, per_100_words = 7.182, prose = { findings = 9, errors = 6, warnings = 3, per_100_words = 4.972 }, score = 11.7, total_findings = 13 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "code-comments:javascript", summary = { categories = { orwell = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 6, findings = 6, per_100_words = 17.647, prose = { findings = 6, errors = 6, warnings = 0, per_100_words = 17.647 } } }
+
+[[delta]]
+input = "format-python-comments"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "code-comments:python", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 3.03, score = 80.0 } }, errors = 7, findings = 10, per_100_words = 30.303, prose = { findings = 10, errors = 7, warnings = 3, per_100_words = 30.303 } } }
+
+[[delta]]
+input = "format-html"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:html", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.632, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 28.947, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 28.947 } } }
+
+[[delta]]
+input = "rule-examples-ai-residue"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 13, errors = 5, warnings = 8, per_100_words = 0.084 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-register = { errors = 9, findings = 13, per_100_words = 0.084, score = 98.9 }, orwell = { errors = 3, findings = 9, per_100_words = 0.058, score = 99.0 }, prose-inflation = { errors = 41, findings = 52, per_100_words = 0.335, score = 94.9 } }, errors = 148, findings = 479, per_100_words = 3.09, prose = { findings = 334, errors = 122, warnings = 212, per_100_words = 2.155 }, score = 69.4 } }
+
+[[delta]]
+input = "format-mdx"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:mdx", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 26.829, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 26.829 } } }
+
+[[delta]]
+input = "format-rst"
+profile = "strict"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:rst", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 26.829, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 26.829 } } }
+
+[[delta]]
+input = "rule-examples-ai-tells-register"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { ai_register = { strong = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.488 }, weak = { findings = 13, errors = 8, warnings = 5, per_100_words = 6.341 } }, categories = { ai-tells-register = { errors = 9, findings = 13, gating_per_100_words = 5.366, per_100_words = 6.341, score = 46.3 } }, errors = 9, gate = { passed = false, reasons = [
+  "9 error(s), limit 0",
+  "5.85 severity-weighted findings per 100 words, budget 3.0",
+  "score 47.8, minimum 70.0",
+] }, per_100_words = 7.317, score = 47.8, total_findings = 15 }
+
+[[delta]]
+input = "rule-examples-orwell"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 2, findings = 4, gating_per_100_words = 3.448, per_100_words = 4.598, score = 65.5 } }, errors = 7, gate = { passed = false, reasons = [
+  "7 error(s), limit 0",
+  "10.34 severity-weighted findings per 100 words, budget 3.0",
+  "score 12.9, minimum 70.0",
+] }, per_100_words = 12.644, prose = { findings = 11, errors = 7, warnings = 4, per_100_words = 12.644 }, score = 12.9, total_findings = 11 }
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 9, findings = 9, gating_per_100_words = 3.346, per_100_words = 3.346, score = 66.5 } }, errors = 15, gate = { passed = false, reasons = [
+  "15 error(s), limit 0",
+  "8.36 severity-weighted findings per 100 words, budget 3.0",
+  "score 28.3, minimum 70.0",
+  "prose-discipline at 3.90 severity-weighted findings per 100 words, budget 0.8",
+] }, per_100_words = 11.152, prose = { findings = 30, errors = 15, warnings = 15, per_100_words = 11.152 }, score = 28.3, total_findings = 30 }
+
+[[delta]]
+input = "rule-examples-prose-inflation"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, gating_per_100_words = 0.592, per_100_words = 0.592, score = 94.1 } }, errors = 17, gate = { passed = false, reasons = [
+  "17 error(s), limit 0",
+  "12.43 severity-weighted findings per 100 words, budget 3.0",
+  "score 0.0, minimum 70.0",
+  "prose-discipline at 0.89 severity-weighted findings per 100 words, budget 0.8",
+] }, per_100_words = 14.793, prose = { findings = 25, errors = 17, warnings = 8, per_100_words = 14.793 }, total_findings = 25 }
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 3, findings = 3, gating_per_100_words = 1.205, per_100_words = 1.205, score = 88.0 } }, errors = 6, gate = { passed = false, reasons = [
+  "6 error(s), limit 0",
+  "3.21 severity-weighted findings per 100 words, budget 3.0",
+  "score 68.3, minimum 70.0",
+  "prose-discipline at 1.21 severity-weighted findings per 100 words, budget 0.8",
+] }, per_100_words = 4.016, prose = { findings = 10, errors = 6, warnings = 4, per_100_words = 4.016 }, score = 68.3, total_findings = 10 }
+
+[[delta]]
+input = "format-mdx"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "format-html"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "format-rst"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, gate = { passed = false, reasons = [
+  "8 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.552, per_100_words = 0.552, score = 94.5 } }, errors = 6, gate = { passed = false, reasons = [
+  "6 error(s), limit 0",
+  "4 Unicode dash(es), limit 0",
+  "5.25 severity-weighted findings per 100 words, budget 3.0",
+  "score 52.5, minimum 70.0",
+] }, per_100_words = 7.182, prose = { findings = 9, errors = 6, warnings = 3, per_100_words = 4.972 }, score = 52.5, total_findings = 13 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "code-comments:javascript", summary = { categories = { orwell = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 6, findings = 6, per_100_words = 17.647, prose = { findings = 6, errors = 6, warnings = 0, per_100_words = 17.647 } } }
+
+[[delta]]
+input = "format-python-comments"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "code-comments:python", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 3.03, score = 80.0 } }, errors = 7, findings = 10, per_100_words = 30.303, prose = { findings = 10, errors = 7, warnings = 3, per_100_words = 30.303 } } }
+
+[[delta]]
+input = "format-html"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:html", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.632, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 28.947, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 28.947 } } }
+
+[[delta]]
+input = "rule-examples-ai-residue"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 13, errors = 5, warnings = 8, per_100_words = 0.084 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-register = { errors = 9, findings = 13, per_100_words = 0.084, score = 98.9 }, orwell = { errors = 3, findings = 9, per_100_words = 0.058, score = 99.0 }, prose-inflation = { errors = 41, findings = 52, per_100_words = 0.335, score = 94.9 } }, errors = 148, findings = 479, per_100_words = 3.09, prose = { findings = 334, errors = 122, warnings = 212, per_100_words = 2.155 }, score = 81.8 } }
+
+[[delta]]
+input = "format-mdx"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:mdx", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 26.829, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 26.829 } } }
+
+[[delta]]
+input = "format-rst"
+profile = "normal"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:rst", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 26.829, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 26.829 } } }
+
+[[delta]]
+input = "rule-examples-ai-tells-register"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { ai_register = { strong = { findings = 1, errors = 1, warnings = 0, per_100_words = 0.488 }, weak = { findings = 13, errors = 8, warnings = 5, per_100_words = 6.341 } }, categories = { ai-tells-register = { errors = 9, findings = 13, gating_per_100_words = 5.366, per_100_words = 6.341, score = 46.3 } }, errors = 9, per_100_words = 7.317, score = 78.0, total_findings = 15 }
+
+[[delta]]
+input = "rule-examples-orwell"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 2, findings = 4, gating_per_100_words = 3.448, per_100_words = 4.598, score = 65.5 } }, errors = 7, gate = { passed = false, reasons = [
+  "10.34 severity-weighted findings per 100 words, budget 8.0",
+] }, per_100_words = 12.644, prose = { findings = 11, errors = 7, warnings = 4, per_100_words = 12.644 }, score = 63.2, total_findings = 11 }
+
+[[delta]]
+input = "rule-examples-prose-discipline"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 9, findings = 9, gating_per_100_words = 3.346, per_100_words = 3.346, score = 66.5 } }, errors = 15, gate = { passed = false, reasons = [
+  "8.36 severity-weighted findings per 100 words, budget 8.0",
+  "prose-discipline at 3.90 severity-weighted findings per 100 words, budget 2.0",
+] }, per_100_words = 11.152, prose = { findings = 30, errors = 15, warnings = 15, per_100_words = 11.152 }, score = 68.9, total_findings = 30 }
+
+[[delta]]
+input = "rule-examples-prose-inflation"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, gating_per_100_words = 0.592, per_100_words = 0.592, score = 94.1 } }, errors = 17, gate = { passed = false, reasons = [
+  "12.43 severity-weighted findings per 100 words, budget 8.0",
+] }, per_100_words = 14.793, prose = { findings = 25, errors = 17, warnings = 8, per_100_words = 14.793 }, score = 57.1, total_findings = 25 }
+
+[[delta]]
+input = "rule-examples-ste-verbs"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 3, findings = 3, gating_per_100_words = 1.205, per_100_words = 1.205, score = 88.0 } }, errors = 6, per_100_words = 4.016, prose = { findings = 10, errors = 6, warnings = 4, per_100_words = 4.016 }, score = 88.0, total_findings = 10 }
+
+[[delta]]
+input = "format-mdx"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "format-html"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "format-rst"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 8, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 0.0 }, total_findings = 11 }
+
+[[delta]]
+input = "corpus-adrs.thomvaill-log4brains.docs-adr-20200924-use-markdown-architectural-dec.e3c70f"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.552, per_100_words = 0.552, score = 94.5 } }, errors = 6, per_100_words = 7.182, prose = { findings = 9, errors = 6, warnings = 3, per_100_words = 4.972 }, score = 80.3, total_findings = 13 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "code-comments:javascript", summary = { categories = { orwell = { errors = 0, findings = 0, per_100_words = 0.0, score = 100.0 } }, errors = 6, findings = 6, per_100_words = 17.647, prose = { findings = 6, errors = 6, warnings = 0, per_100_words = 17.647 } } }
+
+[[delta]]
+input = "format-python-comments"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "code-comments:python", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 3.03, score = 80.0 } }, errors = 7, findings = 10, per_100_words = 30.303, prose = { findings = 10, errors = 7, warnings = 3, per_100_words = 30.303 } } }
+
+[[delta]]
+input = "format-html"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:html", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.632, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 28.947, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 28.947 } } }
+
+[[delta]]
+input = "rule-examples-ai-residue"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:markdown", summary = { ai_register = { strong = { findings = 13, errors = 5, warnings = 8, per_100_words = 0.084 }, weak = { findings = 132, errors = 21, warnings = 111, per_100_words = 0.852 } }, categories = { ai-tells-register = { errors = 9, findings = 13, per_100_words = 0.084, score = 98.9 }, orwell = { errors = 3, findings = 9, per_100_words = 0.058, score = 99.0 }, prose-inflation = { errors = 41, findings = 52, per_100_words = 0.335, score = 94.9 } }, errors = 148, findings = 479, per_100_words = 3.09, prose = { findings = 334, errors = 122, warnings = 212, per_100_words = 2.155 }, score = 92.4 } }
+
+[[delta]]
+input = "format-mdx"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:mdx", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 26.829, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 26.829 } } }
+
+[[delta]]
+input = "format-rst"
+profile = "relaxed"
+kind = "document"
+reason = "Run summary that the finding and rule deltas above move (rule 78's added findings, the retired rules 31 and 125, the dropped `earns its keep` token), from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+run = { group = "prose:rst", summary = { categories = { orwell = { errors = 1, findings = 1, per_100_words = 2.439, score = 80.0 } }, errors = 8, findings = 11, per_100_words = 26.829, prose = { findings = 11, errors = 8, warnings = 3, per_100_words = 26.829 } } }
+
+# PR #1763: document values of the comment and residue documents that the first pass above skipped.
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the retired rule 125's rule delta moves in this code-comment document, from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["parity", "preserve"]
+document = { categories = { orwell = { errors = 0, findings = 0, score = 100.0 } }, errors = 6, gate = { passed = false, reasons = [
+  "6 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 8, errors = 6, warnings = 1, per_100_words = 0.0 }, total_findings = 8 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the retired rule 125's rule delta moves in this code-comment document, from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 0, findings = 0, score = 100.0 } }, errors = 6, gate = { passed = false, reasons = [
+  "6 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 6, errors = 6, warnings = 0, per_100_words = 0.0 }, total_findings = 6 }
+
+[[delta]]
+input = "format-python-comments"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that the retired rule 125's rule delta moves in this code-comment document, from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 7, gate = { passed = false, reasons = [
+  "7 error(s), limit 0",
+  "score 0.0, minimum 85.0",
+] }, prose = { findings = 10, errors = 7, warnings = 3, per_100_words = 0.0 }, total_findings = 10 }
+
+[[delta]]
+input = "rule-examples-ai-tells-structure"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that rule 78's finding deltas and the retired rules 31 and 125 move in this residue document, from the 3.0 binary; its findings stay residue (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 } }, errors = 12, gate = { passed = false, reasons = [
+  "12 error(s), limit 0",
+  "4.16 severity-weighted findings per 100 words, budget 1.5",
+  "score 28.7, minimum 85.0",
+] }, per_100_words = 6.846, prose = { findings = 5, errors = 2, warnings = 3, per_100_words = 0.611 }, score = 28.7, total_findings = 56 }
+
+[[delta]]
+input = "stacklok-before"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that rule 78's finding deltas and the retired rules 31 and 125 move in this residue document, from the 3.0 binary; its findings stay residue (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7 } }, errors = 4, gate = { passed = false, reasons = [
+  "4 error(s), limit 0",
+] }, per_100_words = 0.469, prose = { findings = 11, errors = 4, warnings = 7, per_100_words = 0.304 }, score = 94.2, total_findings = 17 }
+
+[[delta]]
+input = "stacklok-after"
+profile = "strict"
+kind = "document"
+reason = "Counts, scores and gate that rule 78's finding deltas and the retired rules 31 and 125 move in this residue document, from the 3.0 binary; its findings stay residue (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7 } }, errors = 4, gate = { passed = false, reasons = [
+  "4 error(s), limit 0",
+] }, per_100_words = 0.285, prose = { findings = 6, errors = 4, warnings = 2, per_100_words = 0.171 }, score = 96.0, total_findings = 10 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the retired rule 125's rule delta moves in this code-comment document, from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 0, findings = 0, score = 100.0 } }, errors = 6, gate = { passed = false, reasons = [
+  "6 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 6, errors = 6, warnings = 0, per_100_words = 0.0 }, total_findings = 6 }
+
+[[delta]]
+input = "format-python-comments"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that the retired rule 125's rule delta moves in this code-comment document, from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 7, gate = { passed = false, reasons = [
+  "7 error(s), limit 0",
+  "score 0.0, minimum 70.0",
+] }, prose = { findings = 10, errors = 7, warnings = 3, per_100_words = 0.0 }, total_findings = 10 }
+
+[[delta]]
+input = "rule-examples-ai-tells-structure"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that rule 78's finding deltas and the retired rules 31 and 125 move in this residue document, from the 3.0 binary; its findings stay residue (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 } }, errors = 12, gate = { passed = false, reasons = [
+  "12 error(s), limit 0",
+  "4.16 severity-weighted findings per 100 words, budget 3.0",
+  "score 61.0, minimum 70.0",
+] }, per_100_words = 6.846, prose = { findings = 5, errors = 2, warnings = 3, per_100_words = 0.611 }, score = 61.0, total_findings = 56 }
+
+[[delta]]
+input = "stacklok-before"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that rule 78's finding deltas and the retired rules 31 and 125 move in this residue document, from the 3.0 binary; its findings stay residue (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7 } }, errors = 4, gate = { passed = false, reasons = [
+  "4 error(s), limit 0",
+] }, per_100_words = 0.469, prose = { findings = 11, errors = 4, warnings = 7, per_100_words = 0.304 }, score = 97.1, total_findings = 17 }
+
+[[delta]]
+input = "stacklok-after"
+profile = "normal"
+kind = "document"
+reason = "Counts, scores and gate that rule 78's finding deltas and the retired rules 31 and 125 move in this residue document, from the 3.0 binary; its findings stay residue (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7 } }, errors = 4, gate = { passed = false, reasons = [
+  "4 error(s), limit 0",
+] }, per_100_words = 0.285, prose = { findings = 6, errors = 4, warnings = 2, per_100_words = 0.171 }, score = 98.0, total_findings = 10 }
+
+[[delta]]
+input = "format-javascript-comments"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the retired rule 125's rule delta moves in this code-comment document, from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 0, findings = 0, score = 100.0 } }, errors = 6, prose = { findings = 6, errors = 6, warnings = 0, per_100_words = 0.0 }, total_findings = 6 }
+
+[[delta]]
+input = "format-python-comments"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that the retired rule 125's rule delta moves in this code-comment document, from the 3.0 binary (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 1, findings = 1, score = 80.0 } }, errors = 7, prose = { findings = 10, errors = 7, warnings = 3, per_100_words = 0.0 }, total_findings = 10 }
+
+[[delta]]
+input = "rule-examples-ai-tells-structure"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that rule 78's finding deltas and the retired rules 31 and 125 move in this residue document, from the 3.0 binary; its findings stay residue (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { orwell = { errors = 0, findings = 0, gating_per_100_words = -0.0, per_100_words = 0.0, score = 100.0 } }, errors = 12, per_100_words = 6.846, prose = { findings = 5, errors = 2, warnings = 3, per_100_words = 0.611 }, score = 84.4, total_findings = 56 }
+
+[[delta]]
+input = "stacklok-before"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that rule 78's finding deltas and the retired rules 31 and 125 move in this residue document, from the 3.0 binary; its findings stay residue (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7 } }, errors = 4, per_100_words = 0.469, prose = { findings = 11, errors = 4, warnings = 7, per_100_words = 0.304 }, score = 98.9, total_findings = 17 }
+
+[[delta]]
+input = "stacklok-after"
+profile = "relaxed"
+kind = "document"
+reason = "Counts, scores and gate that rule 78's finding deltas and the retired rules 31 and 125 move in this residue document, from the 3.0 binary; its findings stay residue (lead ruling 2026-12-25 19:25Z (golden policy deltas))."
+approved_by = "lead"
+modes = ["policy"]
+document = { categories = { prose-inflation = { errors = 1, findings = 1, gating_per_100_words = 0.028, per_100_words = 0.028, score = 99.7 } }, errors = 4, per_100_words = 0.285, prose = { findings = 6, errors = 4, warnings = 2, per_100_words = 0.171 }, score = 99.3, total_findings = 10 }

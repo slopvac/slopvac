@@ -321,7 +321,7 @@
       "citation": {
         "source": "Orwell 1946",
         "orwell_ref": "empty-evaluative-word",
-        "note": "Paired with orwell.unsupported-evaluative, which owns the token list. This half exists because the token list is perishable and incomplete: a passage can carry the marketing register with no listed word in it, and that is the commoner failure in generated prose."
+        "note": "Paired with prose-inflation.slop-lexicon, which owns the token list. This half exists because the token list is perishable and incomplete: a passage can carry the marketing register with no listed word in it, and that is the commoner failure in generated prose."
       }
     },
     {
@@ -419,7 +419,7 @@
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "prose-inflation",
-        "note": "Distinct from orwell.unsupported-evaluative by test rather than by taste: that rule asks whether evidence is present, this one asks whether the word belongs to advertising at all. `bulletproof` fails even with a benchmark beside it."
+        "note": "Distinct from prose-inflation.slop-lexicon by test rather than by taste: that rule asks whether evidence is present, this one asks whether the word belongs to advertising at all. `bulletproof` fails even with a benchmark beside it."
       }
     },
     {

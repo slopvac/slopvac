@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -208,6 +208,20 @@ expression: project(&doc)
       "span": null
     },
     {
+      "column": 25,
+      "end_column": 40,
+      "end_line": 500,
+      "fix": null,
+      "line": 500,
+      "matched_text": "take precedence",
+      "rule_id": "core:prose-inflation.nominalized-verb",
+      "severity": "suggestion",
+      "span": {
+        "end": 24353,
+        "start": 24338
+      }
+    },
+    {
       "column": 1,
       "end_column": null,
       "end_line": null,
@@ -235,10 +249,10 @@ expression: project(&doc)
     "reason_count": 0
   },
   "paragraphs": 68,
-  "score": 98.7,
+  "score": 98.6,
   "sentences": 312,
-  "suggestions": 19,
-  "total_findings": 19,
+  "suggestions": 20,
+  "total_findings": 20,
   "warnings": 0,
   "words": 3621
 }

@@ -268,8 +268,8 @@ FIX_OVERRIDES = {
         "Replace the word with the listed one. When the swap reads badly, rewrite the sentence around it.",
     ),
     "ste-words.obligation-word-substitution": (
-        "Replace with \"must\" where the requirement is real. Where it is genuinely optional, say so plainly (\"optional\", \"you can\") rather than hedging the obligation word. In a document using RFC 2119 keywords, write them in capitals.",
-        "Write \"must\" where the requirement is real, and \"optional\" or \"you can\" where it isn't. In a document that uses RFC 2119 keywords, write them in capitals.",
+        'Replace with "must" where the requirement is real. Where it is genuinely optional, say so plainly ("optional", "you can") rather than hedging the obligation word. In a document using RFC 2119 keywords, write them in capitals.',
+        'Write "must" where the requirement is real, and "optional" or "you can" where it isn\'t. In a document that uses RFC 2119 keywords, write them in capitals.',
     ),
     "ste-words.word-used-in-wrong-part-of-speech": (
         "Rewrite so the word carries its permitted part of speech, or choose a different word.",
@@ -357,7 +357,7 @@ FIX_OVERRIDES = {
     ),
     "ste-punctuation.hyphen-missing-in-compound-modifier": (
         "Join the two modifier words with a hyphen.",
-        "Join the two words with a hyphen when they come before the noun. After the noun, leave the hyphen out (\"the traffic is read only\").",
+        'Join the two words with a hyphen when they come before the noun. After the noun, leave the hyphen out ("the traffic is read only").',
     ),
     "ste-punctuation.hyphen-group-too-long": (
         "Break the group with a preposition, or register it as a domain term.",
@@ -388,7 +388,7 @@ FIX_OVERRIDES = {
         "Add the word or phrase that names the relation, such as because, then, so or but.",
     ),
     "ste-sentences.missing-article-or-determiner": (
-        "Add \"the\", \"a\", \"an\", \"this\", or \"these\" before the noun.",
+        'Add "the", "a", "an", "this", or "these" before the noun.',
         "Add the article or demonstrative that says which one you mean.",
     ),
     "ste-practices.word-swap-insufficient": (
@@ -400,8 +400,8 @@ FIX_OVERRIDES = {
         "Replace the word with one whose recorded sense is the one you mean.",
     ),
     "ste-practices.ambiguous-preposition-with": (
-        "Rewrite so the sense of \"with\" is explicit, or state the condition first.",
-        "Make the sense explicit: state a condition first, name the tool with \"use\", or say what includes what.",
+        'Rewrite so the sense of "with" is explicit, or state the condition first.',
+        'Make the sense explicit: state a condition first, name the tool with "use", or say what includes what.',
     ),
     "ste-practices.unclear-demonstrative-this": (
         "Replace the demonstrative with the noun phrase it refers to.",
@@ -409,15 +409,15 @@ FIX_OVERRIDES = {
     ),
     "ste-practices.latin-abbreviation": (
         "Replace the abbreviation with the English words, or delete the trailing list.",
-        "Replace the abbreviation with English words. A trailing \"etc.\" means the rest of the list doesn't matter, so delete it or finish the list.",
+        'Replace the abbreviation with English words. A trailing "etc." means the rest of the list doesn\'t matter, so delete it or finish the list.',
     ),
     "ste-practices.gendered-or-exclusionary-language": (
         "Replace the term with the inclusive alternative, unless it is an identifier.",
         "Replace the term with the inclusive one. An identifier, such as a branch name or an API field, stays as written.",
     ),
     "ste-practices.possessive-form-unclear": (
-        "Rewrite with \"of the\", or split the sentence.",
-        "Rewrite with \"of the\" or \"for each\", or split the sentence so each possessive stands alone.",
+        'Rewrite with "of the", or split the sentence.',
+        'Rewrite with "of the" or "for each", or split the sentence so each possessive stands alone.',
     ),
     "ste-procedural.sentence-too-long-procedural": (
         "Split the instruction into separate numbered steps.",
@@ -476,8 +476,8 @@ FIX_OVERRIDES = {
         "Delete the word, or replace it with the number, benchmark or feature list that backs it.",
     ),
     "prose-inflation.business-jargon": (
-        "Use the plain verb -- \"double down\" is \"commit\", \"circle back\" is \"return to\".",
-        "Use the plain verb: \"double down\" is \"commit\", and \"circle back\" is \"return to\".",
+        'Use the plain verb -- "double down" is "commit", "circle back" is "return to".',
+        'Use the plain verb: "double down" is "commit", and "circle back" is "return to".',
     ),
     "prose-inflation.additive-hedge": (
         "Keep the half that carries the claim; delete the negation.",
@@ -508,8 +508,8 @@ FIX_OVERRIDES = {
         "Name the loop or the barrier and what makes it hold.",
     ),
     "prose-promotion.promotional-verbs": (
-        "Use the plain verb: \"showcase\" is \"show\", \"harness\" is \"use\", \"embark on\" is \"start\", \"foster\" is \"encourage\" or \"cause\".",
-        "Use the plain verb: \"showcase\" is \"show\", \"embark on\" is \"start\", \"foster\" is \"encourage\" or \"cause\", and \"spearhead\" is \"lead\".",
+        'Use the plain verb: "showcase" is "show", "harness" is "use", "embark on" is "start", "foster" is "encourage" or "cause".',
+        'Use the plain verb: "showcase" is "show", "embark on" is "start", "foster" is "encourage" or "cause", and "spearhead" is "lead".',
     ),
     "ai-tells-structure.contrastive-inversion-remainder": (
         None,
@@ -636,7 +636,7 @@ FIX_OVERRIDES = {
         "Name the section with a noun phrase for its topic, or scope the claim and state it as a sentence.",
     ),
     "prose-format.no-unicode-dash": (
-        "Replace with `--`, a comma, a colon, or two sentences. For a range, write \"to\".",
+        'Replace with `--`, a comma, a colon, or two sentences. For a range, write "to".',
         "Pick the punctuation the sentence needs: `--` in this house style, a comma, a colon, a full stop, or `to` for a range.",
     ),
     "prose-format.emoji-heading": (
@@ -652,7 +652,7 @@ FIX_OVERRIDES = {
         "Use the settled replacement. An identifier such as a branch name or an API field stays as written.",
     ),
     "prose-agency.false-agency": (
-        "Name the human, or use \"you\" and put the reader in the seat.",
+        'Name the human, or use "you" and put the reader in the seat.',
         "Name the person or team who acted, or address the reader as `you` when the reader acts.",
     ),
     "prose-agency.anthropomorphism": (
@@ -732,8 +732,8 @@ FIX_OVERRIDES = {
         "Delete the emoji and use a plain list marker.",
     ),
     "prose-craft.ambiguity": (
-        "State the reading you meant -- \"a and b\", \"a or b\", or \"a, b, or both\".",
-        "State the reading you meant: \"a and b\", \"a or b\", or \"a, b, or both\".",
+        'State the reading you meant -- "a and b", "a or b", or "a, b, or both".',
+        'State the reading you meant: "a and b", "a or b", or "a, b, or both".',
     ),
     "prose-craft.articles": (
         "Use the article the initialism's spoken form takes.",
@@ -772,7 +772,7 @@ FIX_OVERRIDES = {
         "Invert the sentence to state the requirement. A spec may state a constraint negatively on purpose.",
     ),
     "prose-craft.ordinals": (
-        "Use \"first\", or drop the ordinal and let the list marker carry it.",
+        'Use "first", or drop the ordinal and let the list marker carry it.',
         "Use `first`, or drop the ordinal and let a numbered list carry the order.",
     ),
     "prose-craft.sentence-length": (
@@ -784,7 +784,7 @@ FIX_OVERRIDES = {
         "Use exactly one space after the period.",
     ),
     "prose-craft.versions": (
-        "Use \"and later\" or \"and earlier\".",
+        'Use "and later" or "and earlier".',
         "Use `and later` or `and earlier`.",
     ),
     "prose-craft.wordiness": (
@@ -820,15 +820,15 @@ FIX_OVERRIDES = {
         "Replace the metaphor with the observation and the judgment it supports.",
     ),
     "ai-tells-register.false-agency-remainder": (
-        "Name the human. Where no specific person fits, use \"you\" and put the reader in the seat.",
+        'Name the human. Where no specific person fits, use "you" and put the reader in the seat.',
         "Name the human. Where no specific person fits, use `you` and put the reader in the seat. A component that acts, such as a parser, stays.",
     ),
     "ai-tells-register.disclaimed-claim-core": (
-        "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+        'Name the check and its result, such as "This branch does not test X", or delete the sentence.',
         "Name the check and its result, such as `This branch does not test X`, or delete the sentence.",
     ),
     "ai-tells-register.disclaimed-claim-remainder": (
-        "Name the check and its result, such as \"This branch does not test X\", or delete the sentence.",
+        'Name the check and its result, such as "This branch does not test X", or delete the sentence.',
         "Name the check and its result, such as `This branch does not test X`, or delete the sentence. A component contract stays.",
     ),
     "prose-discipline.phrasal-verb": (
@@ -965,6 +965,20 @@ CITATION_NOTE_OVERRIDES = {
         "The specification states its own category example lists are not exhaustive, so absence from a list proves nothing. Membership is therefore a judgement, and the category set itself is project configuration (see domain-categories.md).",
         "The specification states its own category example lists are not exhaustive, so absence from a list proves nothing. Membership is therefore a judgement, and the category set itself is project configuration.",
     ),
+    # The rules merged by the owner's rule review (2026-12-25, slopvac-sc49.19): a note that
+    # named a merged rule names the rule that holds its check now.
+    "prose-discipline.marketing-register": (
+        "Paired with orwell.unsupported-evaluative, which owns the token list. This half exists because the token list is perishable and incomplete: a passage can carry the marketing register with no listed word in it, and that is the commoner failure in generated prose.",
+        "Paired with prose-inflation.slop-lexicon, which owns the token list. This half exists because the token list is perishable and incomplete: a passage can carry the marketing register with no listed word in it, and that is the commoner failure in generated prose.",
+    ),
+    "prose-discipline.marketing-lexicon": (
+        "Distinct from orwell.unsupported-evaluative by test rather than by taste: that rule asks whether evidence is present, this one asks whether the word belongs to advertising at all. `bulletproof` fails even with a benchmark beside it.",
+        "Distinct from prose-inflation.slop-lexicon by test rather than by taste: that rule asks whether evidence is present, this one asks whether the word belongs to advertising at all. `bulletproof` fails even with a benchmark beside it.",
+    ),
+    "ai-tells-register.false-agency-remainder": (
+        'Judgement remainder of prose-agency.false-agency, which mechanises the seven named subject-verb bands. This rule carries the open case, because the catalog\'s own definition -- "an abstraction promoted to actor" -- is productive: any abstract noun can occupy the subject slot, so no closed list finishes the job. The catalog distinguishes it from the two entries around it: those grant a component desert ("earns its keep", ai-tells-register.anthropomorphised-justification-core) or self-causation ("falls out naturally", ai-tells-register.organic-consequence-core). An artifact that disclaims a claim ("this change makes no claim about...") is ai-tells-register.disclaimed-claim-core, not this rule.',
+        'Judgement remainder of prose-agency.false-agency, which mechanises the seven named subject-verb bands. This rule carries the open case, because the catalog\'s own definition -- "an abstraction promoted to actor" -- is productive: any abstract noun can occupy the subject slot, so no closed list finishes the job. The catalog distinguishes it from the two entries around it: those grant a component desert ("pulls its weight", ai-tells-register.anthropomorphised-justification-core) or self-causation ("falls out naturally", ai-tells-register.organic-consequence-core). An artifact that disclaims a claim ("this change makes no claim about...") is ai-tells-register.disclaimed-claim-core, not this rule.',
+    ),
 }
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 
@@ -1075,7 +1089,16 @@ def _sha256(text: str) -> str:
 
 # The rule keys an override may set whole. `match` and `citation` have their own entries.
 OVERRIDE_RULE_FIELDS = frozenset(
-    {"contexts", "exceptions", "allowlist", "examples", "message", "what", "why", "exclude_blocks"}
+    {
+        "contexts",
+        "exceptions",
+        "allowlist",
+        "examples",
+        "message",
+        "what",
+        "why",
+        "exclude_blocks",
+    }
 )
 # The 3.x-only rule keys that the 2.x YAML never has: an override adds them, guarded by the
 # hash of an absent value.

@@ -1,5 +1,5 @@
 ---
-source: crates/slopvac-engine/tests/golden.rs
+source: crates/slopvac-engine/tests/it/golden.rs
 expression: project(&doc)
 ---
 {
@@ -1616,7 +1616,7 @@ expression: project(&doc)
       "fix": null,
       "line": 500,
       "matched_text": "take precedence",
-      "rule_id": "core:ste-verbs.nominalized-action",
+      "rule_id": "core:prose-inflation.nominalized-verb",
       "severity": "error",
       "span": {
         "end": 24353,

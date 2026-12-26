@@ -301,12 +301,12 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 240,
         "configured": {
           "error": 0,
           "warning": 1,
           "suggestion": 0,
-          "off": 39
+          "off": 38
         }
       },
       "configured_rules": [
@@ -511,13 +511,6 @@ exit: Some(2)
         },
         {
           "id": "core:ste-verbs.complex-tense",
-          "level": "off",
-          "source": {
-            "layer": "core"
-          }
-        },
-        {
-          "id": "core:ste-verbs.nominalized-action",
           "level": "off",
           "source": {
             "layer": "core"
@@ -908,12 +901,12 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 240,
         "configured": {
           "error": 0,
           "warning": 1,
           "suggestion": 0,
-          "off": 39
+          "off": 38
         }
       },
       "configured_rules": [
@@ -1118,13 +1111,6 @@ exit: Some(2)
         },
         {
           "id": "core:ste-verbs.complex-tense",
-          "level": "off",
-          "source": {
-            "layer": "core"
-          }
-        },
-        {
-          "id": "core:ste-verbs.nominalized-action",
           "level": "off",
           "source": {
             "layer": "core"
@@ -1515,12 +1501,12 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 240,
         "configured": {
           "error": 0,
           "warning": 1,
           "suggestion": 0,
-          "off": 39
+          "off": 38
         }
       },
       "configured_rules": [
@@ -1725,13 +1711,6 @@ exit: Some(2)
         },
         {
           "id": "core:ste-verbs.complex-tense",
-          "level": "off",
-          "source": {
-            "layer": "core"
-          }
-        },
-        {
-          "id": "core:ste-verbs.nominalized-action",
           "level": "off",
           "source": {
             "layer": "core"
@@ -2122,12 +2101,12 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 240,
         "configured": {
           "error": 0,
           "warning": 1,
           "suggestion": 0,
-          "off": 39
+          "off": 38
         }
       },
       "configured_rules": [
@@ -2332,13 +2311,6 @@ exit: Some(2)
         },
         {
           "id": "core:ste-verbs.complex-tense",
-          "level": "off",
-          "source": {
-            "layer": "core"
-          }
-        },
-        {
-          "id": "core:ste-verbs.nominalized-action",
           "level": "off",
           "source": {
             "layer": "core"
@@ -2729,12 +2701,12 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 240,
         "configured": {
           "error": 0,
           "warning": 1,
           "suggestion": 0,
-          "off": 39
+          "off": 38
         }
       },
       "configured_rules": [
@@ -2939,13 +2911,6 @@ exit: Some(2)
         },
         {
           "id": "core:ste-verbs.complex-tense",
-          "level": "off",
-          "source": {
-            "layer": "core"
-          }
-        },
-        {
-          "id": "core:ste-verbs.nominalized-action",
           "level": "off",
           "source": {
             "layer": "core"
@@ -3336,12 +3301,12 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 240,
         "configured": {
           "error": 0,
           "warning": 1,
           "suggestion": 0,
-          "off": 39
+          "off": 38
         }
       },
       "configured_rules": [
@@ -3546,13 +3511,6 @@ exit: Some(2)
         },
         {
           "id": "core:ste-verbs.complex-tense",
-          "level": "off",
-          "source": {
-            "layer": "core"
-          }
-        },
-        {
-          "id": "core:ste-verbs.nominalized-action",
           "level": "off",
           "source": {
             "layer": "core"
@@ -3931,12 +3889,12 @@ exit: Some(2)
         }
       ],
       "rules": {
-        "total": 243,
+        "total": 240,
         "configured": {
           "error": 0,
           "warning": 1,
           "suggestion": 0,
-          "off": 39
+          "off": 38
         }
       },
       "configured_rules": [
@@ -4141,13 +4099,6 @@ exit: Some(2)
         },
         {
           "id": "core:ste-verbs.complex-tense",
-          "level": "off",
-          "source": {
-            "layer": "core"
-          }
-        },
-        {
-          "id": "core:ste-verbs.nominalized-action",
           "level": "off",
           "source": {
             "layer": "core"

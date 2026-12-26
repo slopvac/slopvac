@@ -47,7 +47,7 @@ You do not convert a file first. slopvac reports findings in these files and nev
 
 ### Diagrams
 
-- Labels in Mermaid and PlantUML fenced blocks inside a document. Diagram rules ship off, so by default each fence adds a `diagram-unchecked` entry, the labels stay unchecked and the run exits 2. A `categories` or `rules` entry turns a diagram rule on.
+- Labels in Mermaid and PlantUML fenced blocks inside a document. Diagram rules ship on, so by default the labels of each fence are checked. A `categories` or `rules` entry of `off` turns them off, and each fence then adds a `diagram-unchecked` entry and the run exits 2.
 - PNG exports from draw.io (`.drawio.png`), Excalidraw (`.excalidraw.png`) and PlantUML that embed their source. slopvac lints the extracted labels as prose. A directory walk selects only the `.drawio.png` and `.excalidraw.png` names. A plain `.png` is read when you name it on the command line, and a walk skips it.
 
 slopvac does not lint a standalone diagram file such as `.drawio`.

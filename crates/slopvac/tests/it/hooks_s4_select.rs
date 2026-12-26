@@ -10,11 +10,11 @@
 use crate::hooks_s4;
 
 use hooks_s4::{
-    EVALUATIVE, FIRST_PERSON, INFLATION, Plugin, STE_ON, SUBSTITUTION, World, acme, fixer_entry,
-    replace_robust,
+    FIRST_PERSON, INFLATION, MARKETING, Plugin, STE_ON, SUBSTITUTION, World, acme, fixer_entry,
+    replace_effortless,
 };
 
-const DOC: &str = "# T\n\nIt is robust.\n\nWe read it.\n";
+const DOC: &str = "# T\n\nIt is effortless.\n\nWe read it.\n";
 
 fn two_fixers(first: &[&str], second: &[&str]) -> World {
     let config = format!(
@@ -31,7 +31,7 @@ fn two_fixers(first: &[&str], second: &[&str]) -> World {
 /// > the fixer's `rules` ... no earlier fixer received it.
 #[test]
 fn a_finding_goes_to_the_first_fixer_in_config_order_only() {
-    let world = two_fixers(&[EVALUATIVE], &[EVALUATIVE, INFLATION]);
+    let world = two_fixers(&[MARKETING], &[MARKETING, INFLATION]);
     world.write("a.md", DOC);
     world.fix("a.md", &[]);
     let sent: Vec<(String, Vec<String>)> = world
@@ -57,7 +57,7 @@ fn a_finding_goes_to_the_first_fixer_in_config_order_only() {
         .filter(|(h, _)| h == "two")
         .flat_map(|(_, r)| r.iter().map(String::as_str))
         .collect();
-    assert_eq!(one, vec![EVALUATIVE]);
+    assert_eq!(one, vec![MARKETING]);
     assert_eq!(two, vec![INFLATION]);
 }
 
@@ -88,7 +88,7 @@ fn a_plugin_star_pattern_matches_every_rule_of_that_plugin() {
         .into_iter()
         .map(|(r, _)| r)
         .collect();
-    for want in [EVALUATIVE, INFLATION, FIRST_PERSON] {
+    for want in [MARKETING, INFLATION, FIRST_PERSON] {
         assert!(rules.iter().any(|r| r == want), "{want} in {rules:?}");
     }
     assert!(rules.iter().all(|r| r.starts_with("core:")), "{rules:?}");
@@ -101,7 +101,7 @@ fn a_plugin_star_pattern_matches_every_rule_of_that_plugin() {
 fn a_finding_with_a_built_in_fix_is_not_sent() {
     let world = acme(&[SUBSTITUTION], STE_ON);
     world.write("a.md", "# T\n\nWe leverage it.\n");
-    world.script("acme", &replace_robust());
+    world.script("acme", &replace_effortless());
     world.fix("a.md", &[]);
     assert!(
         !world
@@ -120,8 +120,8 @@ fn a_finding_with_a_built_in_fix_is_not_sent() {
 #[test]
 fn a_rule_turned_off_is_not_sent() {
     let world = acme(
-        &[EVALUATIVE, INFLATION],
-        "[rules]\n\"orwell.unsupported-evaluative\" = \"off\"\n",
+        &[MARKETING, INFLATION],
+        "[rules]\n\"prose-discipline.marketing-lexicon\" = \"off\"\n",
     );
     world.write("a.md", DOC);
     world.fix("a.md", &[]);
@@ -131,14 +131,14 @@ fn a_rule_turned_off_is_not_sent() {
         .map(|(r, _)| r)
         .collect();
     assert!(rules.iter().any(|r| r == INFLATION), "{rules:?}");
-    assert!(!rules.iter().any(|r| r == EVALUATIVE), "{rules:?}");
+    assert!(!rules.iter().any(|r| r == MARKETING), "{rules:?}");
 }
 
 /// > it is in the snapshot report, after categories ...
 #[test]
 fn a_category_turned_off_is_not_sent() {
     let world = acme(
-        &[EVALUATIVE, INFLATION],
+        &[MARKETING, INFLATION],
         "[categories]\n\"prose-inflation\" = \"off\"\n",
     );
     world.write("a.md", DOC);
@@ -148,27 +148,27 @@ fn a_category_turned_off_is_not_sent() {
         .into_iter()
         .map(|(r, _)| r)
         .collect();
-    assert!(rules.iter().any(|r| r == EVALUATIVE), "{rules:?}");
+    assert!(rules.iter().any(|r| r == MARKETING), "{rules:?}");
     assert!(!rules.iter().any(|r| r == INFLATION), "{rules:?}");
 }
 
 /// > it is in the snapshot report, after ... directives ...
 #[test]
 fn a_finding_under_an_inline_directive_is_not_sent() {
-    let world = acme(&[EVALUATIVE], "");
+    let world = acme(&[MARKETING], "");
     world.write(
         "unused.md",
-        "# T\n\n<!-- slopvac-disable -->\nIt is robust.\n<!-- slopvac-enable -->\n",
+        "# T\n\n<!-- slopvac-disable -->\nIt is effortless.\n<!-- slopvac-enable -->\n",
     );
-    // The second `robust` is the only one with a finding: an edit outside every finding would
+    // The second `effortless` is the only one with a finding: an edit outside every finding would
     // reject the whole result.
     world.script(
         "acme",
-        &serde_json::json!({ "fix": { "edits": [{ "find": "robust", "with": "acmefixed", "occurrence": 1 }] } }),
+        &serde_json::json!({ "fix": { "edits": [{ "find": "effortless", "with": "acmefixed", "occurrence": 1 }] } }),
     );
     world.write(
         "b.md",
-        "# T\n\n<!-- slopvac-disable -->\nIt is robust.\n<!-- slopvac-enable -->\n\nThis is robust.\n",
+        "# T\n\n<!-- slopvac-disable -->\nIt is effortless.\n<!-- slopvac-enable -->\n\nThis is effortless.\n",
     );
     world.fix("b.md", &[]);
     // Only the word outside the directive reaches the plugin.
@@ -180,20 +180,20 @@ fn a_finding_under_an_inline_directive_is_not_sent() {
     );
     assert_eq!(
         world.text("b.md"),
-        "# T\n\n<!-- slopvac-disable -->\nIt is robust.\n<!-- slopvac-enable -->\n\nThis is acmefixed.\n"
+        "# T\n\n<!-- slopvac-disable -->\nIt is effortless.\n<!-- slopvac-enable -->\n\nThis is acmefixed.\n"
     );
 }
 
 /// > it is in the snapshot report, after ... the diff scope.
 #[test]
 fn a_finding_outside_the_changed_lines_is_not_sent() {
-    let world = acme(&[EVALUATIVE], "");
-    world.write("a.md", "# T\n\nIt is robust.\n\nThis is robust.\n");
+    let world = acme(&[MARKETING], "");
+    world.write("a.md", "# T\n\nIt is effortless.\n\nThis is effortless.\n");
     world.commit_all();
-    world.write("a.md", "# T\n\nIt is robust.\n\nThat is robust.\n");
+    world.write("a.md", "# T\n\nIt is effortless.\n\nThat is effortless.\n");
     world.fix("a.md", &["--diff-working-tree"]);
     // Line 3 did not change, so only the word on line 5 is sent.
     let sent = world.fix_requests("acme");
     assert_eq!(world.sent_findings("acme").len(), 1, "{sent:?}");
-    assert_eq!(sent[0]["documents"][0]["findings"][0]["span"]["start"], 28);
+    assert_eq!(sent[0]["documents"][0]["findings"][0]["span"]["start"], 32);
 }
