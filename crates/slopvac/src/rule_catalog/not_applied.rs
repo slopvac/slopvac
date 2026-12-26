@@ -4,7 +4,6 @@
 //! plugin that provides a blocklist file. The `prime` snippets are not lint content, so they
 //! count for nothing here.
 
-use slopvac_messages::Catalog as _;
 use slopvac_model::{
     Notice, NoticeData, NoticeLevel, NoticeMessage, PackId, PluginContentKind,
     PluginContentNotAppliedNoticeData,
@@ -64,7 +63,7 @@ pub(crate) fn notice(data: &PluginContentNotAppliedNoticeData) -> Notice {
 /// The error that makes the run incomplete for `data`, with the notice's code and text. The
 /// text escapes the plugin id, so it goes to stderr as it is.
 pub(crate) fn error(data: &PluginContentNotAppliedNoticeData) -> CliError {
-    CliError::new(entry(data).code(), message(data))
+    CliError::from_catalog(&entry(data))
 }
 
 /// The registry entry for `data`.

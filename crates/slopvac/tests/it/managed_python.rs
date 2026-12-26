@@ -612,7 +612,16 @@ fn sync_without_uv_fails_closed_for_a_python_pack() {
         let (code, message) = failure(&out);
         assert_eq!(code, "plugins-pyenv-uv-not-found", "{message}");
         assert!(message.contains("plugin `acme`"), "{message}");
-        assert!(message.contains("install uv"), "{message}");
+        assert!(
+            message.contains("to build the plugin's Python environment"),
+            "{message}"
+        );
+        assert!(
+            message.contains(
+                "the rule is the `runtime` entry in docs/contract/plugins.md; one setup that passes is the uv executable in `$HOME/.local/bin`, on `PATH`, when only you and root can write along that whole path"
+            ),
+            "{message}"
+        );
     }
     assert!(!has_trees(&world), "a tree was installed");
 }

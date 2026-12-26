@@ -125,22 +125,22 @@ fn publish_with(
 /// Write one output line.
 fn say(out: &mut dyn Write, line: &str) -> Result<(), CliError> {
     writeln!(out, "{line}").map_err(|err| {
-        CliError::new(
+        CliError::under_code(
             "output-failed",
-            text(&InitText::OutputFailed {
+            &InitText::OutputFailed {
                 kind: err.kind().to_string(),
-            }),
+            },
         )
     })
 }
 
 fn io_error(path: &Path, err: &std::io::Error) -> CliError {
-    CliError::new(
+    CliError::under_code(
         "output-failed",
-        text(&InitText::WriteFailed {
+        &InitText::WriteFailed {
             path: shown(path),
             kind: err.kind().to_string(),
-        }),
+        },
     )
 }
 
@@ -166,21 +166,21 @@ pub fn run(m: &ArgMatches, out: &mut dyn Write) -> Result<u8, CliError> {
     let no_skills = m.get_flag("no-skills");
     let skip_agents = m.get_flag("skip-agents");
     if skip_agents && (!harnesses.is_empty() || no_skills) {
-        return Err(CliError::new("usage", text(&InitText::SkipAgentsConflict)));
+        return Err(CliError::under_code("usage", &InitText::SkipAgentsConflict));
     }
     let target = guard(&path).map_err(|e| {
-        CliError::new(
+        CliError::under_code(
             "output-failed",
-            text(&InitText::WriteFailed {
+            &InitText::WriteFailed {
                 path: shown(&path),
                 kind: e.reason,
-            }),
+            },
         )
     })?;
     if target.path.is_dir() {
-        return Err(CliError::new(
+        return Err(CliError::under_code(
             "usage",
-            text(&InitText::DirectoryPath { path: shown(&path) }),
+            &InitText::DirectoryPath { path: shown(&path) },
         ));
     }
     match publish(&target.path, TEMPLATE, m.get_flag("force")).map_err(|e| io_error(&path, &e))? {

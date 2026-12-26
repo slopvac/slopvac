@@ -152,10 +152,7 @@ fn capture(
                 path: shown(dir, cwd),
                 reason: e.to_string(),
             };
-            CliError::new(
-                e.code().unwrap_or(invalid.code()),
-                slopvac_messages::render(&invalid),
-            )
+            CliError::under_code(e.code().unwrap_or(invalid.code()), &invalid)
         }
     })?;
     listed.push(slopvac_plugin_loader::MANIFEST_FILE.to_owned());

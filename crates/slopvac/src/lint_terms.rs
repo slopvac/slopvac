@@ -29,7 +29,7 @@ use messages::TermsMessage;
 
 /// An error with the code and text of `message`.
 fn refusal(message: &TermsMessage) -> CliError {
-    CliError::new(message.code(), slopvac_messages::render(message))
+    CliError::from_catalog(message)
 }
 
 /// An `engine-unavailable` error whose detail is `detail`.
@@ -285,7 +285,7 @@ fn refused_as(shown: String, what: &TermsMessage, detail: &str, error: &TermsErr
         | TermsError::UnknownKey { .. }
         | TermsError::Entry { .. } => on_terminal.code(),
     };
-    CliError::new(code, say(&on_terminal)).with_report_message(&say(&invalid(shown)))
+    CliError::under_code(code, &on_terminal).with_report_message(&say(&invalid(shown)))
 }
 
 /// Read and check the terms file, or with `blocklist` the blocklist, at `path` as a run reads

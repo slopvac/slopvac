@@ -62,7 +62,7 @@ pub(crate) enum PyenvText {
     /// No uv to build an environment with.
     #[code("plugins-pyenv-no-uv")]
     #[text(
-        "no `uv` was found in a trusted `PATH` directory; install uv to build the plugin's Python environment"
+        "no trusted `uv` was found on `PATH` to build the plugin's Python environment with; the rule is the `runtime` entry in docs/contract/plugins.md; one setup that passes is the uv executable in `$HOME/.local/bin`, on `PATH`, when only you and root can write along that whole path"
     )]
     UvNotFound,
     /// uv's interpreter directory is a relative path.

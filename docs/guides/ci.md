@@ -29,6 +29,12 @@ A pull request from a fork gets a read-only token, so the Action cannot post rev
 
 The Action runs its lint steps with `--offline`. Offline mode is a launch policy: Slopvac opens no network connection of its own, and it refuses to start a plugin that declares network use. It does not confine a trusted plugin that does start, so such a plugin can still reach the network. The threat model states this limit as "Trust is not containment" in [threat-model.md](../contract/threat-model.md). Review every plugin before you trust it.
 
+## Python plugins need uv in a trusted directory
+
+A plugin that runs on Python needs `uv` when `plugins add` or `plugins sync` builds its environment. An environment that a sync built earlier and that still passes its checks is reused without `uv`. To build, Slopvac takes `uv` only from an absolute `PATH` directory. Once links are resolved, both that directory and the file `uv` resolves to must lie outside the project. The directory, that file, and every ancestor of either must belong to root or the current user and must not be writable by others. A root-owned sticky ancestor such as `/tmp` is the one exception. Group write is refused, except for the `admin` group when the current process belongs to it, which covers a typical Homebrew `/usr/local/bin`. Once the interpreter directory passes its own check, a build with no such `uv` is refused with `plugins-pyenv-uv-not-found`. The full rule is the `runtime` entry in [the plugin contract](../contract/plugins.md). Slopvac does not relax that rule for CI.
+
+On a GitHub-hosted runner, `astral-sh/setup-uv` can put `uv` below `/opt/hostedtoolcache`, which any user can write to, so the lookup skips it. A link to that file from another directory is skipped too, because the lookup checks the file the link resolves to. Install the `uv` executable itself outside the checkout, in a directory such as `$HOME/.local/bin` that only the runner user and root can write to along its whole path. Add that directory to `PATH` before the step that runs `plugins sync`.
+
 ## Exit codes
 
 The job result follows the exit code of `slopvac lint`. Exit 0 means that every document passed, so the job succeeds. Exit 1 means that a gate failed, so the job fails, unless you set `fail-on-findings: false`. Exit 2 means that the run was incomplete, for example because a file could not be read. The job fails on exit 2 even with `fail-on-findings: false`, because an incomplete run proves nothing about the files it skipped.

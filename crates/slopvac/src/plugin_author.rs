@@ -116,7 +116,7 @@ fn shown_escaped(path: &Path, cwd: &Path) -> String {
 }
 
 fn refusal(message: &AuthorText) -> CliError {
-    CliError::new(message.code(), slopvac_messages::render(message))
+    CliError::from_catalog(message)
 }
 
 /// The `output-failed` error of a write to the output that failed.
@@ -127,7 +127,7 @@ fn output_failed(e: &std::io::Error) -> CliError {
     let refusal = IoMessage::OutputFailed {
         detail: slopvac_messages::render(&sentence),
     };
-    CliError::new(refusal.code(), refusal.text())
+    CliError::from_catalog(&refusal)
 }
 
 fn say(out: &mut dyn Write, message: &AuthorText) -> Result<(), CliError> {
@@ -456,11 +456,8 @@ fn invalid_error(dir: &Path, cwd: &Path, reason: &str, code: Option<&'static str
         reason: reason.to_owned(),
     };
     let code = code.unwrap_or_else(|| text(String::new()).code());
-    CliError::new(
-        code,
-        slopvac_messages::render(&text(shown_escaped(dir, cwd))),
-    )
-    .with_report_message(&slopvac_messages::render(&text(shown(dir, cwd))))
+    CliError::under_code(code, &text(shown_escaped(dir, cwd)))
+        .with_report_message(&slopvac_messages::render(&text(shown(dir, cwd))))
 }
 
 /// The outcome of a load of the plugin in `dir` from `source`, with the deferred checks run on
