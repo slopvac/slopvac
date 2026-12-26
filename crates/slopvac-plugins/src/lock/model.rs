@@ -481,6 +481,21 @@ impl LockedPack {
     pub fn pins_path_only(&self) -> bool {
         matches!(self.source.kind(), SourceKind::Path(rel) if self.digest == Digest::of_path_source(rel))
     }
+
+    /// The digest that the revocation list can name for this entry: the content digest of an
+    /// OCI, archive or git source. A path source has none, so no revocation by digest applies to
+    /// it: a directory's lock digest is never read, and that includes a content digest that a
+    /// lock written before the path alone was recorded still holds (plugins.md, section 5). The
+    /// list can still name the key of a signature that the entry records.
+    #[must_use]
+    pub fn revocable_digest(&self) -> Option<&Digest> {
+        match self.source.kind() {
+            SourceKind::Path(_) => None,
+            SourceKind::Oci(_) | SourceKind::Archive(_) | SourceKind::Git { .. } => {
+                Some(&self.digest)
+            }
+        }
+    }
 }
 
 /// A parsed `.slopvac/plugins.lock`.

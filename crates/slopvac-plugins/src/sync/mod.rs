@@ -321,12 +321,17 @@ fn refuse_listed(pack: &LockedPack, revoked: &RevocationList) -> Result<(), Sync
     }
 }
 
-/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`.
+/// [`SyncError::Revoked`] when `revoked` names the locked artifact of `pack`. Only the digest of
+/// an OCI, archive or git source is matched ([`LockedPack::revocable_digest`]): a path source
+/// has no artifact the list can name.
 pub(crate) fn refuse_listed_artifact(
     pack: &LockedPack,
     revoked: &RevocationList,
 ) -> Result<(), SyncError> {
-    if revoked.revokes_digest(pack.digest.as_str()) {
+    if pack
+        .revocable_digest()
+        .is_some_and(|digest| revoked.revokes_digest(digest.as_str()))
+    {
         return Err(SyncError::Revoked {
             id: pack.id.clone(),
             what: messages::revoked_artifact(&pack.digest),
