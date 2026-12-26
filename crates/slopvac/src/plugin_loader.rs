@@ -674,26 +674,40 @@ mod tests {
         );
     }
 
-    /// A config grants only as the run's root config: under another run root, or with none as
+    /// A config with three entries: one that lists a variable, one with an empty `env` and one
+    /// with none.
+    const THREE_ENTRIES: [&str; 13] = [
+        "schema_version = 3",
+        "[[plugins]]",
+        "id = \"fmt\"",
+        "source = \"plugins/fmt\"",
+        "env = [\"TOKEN\"]",
+        "[[plugins]]",
+        "id = \"empty\"",
+        "source = \"plugins/empty\"",
+        "env = []",
+        "[[plugins]]",
+        "id = \"none\"",
+        "source = \"plugins/none\"",
+        "",
+    ];
+
+    /// A config grants only as the root config of the run: under another run root, or with none as
     /// in the language server, its own entries grant nothing, and [`AllowedNames::listed_by`]
     /// names the plugins whose non-empty `env` it dropped.
-    #[rstest]
-    #[case::another_run_root(Some("other/slopvac.toml"))]
-    #[case::no_run_root(None)]
-    fn a_config_that_is_not_the_run_root_grants_nothing(#[case] run_root: Option<&str>) {
+    #[test]
+    fn a_config_that_is_not_the_run_root_grants_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("slopvac.toml");
-        fs::write(
-            &path,
-            "schema_version = 3\n\n[[plugins]]\nid = \"fmt\"\nsource = \"plugins/fmt\"\nenv = [\"TOKEN\"]\n\n\
-             [[plugins]]\nid = \"empty\"\nsource = \"plugins/empty\"\nenv = []\n\n\
-             [[plugins]]\nid = \"none\"\nsource = \"plugins/none\"\n",
-        )
-        .unwrap();
+        fs::write(&path, THREE_ENTRIES.join("\n")).unwrap();
         let loaded = slopvac_config::load(&path, crate::lint_settings::presets()).unwrap();
-        let run_root = run_root.map(|rel| dir.path().join(rel));
-        let allowed = AllowedNames::of(Some(&loaded), run_root.as_deref());
-        assert_eq!(allowed.names("fmt"), Vec::<String>::new());
+        let other = dir.path().join("other/slopvac.toml");
+        let none: Vec<String> = Vec::new();
+        assert_eq!(
+            AllowedNames::of(Some(&loaded), Some(&other)).names("fmt"),
+            none
+        );
+        assert_eq!(AllowedNames::of(Some(&loaded), None).names("fmt"), none);
         assert_eq!(AllowedNames::listed_by(&loaded), ["fmt"]);
     }
 
