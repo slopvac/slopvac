@@ -466,7 +466,7 @@ impl Promise {
                 && !words[i - 1].ends_clause
                 && !FILLER.contains(&words[i - 1].raw.as_str())
         });
-        let (verb, subject_end, object_start) = match (negation, no_form) {
+        let (verb, object_start) = match (negation, no_form) {
             (Some(n), no) if no.is_none_or(|no| n < no) => {
                 if words[n].ends_clause {
                     return None;
@@ -476,9 +476,9 @@ impl Promise {
                         && (NEGATED_VERB_LEAD.contains(&w.raw.as_str()) || w.raw.ends_with("ly"))
                 });
                 let verb = n + 1 + lead.count();
-                (verb, n, verb + 1)
+                (verb, verb + 1)
             }
-            (_, Some(no)) => (no - 1, no - 1, no + 1),
+            (_, Some(no)) => (no - 1, no + 1),
             _ => return None,
         };
         let verb_word = words.get(verb)?;
