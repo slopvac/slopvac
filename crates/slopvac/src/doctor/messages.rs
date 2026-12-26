@@ -80,9 +80,10 @@ pub(super) enum Doctor {
         /// The releases page, a fixed value.
         url: String,
     },
-    /// The cached release is not newer than the running version.
+    /// The cached release is not newer than the running version. The line claims no fresh
+    /// check, so it stays true when update checks are off.
     #[code("cli-doctor-line-update-current")]
-    #[text("update: up to date (latest known {latest})")]
+    #[text("update: no newer release known (last check found {latest})")]
     LineUpdateCurrent {
         /// The cached latest version, which parsed as a semantic version.
         latest: String,

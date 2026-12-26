@@ -1274,11 +1274,13 @@ mod tests {
         assert_eq!(end(3), "exists, 6 bytes+)");
     }
 
+    /// The line claims no fresh check: with update checks off, the cached answer is only what
+    /// the last check found, and the next line says the checks are off.
     #[test]
     fn the_text_summary_says_when_the_cached_release_is_not_newer() {
         let text = report("3.1.0", Some("3.0.0")).to_text();
         assert!(
-            text.contains("update: up to date (latest known 3.0.0)\n"),
+            text.contains("update: no newer release known (last check found 3.0.0)\n"),
             "{text}"
         );
     }

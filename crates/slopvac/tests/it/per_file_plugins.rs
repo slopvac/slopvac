@@ -957,6 +957,40 @@ fn explain_config_checks_the_plugin_hosts_limit_for_a_mapped_binary_input() {
     );
 }
 
+/// `slopvac doctor` checks the plugin-hosts limit as `lint` does, before any plugin is read:
+/// past it, each route that `lint` calls is `refused` with `config-budget-exceeded`. At the
+/// limit each route stays `not-installed`, since none of the plugins is locked.
+#[rstest::rstest]
+#[case::past_the_limit(9, "refused", Some("config-budget-exceeded"))]
+#[case::at_the_limit(8, "not-installed", None)]
+fn doctor_checks_the_plugin_hosts_limit_as_lint_does(
+    #[case] plugins: usize,
+    #[case] status: &str,
+    #[case] code: Option<&str>,
+) {
+    let tree = Tree::new();
+    tree.write(
+        "slopvac.toml",
+        &routed_config(plugins, &tagger_routes(plugins)),
+    );
+
+    let run = tree.run(".", &["doctor", "--format", "json"]);
+
+    assert_eq!(run.code, Some(2), "{}", run.text);
+    assert_eq!(run.report["ok"], false, "{}", run.report);
+    let expected: Vec<Value> = (0..plugins)
+        .map(|i| {
+            serde_json::json!({"kind": "tagger", "hook": format!("p{i}:t"), "status": status, "code": code})
+        })
+        .collect();
+    assert_eq!(
+        run.report["routes"],
+        Value::from(expected),
+        "{}",
+        run.report
+    );
+}
+
 /// The codes of `run`: the notices of its report, or else the code of each `error[<code>]` line
 /// on standard error, which a run without a JSON report writes.
 fn run_codes(run: &Run) -> Vec<String> {
