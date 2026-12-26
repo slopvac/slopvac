@@ -7,7 +7,7 @@ members = ["crates/*"]
 exclude = ["fuzz"]
 
 [workspace.package]
-version = "3.0.0-rc.12"
+version = "0.1.1"
 edition = "2024"
 # Stable is 1.100; the MSRV is that release. Normal CI builds and tests use the
 # toolchain that rust-toolchain.toml pins, and sanitizer fuzzing uses the dated nightly of

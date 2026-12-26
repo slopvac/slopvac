@@ -596,7 +596,7 @@ checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
 name = "frontmatter-spans"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "saphyr",
  "saphyr-parser",
@@ -1677,7 +1677,7 @@ checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "slopvac-agents"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "aho-corasick",
  "cap-std",
@@ -1704,7 +1704,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-comments"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "thiserror",
  "tree-sitter",
@@ -1716,7 +1716,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-config"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "annotate-snippets",
  "clap",
@@ -1738,7 +1738,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-context"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "clap",
  "globset",
@@ -1759,7 +1759,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-diagrams"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "base64",
  "flate2",
@@ -1773,7 +1773,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-engine"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -1810,7 +1810,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-extract"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "slopvac-messages",
  "slopvac-model",
@@ -1820,7 +1820,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-fs"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -1864,7 +1864,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-lsp"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "clap",
  "crossbeam-channel",
@@ -1889,7 +1889,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-messages"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "slopvac-messages-derive",
  "strsim",
@@ -1897,7 +1897,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-messages-derive"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1906,7 +1906,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-migrate"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "cap-fs-ext",
  "cap-std",
@@ -1930,7 +1930,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-model"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "schemars",
  "serde",
@@ -1942,7 +1942,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-office"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "flate2",
  "quick-xml",
@@ -1953,7 +1953,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-parse"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "html5ever",
  "html5gum",
@@ -1966,7 +1966,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-pcre2"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "pcre2-sys",
  "thiserror",
@@ -1974,7 +1974,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-plugin"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "caseless",
  "regex",
@@ -1987,7 +1987,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-plugin-loader"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "cap-std",
  "globset",
@@ -2010,7 +2010,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-plugins"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "base64",
  "cap-fs-ext",
@@ -2047,7 +2047,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-pos"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "slopvac-messages",
  "thiserror",
@@ -2055,7 +2055,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-report"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "annotate-snippets",
  "anstyle",
@@ -2070,7 +2070,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-rules"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "frontmatter-spans",
  "schemars",
@@ -2088,11 +2088,11 @@ dependencies = [
 
 [[package]]
 name = "slopvac-sanitize"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 
 [[package]]
 name = "slopvac-styles"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "rustix",
  "serde",
@@ -2106,7 +2106,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-terms"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "clap",
  "pulldown-cmark",
@@ -2126,7 +2126,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-text"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "serde",
  "slopvac-messages",
@@ -2136,7 +2136,7 @@ dependencies = [
 
 [[package]]
 name = "slopvac-update"
-version = "3.0.0-rc.12"
+version = "0.1.1"
 dependencies = [
  "cap-std",
  "clap",
