@@ -134,6 +134,7 @@ not (
   (binary_id(frontmatter-spans::spans) & test(=a_very_wide_single_line_flow_array_parses_in_linear_time)) |
   (binary_id(slopvac) & (
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
+    test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
     test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
@@ -835,6 +836,7 @@ not
   (binary_id(frontmatter-spans::spans) & test(=a_very_wide_single_line_flow_array_parses_in_linear_time)) |
   (binary_id(slopvac) & (
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
+    test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
     test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |
@@ -1305,6 +1307,7 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
   (binary_id(frontmatter-spans::spans) & test(=a_very_wide_single_line_flow_array_parses_in_linear_time)) |
   (binary_id(slopvac) & (
     test(=lsp_project::tests::a_hot_engine_is_not_rebuilt_after_cold_misses) |
+    test(=lsp_project::tests::configs_that_extend_one_failing_file_queue_its_failure_once) |
     test(=lsp_project::tests::many_distinct_terms_files_leave_a_bounded_number_of_spelling_sets) |
     test(=engine::jit_parity_tests::a_lint_on_the_jit_and_one_on_the_interpreter_give_the_same_outcome) |
     test(=engine::binary_read_tests::a_failed_genre_is_reported_without_a_second_extraction) |

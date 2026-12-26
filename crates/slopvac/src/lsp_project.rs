@@ -2082,17 +2082,17 @@ mod tests {
     }
 
     /// The failure queue keeps one failure for each file: nine configs that extend one config
-    /// of 64 KiB, whose validation fails at a key, queue its text once, though the catalogue
-    /// cache holds eight of them, and one drain shows it at its position. The queue length is
-    /// asserted, so the file need not be near the size cap.
+    /// near the size cap, whose validation fails at a key, queue its text once, though the
+    /// catalogue cache holds eight of them, and one drain shows it at its position.
     #[test]
     fn configs_that_extend_one_failing_file_queue_its_failure_once() {
         let subs: Vec<String> = (0..=MAX_CATALOGS).map(|n| format!("c{n}")).collect();
         let subs: Vec<&str> = subs.iter().map(String::as_str).collect();
         let (_dir, root, server) = configs_project(&subs);
         let head = "schema_version = 3\nstyles = [\"no-such-style\"]\n# ";
+        let cap = usize::try_from(slopvac_config::MAX_CONFIG_BYTES).expect("a size");
         let base = root.join("base.toml");
-        let padding = "x".repeat(64 * 1024);
+        let padding = "x".repeat(cap - head.len() - 64);
         std::fs::write(&base, format!("{head}{padding}\n")).expect("base");
         for sub in &subs {
             std::fs::write(
