@@ -530,8 +530,11 @@ fn a_validly_signed_next_minor_candidate_as_latest_is_skipped_before_any_downloa
     let url = format!("{BASE}/v3.2.0-rc.1/{name}");
     let srv = Arc::new(Server {
         files: HashMap::from([
-            (LATEST.to_owned(), br#"{"tag_name":"v3.2.0-rc.1"}"#.to_vec()),
-            // Not marked as a prerelease, so only its version keeps it out.
+            // Not marked as a draft or prerelease, so only its version keeps it out.
+            (
+                LATEST.to_owned(),
+                br#"{"tag_name":"v3.2.0-rc.1","draft":false,"prerelease":false}"#.to_vec(),
+            ),
             (
                 RELEASES.to_owned(),
                 br#"[{"tag_name":"v3.2.0-rc.1","draft":false,"prerelease":false},
@@ -553,6 +556,44 @@ fn a_validly_signed_next_minor_candidate_as_latest_is_skipped_before_any_downloa
         "only the version lookup and the release list"
     );
     assert_eq!(content(&fx.exe), b"old binary");
+}
+
+/// An incomplete `/releases/latest` reply is no evidence that `v9.0.0` is published and stable,
+/// so the lookup lists the releases and selects the valid `v3.0.0` there.
+#[test]
+fn a_latest_reply_without_two_boolean_flags_falls_back_to_the_release_list() {
+    let bad_flags = [
+        r#""x":0"#,
+        r#""draft":false"#,
+        r#""prerelease":false"#,
+        r#""draft":null,"prerelease":false"#,
+        r#""draft":false,"prerelease":null"#,
+        r#""draft":"false","prerelease":false"#,
+        r#""draft":false,"prerelease":"false""#,
+    ];
+    for flags in bad_flags {
+        let srv = Arc::new(Server {
+            files: HashMap::from([
+                (
+                    LATEST.to_owned(),
+                    format!(r#"{{"tag_name":"v9.0.0",{flags}}}"#).into_bytes(),
+                ),
+                (
+                    RELEASES.to_owned(),
+                    br#"[{"tag_name":"v3.0.0","draft":false,"prerelease":false}]"#.to_vec(),
+                ),
+            ]),
+            hits: AtomicUsize::new(0),
+        });
+        let fx = installed();
+        let rt = runtime(&fx, Arc::clone(&srv), Box::new(Fixed(Ok(()))));
+        assert_eq!(
+            update(&rt).unwrap(),
+            "slopvac 3.0.0 is up to date.\n",
+            "{flags}"
+        );
+        assert_eq!(srv.hits.load(Ordering::SeqCst), 2, "{flags}: list lookup");
+    }
 }
 
 #[test]

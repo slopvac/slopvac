@@ -102,6 +102,16 @@ repos:
             tests/(test_nextest_tiers|test_ciwf_checkout|test_codspeed_profile|
               test_rust_toolchain_helper|test_install_channels|workflow_expr)\.py
           )$
+      # The offline order of the ts-sdk contents job: the packed-set assertion runs after the pack
+      # step and before the checker. actionlint does not enforce it; the check reads parsed YAML.
+      - id: ts-sdk-contents-order
+        name: ts-sdk contents order
+        entry: >-
+          uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
+          tests/test_merge_group_ci.py::test_ts_sdk_contents_asserts_the_packed_set_before_the_checker
+        language: system
+        pass_filenames: false
+        files: ^(\.github/workflows/ts-sdk\.yml|tests/test_merge_group_ci\.py)$
       # The offline docutils pin, mise arm64 and Homebrew smoke assertions read parsed YAML and
       # TOML only, so each hook runs pytest through uvx with no build. CI stays the authority.
       - id: docutils-pin
