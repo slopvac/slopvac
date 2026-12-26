@@ -286,3 +286,41 @@ fn a_blocker_path_with_a_tab_decodes_to_the_file_it_names() -> Outcome {
     );
     Ok(())
 }
+
+/// A directory whose name is not UTF-8 holds a config.
+#[cfg(unix)]
+fn non_utf8_project(config: &str) -> Outcome<tempfile::TempDir> {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let dir = tempfile::tempdir()?;
+    let sub = dir.path().join(OsStr::from_bytes(b"d\xff"));
+    fs::create_dir(&sub)?;
+    fs::write(sub.join(".slopvac.toml"), config)?;
+    Ok(dir)
+}
+
+/// A report names a file by a string a consumer resolves, so a path that is not UTF-8 is
+/// refused, not rewritten to `U+FFFD`.
+#[cfg(unix)]
+#[test]
+fn a_change_under_a_non_utf8_directory_is_refused() -> Outcome {
+    let dir = non_utf8_project("profile = \"strict\"\n")?;
+    let ran = migrate(dir.path(), &[], &NullLinter)?;
+    assert_eq!(ran.code, 2, "{}", ran.doc);
+    assert_eq!(ran.doc["error"]["code"], "migrate-not-utf8", "{}", ran.doc);
+    assert_eq!(ran.doc["changes"], json!([]), "{}", ran.doc);
+    assert_eq!(ran.doc["exit"], 2);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_blocker_under_a_non_utf8_directory_is_refused() -> Outcome {
+    let dir = non_utf8_project("profile = \"normal\"\nbogus = 1\n")?;
+    let ran = migrate(dir.path(), &[], &NullLinter)?;
+    assert_eq!(ran.code, 2, "{}", ran.doc);
+    assert_eq!(ran.doc["error"]["code"], "migrate-not-utf8", "{}", ran.doc);
+    assert_eq!(ran.doc["blockers"], json!([]), "{}", ran.doc);
+    Ok(())
+}

@@ -295,6 +295,9 @@ fn json_document(
     if mode == Mode::Restore {
         let done = restore(root, state, matches.get_flag("force"))?;
         doc.restored = done.restored;
+        for k in &done.kept {
+            representable(k)?;
+        }
         doc.kept = done
             .kept
             .iter()
@@ -306,12 +309,24 @@ fn json_document(
         preserve_behavior: matches.get_flag("preserve-behavior"),
     };
     let renames = RenameTable::bundled();
-    let plan = plan(root, &renames, options, steering)?;
+    let plan = plan(root, &renames, options, steering).map_err(|e| {
+        let lossy = match &e {
+            Error::Dropped(records) => records
+                .iter()
+                .find(|r| r.file.contains(char::REPLACEMENT_CHARACTER))
+                .map(|r| r.file.clone()),
+            _ => None,
+        };
+        lossy.map_or(e, |file| not_utf8(&file))
+    })?;
     doc.warnings = plan.warnings.iter().map(|w| sanitize::line(w)).collect();
     if plan.is_empty() {
         return Ok(doc);
     }
     doc.notes = plan.notes.iter().map(|n| sanitize::line(n)).collect();
+    for change in &plan.changes {
+        representable(&change.path)?;
+    }
     doc.set_changes(&plan.changes);
     let rows = compared_rows(linter, root, &plan, &renames)?;
     doc.set_by_rule(&rows.iter().filter(|r| r.changed()).collect::<Vec<_>>());
@@ -320,6 +335,22 @@ fn json_document(
         apply(root, &plan, state)?;
     }
     Ok(doc)
+}
+
+/// The refusal of a path that JSON cannot spell: a consumer resolves the string a report
+/// holds, and a lossy `U+FFFD` stands for no single file.
+fn not_utf8(shown: &str) -> Error {
+    Error::NotUtf8 {
+        path: shown.to_owned(),
+    }
+}
+
+/// Refuse a report path that is not valid UTF-8.
+fn representable(path: &Path) -> Result<(), Error> {
+    match path.to_str() {
+        Some(_) => Ok(()),
+        None => Err(not_utf8(&path.to_string_lossy())),
+    }
 }
 
 fn is_json(matches: &ArgMatches) -> bool {

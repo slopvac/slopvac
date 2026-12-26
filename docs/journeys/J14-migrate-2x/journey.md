@@ -135,12 +135,16 @@ echo "the preview is the write"
 cd "$JROOT/work/j14"
 tree p3 > "$JROOT/work/snap14/p3-before.txt"
 cd p3
-sv_run "blockers" "$OUT" "$SLOPVAC" migrate
-grep -o 'error\[[a-z-]*\]' "$OUT" > "$JROOT/work/t-J14-1.txt"
-sort -u < "$JROOT/work/t-J14-1.txt"
-grep -E '^(error\[config-legacy-dropped\]: )? *\.slopvac\.toml:[0-9]+:' "$OUT" > "$JROOT/work/t-J14-1.txt"
-sed -E 's/^(error\[config-legacy-dropped\]: )? *(\.slopvac\.toml:[0-9]+): `([^`]*)`.*/\2 \3/' < "$JROOT/work/t-J14-1.txt"
-sed -E 's/^(error\[config-legacy-dropped\]: )? *\.slopvac\.toml:([0-9]+):.*/\2/' < "$JROOT/work/t-J14-1.txt" > "$JROOT/work/t-J14-2.txt"
+sv_run "blockers" "$OUT" sh -c 'exec "$@" 2>/dev/null' sh "$SLOPVAC" migrate --format json
+PYTHONDONTWRITEBYTECODE=1 "$VENV/bin/python" -c '
+import json, sys
+doc = json.load(open(sys.argv[1]))
+print("exit", doc["exit"], "changes", len(doc["changes"]), "suppressed", doc["blockers_suppressed"])
+print("\n".join(sorted({b["code"] for b in doc["blockers"]})))
+for b in doc["blockers"]:
+    print(b["path"] + ":" + str(b["line"]), b["key"])
+open(sys.argv[2], "w").write("".join(str(b["line"]) + "\n" for b in doc["blockers"]))
+' "$OUT" "$JROOT/work/t-J14-2.txt"
 grep -n -E '^(bogus|enabled|binary|"no-such\.rule")' .slopvac.toml | cut -d: -f1 > "$JROOT/work/t-J14-3.txt"
 cmp "$JROOT/work/t-J14-2.txt" "$JROOT/work/t-J14-3.txt"
 echo "locations match the fixture"
@@ -165,7 +169,7 @@ sv_run "conflict" "$OUT" "$SLOPVAC" migrate
 grep -o 'error\[migrate-config-conflict\]' "$OUT"
 ```
 
-- **Expect:** `blockers exit=2` prints, then the one code `error[config-legacy-dropped]`, then one line per setting in file order: `.slopvac.toml:2 bogus`, `.slopvac.toml:5 vale.enabled`, `.slopvac.toml:6 vale.binary` and `.slopvac.toml:9 rules.no-such.rule`. Then `locations match the fixture` prints: the four line numbers equal the lines on which the fixture holds each key, found with `grep -n` on the config itself. Then `nothing written` prints. `fixed exit=0` prints, then `1` for the diff header of the new `slopvac.toml`, then `fixed preview wrote nothing`. `removed exit=0` prints, then `migrate-category-removed` and `migrate-rule-removed`: each drop is a non-fatal notice. `conflict exit=2` prints, then `error[migrate-config-conflict]`.
+- **Expect:** `blockers exit=2` prints, then `exit 2 changes 0 suppressed 0`, then the one code `config-legacy-dropped`, then one line per `blockers` entry of the JSON document, in file order: `.slopvac.toml:2 bogus`, `.slopvac.toml:5 vale.enabled`, `.slopvac.toml:6 vale.binary` and `.slopvac.toml:9 rules.no-such.rule`. Then `locations match the fixture` prints: the four line numbers equal the lines on which the fixture holds each key, found with `grep -n` on the config itself. Then `nothing written` prints. `fixed exit=0` prints, then `1` for the diff header of the new `slopvac.toml`, then `fixed preview wrote nothing`. `removed exit=0` prints, then `migrate-category-removed` and `migrate-rule-removed`: each drop is a non-fatal notice. `conflict exit=2` prints, then `error[migrate-config-conflict]`.
 - **Expect (negative):** the blocker run lists all four settings in one run, and writes nothing. The `p4` run and the `p3` run after the fix exit 0, not 2.
 - **Trace:** `docs/migrate-2-to-3.md` (3. Resolve blockers; a 2.x category with no rules or a removed rule is dropped with `migrate-category-removed` or `migrate-rule-removed` and exit 0; `migrate-config-conflict`: one directory holds more than one config source), `docs/contract/config.md` (section 5).
 
@@ -513,9 +517,9 @@ ls -A rs/.slopvac 2>/dev/null | wc -l | tr -d ' '
 - G1: The hook ids `slopvac-no-vale` and `slopvac-strict` and the Action inputs `profile`, `vale`, `vale-version` and `rules-dir` are removed surfaces of the guide's last table. They are not CLI calls. Steps of J15 check them against `.pre-commit-hooks.yaml` and `action.yml`. A maintainer has not confirmed this split.
 - G2: No step covers `--preserve-behavior` with a `vocabulary.path` (the companion style `core:legacy-<profile>-vocabulary`), a blocklist file (the `pos` rewrite, the refused blocklists), `migrate-output-invalid`, `migrate-io-failed`, or the limits (`document-too-large`, `config-too-large`, `terms-file-too-large`, `migrate-run-limit`, `migrate-not-utf8`). They need large, crafted or unwritable files. A maintainer has not confirmed this gap.
 - G3: No step covers the warning for a `slopvac-allow` comment that ends on a later line (`migrate-directive-invalid`). The text form of the preview prints the message without the code, so a step has nothing to match the code against. A maintainer has not confirmed this gap.
-- G4: `migrate` has no JSON output. The per-rule finding counts of the preview and the notes it prints are message text, so no step asserts on them. The comparison of lint output before and after migration (the guide's "Compare `slopvac lint` with the preview report") is covered only by the `p6` lint of S5. A maintainer has not confirmed this gap.
+- G4: `migrate --format json` prints the document of `migrate-output.schema.json`, and only S3 reads it (the blockers). No other step reads `by_rule`, `changes`, `notes` or `kept`, so the per-rule finding counts of the preview and the notes it prints are asserted only by the crate tests. The comparison of lint output before and after migration (the guide's "Compare `slopvac lint` with the preview report") is covered only by the `p6` lint of S5. A maintainer has not confirmed this gap.
 - G5: Section 7 of the guide (schema ids moved to `https://slopvac.dev/schemas/v3/`) and the trust step for data plugins after migration have no `migrate` surface. J06 (the `init` template) and J08 (plugins) cover them. A maintainer has not confirmed this split.
-- G6: The blocker lines of S3 (`.slopvac.toml:<line> <key>`) come from the text of the diagnostic, because `migrate` has no JSON output (G4). A change of the diagnostic layout fails S3 without a change of behavior. A maintainer has not confirmed this gap. No build has a structured form of this diagnostic: `migrate` takes no `--format` or `--json` option in `3.0.0rc10` or on `origin/main` (`docs/reference/cli.md`). S3 therefore checks the line numbers against the fixture, not against a JSON report. A structured read waits until `migrate` has one.
+- G6: S3 reads the blockers from the JSON document (`path`, `line`, `key` and `code`), so a change of the text layout does not fail it. It does not assert the `reason` text or the `--format json` document of a restore. A maintainer has not confirmed this gap.
 - G7: S13 does not say whether `migrate --restore --force` removes a created file that the user edited. In `3.0.0rc10` the edited `slopvac.toml` stays, and the guide says only that a restore removes created files. A maintainer has not confirmed which behavior is intended.
 - G8: S12 does not cover `migrate-output-invalid`, `migrate-io-failed`, `migrate-run-limit` or `document-too-large`, which need an unwritable path or inputs of many megabytes. `--preserve-behavior` with a blocklist has no step.
 - G9: The generic flags `--offline`, `--color` and `--no-color` of `migrate` have one matrix in J17 (S7).

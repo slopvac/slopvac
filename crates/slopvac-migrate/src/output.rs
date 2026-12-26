@@ -39,7 +39,8 @@ pub enum FileAction {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct FileChange {
     /// The path, relative to the project root, as the file system spells it. JSON escapes
-    /// its control characters; no terminal escaping changes it.
+    /// its control characters; no terminal escaping changes it. A path that is not valid UTF-8
+    /// is refused with `migrate-not-utf8`, never rewritten.
     pub path: String,
     /// What happens to it.
     pub action: FileAction,

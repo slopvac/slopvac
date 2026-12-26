@@ -706,7 +706,17 @@ fn the_default_format_is_the_text_report_byte_for_byte() -> Result<(), Box<dyn s
         cache.path().as_os_str(),
     )?;
     assert_eq!(default.0, Some(0), "{}", default.2);
-    assert_ne!(default.1.len(), 0);
+    // An independent marker: the text report ends with this sentence and is not a JSON
+    // document, so two runs that both printed JSON would fail here.
+    let printed = String::from_utf8(default.1.clone())?;
+    assert!(
+        printed.contains("Preview only. Run again with --write to apply."),
+        "{printed}"
+    );
+    assert!(
+        serde_json::from_str::<serde_json::Value>(&printed).is_err(),
+        "{printed}"
+    );
     assert_eq!(default, text);
     Ok(())
 }
