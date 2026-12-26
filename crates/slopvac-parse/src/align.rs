@@ -14,20 +14,24 @@ use crate::{Projection, TokenKind};
 #[derive(Debug, Default)]
 pub(crate) struct ProseBuilder {
     tokens: Vec<(TokenKind, String, Span)>,
+    /// The indices of the tokens with text, ascending, so the last text is one read away
+    /// however many empty comment tokens follow it.
+    texts: Vec<usize>,
 }
 
 impl ProseBuilder {
     pub(crate) fn push(&mut self, kind: TokenKind, text: &str, src: Span) {
+        if !text.is_empty() {
+            self.texts.push(self.tokens.len());
+        }
         self.tokens.push((kind, text.to_owned(), src));
     }
 
     /// The last non-empty projected text. Masked comments have none.
     fn last_text(&self) -> Option<&str> {
-        self.tokens
-            .iter()
-            .rev()
-            .map(|(_, text, _)| text.as_str())
-            .find(|text| !text.is_empty())
+        #[cfg(test)]
+        crate::work::add(&crate::work::TOKEN_VISITS, 1);
+        self.texts.last().map(|&i| self.tokens[i].1.as_str())
     }
 
     /// A synthetic space after the last token. Skipped when no text came before it and
@@ -40,17 +44,31 @@ impl ProseBuilder {
             return;
         }
         let at = self.tokens.last().map_or(0, |(_, _, src)| src.end());
-        self.tokens
-            .push((TokenKind::Wrap, " ".to_owned(), Span::empty(at)));
+        self.push(TokenKind::Wrap, " ", Span::empty(at));
     }
 
-    /// Whether the last token is a masked comment with no text and the text before it ends
-    /// in a space, so a space that follows would double it.
-    pub(crate) fn space_before_comment(&self) -> bool {
-        self.tokens
+    /// A comment between two spaces leaves no text, so the spaces would join into a double
+    /// space that the source does not have. When the last token is a comment and the text
+    /// before it ends in a space, drop that space: the one after the comment stays, so a
+    /// match on it keeps the source byte it had. A comment cannot start a line of a
+    /// paragraph, since it would open an HTML block, so no wrap comes before one.
+    pub(crate) fn drop_space_before_comment(&mut self) {
+        let after_comment = self
+            .tokens
             .last()
-            .is_some_and(|(kind, text, _)| *kind == TokenKind::Masked && text.is_empty())
-            && self.last_text().is_some_and(|text| text.ends_with(' '))
+            .is_some_and(|(kind, text, _)| *kind == TokenKind::Masked && text.is_empty());
+        let Some(&i) = self.texts.last().filter(|_| after_comment) else {
+            return;
+        };
+        let (kind, text, src) = &mut self.tokens[i];
+        if *kind != TokenKind::Identity || !text.ends_with(' ') {
+            return;
+        }
+        text.pop();
+        *src = Span::new(src.start(), src.end() - 1).expect("a space ends the run");
+        if text.is_empty() {
+            self.texts.pop();
+        }
     }
 
     /// Whether any token has projected text.
@@ -319,7 +337,39 @@ fn decode_entity(reference: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{Raw, walk};
-    use crate::work::{ENTITY_BYTES, take};
+    use crate::work::{ENTITY_BYTES, TOKEN_VISITS, take};
+
+    /// Builder tokens read while parsing a paragraph of `n` comments, each followed by a
+    /// space, and its one projected text.
+    fn comment_work(n: usize) -> (usize, String) {
+        let source = format!("A {}B\n", "<!--x--> ".repeat(n));
+        let whole = slopvac_model::Span::new(0, source.len()).expect("a span");
+        take(&TOKEN_VISITS);
+        let doc = crate::parse_markdown(&source, whole).expect("parsed");
+        let visits = take(&TOKEN_VISITS);
+        let text: Vec<&str> = doc
+            .blocks
+            .iter()
+            .filter_map(|b| b.projection.as_ref())
+            .map(crate::Projection::text)
+            .collect();
+        assert_eq!(text.len(), 1, "{text:?}");
+        (visits, text[0].to_owned())
+    }
+
+    /// slopvac-8l4.6.23: each comment between two spaces left an empty token that the next
+    /// look for the last text read again, so `n` comments cost `n * n / 2` reads.
+    #[test]
+    fn a_run_of_spaced_comments_costs_linear_work() {
+        let (small, text) = comment_work(128);
+        assert_eq!(text, "A B");
+        let (large, text) = comment_work(256);
+        assert_eq!(text, "A B");
+        assert!(
+            large <= 2 * small + 16,
+            "{small} reads for 128 comments, {large} for 256"
+        );
+    }
 
     /// Bytes examined for references while aligning `n` ampersands.
     fn entity_work(n: usize) -> usize {
