@@ -53,6 +53,16 @@ const CHECKS: &[(&str, fn())] = &[
         "plugin_starts_after_the_binary_is_replaced_mid_run",
         plugin_starts_after_the_binary_is_replaced_mid_run,
     ),
+    #[cfg(target_os = "linux")]
+    (
+        "an_inherited_unlink_variable_leaves_the_binary_in_place",
+        an_inherited_unlink_variable_leaves_the_binary_in_place,
+    ),
+    #[cfg(target_os = "linux")]
+    (
+        "the_unlink_mode_refuses_a_path_other_than_its_own",
+        the_unlink_mode_refuses_a_path_other_than_its_own,
+    ),
     (
         "git_source_syncs_through_the_current_executable",
         git_source_syncs_through_the_current_executable,
@@ -70,6 +80,13 @@ const CHECKS: &[(&str, fn())] = &[
 fn main() {
     slopvac_plugins::launch::intercept();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(target_os = "linux")]
+    if let [flag, expected] = args.as_slice()
+        && flag == UNLINK_SELF_AT
+    {
+        unlink_self_then_start_a_plugin(Path::new(expected));
+        return;
+    }
     if args.iter().any(|a| a == "--list") {
         if !args.iter().any(|a| a == "--ignored") {
             for (name, _) in CHECKS {
@@ -98,9 +115,22 @@ fn a_selection_that_matches_no_check_fails() {
     assert_eq!(out.status.code(), Some(101));
 }
 
-/// Set in the child of the replaced-binary check: unlink the running image, then run the
-/// plugin-start check.
-const UNLINK_SELF: &str = "SLOPVAC_TEST_UNLINK_SELF";
+/// The flag that only the replaced-binary check passes, to its scratch copy, with that copy's
+/// path: the copy confirms it is running from that path, unlinks it, then starts a plugin.
+#[cfg(target_os = "linux")]
+const UNLINK_SELF_AT: &str = "--unlink-self-at";
+
+#[cfg(target_os = "linux")]
+fn unlink_self_then_start_a_plugin(expected: &Path) {
+    let running = std::env::current_exe().unwrap();
+    assert_eq!(
+        running,
+        fs::canonicalize(expected).unwrap(),
+        "only the scratch copy unlinks itself"
+    );
+    fs::remove_file(&running).unwrap();
+    plugin_starts_through_the_current_executable();
+}
 
 /// A binary replaced mid-run (an upgrade, a rebuild) leaves `current_exe` naming a path that no
 /// longer exists. Linux still opens the running image through `/proc/self/exe`, so the plugin
@@ -112,8 +142,8 @@ fn plugin_starts_after_the_binary_is_replaced_mid_run() {
     let copy = dir.path().join("replaced");
     fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
     let out = Command::new(&copy)
-        .arg("plugin_starts_through_the_current_executable")
-        .env(UNLINK_SELF, "1")
+        .arg(UNLINK_SELF_AT)
+        .arg(&copy)
         .output_fenced()
         .expect("the copy runs");
     assert!(
@@ -121,12 +151,56 @@ fn plugin_starts_after_the_binary_is_replaced_mid_run() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    assert!(!copy.exists(), "the copy did not unlink itself");
+}
+
+/// A copy told to unlink another path fails and unlinks nothing.
+#[cfg(target_os = "linux")]
+fn the_unlink_mode_refuses_a_path_other_than_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("runs");
+    let other = dir.path().join("other");
+    fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+    fs::copy(&copy, &other).unwrap();
+    let out = Command::new(&copy)
+        .arg(UNLINK_SELF_AT)
+        .arg(&other)
+        .output_fenced()
+        .expect("the copy runs");
+    assert_eq!(out.status.code(), Some(101));
+    assert!(copy.is_file() && other.is_file());
+}
+
+/// The variable an earlier version of this harness read to unlink its own binary.
+#[cfg(target_os = "linux")]
+const INHERITED_UNLINK_VARIABLE: &str = "SLOPVAC_TEST_UNLINK_SELF";
+
+/// A run of the plugin-start check that inherits the old unlink variable, even an empty one,
+/// leaves its binary in place. Run on a copy, so a regression unlinks the copy, not the test
+/// binary itself.
+#[cfg(target_os = "linux")]
+fn an_inherited_unlink_variable_leaves_the_binary_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("inherits");
+    fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
+    let out = Command::new(&copy)
+        .arg("plugin_starts_through_the_current_executable")
+        .env(INHERITED_UNLINK_VARIABLE, "")
+        .output_fenced()
+        .expect("the copy runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        copy.is_file(),
+        "the inherited variable unlinked {}",
+        copy.display()
+    );
 }
 
 fn plugin_starts_through_the_current_executable() {
-    if std::env::var_os(UNLINK_SELF).is_some() {
-        fs::remove_file(std::env::current_exe().unwrap()).unwrap();
-    }
     let mut c = cfg();
     c.launcher = Launcher::CurrentExe;
     let p = Plugin::start(&spec("ok"), &c, &Allow).expect("plugin starts through CurrentExe");
