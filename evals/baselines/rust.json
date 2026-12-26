@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "commit": "23658a8ab8d08140a0c2c3f2a8997ea1c1687b9b",
+  "commit": "9e7b9a23e939611a288052c233da0f5c35079676",
   "manifest_sha256": "b6f5450e4a569f257a9d11343071b4d0be303f9317e7aa2d98094b9307f40596",
   "human_words": 395045,
   "rules": {
@@ -724,7 +724,7 @@
         "hits": 0,
         "n": 1
       },
-      "human_findings": 55
+      "human_findings": 21
     },
     "core:prose-craft.sentence-length": {
       "human_findings": 420
