@@ -249,7 +249,7 @@ fn ambiguous(request: &LintRequest, list: &[Participant]) -> CliError {
         count: list.len(),
         configs: names.join(", "),
     };
-    CliError::new(
+    CliError::from_text(
         message.code(),
         slopvac_sanitize::line(&slopvac_messages::render(&message)),
     )
