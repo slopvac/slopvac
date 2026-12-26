@@ -352,6 +352,10 @@ not (
     test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
     test(=plugin_env::an_extended_config_grants_no_variable) |
     test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
+    test(=plugin_env::the_root_set_is_granted_and_a_nested_set_is_not) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_1_run_from_its_directory) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_2_named_by_config) |
+    test(=plugin_env::a_nested_config_with_env_entries_gets_one_notice) |
     test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
     test(=plugin_env::every_format_redacts_a_value_that_a_granted_plugin_echoes) |
     test(=plugin_env::a_short_granted_value_leaves_the_report_unchanged) |
@@ -1046,6 +1050,10 @@ not
     test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
     test(=plugin_env::an_extended_config_grants_no_variable) |
     test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
+    test(=plugin_env::the_root_set_is_granted_and_a_nested_set_is_not) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_1_run_from_its_directory) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_2_named_by_config) |
+    test(=plugin_env::a_nested_config_with_env_entries_gets_one_notice) |
     test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
     test(=plugin_env::every_format_redacts_a_value_that_a_granted_plugin_echoes) |
     test(=plugin_env::a_short_granted_value_leaves_the_report_unchanged) |
@@ -1532,6 +1540,10 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) &
     test(=plugin_env::a_plugin_receives_only_what_both_sides_grant::case_8_lang) |
     test(=plugin_env::an_extended_config_grants_no_variable) |
     test(=plugin_env::a_nested_config_never_widens_the_grant_of_the_root_config) |
+    test(=plugin_env::the_root_set_is_granted_and_a_nested_set_is_not) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_1_run_from_its_directory) |
+    test(=plugin_env::a_nested_config_grants_when_it_is_the_run_root::case_2_named_by_config) |
+    test(=plugin_env::a_nested_config_with_env_entries_gets_one_notice) |
     test(=plugin_env::a_secret_that_the_plugin_echoes_reaches_no_output) |
     test(=plugin_env::every_format_redacts_a_value_that_a_granted_plugin_echoes) |
     test(=plugin_env::a_short_granted_value_leaves_the_report_unchanged) |
