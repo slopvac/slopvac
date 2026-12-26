@@ -27,6 +27,11 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    # rust-cache hashes CARGO_* variables into its key: these match test.yml's rust-cache-warm job,
+    # whose cache the gate restores (tests/test_nightly_cache_writers.py).
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_DEV_STRIP: symbols
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,11 +41,12 @@ jobs:
       - name: Install the pinned toolchain
         run: bash scripts/ci/install-rust-toolchain.sh
 
-      # Reads the cache of main's other runs; saves nothing, so the gate adds no cache churn.
+      # Restores the cache that test.yml's warm-up job saves on main; saves nothing, so the gate
+      # adds no cache churn.
       - name: Cache cargo artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: accuracy
+          shared-key: linux-x64
           save-if: false
 
       - name: Install cargo-nextest

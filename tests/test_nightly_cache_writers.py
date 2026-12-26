@@ -111,3 +111,34 @@ def test_the_nightly_cache_writers_build_the_same_toolchain_as_test_yml():
         install = "bash scripts/ci/install-rust-toolchain.sh"
         assert any(s.get("run") == install for s in TEST[tested]["steps"])
         assert any(s.get("run") == install for s in NIGHTLY[nightly]["steps"])
+
+
+# --- accuracy.yml reads the cache of test.yml's warm-up job ---------------------
+
+# The variable prefixes rust-cache hashes into its key (the default of its `env-vars` input).
+CACHE_KEY_ENV = ("CARGO", "CC", "CFLAGS", "CXX", "CMAKE", "RUST")
+
+
+def only_rust_cache(job: dict) -> dict:
+    steps = [s for s in job["steps"] if s.get("uses", "").startswith(RUST_CACHE)]
+    assert len(steps) == 1
+    return steps[0]
+
+
+def cache_key_env(workflow: dict, job: dict, step: dict) -> dict:
+    env = {**workflow.get("env", {}), **job.get("env", {}), **step.get("env", {})}
+    return {k: v for k, v in env.items() if k.startswith(CACHE_KEY_ENV)}
+
+
+def test_the_accuracy_gate_restores_the_warm_up_cache_and_saves_none():
+    # No job writes a key of the accuracy gate's own, so it must read the warm-up job's: the
+    # same shared key and the same hashed variables give the same restore key.
+    tested = load("test.yml")
+    warm_job = tested["jobs"]["rust-cache-warm"]
+    warm = only_rust_cache(warm_job)
+    accuracy = load("accuracy.yml")
+    job = accuracy["jobs"]["accuracy"]
+    step = only_rust_cache(job)
+    assert step["uses"] == warm["uses"]
+    assert step["with"] == {"shared-key": warm["with"]["shared-key"], "save-if": "false"}
+    assert cache_key_env(accuracy, job, step) == cache_key_env(tested, warm_job, warm)
