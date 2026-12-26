@@ -881,12 +881,15 @@ fn a_damaged_record_refuses_with_a_state_failure_and_stays_as_it_was(#[case] byt
     // (policies section 2, the rate limit), so the wait counts from the latest attempt.
     let guidance = err
         .message
-        .split_once("then run the command again. ")
+        .split_once(REPAIR_GUIDANCE)
         .map(|(_, tail)| tail);
     assert_eq!(guidance, Some(LOST_RECORD_GUIDANCE), "{err}");
     assert_eq!(w.gh.calls(), 0);
     assert_eq!(w.record().unwrap(), bytes);
 }
+
+/// What `report-state-failed` tells a user who repairs the record by hand: keep the filing times.
+const REPAIR_GUIDANCE: &str = "repair the file by hand if it is damaged and keep every timestamp in its `unattended` list, then run the command again. ";
 
 /// What `report-state-failed` tells a user whose `unattended` list is lost.
 const LOST_RECORD_GUIDANCE: &str = "If the list cannot be recovered, file no unattended report until 24 hours have passed since the latest attempt that may have taken a slot, a failed one included. If you do not know when that was, wait 24 hours from when you stop trying.";

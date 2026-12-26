@@ -520,6 +520,10 @@ pub fn canonical_json(v: &Value) -> Vec<u8> {
 /// # Panics
 /// When `v` does not serialise, which no caller above can reach.
 #[must_use]
+#[expect(
+    clippy::expect_used,
+    reason = "every caller passes a typed canonical input that always serialises; the helper is crate-private so none can pass a fallible type"
+)]
 pub(crate) fn canonical_json_of<T: Serialize + ?Sized>(v: &T) -> Vec<u8> {
     canonical_json(&serde_json::to_value(v).expect("the value serialises"))
 }
