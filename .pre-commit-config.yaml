@@ -93,24 +93,29 @@ repos:
         files: ^(dist-workspace\.toml|Cargo\.toml|crates/[^/]+/Cargo\.toml|tests/test_dist_builds\.py)$
       # The offline CI tier contracts: the static shape of the ci, ci-pr and nightly nextest
       # filters, the heavy legs' nightly steps, the coverage tiers, the ci-workflows checkout
-      # of test-tools, the CodSpeed profile and the toolchain bootstrap order of every job.
-      # actionlint and zizmor check none of these. The nextest-backed checks are the
-      # authority and run in CI only: tests/test_nextest_tiers_run.py (tools lane) and
+      # of test-tools, the CodSpeed profile, the toolchain bootstrap order of every job, the
+      # GITHUB_TOKEN write policy and the Nightly re-run rule. actionlint and zizmor check
+      # none of these. The nextest-backed checks are the authority and run in CI only:
+      # tests/test_nextest_tiers_run.py (tools lane) and
       # tests/contract/test_nextest_tier_membership.py (contracts lane).
       - id: ci-tier-contracts
         name: ci tier contracts
         entry: >-
           uvx --from pytest==9.2.0 --with pyyaml==6.0.3 pytest -p no:cacheprovider -q
           tests/test_nextest_tiers.py tests/test_ciwf_checkout.py tests/test_codspeed_profile.py
-          tests/test_rust_toolchain_helper.py
+          tests/test_rust_toolchain_helper.py tests/test_workflow_write_permissions.py
+          tests/test_nightly_rerun.py
         language: system
         pass_filenames: false
         files: |
           (?x)^(
             \.config/nextest\.toml|Cargo\.toml|rust-toolchain\.toml|
             \.github/workflows/[^/]+\.yml|scripts/ci/install-rust-toolchain\.sh|
+            scripts/ci/nightly_rerun\.py|
+            tests/fixtures/nightly-51037264752-attempt1-unsuccessful-jobs\.jsonl|
             tests/(test_nextest_tiers|test_ciwf_checkout|test_codspeed_profile|
-              test_rust_toolchain_helper|test_install_channels|workflow_expr)\.py
+              test_rust_toolchain_helper|test_install_channels|workflow_expr|
+              test_workflow_write_permissions|test_nightly_rerun)\.py
           )$
       # The offline order of the ts-sdk contents job: the packed-set assertion runs after the pack
       # step and before the checker. actionlint does not enforce it; the check reads parsed YAML.

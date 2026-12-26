@@ -641,7 +641,7 @@ Detail and tool choice: [`testing-rust.md`](testing-rust.md).
 - `cargo shear`, `cargo sort` and `typos` pass. No unused dependency, sorted manifests. Source: [CONTRIBUTING, Rust checks](../CONTRIBUTING.md#rust-checks).
 - `scripts/ci/install-rust-toolchain.sh` bootstraps rustup on a runner that lacks it, such as a self-hosted pool runner. It downloads the `rustup-init` release pinned in the script, checks the sha256 pin for the platform, and runs the installer only on a match. A mismatch or an unpinned platform fails before anything runs. A runner with rustup on PATH skips the bootstrap and still installs the pinned toolchain. When you bump `rustup_version`, replace every sha256 pin with the value from the release's `.sha256` files. Source: [`install-rust-toolchain.sh`](../scripts/ci/install-rust-toolchain.sh), [`test_rust_toolchain_helper.py`](../tests/test_rust_toolchain_helper.py).
 - `mise.lock` pins and checksums only the CI-installed tools, on purpose. The pinned tools are `taplo`, `ast-grep`, `actionlint`, `shellcheck` and `task`, and for the hooks part of the `fast-checks` job in `test.yml` also `python`, `uv`, `rust`, `typos`, `cargo-deny` and `cargo-sort`. `cargo-shear` runs in the `hygiene` job, so the lock keeps its entry for local use only. `rust` and `cargo-sort` have a version entry only: rustup installs the toolchain, and cargo builds `cargo-sort` from crates.io. The aqua registry carries no checksum for `taplo` and `ast-grep`, so the lock file is the check. The CI install steps set `MISE_LOCKED=1`, and so does the hooks part of `fast-checks`, so a missing or wrong entry fails the install. The `tooling` lane installs `task` with `mise install --locked task`, so a `task` pin without a lock entry fails before pytest. Rules:
-  - Use mise 2026.11.6 or later. The lock file is version 4, and mise 2026.10.19 warns that it cannot read it and ignores it.
+  - The lock file is version 4. CI is tested with mise 2026.11.9; mise 2026.10.19 warns that it cannot read the lock and ignores it.
   - After you change a pin in `mise.toml`, run `mise lock taplo ast-grep actionlint shellcheck task python uv rust typos aqua:EmbarkStudios/cargo-deny github:Boshen/cargo-shear cargo:cargo-sort --platform linux-x64,linux-arm64,macos-arm64` and commit the result.
   - A plain `mise install` of any other tool appends entries for every tool in `mise.toml` to `mise.lock`. Run `git restore mise.lock` (or drop those hunks) before you commit.
   - Trust on first use, for `ast-grep` and `taplo` only: `mise lock` records the checksum of the file it downloads, because upstream publishes no checksum or signature for these assets. `actionlint` and `shellcheck` publish checksums that `mise lock` records. Later installs verify against the committed value, so review a checksum change in `mise.lock` like any other pin change.
@@ -1185,6 +1185,24 @@ Each departure from a standard below has a recorded reason. Where a reason is no
   - Residual risk: a compromised step in that job can replace the published site, not the repository.
   - Revisit when `actions/deploy-pages` accepts an App installation token.
 - Source: [`docs-deploy.yml`](../.github/workflows/docs-deploy.yml)
+
+### GITHUB_TOKEN actions: write for the nightly re-run
+
+- Departure: `GITHUB_TOKEN` with job-scoped `actions: write` to re-run a Nightly leg that GitHub never started
+- Standard: GitHub App tokens only, never `GITHUB_TOKEN` for writes, in the [Supply chain](#supply-chain-and-documentation) section
+- Reason:
+  - GitHub's job re-run endpoint needs Actions write, and the release app does not grant it.
+  - The token is the workflow's own: it expires with the job and covers this repository only.
+  - The job sends at most one request, for one job (`scripts/ci/nightly_rerun.py`).
+  - That job is the single heavy leg of a failed first attempt that GitHub cancelled with no step and no runner.
+  - It reads the jobs of attempt 1 by path and checks that the run is still a completed attempt 1 before the request.
+  - No other failed job is re-run.
+  - It checks out the default branch and runs no code from the triggering run.
+  - Alternatives: `gh run rerun --failed` also re-runs unrelated failures, such as a `supply-chain / audit` failure. Granting the release app Actions write and adding a mint step adds a long-lived credential with that write for one request. A re-run by hand leaves each unacquired leg red until a maintainer notices.
+  - Scope: the `rerun` job in `nightly-rerun.yml` only, enforced by `tests/test_workflow_write_permissions.py`.
+  - Residual risk: a compromised step or action in that job holds the token for at most five minutes. It could cancel, re-run or delete workflow runs, and delete caches and artifacts. It could also dispatch any `workflow_dispatch` workflow on an existing ref of this repository. It cannot push code or change settings, so a dispatch runs only code that is already in the repository. A manual re-run that starts between the live check and the request can still race it.
+  - Revisit when the release app holds Actions write or GitHub adds a narrower re-run permission. Revisit too after 90 days in which every hosted macOS leg started.
+- Source: [`nightly-rerun.yml`](../.github/workflows/nightly-rerun.yml), [`nightly_rerun.py`](../scripts/ci/nightly_rerun.py)
 
 ### One required reviewer on plugins-signing
 

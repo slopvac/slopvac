@@ -1,0 +1,71 @@
+name: Nightly re-run
+
+# GitHub sometimes never acquires a hosted runner for a heavy leg and cancels the job
+# with no step started (bead slopvac-8l4.14.115). timeout-minutes cannot help, because its
+# clock starts with the job. When a Nightly first attempt failed and holds exactly one
+# heavy leg that GitHub cancelled with no step and no runner, this workflow re-runs that
+# job once through the job re-run endpoint. GitHub re-runs the jobs that need it with it,
+# so `heavy / heavy-gate` runs again and fails closed. No other failed job of the run is
+# re-run, and attempt 2 is never re-run again. scripts/ci/nightly_rerun.py holds the rule.
+#
+# The re-run has to come from a separate workflow: a run cannot be re-run while it is
+# still in progress, so a final Nightly job could not do it. The checkout reads the default
+# branch, never the run's head, and no step uses anything from the triggering run beyond
+# its numeric id, conclusion and attempt.
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] see the comment above
+    workflows: [Nightly]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  rerun:
+    name: Re-run unacquired legs
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Only this job holds it: the job re-run endpoint needs it. See the departure row
+      # in docs/engineering.md.
+      actions: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Re-run the one leg that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        # The jobs come from attempt 1 by path: the run's jobs endpoint returns the latest
+        # attempt, which a manual re-run can have started since this event. The live
+        # check then refuses a run that is no longer a completed attempt 1.
+        run: |
+          set -euo pipefail
+          gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/attempts/1/jobs?per_page=100" --jq '.jobs[]' \
+            > "$RUNNER_TEMP/jobs.jsonl"
+          result="$(python3 scripts/ci/nightly_rerun.py --conclusion "$CONCLUSION" --attempt "$ATTEMPT" \
+            < "$RUNNER_TEMP/jobs.jsonl")"
+          echo "$result"
+          job="${result#job=}"
+          if [ "$job" = "none" ]; then
+            exit 0
+          fi
+          live="$(gh api "repos/${GH_REPO}/actions/runs/${RUN_ID}" --jq '"\(.status) \(.run_attempt)"')"
+          if [ "$live" != "completed 1" ]; then
+            echo "run ${RUN_ID} is now '${live}', not a completed attempt 1; nothing re-run"
+            exit 0
+          fi
+          gh api -X POST "repos/${GH_REPO}/actions/jobs/${job}/rerun"

@@ -286,6 +286,7 @@ def test_a_verified_bootstrap_installs_the_toolchain_and_exports_cargo_bin(
 # new job, or list it here with a reason.
 _NO_RUST_GROUPS = {
     "Python-only or installed-package job; no cargo": [
+        ("nightly-rerun.yml", "rerun"),
         ("publish-pypi.yml", "validate"),
         ("publish-lint.yml", "build"),
         ("publish-lint.yml", "pypi-rc"),
