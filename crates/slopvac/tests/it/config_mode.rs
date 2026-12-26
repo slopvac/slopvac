@@ -173,6 +173,10 @@ fn document<'a>(run: &'a Run, path: &str) -> &'a Value {
 /// In one run, the nested config's code-comments mode reads the comments of its own files, its
 /// own config file included, and the root config's prose mode reads the rest. Each document of
 /// the nested config is the one that the run of its files under `--mode code-comments` reports.
+///
+/// PR-justified: two binary runs, about 1.2 s on a debug build. It is the regression this
+/// change fixes, a nested config's `mode` read per file in a walk (config.md, section 1.3), and
+/// only the binary's walk shows which files each config selects.
 #[test]
 fn a_nested_config_mode_applies_to_its_own_files() {
     let dir = nested_project();
@@ -198,9 +202,10 @@ fn a_nested_config_mode_applies_to_its_own_files() {
 /// Two names of one file take the mode of the config of the file they resolve to, in either
 /// order: a link from the prose root to a file under the code-comments config, and a link from
 /// under that config to a prose file. The run matches the one with that config's `--mode`.
-/// Each case runs the binary twice, about 1 s on a debug build: it guards the per-file
-/// selection of discovery (config.md, section 1.3), which a pull request that changes discovery
-/// must not break.
+///
+/// PR-justified: each case runs the binary twice, about 1.1 s on a debug build. It is the
+/// regression this change fixes, two names of one file selected under different modes, and the
+/// run with the flag is the oracle for the whole report, which no single-run assertion matches.
 #[rstest]
 #[case::into_comments_link_first(["alias.rs", "sub/c.rs"], "code-comments")]
 #[case::into_comments_link_last(["sub/c.rs", "alias.rs"], "code-comments")]
@@ -427,6 +432,110 @@ fn the_out_guard_sees_the_inputs_of_the_flag() {
         fs::read(dir.path().join("report.toml")).expect("read"),
         sentinel
     );
+}
+
+/// The codes of the notices of `run`, in report order.
+fn notice_codes(run: &Run) -> Vec<&str> {
+    run.report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .map(|n| n["code"].as_str().expect("code"))
+        .collect()
+}
+
+/// A glob that matches a Markdown file under a code-comments config fails its operand, as
+/// under `--mode code-comments`, but the guard still sees the inputs that the glob selected
+/// under the other configs. An `--out` that names one of them refuses the run and leaves the
+/// file as it was, as it did when only the root config set the mode. The prose directory sorts
+/// before and after the code-comments one, so the refused match comes first or last.
+#[rstest]
+#[case::refused_match_last("prose")]
+#[case::refused_match_first("zprose")]
+fn a_failed_glob_still_guards_the_inputs_it_selected(#[case] prose: &str) {
+    let dir = project(BARE);
+    write(dir.path(), &format!("{prose}/slopvac.toml"), PROSE);
+    write(dir.path(), "sub/slopvac.toml", COMMENTS);
+    write(dir.path(), "sub/notes.md", "# Notes\n\nA sentence.\n");
+    let out = format!("{prose}/report.md");
+    let sentinel = b"# Report\n\nA sentinel.\n";
+    fs::write(dir.path().join(&out), sentinel).expect("sentinel");
+    let got = run(dir.path(), &["*/*.md", "--out", &out], None);
+    assert_eq!(got.code, Some(2), "{}", got.stderr);
+    assert_eq!(fs::read(dir.path().join(&out)).expect("read"), sentinel);
+    assert_eq!(notice_codes(&got), ["out-names-input"], "{}", got.report);
+}
+
+/// A walk of a code-comments root reports a nested config that does not load once, whichever
+/// mode that config would set: with a Rust file beside it, and with the config file alone,
+/// which a code-comments config reads. The root's files are still linted.
+#[rstest]
+#[case::with_rust(true)]
+#[case::config_only(false)]
+fn a_walk_reports_a_nested_config_that_does_not_load(#[case] rust: bool) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    write(dir.path(), "slopvac.toml", COMMENTS);
+    write(dir.path(), "a.rs", "// A comment.\nfn main() {}\n");
+    if rust {
+        write(dir.path(), "child/x.rs", "// A comment.\nfn main() {}\n");
+    }
+    write(
+        dir.path(),
+        "child/slopvac.toml",
+        "this is = not [valid toml\n",
+    );
+    let got = run(dir.path(), &["."], None);
+    assert_eq!(got.code, Some(2), "{}", got.stderr);
+    let notices: Vec<(&str, &str)> = got.report["notices"]
+        .as_array()
+        .expect("notices")
+        .iter()
+        .map(|n| {
+            (
+                n["code"].as_str().expect("code"),
+                n["path"].as_str().expect("path"),
+            )
+        })
+        .collect();
+    assert_eq!(
+        notices,
+        [("config-parse", "child/slopvac.toml")],
+        "{}",
+        got.report
+    );
+    let mut paths = got.paths();
+    paths.sort();
+    assert_eq!(paths, ["a.rs", "slopvac.toml"], "{}", got.report);
+}
+
+/// A named Markdown file under a code-comments config that excludes it is excluded, with the
+/// `input-excluded` notice, before the mode refuses it. The same config refuses a Markdown
+/// file that it does not exclude with `input-unreadable`, as `--mode code-comments` does.
+#[rstest]
+#[case::excluded("sub/skip.md", true)]
+#[case::not_excluded("sub/keep.md", false)]
+fn a_named_file_that_its_config_excludes_is_excluded_before_its_mode_refuses_it(
+    #[case] path: &str,
+    #[case] excluded: bool,
+) {
+    let dir = project(BARE);
+    write(
+        dir.path(),
+        "sub/slopvac.toml",
+        &format!("{COMMENTS}exclude = [\"skip.md\"]\n"),
+    );
+    write(dir.path(), "sub/skip.md", "# Title\n\nA sentence.\n");
+    write(dir.path(), "sub/keep.md", "# Title\n\nA sentence.\n");
+    let got = run(dir.path(), &[path], None);
+    if excluded {
+        got.assert_complete();
+        assert_eq!(notice_codes(&got), ["input-excluded"], "{}", got.report);
+        assert!(got.paths().is_empty(), "{}", got.report);
+    } else {
+        assert_eq!(got.code, Some(2), "{}", got.stderr);
+        assert_eq!(notice_codes(&got), ["input-unreadable"], "{}", got.report);
+        assert!(got.paths().is_empty(), "{}", got.report);
+    }
 }
 
 /// The `mode` setting of one input: `(path, value, source layer, source file under the config

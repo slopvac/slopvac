@@ -1032,9 +1032,14 @@ fn prepare(
     purpose: Purpose,
 ) -> Result<(PluginSets, Vec<Item>), CliError> {
     let configs = configs_of(request)?;
-    let (sets, Discovered { targets, dirs }) = plugin_sets(request, &configs, purpose, run)?;
+    let (sets, found) = plugin_sets(request, &configs, purpose, run)?;
+    let Discovered {
+        targets,
+        dirs,
+        refused,
+    } = found;
     if purpose == Purpose::Match {
-        run.refusal = out_names_input(request, &targets);
+        run.refusal = out_names_input(request, &targets, &refused);
         if run.refusal.is_some() {
             return Ok((sets, Vec::new()));
         }
@@ -1078,12 +1083,21 @@ struct Discovered {
     targets: Vec<Result<TargetFiles, DiscoverError>>,
     /// The output of [`config_dirs`] for `targets`.
     dirs: ConfigDirs,
+    /// The paths that each failed target reaches otherwise ([`discover_targets`]).
+    refused: Vec<PathBuf>,
 }
 
 impl Discovered {
-    fn of(request: &LintRequest, targets: Vec<Result<TargetFiles, DiscoverError>>) -> Self {
+    fn of(
+        request: &LintRequest,
+        (targets, refused): (Vec<Result<TargetFiles, DiscoverError>>, Vec<PathBuf>),
+    ) -> Self {
         let dirs = config_dirs(request, &targets);
-        Self { targets, dirs }
+        Self {
+            targets,
+            dirs,
+            refused,
+        }
     }
 }
 
@@ -1258,22 +1272,25 @@ pub(crate) fn destination_probe(err: &std::io::Error) -> CliError {
 /// replace an input. Files compare by device and inode, so every path to the input counts:
 /// `./a.md`, a symlink and a hard link. An `--out` that does not exist yet names no input. A
 /// probe that fails otherwise refuses the run: `output-failed` for `--out`, `input-unreadable`
-/// for a discovered input.
+/// for a discovered input. The `refused` paths, which failed targets reach, count too.
 fn out_names_input(
     request: &LintRequest,
     targets: &[Result<TargetFiles, DiscoverError>],
+    refused: &[PathBuf],
 ) -> Option<CliError> {
     let out = request.out.as_deref()?;
     let shown = redact::shown_path(out, &request.root);
-    names_input(request, out, &shown, targets).err()
+    names_input(request, out, &shown, targets, refused).err()
 }
 
-/// `Err` with the refusal when `out` names a file that `targets` reach.
+/// `Err` with the refusal when `out` names a file that `targets`, or the `refused` paths,
+/// reach.
 fn names_input(
     request: &LintRequest,
     out: &Path,
     shown: &str,
     targets: &[Result<TargetFiles, DiscoverError>],
+    refused: &[PathBuf],
 ) -> Result<(), CliError> {
     // The file that delivery would replace, read as discovery reads a path.
     let Some(report) =
@@ -1298,6 +1315,11 @@ fn names_input(
             }
         }
     }
+    for path in refused {
+        if is_report(path)? {
+            return Err(IoMessage::out_names_input(shown.to_owned()));
+        }
+    }
     Ok(())
 }
 
@@ -1318,13 +1340,17 @@ struct TargetFiles {
 /// (section 1.3.4). A file whose config does not load is kept, so its failure is reported with
 /// it. The `--config` file of `configs`, when given, governs which built-in directories a walk
 /// opens.
+///
+/// The second list holds the paths that each target whose selection refused a named file
+/// reaches otherwise: the operand fails, and the `--out` guard still checks them.
 fn discover_targets(
     request: &LintRequest,
     configs: &Configs<'_>,
-) -> Vec<Result<TargetFiles, DiscoverError>> {
+) -> (Vec<Result<TargetFiles, DiscoverError>>, Vec<PathBuf>) {
     let selection = request.mode.map_or(Selection::Both, selection_of);
     let mut suffixes_of = SuffixCache::new(request.mode);
-    request
+    let mut reached = Vec::new();
+    let targets = request
         .targets
         .iter()
         .map(|target| {
@@ -1354,10 +1380,24 @@ fn discover_targets(
                     (skipped, resolved)
                 })
                 .collect();
-            let files = suffixes_of.select(files, &mut skipped, configs, &request.root)?;
+            let files = match suffixes_of.select(files, &mut skipped, configs, &request.root) {
+                Ok(files) => files,
+                Err(refused) => {
+                    reached.extend(refused.reached);
+                    return Err(refused.error);
+                }
+            };
             Ok(TargetFiles { files, skipped })
         })
-        .collect()
+        .collect();
+    (targets, reached)
+}
+
+/// A target that the mode of a config refused: the refusal, and the paths that the target
+/// selected otherwise.
+struct Refused {
+    error: DiscoverError,
+    reached: Vec<PathBuf>,
 }
 
 /// The discovery selection of `mode`.
@@ -1381,9 +1421,9 @@ struct DirSelection {
     /// `None` when the config or its plugin list does not load: every file that discovery
     /// took for an extractor is then kept, so the failure is reported with it.
     suffixes: Option<Vec<String>>,
-    /// Prose when the config does not load, as for a run without the key, so a failed config
-    /// keeps the files that it kept before the key was read per file.
-    mode: slopvac_engine::Mode,
+    /// `None` when the config does not load: every file of either mode is then kept, so the
+    /// failure is reported with it.
+    mode: Option<slopvac_engine::Mode>,
 }
 
 impl SuffixCache {
@@ -1406,19 +1446,30 @@ impl SuffixCache {
     /// the name that its config selects is the one linted, whichever name came first.
     ///
     /// # Errors
-    /// The refusal of a named file that a code-comments config does not read.
+    /// The refusal of the first named file that a code-comments config does not read, with the
+    /// paths that the target selected otherwise, which the `--out` guard still checks.
     fn select(
         &mut self,
         files: Vec<(DiscoveredFile, Resolved)>,
         skipped: &mut Vec<(Skipped, Resolved)>,
         configs: &Configs<'_>,
         root: &Path,
-    ) -> Result<Vec<(DiscoveredFile, Resolved)>, DiscoverError> {
+    ) -> Result<Vec<(DiscoveredFile, Resolved)>, Refused> {
         let mut kept: Vec<(DiscoveredFile, Resolved)> = Vec::with_capacity(files.len());
         let mut first: HashMap<PathBuf, usize> = HashMap::new();
         let mut unmapped = Vec::new();
+        let mut refusal = None;
         for (mut file, resolved) in files {
-            if self.selects(&mut file, &resolved.path, configs, root)? {
+            // The other files of a refused operand are still selected, so the `--out` guard
+            // sees each input that the target reaches, in any order.
+            let selected = match self.selects(&mut file, &resolved.path, configs, root) {
+                Ok(selected) => selected,
+                Err(err) => {
+                    refusal.get_or_insert(err);
+                    continue;
+                }
+            };
+            if selected {
                 match first.entry(resolved.path.clone()) {
                     hash_map::Entry::Occupied(at) => {
                         kept[*at.get()].0.merge(file);
@@ -1442,7 +1493,17 @@ impl SuffixCache {
                 skipped.push((skip, resolved));
             }
         }
-        Ok(kept)
+        match refusal {
+            None => Ok(kept),
+            Some(error) => Err(Refused {
+                error,
+                reached: kept
+                    .into_iter()
+                    .map(|(_, resolved)| resolved.path)
+                    .chain(skipped.drain(..).map(|(skipped, _)| skipped.path))
+                    .collect(),
+            }),
+        }
     }
 
     /// Whether the config of `target` selects `file`, with the kind of its mode
@@ -1460,7 +1521,8 @@ impl SuffixCache {
     }
 
     /// Give `file` the kind that the mode of the config of `target` selects, and say whether
-    /// it selects one. Under `--mode`, discovery already gave it.
+    /// it selects one. Under `--mode`, discovery already gave it. A file whose config does not
+    /// load, and a named file that its config excludes, keep the kind that discovery gave them.
     fn of_mode(
         &mut self,
         file: &mut DiscoveredFile,
@@ -1471,7 +1533,17 @@ impl SuffixCache {
         if self.flag.is_some() {
             return Ok(true);
         }
-        let mode = self.dir(target, configs, root).mode;
+        // A config that does not load sets no mode: the file keeps the kind that discovery
+        // gave it under either mode, so the failure, or the `exclude` of an enclosing config,
+        // decides what the run reports for it (config.md, section 2, rule 12).
+        let Some(mode) = self.dir(target, configs, root).mode else {
+            return Ok(true);
+        };
+        // The `exclude` of the config applies first: a named file that it covers gets the
+        // `input-excluded` notice, not the refusal of its mode.
+        if file.named && excluded_by_own(configs, root, target) {
+            return Ok(true);
+        }
         let options = Options::default()
             .with_selection(selection_of(mode))
             .with_binary(true)
@@ -1497,15 +1569,15 @@ impl SuffixCache {
                     suffixes: RunPlugins::of(Some(&config))
                         .ok()
                         .map(|plugins| plugins.extractor_suffixes()),
-                    mode: lint_settings::config_mode(&config),
+                    mode: Some(lint_settings::config_mode(&config)),
                 },
                 Ok(None) => DirSelection {
                     suffixes: Some(Vec::new()),
-                    mode: slopvac_engine::Mode::Prose,
+                    mode: Some(slopvac_engine::Mode::Prose),
                 },
                 Err(_) => DirSelection {
                     suffixes: None,
-                    mode: slopvac_engine::Mode::Prose,
+                    mode: None,
                 },
             })
     }
@@ -2259,6 +2331,14 @@ fn config_for_file(
             .map_or_else(|_| absolute.clone(), Path::to_path_buf);
         (config, rel)
     }))
+}
+
+/// Whether the config of `file`, which loads, excludes it.
+fn excluded_by_own(configs: &Configs<'_>, root: &Path, file: &Path) -> bool {
+    matches!(
+        config_for_file(configs, root, file),
+        Ok(Some((config, rel))) if config.excluded_by(&rel).is_some()
+    )
 }
 
 /// The `exclude` pattern of a config that encloses the nearest config of `file` and covers
@@ -4879,7 +4959,7 @@ mod selection_tests {
         };
         let configs = configs_of(&request).expect("configs");
 
-        let targets = discover_targets(&request, &configs);
+        let (targets, _) = discover_targets(&request, &configs);
 
         let found = targets[0].as_ref().expect("discovery");
         let files: Vec<&Path> = found.files.iter().map(|(f, _)| f.path.as_path()).collect();
@@ -4919,7 +4999,7 @@ mod selection_tests {
         };
         let configs = configs_of(&request).expect("configs");
 
-        let targets = discover_targets(&request, &configs);
+        let (targets, _) = discover_targets(&request, &configs);
 
         let kept: Vec<Vec<&Path>> = targets
             .iter()
@@ -4957,7 +5037,7 @@ mod selection_tests {
         };
         let configs = configs_of(&request).expect("configs");
 
-        let targets = discover_targets(&request, &configs);
+        let (targets, _) = discover_targets(&request, &configs);
 
         let found = targets[0].as_ref().expect("discovery");
         assert!(found.files.is_empty());

@@ -61,9 +61,9 @@ Scopes that apply to one file combine in file order, not by specificity. A glob 
 `mode` sets the input surface of the files under a config: `prose` reads prose documents and `code-comments` reads the comments of source files. Each input takes it from its own effective config: the nearest config with its `extends`, or the `--config` file. `--mode` on the command line wins over every config, and `prose` applies when neither is set. An input under the key behaves as the same input under the matching `--mode`:
 
 - Discovery, the files it reads and the rules that apply all follow the mode of the input. In one run, a nested config's `mode` applies to the files under it and the root config's `mode` to the rest.
-- A walk selects each file under the mode of the config of the file it resolves to. A directory under a `code-comments` config gives its source files and its TOML files, its own `slopvac.toml` included.
-- Two names of one file take the mode of that file's config, in either order. A named file that a `code-comments` config does not read fails its operand, as under `--mode code-comments`.
-- The `--out` check sees the inputs that the mode of each config selects.
+- A walk selects each file under the mode of the config of the file it resolves to. A directory under a `code-comments` config gives its source files and its TOML files, its own `slopvac.toml` included. A config that does not load sets no mode: the walk keeps the files of either mode under it, and the run reports the failure once for them (section 2, rule 12).
+- Two names of one file take the mode of that file's config, in either order. A named file that a `code-comments` config does not read fails its operand, as under `--mode code-comments`, unless the config's `exclude` covers it: an excluded file gets the `input-excluded` notice (section 4).
+- The `--out` check sees the inputs that the mode of each config selects. An operand that fails because a `code-comments` config does not read one of its files still counts the other files it selects.
 - Standard input takes the `mode` of its own config: with `--stdin-filename`, the config nearest that path, else the working directory's (section 2, rule 7). The languages that `--stdin` accepts follow that `mode`.
 - `--explain-config` shows the mode of each input with the layer that set it. With `--mode`, it shows the flag for every input.
 
