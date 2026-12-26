@@ -577,3 +577,31 @@ fn an_unchanged_offline_operand_keeps_its_core_keys_checked(#[case] operands: &[
     assert_eq!(codes, ["config-unknown-category"], "{}", run.report);
     assert_eq!(world.spawns(), 0);
 }
+
+/// Review r4, P2: under `--diff-working-tree` an operand whose discovery fails still reports
+/// its failure, but its config does not count for the network policy (config.md, section
+/// 1.3.5): `off/missing.md` does not exist and `off/` is offline, and the network scorer of the
+/// root config still scores the changed `x.md`.
+#[test]
+fn a_missing_operand_under_an_offline_config_leaves_a_diff_scoped_run_online() {
+    let world = diff_world("schema_version = 3\n\n[network]\noffline = true\n");
+
+    let run = diff_lint(&world, &["x.md", "off/missing.md"]);
+
+    let codes: Vec<&str> = run.report["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|n| n["code"].as_str())
+        .collect();
+    assert_eq!(codes, ["input-unreadable"], "{}", run.report);
+    assert_eq!(documents(&run), ["x.md"], "{}", run.report);
+    assert_eq!(
+        run.doc("x.md")["plugin_scores"],
+        json!([{"hook": "acme:quality", "score": 42.5, "status": "scored"}]),
+        "{}\n{}",
+        run.report,
+        run.stderr
+    );
+    assert_eq!(world.requests("scorer/score").len(), 1);
+}

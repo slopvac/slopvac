@@ -7,6 +7,8 @@
 //! core defaults and a config that does not load each count as a config of their own. Without
 //! `--config`, the reporter runs only when they are all one config.
 
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -36,6 +38,8 @@ pub(super) enum Participant {
 impl Participant {
     /// The identity of this config: `None` for the core defaults, else its file.
     fn key(&self) -> Option<PathBuf> {
+        #[cfg(test)]
+        key_tally::add();
         match self {
             Self::Core => None,
             Self::File(config) => Some(config_file(config)),
@@ -48,9 +52,10 @@ impl Participant {
 /// standard input, then for each operand in order its discovery failure, its files and its
 /// skipped named files, then each directory that the run validates. Each comes with whether it
 /// counts under the diff scope of the run: under `--diff-base` or `--diff-working-tree` a config
-/// counts for the network policy only through an input that the scope keeps (config.md,
-/// section 1.3.5), and a named file that the scope drops, or a directory that the run only
-/// validates, does not make it count. Without a scope every participant counts.
+/// counts for the network policy and the reporter only through an input that the scope keeps
+/// (config.md, section 1.3.5), and a named file that the scope drops, an operand whose
+/// discovery failed, or a directory that the run only validates, does not make it count.
+/// Without a scope every participant counts.
 pub(super) fn participating(
     request: &LintRequest,
     found: &Discovered,
@@ -62,7 +67,10 @@ pub(super) fn participating(
     }
     for (target, result) in request.targets.iter().zip(&found.targets) {
         let Ok(files) = result else {
-            list.add_dir(configs, &config_dir(&request.root, target), (true, true));
+            // The failure is reported either way; under a diff scope the operand keeps no
+            // input, so its config does not count.
+            let scoped = request.diff_scope.is_none();
+            list.add_dir(configs, &config_dir(&request.root, target), (true, scoped));
             continue;
         };
         for (file, resolved) in &files.files {
@@ -86,7 +94,7 @@ pub(super) fn participating(
     for dir in found.dirs.keys() {
         list.add_dir(configs, dir, (false, request.diff_scope.is_none()));
     }
-    list.0
+    list.entries
 }
 
 /// Whether the walked file at `path` enters the report: its config does not exclude it, or does
@@ -100,9 +108,12 @@ fn kept(request: &LintRequest, configs: &Configs<'_>, path: &Path) -> bool {
 }
 
 /// The participants found so far, each once, with whether any of its contributors counts
-/// under the diff scope.
+/// under the diff scope, and the index of each in `entries` by its key.
 #[derive(Default)]
-struct List(Vec<(Participant, bool)>);
+struct List {
+    entries: Vec<(Participant, bool)>,
+    index: HashMap<Option<PathBuf>, usize>,
+}
 
 impl List {
     /// Add the config of the files in `dir`. A directory under no config adds the core
@@ -124,16 +135,41 @@ impl List {
                 Participant::Unknown(file, err)
             }
         };
-        let key = participant.key();
-        match self.0.iter_mut().find(|(p, _)| p.key() == key) {
-            Some((_, counts)) => *counts |= scoped,
-            None => self.0.push((participant, scoped)),
+        let next = self.entries.len();
+        match self.index.entry(participant.key()) {
+            Entry::Occupied(at) => self.entries[*at.get()].1 |= scoped,
+            Entry::Vacant(slot) => {
+                slot.insert(next);
+                self.entries.push((participant, scoped));
+            }
         }
     }
 }
 
+/// The tally of participant keys built, for the tests: each costs a path copy, so a run that
+/// builds more than a constant number per contributor does quadratic work.
+#[cfg(test)]
+pub(super) mod key_tally {
+    use std::cell::Cell;
+
+    thread_local! {
+        static KEYS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn add() {
+        KEYS.with(|c| c.set(c.get() + 1));
+    }
+
+    /// The keys built on this thread since the last take, which resets the tally.
+    pub(in crate::engine) fn take() -> usize {
+        KEYS.take()
+    }
+}
+
 /// The config that the selected plugin reporter runs under: the `--config` file, or the one
-/// participating config of the run (`None` for the core defaults).
+/// participating config of the run (`None` for the core defaults). Under a diff scope only the
+/// participants that count under it take part, as for the network policy; a run in which none
+/// counts takes all of them.
 ///
 /// # Errors
 /// `reporter-config-ambiguous` when the run takes more than one config, and the load failure of
@@ -143,10 +179,15 @@ pub(super) fn config(
     list: Vec<(Participant, bool)>,
     configs: &Configs<'_>,
 ) -> Result<Option<Arc<LoadedConfig>>, CliError> {
-    let mut list: Vec<Participant> = list.into_iter().map(|(p, _)| p).collect();
     if let Some(explicit) = &configs.explicit {
         return Ok(Some(Arc::clone(explicit)));
     }
+    let any_counts = list.iter().any(|(_, counts)| *counts);
+    let mut list: Vec<Participant> = list
+        .into_iter()
+        .filter(|(_, counts)| *counts || !any_counts)
+        .map(|(p, _)| p)
+        .collect();
     if list.len() > 1 {
         return Err(ambiguous(request, &list));
     }

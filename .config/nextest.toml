@@ -354,7 +354,8 @@ not (
     test(=hooks_s3_reporter::standard_output_is_the_escaped_output) |
     test(=hooks_s3_reporter::out_writes_the_output_byte_for_byte) |
     test(=hooks_s3_reporter::open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
-    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file)
+    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file) |
+    test(=hooks_s3_reporter::a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run)
   )) |
   (binary_id(slopvac::it) & test(=doctor::stored_trust_text_is_validated_before_it_is_printed)) |
   (binary_id(slopvac::it) & test(=explain_config_json::an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |
@@ -1052,7 +1053,8 @@ not
     test(=hooks_s3_reporter::standard_output_is_the_escaped_output) |
     test(=hooks_s3_reporter::out_writes_the_output_byte_for_byte) |
     test(=hooks_s3_reporter::open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
-    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file)
+    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file) |
+    test(=hooks_s3_reporter::a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run)
   )) |
   (binary_id(slopvac::it) & test(=doctor::stored_trust_text_is_validated_before_it_is_printed)) |
   (binary_id(slopvac::it) & test(=explain_config_json::an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |
@@ -1519,7 +1521,8 @@ not (binary_id(slopvac::it) & test(/^validation_plugins::/)) & not (
     test(=hooks_s3_reporter::standard_output_is_the_escaped_output) |
     test(=hooks_s3_reporter::out_writes_the_output_byte_for_byte) |
     test(=hooks_s3_reporter::open_with_a_plugin_format_is_refused_before_any_fix_is_written) |
-    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file)
+    test(=hooks_s3_reporter::a_failed_render_exits_2_and_creates_and_changes_no_out_file) |
+    test(=hooks_s3_reporter::a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run)
   )) |
   (binary_id(slopvac::it) & test(=doctor::stored_trust_text_is_validated_before_it_is_printed)) |
   (binary_id(slopvac::it) & test(=explain_config_json::an_unregistered_assignment_leaves_the_detected_genre_of_its_siblings)) |

@@ -4889,16 +4889,23 @@ mod explain_budget_tests {
             ..LintRequest::default()
         };
         probe_tally::take();
+        reporter::key_tally::take();
 
         let explained = EngineLinter.explain_config(&request);
         let explain_tally = probe_tally::take();
+        let explain_keys = reporter::key_tally::take();
         let linted = EngineLinter.lint(&request);
         let lint_tally = probe_tally::take();
+        let lint_keys = reporter::key_tally::take();
 
         assert!(explained.refusal.is_none(), "{:?}", explained.incomplete);
         assert_eq!(explained.inputs.len(), N, "{:?}", explained.incomplete);
         assert_eq!(explain_tally, (1, N));
         assert_eq!(linted.documents, N, "{:?}", linted.incomplete);
         assert_eq!(lint_tally, (1, N));
+        // Each participant's key is built a constant number of times, not once per earlier
+        // participant: N files under N configs build at most 2N keys in each command.
+        assert!(explain_keys <= 2 * N, "explain built {explain_keys} keys");
+        assert!(lint_keys <= 2 * N, "lint built {lint_keys} keys");
     }
 }

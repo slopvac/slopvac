@@ -795,3 +795,78 @@ fn a_timed_out_render_exits_2_and_writes_nothing() {
     assert_eq!(fs::read(&existing).unwrap(), b"previous report\n");
     assert_eq!(world.renders().len(), 3);
 }
+
+/// `git <args>` in the project of `world`, with no user or system git config.
+#[expect(clippy::unwrap_used, reason = "test code: a panic is a failed test")]
+fn git(world: &World, args: &[&str]) {
+    let mut command = std::process::Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_") {
+            command.env_remove(name);
+        }
+    }
+    let status = command
+        .current_dir(world.project())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .args(args)
+        .status_fenced()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+/// Review r4, P2: under `--diff-working-tree` a config counts for the reporter only through the
+/// inputs that the diff scope keeps (config.md, section 1.3.5). `b/` has a config of its own and
+/// its files are unchanged; whether `b/y.md` is named as a file or `b` as a directory, the root
+/// config, which lists the reporter, is the one config of the run and the reporter renders the
+/// changed `clean.md` alone.
+///
+/// PR-justified: only the built binary shows that the reporter starts and renders under a diff
+/// scope; no in-process test covers the scoped choice with a real reporter.
+#[test]
+fn a_reporter_over_an_unchanged_second_config_renders_a_diff_scoped_run() {
+    for operand in ["b/y.md", "b"] {
+        let world = World::trusted(&listed(""));
+        fs::create_dir_all(world.project().join("b")).unwrap();
+        fs::write(
+            world.project().join("b/slopvac.toml"),
+            "schema_version = 3\n",
+        )
+        .unwrap();
+        fs::write(world.project().join("b/y.md"), CLEAN).unwrap();
+        git(&world, &["init", "-q"]);
+        git(&world, &["add", "."]);
+        git(
+            &world,
+            &[
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "user.name=T",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "base",
+            ],
+        );
+        fs::write(
+            world.project().join("clean.md"),
+            format!("{CLEAN}\nA new line.\n"),
+        )
+        .unwrap();
+        world.script(&json!({ "output": "ok" }));
+
+        let out = world.lint(&["--format", HTML, "--diff-working-tree", "clean.md", operand]);
+
+        assert_eq!(out.status.code(), Some(0), "{operand}: {}", stderr(&out));
+        let documents: Vec<String> = world.render()["report"]["documents"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|d| d["path"].as_str().map(str::to_owned))
+            .collect();
+        assert_eq!(documents, ["clean.md"], "{operand}");
+    }
+}
