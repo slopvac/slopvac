@@ -1,8 +1,8 @@
 //! One long paragraph beside many adjacent fences is analysed once and reported once.
 //!
 //! The tests count paragraph analyses and word splits (`test-counters`) and retained bytes rather than timing
-//! the lint, so a loaded runner cannot make them fail. The counter is process-wide, so the
-//! tests take a lock and read a difference.
+//! the lint, so a loaded runner cannot make them fail. The counters are per thread, so each
+//! test reads a difference that holds only the work of its own lint.
 #![allow(
     clippy::expect_used,
     clippy::panic,
@@ -12,15 +12,11 @@
 
 use crate::common;
 
-use std::sync::{Mutex, MutexGuard};
-
 use common::{category, ruleset, settings};
 use serde_json::json;
 use slopvac_diagrams::{label_word_reads, paragraph_splits, prose_analyses};
 use slopvac_engine::{CORE_PACK, Engine, Input, diagram_rule_set, prose_finding_bytes};
 use slopvac_model::{Finding, PackId};
-
-static SERIAL: Mutex<()> = Mutex::new(());
 
 const FENCES: usize = 200;
 
@@ -55,10 +51,7 @@ struct Run {
     findings: Vec<Finding>,
 }
 
-fn run() -> (MutexGuard<'static, ()>, Run) {
-    let guard = SERIAL
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+fn run() -> Run {
     let source = document();
     let (before, built_before) = (prose_analyses(), prose_finding_bytes());
     let splits_before = paragraph_splits();
@@ -69,15 +62,12 @@ fn run() -> (MutexGuard<'static, ()>, Run) {
     let analyses = prose_analyses() - before;
     let splits = paragraph_splits() - splits_before;
     let built_bytes = prose_finding_bytes() - built_before;
-    (
-        guard,
-        Run {
-            analyses,
-            splits,
-            built_bytes,
-            findings,
-        },
-    )
+    Run {
+        analyses,
+        splits,
+        built_bytes,
+        findings,
+    }
 }
 
 fn of_rule<'a>(run: &'a Run, rule: &str) -> Vec<&'a Finding> {
@@ -89,7 +79,7 @@ fn of_rule<'a>(run: &'a Run, rule: &str) -> Vec<&'a Finding> {
 
 #[test]
 fn a_paragraph_beside_many_fences_is_analysed_once() {
-    let (_guard, run) = run();
+    let run = run();
     assert_eq!(run.analyses, 1, "{FENCES} fences share one paragraph");
 }
 
@@ -97,7 +87,7 @@ fn a_paragraph_beside_many_fences_is_analysed_once() {
 /// analysis, not again for each fence beside the paragraph.
 #[test]
 fn a_paragraph_beside_many_fences_is_split_into_words_once() {
-    let (_guard, run) = run();
+    let run = run();
     assert_eq!(run.splits, 1, "{FENCES} fences share one paragraph");
 }
 
@@ -113,9 +103,6 @@ const LABEL_WORDS: usize = 8;
 /// sit in the middle of it.
 #[test]
 fn a_restatement_beside_many_fences_reads_only_its_label_words() {
-    let _guard = SERIAL
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let paragraph = format!("{}{PARAGRAPH} {}", FILLER.repeat(20), FILLER.repeat(20));
     let source = format!(
         "{paragraph}\n\n{}",
@@ -142,7 +129,7 @@ fn a_restatement_beside_many_fences_reads_only_its_label_words() {
 
 #[test]
 fn a_restatement_of_a_shared_paragraph_is_reported_once() {
-    let (_guard, run) = run();
+    let run = run();
     let found = of_rule(&run, "core:diagram.prose-restates-labels");
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].matched_text(), RESTATED);
@@ -150,7 +137,7 @@ fn a_restatement_of_a_shared_paragraph_is_reported_once() {
 
 #[test]
 fn a_meta_reference_in_a_shared_paragraph_is_reported_once() {
-    let (_guard, run) = run();
+    let run = run();
     let found = of_rule(&run, "core:diagram.meta-reference");
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].matched_text(), META);
@@ -158,14 +145,14 @@ fn a_meta_reference_in_a_shared_paragraph_is_reported_once() {
 
 #[test]
 fn findings_retain_exactly_one_copy_of_the_paragraph() {
-    let (_guard, run) = run();
+    let run = run();
     let retained: usize = run.findings.iter().map(|f| f.matched_text().len()).sum();
     assert_eq!(retained, RESTATED.len() + META.len());
 }
 
 #[test]
 fn a_repeated_paragraph_finding_is_not_built_for_every_fence() {
-    let (_guard, run) = run();
+    let run = run();
     assert_eq!(
         run.built_bytes,
         RESTATED.len() + META.len(),
@@ -177,9 +164,6 @@ fn a_repeated_paragraph_finding_is_not_built_for_every_fence() {
 /// second. Each finding in it is reported once.
 #[test]
 fn a_paragraph_between_two_fences_is_reported_once() {
-    let _guard = SERIAL
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let source = format!("```mermaid\n{LABELS}```\n\n{PARAGRAPH}\n\n```mermaid\n{LABELS}```\n");
     let findings = engine()
         .lint(&Input::markdown("a.md", &source))
@@ -213,9 +197,6 @@ const SECOND_QUOTE: &str =
 /// The matched texts of the restatement findings of `engine` for [`SHARED`] between a fence
 /// of [`FIRST`] and a fence of [`SECOND`].
 fn restatements_between_two_fences(engine: &Engine, rule: &str) -> Vec<String> {
-    let _guard = SERIAL
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let source = format!("```mermaid\n{FIRST}```\n\n{SHARED}\n\n```mermaid\n{SECOND}```\n");
     engine
         .lint(&Input::markdown("a.md", &source))
@@ -256,4 +237,62 @@ fn an_allowlisted_first_quote_does_not_hide_the_second_diagrams_quote() {
         restatements_between_two_fences(&listed, "core:diagram.r"),
         [SECOND_QUOTE]
     );
+}
+
+/// The work one lint did, as the counters of the thread that ran it report it.
+#[derive(Debug, PartialEq, Eq)]
+struct Work {
+    analyses: usize,
+    splits: usize,
+    label_word_reads: usize,
+    built_bytes: usize,
+}
+
+fn counted() -> Work {
+    Work {
+        analyses: prose_analyses(),
+        splits: paragraph_splits(),
+        label_word_reads: label_word_reads(),
+        built_bytes: prose_finding_bytes(),
+    }
+}
+
+/// The counted work of one lint of `source` on this thread.
+fn work_of(engine: &Engine, source: &str) -> Work {
+    let before = counted();
+    engine.lint(&Input::markdown("a.md", source)).unwrap();
+    let after = counted();
+    Work {
+        analyses: after.analyses - before.analyses,
+        splits: after.splits - before.splits,
+        label_word_reads: after.label_word_reads - before.label_word_reads,
+        built_bytes: after.built_bytes - before.built_bytes,
+    }
+}
+
+/// A test reads the work of its own lint: diagram work that another test runs on another
+/// thread meanwhile, as libtest does by default, does not add to the counts it reads. The
+/// other thread finishes its lint between the two reads, so a shared count would show it.
+#[test]
+fn the_counts_hold_only_the_work_of_this_thread() {
+    let engine = engine();
+    let source = document();
+    let alone = work_of(&engine, &source);
+    let before = counted();
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| engine.lint(&Input::markdown("b.md", &source)).unwrap())
+            .join()
+            .unwrap();
+    });
+    engine.lint(&Input::markdown("a.md", &source)).unwrap();
+    let after = counted();
+    let beside_other_thread = Work {
+        analyses: after.analyses - before.analyses,
+        splits: after.splits - before.splits,
+        label_word_reads: after.label_word_reads - before.label_word_reads,
+        built_bytes: after.built_bytes - before.built_bytes,
+    };
+    assert_eq!(beside_other_thread, alone);
+    assert_eq!((alone.analyses, alone.splits), (1, 1));
 }
