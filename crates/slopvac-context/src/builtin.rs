@@ -3,12 +3,14 @@
 //! define them. Patterns are PCRE2 and case-insensitive; path globs ignore case. A genre needs
 //! a score of 3 to be detected. The code taggers are in the submodules.
 
+mod ident;
 mod leadin;
 mod sentence;
 mod text;
 
 use crate::{Error, GenreRegistry, GenreSpec, TagRegistry, TaggerSpec};
 
+pub use ident::{PUBLIC_IDENTIFIER, PublicIdentifierTagger};
 pub use leadin::ListLeadInTagger;
 pub use sentence::{EnforcedInvariantTagger, RequirementTagger};
 
@@ -61,5 +63,6 @@ pub fn builtin_registry() -> Result<TagRegistry, Error> {
     reg.register(Box::new(ListLeadInTagger::new()?))?;
     reg.register(Box::new(RequirementTagger::new()?))?;
     reg.register(Box::new(EnforcedInvariantTagger::new()?))?;
+    reg.register(Box::new(PublicIdentifierTagger::new()?))?;
     Ok(reg)
 }

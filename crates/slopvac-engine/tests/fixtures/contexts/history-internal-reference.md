@@ -18,3 +18,23 @@ The importer skips bad rows, see issue #596.
 
 <!-- silent: the clean case of a former rule example -->
 Clients issue 100 requests per second.
+
+<!-- silent: fp, a RustSec advisory whose first two segments look like a key (CHANGELOG.md:405) -->
+The lockfile pins a patched crate for RUSTSEC-2026-0649/0650.
+
+<!-- silent: fp, an Ecma standard, which has the key shape (docs/contract/plugin-protocol.md:210) -->
+The extractor reads Office Open XML, ECMA-376.
+
+<!-- silent: fp, a standard whose body has a hyphen -->
+The bus follows MIL-STD-1553.
+
+<!-- silent: fp, ecosystem proposals in their canonical form -->
+Autoloading follows PSR-12, and the fee model follows EIP-1559 and KEP-1287.
+
+<!-- fires: tp, a tracker key next to a standard keeps its finding -->
+<!-- matches: PLAT-1042 -->
+The parser follows RFC 9110, as PLAT-1042 asked.
+
+<!-- fires: tp, a branch name that starts with a key -->
+<!-- matches: PROJ-123 -->
+The fix sits on PROJ-123-add-login.

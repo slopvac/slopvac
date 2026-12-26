@@ -10,6 +10,11 @@ expression: "raw(&[\"explain\", \"core:terms.casing\", \"--format\", \"json\"])"
     "note": "A term matches case-insensitively at word boundaries. Plurals and possessives need no declaration. Inline code, paths, domains and handles are never flagged.",
     "source": "slopvac-8l4.8.2"
   },
+  "contexts": {
+    "skip": [
+      "public-identifier"
+    ]
+  },
   "effective_severity": "warning",
   "examples": [
     {

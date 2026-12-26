@@ -165,3 +165,21 @@ fn a_typed_document_casing_rule_finds_the_sentence_of_each_match_in_log_work() {
     );
     assert_eq!(found.len(), headings);
 }
+
+#[test]
+fn a_term_inside_a_public_identifier_is_not_a_casing_finding() {
+    // `ECMA 262` is an Ecma standard, so the public-identifier tag covers its `ECMA`; the body
+    // name elsewhere in the sentence is still checked against the declared `Ecma`.
+    let engine = base().with_term_entries(vec![slopvac_terms::TermEntry {
+        term: "Ecma".to_owned(),
+        variants: Vec::new(),
+        kind: None,
+        ignore_case: false,
+        case_sensitive: false,
+    }]);
+    let text = "The parser follows ECMA 262, which ECMA International publishes.\n";
+    let doc = engine.lint(&Input::markdown("a.md", text)).unwrap();
+    // One-based columns of an ASCII line.
+    let columns: Vec<usize> = doc.findings.iter().map(|f| f.start().column()).collect();
+    assert_eq!(columns, [text.rfind("ECMA").unwrap() + 1]);
+}

@@ -15,6 +15,7 @@
       "severity": "warning",
       "scope": "prose",
       "exclude_blocks": ["code", "front-matter"],
+      "contexts": {"skip": ["public-identifier"]},
       "match": {"kind": "vocabulary", "check": "term-casing"},
       "examples": [
         {

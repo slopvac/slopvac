@@ -438,6 +438,23 @@ impl DocumentView for View<'_> {
         }
         Ok(located)
     }
+
+    fn text_span(&self, block: &BlockView<'_>, range: Range<usize>) -> Option<Range<usize>> {
+        // As in `sentences`: the entry is found by the text it reads, and its projection maps
+        // the range of that text to the source. A block with no projection, a code block,
+        // maps nothing.
+        let &owner = self
+            .by_text
+            .get(&(block.text.as_ptr().addr(), block.text.len()))?;
+        let projection = self.entries[owner].projection?;
+        let mapper = self.entries[owner]
+            .mapper
+            .get_or_init(|| ByteMapper::new(projection));
+        block.text.get(range.clone())?;
+        mapper
+            .span(range.start, range.end)
+            .map(|span| span.start()..span.end())
+    }
 }
 
 /// Why tagging a document stopped.

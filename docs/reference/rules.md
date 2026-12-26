@@ -422,6 +422,7 @@ Use sentence case in headings
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** heading
+- **Contexts.** skip `public-identifier`
 - **What.** Flags a heading written in title case.
 - **Why.** Headings in mixed casing make the page look unedited. Sentence case also keeps proper nouns visible, because they are the only capitalized words.
 - **Fix.** Lower-case every word but the first and any proper noun.
@@ -857,6 +858,7 @@ Keep commit, PR and ticket references out of a doc body
 - **Kind.** pattern (a regular expression)
 - **Ships as.** warning
 - **Scope.** prose
+- **Contexts.** skip `public-identifier`
 - **What.** Flags a commit, PR or ticket pointer in a doc body.
 - **Why.** A commit SHA or ticket ID tells how the code got here, which the reader of the released artifact cannot act on.
 - **Fix.** State the behavior. Move the commit, PR or ticket pointer to the change note or the tracker.
@@ -1850,6 +1852,7 @@ Use en-US spelling
 - **Kind.** substitution (a from/to map; the message names the replacement)
 - **Ships as.** off (warning when enabled)
 - **Scope.** prose
+- **Contexts.** skip `public-identifier`
 - **Fix.** Use the en-US spelling.
 - **Suppressible with.** `identifier-fidelity`, `quotation`, `code-span`, `proper-noun`, `api-name`. Any other reason is reported, not honoured.
 - **Reference.** ASD-STE100 issue 9, rule 1.14
@@ -2447,6 +2450,7 @@ Spell a term the way its owner does
 - **Kind.** vocabulary (a lookup in the project blocklist, keyed by part of speech)
 - **Ships as.** warning
 - **Scope.** prose
+- **Contexts.** skip `public-identifier`
 - **What.** Flags a term spelled differently from the way its owner writes it.
 - **Why.** A product name with a second spelling makes the reader ask whether a second product exists, and a search for one spelling misses the other.
 - **Fix.** Use the canonical spelling from the terms list. Declare a variant for a spelling the project accepts.

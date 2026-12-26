@@ -278,6 +278,10 @@ pub(crate) enum ContextMessage {
     #[code("context-evidence-mechanism-clause")]
     #[text("enforced-invariant: mechanism clause `{clause}`")]
     EvidenceMechanismClause { clause: String },
+    /// The evidence of a public identifier, with the name of the shape that found it.
+    #[code("context-evidence-public-identifier")]
+    #[text("public-identifier: {shape}")]
+    EvidencePublicIdentifier { shape: String },
     /// Help for the genre command.
     #[code("context-genre-command-about")]
     #[text("Print the genre of each file, with scores and the reasons for the choice")]

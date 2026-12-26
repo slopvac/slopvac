@@ -21,11 +21,11 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 
 use serde::Deserialize;
-use slopvac_model::{AiSignal, NonEmptyString, PackId, Severity};
+use slopvac_model::{AiSignal, ContextTag, NonEmptyString, PackId, Severity};
 use slopvac_rules::{
-    AiSignalSource, Category, Citation, CompileOptions, Example as RuleExample, Exception,
-    LoadError, LoadErrorKind, LoadErrors, LoadedCategory, LocalRuleId, Match, Pcre2Pattern, Rule,
-    RuleSet, Scope, Slug, SteRef, SubstitutionMatch, Substitutions, UniqueVec,
+    AiSignalSource, Category, Citation, CompileOptions, ContextGate, Example as RuleExample,
+    Exception, LoadError, LoadErrorKind, LoadErrors, LoadedCategory, LocalRuleId, Match,
+    Pcre2Pattern, Rule, RuleSet, Scope, Slug, SteRef, SubstitutionMatch, Substitutions, UniqueVec,
 };
 use slopvac_terms::TermSet;
 use slopvac_text::TextType;
@@ -318,7 +318,13 @@ fn rule(spelling: &Spelling) -> Result<Rule, String> {
         text_type: TextType::Any,
         match_: Match::Substitution(SubstitutionMatch::new(substitutions, true)),
         exclude_blocks: None,
-        contexts: None,
+        // The identifier of a public standard, such as `ISO-8601`, is not a word to respell.
+        contexts: Some(ContextGate {
+            only: None,
+            skip: Some(bundled(UniqueVec::new(vec![bundled(ContextTag::new(
+                slopvac_context::PUBLIC_IDENTIFIER,
+            ))]))),
+        }),
         applies_to: None,
         exceptions: Some(bundled(UniqueVec::new(exceptions.into()))),
         allowlist: Some(built(UniqueVec::new(allowlist))?),
@@ -490,6 +496,7 @@ mod tests {
                 "severity": "warning",
                 "scope": "prose",
                 "match": {"kind": "substitution", "substitutions": substitutions, "ignore_case": true},
+                "contexts": {"skip": ["public-identifier"]},
                 "exceptions": [
                     {"name": "identifier-fidelity"},
                     {"name": "quotation", "detector": "quotation"},

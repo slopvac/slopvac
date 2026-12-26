@@ -345,6 +345,28 @@ A match that starts in the sentence before, for example at its closing period, i
 
 Both taggers match without regard to case.
 
+The core also registers the `public-identifier` tagger.
+It tags the identifier of a public standard, advisory or proposal, such as `RFC 9110`, `CVE-2024-3094`, `ECMA-262` or `X.509`.
+The tag spans the identifier only, so a rule that skips it still reports in the rest of the sentence.
+The tagger reads every block but code blocks, and its matching is case-sensitive.
+Its shapes are a closed list:
+
+- An identifier with more structure than one prefix and one number needs no list of names:
+  - two or more numeric segments, as in `DSA-5555-1` and `RHSA-2024:1234`;
+  - a GitHub advisory: `GHSA-` and three groups of four characters from its alphabet;
+  - an edition year after a colon, as in `ISO/IEC 27001:2022` and `A01:2021`;
+  - a dotted number, as in `TS 23.501` and `T1059.001`, or an ITU recommendation such as `X.509`;
+  - a letter after the number, as in `DO-178C`;
+  - a WG21 paper such as `P2300R10`, or a MITRE ATT&CK id such as `TA0001`;
+  - a Unicode report or CERT/CC note with a hash, as in `UAX #9` and `VU#123456`.
+- A single-segment `BODY-n` has the shape of a tracker key such as `PROJ-262`, so only a listed body name marks it. The list names bodies, never numbers. It holds standards bodies such as `RFC`, `ISO` and `ECMA`, security catalogues such as `CVE` and `CWE`, and ecosystem proposals such as `PEP` and `PSR`. It also holds Unicode and identifier schemes, SPDX licence prefixes, and technical names such as `UTF` and `SHA`.
+- The body name comes after no word character, `/`, `.` or `-`. A hyphen, a space or nothing separates it from the number. Further numeric segments and a letter suffix may follow, as in `SP 800-53r5`.
+
+A tracker key, `GH-12`, `AB#123`, a pull request or issue number and a document's own short ids such as `TM-12` match no shape.
+Shapes that overlap merge into one tag.
+`history-internal-reference`, `title-case-heading`, `terms.casing` and `spelling.locale-variant` skip the tag.
+A `title-case-heading` finding spans the whole heading, so its skip holds only for a heading that is one identifier.
+
 ## Test cases
 
 `cases` follow the style of `vale test`.

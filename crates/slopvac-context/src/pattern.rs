@@ -127,6 +127,11 @@ impl Pattern {
         self.re.find(text).map_err(|e| self.exec_error(&e))
     }
 
+    /// Byte ranges of the non-overlapping matches, in text order.
+    pub fn find_all(&self, text: &str) -> Result<Vec<std::ops::Range<usize>>, Error> {
+        self.re.find_all(text).map_err(|e| self.exec_error(&e))
+    }
+
     fn exec_error(&self, e: &MatchError) -> Error {
         Error::Match {
             pattern: self.source.clone(),

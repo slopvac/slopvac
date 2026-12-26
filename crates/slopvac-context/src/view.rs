@@ -87,6 +87,16 @@ pub trait DocumentView {
         let limit = sentence_budget(self.source_len());
         split_sentences_within(block, limit).ok_or(Error::SentenceLimit { limit })
     }
+    /// The byte span in the file of `range`, a range of byte offsets into `block.text`.
+    ///
+    /// The default reads the block text as a copy of its source, as [`split_sentences`] does,
+    /// and answers `None` for a range past the end of the block. A host whose block text is a
+    /// projection of the source, with markup removed, maps the range through it.
+    fn text_span(&self, block: &BlockView<'_>, range: Range<usize>) -> Option<Range<usize>> {
+        let start = block.span.start.checked_add(range.start)?;
+        let end = block.span.start.checked_add(range.end)?;
+        (range.start <= range.end && end <= block.span.end).then_some(start..end)
+    }
 }
 
 /// Bytes of a document for each sentence it may hold. Prose holds one every few dozen bytes,
