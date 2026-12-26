@@ -1171,7 +1171,7 @@ Use the imperative in a task heading
 - **Scope.** heading
 - **What.** Flags a task heading written as a gerund.
 - **Why.** A task heading in the imperative (`Install the plugin`) tells the reader the action. A gerund reads as a topic and breaks the pattern the other task headings set.
-- **Fix.** Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.
+- **Fix.** Rewrite the heading in the imperative. A topic heading stays, such as `Logging` or `Testing the Rust workspace`.
 - **AI register signal.** `none` (unmeasured)
 
 #### `core:prose-craft.hyphens`

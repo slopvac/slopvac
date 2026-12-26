@@ -440,7 +440,7 @@
       "scope": "heading",
       "match": {
         "kind": "pattern",
-        "pattern": "^\\w+ing\\s+(?:a|an|the|your|this|these)\\s+\\w+",
+        "pattern": "^(?!(?:Logging|Caching|Testing|Linting|Versioning|Licensing|Tracing|Profiling|Debugging|Formatting|Packaging|Onboarding|Troubleshooting|String|Spring|Ring|Bring|Thing|Swing|Ping|King|Wing|Sting|Everything|Something|Nothing|Anything|During|Existing|Using)\\b)\\w+ing\\s+(?:a|an|the|your|this|these)\\s+\\w+",
         "ignore_case": false
       },
       "allowlist": [
@@ -493,13 +493,13 @@
           "good": "Write a custom rule"
         }
       ],
-      "fix": "Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.",
+      "fix": "Rewrite the heading in the imperative. A topic heading stays, such as `Logging` or `Testing the Rust workspace`.",
       "ai_signal": "none",
       "ai_signal_source": "unmeasured",
       "citation": {
         "source": "Retired Vale style — prose-craft/GerundHeading.yml",
         "url": "https://github.com/srobroek/slopvac/blob/75f3bf9182c3df40197e3c4ead2432d9da01ca7b/vale-styles/prose-craft/GerundHeading.yml",
-        "note": "Vale carries the regex under `tokens:`, so it is a single regex and maps to kind=pattern, not kind=tokens. A gerund WITH a direct object is a task heading; a bare gerund is a topic heading (\"Logging\", \"Troubleshooting\") and stays clean, which is why the pattern needs the object rather than `^\\w+ing\\b`. Vale's `exceptions:` list is mapped to `allowlist` and not to `exceptions`: our schema's `exceptions` is a closed set of NAMED suppression reasons a writer may cite, while Vale's list is literal strings that never fire -- which is exactly our `allowlist`. Excluded at relaxed: heading mood is a house-style choice."
+        "note": "Vale carries the regex under `tokens:`, so it is a single regex and maps to kind=pattern, not kind=tokens. A gerund WITH a direct object is a task heading; a bare gerund is a topic heading (\"Logging\", \"Troubleshooting\") and stays clean, which is why the pattern needs the object rather than `^\\w+ing\\b`. Vale's `exceptions:` list maps to `allowlist`, which compares the whole match. The match always holds the gerund, its determiner and its object, so the list alone never applied: `Testing the Rust workspace` fired although `Testing` was listed. The pattern therefore repeats the list as a negative lookahead on the first word, which keeps the topic gerunds (`Testing`, `Logging`, `Debugging`, ...) and the words that only end in -ing (`Bring`, `String`, `During`, ...) silent with any object after them. Excluded at relaxed: heading mood is a house-style choice."
       }
     },
     {

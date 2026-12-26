@@ -761,7 +761,7 @@ FIX_OVERRIDES = {
     ),
     "prose-craft.gerund-heading": (
         "Rewrite the heading in the imperative.",
-        "Rewrite the heading in the imperative. A bare topic heading such as `Logging` stays.",
+        "Rewrite the heading in the imperative. A topic heading stays, such as `Logging` or `Testing the Rust workspace`.",
     ),
     "prose-craft.latinisms": (
         "Write the English phrase.",

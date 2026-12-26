@@ -6929,7 +6929,7 @@
     }
   },
   "prose-craft.gerund-heading": {
-    "why": "3.x only: the owner's rule review (2026-12-24, rule 173) sets the rule text, which the frozen 2.x YAML does not carry.",
+    "why": "3.x only: the owner's rule review (2026-12-24, rule 173) sets the rule text, which the frozen 2.x YAML does not carry. Bead slopvac-8l4.24.93 repeats the topic-gerund list as a lookahead in the pattern, because the allowlist compares the whole match and never applied.",
     "fields": {
       "what": {
         "source_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
@@ -6964,7 +6964,11 @@
           }
         ]
       }
-    }
+    },
+    "pattern": "^(?!(?:Logging|Caching|Testing|Linting|Versioning|Licensing|Tracing|Profiling|Debugging|Formatting|Packaging|Onboarding|Troubleshooting|String|Spring|Ring|Bring|Thing|Swing|Ping|King|Wing|Sting|Everything|Something|Nothing|Anything|During|Existing|Using)\\b)\\w+ing\\s+(?:a|an|the|your|this|these)\\s+\\w+",
+    "source_pattern_sha256": "f29d3c22b72049e88ff67da7277d16f08378d32d7428e3dd6305be6127eb8616",
+    "note": "Vale carries the regex under `tokens:`, so it is a single regex and maps to kind=pattern, not kind=tokens. A gerund WITH a direct object is a task heading; a bare gerund is a topic heading (\"Logging\", \"Troubleshooting\") and stays clean, which is why the pattern needs the object rather than `^\\w+ing\\b`. Vale's `exceptions:` list maps to `allowlist`, which compares the whole match. The match always holds the gerund, its determiner and its object, so the list alone never applied: `Testing the Rust workspace` fired although `Testing` was listed. The pattern therefore repeats the list as a negative lookahead on the first word, which keeps the topic gerunds (`Testing`, `Logging`, `Debugging`, ...) and the words that only end in -ing (`Bring`, `String`, `During`, ...) silent with any object after them. Excluded at relaxed: heading mood is a house-style choice.",
+    "source_note_sha256": "2be527b57fa2ef0409bacd5a4034023d2350b189432868d2eb85752c26fed086"
   },
   "prose-craft.latinisms": {
     "why": "3.x only: the owner's rule review (2026-12-24, rule 175) sets the rule text, which the frozen 2.x YAML does not carry.",
