@@ -7,14 +7,14 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "config-parse",
-    "description": "not valid TOML: unclosed table, expected `]` --> empty/slopvac.toml:2:7",
-    "fingerprint": "aa7d3b2d71d61631",
+    "description": "not valid TOML: unclosed table, expected `]` --> s1/slopvac.toml:2:7",
+    "fingerprint": "0ec866466b94d787",
     "location": {
       "lines": {
         "begin": 1,
         "end": 1
       },
-      "path": "empty/slopvac.toml"
+      "path": "s1/slopvac.toml"
     },
     "severity": "minor",
     "type": "issue"
@@ -24,14 +24,14 @@ exit: Some(2)
       "Style"
     ],
     "check_name": "config-parse",
-    "description": "not valid TOML: unclosed table, expected `]` --> s1/slopvac.toml:2:7",
-    "fingerprint": "0ec866466b94d787",
+    "description": "not valid TOML: unclosed table, expected `]` --> empty/slopvac.toml:2:7",
+    "fingerprint": "aa7d3b2d71d61631",
     "location": {
       "lines": {
         "begin": 1,
         "end": 1
       },
-      "path": "s1/slopvac.toml"
+      "path": "empty/slopvac.toml"
     },
     "severity": "minor",
     "type": "issue"
@@ -90,9 +90,9 @@ exit: Some(2)
 ]
 --- stderr
 error[config-parse]: not valid TOML: unclosed table, expected `]`
- --> empty/slopvac.toml:2:7
-error[config-parse]: not valid TOML: unclosed table, expected `]`
  --> s1/slopvac.toml:2:7
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> empty/slopvac.toml:2:7
 error[config-unknown-key]: g1a.md:4:3: /slopvac
 error[config-unknown-key]: g1c.md:4:3: /slopvac
 error[config-unknown-key]: g2/b.md:4:3: /slopvac

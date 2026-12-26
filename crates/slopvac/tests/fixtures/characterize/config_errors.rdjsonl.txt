@@ -1,16 +1,16 @@
 args: lint --format rdjsonl g1a.md s1/ g2/b.md empty/ g1c.md
 exit: Some(2)
 --- stdout
-{"code":{"value":"config-parse"},"location":{"path":"empty/slopvac.toml","range":{"start":{"column":1,"line":1}}},"message":"not valid TOML: unclosed table, expected `]` --> empty/slopvac.toml:2:7","severity":"WARNING","source":{"name":"slopvac"}}
 {"code":{"value":"config-parse"},"location":{"path":"s1/slopvac.toml","range":{"start":{"column":1,"line":1}}},"message":"not valid TOML: unclosed table, expected `]` --> s1/slopvac.toml:2:7","severity":"WARNING","source":{"name":"slopvac"}}
+{"code":{"value":"config-parse"},"location":{"path":"empty/slopvac.toml","range":{"start":{"column":1,"line":1}}},"message":"not valid TOML: unclosed table, expected `]` --> empty/slopvac.toml:2:7","severity":"WARNING","source":{"name":"slopvac"}}
 {"code":{"value":"config-unknown-key"},"location":{"path":"g1a.md","range":{"start":{"column":1,"line":1}}},"message":"g1a.md:4:3: /slopvac","severity":"WARNING","source":{"name":"slopvac"}}
 {"code":{"value":"config-unknown-key"},"location":{"path":"g1c.md","range":{"start":{"column":1,"line":1}}},"message":"g1c.md:4:3: /slopvac","severity":"WARNING","source":{"name":"slopvac"}}
 {"code":{"value":"config-unknown-key"},"location":{"path":"g2/b.md","range":{"start":{"column":1,"line":1}}},"message":"g2/b.md:4:3: /slopvac","severity":"WARNING","source":{"name":"slopvac"}}
 --- stderr
 error[config-parse]: not valid TOML: unclosed table, expected `]`
- --> empty/slopvac.toml:2:7
-error[config-parse]: not valid TOML: unclosed table, expected `]`
  --> s1/slopvac.toml:2:7
+error[config-parse]: not valid TOML: unclosed table, expected `]`
+ --> empty/slopvac.toml:2:7
 error[config-unknown-key]: g1a.md:4:3: /slopvac
 error[config-unknown-key]: g1c.md:4:3: /slopvac
 error[config-unknown-key]: g2/b.md:4:3: /slopvac
