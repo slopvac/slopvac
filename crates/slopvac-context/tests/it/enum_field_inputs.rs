@@ -40,7 +40,10 @@ fn category(spec: &GenreSpec) -> &CategorySettings {
     &spec.categories["c"]
 }
 
-#[expect(clippy::panic, reason = "test helper: a bare level here is a failed test")]
+#[expect(
+    clippy::panic,
+    reason = "test helper: a bare level here is a failed test"
+)]
 fn table_of(spec: &GenreSpec) -> &slopvac_context::CategoryTable {
     match category(spec) {
         CategorySettings::Table(t) => t,

@@ -62,7 +62,12 @@ fn genre_refuses_a_mapped_file_that_lint_reads_through_its_hook() {
     world.write("guide.adoc", &source);
     segments(&world, &[seg(span_of(&source, "Para quuxblat."), "prose")]);
     let lint = world.lint(&["guide.adoc"]);
-    assert_eq!(lint.doc("guide.adoc")["path"], "guide.adoc", "{}", lint.report);
+    assert_eq!(
+        lint.doc("guide.adoc")["path"],
+        "guide.adoc",
+        "{}",
+        lint.report
+    );
     let before = world.requests("extractor/extract").len();
 
     let genre = world.run(&["genre", "guide.adoc"]);
