@@ -226,7 +226,7 @@ The JSON form is the document of `explain-config.schema.json`:
     - `--config <path>` skips discovery (rule 6), so no boundary applies and that one file governs every document.
     A config in the nested repository that cannot be loaded gets no fallback from the enclosing `exclude`: the lookup of rule 12 ends at the nested repository's `.git` too, so the failure is reported. `migrate` does not enter a nested repository (section 5).
 
-15. The nearest config and its `extends` chain supply every key for the input, `[[plugins]]`, `[hooks]`, `[formats]` and `[network]` included. A plugin list of a parent config stops applying below a child config that does not extend it. The working directory chooses a config only for standard input and for a command that takes no document.
+15. The nearest config and its `extends` chain supply every key for the input, `[[plugins]]`, `[hooks]`, `[formats]` and `[network]` included. A plugin list of a parent config stops applying below a child config that does not extend it. The working directory chooses a config only for standard input and for a command that takes no document, with one exception: `mode` is read once per run from the `--config` file or the config nearest the working directory, and it applies to every input, a named file under a different config included (section 1.3).
 
 Resolution is cached per directory, so a run over many files reads each config once.
 

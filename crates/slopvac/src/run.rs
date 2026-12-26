@@ -2182,7 +2182,7 @@ mod tests {
     clippy::expect_used,
     reason = "test code: a panic is a failed test"
 )]
-mod after_run_update_tests {
+pub(crate) mod after_run_update_tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -2206,7 +2206,7 @@ mod after_run_update_tests {
 
     /// The fetches of the notice after `command` with a stale cache, when the run left the
     /// policy of its configs as `found`, and whether a notice came from the cache.
-    fn after(command: &str, found: Option<preflight::Network>) -> (usize, bool) {
+    pub(crate) fn after(command: &str, found: Option<preflight::Network>) -> (usize, bool) {
         let cwd = tempfile::tempdir().unwrap();
         let cache = tempfile::tempdir().unwrap();
         let file = cache.path().join("update-check.json");

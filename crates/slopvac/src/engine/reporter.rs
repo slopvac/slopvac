@@ -497,6 +497,11 @@ mod tests {
 
         let outcome = clean_tree_lint(root, &["x.md"], false);
 
+        assert_eq!(
+            outcome.report.documents.len(),
+            0,
+            "the diff scope keeps no input"
+        );
         assert!(policy(&outcome).offline, "{:?}", codes(&outcome));
     }
 
@@ -545,6 +550,51 @@ mod tests {
         let network = policy(&outcome);
         assert!(!network.offline);
         assert_eq!(network.update_check, None);
+    }
+
+    /// Review r6, P2: the fallback config's `update_check = false` reaches the update check of a
+    /// clean-tree run, which then refreshes no stale cache and gives no notice. The diff scope
+    /// keeps no input, so no document is checked.
+    #[test]
+    fn the_update_opt_out_of_a_clean_tree_fallback_config_stops_the_update_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("slopvac.toml"),
+            "schema_version = 3\n\n[network]\nupdate_check = false\n",
+        )
+        .unwrap();
+        fs::write(root.join("x.md"), "# T\n\nText.\n").unwrap();
+
+        let outcome = clean_tree_lint(root, &["x.md"], false);
+
+        assert_eq!(outcome.documents, 0);
+        assert_eq!(outcome.report.documents.len(), 0);
+        let network = policy(&outcome);
+        assert!(!network.offline);
+        assert_eq!(network.update_check, Some(false));
+        assert_eq!(
+            crate::run::after_run_update_tests::after("lint", outcome.network),
+            (0, false)
+        );
+    }
+
+    /// The control: the same clean-tree run without the opt-out refreshes the stale cache once
+    /// and gives the notice from it.
+    #[test]
+    fn a_clean_tree_fallback_config_without_the_opt_out_keeps_the_update_check() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("slopvac.toml"), "schema_version = 3\n").unwrap();
+        fs::write(root.join("x.md"), "# T\n\nText.\n").unwrap();
+
+        let outcome = clean_tree_lint(root, &["x.md"], false);
+
+        assert_eq!(outcome.report.documents.len(), 0);
+        assert_eq!(
+            crate::run::after_run_update_tests::after("lint", outcome.network),
+            (1, true)
+        );
     }
 
     /// The message names each config by its shown path, at most five and then a count.

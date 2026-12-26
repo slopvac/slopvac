@@ -1092,14 +1092,17 @@ fn plugin_sets(
     if request.reporter.is_some() {
         let root = reporter::config(request, participants, configs)?;
         // The reporter's config is offline for the whole run, the update check included, also
-        // when the diff scope keeps no input and the reporter falls back to it: it can only make
-        // the run more offline (config.md, section 1.3.5).
+        // when the diff scope keeps no input and the reporter falls back to it. Its
+        // `update_check = false` holds the same way. It can only make the run more offline or
+        // quieter, never less (config.md, section 1.3.5).
         if let Some(network) = run.network.as_mut()
-            && root
-                .as_deref()
-                .is_some_and(|config| crate::preflight::Network::of(config).offline)
+            && let Some(config) = root.as_deref()
         {
-            network.offline = true;
+            let own = crate::preflight::Network::of(config);
+            network.offline |= own.offline;
+            if own.update_check == Some(false) {
+                network.update_check = Some(false);
+            }
         }
         return Ok((reporter_sets(request, root.as_deref(), purpose)?, found));
     }

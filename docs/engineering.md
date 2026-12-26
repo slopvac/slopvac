@@ -286,7 +286,7 @@ Each heading names the crate or edge that a rule covers.
 
 #### The command preflight
 
-The command preflight in the `slopvac` crate resolves the configuration once for the working directory, through `slopvac-config`, before a command runs (config.md, section 2.2). The `[network]` settings come from that resolution, and the binary passes them to `slopvac-update`. `slopvac-update` takes those settings as arguments and has no `toml` dependency. Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crates/slopvac/src/run.rs), [`Cargo.toml`](../crates/slopvac-update/Cargo.toml).
+The command preflight in the `slopvac` crate resolves the configuration once for the working directory, through `slopvac-config`, before a command runs (config.md, section 2.2). The `[network]` settings come from that resolution, and the binary passes them to `slopvac-update`. `slopvac-update` takes those settings as arguments and has no `toml` dependency. A `lint` or `genre` run replaces those `[network]` settings with the policy of the configs its inputs use, since each input takes every key from its own nearest config. `mode` is the run-wide exception: `run.rs` reads it once from the `--config` file or the config nearest the working directory, and it applies to every input. Source: [`preflight.rs`](../crates/slopvac/src/preflight.rs), [`run.rs`](../crates/slopvac/src/run.rs), [`Cargo.toml`](../crates/slopvac-update/Cargo.toml).
 
 #### slopvac-agents to slopvac-context
 
