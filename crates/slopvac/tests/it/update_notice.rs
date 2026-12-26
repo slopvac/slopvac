@@ -321,16 +321,25 @@ mod conformance {
         let _ = slopvac_cli::main_with_io(["slopvac", "prime"], &env, &mut out, &mut err);
 
         let log = log.borrow();
-        let last_out_flush = log
+        // The flush that counts is the first one after the last stdout write. The redactor
+        // that wraps stdout flushes it once more when it drops at the end of the run, after
+        // the notice; that flush passes on nothing, because nothing was written since.
+        let last_out_write = log
             .iter()
-            .rposition(|l| l == "out flush")
-            .unwrap_or_else(|| panic!("stdout was not flushed: {log:?}"));
+            .rposition(|l| l.starts_with("out write: "))
+            .unwrap_or_else(|| panic!("nothing was written to stdout: {log:?}"));
+        let flush_after_write = last_out_write
+            + log
+                .iter()
+                .skip(last_out_write)
+                .position(|l| l == "out flush")
+                .unwrap_or_else(|| panic!("stdout was not flushed: {log:?}"));
         let notice = log
             .iter()
             .position(|l| l.starts_with("err write: ") && l.contains(NOTICE))
             .unwrap_or_else(|| panic!("no notice on stderr: {log:?}"));
         assert!(
-            last_out_flush < notice,
+            flush_after_write < notice,
             "stdout is flushed before the notice: {log:?}"
         );
         Ok(())
