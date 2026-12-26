@@ -1,12 +1,13 @@
 name: Accuracy
 
 # The offline accuracy gate: `accuracy::no_rule_regressed_against_the_baseline` lints the eval
-# corpus and compares each rule's precision and recall with evals/baselines/rust.json. A pull
-# request that touches rule data fails it in test.yml's Rust job; the release gate runs it again
-# before a release. Neither ran on main itself, so a baseline that went stale after a merge
-# (slopvac-8l4.23.177.83) stayed unseen. This workflow runs it on every push to main and, as
-# a called workflow, in nightly.yml, whose tracking issue reports a failure. Pull requests do
-# not run it here, so their CI time does not change.
+# corpus and compares each rule's precision and recall with evals/baselines/rust.json. Pull
+# requests and the merge queue leave it out, even when rule data changes: the `ci-pr` and `ci`
+# nextest profiles exclude it (.config/nextest.toml). heavy.yml's nightly tier runs it on a night
+# when main moved, and the release gate before a release; until one of them runs, a baseline that
+# went stale after a merge stays unseen (slopvac-8l4.23.177.83). This workflow runs it on every
+# push to main and, as a called workflow, in nightly.yml on a night whose heavy tier is skipped;
+# the nightly tracking issue reports a failure there.
 on:
   push:
     branches: [main]

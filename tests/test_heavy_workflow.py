@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.workflow_expr import evaluate
+from tests.workflow_expr import evaluate, run_jobs
 from tests.workflow_expr import value as expression_value
 from tests.workflow_files import load
 
@@ -273,6 +273,29 @@ def test_the_nightly_run_reads_the_last_green_nightly_first():
 def test_the_nightly_heavy_tier_skips_only_a_schedule_with_no_new_commit(event, changed, runs):
     context = {"github.event_name": event, "needs.since.outputs.changed": changed}
     assert evaluate(NIGHTLY["heavy"]["if"], context) is runs
+
+
+@pytest.mark.parametrize(
+    ("event", "changed", "failed", "heavy_runs"),
+    [
+        ("schedule", "true", (), True),
+        ("schedule", "false", (), False),
+        # A failed `since` job leaves no output: the heavy tier runs, and runs the ratchet.
+        ("schedule", "", ("since",), True),
+        ("workflow_dispatch", "false", (), True),
+        # A failed heavy tier reports the ratchet itself; the fallback stays skipped.
+        ("schedule", "true", ("heavy",), True),
+    ],
+)
+def test_the_nightly_accuracy_gate_runs_only_when_the_heavy_tier_is_skipped(
+    event, changed, failed, heavy_runs
+):
+    # heavy.yml's nightly tier runs the same accuracy ratchet, so a second build of it on the
+    # same night would repeat that work.
+    outputs = {} if "since" in failed else {"since": {"changed": changed}}
+    ran = run_jobs(NIGHTLY, {"github.event_name": event}, outputs, fail=frozenset(failed))
+    assert ("heavy" in ran) is heavy_runs
+    assert ("accuracy" in ran) is not heavy_runs
 
 
 FAKE_UV = """#!/usr/bin/env bash

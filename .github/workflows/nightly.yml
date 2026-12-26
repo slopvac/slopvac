@@ -237,9 +237,12 @@ jobs:
           REPO: ${{ github.repository }}
         run: python3 scripts/release/latest_release.py "$REPO"
 
-  # The offline accuracy gate (accuracy.yml), which also runs on every push to main. A rule-data
-  # change that moves a rate fails there at once; this run catches a drift that no push saw.
+  # The offline accuracy gate (accuracy.yml), which also runs on every push to main. heavy's
+  # nightly tier runs the same test, so this call is its fallback: it runs only on a night
+  # whose heavy tier is skipped, and a failure there still reaches the tracking issue.
   accuracy:
+    needs: heavy
+    if: ${{ !cancelled() && needs.heavy.result == 'skipped' }}
     uses: ./.github/workflows/accuracy.yml
     permissions:
       contents: read

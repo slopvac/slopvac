@@ -35,6 +35,19 @@ def test_an_all_green_run_has_no_failing_job():
     assert issue.failing_jobs({"heavy": {"result": "success"}}) == []
 
 
+@pytest.mark.parametrize(
+    ("result", "failing"),
+    [("skipped", []), ("success", []), ("failure", ["accuracy"])],
+)
+def test_the_issue_passes_a_skipped_accuracy_fallback_and_reports_a_failed_one(result, failing):
+    # nightly.yml runs the accuracy gate only when the heavy tier is skipped.
+    workflow = Path(__file__).resolve().parents[1] / ".github" / "workflows" / "nightly.yml"
+    jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+    assert {"heavy", "accuracy"} <= set(jobs["nightly-issue"]["needs"])
+    needs = {"heavy": {"result": "success"}, "accuracy": {"result": result}}
+    assert issue.failing_jobs(needs) == failing
+
+
 def test_the_report_names_the_run_and_each_failing_job():
     body = issue.report(["heavy"], "https://example/run/1", "abc")
     assert "https://example/run/1" in body and "- `heavy`" in body
