@@ -172,7 +172,7 @@ fn core_genres_keep_the_registration_order_of_the_built_ins() {
 #[test]
 fn core_taggers_load_in_file_order() {
     let packs = Packs::core().unwrap();
-    assert_eq!(packs.taggers().count(), 16);
+    assert_eq!(packs.taggers().count(), 17);
 }
 
 #[test]

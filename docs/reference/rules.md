@@ -1133,7 +1133,7 @@ Link the heading by name instead of by position
 - **What.** Flags a reference by position instead of by name.
 - **Why.** `Above` and `below` break when the page reflows, when a screen reader lists it, or when one section is read alone from search. WCAG 2.2 SC 1.3.3 names this. A name or a link survives.
 - **Fix.** Name or link the target section, table or element.
-- **Suppressible with.** `quotation`. Any other reason is reported, not honoured.
+- **Suppressible with.** `quotation`, `table-pointer`. Any other reason is reported, not honoured.
 - **Reference.** <https://www.w3.org/WAI/WCAG22/Understanding/sensory-characteristics>
 - **AI register signal.** `none` (unmeasured)
 

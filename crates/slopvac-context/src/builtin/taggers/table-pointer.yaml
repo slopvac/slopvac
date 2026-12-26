@@ -1,0 +1,10 @@
+schema_version: 3
+id: table-pointer
+description: A sentence in a table cell that points above or below the table and names no side.
+tag: table-pointer
+scope: sentence
+confidence: 1.0
+evidence: A table cell points at the text before or after its table.
+when:
+  block_kind: table-row
+  sentence: '^(?![^\n]*\b(?:left|right)\b)[^\n]*\b(?:above|below)\b'
